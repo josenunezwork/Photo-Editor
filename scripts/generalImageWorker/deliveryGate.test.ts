@@ -1,3 +1,4 @@
+import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -300,5 +301,82 @@ describe('worker delivery identity gate', () => {
     const damaged = measured(f.evaluate(p, pixels([20, 180, 40], personDamaged), targetB64));
     expect(damaged.pass).toBe(false);
     expect(damaged.failures).toContain('person-identity');
+  });
+});
+
+describe('framed identity checks', () => {
+  const size = { width: 160, height: 128 };
+  const output = { width: 128, height: 100 };
+  const product = new Uint8Array(size.width * size.height);
+  const person = new Uint8Array(product.length);
+  const data = new Uint8Array(product.length * 4);
+  for (let y = 0; y < size.height; y++) {
+    for (let x = 0; x < size.width; x++) {
+      const i = y * size.width + x;
+      product[i] = x >= 24 && x < 91 && y >= 20 && y < 109 ? 255 : 0;
+      person[i] = x >= 105 && x < 137 && y >= 35 && y < 94 ? 255 : 0;
+      const sign = x > 30 && x < 72 && y > 31 && y < 59;
+      const line = (x % 7 <= 1 || y % 13 <= 1);
+      const hardware = x >= 46 && x < 70 && y >= 70 && y < 95;
+      const face = x >= 113 && x < 130 && y >= 40 && y < 63;
+      data.set(product[i] ? sign && line ? [235, 235, 235, 255] : hardware ? [232, 224, 88, 255] : [28, 62, 120, 255]
+        : person[i] ? face && line ? [28, 27, 26, 255] : face ? [194, 124, 96, 255] : [26, 30, 44, 255] : [94, 146, 61, 255], i * 4);
+    }
+  }
+  const frame = planGeneralImageFrame(size, output, { kind: 'crop', centerX: 0.5, centerY: 0.5, rotation: 3, zoom: 1 }, null)!;
+  const edited = (change?: (x: number, y: number) => readonly number[] | null) => {
+    const bytes = data.slice();
+    if (change) for (let i = 0; i < product.length; i++) {
+      const color = change(i % size.width, Math.floor(i / size.width));
+      if (color) bytes.set(color, i * 4);
+    }
+    return encodeGeneralImagePixels(output.width, output.height, renderGeneralImageFrame({ ...size, data: bytes }, output, frame, null))!;
+  };
+  async function framingFixture() {
+    const { cache } = fixture(text => text === 'mailbox' ? [mask(product)] : text === 'person' ? [mask(person)] : []);
+    const prepared = await cache.prepare(request({ source: encodeGeneralImagePixels(size.width, size.height, data)! }), signal);
+    const evaluate = (candidate: ReturnType<typeof edited>, alignment: typeof frame | null = frame) => measured(cache.evaluate({
+      version: version2, taskId: 'task', sourceSha256: prepared.sourceSha256, promptsSha256: prepared.promptsSha256,
+      candidate, targetAlpha8Base64: null, ...(alignment ? { frame: alignment } : {}),
+    }));
+    return { evaluate };
+  }
+
+  it('preserves moved products, lettering, hardware and people after a size change', async () => {
+    const { evaluate } = await framingFixture();
+    expect(evaluate(edited())).toMatchObject({ pass: true, products: { dePixelP95: 0, edgeF1: 1 }, people: { dePixelP95: 0 } });
+  });
+
+  it.each([
+    ['lettering', (x: number, y: number) => x > 30 && x < 72 && y > 31 && y < 59 && (x % 7 <= 1 || y % 13 <= 1) ? [28, 62, 120, 255] : null, 'product-lettering'],
+    ['hardware', (x: number, y: number) => x >= 46 && x < 70 && y >= 70 && y < 95 ? [28, 62, 120, 255] : null, 'product-hue'],
+    ['face', (x: number, y: number) => x >= 113 && x < 130 && y >= 40 && y < 63 ? [194, 124, 96, 255] : null, 'person-identity'],
+  ] as const)('flags damaged %s under the same transform', async (_part, damage, failure) => {
+    const { evaluate } = await framingFixture();
+    expect(evaluate(edited(damage))).toMatchObject({ pass: false, failures: expect.arrayContaining([failure]) });
+  });
+
+  it('refuses a changed grid without a transform and a crop that leaves a person off-canvas', async () => {
+    const { evaluate } = await framingFixture();
+    expect(evaluate(edited(), null)).toMatchObject({ pass: false, failures: ['dimensions'] });
+    const clipped = planGeneralImageFrame(size, output, { kind: 'crop', centerX: 0, centerY: 0.5, zoom: 2, rotation: 0 }, null)!;
+    const candidate = encodeGeneralImagePixels(output.width, output.height, renderGeneralImageFrame({ ...size, data }, output, clipped, null))!;
+    expect(evaluate(candidate, clipped)).toMatchObject({ pass: false, failures: expect.arrayContaining(['person-identity']) });
+  });
+
+  it('checks a moved cutout on white at the requested size', async () => {
+    const { cache } = fixture(text => text === 'mailbox' ? [mask(product)] : []);
+    const prepared = await cache.prepare(request({ source: encodeGeneralImagePixels(size.width, size.height, data)! }), signal);
+    const aligned = planGeneralImageFrame(size, output, { kind: 'product', regionId: 'mailbox', fill: 0.84 }, product)!;
+    const moved = renderGeneralImageFrame({ ...size, data }, output, aligned, { size, alpha: product });
+    const movedMask = warpGeneralImageFrameMask(product, aligned).mask;
+    const occupiedRows = Array.from({ length: output.height }, (_, y) => movedMask.subarray(y * output.width, (y + 1) * output.width).some(Boolean));
+    expect(occupiedRows.filter(Boolean)).toHaveLength(84);
+    expect(occupiedRows.indexOf(true)).toBe(8);
+    expect(moved.slice(0, 4)).toEqual(new Uint8Array([255, 255, 255, 255]));
+    expect(measured(cache.evaluate({
+      version: version2, taskId: 'task', sourceSha256: prepared.sourceSha256, promptsSha256: prepared.promptsSha256,
+      candidate: encodeGeneralImagePixels(output.width, output.height, moved)!, targetAlpha8Base64: null, frame: aligned,
+    }))).toMatchObject({ pass: true, failures: [] });
   });
 });

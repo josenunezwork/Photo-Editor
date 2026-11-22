@@ -51,6 +51,8 @@ Shipped as source preludes, like the existing three, so the container image is u
 
 ## Not covered
 
-No model was asked to use any of this: whether planners choose the new branch and helpers is unmeasured. Exact export
-size and multi-channel output still need a step outside the source-sized result contract. The marketplace checker in
-`src/lib/marketplace` is still not reachable from the agent.
+The generated Python result remains source-sized. Exact frame size is available through the worker’s typed
+`frame-photo:` experiment, which reads the requested size and derives the transform from the admitted original
+and, for product placement, its retained mask. The recorded transform aligns preservation checks, and Keep
+replays it against the full-resolution document. Multi-channel output and the marketplace checker in
+`src/lib/marketplace` remain outside this experiment contract.

@@ -1,3 +1,4 @@
+import { requestContract } from './requestContract';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from './regionTypes';
@@ -471,18 +472,8 @@ export function generalImageVerifiedCleanBoxes(findings: readonly GeneralImageQu
     .slice(0, LIMITS.maxBoxes);
 }
 
-const COMPOSITE_GROUNDING_GOAL_RE = /\b(?:sit\s+in\s+the\s+room|pasted\s+onto\s+the\s+floor|touch\s+the\s+floor|on\s+the\s+floor|floor\s+(?:contact\s+)?shadows?|contact\s+shadows?|ground(?:ed|ing)?\s+(?:in|on|to)\s+the\s+(?:room|floor|scene)|badly\s+photoshopped|look\s+like\s+one\s+real\s+photo|cut[- ]?out\s+edges?)\b/i;
 const COMPOSITE_SEAM_OBSERVATION_RE = /\b(?:floor|shadow|base|seam|contact|ground(?:ed|ing)?|pasted|float(?:s|ing)?|junction|fringe|rim)\b/i;
 const COMPOSITE_SEAM_CATEGORIES: ReadonlySet<string> = new Set(['contact', 'matte-edge', 'lighting']);
-
-/** True when the active goal (or latest steering direction) requests composite room/floor grounding. */
-export function isCompositeGroundingGoal(goal: string, userDirections: readonly string[] = []): boolean {
-  for (let index = userDirections.length - 1; index >= 0; index -= 1) {
-    const direction = (userDirections[index] ?? '').trim();
-    if (direction) return COMPOSITE_GROUNDING_GOAL_RE.test(direction);
-  }
-  return COMPOSITE_GROUNDING_GOAL_RE.test(goal.trim());
-}
 
 export interface CompositeSubjectSeamBoxOptions {
   readonly maxSlices?: number;
@@ -603,7 +594,7 @@ export function expandCompositeGroundingFindingBoxes(input: CompositeGroundingRe
   const marginPx = personMarginPx ?? GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX;
   const trimIfNeeded = (rects: readonly GeneralImageInspectionRect[]) =>
     personMasks?.length ? trimRectsOutsidePersonMasks(rects, personMasks, width, height, marginPx) : rects;
-  if (!isCompositeGroundingGoal(goal, userDirections) || citedBoxes.length === 0 || !regions?.length) return citedBoxes;
+  if (!requestContract(goal, userDirections).families.includes('composite') || citedBoxes.length === 0 || !regions?.length) return citedBoxes;
   const openFindings = (findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
   const hasSeamFinding = openFindings.some(finding =>
     COMPOSITE_SEAM_CATEGORIES.has(finding.category)

@@ -1,9 +1,10 @@
+import { requestContract } from './requestContract';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
-import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, buildGeneralImageVerifiedCleanMask, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, expandRepeatedPartFindingBoxes, generalImageFindingReach, generalImageMaskCoverageRatio, generalImageMaskRing, generalImageOpenFindingBoxMetadata, generalImageOpenFindingBoxes, generalImageVerifiedCleanBoxes, isCompositeGroundingGoal, resolveGeneralImageFindingScope, subtractDilatedPersonMasks, trimRectsOutsidePersonMasks } from './findingScopedFootprint';
+import { GENERAL_IMAGE_FINDING_SCOPE_LIMITS as LIMITS, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX, buildGeneralImageVerifiedCleanMask, deriveCompositeSubjectSeamBoxes, deriveGeneralImageFindingScopedMask, expandCompositeGroundingFindingBoxes, expandRepeatedPartFindingBoxes, generalImageFindingReach, generalImageMaskCoverageRatio, generalImageMaskRing, generalImageOpenFindingBoxMetadata, generalImageOpenFindingBoxes, generalImageVerifiedCleanBoxes, resolveGeneralImageFindingScope, subtractDilatedPersonMasks, trimRectsOutsidePersonMasks } from './findingScopedFootprint';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from './regionTypes';
 import type { GeneralImageInspectionRect, GeneralImagePixels } from './types';
@@ -182,8 +183,8 @@ describe('finding-scoped repair footprint', () => {
       origin: 'inherited', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'bounded-image-repair',
     };
 
-    expect(isCompositeGroundingGoal('The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor.')).toBe(true);
-    expect(isCompositeGroundingGoal('Remove the red promotional text.')).toBe(false);
+    expect(requestContract('The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor.').families.includes('composite')).toBe(true);
+    expect(requestContract('Remove the red promotional text.').families.includes('composite')).toBe(false);
 
     const directSeam = deriveCompositeSubjectSeamBoxes(lockersAlpha, W, H);
     expect(directSeam.length).toBeGreaterThanOrEqual(2);

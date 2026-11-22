@@ -1,3 +1,4 @@
+import { parseGeneralImageFrameTransform, sameFrameSize } from './framing';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { decodeGeneralImageBytes } from './pixels';
 import { parseGeneralImagePixels } from './protocol';
@@ -45,10 +46,12 @@ export function parseGeneralImageDeliveryGatePrepareResult(value: unknown): Gene
 const isEvaluateVersion = (value: unknown): value is GeneralImageDeliveryGateEvaluateVersion => value === SCHEMA || value === SCHEMA_V2;
 
 export function parseGeneralImageDeliveryGateEvaluateRequest(value: unknown): GeneralImageDeliveryGateEvaluateRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'sourceSha256', 'promptsSha256', 'candidate', 'targetAlpha8Base64'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'sourceSha256', 'promptsSha256', 'candidate', 'targetAlpha8Base64'], optional: ['frame'] });
   const candidate = v ? parseGeneralImagePixels(v.candidate) : null;
   if (!v || !isEvaluateVersion(v.version) || !taskId(v.taskId) || !hash(v.sourceSha256) || !hash(v.promptsSha256) || !candidate || !(v.targetAlpha8Base64 === null || typeof v.targetAlpha8Base64 === 'string' && decodeGeneralImageBytes(v.targetAlpha8Base64, candidate.width * candidate.height))) return null;
-  return Object.freeze({ version: v.version, taskId: v.taskId, sourceSha256: v.sourceSha256, promptsSha256: v.promptsSha256, candidate: Object.freeze(candidate), targetAlpha8Base64: v.targetAlpha8Base64 });
+  const frame = v.frame === undefined ? null : parseGeneralImageFrameTransform(v.frame);
+  if (v.frame !== undefined && (!frame || v.version !== SCHEMA_V2 || v.targetAlpha8Base64 !== null || !sameFrameSize(frame.output, candidate))) return null;
+  return Object.freeze({ version: v.version, taskId: v.taskId, sourceSha256: v.sourceSha256, promptsSha256: v.promptsSha256, candidate: Object.freeze(candidate), targetAlpha8Base64: v.targetAlpha8Base64, ...(frame ? { frame } : {}) });
 }
 
 export function parseGeneralImageDeliveryGateEvaluateResult(value: unknown): GeneralImageDeliveryGateEvaluateResult | null {

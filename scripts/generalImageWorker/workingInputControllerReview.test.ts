@@ -1,3 +1,4 @@
+import { requestContract } from '@/lib/automation/generalImage/requestContract';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, type GeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -24,7 +25,7 @@ const imageService = { provider: 'image-test', model: 'image-model', maxCostMicr
 
 async function run(verdict: 'accept' | 'revise', canonical = true, quality = false, permission: GeneralImageAsset | null = mask, tamper?: (request: GeneralImageModelRequest) => GeneralImageModelRequest, preservationCrops?: readonly GeneralImagePreservationCrop[]) {
   const goal = preservationCrops ? 'Remove the red promotional text. Keep the mailbox exactly as it is.' : 'Adjust the object appearance';
-  const preservation = preservationCrops ? generalImagePreservationRubric(goal) : null;
+  const preservation = preservationCrops ? generalImagePreservationRubric(requestContract(goal)) : null;
   const criticRequests: GeneralImageModelRequest[] = [];
   const registry = new WorkingInputRegistry({ taskId: 'task', source, mask: permission, imageService, policy: GENERAL_IMAGE_TEST_POLICY, expiresAt: Date.now() + 600_000, isCurrent: epoch => epoch === 0 });
   const region: GeneralImageRegionResource = { id: 'region', taskId: 'task', intentEpoch: 0, sourceAssetId: 'source', sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!), maskSha256: await sha256Bytes(new Uint8Array([0,255,0])), width: 3, height: 1, provenance: 'model', modelId: 'sam3.1-multiplex', checkpointSha256: 'c'.repeat(64), version: 1, bounds: { x: 1, y: 0, width: 1, height: 1 }, coverage: 1 / 3, score: 0.9, scoreKind: 'predicted-iou', parentIds: [], overlayPreviewId: null, alpha8Base64: btoa(String.fromCharCode(0,255,0)) };
@@ -78,7 +79,7 @@ async function run(verdict: 'accept' | 'revise', canonical = true, quality = fal
             issues: verdict === 'revise' ? ['Preserve its edge'] : [],
             metRequirementIds: verdict === 'accept' ? ['req-1'] : [],
             unmetRequirementIds: verdict === 'revise' ? ['req-1'] : [],
-            ...(preservation ? { preservationChecks: preservation.checks.map(({ id }) => ({ id, result: 'pass' as const, observation: 'The inspected detail is preserved.' })) } : {}),
+            ...(preservation ? { preservationChecks: preservation.map(({ id }) => ({ id, result: 'pass' as const, observation: 'The inspected detail is preserved.' })) } : {}),
             ...(qualityEvidence ? { qualityEvidence } : {}),
           });
       if (!canonical) return turn;

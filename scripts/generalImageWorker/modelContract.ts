@@ -1,4 +1,5 @@
-import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, GENERAL_IMAGE_RECOLOR_INTENT_RE, type GeneralImagePreservationCheck } from '@/lib/automation/generalImage/preservationRubric';
+import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, requestedGeneralImageFrameSize } from '@/lib/automation/generalImage/framing';
+import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, type GeneralImagePreservationCheck } from '@/lib/automation/generalImage/preservationRubric';
 import { criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
@@ -22,7 +23,8 @@ import { GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID, type GeneralImageLocalRepairInput
 import { GENERAL_IMAGE_CONTINUATION_PARENT_ID } from '@/lib/automation/generalImage/continuationReviewTypes';
 import { getVerifiedContinuationReview, getVerifiedMaskBoundaryReview, getVerifiedOverlayPlateReview, getVerifiedPartialApplicationReview, type VerifiedContinuationReview, type VerifiedOverlayPlateReview, type VerifiedPartialApplicationReview } from './workingInputReview';
 import { isOverlayTextRemovalTask } from './overlayPlateRestore';
-import { isProductSurfaceTextRemovalIntent } from '@/lib/automation/generalImage/overlayTextGuard';
+import { requiresOverlayTextRestoration } from '@/lib/automation/generalImage/overlayTextGuard';
+import { requestContract } from '@/lib/automation/generalImage/requestContract';
 import { buildBeforeAfterOverviewSheet, buildMultiCandidateOverviewSheet, buildRegionOverviewSheet, downsampleOverviewPng } from './overviewSheet';
 import {
   findNearDuplicateMultiPlanBranches,
@@ -314,21 +316,20 @@ export type GeneralImageTaskIntent =
   | 'upscale-detail'
   | 'general';
 
-const ERASE_BACKGROUND_RE = /\b(?:remove|erase|delete|strip|clear)\s+(?:the\s+|all\s+)?(?:white\s+|grey\s+|gray\s+)?background\b/i;
 const ERASE_RECONSTRUCT_RE = /\b(?:remove|erase|delete|strip|wipe|clear)\b.{0,80}\b(?:text|lettering|words?|promo(?:tional)?|badge|logo|seal|sticker|label|watermark|stamp|banner|caption|overlay|mark|tag|sign|object|stain|spot|blemish)\b/i;
 const UPSCALE_DIMENSIONS_RE = /\b(\d{3,5})\s*[×x]\s*(\d{3,5})\b/i;
-const UPSCALE_DETAIL_RE = /\b(?:upscale|enlarge|super[- ]?res(?:olution)?|higher[- ]resolution|high[- ]res)\b|\b\d{3,5}\s*[×x]\s*\d{3,5}\b/i;
-const COMPOSITE_GROUNDING_RE = /\b(?:sit\s+in\s+the\s+room|pasted\s+onto\s+the\s+floor|touch\s+the\s+floor|on\s+the\s+floor|floor\s+(?:contact\s+)?shadows?|contact\s+shadows?|ground(?:ed|ing)?\s+(?:in|on|to)\s+the\s+(?:room|floor|scene)|badly\s+photoshopped|look\s+like\s+one\s+real\s+photo|cut[- ]?out\s+edges?)\b/i;
 const COMPOSITE_REALISM_INTENT_RE = /\b(?:through\s+the\s+(?:\w+\s+)?glass|behind\s+(?:the\s+)?glass|pasted[- ]?(?:in|on)|composite|make\s+(?:it|this|what\s+you\s+see.{0,40})\s+look\s+(?:real|natural|cohesive)|match\s+.{0,60}(?:lighting|colour|color))\b/i;
 
 function classifyIntentText(text: string): GeneralImageTaskIntent {
   const trimmed = text.trim();
   if (!trimmed) return 'general';
-  if (isProductSurfaceTextRemovalIntent(trimmed) || ERASE_RECONSTRUCT_RE.test(trimmed) && !ERASE_BACKGROUND_RE.test(trimmed)) return 'erase-reconstruct';
-  if (UPSCALE_DETAIL_RE.test(trimmed)) return 'upscale-detail';
-  if (GENERAL_IMAGE_RECOLOR_INTENT_RE.test(trimmed)) return 'recolor';
-  if (isGeneralImageGlassContentsIntent(trimmed)) return 'composite-realism';
-  if (COMPOSITE_GROUNDING_RE.test(trimmed)) return 'composite-grounding';
+  const { families, replacesBackground } = requestContract(trimmed);
+  if (replacesBackground) return 'general';
+  if (families.includes('surface-text') || ERASE_RECONSTRUCT_RE.test(trimmed)) return 'erase-reconstruct';
+  if (families.includes('upscale')) return 'upscale-detail';
+  if (families.includes('recolor')) return 'recolor';
+  if (families.includes('glass')) return 'composite-realism';
+  if (families.includes('composite')) return 'composite-grounding';
   if (COMPOSITE_REALISM_INTENT_RE.test(trimmed)) return 'composite-realism';
   return 'general';
 }
@@ -343,6 +344,7 @@ function activeIntentText(goal: string, userDirections: readonly string[] = []):
 
 /** Classifies a task goal (and newest steering directions) into its prompt-routing intent class. */
 export function classifyGeneralImageTaskIntent(goal: string, userDirections: readonly string[] = []): GeneralImageTaskIntent {
+  if (requestContract(goal, userDirections).replacesBackground) return 'general';
   return classifyIntentText(activeIntentText(goal, userDirections));
 }
 
@@ -643,7 +645,8 @@ function evaluateOverlayTextPlateInspection(
   overlayPlateReview: VerifiedOverlayPlateReview | null,
 ): OverlayTextPlateInspectionState | null {
   if (request.role !== 'critic' || !request.shareEvidence) return null;
-  if (overlayPlateReview === null && !isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return null;
+  const contract = requestContract(request.goal, request.userDirections);
+  if (contract.replacesBackground || overlayPlateReview === null && !requiresOverlayTextRestoration(contract)) return null;
   const source = request.assets.find(asset => asset.role === 'source');
   const width = overlayPlateReview?.width ?? source?.width ?? 1;
   const height = overlayPlateReview?.height ?? source?.height ?? 1;
@@ -803,7 +806,7 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
     case 'composite-grounding':
       return ` Intent: composite room grounding.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary and answer these concrete questions per crop in sourceComparison.requirements[].candidateObservation rather than giving a general impression: (1) Does the object cast a contact shadow onto the floor matching the light direction — darkest right where the base meets the floor and fading smoothly across the floor texture — or is the shadow missing, barely visible, detached, or a hard black band/outline covering the object's own lower metal? (2) Does the subject's exterior lighting, contrast, and colour temperature visibly match the room compared side by side against the 100% source crop, or is it virtually unchanged / still flat and mismatched? (3) Do the outer edges sit naturally in the scene without harsh pasted-on cutout edges or obscured surface/interior detail? Verify that visible contents inside the glass panes match the source. Check the Composite inspection crops when present: trace the base from end to end for gaps and sudden steps, compare any darker patch with the same source material beside it, and follow nearby people's silhouettes including hems and shoes for pale floor rims. If the contact shadow is missing, barely changed, detached, or a hard black band, the subject lighting shows no clear shift from source, or a crop confirms a panel blotch or pale person rim, you MUST return verdict revise and cite the affected location in issues.`;
     case 'erase-reconstruct':
-      if (isProductSurfaceTextRemovalIntent(activeIntentText(request.goal, request.userDirections))) {
+      if (requestContract(request.goal, request.userDirections).families.includes('surface-text')) {
         return ' Intent: remove lettering from a product surface. Compare matched native crops on every requested surface. Check each requested number, character or word for residue. Check the paint or texture beneath it, and verify the nearby seams, plate borders, locks and other markings against the source. At native size, return revise if any of the requested glyphs remain, if the surrounding structure has moved, or if the fill has a bright or dark patch.';
       }
       return ` Intent: erase and reconstruct.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary at the exact coordinates where the removed mark sat: (1) Check for ghost outlines at 100% — faint desaturated grey/pink letter traces, embossed edges, leftover red flecks, drop-shadow remnants, or broken border specks on the surface or background. (2) Verify the erased area shows continuous underlying surface texture (uninterrupted painted metal, brushed doors, seams, or spotless uniform background) with no grey patch border; when Flat-panel uniformity reports status=uneven (elevated inside variance or luminance shift versus the surrounding smooth panel), inspect that flat panel closely at 100% for faint grey drop-shadow blotches or tonal patching. (3) Confirm legitimate original signage, plates, numbers, and locks remain sharp and legible with no garbled AI lettering. If ANY 100% crop shows ghost outlines, residual flecks, broken border specks, uneven grey shadow blotches on a flat panel, or garbled original signage, return verdict revise naming the exact location in issues; if the 100% crops show clean complete removal with zero ghost outlines or surrounding damage, return verdict accept with empty issues.`;
@@ -898,7 +901,7 @@ function overlayLocalFirst(request: GeneralImageModelRequest, pythonTools: Gener
   return request.role === 'planner'
     && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
     && request.remainingExperiments > 0
-    && isOverlayTextRemovalTask([activeIntentText(request.goal, request.userDirections)])
+    && isOverlayTextRemovalTask([request.goal, ...request.userDirections])
     && (!request.imageServicesAllowed || imageServicePrefersLocalOverlay(request.imageService));
 }
 
@@ -924,14 +927,14 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
     : '';
   switch (intent) {
     case 'erase-reconstruct': {
-      if (isProductSurfaceTextRemovalIntent(activeIntentText(request.goal, request.userDirections))) {
+      if (requestContract(request.goal, request.userDirections).families.includes('surface-text')) {
         const overprint = hasToolkit
           ? ` If the source shows a translucent overprint crossing the requested surface, recover the underlying seams and paint before removing the product's own glyphs. Apply the following recovery steps only to the verified overprint strokes on the requested surface.${LOCAL_OVERLAY_RECOVERY_GUIDANCE} Use the reviewed recovery as the base for removing any remaining glyphs on that surface.`
           : '';
         return ` Intent: remove lettering from a product surface. Inspect every target at native size to locate its printed or embossed glyphs, including numbers and original words on the requested surface. Admit a tight editable region around those glyphs and their antialiasing. Keep the door seams, locks and plate borders in place and preserve markings on other surfaces.${overprint} Reconstruct each requested glyph area from clean samples of the same surface or plate on device when the texture is simple. For complex texture, use a bounded image edit only if already authorized. Inspect the cleared lettering and each adjacent structural edge before finishing.`;
       }
       const badgeGuidance = ` Intent: erase and reconstruct. For a corner badge, logo, seal, sticker or caption on a near-uniform backdrop, start with an on-device fill sampled from the clean surroundings. Protect the product and grow small fleck repairs 4–6 px away from it. Use image-edit only if the on-device result fails the gate or requires textured reconstruction.${badgeFleckLocalOnlyNote}`;
-      if (!isOverlayTextRemovalTask([activeIntentText(request.goal, request.userDirections)])) return badgeGuidance;
+      if (!isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return badgeGuidance;
       const strokeGuidance = ` In the edit prompt, describe the content plainly and accurately, for example "the red promotional text 'CUSTOM' printed over this product photo". Keep the product's own surface and lettering intact, including original seams, doors and hardware. Describe the unmarked surface that replaces the overlay. If the service refuses on safety or policy grounds, prefer on-device work (unmix_overlay_text and plate restore when available) over rephrasing and resending. Text masks must cover anti-aliasing and drop shadows. General working regions can be dilated by 8 px or more at 1000 px. Use the tighter stroke footprint supplied for local-first experiments and for the image service. Use supplied grown regions directly and do not double-dilate.`;
       if (!hasToolkit) return badgeGuidance + strokeGuidance;
       const route = overlayLocalFirst(request, pythonTools) ? LOCAL_FIRST_OVERLAY_GUIDANCE : PAID_FIRST_OVERLAY_GUIDANCE;
@@ -2105,8 +2108,8 @@ function compactContractPreviews(
               assetId: fullCand.assetId,
               role: 'candidate',
               ...(candView ? { viewId: candView.viewId } : {}),
-              sourceWidth: sourceAsset?.width ?? fullCand.width,
-              sourceHeight: sourceAsset?.height ?? fullCand.height,
+              sourceWidth: candView?.width ?? fullCand.width,
+              sourceHeight: candView?.height ?? fullCand.height,
             },
             width: sheet.width,
             height: sheet.height,
@@ -2212,9 +2215,10 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const currentRegions = currentRegionInputContext(request);
   const multiPlan = multiPlanPlanning(request);
   const batchReview = batchReviewContext(request);
-  const batchPreservation = batchReview && request.preservationReview ? generalImagePreservationRubric(request.goal, request.userDirections) : null;
+  const contract = requestContract(request.goal, request.userDirections);
+  const batchPreservation = batchReview && request.preservationReview ? generalImagePreservationRubric(contract) : [];
   const originalReference = originalReferencePlanning(request, workingInputAllowed(request), repair !== null);
-  const preservationChecks = criticPreservationChecks(request);
+  const preservationChecks = criticPreservationChecks(request, contract);
   const admittedPreviews = (request.shareEvidence ? request.previews : []).filter(preview => (preview.assetId !== GENERAL_IMAGE_CURRENT_ASSET_ID || currentRegionInputContext(request) !== null || workingInputAllowed(request)) && (preview.assetId !== GENERAL_IMAGE_REPAIR_ASSET_ID || repair !== null || localRepair !== null) && (preview.assetId !== GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID || localRepair?.parentAssetId === GENERAL_IMAGE_REPAIR_PARENT_ASSET_ID));
   const previews = compactContractPreviews(request, admittedPreviews, quality);
   const hasRecolorToolkit = request.role === 'planner'
@@ -2249,8 +2253,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     (request.role === 'planner' && preparation?.ready === true && methodsInPlay(request) ? METHOD_REGION_PREPARATION_GUIDANCE : ''),
     (continuation?CONTINUATION_REVIEW_GUIDANCE:''),
     (quality ? QUALITY_REVIEW_GUIDANCE : ''),
-    criticPreservationGuidance(preservationChecks),
-    batchPreservation ? ` Use these checks to triage every candidate on the contact sheet. Report visible failures in the candidate's issues and request a native pair before treating an obscured detail as sound.\n${formatGeneralImagePreservationRubric(batchPreservation.checks)}` : '',
+    criticPreservationGuidance(preservationChecks, contract.protected),
+    batchPreservation.length ? ` Use these checks to triage every candidate on the contact sheet. Report visible failures in the candidate's issues and request a native pair before treating an obscured detail as sound.\n${formatGeneralImagePreservationRubric(batchPreservation, contract.protected)}` : '',
     priorOpenFindingsGuidance(request, quality !== null),
     (repair ? REPAIR_PLANNER_GUIDANCE : ''),
     localizedPythonRepairGuidance(request, repair, originalReference?.actionAvailableNow === true && originalReference.targets.includes(GENERAL_IMAGE_REPAIR_ASSET_ID)),

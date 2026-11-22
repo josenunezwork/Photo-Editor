@@ -68,6 +68,7 @@ export interface GeneralImageCanvasResultProps {
   readonly options?: ReactNode;
   readonly reviewRef?: Ref<GeneralImageCanvasReview | null>;
   readonly candidateId: string;
+  readonly framed?: boolean;
   readonly pixels: GeneralImagePixels;
   /** The document the result was made from; the layer shows only over that document. */
   readonly documentId: string;
@@ -310,6 +311,7 @@ function containComparisonKeys(event: KeyboardEvent<HTMLElement>): void {
 
 interface ResultPicture {
   readonly candidateId: string;
+  readonly framed?: boolean;
   readonly pixels: GeneralImagePixels;
   readonly capture: GeneralImageCapture | null;
   readonly slot: 0 | 1;
@@ -326,7 +328,8 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
   onDecoded: (picture: ResultPicture | null) => void;
 }) {
   const image = useRef<HTMLImageElement>(null);
-  const { capture, pixels } = picture;
+  const { pixels } = picture;
+  const capture = picture.framed ? null : picture.capture;
   const area = useGeneralImageAreaPreview(capture, pixels);
   const downscaled = capture?.scaledPhoto?.downscaled;
   const scaled = useGeneralImageScaledPreview(capture, area.areaEdit ? null : pixels);
@@ -355,7 +358,7 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
     : `inset(0 0 0 ${String(before ? 100 : split)}%)`;
   return <>
     <img ref={image} aria-hidden={!shown || undefined} alt={shown ? COPY.resultAlt : ''} src={url} draggable={false}
-      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${downscaled ? '' : ' checkerboard'}`}
+      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${picture.framed ? ' bg-canvas object-contain' : downscaled ? '' : ' checkerboard'}`}
       style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden' }} />
     {shown && native.url && native.rect ? <img data-general-image-native-detail="true" alt="" src={native.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(native.rect, documentSize), clipPath: generalImageAreaClipPath(native.rect, documentSize.width, split, before) }} /> : null}
   </>;
@@ -365,7 +368,7 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange, onSwapPendingChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange, onSwapPendingChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -377,9 +380,9 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixe
   const [showKeepProgress, setShowKeepProgress] = useState(false);
   const keepProgress = useGeneralImageKeepProgress(showKeepProgress);
   const [displayed, setDisplayed] = useState<ResultPicture | null>(null);
-  const [requested, setRequested] = useState<ResultPicture>({ candidateId, pixels, capture: sourceCapture, slot: 0 });
-  if (requested.candidateId !== candidateId || requested.pixels !== pixels || requested.capture !== sourceCapture) {
-    setRequested({ candidateId, pixels, capture: sourceCapture, slot: displayed?.slot === 0 ? 1 : 0 });
+  const [requested, setRequested] = useState<ResultPicture>({ candidateId, framed, pixels, capture: sourceCapture, slot: 0 });
+  if (requested.candidateId !== candidateId || requested.pixels !== pixels || requested.framed !== framed || requested.capture !== sourceCapture) {
+    setRequested({ candidateId, framed, pixels, capture: sourceCapture, slot: displayed?.slot === 0 ? 1 : 0 });
   }
   const areaEdit = sourceCapture?.areaEdit ?? null;
   const areaFrame = areaEdit ? generalImageAreaCropFrame(areaEdit.cropRect, { width: areaEdit.documentWidth, height: areaEdit.documentHeight }) : null;
@@ -443,7 +446,9 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, pixe
     const timer = window.setTimeout(() => setRevealState('settled'), REVEAL_WIPE_FALLBACK_MS);
     return () => window.clearTimeout(timer);
   }, [displayed, holdReveal, reducedMotion, revealState]);
-  const matches = (picture: ResultPicture) => areaEdit
+  const matches = (picture: ResultPicture) => picture.framed
+    ? openDocument !== null && openDocument.id === documentId
+    : areaEdit
     ? generalImageResultMatchesAreaDocument(openDocument, documentId, areaEdit, picture.pixels) && areaFrame !== null
     : (scaledPhoto !== null && generalImageResultMatchesScaledDocument(openDocument, documentId, scaledPhoto, picture.pixels))
       || resultMatchesDocument(openDocument, documentId, picture.pixels);

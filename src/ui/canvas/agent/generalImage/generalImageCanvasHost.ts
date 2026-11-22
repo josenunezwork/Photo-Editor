@@ -1,3 +1,5 @@
+import { sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
+import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
@@ -583,6 +585,7 @@ type CompositionLayer = GeneralImageNativeAdjustmentLayer;
  */
 type VerifiedKeepScope =
   | Readonly<{ kind: 'keep-local-upscale'; receipt: GeneralImageUpscaleKeep }>
+  | Readonly<{ kind: 'keep-local-frame'; receipt: GeneralImageFrameKeep; output: { width: number; height: number } }>
   | Readonly<{
       kind: 'canonical-region';
       canonicalRegionKey: string;
@@ -829,6 +832,13 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         || !verifyGeneralImageUpscaleKeep(receipt, receipt.binding, source, receipt.pixels)
         || input.draft.width !== receipt.pixels.width || input.draft.height !== receipt.pixels.height) {
         throw new Error('Keep refused: the local enlargement receipt is invalid.');
+      }
+    } else if (input.scope.kind === 'keep-local-frame') {
+      const { receipt, output } = input.scope;
+      const source = capturePixels.get(receipt.binding);
+      if (!source || !verifyGeneralImageFrameKeep(receipt, receipt.binding, source, receipt.pixels)
+        || !sameFrameSize(input.draft, output) || !sameFrameSize(output, receipt.requestedSize ?? input.target)) {
+        throw new Error('Keep refused: the local framing receipt is invalid.');
       }
     } else if (input.scope.kind === 'keep-local-program') {
       if (!verifyGeneralImageLocalProgramKeepScope(input.scope.localProgramScope, input.scope.localProgramKeep)) {
@@ -1614,7 +1624,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     },
     deferCanonicalRegion,
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, upscaleKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
+    publish: async ({ binding, pixels, name, form, upscaleKeep, frameKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
       mutation?: Parameters<GeneralImageCanvasPort['publish']>[1]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
@@ -1658,7 +1668,13 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let resolvedCanonicalKey: string | null = null;
         let verifiedWholePhotoFlag: GeneralImageWholePhotoFlag | null = null;
         let verifiedLocalProgramScope: GeneralImageLocalProgramKeepScope | null = null;
-        if (upscaleKeep !== undefined) {
+        const frameSize = frameKeep?.requestedSize ?? { width: target.width, height: target.height };
+        if (frameKeep !== undefined) {
+          const source = capturePixels.get(binding);
+          if (requiresCanonicalRegion || upscaleKeep || form !== 'replacement' || !source || wholePhotoScope || localProgramKeep
+            || !verifyGeneralImageFrameKeep(frameKeep, binding, source, pixels)
+            || Math.max(frameSize.width, frameSize.height) > compositor.caps.maxTextureSize) return Object.freeze({ status: 'invalid' as const });
+        } else if (upscaleKeep !== undefined) {
           const fullPhoto = fullPhotoPixels.get(binding);
           if (requiresCanonicalRegion || scaled !== null || form !== 'replacement' || !fullPhoto
             || wholePhotoScope || localProgramKeep || !verifyGeneralImageUpscaleKeep(upscaleKeep, binding, fullPhoto, pixels)
@@ -1734,7 +1750,34 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let layerOffset: { x: number; y: number } = { x: 0, y: 0 };
         let publishedForm: GeneralImagePublicationForm = form;
 
-        if (area !== null) {
+        if (frameKeep !== undefined) {
+          const fullWidth = target.width, fullHeight = target.height;
+          try {
+            const native = new Uint8Array(checkedRgba8BufferByteLength(fullWidth, fullHeight));
+            const read = createDocumentRectReaderAsync(compositor, target, signal);
+            const rows = Math.max(1, Math.floor(262_144 / fullWidth));
+            for (let y = 0; y < fullHeight; y += rows) {
+              const strip = await read({ x: 0, y, width: fullWidth, height: Math.min(rows, fullHeight - y) });
+              if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              if (!sourceIsCurrent(capture, useEditorStore.getState(), compositor, environment.generation())) return Object.freeze({ status: 'stale' as const });
+              native.set(strip, y * fullWidth * 4);
+            }
+            const source = { width: fullWidth, height: fullHeight, data: native };
+            const matte = generalImageRetainedFrameMatte(frameKeep);
+            candidate = new Uint8Array(checkedRgba8BufferByteLength(frameSize.width, frameSize.height));
+            const renderRows = Math.max(1, Math.floor(65_536 / frameSize.width));
+            for (let y = 0; y < frameSize.height; y += renderRows) {
+              const strip = { y, height: Math.min(renderRows, frameSize.height - y) };
+              candidate.set(renderGeneralImageFrame(source, frameSize, frameKeep.transform, matte, strip), y * frameSize.width * 4);
+              await yieldCanvasHostSlice();
+              if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+            }
+          } catch {
+            return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });
+          }
+          layerWidth = frameSize.width;
+          layerHeight = frameSize.height;
+        } else if (area !== null) {
           if (target.width !== area.plan.documentWidth || target.height !== area.plan.documentHeight
             || pixels.width !== area.plan.requestWidth || pixels.height !== area.plan.requestHeight) {
             return Object.freeze({ status: 'invalid' as const });
@@ -2018,7 +2061,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           pixelLockVerdict = verdict;
         }
-        const keepScope: VerifiedKeepScope = upscaleKeep ? Object.freeze({ kind: 'keep-local-upscale', receipt: upscaleKeep })
+        const keepScope: VerifiedKeepScope = frameKeep ? Object.freeze({ kind: 'keep-local-frame', receipt: frameKeep, output: frameSize })
+          : upscaleKeep ? Object.freeze({ kind: 'keep-local-upscale', receipt: upscaleKeep })
           : activeCanonicalRegion !== null && resolvedCanonicalKey !== null && pixelLockVerdict !== undefined
           ? Object.freeze({
               kind: 'canonical-region' as const,
@@ -2048,9 +2092,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         // A full replacement hides source roots so transparent output pixels are not refilled; an area overlay keeps roots visible.
         const hiddenSource = publishedForm === 'replacement' ? { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) } : target;
         // Scale canvas metadata with the regular geometry plan. The hidden source layers retain their native resources.
-        const metadataSource = upscaleKeep ? { ...target, layers: [], activeLayerId: null } : null;
+        const metadataSource = upscaleKeep || frameKeep && !sameFrameSize(target, frameSize)
+          ? { ...target, layers: [], activeLayerId: null } : null;
         const geometry = metadataSource
-          ? planDocumentGeometry(metadataSource, { kind: 'scale-image', width: pixels.width, height: pixels.height })
+          ? planDocumentGeometry(metadataSource, frameKeep
+            ? { kind: 'resize-canvas', ...frameSize, anchor: 'top-left' }
+            : { kind: 'scale-image', width: pixels.width, height: pixels.height })
           : null;
         if (geometry && geometry.kind !== 'planned') return Object.freeze({ status: 'invalid' as const });
         const documentForDraft = geometry ? { ...geometry.after, layers: hiddenSource.layers, activeLayerId: hiddenSource.activeLayerId } : hiddenSource;

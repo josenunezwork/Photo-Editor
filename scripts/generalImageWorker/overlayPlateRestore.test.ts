@@ -31,6 +31,12 @@ describe('isOverlayTextRemovalTask', () => {
     expect(isOverlayTextRemovalTask(['Make it clean', 'LOCAL EDIT: Erase the red CUSTOM overlay across the mailbox.'])).toBe(true);
   });
 
+  it('does not narrow a backdrop replacement to text strokes when the proposed edit mentions caption removal', () => {
+    expect(isOverlayTextRemovalTask(['Remove the caption.', 'Replace the backdrop with white.'], ['Erase the red caption.'])).toBe(false);
+    expect(isOverlayTextRemovalTask(['Remove the text from the mailbox door.'], ['Erase the red text overlay.'])).toBe(false);
+    expect(isOverlayTextRemovalTask(['Clean up this photo.'], ['Erase the red text overlay.'])).toBe(true);
+  });
+
   it('does not match corner badges without text, glass realism, composites, recolors, upscales, or background removals', () => {
     expect(isOverlayTextRemovalTask(['Remove the old logo badge. Keep the locker exactly as it is.'])).toBe(false);
     expect(isOverlayTextRemovalTask(['Remove the white background.'])).toBe(false);

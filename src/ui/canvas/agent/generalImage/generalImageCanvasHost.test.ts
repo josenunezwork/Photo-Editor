@@ -1,3 +1,5 @@
+import { issueGeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
+import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { issueGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -93,6 +95,40 @@ describe('general image canvas host', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document).toMatchObject({ width: 10, height: 8 });
     expect(install).toHaveBeenCalledTimes(2);
+  });
+
+  it('replays a captured frame, refuses forged publication receipts and undoes in one command', async () => {
+    const nativeSize = { width: 6, height: 4 };
+    const output = { width: 4, height: 3 };
+    const layer = createRasterLayer({ id: 'base', name: 'Source', ...nativeSize });
+    const document = createDocument({ id: 'frame', name: 'Source', ...nativeSize, layers: [layer], activeLayerId: layer.id });
+    useEditorStore.getState().setDocument(document);
+    const install = vi.fn(() => true);
+    useEditorStore.setState({ resourceBridge: { installLayerPixelsChecked: install, disposeLayer: vi.fn() } as unknown as LayerResourceBridge });
+    const native = new Uint8Array(6 * 4 * 4);
+    for (let i = 0; i < 24; i++) native.set([i * 10, 30, 100, 255], i * 4);
+    const compositor = { ...compositorWithPixels(6, 4, native), caps: { maxTextureSize: 4096 } };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const signal = new AbortController().signal;
+    const { asset, binding } = (await port.capture(signal))!;
+    const transform = planGeneralImageFrame(nativeSize, output, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 }, null)!;
+    const previewBytes = new Uint8Array(4 * 3 * 4).fill(120);
+    const pixels = Object.freeze(encodeGeneralImagePixels(4, 3, previewBytes)!);
+    const frameKeep = issueGeneralImageFrameKeep({ binding, source: asset, pixels, transform, requestedSize: output, subjectMask: null });
+    const request = { binding, pixels, name: 'Frame', form: 'replacement' as const, signal };
+    await expect(port.publish({ ...request, frameKeep: { ...frameKeep } })).resolves.toMatchObject({ status: 'invalid' });
+    await expect(port.publish({ ...request, frameKeep, areaEdit: true })).resolves.toMatchObject({ status: 'invalid' });
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(await port.publish({ ...request, frameKeep })).toMatchObject({ status: 'published' });
+    const expected = renderGeneralImageFrame({ ...nativeSize, data: native }, output, transform, null);
+    expect(install.mock.calls[0]).toContainEqual(expected);
+    expect(expected).not.toEqual(previewBytes);
+    expect(useEditorStore.getState().document).toMatchObject(output);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toMatchObject({ ...nativeSize, layers: [layer] });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('captures the current selection as an immutable editable mask with the source witness', async () => {

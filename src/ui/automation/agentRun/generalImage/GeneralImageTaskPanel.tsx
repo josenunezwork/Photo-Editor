@@ -965,7 +965,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
         const admitted = keptUndo.admit(historyBefore, publication.layerId);
-        if (admitted && selected.upscale) {
+        if (admitted && (selected.upscale || selected.frame)) {
           const editor = useEditorStore.getState();
           if (editor.viewportFollowsCanvas) editor.fitToWindow();
         }
@@ -1471,6 +1471,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const scaledRasterResult = Boolean(
     sourceCapture?.scaledPhoto?.downscaled
       && selected
+      && !selected.frame
       && !selected.composition
       && !selected.nativeAdjustmentStep
       && !selected.stagedCompositionId
@@ -2012,7 +2013,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={view.taskId}
         reviewRef={canvasReviewRef}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
-        candidateId={selected.id} pixels={selected.upscale ? selected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
+        candidateId={selected.id} framed={selected.frame !== undefined} pixels={selected.upscale || selected.frame ? selected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         holdReveal={holdReveal}
         keeping={view.phase === 'publishing'}

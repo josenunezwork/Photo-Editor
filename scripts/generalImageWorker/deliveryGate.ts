@@ -1,3 +1,5 @@
+import { sameFrameSize } from '@/lib/automation/generalImage/framing';
+import { renderGeneralImageFrame, warpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import { runWorkerRaster } from './computePool';
 import { cleanSamMask } from './samMaskCleanup';
 import { createHash } from 'node:crypto';
@@ -7,7 +9,7 @@ import { parseGeneralImageDeliveryGatePrepareRequest, parseGeneralImageDeliveryG
 import { GENERAL_IMAGE_DELIVERY_GATE_INCLUDES_PERSON_NOTE, GENERAL_IMAGE_DELIVERY_GATE_REGIONAL_PEOPLE_NOTE } from '@/lib/automation/generalImage/deliveryGateCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as SCHEMA_V2, GENERAL_IMAGE_DELIVERY_GATE_DEFAULT_PRODUCT_PROMPTS as DEFAULT_PROMPTS, GENERAL_IMAGE_DELIVERY_GATE_LIMITS, type GeneralImageDeliveryGateStatus, type GeneralImageDeliveryGatePrepareRequest, type GeneralImageDeliveryGatePrepareResult, type GeneralImageDeliveryGateEvaluateRequest, type GeneralImageDeliveryGateEvaluateResult, type GeneralImageDeliveryGateInstance, type GeneralImageDeliveryGateCheck } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, SAM31_MAX_TEXT_CANDIDATES, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
-import { IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
+import { IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_VERSION, evaluateIdentityGate, type IdentityInstance } from './identityGate';
 
 export interface DeliveryGateSegmenter { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; readonly failed?: boolean }
 export const DELIVERY_GATE_ADMISSION = Object.freeze({ minScore: 0.8, minArea: 5e-4, minPersonPx: 32, maxArea: 0.6, maxPersonArea: 1.0, dedupeIou: 0.85, maxPerKind: Object.freeze({ product: 12, person: 4 }) });
@@ -129,11 +131,21 @@ export class GeneralImageDeliveryGateCache {
     this.touch(key, entry);
     const candidate = decodeGeneralImagePixels(request.candidate);
     if (!candidate) throw new DeliveryGateUnavailableError();
-    const dimensionsMatch = request.candidate.width === entry.width && request.candidate.height === entry.height;
+    const frame = request.frame;
+    const aligned = frame && sameFrameSize(frame.source, entry) && sameFrameSize(frame.output, request.candidate) && request.targetAlpha8Base64 === null ? frame : null;
+    const size = aligned?.output ?? entry;
+    const dimensionsMatch = (!frame || aligned !== null) && sameFrameSize(request.candidate, size);
+    const source = aligned ? renderGeneralImageFrame({ width: entry.width, height: entry.height, data: entry.source }, size, aligned, null) : entry.source;
+    let clippedPerson = false;
+    const alignedInstances = aligned ? entry.instances.map(instance => {
+      const { mask, retained } = warpGeneralImageFrameMask(instance.mask, aligned);
+      if (instance.kind === 'person' && (retained < 0.99 || !mask.some(Boolean))) clippedPerson = true;
+      return { ...instance, mask };
+    }) : entry.instances;
     const target = request.targetAlpha8Base64 === null ? null : decodeGeneralImageBytes(request.targetAlpha8Base64, request.candidate.width * request.candidate.height);
     if (request.targetAlpha8Base64 !== null && !target) throw new DeliveryGateUnavailableError();
-    const personInstances = entry.instances.filter(instance => instance.kind === 'person');
-    const instances: IdentityInstance[] = entry.instances.map(instance => {
+    const personInstances = alignedInstances.filter(instance => instance.kind === 'person');
+    const instances: IdentityInstance[] = alignedInstances.map(instance => {
       let overlap = 0;
       // Only products can be exempted as recolour targets; people remain protected even when a harmonisation mask covers them,
       // and a product mask overlapping a detected person (>= 30%) is never exempted in targetInstanceIds.
@@ -153,7 +165,10 @@ export class GeneralImageDeliveryGateCache {
       return { id: instance.id, kind: instance.kind, mask: instance.mask, role: instance.kind === 'product' && !overlapsPerson && overlap >= instance.area * 0.5 ? 'target' : 'protected' };
     });
     // Equal byte counts do not prove equal grids; the core accepts only buffers and needs a size refusal here.
-    const result = evaluateIdentityGate({ source: entry.source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: entry.width, height: entry.height, instances, targetMask: dimensionsMatch ? target : null });
+    const comparison = evaluateIdentityGate({ source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: size.width, height: size.height, instances, targetMask: dimensionsMatch ? target : null }, aligned ? { hardRules: { ...IDENTITY_GATE_HARD_RULES, productLettering: true } } : undefined);
+    const result = clippedPerson && !comparison.failures.includes('person-identity')
+      ? { ...comparison, pass: false, failures: [...comparison.failures, 'person-identity'], reasons: [...comparison.reasons, 'A detected person is clipped by the new frame.'] }
+      : comparison;
     const unmeasured: Partial<Record<GeneralImageDeliveryGateCheck, string>> = {};
     for (const check of ['product-hue', 'product-lettering', 'person-identity'] as const) {
       const reason = result.metrics.unmeasured[check];
@@ -209,5 +224,5 @@ export function parseDeliveryGateOperation(path: string, value: unknown) {
     return input ? { kind: 'prepare' as const, taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, signal: AbortSignal) => cache.prepare(input, signal) } : null;
   }
   const input = parseGeneralImageDeliveryGateEvaluateRequest(value);
-  return input ? { kind: 'evaluate' as const, taskId: input.taskId, run: (cache: GeneralImageDeliveryGateCache, _signal: AbortSignal) => cache.evaluate(input) } : null;
+  return input ? { kind: 'evaluate' as const, taskId: input.taskId, input, run: (cache: GeneralImageDeliveryGateCache, _signal: AbortSignal) => cache.evaluate(input) } : null;
 }

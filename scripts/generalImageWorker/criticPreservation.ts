@@ -1,12 +1,13 @@
 import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, type GeneralImagePreservationCheck, type GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
+import { requestContract, type GeneralImageRequestContract } from '@/lib/automation/generalImage/requestContract';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 
-export function criticPreservationChecks(request: GeneralImageModelRequest): readonly GeneralImagePreservationCheck[] {
+export function criticPreservationChecks(request: GeneralImageModelRequest, contract?: GeneralImageRequestContract): readonly GeneralImagePreservationCheck[] {
   if (request.role !== 'critic' || !request.preservationReview || !request.shareEvidence || request.batchReview) return [];
   if (!request.previews.some(view => view.role === 'source' && !view.crop)
     || !request.previews.some(view => view.role === 'candidate' && !view.crop)) return [];
-  return generalImagePreservationRubric(request.goal, request.userDirections)?.checks ?? [];
+  return generalImagePreservationRubric(contract ?? requestContract(request.goal, request.userDirections));
 }
 
 export function criticPreservationSchema(checks: readonly GeneralImagePreservationCheck[]) {
@@ -23,9 +24,9 @@ export function criticPreservationSchema(checks: readonly GeneralImagePreservati
   };
 }
 
-export function criticPreservationGuidance(checks: readonly GeneralImagePreservationCheck[]): string {
+export function criticPreservationGuidance(checks: readonly GeneralImagePreservationCheck[], protectedDetails: readonly string[]): string {
   if (checks.length === 0) return '';
-  return ` Preservation checklist (sourceComparison.preservationChecks). ${formatGeneralImagePreservationRubric(checks)}\nAny fail requires revise or reject, with the repair location in issues and a localized finding where supported. If the only unresolved checks are unclear, use uncertain. Accept only after every check passes and the task requirements are met.`;
+  return ` Preservation checklist (sourceComparison.preservationChecks). ${formatGeneralImagePreservationRubric(checks, protectedDetails)}\nAny fail requires revise or reject, with the repair location in issues and a localized finding where supported. If the only unresolved checks are unclear, use uncertain. Accept only after every check passes and the task requirements are met.`;
 }
 
 export function readCriticPreservationChecks(value: unknown, checks: readonly GeneralImagePreservationCheck[]) {

@@ -1,0 +1,115 @@
+import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
+import { readExactDataRecord } from '@/lib/automation/core/exactData';
+import type { Size } from '@/lib/marketplace/types';
+import { generalImageByteLength } from './pixels';
+import type { GeneralImageRequestContract } from './requestContract';
+import { GENERAL_IMAGE_LIMITS, type GeneralImagePixels, type GeneralImageSourceBinding } from './types';
+
+export const GENERAL_IMAGE_FRAME_PROGRAM_PREFIX = 'frame-photo:';
+
+export type GeneralImageFrameOperation =
+  | Readonly<{ kind: 'product'; regionId: string; fill: number }>
+  | Readonly<{ kind: 'crop'; centerX: number; centerY: number; zoom: number; rotation: number }>;
+
+/** Inverse placement in pixel-edge coordinates. The source grid belongs to the admitted preview. */
+export interface GeneralImageFrameTransform {
+  readonly source: Size;
+  readonly output: Size;
+  readonly centerX: number;
+  readonly centerY: number;
+  readonly scale: number;
+  readonly rotation: number;
+}
+
+function bounded(value: unknown, low: number, high: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
+}
+
+function frameSize(value: unknown): Size | null {
+  const size = readExactDataRecord(value, { required: ['width', 'height'] });
+  return size && typeof size.width === 'number' && typeof size.height === 'number'
+    && generalImageByteLength(size.width, size.height) !== null ? { width: size.width, height: size.height } : null;
+}
+
+export function parseGeneralImageFrameOperation(program: string): GeneralImageFrameOperation | null {
+  if (!program.startsWith(GENERAL_IMAGE_FRAME_PROGRAM_PREFIX) || program.length > 256) return null;
+  let raw: unknown;
+  try { raw = JSON.parse(program.slice(GENERAL_IMAGE_FRAME_PROGRAM_PREFIX.length)); } catch { return null; }
+  const product = readExactDataRecord(raw, { required: ['kind', 'regionId', 'fill'] });
+  if (product?.kind === 'product' && typeof product.regionId === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(product.regionId)
+    && bounded(product.fill, 0.3, 0.98)) return { kind: 'product', regionId: product.regionId, fill: product.fill };
+  const crop = readExactDataRecord(raw, { required: ['kind', 'centerX', 'centerY', 'zoom', 'rotation'] });
+  return crop?.kind === 'crop' && bounded(crop.centerX, 0, 1) && bounded(crop.centerY, 0, 1)
+    && bounded(crop.zoom, 1, 4) && bounded(crop.rotation, -45, 45)
+    ? { kind: 'crop', centerX: crop.centerX, centerY: crop.centerY, zoom: crop.zoom, rotation: crop.rotation } : null;
+}
+
+export function parseGeneralImageFrameTransform(value: unknown): GeneralImageFrameTransform | null {
+  const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'] });
+  const source = v && frameSize(v.source), output = v && frameSize(v.output);
+  return v && source && output && bounded(v.centerX, 0, source.width) && bounded(v.centerY, 0, source.height)
+    && bounded(v.scale, 0.25 / Math.max(source.width, source.height), 4 * Math.max(output.width, output.height)) && bounded(v.rotation, -45, 45)
+    ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation }) : null;
+}
+
+export function requestedGeneralImageFrameSize(contract: GeneralImageRequestContract): Size | null {
+  return contract.families.includes('framing') || contract.replacesBackground ? contract.targetSize : null;
+}
+
+export interface GeneralImageRetainedFrame {
+  readonly transform: GeneralImageFrameTransform;
+  readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
+  readonly requestedSize: Size | null;
+}
+
+export interface GeneralImageFrameKeep extends GeneralImageRetainedFrame {
+  readonly binding: GeneralImageSourceBinding;
+  readonly source: GeneralImagePixels;
+  readonly pixels: GeneralImagePixels;
+}
+
+const issuedKeeps = new WeakSet<GeneralImageFrameKeep>();
+
+export function issueGeneralImageFrameKeep(keep: GeneralImageFrameKeep): GeneralImageFrameKeep {
+  const receipt = Object.freeze({ ...keep,
+    source: Object.freeze({ width: keep.source.width, height: keep.source.height, rgbaBase64: keep.source.rgbaBase64 }),
+    requestedSize: keep.requestedSize ? Object.freeze({ ...keep.requestedSize }) : null,
+  });
+  issuedKeeps.add(receipt);
+  return receipt;
+}
+
+export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding: GeneralImageSourceBinding, source: GeneralImagePixels, pixels: GeneralImagePixels): boolean {
+  return issuedKeeps.has(keep) && keep.binding === binding && keep.pixels === pixels && keep.source.rgbaBase64 === source.rgbaBase64
+    && sameFrameSize(source, keep.transform.source) && sameFrameSize(pixels, keep.transform.output)
+    && (!keep.requestedSize || sameFrameSize(pixels, generalImageFramePreviewSize(keep.requestedSize) ?? { width: 0, height: 0 }))
+    && (!keep.subjectMask || sameFrameSize(source, keep.subjectMask));
+}
+
+export function sameFrameSize(a: Size, b: Size): boolean {
+  return a.width === b.width && a.height === b.height;
+}
+
+export function generalImageFrameAllowed(contract: GeneralImageRequestContract, operation: GeneralImageFrameOperation, instructions: readonly string[]): boolean {
+  if (!contract.families.includes('framing') && !contract.replacesBackground) return false;
+  if (operation.kind === 'crop') return contract.families.includes('framing');
+  return (contract.replacesBackground || !contract.protected.some(text => /^(?:the |this |current |original |existing )*(?:background|backdrop)\b/iu.test(text)))
+    && instructions.some(text => /\b(?:on|against|to)\s+(?:(?:a|an|the|pure|plain|clean|solid|opaque)\s+)*white\b|\bwhite\s+(?:background|backdrop|margins)\b/iu.test(text));
+}
+
+/** Large requested canvases have a bounded working image and retain their exact dimensions for Keep. */
+export function generalImageFramePreviewSize(size: Size): Size | null {
+  const { width, height } = size;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
+    || Math.max(width, height) > MAX_PROJECT_DIMENSION || width * height * 4 > MAX_RGBA8_BUFFER_BYTES) return null;
+  if (generalImageByteLength(width, height) !== null) return { width, height };
+  const scale = Math.sqrt(GENERAL_IMAGE_LIMITS.maxPixels / (width * height));
+  return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+}
+
+/** Node and the editor may use different implementations of the trigonometric functions. */
+export function sameGeneralImageFrameTransform(a: GeneralImageFrameTransform, b: GeneralImageFrameTransform): boolean {
+  return sameFrameSize(a.source, b.source) && sameFrameSize(a.output, b.output) && a.rotation === b.rotation
+    && Math.abs(a.centerX - b.centerX) < 1e-7 && Math.abs(a.centerY - b.centerY) < 1e-7
+    && Math.abs(a.scale - b.scale) < 1e-9;
+}
