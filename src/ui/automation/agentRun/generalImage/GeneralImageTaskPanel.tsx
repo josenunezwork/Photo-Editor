@@ -2161,7 +2161,7 @@ function Outcome({ view, selected, review, keptUndone }: Readonly<{ view: Genera
 }
 
 function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView, sharePreviews: boolean): string {
-  if (view.phase === 'stopped' && candidate.review === 'unreviewed') return candidate.reviewSummary;
+  if ((candidate.operationPlan || view.phase === 'stopped') && candidate.review === 'unreviewed') return candidate.reviewSummary;
   if (candidate.review === 'pending') return COPY.notYetModelReviewed;
   if (candidate.review === 'accepted' && !isCurrentGeneralImageReview(candidate, view)) return COPY.reviewOutdated;
   if (candidate.review === 'accepted') return COPY.modelAccepted;

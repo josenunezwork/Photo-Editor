@@ -168,15 +168,18 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
       case 'straighten': {
         const rotation = facts.scene.tilt;
         if (rotation === null) return null;
-        // A prior reframe changes the edge evidence from which the rotation was measured.
-        if (steps.some(step => step.kind === 'frame')) return null;
-        const transform = planGeneralImageFrame(image, image, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation }, null);
+        const { width, height } = operation.parameters;
+        const requestedSize = width ? { width, height } : native;
+        const size = { width: image.width, height: image.height };
+        const preview = width ? generalImageFramePreviewSize(requestedSize) : size;
+        const transform = preview && planGeneralImageFrame(size, preview, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation }, null);
         if (!transform) return null;
-        const frame = { transform, requestedSize: native, subjectMask: null };
+        const frame = { transform, requestedSize, subjectMask: null };
         const output = renderFrame(image, transform.output, frame);
         const residual = measureGeneralImageTilt(output);
         if (residual === null || Math.abs(residual) > Math.min(RESIDUAL_TILT_DEGREES, Math.abs(rotation) / 2)) return null;
         steps.push({ kind: 'frame', frame });
+        native = requestedSize;
         image = output;
         if (framing) {
           const warped = warpGeneralImageFrameMask(framing.matte, transform);
@@ -207,7 +210,7 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
     return { ...first, output: second.output, scale: first.scale * second.scale, rotation: first.rotation + second.rotation,
       centerX: first.centerX + (Math.cos(angle) * dx + Math.sin(angle) * dy) / first.scale,
       centerY: first.centerY + (-Math.sin(angle) * dx + Math.cos(angle) * dy) / first.scale };
-  }) : null) ?? parseGeneralImageFrameTransform({ source: facts.scene.working, output: image,
+  }) : null) ?? parseGeneralImageFrameTransform({ source: facts.scene.working, output: { width: image.width, height: image.height },
     centerX: facts.source.width / 2, centerY: facts.source.height / 2, scale: Math.min(image.width / facts.source.width, image.height / facts.source.height), rotation: 0 });
   if (!transform) return null;
   const frame: GeneralImageRetainedFrame = Object.freeze({ transform, requestedSize: native, subjectMask: null,

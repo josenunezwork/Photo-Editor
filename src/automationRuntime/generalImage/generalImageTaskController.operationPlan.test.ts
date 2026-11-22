@@ -1,0 +1,101 @@
+import { expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
+import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_TEST_POLICY, generalImageTestImplementation } from '@/test/generalImageModelFixture';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+
+const compoundGoal = 'Remove the bottom-right badge and frame the product square.';
+const operations = [
+  { kind: 'remove-corner-mark', parameters: { corner: 'bottom-right' } },
+  { kind: 'frame', parameters: { width: 0, height: 0, square: true, margin: 0.1, marginPixels: 0 } },
+] as const;
+const compound = { kind: 'operation-plan', operations } as const;
+const oldRoute = { kind: 'finish', outcome: 'unsupported', summary: 'Legacy route.', unmet: [] } as const;
+
+function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>) {
+  const propose = vi.fn(generalImageTestImplementation(async request => request.operationScene ? reply(request) : oldRoute));
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true,
+      provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null })),
+    propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}),
+  };
+  const publish = vi.fn(async () => ({ status: 'cancelled' as const }));
+  const onRetainedFrame = vi.fn();
+  const upscale = vi.fn(async (source: GeneralImagePixels, target: { width: number; height: number }) => {
+    const rgba = decodeGeneralImagePixels(source)!;
+    const output = new Uint8Array(target.width * target.height * 4);
+    for (let y = 0; y < target.height; y++) for (let x = 0; x < target.width; x++) {
+      const i = (Math.floor(y * source.height / target.height) * source.width + Math.floor(x * source.width / target.width)) * 4;
+      output.set(rgba.subarray(i, i + 4), (y * target.width + x) * 4);
+    }
+    return encodeGeneralImagePixels(target.width, target.height, output)!;
+  });
+  const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish }, { onRetainedFrame, upscale });
+  const start = (goal: string, restrictions = {}) => controller.start({ goal, assets: [operationTestPhoto(true)], sourceKey: null,
+    binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0,
+    maxModelCostMicros: 100_000, ...restrictions });
+  return { controller, worker, propose, publish, onRetainedFrame, upscale, start };
+}
+
+it('delivers a compound draft after one planner call without running a critic or publishing', async () => {
+  const run = fixture(() => compound);
+  await run.start(compoundGoal);
+  expect(run.propose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    operationScene: expect.objectContaining({ corners: ['bottom-right'] }), role: 'planner', shareEvidence: true,
+    previews: [expect.objectContaining({ role: 'source' })],
+  }), expect.any(AbortSignal));
+  expect(run.controller.getSnapshot()).toMatchObject({ modelCalls: 1, phase: 'ready', candidates: [
+    { hardChecks: 'passed', review: 'unreviewed', reviewSummary: GENERAL_IMAGE_OPERATION_COPY.checked, pixels: { width: 300, height: 300 } },
+  ] });
+  expect(run.publish).not.toHaveBeenCalled();
+  expect(run.worker.imageEdit).not.toHaveBeenCalled();
+  expect(run.worker.experiment).not.toHaveBeenCalled();
+  expect(run.onRetainedFrame).toHaveBeenCalledOnce();
+  run.controller.dispose();
+});
+
+it.each([{ kind: 'operation-cannot' } as const, { kind: 'operation-plan', operations: [operations[1]] } as const])(
+  'falls back whole when the plan cannot cover the request or omits a recognized edit', async reply => {
+    const run = fixture(() => reply);
+    await run.start(compoundGoal);
+    expect(run.propose.mock.calls.map(([request]) => [!!request.operationScene, request.goal, request.shareEvidence])).toEqual([
+      [true, compoundGoal, true], [false, compoundGoal, true],
+    ]);
+    expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: oldRoute.summary });
+    expect(run.onRetainedFrame).not.toHaveBeenCalled();
+    run.controller.dispose();
+  });
+
+it.each([{ sharePreviews: false }, { areaEdit: true }, { maxModelCostMicros: 0 }])(
+  'honors the original sharing, area and model allowance limits with %j', async restriction => {
+    const run = fixture(() => compound);
+    await run.start(compoundGoal, restriction);
+    expect(run.propose.mock.calls.every(([request]) => request.operationScene === undefined)).toBe(true);
+    expect(run.onRetainedFrame).not.toHaveBeenCalled();
+    run.controller.dispose();
+  });
+
+it('does not retain a draft if Stop wins a race against the typed planner reply', async () => {
+  let complete!: (proposal: GeneralImageProposal) => void;
+  const run = fixture(() => new Promise(resolve => { complete = resolve; }));
+  const started = run.start(compoundGoal);
+  await vi.waitFor(() => expect(run.propose).toHaveBeenCalled());
+  run.controller.stop();
+  complete(compound);
+  await started;
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [] });
+  expect(run.publish).not.toHaveBeenCalled();
+  expect(run.onRetainedFrame).not.toHaveBeenCalled();
+  run.controller.dispose();
+});
+
+it('uses the existing source-grid fidelity gate for an enlargement returned by the planner', async () => {
+  const run = fixture(() => ({ kind: 'operation-plan', operations: [{ kind: 'upscale', parameters: { scale: 2, width: 0, height: 0 } }] }));
+  await run.start('Give me twice as many pixels while preserving the aspect ratio.');
+  expect(run.propose).toHaveBeenCalledOnce();
+  expect(run.upscale).toHaveBeenCalledOnce();
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ upscale: true, pixels: { width: 640, height: 600 } }] });
+  run.controller.dispose();
+});

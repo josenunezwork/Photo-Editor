@@ -7167,7 +7167,8 @@ export function createGeneralImageTaskController(
     }
   };
 
-  const deliverLocalFrame = ({ pixels, frame, measured, opaquePixels }: LocalPhotoFrameDraft, planned = false) => {
+  const deliverLocalFrame = ({ pixels, frame, measured, opaquePixels }: LocalPhotoFrameDraft, stillCurrent?: () => boolean) => {
+    const planned = stillCurrent !== undefined;
     if (!planned) {
       abort = new AbortController();
       deadline = now() + taskTimeoutMs;
@@ -7181,6 +7182,7 @@ export function createGeneralImageTaskController(
     const totalPixels = pixels.width * pixels.height;
     const candidate: GeneralImageCandidate = Object.freeze({
       id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary, reviewSummary,
+      ...(planned ? { operationPlan: true as const } : {}),
       review: 'unreviewed', reviewRevision: view.intentRevision, hardChecks: 'passed',
       requirementIds: Object.freeze(view.requirements.map(requirement => requirement.id)), metRequirementIds: [],
       measurement: Object.freeze({ changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
@@ -7189,6 +7191,8 @@ export function createGeneralImageTaskController(
     gateResults.set(pixels, gate);
     framedCandidates.set(pixels, frame);
     options.onRetainedFrame?.(pixels, frame);
+    if (stillCurrent?.() === false) return;
+    if (planned) endDeadline();
     deadlineDelivery = { taskId: view.taskId!, candidateId: candidate.id };
     set({ startedAt, deadlineAt: deadline, phase: 'ready', terminalReason: 'accepted', summary, experiments: 1,
       candidates: Object.freeze([candidate]), selectedCandidateId: candidate.id,
@@ -7317,7 +7321,7 @@ export function createGeneralImageTaskController(
       intentEpoch: 0, role: 'planner', routingPolicyId: status.modelRouting.policyId, routing: { route: 'routine', reason: 'routine' },
       maxModelCostMicros: captured.maxModelCostMicros, maxImageCostMicros: captured.maxImageCostMicros,
       imageServicesAllowed: imageServiceCapacity() && !refusalGuard.imageEditsDisabled(),
-      ...(status.imageService ? { imageService: status.imageService } : {}), shareEvidence: true, planAllowed: false,
+      ...(status.imageService ? { imageService: status.imageService } : {}), shareEvidence: captured.sharePreviews, planAllowed: false,
       goal: view.goal, assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
       previews: [renderGeneralImagePreviewFromBytes(source.width, source.height, facts.source.data, source.id, 'source', GENERAL_IMAGE_OPERATION_PREVIEW_EDGE)],
       journal: [], feedback: '', previousProgram: null, observations: [], userDirections: [],
@@ -7363,7 +7367,7 @@ export function createGeneralImageTaskController(
       if (!current()) return false;
       if (view.holdRequested && !await suspendAt(runEpoch, 'before-critic', 'experimenting', false, current)) return false;
       if (!current()) return false;
-      deliverLocalFrame(draft, true);
+      deliverLocalFrame(draft, current);
       return true;
     } finally {
       endRequest(active);

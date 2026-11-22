@@ -38,7 +38,7 @@ export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImage
     logoWidth = Math.max(1, Math.floor(scale * replacement.width));
     logoHeight = Math.max(1, Math.floor(scale * replacement.height));
     const size = { width: logoWidth, height: logoHeight };
-    const transform = planGeneralImageFrame(replacement, size, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 }, null);
+    const transform = planGeneralImageFrame({ width: replacement.width, height: replacement.height }, size, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 }, null);
     if (!ink || !transform) return null;
     logo = renderGeneralImageFrame({ width: replacement.width, height: replacement.height, data: ink }, size, transform, null);
     if (!logo.some((value, index) => index % 4 === 3 && value > 0)) return null;

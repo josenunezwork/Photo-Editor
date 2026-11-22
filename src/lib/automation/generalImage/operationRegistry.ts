@@ -52,9 +52,9 @@ export const GENERAL_IMAGE_OPERATIONS = {
     description: 'Center a fully visible product. Use width and height 0 for native size (short edge when square), and marginPixels 0 when using a fractional margin. Do not use for a selective crop or vignette.',
   },
   straighten: {
-    parameters: {},
+    parameters: { width: integer(0, MAX_PROJECT_DIMENSION), height: integer(0, MAX_PROJECT_DIMENSION) },
     measurements: ['output-size', 'residual-tilt'], executor: 'device', available: scene => scene.tilt !== null,
-    description: 'Correct measured roll, cropping corners. Does not fix perspective or keystoning.',
+    description: 'Correct measured roll with a centered crop. Use width and height 0 to keep the native dimensions. Does not fix perspective or keystoning.',
   },
   'replace-background': {
     parameters: { mode: choice('solid', 'transparent'), red: integer(0, 255), green: integer(0, 255), blue: integer(0, 255) },
@@ -142,6 +142,11 @@ function parseOperation(value: unknown): GeneralImageOperation | null {
         || marginPixels > 0 && margin > 0) return null;
       break;
     }
+    case 'straighten': {
+      const { width, height } = operation.parameters;
+      if ((width === 0) !== (height === 0) || width > 0 && !generalImageFramePreviewSize({ width, height })) return null;
+      break;
+    }
     case 'replace-background':
       if (operation.parameters.mode === 'transparent' && (operation.parameters.red || operation.parameters.green || operation.parameters.blue)) return null;
       break;
@@ -189,10 +194,12 @@ export function generalImageOperationPlanAllowed(reply: GeneralImageOperationPla
         return generalImageFramePreviewSize(size) !== null && marginPixels < Math.min(size.width, size.height) / 2;
       }
       case 'straighten':
-        return reply.operations.slice(0, index).every(previous =>
-          previous.kind === 'remove-corner-mark' || previous.kind === 'replace-logo');
+        return generalImageFramePreviewSize(operation.parameters.width ? operation.parameters : scene.native) !== null
+          && reply.operations.slice(0, index).every(previous =>
+            previous.kind === 'remove-corner-mark' || previous.kind === 'replace-logo');
       case 'adjust-tone-colour':
-        return index === reply.operations.length - 1;
+        return index === reply.operations.length - 1 && !reply.operations.some(previous =>
+          previous.kind === 'replace-background' || previous.kind === 'replace-logo');
       case 'upscale':
         return reply.operations.length === 1 && generalImageUpscaleRefusal(scene.working, operationUpscaleTarget(scene, operation.parameters)) === null;
       default:
