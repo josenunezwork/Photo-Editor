@@ -73,6 +73,34 @@ it('queues ten-photo repeats once, keeping all ten independently scored receipt 
   expect(groupEvalDispatch(trials.slice(2, 10))[0]?.photos[0]?.runKey).toBe(taskId + '__r1__p03');
 });
 
+it('passes catalogue sample attachments through the Codex CLI filename contract', async () => {
+  const input = await sampleSet();
+  const { definition } = await handBuiltMethodVersion({
+    name: 'Studio', request: input.task.prompt, size: { width: 160, height: 160 },
+    margin: 0.1, background: '#ffffff', shadow: 'remove',
+  });
+  const executable = join(input.out, '..', 'codex-fixture');
+  await writeFile(executable, `#!${process.execPath}
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  console.log('codex-cli 0.169.0');
+} else {
+  const images = args.flatMap((arg, index) => arg === '--image' ? [args[index + 1]] : []);
+  assert.deepEqual(images.map(image => path.basename(image)), ['image-01.png', 'image-02.png', 'image-03.png']);
+  for (const image of images) assert.equal(fs.readFileSync(image).subarray(1, 4).toString(), 'PNG');
+  fs.writeFileSync(args[args.indexOf('-o') + 1], JSON.stringify(${JSON.stringify(definition)}));
+}
+`, { mode: 0o700 });
+  const result = await runEvalCatalogueSet({
+    ...input, route: { ...input.route, executable }, signal: new AbortController().signal,
+  });
+  expect(result.authorCalls).toBe(1);
+  expect(result.receipt).toMatchObject({ count: 10, written: 9, needsCheck: 1, providerRequests: 0 });
+});
+
 it('authors one look and resumes mixed-aspect photos after a partial run, sending only the segmentation refusal to the exception runner', async () => {
   const input = await sampleSet();
   const { definition } = await handBuiltMethodVersion({
