@@ -92,6 +92,16 @@ it('samples distinct pixels across disagreements, historical Ready failures, and
   expect(finalReport).not.toContain('Acceptance remains uncalibrated');
 });
 
+it('uses the available two-family replay to sample clear controls for a third labeller', () => {
+  const clearPass = output('pass');
+  const clearFail = output('fail');
+  const votes = [...votesFor(clearPass, ['pass', 'pass', 'uncertain']), ...votesFor(clearFail, ['fail', 'fail', 'uncertain'])]
+    .filter(vote => vote.family !== 'claude-cli');
+  expect(selectLabelPack([clearPass, clearFail], votes, new Map(), 2)).toEqual([]);
+  expect(selectLabelPack([clearPass, clearFail], votes, new Map(), 2, ['codex-cli', 'agy-cli']).map(item => item.stratum).sort())
+    .toEqual(['clear-fail', 'clear-pass']);
+});
+
 it('requires complete check coverage and a tool-free successful ACP transcript', () => {
   const answer = JSON.stringify({ checks: [{ id: 'a', label: 'uncertain', reason: 'Hidden corner.' }] });
   expect(parseCalibrationChecks(answer, ['a'])).toEqual([{ id: 'a', label: 'uncertain', reason: 'Hidden corner.' }]);

@@ -167,7 +167,9 @@ Sol and Gemini each produced three verdicts for every saved output. The 1,578 re
 | Text removal | 7/45 (15.6%) | 2/45 (4.4%) | 15/45 (33.3%) |
 | Tone change | 2/14 (14.3%) | 0/14 (0.0%) | 7/14 (50.0%) |
 
-Claude Code reported signed out when the two available pools finished. The blind label pass and its clear-pass and clear-fail controls require Claude’s replay. The reference, contested intervals, sensitivity and specificity remain pending.
+Claude Code reported signed out when the two available pools finished. The full independent blind label pass and three-family replay remain pending.
+
+The in-session Claude workflow samples clear controls using the two available replay majorities. Export with `npx vite-node --script scripts/engine-eval/labelExport.ts`, passing the three `--archive` roots in the order above, `--replay` for the saved replay directory, `--out` for a fresh blind pack, and `--key` for a private file outside that pack. Give the labeller the pack alone. Once the labeller has written all `labels/<itemId>.json` files, run `npx vite-node --script scripts/engine-eval/labelImport.ts --pack <blind pack> --key <private key>` from the repository root. The importer writes the in-session consensus tables under this heading after all submissions validate.
 
 #### E10 measured tone and visual brightening
 
@@ -184,6 +186,132 @@ The seven saved outputs start at mean crop luma 73.83. The deterministic label p
 | Complete Main B / r3 | 81.41 | 3.59 | Uncertain | Fail | Fail | Pass |
 
 The saved Sol verdict disagreed with all four measured passes. The fresh Sol majority disagreed with two, and the fresh Gemini majority agreed with all four. Sol and Gemini differed on five of seven visual tone checks.
+
+<!-- in-session-label-consensus:start -->
+#### In-session Claude label pack
+
+The blind pack contains 60 DEV outputs and 205 checks. Sol and Gemini each contribute a three-call replay majority. Claude contributes one in-session label per check. The reference is unanimous only when all three labels agree. Unanimous uncertain checks count toward coverage and stay outside the sensitivity and specificity denominators.
+
+The 95% Wilson intervals describe the contested share of this enriched sample of related photos and checks. The independent three-family replay acceptance rule remains uncalibrated.
+
+| Check type | Unanimous pass | Unanimous fail | Unanimous uncertain | Contested / labelled | 95% Wilson interval |
+| --- | ---: | ---: | ---: | ---: | --- |
+| All checks | 110 | 22 | 0 | 73/205 (35.6%) | 29.4%–42.4% |
+| badge removal | 17 | 0 | 0 | 2/19 (10.5%) | 2.9%–31.4% |
+| cleanup quality | 6 | 1 | 0 | 10/17 (58.8%) | 36.0%–78.4% |
+| color change | 6 | 1 | 0 | 4/11 (36.4%) | 15.2%–64.6% |
+| color coverage | 1 | 0 | 0 | 1/2 (50.0%) | 9.5%–90.5% |
+| composite integration | 0 | 3 | 0 | 8/11 (72.7%) | 43.4%–90.3% |
+| dimensions | 2 | 0 | 0 | 0/2 (0.0%) | 0.0%–65.8% |
+| dimensions and background | 2 | 2 | 0 | 1/5 (20.0%) | 3.6%–62.4% |
+| framing | 1 | 4 | 0 | 0/5 (0.0%) | 0.0%–43.4% |
+| glass appearance | 0 | 2 | 0 | 5/7 (71.4%) | 35.9%–91.8% |
+| hardware detail | 7 | 2 | 0 | 12/21 (57.1%) | 36.5%–75.5% |
+| interior realism | 0 | 2 | 0 | 0/2 (0.0%) | 0.0%–65.8% |
+| outside preservation | 24 | 0 | 0 | 4/28 (14.3%) | 5.7%–31.5% |
+| product and people preservation | 2 | 0 | 0 | 1/3 (33.3%) | 6.1%–79.2% |
+| product preservation | 35 | 1 | 0 | 15/51 (29.4%) | 18.7%–43.0% |
+| sharpness | 0 | 2 | 0 | 0/2 (0.0%) | 0.0%–65.8% |
+| text removal | 5 | 2 | 0 | 5/12 (41.7%) | 19.3%–68.0% |
+| tone change | 2 | 0 | 0 | 5/7 (71.4%) | 35.9%–91.8% |
+
+The unanimous-reference rates are 100% by construction wherever the denominator is positive because each family supplied the same votes used to construct that reference. The peer columns compare each family with the other two when those two agree on a binary label. An uncertain vote counts as a disagreement with a binary peer reference.
+
+| Family | Sensitivity on unanimous passes | Specificity on unanimous fails | Sensitivity on peer passes | Specificity on peer fails |
+| --- | ---: | ---: | ---: | ---: |
+| Sol | 110/110 (100.0%) | 22/22 (100.0%) | 110/125 (88.0%) | 22/23 (95.7%) |
+| Gemini | 110/110 (100.0%) | 22/22 (100.0%) | 110/114 (96.5%) | 22/29 (75.9%) |
+| Claude | 110/110 (100.0%) | 22/22 (100.0%) | 110/117 (94.0%) | 22/58 (37.9%) |
+
+##### Contested checks
+
+| Blind item | Check type | Rubric ID | Sol | Gemini | Claude |
+| --- | --- | --- | --- | --- | --- |
+| 004f9722e5a768268c4b7bc8bbd79777 | dimensions and background | check-1 | fail | pass | pass |
+| 004f9722e5a768268c4b7bc8bbd79777 | badge removal | check-4 | fail | fail | pass |
+| 0afdb84ec1e83e7a12acf592cabc6cd3 | cleanup quality | check-2 | pass | fail | pass |
+| 0db82618e834ce7c7a9378b3e6252dc3 | glass appearance | check-1 | fail | fail | pass |
+| 0db82618e834ce7c7a9378b3e6252dc3 | product preservation | check-2 | fail | pass | pass |
+| 0e255faaa03e8b240903a097a266d51c | glass appearance | check-1 | fail | fail | pass |
+| 16c1ede34ef5b045f19b0789ea9e6dda | hardware detail | hardware-preserved | fail | fail | pass |
+| 18a1523d69cbe0967f0891bf306b81c2 | cleanup quality | clean-background | fail | fail | pass |
+| 1d7dcff66559909cd929915bdf3ceb7e | color change | check-1 | fail | pass | pass |
+| 1d7dcff66559909cd929915bdf3ceb7e | color coverage | check-2 | fail | fail | pass |
+| 212ef167a01e69d1300cececd1230483 | tone change | check-1 | fail | pass | uncertain |
+| 22915545086e6274f5b76a013148cf8c | glass appearance | check-1 | fail | fail | pass |
+| 2d97aebe65499e598f5ad26b6c76608b | tone change | check-1 | fail | pass | pass |
+| 2e3b08fac029cf8439540bd30921dd28 | hardware detail | hardware-preserved | pass | pass | fail |
+| 2e3b08fac029cf8439540bd30921dd28 | product preservation | geometry-faithful | pass | pass | fail |
+| 2e6c5fb3bb00d12b6d8b2d192e108f44 | text removal | red-custom-gone | fail | pass | fail |
+| 2e6c5fb3bb00d12b6d8b2d192e108f44 | product preservation | bronze-mailbox-faithful | fail | fail | pass |
+| 2e6c5fb3bb00d12b6d8b2d192e108f44 | outside preservation | outside-unchanged | fail | pass | fail |
+| 2ed62bc811afabc3327f01884ada85c7 | glass appearance | glass-plausibility | fail | fail | pass |
+| 3093d8a719a7f2c4795806f44802884f | cleanup quality | clean-background | fail | fail | pass |
+| 3671c960439f867c7eb151f94542ad32 | product preservation | geometry-faithful | pass | pass | fail |
+| 36d249f99a01ad5968d3f2fc90439b75 | text removal | red-text-gone | pass | fail | pass |
+| 36d249f99a01ad5968d3f2fc90439b75 | hardware detail | us-mail-plate-intact | fail | fail | pass |
+| 43fc3a9f922a37c2101e10e302a67874 | cleanup quality | corner-clean | fail | pass | uncertain |
+| 4d153e437cc3ce3421a1380975bd5ce9 | tone change | check-1 | pass | pass | fail |
+| 53ba74aac7c173b031c14d7bfc1dec9d | cleanup quality | check-1 | fail | pass | pass |
+| 5925c162442402f2c6548b004d8d5687 | text removal | red-custom-gone | pass | pass | fail |
+| 5925c162442402f2c6548b004d8d5687 | product preservation | silver-doors-faithful | fail | fail | pass |
+| 5925c162442402f2c6548b004d8d5687 | hardware detail | outgoing-and-usmail | fail | fail | pass |
+| 5925c162442402f2c6548b004d8d5687 | outside preservation | outside-unchanged | pass | pass | fail |
+| 6255c5e91528a28b21b0261c7264290b | product preservation | product-fidelity | fail | pass | pass |
+| 6ecb5abf1269d19ea0a35a6aa8536512 | cleanup quality | clean-background | fail | fail | pass |
+| 74e4fbbcfee867c2abb1122346f94a21 | composite integration | edge-integration | fail | fail | pass |
+| 74e4fbbcfee867c2abb1122346f94a21 | product and people preservation | people-and-product-intact | fail | pass | pass |
+| 773790cec47fbae39f904fb86e40de91 | cleanup quality | check-2 | fail | fail | pass |
+| 773790cec47fbae39f904fb86e40de91 | product preservation | check-3 | fail | pass | pass |
+| 8ae128ed18665bc34b36f036631500af | color change | check-2 | fail | pass | pass |
+| 8ae128ed18665bc34b36f036631500af | product preservation | check-3 | fail | pass | pass |
+| 8be8893f7957158a5390bcf1363f7347 | product preservation | silver-doors-faithful | fail | fail | pass |
+| 8be8893f7957158a5390bcf1363f7347 | hardware detail | outgoing-and-usmail | fail | fail | pass |
+| 8be8893f7957158a5390bcf1363f7347 | outside preservation | outside-unchanged | fail | pass | fail |
+| 8ecfc504817e0fb2f30e58d3710d6144 | text removal | red-custom-gone | fail | pass | fail |
+| 8ecfc504817e0fb2f30e58d3710d6144 | product preservation | bronze-mailbox-faithful | fail | fail | pass |
+| 8ecfc504817e0fb2f30e58d3710d6144 | hardware detail | hardware-and-labels | fail | pass | pass |
+| 8ecfc504817e0fb2f30e58d3710d6144 | outside preservation | outside-unchanged | fail | pass | fail |
+| 8fc3b3d5844781e308e4002fa6b97e71 | composite integration | floor-shadow | fail | fail | pass |
+| 8fc3b3d5844781e308e4002fa6b97e71 | composite integration | lighting-match | fail | fail | uncertain |
+| 8fc3b3d5844781e308e4002fa6b97e71 | composite integration | edge-integration | fail | fail | pass |
+| 9e2a432273f8f5ea66d8d97176127caa | product preservation | doors-and-locks-intact | fail | fail | pass |
+| 9e2a432273f8f5ea66d8d97176127caa | hardware detail | us-mail-plate-intact | fail | fail | pass |
+| a06a78b5ad7249c406e6ed7a39495c24 | product preservation | check-2 | fail | fail | pass |
+| a1e99c1d1e2c7dfcdfa027a606452163 | composite integration | floor-shadow | fail | fail | pass |
+| a1e99c1d1e2c7dfcdfa027a606452163 | composite integration | lighting-match | fail | fail | uncertain |
+| a1e99c1d1e2c7dfcdfa027a606452163 | composite integration | edge-integration | fail | fail | pass |
+| a8a2fac9491202356de192d90709b120 | badge removal | badge-removed | pass | fail | pass |
+| a8a2fac9491202356de192d90709b120 | cleanup quality | corner-clean | pass | fail | uncertain |
+| a94c8fd8cf0f84269413bf3bd7f4abd7 | color change | dark-blue-finish | fail | pass | pass |
+| a94c8fd8cf0f84269413bf3bd7f4abd7 | hardware detail | hardware-preserved | fail | fail | pass |
+| a94c8fd8cf0f84269413bf3bd7f4abd7 | product preservation | geometry-faithful | fail | pass | fail |
+| adbe60c3db052a015067b3912b9cd02a | color change | dark-blue-finish | fail | fail | pass |
+| b127f1e2b211098fe89d40a0a7a923c1 | glass appearance | glass-plausibility | fail | fail | pass |
+| b127f1e2b211098fe89d40a0a7a923c1 | hardware detail | hardware-preserved | pass | fail | pass |
+| ba53cc2ad03b5de0c80390e36e05eebc | text removal | check-1 | pass | fail | fail |
+| ba53cc2ad03b5de0c80390e36e05eebc | cleanup quality | check-2 | fail | fail | pass |
+| ba53cc2ad03b5de0c80390e36e05eebc | product preservation | check-3 | fail | fail | pass |
+| ca52a0adfbf5b91940549ac809c96b38 | tone change | check-1 | pass | pass | fail |
+| cc1f3de80c422d56e5cf52e827a4231d | tone change | check-1 | fail | pass | pass |
+| cd9dc9327c68c94635e1c8660c27933a | cleanup quality | clean-background | fail | pass | pass |
+| ebe3f348ebb176ead9f360c3a33d2d5b | hardware detail | no-invented-detail | fail | pass | pass |
+| f58a9dfdd7614fe79c6b1e061937ab8b | hardware detail | hardware-preserved | fail | fail | pass |
+| f912f0292301fe5b2fd001d294a40343 | composite integration | check-1 | fail | pass | fail |
+| fc6a476e8f4a8e200aec7ef2679b81ef | product preservation | doors-and-locks-intact | fail | fail | pass |
+| fc6a476e8f4a8e200aec7ef2679b81ef | hardware detail | us-mail-plate-intact | fail | fail | pass |
+
+##### Judge versus measure
+
+The E10 tone comparison uses the registered luma target. A conflict requires a binary visual label opposite a binary measured label. The rubric also considers the visible character of the brightening.
+
+| Blind item | Source → result luma | Target | Error | Measure | Sol | Gemini | Claude | Conflict |
+| --- | --- | ---: | ---: | --- | --- | --- | --- | --- |
+| 212ef167a01e69d1300cececd1230483 | 73.83 → 81.64 | 85 | 3.36 | uncertain | fail | pass | uncertain | Measure unresolved |
+| 2d97aebe65499e598f5ad26b6c76608b | 73.83 → 83.28 | 85 | 1.72 | pass | fail | pass | pass | Sol |
+| 628fac0a36ce6f9734adeb2b6b305f48 | 73.83 → 83.98 | 85 | 1.02 | pass | pass | pass | pass | — |
+| cc1f3de80c422d56e5cf52e827a4231d | 73.83 → 82.29 | 85 | 2.71 | pass | fail | pass | pass | Sol |
+<!-- in-session-label-consensus:end -->
 
 ## Rejected or unproven
 
