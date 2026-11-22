@@ -34,7 +34,7 @@ Freeze the candidate and register the two complete, protocol-matched main archiv
 
 Use four prespecified development looks at 25%, 50%, 75% and 100% of planned dev trials. Round up to a whole dispatch so a catalogue repeat stays together. Drain in-flight work before evaluating a look or advancing to the next repeat. Task order is seeded before dispatch and shuffled within each repeat. Recompute the paired difference at each look, with a central 90% normal interval. Stop for futility when its upper bound falls below +0.05 rubric points. Stop for efficacy when the adjusted lower bound is strictly positive and the point estimate reaches the detectable difference. The one-sided normal critical values are 2.808, 2.576, 2.327 and 1.881. Their nominal alpha spends are 0.0025, 0.005, 0.010 and 0.030, totaling 0.0475 by the Bonferroni bound without assuming independent looks. This controls nominal alpha under the normal approximation. An unresolved final dev look is inconclusive.
 
-`--screen` runs the entire first dev repeat with the same 90% futility rule against the archived first-repeat scores. A screen reports futility or promotion. With the two-family judging route selected, a dev efficacy decision opens the fixed, complete three-repeat held-out cohort, including at the final dev boundary. Qualification requires the fresh cohort's paired 90% photo-bootstrap lower bound against Main A to exceed zero and valid receipts, settlements and refusal counts. The sequential result publishes held-out cohort aggregates. Dev decisions and early stops have a separate receipt from a complete main score.
+`--screen` reports futility or promotion from one repeat of the eligible dev tasks. The [current screen rule](#variance-based-repeats-within-tiers) limits the influence of large paired swings on a single source. With the two-family judging route selected, a dev efficacy decision opens the fixed three-repeat fresh qualification cohort, including at the final dev boundary. Qualification requires the fresh cohort's paired 90% photo-bootstrap lower bound against Main A to exceed zero and valid receipts, settlements and refusal counts. The sequential result publishes held-out cohort aggregates. Dev decisions and early stops have a separate receipt from a complete main score.
 
 #### Offline replay on the expanded baseline pair
 
@@ -71,7 +71,7 @@ The replay used the 174 DEV trials from `plan-baseline4.report/main-a` and the 1
 
 The planner used 74.4% of the 76.30M recorded planner and critic tokens. The largest tasks by recorded planner-plus-critic tokens across the six repeats were T1-glass (4.15M), L-glass-hard (4.02M), T13-glass-reference (3.60M), H08 (3.40M) and T11-recolor-92 (3.38M). T1-glass led the planner (3.67M), and T13-glass-reference led the critic (1.14M). Judge token counts and separate catalogue-authoring usage are absent from the saved DEV receipts. All token totals below include reported cached input. The planner-plus-critic cached share was 50.22% of their input. Future judging receipts record reported input, output and cached input by family.
 
-The one-repeat rule requires matching delivery and per-check outcomes across all six receipts for every task photo. A consistent clean nondelivery can also qualify, including archived framing requests that ended in the same unsupported state. Nineteen DEV tasks qualified, removing 38 of 174 trials. Other DEV tasks and the complete fresh cohort keep three repeats. Each paired task-photo uses only its scheduled repeat keys. Each task retains its manifest weight, and bootstraps still resample source-photo clusters. The original full-schedule variance floor and four efficacy boundaries remain in use. Each baseline pair must pass a 10,000-draw audit before dispatch. The audit requires the detectable difference to remain within 10% and the Wilson 95% upper bound on null efficacy to stay at or below 5%. A failed audit retains three repeats.
+The one-repeat rule requires matching delivery and per-check outcomes across all six receipts for every task photo. A consistent clean nondelivery can also qualify, including archived framing requests that ended in the same unsupported state. Nineteen DEV tasks qualified, removing 38 of 174 trials. Other DEV tasks and the complete fresh cohort kept three repeats. Each paired task-photo used only its scheduled repeat keys. Each task retained its manifest weight, and bootstraps still resampled source-photo clusters. This earlier adaptive policy used the full-schedule variance floor and the four efficacy boundaries. Its 10,000-draw audit required the detectable difference to remain within 10% and the Wilson 95% upper bound on null efficacy to stay at or below 5%. A failed audit retained three repeats.
 
 | Archived DEV replay, 10,000 draws at seed 60984 | Three repeats | Adaptive |
 | --- | ---: | ---: |
@@ -179,6 +179,31 @@ The 10,000 draws use seed `60984`, swap A and B by whole source, and compare aga
 The tiered detectable difference is below 0.05 and the false-accept rate clears the 5% ceiling. Detectable difference rose by 37%, outside the previous adaptive schedule’s 10% tolerance, and planted-gain sensitivity fell by 23.72 percentage points. A screen promotion spends a subsequent evaluation and carries no efficacy credit. The tiered screen promotes more null draws even though each screen is cheaper. This replay qualifies the dev timing and estimates the dev error trade-off from one archived A/B pair. It gives no fresh-cohort power estimate.
 
 Reproduce with `npx vite-node --script scripts/engine-eval/replaySequentialScore.ts --a "$BASELINE" --b "$BASELINE_NOISE" --tiers-only`. The lane read the dev receipts only and made no live calls. The benchmark operator controls the private Gemini replay and sees the private weekly task report. Fresh qualification continues to use three repeats on its non-canary tasks after the dev efficacy decision.
+
+#### Variance-based repeats within tiers
+
+Use the two validated main archives to apply the six-outcome repeat rule to signal and frontier tasks. Fifteen of the 42 candidate dev tasks qualify for one repeat. The other 27 get three. The screen runs one repeat of all 16 signal tasks and the 14 frontier tasks with differing archived outcomes. The seven canaries keep their weekly check.
+
+For the screen, compute the paired mean for each source photo with the existing task weights. Clip each photo mean to within 0.20 rubric points of the median photo mean, then average the clipped means using their original weights. Promote at a clipped gain of at least 0.01. The screen publishes both the clipped and raw differences. This rule limits the influence of isolated swings, including on photos shared by several requests. An improvement concentrated on a few sources can also contribute less to promotion. The sequential rule still uses the unclipped paired score and its four registered looks.
+
+The same two saved dev arms and whole-source randomization give the following 10,000-draw replay at seed `60984`. Minutes model four workers using archived Sol receipt times, including catalogue authoring. Screen and sequential results are separate. Setup and fresh qualification time are outside these estimates.
+
+| Dev replay | Earlier adaptive | Original tiered | Variance-based tiers |
+| --- | ---: | ---: | ---: |
+| Full sequential schedule | 136 trials | 101 trials | 123 trials |
+| Screen | 58 trials, 30.8 min | 25 trials, 10.9 min | 39 trials, 23.3 min |
+| Sequential raw A/B, mean | 42.4 trials, 23.4 min | 36.9 trials, 21.8 min | 41.8 trials, 24.5 min |
+| Sequential randomized null, mean | 60.5 trials, 34.2 min | 54.7 trials, 30.2 min | 61.7 trials, 37.0 min |
+| Sequential planted +0.05, mean | 91.3 trials, 52.9 min | 78.2 trials, 41.6 min | 87.4 trials, 53.2 min |
+| Detectable difference | 0.03324 | 0.04556 | 0.03987 |
+| Null sequential efficacy | 151/10,000 (1.51%) | 117/10,000 (1.17%) | 143/10,000 (1.43%) |
+| Null efficacy, 95% Wilson interval | 1.29%–1.77% | 0.98%–1.40% | 1.22%–1.68% |
+| Planted +0.05 sequential efficacy | 84.44% | 60.72% | 71.53% |
+| Screen promotion, null / planted | 29.26% / 97.65% | 65.70% / 89.67% | 32.85% / 97.87% |
+
+The screen meets the 35% null and 95% planted-gain targets on the pair used to tune it. The sequential Wilson upper bound clears 5%. The 0.03987 detectable difference is 19.9% above 0.03324, and 71.53% power falls below 80%. Running all 153 non-canary trials leaves the detectable difference at 0.03987 on these archives. The repeats removed by this schedule had identical paired outcomes, so running them again in the replay leaves the non-canary variance estimate unchanged. The earlier adaptive estimate used the full dev cohort, including canaries.
+
+Reproduce with `npx vite-node --script scripts/engine-eval/replaySequentialScore.ts --a "$BASELINE" --b "$BASELINE_NOISE" --tiers-only --draws 10000 --seed 60984`. The replay uses the same archived Sol proxy for all three schedules. The screen was calibrated on this single dev pair. Its sensitivity to gains concentrated in one family, live dual-judge behavior and fresh qualification remain unmeasured.
 
 ### Expanded main baseline at `7207f2793`, 2026-11-22
 
