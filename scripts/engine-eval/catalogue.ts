@@ -97,7 +97,12 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
   const admission: MethodAuthoringAdmission = {
     runId: input.setKey,
     request: goal,
-    references: 'The catalogue runner handles repeated corner badges locally. Author the requested framing and background as a single method. Use the installed full-resolution resource limits.',
+    references: [
+      'The catalogue runner handles repeated corner badges locally. Author the requested framing and background as a single method.',
+      `Set targetProfile to ${width} × ${height} px with background #ffffff, and frame-subject margin to ${margin}.`,
+      'Preserve original tone with a null referenceProfileDigest. Copy the installed full-resolution resource limits exactly.',
+      'Include output-size, source-preservation, subject-position, subject-fill, background-evenness and background-residual. Mark all six required and set source-preservation maximum to 0.',
+    ].join(' '),
     samples, catalog: await installedMethodAuthoringCatalog(), recipient: 'codex-cli',
     capMicros: PROJECT_METHOD_AUTHORING.capMicros, expiresAt: Date.now() + input.route.timeoutMs,
   };
