@@ -7,13 +7,14 @@ import { isRecord } from '@/lib/guards';
 import { AGY_CLI_DEFAULT_EXECUTABLE, runAgyCliProcess, verifyAgyExecutable } from '../generalImageWorker/agyCliProcess';
 import {
   AGY_ACP_ID_INITIALIZE, AGY_ACP_ID_PROMPT, AGY_ACP_ID_SESSION_NEW, AGY_ACP_ID_SET_EFFORT, AGY_ACP_ID_SET_MODEL,
-  extractAgyJsonText, type AgyPromptBlock,
+  agyCliModelUsage, extractAgyJsonText, type AgyPromptBlock,
 } from '../generalImageWorker/agyCliProtocol';
 import { runClaudeCliProcess, verifyClaudeExecutable } from '../generalImageWorker/claudeCliProcess';
 import { parseClaudeStream } from '../generalImageWorker/claudeCliProtocol';
 import { CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable } from '../generalImageWorker/codexCliProcess';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import { CODEX_JUDGE_MODEL, prepareJudgeEvidence, type JudgeInput } from './judge';
+import type { RecordedModelUsage } from './types';
 
 export const JUDGE_FAMILIES = ['codex-cli', 'agy-cli', 'claude-cli'] as const;
 export type JudgeFamily = typeof JUDGE_FAMILIES[number];
@@ -86,12 +87,13 @@ function imageParts(evidence: Evidence) {
   return evidence.images.map(image => ({ caption: image.caption, data: Buffer.from(image.bytes).toString('base64') }));
 }
 
-export function readAgyCalibrationAnswer(stdout: Uint8Array): string {
+export function readAgyCalibrationAnswer(stdout: Uint8Array, observeUsage?: (usage: RecordedModelUsage | null) => void): string {
   const replies = new Set<number>();
   const required = [AGY_ACP_ID_INITIALIZE, AGY_ACP_ID_SESSION_NEW, AGY_ACP_ID_SET_MODEL, AGY_ACP_ID_PROMPT];
   const expected = [...required, AGY_ACP_ID_SET_EFFORT];
   const parts: string[] = [];
   let session: string | undefined;
+  let usage: RecordedModelUsage | null = null;
   for (const line of new TextDecoder('utf-8', { fatal: true }).decode(stdout).split(/\r?\n/)) {
     if (!line.trim()) continue;
     const frame: unknown = JSON.parse(line);
@@ -112,11 +114,15 @@ export function readAgyCalibrationAnswer(stdout: Uint8Array): string {
       if (typeof frame.result.sessionId !== 'string' || !frame.result.sessionId) throw new Error('Missing ACP session.');
       session = frame.result.sessionId;
     }
-    if (frame.id === AGY_ACP_ID_PROMPT && frame.result.stopReason !== 'end_turn') throw new Error('ACP turn incomplete.');
+    if (frame.id === AGY_ACP_ID_PROMPT) {
+      if (frame.result.stopReason !== 'end_turn') throw new Error('ACP turn incomplete.');
+      usage = agyCliModelUsage(frame.result.usage);
+    }
     replies.add(frame.id);
   }
   const answer = extractAgyJsonText(parts.join(''));
   if (!session || !required.every(id => replies.has(id)) || answer === null) throw new Error('Incomplete ACP transcript.');
+  observeUsage?.(usage);
   return answer;
 }
 
@@ -139,7 +145,7 @@ export interface CalibrationJudge {
   readonly family: JudgeFamily;
   readonly model: string;
   readonly executableProfile: string;
-  readonly dispatch: (evidence: Evidence, signal: AbortSignal) => Promise<string>;
+  readonly dispatch: (evidence: Evidence, signal: AbortSignal, observeUsage?: (usage: RecordedModelUsage | null) => void) => Promise<string>;
 }
 
 /** Opens only subscription transports and pins each executable for the life of this run. */
@@ -171,7 +177,7 @@ export async function openCalibrationJudge(family: JudgeFamily, signal: AbortSig
   if (family === 'agy-cli') {
     if (!versionLine || !/^[0-9.]+$/.test(versionLine) || !model.startsWith('gemini-')) throw new Error('Invalid agy Gemini configuration.');
     const executable = await verifyAgyExecutable(path, signal, deadline, { bytes, sha256, versionLine, version: versionLine });
-    return { family, model, executableProfile: profile, async dispatch(evidence, turnSignal) {
+    return { family, model, executableProfile: profile, async dispatch(evidence, turnSignal, observeUsage) {
       const promptBlocks: AgyPromptBlock[] = [{ type: 'text', text: evidence.prompt }];
       for (const part of imageParts(evidence)) {
         promptBlocks.push({ type: 'text', text: part.caption }, { type: 'image', mimeType: 'image/png', data: part.data });
@@ -183,7 +189,7 @@ export async function openCalibrationJudge(family: JudgeFamily, signal: AbortSig
       if (result.receipt.exitCode !== 0 || result.receipt.failure || result.receipt.permissionDenials) {
         throw new Error(`agy judge failed (${result.usageLimited ? 'subscription limit' : result.notSignedIn ? 'sign-in required' : result.receipt.failure ?? 'exit'}).`);
       }
-      return readAgyCalibrationAnswer(result.stdout);
+      return readAgyCalibrationAnswer(result.stdout, observeUsage);
     } };
   }
 
@@ -212,9 +218,12 @@ export async function openCalibrationJudge(family: JudgeFamily, signal: AbortSig
   } };
 }
 
-export async function calibrateChecks(judge: CalibrationJudge, input: JudgeInput, blindId: string, signal: AbortSignal) {
+export async function calibrateChecks(
+  judge: CalibrationJudge, input: JudgeInput, blindId: string, signal: AbortSignal,
+  observeUsage?: (usage: RecordedModelUsage | null) => void,
+) {
   const evidence = calibrationEvidence(input, blindId);
-  const answer = await judge.dispatch(evidence, signal);
+  const answer = await judge.dispatch(evidence, signal, observeUsage);
   return parseCalibrationChecks(answer, input.task.rubric.map(check => check.id));
 }
 

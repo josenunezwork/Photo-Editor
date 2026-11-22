@@ -127,7 +127,8 @@ export function heldoutScoreOutcome(fresh: {
   readonly matched: number;
   readonly planned: number;
   readonly allRequests: { readonly interval: readonly [number, number] | null } | null;
-} | undefined) {
+} | undefined, independentJudgingEnabled: boolean) {
+  if (!independentJudgingEnabled) return 'qualification-required';
   const bounds = fresh?.allRequests?.interval;
   if (!fresh || fresh.matched !== fresh.planned || !bounds) return 'heldout-inconclusive';
   if (bounds[0] > 0) return 'qualified';

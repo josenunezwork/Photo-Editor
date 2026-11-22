@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
 import { parseCliArgs, runTaskQueue } from './run';
 import { matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
-import { rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
+import { compareRubricScores, rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom } from './sequentialScore';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskRunRecord } from './types';
@@ -25,6 +25,10 @@ it('reuses the registered three-repeat pair and restricts a screen to the full f
     '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json'];
   expect(parseCliArgs(['--score', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'all' });
   expect(parseCliArgs(['--screen', ...args])).toMatchObject({ score: true, screen: true, repeats: 1, split: 'dev' });
+  expect(parseCliArgs(['--screen', ...args]).candidateJudgeCache).toBeNull();
+  expect(parseCliArgs(['--screen', ...args, '--agy-judge', '--judge-cache', '/tmp/local-judges']).candidateJudgeCache).toBe('/tmp/local-judges');
+  expect(() => parseCliArgs(['--score', ...args.slice(0, -2), '--agy-judge'])).toThrow('two archived baselines');
+  expect(() => parseCliArgs(['--screen', ...args, '--judge-cache', '/tmp/local-judges'])).toThrow('--agy-judge');
   expect(() => parseCliArgs(['--screen', ...args.slice(0, -2)])).toThrow('--baseline-noise');
   expect(() => parseCliArgs(['--screen', ...args, '--split', 'all'])).toThrow('registered cohorts');
   expect(() => parseCliArgs(['--screen', ...args, '--repeats', '3'])).toThrow('repeat schedule');
@@ -87,19 +91,24 @@ it('pairs the exact repeat and source and gives a multi-photo task one manifest 
   const result = evaluateDevLook(items, baseline, b, SCORE_LOOKS[3]);
   expect(result).toMatchObject({ photos: 2, trials: 6 });
   expect(result.difference).toBeCloseTo(0.25);
+  const unequal = items.filter(item => item.task === catalogue || item.runTag === 'r1');
+  const paired = compareRubricScores(unequal, a, b)[0]!;
+  expect(paired).toMatchObject({ matched: 5, allRequests: { photos: 2 } });
+  expect(paired.allRequests!.difference).toBeCloseTo((0.3 + 0.7) / 2);
   const misplaced = new Map(b);
   misplaced.delete(items[0]!.runKey);
   misplaced.set('catalogue__r3__p01', observation(0.3));
   expect(() => evaluateDevLook(items, baseline, misplaced, SCORE_LOOKS[3])).toThrow('all planned paired receipts');
 });
 
-it('requires the complete fresh cohort and a strictly positive primary interval to qualify', () => {
+it('requires the independent judge route, complete fresh cohort and positive primary interval to qualify', () => {
   const score = (interval: readonly [number, number], matched = 90) => ({ matched, planned: 90, allRequests: { interval } });
-  expect(heldoutScoreOutcome(undefined)).toBe('heldout-inconclusive');
-  expect(heldoutScoreOutcome(score([0.01, 0.07], 89))).toBe('heldout-inconclusive');
-  expect(heldoutScoreOutcome(score([0, 0.07]))).toBe('heldout-inconclusive');
-  expect(heldoutScoreOutcome(score([-0.07, -0.01]))).toBe('heldout-regression');
-  expect(heldoutScoreOutcome(score([0.01, 0.07]))).toBe('qualified');
+  expect(heldoutScoreOutcome(score([0.01, 0.07]), false)).toBe('qualification-required');
+  expect(heldoutScoreOutcome(undefined, true)).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([0.01, 0.07], 89), true)).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([0, 0.07]), true)).toBe('heldout-inconclusive');
+  expect(heldoutScoreOutcome(score([-0.07, -0.01]), true)).toBe('heldout-regression');
+  expect(heldoutScoreOutcome(score([0.01, 0.07]), true)).toBe('qualified');
 });
 
 it('checks a development archive before opening any private receipt', async () => {

@@ -3,8 +3,9 @@ import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { assertDevPath } from './calibrationData';
 import type { EvalQueueItem } from './evalPlan';
+import { readImageRgba } from './imageIo';
 import type { EvalReportTrial } from './report';
-import { rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts, summarizeCohortScores, type EvalScore } from './score';
+import { rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts, summarizeCohortScores, type EvalScore, type RubricObservation } from './score';
 import { evalTaskSplit } from './taskSets';
 import type { EvalTaskRunRecord } from './types';
 
@@ -37,6 +38,22 @@ async function resolveDevPath(path: string) {
   const resolved = await realpath(path);
   assertDevPath(resolved);
   return resolved;
+}
+
+export async function readScoreTrialImages(root: string, { item, record }: EvalReportTrial, devOnly: boolean) {
+  const base = `runs/${item.runKey}`;
+  if (record?.sourceFile !== `${base}/source.png` || record.resultFile !== `${base}/result.png`) {
+    throw new Error('Saved score images do not match their trial receipt.');
+  }
+  const directory = devOnly ? await resolveDevPath(root) : await realpath(root);
+  const load = async (file: string) => {
+    const path = join(directory, file);
+    const actual = devOnly ? await resolveDevPath(path) : await realpath(path);
+    if (actual !== path) throw new Error('Expected an ordinary score image inside its report directory.');
+    return readImageRgba(actual);
+  };
+  const [source, result] = await Promise.all([load(record.sourceFile), load(record.resultFile)]);
+  return { source, result };
 }
 
 export async function readDevScoreArchive(scorePath: string, items: readonly EvalQueueItem[]) {
@@ -82,12 +99,14 @@ export function requireScoreBaselinePair(
 
 export async function readBaselineRubric(
   baselinePath: string, baseline: Pick<EvalScore, 'receiptDigest'>, items: readonly EvalQueueItem[], checkTrial = isCompleteScoreReceipt,
+  rescore?: (rows: readonly EvalReportTrial[], root: (item: EvalQueueItem) => string) => Promise<ReadonlyMap<string, RubricObservation>>,
 ) {
   const dev = dirname(baselinePath);
-  const rows = await readScoreTrials(items, item => evalTaskSplit(item.task) === 'dev' ? dev : join(dev, 'heldout'));
+  const root = (item: EvalQueueItem) => evalTaskSplit(item.task) === 'dev' ? dev : join(dev, 'heldout');
+  const rows = await readScoreTrials(items, root);
   const observations = scoreRubricReceipts(rows);
   if (!rows.every(checkTrial) || rubricReceiptDigest(observations) !== baseline.receiptDigest) {
     throw new Error('Baseline rubric receipts are incomplete or differ from score.json.');
   }
-  return observations;
+  return rescore ? rescore(rows, root) : observations;
 }
