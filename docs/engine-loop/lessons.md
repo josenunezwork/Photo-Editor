@@ -1,0 +1,93 @@
+# Engine loop: why attempts were rejected, and what to watch for
+
+Read this before starting an engine lane. Each entry says what was tried, what happened, the most likely reasons, and the warning signs to check for next time. The numbers come from the lane reports and the ledger (`ledger.md`); round 18b, the two main runs (A and B) and the noise table are the reference points.
+
+## 1. Engine lanes tuned to single bench photos (rounds 12–18)
+
+**Tried:** about ten lanes, each aimed at one hard bench photo — glass (engglass4, glassreal2, glassground1), mailbox text (engmailbox45, engt3shadow, engmailbox6, mailboxhw1), upscale (engupscale1–3), composite (compseam1, engcomp3), recolor (recolorrims1).
+
+**Result:** the hard bench went from 9/39 (round 16) to 7/39 (round 18b); every pass was a badge removal.
+
+**Likely reasons**
+- Each lane fixed what one photo showed and was checked on that same photo, so gains did not carry to other photos.
+- Each "gain" came from one run; the noise table later showed identical code moving from 7/30 to 3/30 on fresh photos.
+- The on-device sandbox (numpy, Pillow, PyMatting, scipy, numba) was asked to invent lighting, reflections and missing metal it cannot produce.
+- Our own checks blocked the image model when it could help: the glass path allowed one pane of 47; the structure check withheld 9/9 OpenAI mailbox drafts; the upscale structure check rejected sharper results — and the T9 fixture's framing differed from the native photo, so even a correct enlargement failed fidelity (upscalecal1c).
+
+**Watch for**
+- A brief that names one bench photo as its target.
+- A gain measured once, on the photo the lane worked on.
+- A check that rejects everything a family produces — test it against the ground-truth photo first.
+- Asking 2D helpers for 3D effects.
+
+## 2. Engine merge live checks that came back red (england1, 1b, 1c)
+
+**Not a rejected idea** — each red found a real integration bug that unit tests missed: crop labels in a geometry-only protocol field; critic requests above the worker's 10-preview limit; a 48-component mask sent where one pane is allowed.
+
+**Watch for**
+- Limits defined separately in schema, parser, worker and controller. Share one constant.
+- New request shapes that have never been replayed through both the client validator and the worker's admission limits. Replay offline before a paid run.
+
+## 3. Scoring runs that produced no valid score
+
+**What happened:** noise and harness runs were invalidated by 23–32% planner refusals when two 8-worker benches ran at once; a rerun pointed at the wrong revision; a cap below peak reservations stopped a run early; lanes refused to spend because of a theoretical overage.
+
+**Watch for**
+- More than one bench at a time (the bench slot is now 1 — keep it there).
+- The scored revision: record it and re-run on exactly that revision.
+- Caps set from settled spend. Set them from peak settled-plus-reserved (Main A peaked at $4.12 while settling $2.92).
+- Bare `provider-refused` with no cause. Refusal causes are now logged; read them before re-running.
+
+## 4. Harness phase 1 — snapshots, branching from any snapshot, attempt ledger (harness-score2, harness-score3)
+
+**Result:** rejected. Per finished trial it was about equal to baseline; follow-ups were worse (2/9 against 4/9). It used more paid edits per task and hit its $3.50 cap at 131/177. 11 planner turns failed with a protocol error found only on that branch. The mechanisms worked: 120 dead ends refused, 58 critic turns skipped.
+
+**Likely reasons**
+- Memory and branching do not help while there is no exact target: the critic still misjudged results, so "best snapshot" was often not the best.
+- Branching multiplies attempts and cost before the verifier is reliable.
+- The extra ledger context in planner requests is the likely source of the protocol error (not confirmed).
+
+**Watch for**
+- Search features added before the verifier agrees with the judge.
+- Rising cost per task.
+- Growth in planner request size.
+
+## 5. Checklist-first engine, first score (harness-checklist1)
+
+**Result:** not a test of the idea. The app rejected the checklist before any edit in 135 of 177 trials: crop sizes above the renderer's 512 px limit, and an "outside the edit area unchanged" check offered for tasks with no edit area.
+
+**Likely reasons:** model-generated structured output was scored before checking that the app would accept it.
+
+**Watch for**
+- Any model-generated plan, checklist or schema. Replay its admission offline on every task (cheap, no paid calls) and require at least 95% acceptance before a paid score.
+
+## 6. Checklist-first engine, rescore (harness-checklist2)
+
+**Result:** about equal to baseline — fresh held-out 7/30 (A 7, B 3), all held-out 13/57 (A 14, B 11). Recolor improved beyond noise; overlay text regressed beyond noise; first drafts slower (median 63 s).
+
+**Likely reasons**
+- **The checklist is too lenient.** It passed 94 of 148 judged trials while the judge passed 37; 59 results passed the checklist and failed the judge. The checklist does not yet check what the judge checks: tan left in vents and frame strips, ghosting along seams, how real glass interiors look.
+- **A mechanical stop ended runs early.** On the tan-to-navy locker the baseline got a clean result on its third attempt; the checklist engine stopped after two attempts under the "two rounds that move nothing" rule while its critic was still listing specific, fixable problems. The promised tool switch never fired, and the run record had an empty checklist.
+- **Checklist generation before the first edit** probably added the extra first-draft time.
+
+**Watch for**
+- How often a checklist pass predicts a judge pass — target at least 70%, measured on dev trials only.
+- Any quality stop that is not the engine's own judgement. Owner rule since 2026-11-21: it stops only when it judges it cannot fix what is left, or when everything passes.
+- First-draft time per family.
+- Regressions inside one family hidden by an even total.
+
+## 7. Planner model comparison (plannercmp2)
+
+**Result:** not a rejection. Sol stayed planner and critic: about equal quality to Neon (8 against 9 passes on 22 matched trials) and roughly 9× faster. Carbon stopped on a protocol error on its first glass task. Neon did better on follow-ups (4/4 against 2/4).
+
+**Watch for**
+- A protocol error that ends a whole model run — fix the route before comparing quality.
+- Follow-ups as their own measure; a Sol-planner, Neon-critic pairing is untested.
+
+## Rules these lessons produced
+
+- Score every engine change on dev plus held-out, against the noise table, with one bench at a time.
+- Use resume-from-saved-state for cheap development checks; keep the accept or reject score a fresh full run.
+- Replay generated structures and new request shapes offline before paying for a score.
+- Calibrate the verifier (critic, checklist, measured checks) against the judge before adding search.
+- No mechanical quality stops; safety limits (allowance, consent, Stop, time limit, paid-call cap) stay and are named in the result when they end a run.

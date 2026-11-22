@@ -36,3 +36,5 @@ For a main noise pair, run the command twice in separate output directories with
 - The mean rubric is the average fraction of visual checks passed per task repeat. Measured scores are grouped by check type and range from 0 to 1. The first-draft median uses photo trials with a progressive or selected draft. USD per task includes the full batch where applicable, billed image costs and any retained uncertain reservations. The Codex subscription has zero incremental per-call charge in the ledger.
 - The existing per-trial dev report and contact sheets are available for iteration. The runner creates `OUT/heldout/` privately for `--split all`. A standalone `--split heldout` requires a fresh `--out …/heldout`. Held-out runs use the built-in manifest and do not accept per-task filters.
 - To run just the dev cohort, use `--split dev` without `--score`. Legacy invocations without a split default to the hard dev tasks. With an explicit split, omit `--set` to include every set in that split.
+
+Before starting an engine lane, read [lessons.md](lessons.md): why earlier attempts were rejected and what to watch for.
