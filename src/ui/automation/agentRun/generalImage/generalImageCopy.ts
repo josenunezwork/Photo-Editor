@@ -96,7 +96,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   localFindings: 'Measurements',
   reviewBasis: 'How this was checked',
   modelAccepted: 'The model accepted this result after checking previews of your photo.',
-  modelRequestedChanges: 'Model did not accept this result. Review it yourself before keeping.',
+  resultNeedsChanges: 'This draft needs changes. Inspect it before keeping.',
   notReviewed: 'Unreviewed: no previews of your photo were shared with the model.',
   reviewUnconfirmed: 'Model review did not confirm this result. Review it yourself before keeping.',
   hardChecksPassed: 'Automatic checks passed.',

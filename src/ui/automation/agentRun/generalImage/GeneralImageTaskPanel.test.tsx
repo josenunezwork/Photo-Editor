@@ -1090,8 +1090,8 @@ describe('GeneralImageTaskPanel', () => {
     expect(outcome.textContent).not.toContain(COPY.currentRequirements(1));
     const narratives: readonly (readonly [GeneralImageCandidate, string])[] = [
       [{ ...accepted, review: 'accepted' as const, reviewRevision: 1, reviewSummary: 'Stale model summary.' }, COPY.reviewOutdated],
-      [{ ...accepted, review: 'rejected' as const, reviewRevision: 0, reviewSummary: 'Rejected model summary.' }, COPY.modelRequestedChanges],
-      [{ ...accepted, review: 'revise' as const, reviewRevision: 1, reviewSummary: 'Earlier revision summary.' }, COPY.modelRequestedChanges],
+      [{ ...accepted, review: 'rejected' as const, reviewRevision: 0, reviewSummary: 'Rejected model summary.' }, COPY.resultNeedsChanges],
+      [{ ...accepted, review: 'revise' as const, reviewRevision: 1, reviewSummary: 'Earlier revision summary.' }, COPY.resultNeedsChanges],
       [{ ...accepted, review: 'pending' as const, reviewRevision: null, reviewSummary: 'Pending model summary.' }, COPY.notYetModelReviewed],
       [{ ...accepted, review: 'unreviewed' as const, reviewRevision: null, reviewSummary: 'Unreviewed model summary.' }, COPY.notReviewed],
     ];

@@ -2142,7 +2142,7 @@ function reviewCopy(candidate: GeneralImageCandidate, view: GeneralImageTaskView
   if (candidate.review === 'accepted' && !isCurrentGeneralImageReview(candidate, view)) return COPY.reviewOutdated;
   if (candidate.review === 'accepted') return COPY.modelAccepted;
   if (candidate.review === 'unreviewed') return sharePreviews ? COPY.reviewUnconfirmed : COPY.notReviewed;
-  return COPY.modelRequestedChanges;
+  return COPY.resultNeedsChanges;
 }
 
 function semanticUpdate(view: GeneralImageTaskView | null, error: string | null): string {
