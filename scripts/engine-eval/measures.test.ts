@@ -14,7 +14,7 @@ const raster = (fn: (x: number, y: number) => readonly [number, number, number],
 
 const detail = { label: 'detail', x: 3, y: 3, width: 14, height: 14 };
 const task: EvalTaskDefinition = {
-  id: 'test', category: 'overlay-text', photoPaths: ['test.png'], prompt: 'Test the metrics.',
+  id: 'test', status: 'frontier', category: 'overlay-text', photoPaths: ['test.png'], prompt: 'Test the metrics.',
   approvedArea: 'engine-finds-it', evaluationTargetBoxes: [detail], cropBoxes: [detail], paidCallCap: 0, rubric: [],
 };
 const diff = (source: RgbaImage, result: RgbaImage) => computeOutsideChangeReport(source, result, {

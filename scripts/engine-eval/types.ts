@@ -46,6 +46,8 @@ export interface EvalFollowupFixture {
 
 export interface EvalTaskDefinition {
   readonly id: string;
+  readonly status: 'frontier' | 'quarantined';
+  readonly quarantineReason?: string;
   readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
     | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue';
   readonly set?: EvalTaskSet;

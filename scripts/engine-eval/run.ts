@@ -3,7 +3,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
@@ -62,9 +62,13 @@ import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn
 import { buildAllSheetsAndSummary } from './sheet';
 import { buildEvalReport, type EvalReportTrial } from './report';
 import { observeEvalCliProcesses } from './processObservation';
-import { evalScoreMeasures, formatFamilyScores, MAX_SCORE_REFUSAL_PERCENT, parseScoreBaseline, scoreCohortDigest, scoreRefusalSummary, summarizeFamilyScores, type EvalScore } from './score';
+import {
+  compareRubricScores, evalScoreMeasures, formatCohortScores, formatFamilyScores, formatPairedRubricScores,
+  MAX_SCORE_REFUSAL_PERCENT, parseScoreBaseline, rubricReceiptDigest, scoreCohortDigest, scoreRefusalSummary,
+  scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores, type EvalScore, type RubricObservation,
+} from './score';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
-import { evalTaskSplit } from './taskSets';
+import { evalTaskPhotoCount, evalTaskSplit } from './taskSets';
 import { compareFollowupMeasures, scoreEvalMeasures } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import type {
@@ -96,6 +100,7 @@ import type {
 const DEFAULT_WORKER_PORT = 48732;
 const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
+const evalTaskTimeoutMs = (seconds: number) => Math.min(seconds * 1000, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
 export const DEFAULT_EVAL_CONCURRENCY = 1;
 export const MAX_EVAL_CONCURRENCY = 16;
@@ -498,7 +503,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     budgetScope,
     imageCostMicros,
     imageProvider,
-    taskTimeoutSec,
+    taskTimeoutSec: evalTaskTimeoutMs(taskTimeoutSec) / 1000,
     plannerTurnTimeoutSec,
     plannerProvider: rawPlannerProvider as GeneralImagePlannerProvider | null,
     plannerModel,
@@ -549,11 +554,7 @@ export function buildManagedEngineArgs(options: {
   readonly dockerImage?: string | null;
   readonly dockerSocket?: string;
   readonly plannerTurnTimeoutSec?: number | null;
-  readonly taskTimeoutSec?: number | null;
 }): string[] {
-  const extendWorkerTaskTimeout = options.taskTimeoutSec !== undefined
-    && options.taskTimeoutSec !== null
-    && options.taskTimeoutSec * 1000 > GENERAL_IMAGE_LIMITS.taskTimeoutMs;
   return [
     'vite-node',
     'scripts/generalImageWorker/engine.ts',
@@ -575,7 +576,6 @@ export function buildManagedEngineArgs(options: {
     ...(options.maxActiveTasks ? ['--max-active-tasks', String(options.maxActiveTasks)] : []),
     ...(options.computeSlots ? ['--compute-slots', String(options.computeSlots)] : []),
     ...(options.dryRun ? ['--bench-dry-run'] : []),
-    ...(extendWorkerTaskTimeout ? ['--task-timeout-sec', String(options.taskTimeoutSec)] : []),
     ...(options.dryRun ? [] : ['--image-provider', options.imageProvider ?? 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
   ];
 }
@@ -648,7 +648,6 @@ async function startManagedEngine(options: {
   readonly modelServiceTier: 'default' | 'fast' | null;
   readonly dockerImage: string | null;
   readonly plannerTurnTimeoutSec: number | null;
-  readonly taskTimeoutSec: number;
   readonly signal?: AbortSignal;
 }): Promise<ManagedEngine> {
   if (options.signal?.aborted) {
@@ -1752,11 +1751,10 @@ async function runSingleTask(input: {
     : undefined;
 
   const canvasStub = createQualificationCanvasStub(sourceAsset);
-  const controllerTaskTimeoutMs = Math.max(GENERAL_IMAGE_LIMITS.taskTimeoutMs, input.taskTimeoutSec * 1000);
+  const controllerTaskTimeoutMs = evalTaskTimeoutMs(input.taskTimeoutSec);
   const controller = createGeneralImageTaskController(wrappedWorker, canvasStub.port, {
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
-    ...(task.preservationCrops && workingWidth === nativeSource.width && workingHeight === nativeSource.height ? { preservationCrops: task.preservationCrops } : {}),
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
@@ -1777,9 +1775,9 @@ async function runSingleTask(input: {
   });
 
   const timeoutTimer = setTimeout(() => {
-    cappedReason ??= `task-timeout-${input.taskTimeoutSec}s`;
+    cappedReason ??= `task-timeout-${controllerTaskTimeoutMs / 1000}s`;
     void controller.stop();
-  }, input.taskTimeoutSec * 1000);
+  }, controllerTaskTimeoutMs);
   const unregisterController = input.registerController?.(controller);
   const onAbortSignal = () => {
     void controller.stop();
@@ -2363,7 +2361,7 @@ export function planEvalQueueItems(
 ): readonly EvalQueueItem[] {
   const selectedTasks = options.only
     ? allTasks.filter(t => options.only!.includes(t.id))
-    : allTasks;
+    : allTasks.filter(task => task.status === 'frontier');
   if (selectedTasks.length === 0) {
     throw new Error(`No tasks matched --only ${options.only?.join(', ') ?? ''}.`);
   }
@@ -2379,7 +2377,7 @@ export function planEvalQueueItems(
   const plannedItems: EvalQueueItem[] = [];
   const seenRunKeys = new Set<string>();
   const enqueue = (task: EvalTaskDefinition, tag: string | null) => {
-    const count = task.set ? task.photoPaths.length : 1;
+    const count = evalTaskPhotoCount(task);
     for (let photoIndex = 0; photoIndex < count; photoIndex += 1) {
       const member = count > 1 ? `__p${String(photoIndex + 1).padStart(2, '0')}` : '';
       const runKey = `${task.id}${tag ? `__${tag}` : ''}${member}`;
@@ -2441,6 +2439,32 @@ export function requireExactEvalRoutes(
   }
 }
 
+function isCompleteScoreReceipt({ item, record }: EvalReportTrial): boolean {
+  return Boolean(record && record.runKey === item.runKey && record.taskId === item.task.id && !record.error
+    && (record.modelRefusal || !record.resultFile || (record.judge && !record.judge.error)));
+}
+
+async function readBaselineRubric(
+  baselinePath: string, baseline: EvalScore, items: readonly EvalQueueItem[],
+): Promise<ReadonlyMap<string, RubricObservation>> {
+  const dev = dirname(baselinePath);
+  const roots = { dev, heldout: join(dev, 'heldout') };
+  const rows = await Promise.all(items.map(async item => {
+    const root = artifactRootFor(roots, evalTaskSplit(item.task));
+    try {
+      const record = JSON.parse(await readFile(join(root, 'runs', `${item.runKey}.json`), 'utf8')) as EvalTaskRunRecord;
+      return { item, record };
+    } catch {
+      throw new Error('Baseline needs its original development and private held-out receipts beside score.json.');
+    }
+  }));
+  const observations = scoreRubricReceipts(rows);
+  if (!rows.every(isCompleteScoreReceipt) || rubricReceiptDigest(observations) !== baseline.receiptDigest) {
+    throw new Error('Baseline rubric receipts are incomplete or differ from score.json.');
+  }
+  return observations;
+}
+
 async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.split);
   const plannedItems = planEvalQueueItems(taskFile.tasks, options);
@@ -2455,8 +2479,9 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
   const budgetLedgerPath = !options.budgetLedgerPath ? join(ledgerRoot, 'budget-ledger.json')
     : roots.heldout ? await assertPrivateEvalLedger(options.budgetLedgerPath) : options.budgetLedgerPath;
   const budget = await EvalBudgetTracker.open(budgetLedgerPath, options.budgetMicros);
-  let scoreIdentity: Omit<EvalScore, 'families'> | null = null;
+  let scoreIdentity: Pick<EvalScore, 'version' | 'revision' | 'protocol' | 'cohortDigest'> | null = null;
   let baseline: EvalScore | undefined;
+  let baselineRubric: ReadonlyMap<string, RubricObservation> | undefined;
   if (options.score) {
     const scopePrefix = options.budgetScope ? `${options.budgetScope}/` : '';
     if ((await budget.refresh()).entries.some(entry => entry.taskRunId.startsWith(scopePrefix))) {
@@ -2468,16 +2493,17 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocol = JSON.stringify({
-      scoring: 2, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
+      scoring: 3, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
       node: process.versions.node, repeats: options.repeats, planner: options.plannerModel, critic: options.criticModel,
       judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
     });
-    scoreIdentity = { version: 1, revision: head.trim(), protocol, cohortDigest: await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) };
+    scoreIdentity = { version: 2, revision: head.trim(), protocol, cohortDigest: await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) };
     if (options.baseline) {
       baseline = parseScoreBaseline(JSON.parse(await readFile(options.baseline, 'utf8')) as unknown, protocol,
         scoreIdentity.cohortDigest, summarizeFamilyScores(plannedItems.map(item => ({ item, record: null }))));
+      baselineRubric = await readBaselineRubric(options.baseline, baseline, plannedItems);
     }
   }
   process.stdout.write(
@@ -2558,7 +2584,6 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
             modelServiceTier: options.modelServiceTier,
             dockerImage: options.dockerImage,
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
-            taskTimeoutSec: options.taskTimeoutSec,
             signal,
           });
           activeWorkers.add(managed);
@@ -2788,7 +2813,10 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
       const record = await fileExists(path) ? JSON.parse(await readFile(path, 'utf8')) as EvalTaskRunRecord : null;
       trials.push({ item, record });
     }
-    const families = summarizeFamilyScores(options.score ? trials : trials.filter(row => evalTaskSplit(row.item.task) === 'heldout'));
+    const reportTrials = options.score ? trials : trials.filter(row => evalTaskSplit(row.item.task) === 'heldout');
+    const families = summarizeFamilyScores(reportTrials);
+    const rubric = scoreRubricReceipts(reportTrials);
+    const cohorts = summarizeCohortScores(reportTrials.map(row => row.item), rubric);
     const refusals = scoreRefusalSummary(trials);
     const refusalLine = `Terminal model or transport refusals: ${refusals.count}/${refusals.planned} photo trials (${(100 * refusals.count / refusals.planned).toFixed(2)}%).`;
     const invalidRefusals = scoreIdentity !== null && refusals.invalid;
@@ -2796,19 +2824,22 @@ async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof pre
       if (invalidRefusals) {
         stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
         process.exitCode = 2;
-      } else if (snapshot.heldMicros !== 0 || trials.some(({ record }) => !record || record.error
-        || (!record.modelRefusal && record.resultFile && (!record.judge || record.judge.error)))) {
+      } else if (snapshot.heldMicros !== 0 || !trials.every(isCompleteScoreReceipt)) {
         stopReason = 'A receipt, settlement or judge verdict is missing. The score is incomplete.';
         process.exitCode = 1;
       } else {
-        completeScore = { ...scoreIdentity, families };
+        completeScore = { ...scoreIdentity, receiptDigest: rubricReceiptDigest(rubric), cohorts, families };
       }
     }
     const summary = [
       ...(options.dryRun ? ['Offline fixture worker. Quality scores and timings are for harness verification.', ''] : []),
       ...(stopReason ? [`${invalidRefusals ? 'Run invalid.' : 'Run incomplete.'} ${stopReason}`, ''] : []),
       ...(scoreIdentity ? [refusalLine, ''] : []),
-      ...(invalidRefusals ? [] : [formatFamilyScores(families, completeScore ? baseline : undefined)]),
+      ...(invalidRefusals ? [] : [
+        formatCohortScores(cohorts),
+        ...(completeScore && baselineRubric ? [formatPairedRubricScores(compareRubricScores(plannedItems, baselineRubric, rubric))] : []),
+        formatFamilyScores(families, completeScore ? baseline : undefined),
+      ]),
     ].join('\n');
     await writeFile(join(options.split === 'heldout' ? roots.heldout : roots.dev, 'family-summary.md'), summary);
     process.stdout.write(summary);

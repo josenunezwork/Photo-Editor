@@ -6,7 +6,7 @@ import { writePngRgba } from './imageIo';
 import { summarizeEvalBatches, summarizeEvalSets } from './report';
 import { parseCliArgs, planEvalQueueItems } from './run';
 import { evalTaskSet, evalTaskSplit, isFreshHoldout } from './taskSets';
-import { loadEvalTaskSelection, verifyEvalTaskFixtures } from './tasks';
+import { loadEvalTaskSelection, parseEvalTaskFile, verifyEvalTaskFixtures } from './tasks';
 
 const path = resolve('scripts/engine-eval/tasks.json');
 
@@ -61,7 +61,21 @@ it('selects 31 dev and 19 held-out tasks with ten distinct fresh source photos',
     expect(used.has(file)).toBe(false);
     used.add(file);
   }
-  expect(planEvalQueueItems(tasks, options)).toHaveLength(177);
+  const planned = planEvalQueueItems(tasks, options);
+  expect(planned).toHaveLength(174);
+  expect(planned.some(item => item.task.id === 'T9-upscale-01')).toBe(false);
+  for (const family of ['glass', 'composite', 'framing', 'upscale']) {
+    expect(planned.some(item => item.task.category === family)).toBe(true);
+  }
+});
+
+it('records the broken fixture and permits an explicit diagnostic run', async () => {
+  const { tasks, ...file } = await loadEvalTaskSelection(path, ['hard']);
+  const task = tasks.find(task => task.id === 'T9-upscale-01')!;
+  expect(task).toMatchObject({ status: 'quarantined', quarantineReason: expect.stringContaining('different framing') });
+  expect(() => parseEvalTaskFile({ ...file, tasks: [{ ...task, quarantineReason: '' }] })).toThrow('written reason');
+  const options = parseCliArgs(['--out', '/tmp/eval', '--only', task.id]);
+  expect(planEvalQueueItems(tasks, options).map(item => item.task.id)).toEqual([task.id]);
 });
 
 it('rejects the wrong bytes for a saved near miss before worker dispatch', async () => {
