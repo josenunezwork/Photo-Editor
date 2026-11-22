@@ -64,10 +64,10 @@ const additionalPinnedSources = [
   ['src/lib/library/projectSnapshotLimits.ts', '61bb8a89cf270c28e7dacd66eeb0ebafd493fdb6e7af7d250865e39fd0ebc4d8'],
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],
   ['scripts/catalogue/methodFileIO.ts', '1844b0c964fed95cc99763306a08c7d530c61db5c9ba76791ed7c30b1c697c7c'],
-  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '5e31ccd0953673f1c0df11a8d2f3b7daa83732fa521eef7ba0e4381b03f08d62'],
+  ['src/lib/automation/project/jobs/projectMethodLibrary.ts', '26b8453a422a5fb004650894e02c10e3c0b98c14cc10a364e4b02f02c58852e7'],
   ['src/lib/automation/project/jobs/projectMethodResultResources.ts', '30842f04acaa1b2183e3044f0f2be7e38f986d592714808accddc77e0cd76850'],
   ['src/lib/automation/project/jobs/projectMethodUndoAll.ts', '6bb293a943f64ffe7eeae3dde0373684733743ada413a35f8bae436e87da4b2f'],
-  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '6c7c00b6a9b0b6380c5f16228c2fcac4fa706594449331ab6dfdb53275ab47e6'],
+  ['src/ui/projects/project-methods-lazy/projectMethodKeepHost.ts', '99f9c55b23f6e0eddc8e68fa4156caf80200f822106f205681dc142fd8a987ab'],
   ['src/ui/projects/project-methods-lazy/projectMethodKeepPool.ts', '982588c33702c73e905864dbbdf8691254f67ff430794cd0503d6d5c1e5ac4cb'],
   ['src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts', 'e4a644eb7a64988ca6c903b72fb3145c337dc236dad23d12fbe0f67483207ad9'],
 ] as const;
