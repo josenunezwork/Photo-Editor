@@ -289,8 +289,8 @@ describe('libraryDb projects', () => {
     await saveProject(project);
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 10,
-      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
+      version: 11,
+      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projectFileHandles', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });
@@ -306,14 +306,21 @@ describe('libraryDb projects', () => {
     expect(first).not.toHaveProperty('storageRevision');
     expect(await read()).toBe(first);
 
-    await mutateProjectTileReferences(input.id, project => ({
+    const write = await mutateProjectTileReferences(input.id, project => ({
       ...project,
       documents: [{ ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'library/new-head' } }],
     }), 'project-replace');
+    if (write.status !== 'changed') throw new Error('The test head was not written');
+    read.acceptCommitted(write.project);
     const replaced = await read();
+    expect(replaced).toBe(write.project);
     expect(replaced?.updatedAt).toBe(first?.updatedAt);
     expect(replaced?.documents[0]?.source).toEqual({ kind: 'snapshot', tileDocumentId: 'library/new-head' });
     expect(await read()).toBe(replaced);
+
+    await mutateProject(input.id, project => ({ ...project, name: 'Changed by a peer' }));
+    read.acceptCommitted({ ...write.project, name: 'Unwritten' });
+    expect((await read())?.name).toBe('Changed by a peer');
 
     await deleteProjectWithTileIntegrity(input.id);
     await expect(read()).resolves.toBeNull();
@@ -330,6 +337,96 @@ describe('libraryDb projects', () => {
 
     await putRaw('projects', { ...input, documents: [null] });
     await expect(read()).resolves.toBeNull();
+  });
+
+  const linkedProject = () => makeProject({
+    documents: Array.from({ length: 130 }, (_, index) => ({
+      ...makeProject().documents[0]!,
+      id: `linked-${index}`,
+      thumbnail: null,
+      source: { kind: 'handle', handle: { name: `photo-${index}.jpeg`, kind: 'file' } as FileSystemFileHandle },
+    })),
+  });
+
+  it('reuses the linked bundle when Keep moves a handle and Undo puts it back', async () => {
+    const input = linkedProject();
+    await putRaw('projects', input, 10);
+    await expect(loadProjectStrict(input.id)).resolves.toEqual(input);
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+    try {
+      const project = await saveProject(input);
+      expect(project).toEqual(input);
+      const [packed] = await readRawProjects();
+      expect(packed).toMatchObject({ fileHandlesRevision: expect.any(String) });
+      expect(packed).toHaveProperty('documents.129.source.handle', { libraryFileHandleSlot: 129 });
+      const move = await mutateProjectTileReferences(input.id, fresh => ({
+        ...fresh,
+        documents: fresh.documents.map(ref => ref.id === 'linked-129' && ref.source.kind === 'handle' ? {
+          ...ref, source: { kind: 'snapshot', tileDocumentId: 'kept' }, originalHandle: ref.source.handle,
+        } : ref),
+      }), 'project-replace');
+      expect(move.status).toBe('changed');
+      expect((await loadProjectStrict(input.id))?.documents[129]).toMatchObject({
+        originalHandle: { name: 'photo-129.jpeg' }, source: { kind: 'snapshot', tileDocumentId: 'kept' },
+      });
+
+      const restored = await mutateProjectTileReferences(input.id, fresh => ({
+        ...fresh,
+        documents: fresh.documents.map(ref => {
+          if (ref.id !== 'linked-129' || !ref.originalHandle) return ref;
+          const { originalHandle, ...rest } = ref;
+          return { ...rest, source: { kind: 'handle', handle: originalHandle } };
+        }),
+      }), 'version-eviction');
+      expect(restored.status).toBe('changed');
+      await expect(loadProjectStrict(input.id)).resolves.toEqual(input);
+      const bundles = put.mock.contexts.filter(store => (store as IDBObjectStore).name === 'projectFileHandles');
+      expect(bundles).toHaveLength(1);
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it('rolls the bundle back with a refused project write and rejects a mismatched revision', async () => {
+    const input = linkedProject();
+    await saveProject(input);
+    const [packed] = await readRawProjects();
+    const write = IDBObjectStore.prototype.put;
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      if (this.name === 'projects') throw new Error('project write refused');
+      return write.call(this, value, key);
+    });
+    try {
+      await expect(mutateProject(input.id, project => ({ ...project, documents: project.documents.slice(1) })))
+        .rejects.toThrow('project write refused');
+    } finally {
+      put.mockRestore();
+    }
+    await expect(loadProjectStrict(input.id)).resolves.toEqual(input);
+    await expect(readRawProjects()).resolves.toContainEqual(packed);
+
+    // A row can only use handles bound to the revision it committed with.
+    await putRaw('projects', { ...packed as object, fileHandlesRevision: crypto.randomUUID() });
+    await expect(loadProjectStrict(input.id)).rejects.toThrow(/linked files/);
+    const transform = vi.fn((project: LibraryProject) => project);
+    await expect(mutateProject(input.id, transform)).rejects.toThrow(/linked files/);
+    expect(transform).not.toHaveBeenCalled();
+
+    const unrelated = makeProject({ id: 'unrelated', documents: [] });
+    await expect(saveProject(unrelated)).resolves.toEqual(unrelated);
+    await expect(loadProjects()).resolves.toEqual([unrelated]);
+    await expect(duplicateProjectWithTileIntegrity(input.id, () => makeProject({ id: 'copy' }))).resolves.toBeNull();
+    // Losing the marker cannot expose a packed slot as a file handle.
+    const { fileHandlesRevision: _revision, ...withoutBinding } = packed as LibraryProject & { fileHandlesRevision: string };
+    const sharedRef = makeProject().documents[0]!;
+    await putRaw('projects', { ...withoutBinding, documents: [...withoutBinding.documents, { ...sharedRef, thumbnail: null }] });
+    await expect(loadProjectStrict(input.id)).rejects.toThrow(/linked files/);
+    await expect(saveProject(withoutBinding)).rejects.toThrow(/malformed/);
+    await saveProject(makeProject({ id: 'shared' }));
+    await deleteProjectWithTileIntegrity('shared');
+    expect((await reconcileTileIntegrity([])).referencedTileIds).toEqual(['library/doc-1']);
+    await deleteProjectWithTileIntegrity(input.id);
+    await expect(loadProjects()).resolves.toEqual([unrelated]);
   });
 
   it('keeps compatibility reads empty but lets strict reads surface unavailable storage', async () => {
@@ -1495,8 +1592,8 @@ describe('libraryDb projects', () => {
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
-    expect(db.version).toBe(10);
-    expect([...db.objectStoreNames].sort()).toEqual(['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets']);
+    expect(db.version).toBe(11);
+    expect([...db.objectStoreNames].sort()).toEqual(['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projectFileHandles', 'projects', 'providerKeys', 'recentAssets']);
     db.close();
   });
 });

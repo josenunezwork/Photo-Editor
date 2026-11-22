@@ -47,6 +47,10 @@ import {
   stripProjectThumbnails,
   type StoredDocumentThumbnail,
 } from './documentThumbnailStore';
+import {
+  PROJECT_FILE_HANDLES_REVISION_INDEX, PROJECT_FILE_HANDLES_STORE, ProjectFileHandlesCorruptError, deleteProjectFileHandles, hasStoredFileHandleSlot,
+  projectWithoutReadableLinks, restoreProjectFileHandles, splitProjectFileHandles,
+} from './projectFileHandles';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
 import { isValidImportedSnapshotProvenance, isValidPhotoReplacement } from './projectPhotoHead';
@@ -130,9 +134,11 @@ const DB_NAME = 'gimpshop-library';
 // thumbnails until their next write moves them (see documentThumbnailStore).
 // Version 10 adds an index for checking an unchanged project without cloning its
 // linked-file handles. Older rows remain readable without the index entry.
+// Version 11 moves large sets of linked-file handles into their own store on the next project write.
 // An installed database cannot be reopened by an earlier-version editor.
-const DB_VERSION = 10;
+const DB_VERSION = 11;
 const PROJECTS_STORE = 'projects';
+const PROJECT_ROW_STORES = [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE, PROJECT_FILE_HANDLES_STORE];
 const PROJECT_STORAGE_REVISION_INDEX = 'byStorageRevision';
 const CREATIVE_EXAMPLES_STORE = 'creativeExamples';
 const CREATIVE_CONTINUITY_STORE = 'creativeContinuity';
@@ -312,6 +318,10 @@ const libraryDb = createIndexedDbEnvelope({
       if (!db.objectStoreNames.contains(DOCUMENT_THUMBNAILS_STORE)) {
         const store = db.createObjectStore(DOCUMENT_THUMBNAILS_STORE, { keyPath: KEY_PATH });
         store.createIndex(DOCUMENT_THUMBNAILS_PROJECT_INDEX, 'projectId');
+      }
+      if (!db.objectStoreNames.contains(PROJECT_FILE_HANDLES_STORE)) {
+        const store = db.createObjectStore(PROJECT_FILE_HANDLES_STORE, { keyPath: KEY_PATH });
+        store.createIndex(PROJECT_FILE_HANDLES_REVISION_INDEX, ['id', 'revision']);
       }
   },
   messages: LIBRARY_DB_MESSAGES,
@@ -518,6 +528,8 @@ interface ProjectRows {
   creativeExamples?: readonly unknown[];
   creativeContinuity?: readonly unknown[];
   projects: LibraryProject[];
+  unreadableLinkedProjects?: ReadonlyMap<string, LibraryProject>;
+  unreadableLinkedTileIds?: ReadonlySet<string>;
   maintenance: Map<string, TileMaintenanceRecord>;
   corruptMaintenanceCount: number;
 }
@@ -634,12 +646,21 @@ function sanitizeLoadedProject(row: LibraryProject): LibraryProject {
   return changed ? { ...project, documents } : project;
 }
 
-function hydrateProjectThumbnails(tx: IDBTransaction, rows: readonly LibraryProject[]): LibraryProject[] {
-  return referenceProjectThumbnails(tx, rows).map(sanitizeLoadedProject);
+function readProjectFileHandles(tx: IDBTransaction, row: LibraryProject, corrupt?: (row: LibraryProject) => LibraryProject | null) {
+  return restoreProjectFileHandles(tx, row).catch((error: unknown) => {
+    if (!(error instanceof ProjectFileHandlesCorruptError) || !corrupt) throw error;
+    return corrupt(row);
+  });
 }
 
-function loadedProjectRow(tx: IDBTransaction, row: LibraryProject): LibraryProject {
-  return hydrateProjectThumbnails(tx, [row])[0] ?? sanitizeLoadedProject(row);
+async function hydrateProjectRows(tx: IDBTransaction, rows: readonly LibraryProject[],
+  corrupt?: (row: LibraryProject) => LibraryProject | null): Promise<LibraryProject[]> {
+  const projects = await Promise.all(rows.map(row => readProjectFileHandles(tx, row, corrupt)));
+  return referenceProjectThumbnails(tx, projects.filter(row => row !== null)).map(sanitizeLoadedProject);
+}
+
+async function loadedProjectRow(tx: IDBTransaction, row: LibraryProject): Promise<LibraryProject> {
+  return (await hydrateProjectRows(tx, [row]))[0]!;
 }
 
 function classifyProjectRows(values: readonly unknown[]): ProjectRows {
@@ -647,7 +668,7 @@ function classifyProjectRows(values: readonly unknown[]): ProjectRows {
   const maintenance = new Map<string, TileMaintenanceRecord>();
   let corruptMaintenanceCount = 0;
   for (const value of values) {
-    if (isLibraryProject(value)) {
+    if (isStoredLibraryProject(value)) {
       projects.push(sanitizeLoadedProject(value));
       continue;
     }
@@ -691,21 +712,27 @@ function deleteProjectCompanionRows(
   });
 }
 
-/**
- * The projects store as row writers see it: a project row put or added here
- * has its thumbnails moved to their own store first, and removing a project
- * row removes its thumbnails. Every other record passes straight through.
- */
-function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: readonly LibraryProject[]): IDBObjectStore {
+const projectWriteRevisions = new WeakMap<IDBRequest<IDBValidKey>, string>();
+const committedProjectRevisions = new WeakMap<LibraryProject, string>();
+
+/** Project rows write and remove their companion records atomically. Other records pass straight through. */
+function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: readonly LibraryProject[], blocked: ReadonlyMap<string, LibraryProject>): IDBObjectStore {
   const write = (method: 'put' | 'add') => (value: unknown, key?: IDBValidKey): IDBRequest<IDBValidKey> => {
-    if (!isLibraryProject(value)) return key === undefined ? store[method](value) : store[method](value, key);
-    const request = store[method](splitProjectRow(tx, value));
+    if (isRecord(value) && typeof value.id === 'string' && blocked.has(value.id)) throw new ProjectFileHandlesCorruptError();
+    if (!isLibraryProject(value)) {
+      if (isStoredLibraryProject(value)) throw new ProjectFileHandlesCorruptError();
+      return key === undefined ? store[method](value) : store[method](value, key);
+    }
+    const row = splitProjectRow(tx, value);
+    const request = store[method](row);
+    projectWriteRevisions.set(request, row.storageRevision);
     notifyProjectWrite(tx, value, projects.find(project => project.id === value.id));
     return request;
   };
   const remove = (key: IDBValidKey | IDBKeyRange): IDBRequest<undefined> => {
     if (typeof key === 'string' && !isReservedLibraryProjectId(key)) {
       deleteProjectThumbnails(tx, key);
+      deleteProjectFileHandles(tx, key);
       publishLibraryChangeOnCommit(tx, { kind: 'project-changed', projectId: key });
     }
     return store.delete(key);
@@ -718,6 +745,16 @@ function projectRowStore(tx: IDBTransaction, store: IDBObjectStore, projects: re
       const value: unknown = Reflect.get(target, property, target);
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
+  });
+}
+
+/** Tile provisioning needs reference identities and maintenance rows, never live links or thumbnails. */
+function transactTileProvisioning<T>(work: (rows: ProjectRows, store: IDBObjectStore) => T): Promise<T> {
+  requireIdb('maintain Library snapshot reservations');
+  return libraryDb.transact(PROJECTS_STORE, 'readwrite', async tx => {
+    const store = tx.objectStore(PROJECTS_STORE);
+    const values: unknown[] = await idbRequestResult(store.getAll(), 'Failed to scan Library snapshot reservations.');
+    return work(classifyProjectRows(values), store);
   });
 }
 
@@ -741,7 +778,7 @@ function splitProjectRow(tx: IDBTransaction, project: LibraryProject): LibraryPr
   }
   const row = stripProjectThumbnails(tx, project);
   if (projectMetadataBytes(row) > MAX_LIBRARY_PROJECT_BYTES) throw new Error(LIBRARY_PROJECT_BYTES_MESSAGE);
-  return { ...row, storageRevision: crypto.randomUUID() };
+  return { ...splitProjectFileHandles(tx, row), storageRevision: crypto.randomUUID() };
 }
 
 /** Writes one project row through the thumbnail split. */
@@ -759,8 +796,8 @@ async function transactProjectRows<T>(
 ): Promise<T> {
   requireIdb('maintain Library projects');
   const stores = deleteCreativeProjectId === undefined && !readContext
-    ? [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE, ...(writeMethodSettlement ? [IMAGE_METHODS_STORE] : [])]
-    : [PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES];
+    ? [...PROJECT_ROW_STORES, ...(writeMethodSettlement ? [IMAGE_METHODS_STORE] : [])]
+    : [...PROJECT_ROW_STORES, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES];
   return libraryDb.transact(stores, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
     const projectRows = idbRequestResult(store.getAll(), 'Failed to scan Library project rows.');
@@ -815,12 +852,23 @@ async function transactProjectRows<T>(
       imageCleanup,
     ]);
     const rows = classifyProjectRows(values as unknown[]);
-    rows.projects = hydrateProjectThumbnails(tx, rows.projects);
+    const unreadable = new Map<string, LibraryProject>();
+    const unreadableTileIds = new Set<string>();
+    rows.projects = await hydrateProjectRows(tx, rows.projects, row => {
+      const withoutLinks = projectWithoutReadableLinks(row);
+      unreadable.set(row.id, withoutLinks);
+      // Permanent deletion needs the damaged project's tile references for cleanup.
+      if (row.id === deleteCreativeProjectId) return withoutLinks;
+      for (const id of collectProjectTileIds(withoutLinks)) unreadableTileIds.add(id);
+      return null;
+    });
+    rows.unreadableLinkedProjects = unreadable;
+    rows.unreadableLinkedTileIds = unreadableTileIds;
     if (readContext) {
       rows.creativeExamples = creativeValues;
       rows.creativeContinuity = continuityValues;
     }
-    const result = work(rows, projectRowStore(tx, store, rows.projects), tx);
+    const result = work(rows, projectRowStore(tx, store, rows.projects, unreadable), tx);
     if (deleteCreativeProjectId !== undefined && companions && continuity) {
       companions.put({ id: 'lifecycle', kind: 'lifecycle', epoch: crypto.randomUUID(),
         ...(isRecord(priorLifecycle) && priorLifecycle.memoryClosed === true ? { memoryClosed: true } : {}) });
@@ -843,7 +891,7 @@ export async function runCreativeExampleTransactionV1<T>(
 ): Promise<T> {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is unavailable; cannot access creative examples.');
   return libraryDb.transact(
-    [PROJECTS_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES],
+    [PROJECTS_STORE, PROJECT_FILE_HANDLES_STORE, CREATIVE_EXAMPLES_STORE, CREATIVE_CONTINUITY_STORE, IMAGE_METHODS_STORE, SHARED_IMAGE_QUOTA_STORE, ...IMAGE_COLLECTION_STORE_NAMES],
     mode,
     async (tx) => {
       const store = tx.objectStore(CREATIVE_EXAMPLES_STORE);
@@ -868,8 +916,10 @@ export async function runCreativeExampleTransactionV1<T>(
         quotaRows,
         collectionRows(collectionStoreSet, readImageStorage),
       ]);
+      const projectRows = await Promise.all((projectValues as unknown[]).filter(isStoredLibraryProject)
+        .map(row => readProjectFileHandles(tx, row, () => null)));
       return work(
-        (projectValues as unknown[]).filter(isLibraryProject).map(sanitizeLoadedProject),
+        projectRows.filter(row => row !== null).map(sanitizeLoadedProject),
         exampleValues as unknown[],
         store,
         continuityValues as unknown[],
@@ -958,17 +1008,22 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
 /** Project identity, forget fence and method writes share a transaction with project deletion. */
 export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore, project: Readonly<LibraryProject> | null) => T): Promise<T> {
   requireIdb('access project image methods');
-  return libraryDb.transact([PROJECTS_STORE, IMAGE_METHODS_STORE], mode, async tx => {
+  return libraryDb.transact([PROJECTS_STORE, PROJECT_FILE_HANDLES_STORE, IMAGE_METHODS_STORE], mode, async tx => {
     const store = tx.objectStore(IMAGE_METHODS_STORE);
     const projects = tx.objectStore(PROJECTS_STORE);
-    const [project, identity, rows] = await Promise.all([
+    const [project, identity, keys] = await Promise.all([
       idbRequestResult(projects.get(projectId), 'Failed to read the image method project.'),
       idbRequestResult(projects.get(projectIncarnationKey(projectId)), 'Failed to read the image method project identity.'),
-      idbRequestResult(store.getAll(), 'Failed to read project image methods.'),
+      idbRequestResult(store.getAllKeys(), 'Failed to read project image method keys.'),
     ]);
-    const durableProject = isLibraryProject(project) ? withoutProjectStorageRevision(project) : null;
+    // Ownership comes from the key parser so even a malformed method belonging to this project is checked.
+    const [durableProject, rows] = await Promise.all([
+      isStoredLibraryProject(project) ? restoreProjectFileHandles(tx, withoutProjectStorageRevision(project)) : null,
+      Promise.all(keys.filter(key => imageMethodProjectId(key) === projectId)
+        .map(key => idbRequestResult<unknown>(store.get(key), 'Failed to read a project image method.'))),
+    ]);
     const incarnation = durableProject && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;
-    return work(incarnation, (rows as unknown[]).filter(row => isRecord(row) && imageMethodProjectId(row.id as IDBValidKey) === projectId), store, durableProject);
+    return work(incarnation, rows.filter(isRecord), store, durableProject);
   });
 }
 
@@ -976,7 +1031,7 @@ export async function runImageMethodTransaction<T>(projectId: string, mode: IDBT
 export async function runImageCollectionTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (view: ImageCollectionTransaction) => T): Promise<T> {
   requireIdb('access image collections');
   const { runCollectionTransaction } = await import('./imageCollectionTransactions');
-  return runCollectionTransaction(libraryDb, projectId, projectIncarnationKey(projectId), isLibraryProject, mode, work);
+  return runCollectionTransaction(libraryDb, projectId, projectIncarnationKey(projectId), isStoredLibraryProject, mode, work);
 }
 export async function readImageCollectionCompatibility(projectId: string): Promise<Readonly<{ headers: readonly unknown[]; items: readonly unknown[] }>> {
   requireIdb('read image collection history');
@@ -1161,7 +1216,7 @@ export async function replaceProjectWithTileIntegrity(
     const projectsAfter = replaceProjectInRows(rows.projects, next);
     store.put(next);
     cancelMaintenanceForReferences(store, afterIds);
-    journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+    journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds), reason, now);
     return referencedAsWritten(tx, next);
   }));
 }
@@ -1200,17 +1255,17 @@ export async function mutateProject(
     throw new Error('IndexedDB is unavailable; cannot mutate library project.');
   }
 
-  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readwrite', async (tx) => {
+  return libraryDb.transact(PROJECT_ROW_STORES, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(
       store.get(id),
       'Failed to read library project for mutation.',
     );
     if (row === undefined) return { status: 'missing' };
-    if (!isLibraryProject(row)) {
+    if (!isStoredLibraryProject(row)) {
       throw new Error(`Cannot mutate malformed library project "${id}".`);
     }
-    const value = loadedProjectRow(tx, row);
+    const value = await loadedProjectRow(tx, row);
 
     // Validate the durable preimage before handing it to user code. This
     // keeps a corrupt/over-budget row from being normalized accidentally by
@@ -1237,7 +1292,7 @@ export async function mutateProject(
 
 /** Reserves a tile id before any bytes are written to the separate tile DB. */
 export async function reserveTileProvisioning(tileDocumentId: string, now = Date.now()): Promise<void> {
-  await withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+  await withTileIntegrityLock(() => transactTileProvisioning((rows, store) => {
     if (collectProjectsTileIds(rows.projects).has(tileDocumentId)) {
       throw new Error(`Tile snapshot "${tileDocumentId}" is already referenced and immutable; cannot provision it again.`);
     }
@@ -1270,7 +1325,7 @@ export async function reserveFreshTileProvisioningV1(tileDocumentId: string, now
 
 /** Reserves the original and result against the same set of durable references. */
 export async function reserveFreshTileProvisioningBatch(tileDocumentIds: readonly string[], now = Date.now()): Promise<readonly number[]> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+  return withTileIntegrityLock(() => transactTileProvisioning((rows, store) => {
     const referenced = collectProjectsTileIds(rows.projects);
     const maintenanceIds = new Set(rows.values.flatMap(value => isRecord(value) ? [value.id] : []));
     if (new Set(tileDocumentIds).size !== tileDocumentIds.length
@@ -1289,7 +1344,7 @@ export async function reserveFreshTileProvisioningBatch(tileDocumentIds: readonl
 
 /** Cancel only this failed creator's unchanged reservation; never physical bytes or another lease. */
 export async function cancelFreshTileProvisioningV1(tileDocumentId: string, fence: number): Promise<boolean> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+  return withTileIntegrityLock(() => transactTileProvisioning((rows, store) => {
     const row = rows.maintenance.get(tileDocumentId);
     if (!row || row.fence !== fence || row.phase !== 'provisioning' || row.reason !== 'snapshot-provision'
       || collectProjectsTileIds(rows.projects).has(tileDocumentId)) return false;
@@ -1301,7 +1356,7 @@ export async function cancelFreshTileProvisioningV1(tileDocumentId: string, fenc
 /** A definite refused publication can release only its own still-unreferenced fresh output. */
 export async function claimFreshTileDeletionV1(tileDocumentId: string, fence: number, leaseOwner: string,
   now = Date.now()): Promise<TileDeletionClaim | null> {
-  return withTileIntegrityLock(() => transactProjectRows((rows, store) => {
+  return withTileIntegrityLock(() => transactTileProvisioning((rows, store) => {
     const record = rows.maintenance.get(tileDocumentId);
     if (!leaseOwner || !record || record.fence !== fence || record.phase !== 'provisioning' || record.reason !== 'snapshot-provision'
       || collectProjectsTileIds(rows.projects).has(tileDocumentId)) return null;
@@ -1335,11 +1390,11 @@ export async function appendProjectDocuments(
   updatedAt: number,
 ): Promise<ProjectMutationResult> {
   requireIdb('add documents to the Library project');
-  return withTileIntegrityLock(() => libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readwrite', async (tx) => {
+  return withTileIntegrityLock(() => libraryDb.transact(PROJECT_ROW_STORES, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
-    if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
-    const project = loadedProjectRow(tx, row);
+    if (row === undefined || !isStoredLibraryProject(row)) return { status: 'missing' } as const;
+    const project = await loadedProjectRow(tx, row);
     // A project in Recently deleted takes no new photos; the facade reports this
     // as a removed project rather than as photos added.
     if (refs.length === 0 || project.deletedAt !== undefined) return { status: 'no-op', project } as const;
@@ -1375,13 +1430,13 @@ export async function readCurrentProjectDocuments(
 ): Promise<readonly LibraryDocumentRef[] | null> {
   requireIdb('read the Library project');
   await libraryMutationQueue;
-  return withTileIntegrityLock(() => libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
+  return withTileIntegrityLock(() => libraryDb.transact(PROJECT_ROW_STORES, 'readonly', async (tx) => {
     const row: unknown = await idbRequestResult(
       tx.objectStore(PROJECTS_STORE).get(projectId),
       'Failed to read the Library project.',
     );
-    if (row === undefined || !isLibraryProject(row)) return null;
-    const project = loadedProjectRow(tx, row);
+    if (row === undefined || !isStoredLibraryProject(row)) return null;
+    const project = await loadedProjectRow(tx, row);
     if (project.deletedAt !== undefined) return null;
     return project.documents;
   }));
@@ -1403,11 +1458,11 @@ export async function replaceProjectDocumentThumbnail(
   if (requiredBytes > MAX_LIBRARY_THUMBNAIL_BYTES) {
     throw new Error(`Library thumbnail exceeds the ${MAX_LIBRARY_THUMBNAIL_BYTES}-byte cap.`);
   }
-  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readwrite', async (tx) => {
+  return libraryDb.transact(PROJECT_ROW_STORES, 'readwrite', async (tx) => {
     const store = tx.objectStore(PROJECTS_STORE);
     const row: unknown = await idbRequestResult(store.get(projectId), 'Failed to read the Library project.');
-    if (row === undefined || !isLibraryProject(row)) return { status: 'missing' } as const;
-    const project = loadedProjectRow(tx, row);
+    if (row === undefined || !isStoredLibraryProject(row)) return { status: 'missing' } as const;
+    const project = await loadedProjectRow(tx, row);
     const current = project.documents.find((doc) => doc.id === refId);
     // A shared id in an old row cannot say which photo the render belongs to.
     if (!current || !isUniqueDocumentId(project, refId) || !accept(current) || await sameStoredThumbnail(tx, current.thumbnail, thumbnail)) {
@@ -1451,7 +1506,7 @@ export async function removeProjectDocument(
       store,
       rows,
       collectProjectTileIds({ ...project, documents: [removed] }),
-      collectProjectsTileIds(projectsAfter),
+      collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds),
       'document-remove',
       now,
     );
@@ -1503,7 +1558,7 @@ export async function mutateProjectTileReferences(
       }
     }
     assertCanAddTileReferences(added, rows.maintenance);
-    store.put(next);
+    const written = store.put(next);
     // A Keep archives the old head. Clearing a missing maintenance key for every
     // existing head and version creates extra requests on every Keep and Undo.
     // Loaded raw IDs include malformed maintenance rows that still need clearing.
@@ -1513,7 +1568,7 @@ export async function mutateProjectTileReferences(
     }
     if (dropped.size) {
       const projectsAfter = replaceProjectInRows(rows.projects, next);
-      journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), reason, now);
+      journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds), reason, now);
     }
     if (methodSettlement) {
       if (project.createdAt !== methodSettlement.projectCreatedAt) throw new Error('Project method journal scope changed.');
@@ -1522,7 +1577,10 @@ export async function mutateProjectTileReferences(
       tx.objectStore(IMAGE_METHODS_STORE).put({ ...methodSettlement, id });
       publishLibraryChangeOnCommit(tx, { kind: 'look-results-changed', jobId });
     }
-    return { status: 'changed', project: referencedAsWritten(tx, next) } as const;
+    const postimage = referencedAsWritten(tx, next);
+    const revision = projectWriteRevisions.get(written);
+    if (revision !== undefined) tx.addEventListener('complete', () => committedProjectRevisions.set(postimage, revision), { once: true });
+    return { status: 'changed', project: postimage } as const;
   }, undefined, context !== undefined, methodSettlement !== undefined);
   return withTileIntegrityLock(async () => {
     let committed = false;
@@ -1835,13 +1893,13 @@ export async function appendProjectCollectionWithTileIntegrity(
 export async function readProjectSubsetDestination(id: string, incarnation: string): Promise<LibraryProject | null> {
   requireIdb('read the created project');
   await libraryMutationQueue;
-  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async tx => {
+  return libraryDb.transact(PROJECT_ROW_STORES, 'readonly', async tx => {
     const store = tx.objectStore(PROJECTS_STORE);
     const [project, identity] = await Promise.all([
       idbRequestResult<unknown>(store.get(id), 'Failed to read the created project.'),
       idbRequestResult<unknown>(store.get(projectIncarnationKey(id)), 'Failed to read the created project identity.'),
     ]);
-    if (!isLibraryProject(project) || !isRecord(identity) || identity.incarnation !== incarnation) return null;
+    if (!isStoredLibraryProject(project) || !isRecord(identity) || identity.incarnation !== incarnation) return null;
     return loadedProjectRow(tx, project);
   });
 }
@@ -1854,9 +1912,9 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
   }
 
   await libraryMutationQueue;
-  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
+  return libraryDb.transact(PROJECT_ROW_STORES, 'readonly', async (tx) => {
     const value: unknown = await idbRequestResult(tx.objectStore(PROJECTS_STORE).get(id), 'Library store operation failed.');
-    return isLibraryProject(value) ? loadedProjectRow(tx, value) : null;
+    return isStoredLibraryProject(value) ? loadedProjectRow(tx, value) : null;
   });
 }
 
@@ -1865,12 +1923,12 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
  * check and fallback row read share a snapshot, so deletion or a write from
  * another connection cannot leave a cached project looking current.
  */
-export function createCurrentProjectReader(projectId: string): () => Promise<LibraryProject | null> {
+export function createCurrentProjectReader(projectId: string) {
   let previous: { revision: string; project: LibraryProject } | undefined;
-  return async () => {
+  const read = async () => {
     requireIdb('read the Library project');
     await libraryMutationQueue;
-    return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async tx => {
+    return libraryDb.transact(PROJECT_ROW_STORES, 'readonly', async tx => {
       const store = tx.objectStore(PROJECTS_STORE);
       const cached = previous;
       if (cached && await idbRequestResult(
@@ -1879,12 +1937,20 @@ export function createCurrentProjectReader(projectId: string): () => Promise<Lib
       ) === projectId) return cached.project;
 
       const value: unknown = await idbRequestResult(store.get(projectId), 'Library store operation failed.');
-      const project = isLibraryProject(value) ? loadedProjectRow(tx, value) : null;
+      const project = isStoredLibraryProject(value) ? await loadedProjectRow(tx, value) : null;
       const revision = isRecord(value) ? value.storageRevision : undefined;
       previous = project && typeof revision === 'string' && UUID_V1.test(revision) ? { revision, project } : undefined;
       return project;
     });
   };
+  return Object.assign(read, {
+    acceptCommitted(project: LibraryProject): void {
+      const revision = committedProjectRevisions.get(project);
+      // The writer hands back its exact postimage only after commit. A peer can
+      // still overtake it, so even this value must pass the index check.
+      if (project.id === projectId && revision !== undefined) previous = { revision, project };
+    },
+  });
 }
 
 /** Strict single-project loader for durable job preflight. */
@@ -1907,9 +1973,9 @@ async function loadProjectsFromStorage(): Promise<LibraryProject[]> {
   }
 
   await libraryMutationQueue;
-  return libraryDb.transact([PROJECTS_STORE, DOCUMENT_THUMBNAILS_STORE], 'readonly', async (tx) => {
+  return libraryDb.transact(PROJECT_ROW_STORES, 'readonly', async (tx) => {
     const values = await idbRequestResult<unknown[]>(tx.objectStore(PROJECTS_STORE).getAll(), 'Library store operation failed.');
-    const projects = hydrateProjectThumbnails(tx, values.filter(isLibraryProject));
+    const projects = await hydrateProjectRows(tx, values.filter(isStoredLibraryProject), () => null);
     return projects.sort((a, b) => b.updatedAt - a.updatedAt);
   });
 }
@@ -2114,8 +2180,12 @@ function projectIncarnation(rows: ProjectRows, id: string): string | null {
 
 /** Dedicated identity, preserved through edits and replaced after Delete/recreation. */
 export async function readProjectIncarnationV1(id: string, expectedCreatedAt?: number): Promise<string | null> {
+  return ensureProjectIncarnation(id, expectedCreatedAt, false);
+}
+
+function ensureProjectIncarnation(id: string, expectedCreatedAt: number | undefined, forDeletion: boolean): Promise<string | null> {
   return transactProjectRows((rows, store) => {
-    const project = rows.projects.find(candidate => candidate.id === id);
+    const project = rows.projects.find(candidate => candidate.id === id) ?? (forDeletion ? rows.unreadableLinkedProjects?.get(id) : undefined);
     if (!project || (expectedCreatedAt !== undefined && project.createdAt !== expectedCreatedAt)) return null;
     const prior = projectIncarnation(rows, id);
     if (prior !== null) return prior;
@@ -2253,7 +2323,7 @@ export async function adoptRemoteProjectIfCurrentV1(
     const projectsAfter = replaceProjectInRows(rows.projects, next);
     store.put(next);
     cancelMaintenanceForReferences(store, afterIds);
-    journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter), 'project-replace', now);
+    journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds), 'project-replace', now);
     return { status: 'changed', project: next, authority };
   }));
 }
@@ -2330,7 +2400,7 @@ async function loadLibraryMaintenance(): Promise<LibraryMaintenance> {
     transact: (action, deleteCreativeProjectId) => withTileIntegrityLock(() => transactProjectRows(action, deleteCreativeProjectId)),
     readRows: () => runStore<unknown[]>(PROJECTS_STORE, 'readonly', store => store.getAll()),
     deleteCleanupMarker: async operationId => { await runStore(PROJECTS_STORE, 'readwrite', store => store.delete(seriesCleanupKey(operationId))); },
-    projectIncarnation, readProjectIncarnation: readProjectIncarnationV1, projectIncarnationKey,
+    projectIncarnation, readProjectIncarnation: id => ensureProjectIncarnation(id, undefined, true), projectIncarnationKey,
     projectSyncConsentKey: projectSyncConsentKeyV1, projectSyncOperationKey: projectSyncOperationKeyV2,
     projectSyncWriteReplayKey: projectSyncWriteReplayKeyV2,
     seriesCleanupKey,
@@ -2397,7 +2467,7 @@ export async function failTileDeletion(tileDocumentId: string, fence: number, no
 export async function reconcileTileIntegrity(physicalTileIds: readonly string[], now = Date.now()): Promise<TileIntegrityReconcileReport> {
   // The fast path observes the same authoritative row transaction as a full reconciliation.
   if (!libraryMaintenance && physicalTileIds.length === 0) {
-    const empty = await withTileIntegrityLock(() => transactProjectRows(rows => rows.maintenance.size === 0 && collectProjectsTileIds(rows.projects).size === 0
+    const empty = await withTileIntegrityLock(() => transactProjectRows(rows => rows.maintenance.size === 0 && collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds).size === 0
       ? { referencedTileIds: [], missingReferencedTileIds: [], orphanTileIds: [], corruptMaintenanceRecords: rows.corruptMaintenanceCount } : null));
     if (empty) return empty;
   }
@@ -2646,7 +2716,7 @@ function isOptionalVersions(value: unknown): value is readonly LibraryDocumentVe
   return value === undefined || (Array.isArray(value) && value.every(isLibraryDocumentVersion));
 }
 
-function isLibraryDocumentSource(value: unknown): value is LibraryDocumentSource {
+function isLibraryDocumentSource(value: unknown, stored: boolean): value is LibraryDocumentSource {
   if (!value || typeof value !== 'object') {
     return false;
   }
@@ -2660,7 +2730,7 @@ function isLibraryDocumentSource(value: unknown): value is LibraryDocumentSource
   };
 
   if (source.kind === 'handle') {
-    return Boolean(source.handle) && typeof source.handle === 'object';
+    return Boolean(source.handle) && typeof source.handle === 'object' && (stored || !hasStoredFileHandleSlot(source.handle));
   }
 
   if (source.kind === 'snapshot') {
@@ -2713,7 +2783,7 @@ function hasValidStorableProductFamily(doc: LibraryDocumentRef): boolean {
   return descriptor.value === undefined || isProductFamilyOverride(descriptor.value);
 }
 
-function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
+function isLibraryDocumentRef(value: unknown, stored: boolean): value is LibraryDocumentRef {
   if (!value || typeof value !== 'object') {
     return false;
   }
@@ -2733,8 +2803,8 @@ function isLibraryDocumentRef(value: unknown): value is LibraryDocumentRef {
     && (ref.thumbnailRev === undefined || isNonEmptyString(ref.thumbnailRev))
     && typeof ref.addedAt === 'number'
     && Number.isFinite(ref.addedAt)
-    && isLibraryDocumentSource(ref.source)
-    && (ref.originalHandle === undefined || isLibraryDocumentSource({ kind: 'handle', handle: ref.originalHandle }))
+    && isLibraryDocumentSource(ref.source, stored)
+    && (ref.originalHandle === undefined || isLibraryDocumentSource({ kind: 'handle', handle: ref.originalHandle }, stored))
     // Optional IMP7 analytics fields: absent on v1 records, finite when present.
     && isOptionalFiniteNumber(ref.lastOpenedAt)
     && isOptionalFiniteNumber(ref.openCount)
@@ -2853,6 +2923,14 @@ function projectDecisionsStorageError(value: unknown): string | null {
 }
 
 export function isLibraryProject(value: unknown): value is LibraryProject {
+  return isProjectRow(value, false);
+}
+
+function isStoredLibraryProject(value: unknown): value is LibraryProject {
+  return isProjectRow(value, true);
+}
+
+function isProjectRow(value: unknown, stored: boolean): value is LibraryProject {
   if (!value || typeof value !== 'object') {
     return false;
   }
@@ -2866,7 +2944,8 @@ export function isLibraryProject(value: unknown): value is LibraryProject {
     && typeof project.updatedAt === 'number'
     && Number.isFinite(project.updatedAt)
     && Array.isArray(project.documents)
-    && project.documents.every(isLibraryDocumentRef)
+    && (stored || !('fileHandlesRevision' in project))
+    && project.documents.every(ref => isLibraryDocumentRef(ref, stored))
     // Optional IMP7 fields: absent on v1 records, well-typed when present.
     && (project.notes === undefined || typeof project.notes === 'string')
     && projectBriefStorageError(project.brief) === null

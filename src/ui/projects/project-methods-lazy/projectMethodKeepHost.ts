@@ -142,7 +142,10 @@ export async function withBulkProjectMethodKeepPorts<T>(current: CanvasActions, 
   const projectReaders = new Map<string, ReturnType<typeof createCurrentProjectReader>>();
   let pending: Pick<LibraryProject, 'id' | 'createdAt'> | undefined;
   // Each closed photo already has a durable head. Show the latest project once when the loop stops.
-  const queueProject = (project: LibraryProject) => { pending = { id: project.id, createdAt: project.createdAt }; };
+  const queueProject = (project: LibraryProject) => {
+    projectReaders.get(project.id)?.acceptCommitted(project);
+    pending = { id: project.id, createdAt: project.createdAt };
+  };
   try {
     return await run({
       ...immediate,

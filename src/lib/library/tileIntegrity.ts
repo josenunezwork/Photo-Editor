@@ -157,8 +157,8 @@ export function collectProjectTileIds(project: LibraryProject): Set<string> {
   return collectDocumentTileIds(project.documents);
 }
 
-export function collectProjectsTileIds(projects: readonly LibraryProject[]): Set<string> {
-  const ids = new Set<string>();
+export function collectProjectsTileIds(projects: readonly LibraryProject[], retained?: ReadonlySet<string>): Set<string> {
+  const ids = new Set(retained);
   for (const project of projects) {
     for (const id of collectProjectTileIds(project)) ids.add(id);
   }
