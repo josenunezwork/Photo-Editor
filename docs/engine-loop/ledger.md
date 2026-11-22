@@ -28,6 +28,96 @@ Three scored repeats give 174 dev photo trials, including 57 in the `dev-retired
 
 ## Main baseline and repeatability
 
+### Expanded baseline runs at `7207f2793`, 2026-11-22
+
+Main A completed all 264 trials. The four-hour lane deadline stopped Main B at 215 trials, after two complete repeats and 39 dev receipts in repeat three. The expanded baseline pair remains pending.
+
+Both runs were configured for three repeats of each frontier task, four workers, Codex CLI 0.169.0 with Sol `gpt-6.2-sol` at ultrafast for planning, critique and live judging, and OpenAI `gpt-image-2.6-sunburst` for image edits. The evaluator enforced a separate $8.50 settled-plus-open cap per run and a $0.50 reservation per paid edit. A separate guard watched for settled spend above $7.50. Node 24.20.0 ran the scorer.
+
+The explicit 1,200 s task limit feeds both the app controller and evaluator watchdog. The app keeps its separate 250 s review reserve. The planner-turn limit was 600 s. Wall times include any wait for the bench slot and cover each scoring invocation.
+
+| Run | Dev recorded | Held-out recorded | Terminal refusals | Wall time | Settled | Open | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Main A | 174/174 | 90/90 | 4/264 | 138m 33s | $4.497163 | $0.000000 | Valid score, exit 0 |
+| Main B | 155/174 | 60/90 | 0/264 | 94m 26s | $3.673546 | $0.000000 | Time limit, exit 124 |
+
+A launch with missing local held-out fixtures stopped before worker startup. The operator copied the 30 existing private fixtures into the ignored worktree path and checked the full manifest before dispatch. Main B had two worker status timeouts and two launch stalls before trial dispatch. A process sample located the stalls inside macOS FSEvents. The successful Main B launch used polling for Vite file notifications and a fresh loopback port, with the same scoring revision, models and limits. These predispatch attempts settled $0.
+
+Main A recorded 83 settled paid edits. The highest settled edit charge was $0.077679. Every edit settled within its reservation.
+
+Main B recorded 66 settled paid edits. The highest settled edit charge was $0.086702. Every edit settled within its reservation.
+
+The scored attempts settled $8.170709 of the $16.00 aggregate cap.
+
+#### Sol rubric and delivery
+
+All-request means use the planned photo trials. Undelivered or unjudged drafts earn zero. Delivered-only means use the delivered photo trials, including delivered drafts without a verdict.
+
+Incomplete runs also contribute zero for missing receipts in the all-request column. Read these rows as descriptive diagnostics.
+
+| Run | Cohort | Delivered / planned | Judged | All requests | Delivered only |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Main A | dev | 147/174 | 147 | 0.5924 | 0.7012 |
+| Main A | dev-retired-holdout | 42/57 | 42 | 0.4620 | 0.6270 |
+| Main A | heldout | 48/90 | 44 | 0.3759 | 0.7049 |
+| Main A | heldout-fresh | 48/90 | 44 | 0.3759 | 0.7049 |
+| Main B | dev | 133/174 | 133 | 0.5670 | 0.7419 |
+| Main B | dev-retired-holdout | 34/57 | 34 | 0.4152 | 0.6961 |
+| Main B | heldout | 33/90 | 33 | 0.2722 | 0.7424 |
+| Main B | heldout-fresh | 33/90 | 33 | 0.2722 | 0.7424 |
+
+| Dev family | Main A delivered / planned | Main B delivered / planned |
+| --- | ---: | ---: |
+| background | 6/9 | 6/9 |
+| catalogue | 30/30 | 30/30 |
+| color-variant | 18/18 | 16/18 |
+| composite | 15/15 | 11/15 |
+| exposure | 6/6 | 6/6 |
+| framing | 0/9 | 0/9 |
+| glass | 21/21 | 18/21 |
+| old-badge | 24/24 | 22/24 |
+| overlay-text | 24/33 | 20/33 |
+| straighten | 0/3 | 0/3 |
+| upscale | 3/6 | 4/6 |
+
+The private archive contains the held-out family breakdowns.
+
+#### Run-to-run difference
+
+Paired differences, 90% intervals and detectable differences are unavailable without two complete matched scores.
+
+#### Gemini replay and consensus
+
+The live scorer uses Sol. The offline consensus tables and label interchange are present, and the live scorer has no three-family route. Antigravity reported 95% weekly and 98% five-hour Gemini capacity at preflight. Time expired before the subscription Gemini replay began. The archive holds the saved drafts and replay script.
+
+| Run | Cohort | Gemini outputs / saved | Gemini all requests | Gemini delivered only | Matched checks | Disagreements | Gemini uncertain |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Main A | dev | 0/147 | — | — | 0 | 0 | 0 |
+| Main A | heldout | 0/48 | — | — | 0 | 0 | 0 |
+| Main B | dev | 0/133 | — | — | 0 | 0 | 0 |
+| Main B | heldout | 0/33 | — | — | 0 | 0 | 0 |
+
+The archived blind label sample would exclude 11 check types at the observed 15% threshold (95% Wilson intervals in the calibration table). The types are cleanup quality, color change, color coverage, composite integration, dimensions and background, glass appearance, hardware detail, product and people preservation, product preservation, text removal, and tone change. These are provisional exclusions because the independent three-family replay remains uncalibrated. The Sol figures use the full rubric.
+
+| Run | Dev checks of provisional types / delivered checks | Held-out checks of provisional types / delivered checks |
+| --- | ---: | ---: |
+| Main A | 342/498 | 96/165 |
+| Main B | 306/456 | 64/113 |
+
+#### Refusals and stops
+
+Codex reported 70% weekly capacity remaining at preflight. The scorer reads that weekly window before a shared 2-, 5- or 10-minute pause after a usage refusal. The affected turn retries before dispatch resumes. Confirmed weekly exhaustion and HTTP 402 stop the queue. Both live arms logged zero usage pauses.
+
+- Main A dev reported terminal reason planner-unsupported (16).
+- Main A heldout reported judge deadline (4), model turn planner/provider-refused/turn-deadline (2), terminal judge/transient (4), terminal reason planner-unsupported (41), terminal reason stalled-no-progress (3).
+- Main B dev reported terminal reason planner-unsupported (12).
+- Main B heldout reported terminal reason planner-unsupported (27), terminal reason stalled-no-progress (1).
+
+| Run | Codex usage pauses (minutes) |
+| --- | --- |
+| Main A | 0 |
+| Main B | 0 |
+
 ### Expanded baseline attempts at `5c35bcfe0`, 2026-11-22
 
 The expanded baseline remains pending. Both runs passed eight-worker readiness and then stopped on a Codex planner usage-limit signal. Both stopped before held-out dispatch.
