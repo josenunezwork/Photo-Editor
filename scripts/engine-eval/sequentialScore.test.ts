@@ -20,7 +20,7 @@ function deferred() {
   return { resolve, promise };
 }
 
-it('reuses the registered three-repeat pair and restricts a screen to the full first dev repeat', () => {
+it('reuses the registered three-repeat pair and restricts a screen to one dev repeat', () => {
   const args = ['--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local',
     '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json'];
   expect(parseCliArgs(['--score', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'all' });
@@ -76,6 +76,23 @@ it('spends at most 5% across efficacy looks and lets a screen only reject or pro
   expect(evaluateDevLook(items, baseline, scores(0.56), SCORE_LOOKS[0]).decision).toBe('efficacy');
   expect(evaluateDevLook(items, baseline, scores(0.56), 'screen').decision).toBe('promote');
   expect(evaluateDevLook(items, baseline, scores(0.5), 'screen').decision).toBe('futility');
+});
+
+it('limits an isolated source swing in the screen and promotes a gain across sources', async () => {
+  const { tasks } = await devTasks();
+  const task = tasks.find(task => task.status === 'frontier')!;
+  const cohort = Array.from({ length: 25 }, (_, index) => ({ ...task, id: `task-${index}`, photoPaths: [`photo-${index}.jpg`] }));
+  const items = planEvalQueueItems(cohort, plan).filter(item => item.runTag === 'r1');
+  const scores = (rubric: (index: number) => number) => new Map(items.map((item, index) => [item.runKey, observation(rubric(index))]));
+  const reference = scores(() => 0);
+  const baseline = poolScoreBaselines(items, reference, reference);
+  const isolated = scores(index => index === 0 ? 1 : 0);
+  const result = evaluateDevLook(items, baseline, isolated, 'screen');
+  expect(result).toMatchObject({ look: 'screen', decision: 'futility', adjustedLower: null, screen: { minimumGain: 0.01, photoClip: 0.2 } });
+  expect(result.difference).toBeCloseTo(0.04);
+  expect(result.screen?.difference).toBeCloseTo(0.008);
+  expect(evaluateDevLook(items, baseline, isolated, 'historical-screen').decision).toBe('promote');
+  expect(evaluateDevLook(items, baseline, scores(index => index === 0 ? 1 : 0.05), 'screen').decision).toBe('promote');
 });
 
 it('pairs the exact repeat and source and gives a multi-photo task one manifest task weight', async () => {

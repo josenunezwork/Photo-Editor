@@ -1,10 +1,13 @@
+import { clampNumber } from '@/lib/mathUtils';
 import type { EvalQueueItem } from './evalPlan';
 import {
-  DETECTABLE_DIFFERENCE_MULTIPLIER, pairedPhotoDifferences, photoDifferenceStats, type RubricObservation,
+  DETECTABLE_DIFFERENCE_MULTIPLIER, pairedPhotoDifferences, photoDifferenceStats, type PhotoDifference, type RubricObservation,
 } from './score';
 
 export const PRACTICAL_RUBRIC_GAIN = 0.05;
 const CENTRAL_90_CRITICAL = 1.644853627;
+const SCREEN_PHOTO_CLIP = 0.20;
+const SCREEN_MINIMUM_GAIN = 0.01;
 
 // One-sided Bonferroni spending. The four tail probabilities sum to 0.0475.
 // Round critical values up so the recorded spend is an upper bound under the normal approximation.
@@ -97,29 +100,46 @@ interface PooledBaseline {
 }
 
 export type DevDecision = 'continue' | 'futility' | 'efficacy' | 'inconclusive' | 'promote';
+export type ScreenLook = 'screen' | 'historical-screen';
+
+function screenDifference(clusters: readonly PhotoDifference[]): number {
+  const sorted = clusters.map(({ weightedSum, weight }) => weightedSum / weight).sort((a, b) => a - b);
+  const median = (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2;
+  // A large swing on one source can dominate a one-repeat screen, especially if several tasks share that photo.
+  const sum = clusters.reduce((total, { weightedSum, weight }) => total
+    + weight * clampNumber(weightedSum / weight, median - SCREEN_PHOTO_CLIP, median + SCREEN_PHOTO_CLIP), 0);
+  return sum / clusters.reduce((total, { weight }) => total + weight, 0);
+}
 
 export function evaluateDevLook(
   items: readonly EvalQueueItem[], baseline: PooledBaseline, candidate: ReadonlyMap<string, RubricObservation>,
-  look: ScoreLook | 'screen',
+  look: ScoreLook | ScreenLook,
 ) {
   const paired = pairedPhotoDifferences(items, baseline.observations, candidate, false);
   if (candidate.size !== items.length || items.some(({ runKey }) => !candidate.has(runKey) || !baseline.observations.has(runKey))) {
     throw new Error('A scoring boundary requires all planned paired receipts.');
   }
-  const stats = photoDifferenceStats([...paired.values()]);
+  const clusters = [...paired.values()];
+  const stats = photoDifferenceStats(clusters);
   if (stats?.standardError == null) throw new Error('A scoring boundary needs at least two distinct source photos.');
   const { difference, photos } = stats;
   const standardError = Math.max(stats.standardError, baseline.standardError * Math.sqrt(baseline.trials / items.length));
   const interval90 = [difference - CENTRAL_90_CRITICAL * standardError, difference + CENTRAL_90_CRITICAL * standardError] as const;
-  const adjustedLower = look === 'screen' ? null : difference - look.critical * standardError;
+  const isScreen = typeof look === 'string';
+  const adjustedLower = isScreen ? null : difference - look.critical * standardError;
+  const screen = look === 'screen' ? {
+    difference: screenDifference(clusters), minimumGain: SCREEN_MINIMUM_GAIN, photoClip: SCREEN_PHOTO_CLIP,
+  } : undefined;
   let decision: DevDecision = 'continue';
-  if (interval90[1] < PRACTICAL_RUBRIC_GAIN) decision = 'futility';
-  else if (look === 'screen') decision = 'promote';
+  if (screen) decision = screen.difference >= screen.minimumGain ? 'promote' : 'futility';
+  else if (interval90[1] < PRACTICAL_RUBRIC_GAIN) decision = 'futility';
+  else if (isScreen) decision = 'promote';
   else if (adjustedLower! > 0 && difference >= baseline.detectableDifference) decision = 'efficacy';
   else if (look.fraction === 1) decision = 'inconclusive';
   return {
-    look: look === 'screen' ? look : look.fraction, decision, trials: items.length, photos,
+    look: isScreen ? 'screen' as const : look.fraction, decision, trials: items.length, photos,
     difference, interval90, adjustedLower, detectableDifference: baseline.detectableDifference,
+    ...(screen ? { screen } : {}),
   };
 }
 

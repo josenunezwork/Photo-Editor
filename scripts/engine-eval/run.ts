@@ -77,6 +77,7 @@ import {
   scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores, type EvalScore, type RubricObservation,
 } from './score';
 import { isCompleteScoreReceipt, matchesScoreTrial, readBaselineRubric, readDevScoreArchive, readScoreTrials, requireScoreBaselinePair } from './scoreArchive';
+import { stableRepeatTasks } from './repeatSchedule';
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
@@ -2714,6 +2715,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   let pooledBaseline: ReturnType<typeof poolScoreBaselines> | undefined;
   let devCohortDigest: string | undefined;
   let devTierCounts: ReadonlyMap<string, TaskPassCounts> | undefined;
+  let singleRepeatDevTasks: readonly string[] = [];
   let weeklyCanaryCounts: ReadonlyMap<string, TaskPassCounts> | undefined;
   let confirmationItems: readonly EvalQueueItem[] = [];
   if (registered) {
@@ -2758,9 +2760,11 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           ? scoreArchiveMeasurements(arm.trials, () => dirname(arm.scoreFile)) : arm.rubric;
         const [a, b] = await Promise.all([rescore(baselineA), rescore(baselineB)]);
         devBaselineRubric = a;
-        const candidateDev = tieredCandidateItems(devArchiveItems, devTierCounts, 'sequential');
-        pooledBaseline = poolScoreBaselines(candidateDev, a, b);
-        plannedItems = options.screen ? tieredCandidateItems(devArchiveItems, devTierCounts, 'screen') : [...candidateDev, ...heldoutItems];
+        const stableTasks = stableRepeatTasks(baselineA.trials, baselineB.trials);
+        const schedule = tieredCandidateItems(devArchiveItems, devTierCounts, stableTasks);
+        singleRepeatDevTasks = stableTasks.filter(id => classifyTaskTier(devTierCounts!.get(id)!) !== 'canary');
+        pooledBaseline = poolScoreBaselines(options.screen ? schedule.screen : schedule.sequential, a, b);
+        plannedItems = options.screen ? schedule.screen : [...schedule.sequential, ...heldoutItems];
       }
     }
     const cohortDigest = baselineA?.cohortDigest ?? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
@@ -2977,7 +2981,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             const result = evaluateDevLook(devReceipts.map(row => row.item), pooledBaseline!, scoreRubricReceipts(devReceipts), look);
             looks.push(result);
             devDecision = result.decision;
-            process.stdout.write(`[eval] Development look ${result.look} (${result.trials} pairs): ${result.decision}, difference ${result.difference.toFixed(4)}.\n`);
+            const screenSummary = result.screen
+              ? `, screen difference ${result.screen.difference.toFixed(4)} (minimum ${result.screen.minimumGain.toFixed(4)})` : '';
+            process.stdout.write(`[eval] Development look ${result.look} (${result.trials} pairs): ${result.decision}, difference ${result.difference.toFixed(4)}${screenSummary}.\n`);
             if (result.decision === 'continue') return 'continue';
             if (result.decision !== 'efficacy' || !candidateJudge || !options.heldoutGeminiReplay) return 'stop';
 
@@ -3277,6 +3283,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       devCohortDigest, protocol: scoreIdentity!.protocol, seed, outcome, stopReason, looks,
       devTierBaselineRevision: DEV_TIER_BASELINE_REVISION,
       devTiers: Object.fromEntries([...devTierCounts!].map(([id, counts]) => [id, classifyTaskTier(counts)])),
+      singleRepeatDevTasks,
       judgePolicy: candidateJudge ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL,
       devDiagnosticsAgainstMainA: devDiagnostics,
       heldout: heldoutComparison.map(({ familyRegressions: _familyRegressions, ...cohort }) => cohort),

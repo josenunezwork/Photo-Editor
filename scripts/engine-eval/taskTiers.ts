@@ -1,6 +1,7 @@
 import { isRecord } from '@/lib/guards';
 import devTaskPasses from './devTaskPasses.json';
 import type { EvalQueueItem } from './evalPlan';
+import { applyRepeatSchedule } from './repeatSchedule';
 import { evalTaskSplit } from './taskSets';
 
 export type TaskPassCounts = readonly [sol: number, gemini: number];
@@ -36,13 +37,18 @@ export function devTierRegistry(items: readonly EvalQueueItem[]): ReadonlyMap<st
 }
 
 export function tieredCandidateItems(
-  items: readonly EvalQueueItem[], counts: ReadonlyMap<string, TaskPassCounts>, mode: 'screen' | 'sequential',
-): readonly EvalQueueItem[] {
-  return items.filter(item => {
+  items: readonly EvalQueueItem[], counts: ReadonlyMap<string, TaskPassCounts>, stableTasks: readonly string[],
+) {
+  const stable = new Set(stableTasks);
+  const eligible = items.flatMap(item => {
     const pair = counts.get(item.task.id);
     if (!pair) throw new Error(`Missing tier for ${item.task.id}.`);
     const tier = classifyTaskTier(pair);
-    if (mode === 'screen') return tier === 'signal' && item.runTag === 'r1';
-    return tier === 'signal' || (tier === 'frontier' && item.runTag === 'r1');
+    return tier === 'canary' ? [] : [{ item, tier }];
   });
+  return {
+    screen: eligible.filter(({ item, tier }) => item.runTag === 'r1' && (tier === 'signal' || !stable.has(item.task.id)))
+      .map(({ item }) => item),
+    sequential: applyRepeatSchedule(eligible.map(({ item }) => item), stableTasks),
+  };
 }
