@@ -91,3 +91,16 @@ Read this before starting an engine lane. Each entry says what was tried, what h
 - Replay generated structures and new request shapes offline before paying for a score.
 - Calibrate the verifier (critic, checklist, measured checks) against the judge before adding search.
 - No mechanical quality stops; safety limits (allowance, consent, Stop, time limit, paid-call cap) stay and are named in the result when they end a run.
+
+## 8. LaMa local inpainting as a planner tool (lama1, 2026-11-22)
+
+**Result:** not promoted. The dev screen's clipped gain was −0.0065 against a +0.0081 promotion threshold; overlay text +0.030 [−0.047, +0.139] and badge +0.056 [0.000, +0.111], neither beyond noise. Offline, on nine shop photos with synthetic marks, it was far better than the current local routes: masked RGB error 48.78 → 6.11 for text and 23.36 → 7.39 for badges, all exterior bytes preserved, median 2.04 s, 311 MiB peak at 512 px. Branch `cx/lama1` (image `cx-lama1-v4`, SHA-pinned weights) is kept.
+
+**Likely reasons**
+- The planner seldom chose it: no badge trial called LaMa. Offering a better tool to a planner that does not pick it does not move the score.
+- The screen has few removal trials (7 overlay, 3 badge), so a real per-edit gain is under the detectable difference.
+- Some grille openings and small hardware detail came back less faithful; the judge may weigh those.
+
+**Watch for**
+- A tool that wins offline but is used in only a few trials. Count calls per family before scoring.
+- Reuse it as a deterministic executor (v2 registry `remove-corner-mark`, Phase 3 `remove-margin-text`) where routing does not depend on the planner choosing it, and score it on removal-heavy cases with repeats.
