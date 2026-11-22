@@ -1,0 +1,10 @@
+ARG TOOLKIT_IMAGE=gimpshop/general-image-worker:experimental-toolkit-v2
+FROM ${TOOLKIT_IMAGE}
+
+USER root
+COPY bootstrap.py lama_model.py lama_region.py /opt/gimpshop/
+ADD https://huggingface.co/michaelgold/big-lama/resolve/98ab7cface89a594b381f32fc7a9f2cae3f91ccc/big-lama.safetensors /opt/gimpshop/big-lama.safetensors
+RUN echo '326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec  /opt/gimpshop/big-lama.safetensors' | sha256sum --check --strict - \
+    && chmod 0444 /opt/gimpshop/big-lama.safetensors
+LABEL org.gimpshop.image-worker.inpaint=big-lama-local-v1
+USER 65534:65534

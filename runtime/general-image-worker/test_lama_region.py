@@ -89,15 +89,17 @@ class InpaintRegionTests(unittest.TestCase):
                     expected[oy, ox] += image[y, x] @ weights[:, :, ky, kx]
         np.testing.assert_array_equal(lama_model.upsample(image, weights), expected)
 
-    def test_only_opt_in_stage_downloads_weight_file_with_content_and_revision_pins(self):
-        dockerfile = Path(__file__).with_name("Dockerfile").read_text()
-        opt_in = dockerfile.split("FROM toolkit AS lama\n")[1].split("FROM toolkit AS default")[0]
-        matches = re.findall(r"^ADD --checksum=sha256:([0-9a-f]{64}) https://huggingface.co/michaelgold/big-lama/resolve/([0-9a-f]{40})/big-lama.safetensors /opt/gimpshop/big-lama.safetensors$", opt_in, re.M)
-        self.assertEqual(matches, [(
-            "326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec",
-            "98ab7cface89a594b381f32fc7a9f2cae3f91ccc",
-        )])
-        self.assertNotIn("big-lama.safetensors", dockerfile.split("FROM toolkit AS lama\n")[0])
+    def test_only_opt_in_image_downloads_weights_and_checks_the_content_pin(self):
+        root = Path(__file__).parent
+        self.assertNotIn("big-lama.safetensors", root.joinpath("Dockerfile").read_text())
+        opt_in = root.joinpath("Dockerfile.lama").read_text()
+        source = re.search(r"^ADD https://huggingface.co/michaelgold/big-lama/resolve/([0-9a-f]{40})/big-lama.safetensors /opt/gimpshop/big-lama.safetensors$", opt_in, re.M)
+        self.assertIsNotNone(source)
+        self.assertEqual(source.group(1), "98ab7cface89a594b381f32fc7a9f2cae3f91ccc")
+        verification = re.search(r"^RUN echo '([0-9a-f]{64})  /opt/gimpshop/big-lama.safetensors' \| sha256sum --check --strict -", opt_in, re.M)
+        self.assertIsNotNone(verification)
+        self.assertEqual(verification.group(1), "326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec")
+
 
 
 if __name__ == "__main__":
