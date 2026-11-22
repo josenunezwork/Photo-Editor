@@ -7,9 +7,12 @@ import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/proje
 import { executeMethodWork } from '../catalogue/methodWorker';
 import type { MethodRunRow } from '../catalogue/methodRun';
 import { projectMethodAuthoringImages } from '../generalImageWorker/methodAuthoring';
+import { EvalBudgetTracker } from './budget';
+import { digest, loadDevOutputs, loadJudgeInput } from './calibrationData';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
 import { readImageRgba } from './imageIo';
-import { groupEvalDispatch, parseCliArgs, planEvalQueueItems } from './run';
+import { replayDevReport } from './replayMeasuredPreservation';
+import { groupEvalDispatch, parseCliArgs, planEvalQueueItems, recordCataloguePhoto } from './run';
 import { loadEvalTaskSelection } from './tasks';
 import { summarizeEvalBatches } from './report';
 
@@ -126,6 +129,28 @@ it('leaves an interrupted authoring claim in place without sending the samples a
   await expect(runEvalCatalogueSet({ ...input, signal: new AbortController().signal, askPlanner })).rejects.toThrow('authoring transport vanished');
   await expect(runEvalCatalogueSet({ ...input, signal: new AbortController().signal, askPlanner })).rejects.toThrow('Catalogue authoring already started');
   expect(askPlanner).toHaveBeenCalledOnce();
+});
+
+it('replays a judged local method output in the photo archive without a planner candidate', async () => {
+  const { out, paths } = await sampleSet();
+  const { task, options } = await taskAndOptions();
+  const runKey = `${task.id}__p01`;
+  const methodResultFile = 'catalogue/method-output.png';
+  await mkdir(join(out, 'catalogue'), { recursive: true });
+  const pixels = fixture(160, 160, { width: 95, height: 100 });
+  await writeFile(join(out, methodResultFile), pixels);
+  const budget = await EvalBudgetTracker.open(join(out, 'budget.json'), 0);
+  const run = await recordCataloguePhoto({
+    task: { ...task, photoPaths: paths }, runKey, runTag: null, photoIndex: 0, photoRoot: out, outRoot: out,
+    dryRun: false, skipJudge: true, judgeProvider: 'codex-cli', budget, budgetScope: null, imageCostMicros: 500_000,
+  }, { disposition: 'local', methodDigest: 'method', authoringMs: 1, authorCalls: 1, localMs: 1, failures: [] },
+  methodResultFile, digest(pixels));
+  const receiptFile = join(out, 'runs', `${runKey}.json`);
+  await writeFile(receiptFile, JSON.stringify({ ...run, judge: { overallPass: true, error: null } }));
+  const { outputs } = await loadDevOutputs([out], options.tasksPath);
+  const { result } = await loadJudgeInput(outputs[0]!);
+  expect(result).toEqual(await readImageRgba(join(out, methodResultFile), digest(pixels)));
+  expect(await replayDevReport(out)).toMatchObject({ judged: 1, beforeAgreement: 1, afterAgreement: 1 });
 });
 
 it('counts a judge failure on a locally accepted image as a missed exception', async () => {

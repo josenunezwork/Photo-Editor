@@ -32,7 +32,7 @@ async function evaluateConcern(root: string, run: EvalTaskRunRecord): Promise<Me
   return rect ? { kind: 'recolor-residue', rect } : undefined;
 }
 
-async function replayDevReport(directory: string) {
+export async function replayDevReport(directory: string) {
   const root = resolve(directory);
   if (root.split('/').some(component => /^held[-_]?out$/i.test(component))) throw new Error('Provide a dev report directory.');
   const files = await readdir(join(root, 'runs'), { withFileTypes: true });
@@ -49,13 +49,14 @@ async function replayDevReport(directory: string) {
     }
     const before = run.finalPhase === 'ready';
     const selected = run.candidates.find(candidate => candidate.id === run.selectedCandidateId);
-    if (!selected) throw new Error(`No selected candidate in judged trial ${run.runKey}.`);
-    const historical = [...run.plannerTurns].reverse().find(turn => turn.role === 'critic' && turn.proposalKind === 'critique'
+    const localMethod = run.deliveryBasis === 'local-method' && run.catalogue?.disposition === 'local';
+    if (!selected && !localMethod) throw new Error(`No selected candidate in judged trial ${run.runKey}.`);
+    const historical = selected && [...run.plannerTurns].reverse().find(turn => turn.role === 'critic' && turn.proposalKind === 'critique'
       && (turn.reviewedCandidateIds === undefined || turn.reviewedCandidateIds.includes(selected.id))
       && turn.summary === selected.reviewSummary);
     // The older runs call an enlargement ready even when the current local path reports requested sharpness as unverified.
-    const currentSharpnessPolicy = before && run.category === 'upscale' && selected.review === 'unreviewed' && /\bsharp(?:en)?\b/i.test(run.prompt);
-    const concern = await evaluateConcern(root, run);
+    const currentSharpnessPolicy = before && run.category === 'upscale' && selected?.review === 'unreviewed' && /\bsharp(?:en)?\b/i.test(run.prompt);
+    const concern = localMethod ? undefined : await evaluateConcern(root, run);
     const originalVerdict = historical?.verdict;
     const replayed = historical && (originalVerdict === 'accept' || originalVerdict === 'revise' || originalVerdict === 'reject')
       ? reconcileMeasuredPreservation({
@@ -84,8 +85,10 @@ async function replayDevReport(directory: string) {
 }
 
 // Only direct run receipts are read. The replay imports no model transport and never opens the heldout subtree.
-const reports = process.argv.slice(2);
-if (!reports.length) throw new Error('Supply one or more dev report directories.');
-const results = [];
-for (const report of reports) results.push(await replayDevReport(report));
-process.stdout.write(JSON.stringify(results, null, 2) + '\n');
+if (!process.env.VITEST) {
+  const reports = process.argv.slice(2);
+  if (!reports.length) throw new Error('Supply one or more dev report directories.');
+  const results = [];
+  for (const report of reports) results.push(await replayDevReport(report));
+  process.stdout.write(JSON.stringify(results, null, 2) + '\n');
+}

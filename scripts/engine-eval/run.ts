@@ -1101,8 +1101,13 @@ interface EvalPhotoRunInput {
   readonly expectedSourceDigest?: string;
 }
 
+type EvalPhotoJudgeInput = Pick<EvalPhotoRunInput,
+  'task' | 'runKey' | 'budget' | 'quotaStop' | 'budgetScope' | 'judgeProvider'
+  | 'dryRun' | 'skipJudge' | 'signal' | 'scoreMeasures' | 'concurrency'
+>;
+
 async function judgeEvalPhoto(
-  input: EvalPhotoRunInput, nativeSource: RgbaImage, resultImage: RgbaImage, original: RgbaImage | null,
+  input: EvalPhotoJudgeInput, nativeSource: RgbaImage, resultImage: RgbaImage, original: RgbaImage | null,
   observeTrialModelRefusal: (role: 'judge', refusal: EvalModelRefusal, willRetry: boolean) => void,
   onCapped: (reason: string) => void,
 ): Promise<EvalTaskRunRecord['judge']> {
@@ -2167,18 +2172,23 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   return record;
 }
 
-async function recordCataloguePhoto(
-  input: EvalPhotoRunInput, catalogue: NonNullable<EvalTaskRunRecord['catalogue']>, resultFile: string | null, resultDigest?: string,
+export async function recordCataloguePhoto(
+  input: EvalPhotoJudgeInput & Pick<EvalPhotoRunInput, 'photoIndex' | 'photoRoot' | 'expectedSourceDigest' | 'runTag' | 'outRoot' | 'imageCostMicros'>,
+  catalogue: NonNullable<EvalTaskRunRecord['catalogue']>,
+  methodResultFile: string | null,
+  resultDigest?: string,
 ): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot } = input;
   const startedAt = new Date().toISOString();
   const sourcePhoto = resolveEvalPhotoPath(task.photoPaths[input.photoIndex]!, input.photoRoot);
   const source = await readImageRgba(sourcePhoto, input.expectedSourceDigest);
-  const result = resultFile ? await readImageRgba(join(outRoot, resultFile), resultDigest) : null;
+  const result = methodResultFile ? await readImageRgba(join(outRoot, methodResultFile), resultDigest) : null;
   const runDir = join(outRoot, 'runs', runKey);
   await mkdir(runDir, { recursive: true });
   const sourceFile = relative(outRoot, join(runDir, 'source.png'));
+  const resultFile = result ? relative(outRoot, join(runDir, 'result.png')) : null;
   await writePngRgba(join(outRoot, sourceFile), source);
+  if (result && resultFile) await writePngRgba(join(outRoot, resultFile), result);
   const measureSpecs = input.scoreMeasures ? evalScoreMeasures(task, source) : task.measures;
   const outsideChange = result ? computeOutsideChangeReport(source, result, {
     approvedBoxes: null, evaluationTargetBoxes: null, engineMaskAlpha8: null,
