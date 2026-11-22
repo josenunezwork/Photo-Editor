@@ -24,6 +24,8 @@ import {
   parseCompareCliArgs,
 } from './compare';
 import { readImageRgba, writePngRgba } from './imageIo';
+import { buildEvalReport } from './report';
+import { FRAMING_ROUTE_TASKS } from './taskSets';
 import {
   DEFAULT_MATRIX_CONFIGS,
   aggregateConfigMetrics,
@@ -193,6 +195,30 @@ describe('EvalBudgetTracker', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('writes development evidence for a case registered without crop coordinates', async () => {
+  const outRoot = await mkdtemp(join(tmpdir(), 'engine-eval-uncropped-'));
+  try {
+    const task = FRAMING_ROUTE_TASKS[0]!;
+    const runKey = task.id;
+    const dir = `runs/${runKey}`;
+    const sourceFile = `${dir}/source.png`, resultFile = `${dir}/result.png`;
+    const image = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) };
+    await mkdir(join(outRoot, dir), { recursive: true });
+    await Promise.all([
+      writePngRgba(join(outRoot, sourceFile), image),
+      writePngRgba(join(outRoot, resultFile), image),
+      writeFile(join(outRoot, `${dir}.json`), JSON.stringify({ sourceFile, resultFile, judge: null,
+        measures: [{ id: 'size', kind: 'size', value: 0, unit: 'px', score: 1 }] })),
+    ]);
+    await buildEvalReport({ outRoot, items: [{ task, runKey, runTag: null, photoIndex: 0 }],
+      budget: new EvalBudgetTracker().snapshot(), dryRun: false, stopReason: null });
+    expect((await readFile(join(outRoot, 'report.md'), 'utf8'))).toContain('Source crop · Center of source');
+    expect(await readImageRgba(join(outRoot, `crops/${runKey}-source.png`))).toMatchObject({ width: 4, height: 4 });
+  } finally {
+    await rm(outRoot, { force: true, recursive: true });
+  }
 });
 
 describe('parseEvalTaskFile', () => {
