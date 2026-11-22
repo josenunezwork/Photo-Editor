@@ -3,6 +3,7 @@ import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/a
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { applyRepeatSchedule, evalAdaptiveScheduleValidated, stableRepeatTasks } from './repeatSchedule';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -2616,7 +2617,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.split);
   const sequential = options.baselineNoise !== null;
   const archiveItems = planEvalQueueItems(taskFile.tasks, options.screen ? { ...options, repeats: 3 } : options);
-  const plannedItems = options.screen ? archiveItems.filter(item => item.runTag === 'r1') : archiveItems;
+  let plannedItems = options.screen ? archiveItems.filter(item => item.runTag === 'r1') : archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
   const devItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'dev');
   const heldoutItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'heldout');
@@ -2640,6 +2641,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   let baselineB: Awaited<ReturnType<typeof readDevScoreArchive>> | undefined;
   let pooledBaseline: ReturnType<typeof poolScoreBaselines> | undefined;
   let devCohortDigest: string | undefined;
+  let singleRepeatTasks: readonly string[] = [];
   if (options.score) {
     const scopePrefix = options.budgetScope ? `${options.budgetScope}/` : '';
     if ((await budget.refresh()).entries.some(entry => entry.taskRunId.startsWith(scopePrefix))) {
@@ -2665,7 +2667,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       requireScoreBaselinePair(baselineA, baselineB, protocol, devCohortDigest);
       // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
       const archivedRevision = baselineA.revision;
-      const scoringPaths = new Set(['evalPlan.ts', 'replaySequentialScore.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
+      const scoringPaths = new Set(['evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
         'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts'].map(path => `scripts/engine-eval/${path}`));
       scoringPaths.add('scripts/bundle-baseline.json');
       scoringPaths.add('scripts/featureProjects/workingSet/editor-source.json');
@@ -2679,6 +2681,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         throw new Error('The archived revision differs from local main. Register a new main baseline pair.');
       }
       pooledBaseline = poolScoreBaselines(devArchiveItems, baselineA.rubric, baselineB.rubric);
+      if (!options.screen && evalAdaptiveScheduleValidated(baselineA.receiptDigest, baselineB.receiptDigest)) {
+        singleRepeatTasks = stableRepeatTasks(baselineA.trials, baselineB.trials);
+        plannedItems = applyRepeatSchedule(plannedItems, singleRepeatTasks);
+      }
     }
     const cohortDigest = baselineA?.cohortDigest ?? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
     scoreIdentity = { version: 2, revision: head.trim(), protocol, cohortDigest };
@@ -2895,7 +2901,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             await verifyEvalTaskFixtures(heldoutTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
             const digest = await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
             if (digest !== main.cohortDigest) throw new Error('The full fixture digest differs from the archived main cohort.');
-            baselineRubric = await readBaselineRubric(main.scoreFile, main, plannedItems, matchesScoreTrial);
+            baselineRubric = await readBaselineRubric(main.scoreFile, main, archiveItems, matchesScoreTrial);
             if (runAbort.signal.aborted || quotaStop.signal.aborted) return 'stop';
             await mkdir(join(roots.heldout!, 'runs'), { mode: 0o700 });
             heldoutOpened = true;
@@ -3161,7 +3167,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     sequentialResult = {
       version: 1, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
-      devCohortDigest, protocol: scoreIdentity!.protocol, seed, outcome, stopReason, looks,
+      devCohortDigest, protocol: scoreIdentity!.protocol, seed, outcome, stopReason, looks, singleRepeatTasks,
       devDiagnosticsAgainstMainA: devDiagnostics,
       heldout: heldoutComparison.map(({ familyRegressions: _familyRegressions, ...cohort }) => cohort),
     };

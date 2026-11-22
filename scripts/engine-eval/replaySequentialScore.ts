@@ -2,6 +2,7 @@ import { normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
+import { applyRepeatSchedule, stableRepeatTasks } from './repeatSchedule';
 import type { RubricObservation } from './score';
 import { readDevScoreArchive, requireScoreBaselinePair } from './scoreArchive';
 import { evaluateDevLook, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
@@ -50,8 +51,18 @@ async function replay(aPath: string, bPath: string, draws: number, seed: number)
   const items = planEvalQueueItems(tasks, { repeats: 3, only: null, runTag: null, runTags: null, repeatOnly: null, repeatTag: 'r2' });
   const [a, b] = await Promise.all([readDevScoreArchive(resolve(aPath), items), readDevScoreArchive(resolve(bPath), items)]);
   requireScoreBaselinePair(a, b, a.protocol);
+  const stableTasks = stableRepeatTasks(a.trials, b.trials);
+  return {
+    stableTasks,
+    registered: simulate(items, items, a, b, draws, seed),
+    adaptive: simulate(applyRepeatSchedule(items, stableTasks), items, a, b, draws, seed),
+  };
+}
+
+function simulate(items: readonly EvalQueueItem[], archiveItems: readonly EvalQueueItem[], a: Arm, b: Arm, draws: number, seed: number) {
   const groups = groupEvalDispatch(items);
-  const pooled = poolScoreBaselines(items, a.rubric, b.rubric);
+  const pooled = poolScoreBaselines(archiveItems, a.rubric, b.rubric);
+  const scheduled = poolScoreBaselines(items, a.rubric, b.rubric);
   // The two archives supply noise and one independent A/B contrast. Comparing B to its own pooled mean would halve that contrast.
   const reference = { ...pooled, observations: a.rubric };
   const archives = [dispatchDurations(a), dispatchDurations(b)];
@@ -101,7 +112,8 @@ async function replay(aPath: string, bPath: string, draws: number, seed: number)
   }
   return {
     draws, seed, workers: WORKERS, pairedTrials: items.length, photos: photos.length,
-    revision: a.revision, archiveReceiptDigests: [a.receiptDigest, b.receiptDigest], detectableDifference: pooled.detectableDifference,
+    revision: a.revision, archiveReceiptDigests: [a.receiptDigest, b.receiptDigest],
+    detectableDifference: scheduled.detectableDifference,
     unbatchedDevMinutes: stageMinutes(groups, durations),
     ...Object.fromEntries(cases.map((name, index) => [name, summarize(samples[index]!, items.length)])),
   };
