@@ -28,6 +28,7 @@ import {
   GENERAL_IMAGE_LIMITS,
   type GeneralImageApprovedImageReferenceInput,
   type GeneralImageAsset,
+  type GeneralImageCandidate,
   type GeneralImageUpstreamFailureReason,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
@@ -49,6 +50,7 @@ import { createQualificationCanvasStub } from '../generalImageWorker/qualificati
 import {
   DEFAULT_EVAL_BUDGET_MICROS,
   EvalBudgetExceededError,
+  EvalSettledStopError,
   EvalBudgetTracker,
   EvalTaskCallCapError,
 } from './budget';
@@ -205,6 +207,7 @@ export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal
       }
     },
     observeBudget(runKey: string, error: unknown): void {
+      if (error instanceof EvalSettledStopError) record(runKey, null, error.message);
       if (strictScoring && error instanceof EvalBudgetExceededError) record(runKey, null, `Hard budget cap prevented dispatch on ${runKey}`);
     },
     observeCharge,
@@ -317,6 +320,8 @@ export interface CliOptions {
   readonly inFlight: number | null;
   readonly computeSlots: number | null;
   readonly budgetMicros: number;
+  readonly settledStopMicros: number | null;
+  readonly recordRoundDrafts: boolean;
   readonly budgetLedgerPath: string | null;
   readonly budgetScope: string | null;
   readonly imageCostMicros: number;
@@ -345,7 +350,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score [--baseline <score.json>]] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score [--baseline <score.json>]] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -406,6 +411,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const inFlight = optionalLimit('--in-flight', MAX_SHARED_EVAL_TASKS);
   const computeSlots = optionalLimit('--compute-slots', MAX_WORKER_COMPUTE_SLOTS);
   const budgetMicros = Number(val('--budget-micros') ?? String(DEFAULT_EVAL_BUDGET_MICROS));
+  const settledStopMicros = optionalLimit('--settled-stop-micros', budgetMicros);
+  const recordRoundDrafts = args.includes('--record-round-drafts');
   const rawBudgetLedger = val('--budget-ledger');
   if (args.includes('--budget-ledger') && !rawBudgetLedger) throw new Error('--budget-ledger requires a path.');
   const budgetLedgerPath = rawBudgetLedger ? resolve(rawBudgetLedger) : null;
@@ -508,6 +515,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     inFlight,
     computeSlots,
     budgetMicros,
+    settledStopMicros,
+    recordRoundDrafts,
     budgetLedgerPath,
     budgetScope,
     imageCostMicros,
@@ -1085,6 +1094,7 @@ interface EvalPhotoRunInput {
   readonly outRoot: string;
   readonly baseWorker: GeneralImageWorkerPort;
   readonly status: GeneralImageWorkerStatus;
+  readonly recordRoundDrafts?: boolean;
   readonly deliveryGateReady: boolean;
   readonly budget: EvalBudgetTracker;
   readonly dryRun: boolean;
@@ -1836,12 +1846,79 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
 
+  function renderNativeCandidate(candidate: GeneralImageCandidate): RgbaImage | null {
+    const decoded = decodeGeneralImagePixels(candidate.pixels);
+    if (!decoded) return null;
+    const frame = framed.get(candidate.pixels);
+    if (candidate.frame && !frame) throw new Error('A framed result is missing its retained operation.');
+    if (frame) {
+      const { width, height } = frame.requestedSize ?? nativeSource;
+      return { width, height, data: renderGeneralImageFrame(nativeSource, { width, height }, frame.transform, generalImageRetainedFrameMatte(frame)) };
+    } else if (scalePlan && scalePlan.downscaled && candidate.pixels.width === workingWidth && candidate.pixels.height === workingHeight) {
+      const composited = compositeWholePhotoFullBuffer(
+        nativeSource.data,
+        workingRgba,
+        decoded,
+        nativeSource.width,
+        nativeSource.height,
+        workingWidth,
+        workingHeight,
+      );
+      if (!composited) {
+        return { width: nativeSource.width, height: nativeSource.height, data: nativeSource.data.slice() };
+      } else if (composited.form === 'replacement') {
+        return { width: nativeSource.width, height: nativeSource.height, data: composited.rgba };
+      } else {
+        const full = nativeSource.data.slice();
+        const { x, y, width: bw, height: bh } = composited.bounds;
+        for (let row = 0; row < bh; row += 1) {
+          for (let col = 0; col < bw; col += 1) {
+            const so = (row * bw + col) * 4;
+            const a = composited.rgba[so + 3]! / 255;
+            if (a <= 0) continue;
+            const doff = ((y + row) * nativeSource.width + (x + col)) * 4;
+            if (a >= 1) {
+              full[doff] = composited.rgba[so]!;
+              full[doff + 1] = composited.rgba[so + 1]!;
+              full[doff + 2] = composited.rgba[so + 2]!;
+            } else {
+              full[doff] = Math.round(full[doff]! * (1 - a) + composited.rgba[so]! * a);
+              full[doff + 1] = Math.round(full[doff + 1]! * (1 - a) + composited.rgba[so + 1]! * a);
+              full[doff + 2] = Math.round(full[doff + 2]! * (1 - a) + composited.rgba[so + 2]! * a);
+            }
+          }
+        }
+        return { width: nativeSource.width, height: nativeSource.height, data: full };
+      }
+    } else {
+      return { width: candidate.pixels.width, height: candidate.pixels.height, data: decoded };
+    }
+  }
+
+  const roundDrafts: NonNullable<EvalTaskRunRecord['roundDrafts']>[number][] = [];
+  let savedRound = 0;
+  let roundWrites = Promise.resolve();
+  let roundWriteError: unknown;
   let firstResultMs: number | null = null;
   let submissionMs: number | null = null;
   let firstDraftMs: number | null = null;
   let firstDraftKind: EvalTaskRunRecord['firstDraftKind'] = null;
   const unsub = controller.subscribe(() => {
     const view = controller.getSnapshot();
+    const round = view.roundTrajectory?.rounds.at(-1);
+    if (input.recordRoundDrafts && round && round.round > savedRound) {
+      savedRound = round.round;
+      const candidate = view.candidates.find(entry => entry.id === round.reviewedCandidateId);
+      if (candidate) {
+        const file = `runs/${runKey}/candidates/round-${round.round}-${candidate.id}.png`;
+        roundDrafts.push({ round: round.round, candidateId: candidate.id, file, review: candidate.review });
+        roundWrites = roundWrites.then(async () => {
+          const image = renderNativeCandidate(candidate);
+          if (!image) throw new Error('Invalid pixels in a reviewed draft.');
+          await writePngRgba(join(outRoot, file), image);
+        }).catch(error => { roundWriteError ??= error; });
+      }
+    }
     if (firstResultMs === null && view.candidates.length > 0) firstResultMs = relMs();
     if (firstDraftMs !== null || submissionMs === null) return;
     if (view.partialPreview) firstDraftKind = 'progressive';
@@ -1978,56 +2055,14 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   }
 
   if (selected) {
-    const decoded = decodeGeneralImagePixels(selected.pixels);
-    if (decoded) {
-      const frame = framed.get(selected.pixels);
-      if (selected.frame && !frame) throw new Error('A framed result is missing its retained operation.');
-      if (frame) {
-        const { width, height } = frame.requestedSize ?? nativeSource;
-        resultImage = { width, height, data: renderGeneralImageFrame(nativeSource, { width, height }, frame.transform, generalImageRetainedFrameMatte(frame)) };
-      } else if (scalePlan && scalePlan.downscaled && selected.pixels.width === workingWidth && selected.pixels.height === workingHeight) {
-        const composited = compositeWholePhotoFullBuffer(
-          nativeSource.data,
-          workingRgba,
-          decoded,
-          nativeSource.width,
-          nativeSource.height,
-          workingWidth,
-          workingHeight,
-        );
-        if (!composited) {
-          resultImage = { width: nativeSource.width, height: nativeSource.height, data: nativeSource.data.slice() };
-        } else if (composited.form === 'replacement') {
-          resultImage = { width: nativeSource.width, height: nativeSource.height, data: composited.rgba };
-        } else {
-          const full = nativeSource.data.slice();
-          const { x, y, width: bw, height: bh } = composited.bounds;
-          for (let row = 0; row < bh; row += 1) {
-            for (let col = 0; col < bw; col += 1) {
-              const so = (row * bw + col) * 4;
-              const a = composited.rgba[so + 3]! / 255;
-              if (a <= 0) continue;
-              const doff = ((y + row) * nativeSource.width + (x + col)) * 4;
-              if (a >= 1) {
-                full[doff] = composited.rgba[so]!;
-                full[doff + 1] = composited.rgba[so + 1]!;
-                full[doff + 2] = composited.rgba[so + 2]!;
-              } else {
-                full[doff] = Math.round(full[doff]! * (1 - a) + composited.rgba[so]! * a);
-                full[doff + 1] = Math.round(full[doff + 1]! * (1 - a) + composited.rgba[so + 1]! * a);
-                full[doff + 2] = Math.round(full[doff + 2]! * (1 - a) + composited.rgba[so + 2]! * a);
-              }
-            }
-          }
-          resultImage = { width: nativeSource.width, height: nativeSource.height, data: full };
-        }
-      } else {
-        resultImage = { width: selected.pixels.width, height: selected.pixels.height, data: decoded };
-      }
+    resultImage = renderNativeCandidate(selected);
+    if (resultImage) {
       resultFile = `runs/${runKey}/result.png`;
       await writePngRgba(join(outRoot, resultFile), resultImage);
     }
   }
+  await roundWrites;
+  if (roundWriteError) throw roundWriteError;
 
   // Build union of any engine-segmented region masks for diff metrics and sheet overlay.
   let engineMaskUnion: Uint8Array | null = null;
@@ -2165,6 +2200,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     cappedReason,
     plannerTurns,
     ...(view.roundTrajectory ? { roundTrajectory: view.roundTrajectory } : {}),
+    ...(roundDrafts.length > 0 ? { roundDrafts } : {}),
     ...(experimentBranches.length > 0 ? { experimentBranches } : {}),
     regions,
     experiments,
@@ -2668,7 +2704,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const recordPath = (item: EvalQueueItem) => join(outputFor(item), 'runs', `${item.runKey}.json`);
   const budgetLedgerPath = !options.budgetLedgerPath ? join(ledgerRoot, 'budget-ledger.json')
     : roots.heldout ? await assertPrivateEvalLedger(options.budgetLedgerPath) : options.budgetLedgerPath;
-  const budget = await EvalBudgetTracker.open(budgetLedgerPath, options.budgetMicros);
+  const budget = await EvalBudgetTracker.open(budgetLedgerPath, options.budgetMicros, options.settledStopMicros);
   let scoreIdentity: Pick<EvalScore, 'version' | 'revision' | 'protocol' | 'cohortDigest'> | null = null;
   let baseline: EvalScore | undefined;
   let baselineRubric: ReadonlyMap<string, RubricObservation> | undefined;
@@ -2898,6 +2934,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             outRoot: outputFor(photo),
             baseWorker: worker.baseWorker,
             status: worker.status,
+            recordRoundDrafts: options.recordRoundDrafts,
             deliveryGateReady: worker.deliveryGateReady,
             budget,
             dryRun: options.dryRun,
