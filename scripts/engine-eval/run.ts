@@ -154,7 +154,7 @@ export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal
     stop.abort(new Error(reason));
   };
   const observeCharge = (runKey: string, chargedMicros: number, holdMicros: number): void => {
-    if (strictScoring && chargedMicros > holdMicros) record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
+    if (chargedMicros > holdMicros) record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
   };
   return {
     signal: stop.signal,

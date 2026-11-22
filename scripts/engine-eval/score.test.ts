@@ -102,6 +102,21 @@ it('halts score dispatch on quota or billing and preserves in-flight settlement'
   expect(judge.signal.aborted).toBe(true);
 });
 
+it('stops a filtered evaluation if a provider charge exceeds the reservation', async () => {
+  const stop = createEvalQuotaStop();
+  const ledger = new EvalBudgetTracker({ budgetMicros: 1_500_000 });
+  stop.observeCharge('within-reservation', 500_000, 500_000);
+  expect(stop.signal.aborted).toBe(false);
+
+  stop.observeCharge('over-reservation', 500_001, 500_000);
+  await expect(stop.reserve(ledger, {
+    taskRunId: 'next',
+    kind: 'image-edit',
+    holdMicros: 500_000,
+  }, true)).rejects.toThrow('charge above its reservation');
+  expect(ledger.heldMicros()).toBe(0);
+});
+
 it('backs off, retries transient model or transport failures once, and dispatches the next trial', async () => {
   const unavailable = new GeneralImageModelTurnError('provider-refused', null, null, 'provider-unavailable');
   const transport = Object.assign(new Error('connection reset'), { code: 'ECONNRESET' });
