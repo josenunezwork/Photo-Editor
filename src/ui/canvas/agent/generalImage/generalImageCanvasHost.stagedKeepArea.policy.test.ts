@@ -720,7 +720,7 @@ describe('Staged Keep carries the canonical area and shares ONE internal commit 
     const scopeTypeMatch = hostSource.match(/type\s+VerifiedKeepScope\s*=([\s\S]*?\n\s*\}\s*>;)/);
     expect(scopeTypeMatch).not.toBeNull();
     const scopeMembers = [...scopeTypeMatch![1]!.matchAll(/kind:\s*'([^']+)'/g)].map(m => m[1]);
-    expect(scopeMembers).toEqual(['keep-local-upscale', 'canonical-region', 'whole-photo', 'keep-local-program']);
+    expect(scopeMembers).toEqual(['keep-local-upscale', 'keep-local-frame', 'canonical-region', 'whole-photo', 'keep-local-program']);
 
     // 3) commitKeepDocument accepts scope: VerifiedKeepScope, re-verifies each scope kind, and owns the sole commitCompletedDocumentResourceCommand call.
     const fnStart = hostSource.indexOf('const commitKeepDocument =');
@@ -732,6 +732,9 @@ describe('Staged Keep carries the canonical area and shares ONE internal commit 
     expect(fnSlice).toContain('verdict.canonicalRegionSha256 !== canonicalRegion.sha256');
     expect(fnSlice).toContain('verifyGeneralImageUpscaleKeep(');
     expect(fnSlice).toContain('fullPhotoPixels.get(receipt.binding)');
+    expect(fnSlice).toContain('verifyGeneralImageFrameKeep(');
+    expect(fnSlice).toContain('capturePixels.get(receipt.binding)');
+    expect(fnSlice).toContain('sameFrameSize(output, receipt.requestedSize ?? input.target)');
     expect(fnSlice).toContain('verifyGeneralImageLocalProgramKeepScope(');
     expect(fnSlice).toContain('isGeneralImageWholePhotoFlag(');
     expect(fnSlice).toContain('commitCompletedDocumentResourceCommand(');
