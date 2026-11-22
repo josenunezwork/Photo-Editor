@@ -168,29 +168,52 @@ it('detects competing processes without mistaking ancestor wrappers or prompt te
 });
 
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string> } = {}) {
+const realCatalogue = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts';
+
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
-  for (const file of ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'package.json', 'tests/runner/dependency-qualification.json']) copyFileSync(resolve(file), resolve(root, file));
-  for (const [file] of UNIT_GUARDS) {
+  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'package.json', 'tests/runner/dependency-qualification.json'];
+  for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
+  const testFiles = [...new Set([...UNIT_GUARDS.map(([file]) => file), realCatalogue])];
+  if (options.changedPath) {
+    testFiles.push(...Array.from({ length: 6 }, (_, index) => `src/unrelated${index}.test.ts`));
+  }
+  for (const file of testFiles) {
     mkdirSync(resolve(root, file, '..'), { recursive: true });
-    writeFileSync(resolve(root, file), '');
+    writeFileSync(resolve(root, file), file === realCatalogue ? "import './catalogueDependency';" : '');
   }
   const reportWriter = resolve(root, 'report.cjs');
   writeFileSync(reportWriter, `const fs = require('node:fs'); const path = require('node:path');
     const output = process.argv.find(arg => arg.startsWith('--outputFile='))?.slice('--outputFile='.length);
     if (output) fs.writeFileSync(output, JSON.stringify({ success: true, testResults: JSON.parse(process.env.GATE_UNIT_FILES).map(file => ({ name: path.resolve(${JSON.stringify(root)}, file), startTime: 0, endTime: 1, status: 'passed', assertionResults: [] })) }));`);
   const unitBody = `${options.reports === false ? '' : `'${process.execPath}' '${reportWriter}' "$@"\n`}${npmBody}`;
-  const inventory = JSON.stringify(UNIT_GUARDS.map(([file]) => ({ file: resolve(root, file) })));
-  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
-  for (const [name, body] of Object.entries({ ps: psBody, npm: unitBody, npx: npxBody })) {
+  const inventory = JSON.stringify(testFiles.map(file => ({ file: resolve(root, file) })));
+  const relatedInventory = options.changedPath
+    ? 'for arg do if [ "$arg" = --changed ]; then printf "[]\\n"; exit; fi; done\n'
+    : '';
+  const npxBody = `if [ "$1" = vitest ]; then ${discoveryBody ?? `${relatedInventory}printf '%s\\n' '${inventory}'`}; else ${unitBody}; fi`;
+  const commands = { ps: psBody, npm: unitBody, npx: npxBody };
+  for (const [name, body] of Object.entries(commands)) {
     const file = resolve(root, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
   }
+  if (options.changedPath) {
+    const changedFile = resolve(root, options.changedPath);
+    if (options.changedPath !== realCatalogue) {
+      mkdirSync(resolve(changedFile, '..'), { recursive: true });
+      writeFileSync(changedFile, 'baseline\n');
+    }
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, stdio: 'pipe' });
+    git('init', '-q');
+    git('add', '--', ...new Set([...gateFiles, ...testFiles, ...Object.keys(commands), 'report.cjs', options.changedPath]));
+    git('-c', 'user.name=Gate fixture', '-c', 'user.email=gate@example.test', 'commit', '--no-gpg-sign', '-qm', 'Baseline');
+    writeFileSync(changedFile, '\nchanged', { flag: 'a' });
+  }
   return spawnSync(process.execPath, [resolve(root, 'scripts/gate.mjs'), ...args], {
     cwd: root, encoding: 'utf8',
-    env: { ...process.env, ...options.env, PATH: `${root}:${process.env.PATH}` },
+    env: { ...process.env, ...options.env, ...(options.changedPath ? { GATE_BASE: 'HEAD' } : {}), PATH: `${root}:${process.env.PATH}` },
   });
 }
 
@@ -217,24 +240,35 @@ it('warns once for competing jobs and retains explicit strict admission', () => 
 });
 
 it('runs real-catalogue parity once after the landing batch and requires its report', () => {
-  const catalogue = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue.test.ts';
   const npmBody = 'printf "files=%s\\n" "$GATE_UNIT_FILES"';
   const completed = gateCli(['--full'], 'exit 0', npmBody);
   expect(completed.status, completed.stdout).toBe(0);
-  const catalogueStart = `=== unit:real-catalogue: npm run test -- --no-file-parallelism ${catalogue}`;
+  const catalogueStart = `=== unit:real-catalogue: npm run test -- --no-file-parallelism ${realCatalogue}`;
   expect(completed.stdout).toContain(catalogueStart);
   expect(completed.stdout).toContain('=== chunk-evaluation exit=0');
   expect(completed.stdout.indexOf(catalogueStart)).toBeGreaterThan(completed.stdout.indexOf('=== chunk-evaluation exit=0'));
-  const invocationFiles = completed.stdout.split('\n').filter(line => line.startsWith('files=') && line.includes(catalogue));
-  expect(invocationFiles).toEqual([`files=${JSON.stringify([catalogue])}`]);
+  const invocationFiles = completed.stdout.split('\n').filter(line => line.startsWith('files=') && line.includes(realCatalogue));
+  expect(invocationFiles).toEqual([`files=${JSON.stringify([realCatalogue])}`]);
   expect(completed.stdout).toContain('unit=all(');
 
   const withoutCatalogueReport = 'if [ "$2" = test ]; then for arg do case "$arg" in --outputFile=*) rm "${arg#--outputFile=}" ;; esac; done; fi';
-  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', withoutCatalogueReport);
+  const missing = gateCli(['--only', 'editor-unit'], 'exit 0', withoutCatalogueReport, undefined, { changedPath: 'docs/example.md' });
   expect(missing.status).toBe(1);
   expect(missing.stdout.match(/^=== unit:real-catalogue: /gm)).toHaveLength(1);
   expect(missing.stdout).toContain('FAIL editor-unit: unit:real-catalogue:');
   expect(missing.stdout).toContain('unit=unproven');
+});
+
+it.each([
+  { changedPath: 'docs/example.md', catalogueRuns: false },
+  { changedPath: 'src/lib/automation/generalImage/catalogueDependency.ts', catalogueRuns: true },
+  { changedPath: 'tests/fixtures/photos/smb/lockers/example.jpg', catalogueRuns: true },
+  { changedPath: realCatalogue, catalogueRuns: true },
+])('scopes real-catalogue parity for a change to $changedPath', ({ changedPath, catalogueRuns }) => {
+  const result = gateCli([], undefined, undefined, undefined, { changedPath });
+  expect(result.status, result.stdout).toBe(0);
+  expect(result.stdout).toContain('unit=related(');
+  expect(result.stdout.includes('=== unit:real-catalogue: ')).toBe(catalogueRuns);
 });
 
 it('warns on unreadable process state unless strict admission is requested and supports fail-fast', () => {
