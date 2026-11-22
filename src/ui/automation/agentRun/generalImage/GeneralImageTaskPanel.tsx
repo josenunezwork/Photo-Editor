@@ -1471,6 +1471,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const scaledRasterResult = Boolean(
     sourceCapture?.scaledPhoto?.downscaled
       && selected
+      && !selected.frame
       && !selected.composition
       && !selected.nativeAdjustmentStep
       && !selected.stagedCompositionId
