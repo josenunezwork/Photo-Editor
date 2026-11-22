@@ -1,7 +1,8 @@
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { type GeneralImageFrameOperation, type GeneralImageFrameTransform, parseGeneralImageFrameTransform } from './framing';
+import { type GeneralImageFrameOperation, type GeneralImageFrameTransform, type GeneralImageRetainedFrame, parseGeneralImageFrameTransform } from './framing';
+import { decodeGeneralImageBytes } from './pixels';
 
 function rotationComponents(rotation: number) {
   const radians = rotation * Math.PI / 180;
@@ -113,4 +114,12 @@ export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralIm
 export function measureGeneralImageFramingMargins(subject: Uint8Array, transform: GeneralImageFrameTransform): Record<string, number> {
   const box = alphaBoundingBox(warpGeneralImageFrameMask(subject, transform).mask, transform.output, 128);
   return box ? { leftMargin: box.x, topMargin: box.y, rightMargin: transform.output.width - box.x - box.width, bottomMargin: transform.output.height - box.y - box.height } : {};
+}
+
+export function generalImageRetainedFrameMatte(frame: GeneralImageRetainedFrame) {
+  const { subjectMask } = frame;
+  if (!subjectMask) return null;
+  const alpha = decodeGeneralImageBytes(subjectMask.alpha8Base64, subjectMask.width * subjectMask.height);
+  if (!alpha) throw new Error('The retained framing mask is invalid.');
+  return { size: subjectMask, alpha };
 }

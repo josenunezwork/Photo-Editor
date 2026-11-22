@@ -30,7 +30,7 @@ const review = (request: GeneralImageModelRequest, verdict: 'accept' | 'revise' 
 const controllers: ReturnType<typeof createGeneralImageTaskController>[] = [];
 afterEach(() => controllers.splice(0).forEach(controller => controller.dispose()));
 type Gate = NonNullable<NonNullable<GeneralImageTaskControllerOptions['deliveryPolicy']>['gate']>;
-function fixture(script: { source?: GeneralImageAsset; result?: GeneralImagePixels; frame?: GeneralImageFrameTransform; goal?: string; gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
+function fixture(script: { source?: GeneralImageAsset; result?: GeneralImagePixels; frame?: GeneralImageFrameTransform; onRetainedFrame?: GeneralImageTaskControllerOptions['onRetainedFrame']; goal?: string; gate?: Gate; flag?: boolean; mask?: boolean; critic?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; planner?: (request: GeneralImageModelRequest, index: number) => GeneralImageProposal; relaxed?: boolean; variants?: boolean } = {}) {
   const planners: GeneralImageModelRequest[] = [], critics: GeneralImageModelRequest[] = [], contexts: GeneralImageDeliveryGateContext[] = [];
   let notifyCriticStarted!: () => void, notifyGateStarted!: () => void;
   const criticStarted = new Promise<void>(resolve => { notifyCriticStarted = resolve; });
@@ -74,7 +74,7 @@ function fixture(script: { source?: GeneralImageAsset; result?: GeneralImagePixe
     worker.finishImageVariants = vi.fn<NonNullable<GeneralImageWorkerPort['finishImageVariants']>>(async request => ({ ...request, finished: true }));
     worker.revokeImageVariants = vi.fn();
   }
-  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) }, { now: () => 0, createTaskId: () => 'task-1', deliveryPolicy: { gate, ...(script.flag === false ? {} : { gateVetoesAccept: true }), ...(script.relaxed ? { relaxedAccept: true } : {}) } }));
+  const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn(async () => ({ status: 'published' as const, historyEntryId: 'history-1', layerId: 'layer-1', form: 'replacement' as const, binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: null })) }, { now: () => 0, createTaskId: () => 'task-1', onRetainedFrame: script.onRetainedFrame, deliveryPolicy: { gate, ...(script.flag === false ? {} : { gateVetoesAccept: true }), ...(script.relaxed ? { relaxedAccept: true } : {}) } }));
   controllers.push(controller);
   controller.subscribe(() => {
     const view = controller.getSnapshot();
@@ -107,18 +107,21 @@ describe('opt-in host identity veto across delivery paths', () => {
     const transform = planGeneralImageFrame({ width: source.width, height: source.height }, frameSize, operation, null)!;
     const pixels = encodeGeneralImagePixels(3, 2, new Uint8Array(24).fill(255))!;
     const gate = vi.fn(() => PASS);
-    const framed = fixture({ result: pixels, frame: transform, goal: 'Crop the photo to 3 × 2 px.', gate,
+    const onRetainedFrame = vi.fn<NonNullable<GeneralImageTaskControllerOptions['onRetainedFrame']>>();
+    const framed = fixture({ result: pixels, frame: transform, goal: 'Crop the photo to 3 × 2 px.', gate, onRetainedFrame,
       planner: (_request, index) => index === 1 ? { ...edit, program: 'frame-photo:' + JSON.stringify(operation) } : finish });
     await framed.start;
     const candidate = framed.controller.getSnapshot().candidates[0];
     expect(candidate).toMatchObject({ frame: transform, pixels, hardChecks: 'passed' });
     expect(gate).toHaveBeenCalledOnce();
+    expect(onRetainedFrame).toHaveBeenCalledExactlyOnceWith(candidate!.pixels, { transform, subjectMask: null, requestedSize: frameSize });
     await expect(framed.controller.keep('human')).resolves.toMatchObject({ status: 'published' });
 
-    const forged = fixture({ result: pixels, frame: transform, goal: 'Crop the photo to 3 × 2 px.',
+    const forged = fixture({ result: pixels, frame: transform, onRetainedFrame, goal: 'Crop the photo to 3 × 2 px.',
       planner: (_request, index) => index === 1 ? edit : finish });
     await forged.start;
     expect(forged.controller.getSnapshot().candidates).toEqual([]);
+    expect(onRetainedFrame).toHaveBeenCalledOnce();
     await expect(forged.controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
   });
 

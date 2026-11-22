@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
+import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleRefusal, generalImageUpscaleRequestForSource, issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep, type GeneralImageUpscaleRequest } from '@/lib/automation/generalImage/upscale';
@@ -231,6 +231,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly now?: () => number;
   readonly createTaskId?: () => string;
   readonly createPreview?: typeof createGeneralImagePreview;
+  /** Local batch callers retain the same source-bound operation the canvas replays on Keep. */
+  readonly onRetainedFrame?: (pixels: GeneralImagePixels, frame: GeneralImageRetainedFrame) => void;
   /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
   readonly maxModelCalls?: number;
   /** Opt in to rating the initial plan so a hard rating can trigger parallel experiments. */
@@ -763,8 +765,8 @@ export function createGeneralImageTaskController(
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const gateAbort = new AbortController();
-  const framedExperiments = new WeakMap<object, Omit<GeneralImageFrameKeep, 'binding' | 'pixels' | 'source'>>();
-  const framedCandidates = new WeakMap<GeneralImagePixels, Omit<GeneralImageFrameKeep, 'binding' | 'pixels' | 'source'>>();
+  const framedExperiments = new WeakMap<object, GeneralImageRetainedFrame>();
+  const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
   const upscaleKeeps = new WeakMap<GeneralImagePixels, GeneralImageUpscaleKeep>();
   let localUpscaleTaskId: string | null = null;
   let upscaleUsedWorker = false;
@@ -3278,7 +3280,9 @@ export function createGeneralImageTaskController(
         hardChecks: 'passed', review: input?.sharePreviews ? 'pending' : 'unreviewed', reviewSummary: '',
         reviewRevision: null, requirementIds: Object.freeze([...claimed]), metRequirementIds: Object.freeze([]),
       });
-      return publishCandidate(candidate, null, candidateCurrent) ? candidate : null;
+      if (!publishCandidate(candidate, null, candidateCurrent)) return null;
+      options.onRetainedFrame?.(pixels, frame);
+      return candidate;
     }
     const detached = Object.freeze({ width: result.pixels.width, height: result.pixels.height, rgbaBase64: result.pixels.rgbaBase64 });
     const originalMask = input === null ? null : maskAsset(input.assets);
@@ -6447,7 +6451,7 @@ export function createGeneralImageTaskController(
               recordAttempt(attemptKind, 'invalid', claimed, null, feedback);
               continue;
             }
-            framedExperiments.set(result, { transform: frame, subjectMask: frameSubject, requestedSize: frameRequestedSize });
+            framedExperiments.set(result, Object.freeze({ transform: frame, subjectMask: frameSubject, requestedSize: frameRequestedSize ? Object.freeze(frameRequestedSize) : null }));
           }
           if (localSelection && !localSelection.isCurrent() || regionSelection && !regionSelection.isCurrent()) { feedback = regionSelection ? CURRENT_REGION_COPY.stale : REPAIR_COPY.stale; continue; }
           if (regionSelection && result.kind === 'candidate' && !preservesGeneralImageWorkingInput(source, workingBase!, result.pixels, mask, effectiveRegionMaskAsset(regionState.resources.get(proposal.targetRegionId!)!, mask))) { feedback = CURRENT_REGION_COPY.protection; recordAttempt(attemptKind, 'invalid', claimed, null, feedback); continue; }

@@ -1,3 +1,5 @@
+import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -1751,11 +1753,13 @@ async function runSingleTask(input: {
     ? { gate: createGeneralImageWorkerDeliveryGate(wrappedWorker), gateVetoesAccept: true, relaxedAccept: true }
     : undefined;
 
+  const framed = new WeakMap<object, GeneralImageRetainedFrame>();
   const canvasStub = createQualificationCanvasStub(sourceAsset);
   const controllerTaskTimeoutMs = Math.max(GENERAL_IMAGE_LIMITS.taskTimeoutMs, input.taskTimeoutSec * 1000);
   const controller = createGeneralImageTaskController(wrappedWorker, canvasStub.port, {
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
+    onRetainedFrame: (pixels, frame) => { framed.set(pixels, frame); },
     ...(task.preservationCrops && workingWidth === nativeSource.width && workingHeight === nativeSource.height ? { preservationCrops: task.preservationCrops } : {}),
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
@@ -1905,7 +1909,12 @@ async function runSingleTask(input: {
   if (selected) {
     const decoded = decodeGeneralImagePixels(selected.pixels);
     if (decoded) {
-      if (scalePlan && scalePlan.downscaled && selected.pixels.width === workingWidth && selected.pixels.height === workingHeight) {
+      const frame = framed.get(selected.pixels);
+      if (selected.frame && !frame) throw new Error('A framed result is missing its retained operation.');
+      if (frame) {
+        const { width, height } = frame.requestedSize ?? nativeSource;
+        resultImage = { width, height, data: renderGeneralImageFrame(nativeSource, { width, height }, frame.transform, generalImageRetainedFrameMatte(frame)) };
+      } else if (scalePlan && scalePlan.downscaled && selected.pixels.width === workingWidth && selected.pixels.height === workingHeight) {
         const composited = compositeWholePhotoFullBuffer(
           nativeSource.data,
           workingRgba,

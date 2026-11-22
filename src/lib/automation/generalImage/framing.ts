@@ -56,13 +56,16 @@ export function requestedGeneralImageFrameSize(contract: GeneralImageRequestCont
   return contract.families.includes('framing') || contract.replacesBackground ? contract.targetSize : null;
 }
 
-export interface GeneralImageFrameKeep {
-  readonly binding: GeneralImageSourceBinding;
-  readonly source: GeneralImagePixels;
-  readonly pixels: GeneralImagePixels;
+export interface GeneralImageRetainedFrame {
   readonly transform: GeneralImageFrameTransform;
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
+}
+
+export interface GeneralImageFrameKeep extends GeneralImageRetainedFrame {
+  readonly binding: GeneralImageSourceBinding;
+  readonly source: GeneralImagePixels;
+  readonly pixels: GeneralImagePixels;
 }
 
 const issuedKeeps = new WeakSet<GeneralImageFrameKeep>();
