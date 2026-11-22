@@ -116,6 +116,18 @@ Once the full calibration qualifies, two of three family majorities must pass a 
 
 The subscription replay is resumable with `scripts/engine-eval/rejudge.ts`. Use the same three `--archive` arguments and private `--out` directory for `--phase rejudge`, then `--phase label`, with `--send-dev-evidence` for those two phases. `--phase report` rebuilds the tables from the local call receipts.
 
+#### Replay checkpoint at 20:50 Pacific on 2026-11-21
+
+| Judge | Image preflight | Admitted replay calls | Checks that flipped across three calls |
+| --- | --- | ---: | ---: |
+| Codex Sol `gpt-6.2-sol` | Passed | 231 / 789 | 21 / 274 (7.7%) |
+| agy Gemini `gemini-4-neon-medium` | Passed | 143 / 789 | 3 / 165 (1.8%) |
+| Claude Code `claude-opus-5-5` | Subscription sign-in required | 0 / 789 | — |
+
+Sol and Gemini majorities differed on 24 of 165 jointly completed checks (14.5%). These denominators describe the replay prefix, which gave E10 priority. Zero replay calls in the checkpoint returned a protocol or transport error. There were no paid image edits or API judge calls.
+
+The blind label pass requires the complete three-family replay. The reference, contested intervals, sensitivity and specificity are pending.
+
 #### E10 measured tone and visual brightening
 
 The seven saved outputs start at mean crop luma 73.83. The deterministic label passes results within three code values of the target of 85. Errors above three and below eleven are unresolved by the measure. The visual rubric also asks for a modest change and preserved depth.
