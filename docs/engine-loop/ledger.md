@@ -30,7 +30,7 @@ Three scored repeats give 174 dev photo trials, including 57 in the `dev-retired
 
 ### Sequential candidate scoring rule
 
-Freeze the candidate and register the two complete, protocol-matched main archives before dispatch. Development comparisons pair by task, source and repeat against the mean of the two archived rubric scores. The analysis retains equal weight for scheduled manifest tasks, averages repeats within each task-photo and clusters by source. The historical standard error is the A/B pair estimate over the registered candidate schedule times √0.75, the variance ratio for comparing a new arm with the mean of two equally variable independent arms. At each look, use the larger of the observed paired standard error and the historical standard error scaled by √(registered candidate trials / paired trials). The detectable difference is 2.4865 times the schedule’s historical standard error. The earlier adaptive replay used the full development cohort for the variance floor.
+Freeze the candidate and register the two complete, protocol-matched main archives before dispatch. Development comparisons pair by task, source and repeat against the mean of the two archived rubric scores. The analysis retains equal weight for scheduled manifest tasks, averages repeats within each task-photo and clusters by source. The historical standard error is the A/B pair estimate over the registered candidate schedule times √0.75, the variance ratio for comparing a new arm with the mean of two equally variable independent arms. At each look, use the larger of the observed paired standard error and the historical standard error scaled by √(registered candidate trials / paired trials). The detectable difference is 2.4865 times the schedule’s historical standard error. The earlier adaptive replay used the full development cohort for the variance floor. These calculations use measured pairs. The [canary assumption](#zero-differences-for-dev-canaries) sets the scale for the reported estimates and thresholds.
 
 Use four prespecified development looks at 25%, 50%, 75% and 100% of planned dev trials. Round up to a whole dispatch so a catalogue repeat stays together. Drain in-flight work before evaluating a look or advancing to the next repeat. Task order is seeded before dispatch and shuffled within each repeat. Recompute the paired difference at each look, with a central 90% normal interval. Stop for futility when its upper bound falls below +0.05 rubric points. Stop for efficacy when the adjusted lower bound is strictly positive and the point estimate reaches the detectable difference. The one-sided normal critical values are 2.808, 2.576, 2.327 and 1.881. Their nominal alpha spends are 0.0025, 0.005, 0.010 and 0.030, totaling 0.0475 by the Bonferroni bound without assuming independent looks. This controls nominal alpha under the normal approximation. An unresolved final dev look is inconclusive.
 
@@ -101,7 +101,7 @@ Reproduce with `vite-node --script scripts/engine-eval/replaySequentialScore.ts 
 
 ### Tiered dev scoring and weekly canaries
 
-The November 22 owner decision removes canaries from candidate scoring and retains them in a separate weekly regression check. An earlier merge took badge removal from 3/3 to 0/3 through a protocol bug. The weekly check scores every valid canary under both judges and repeats each miss once. See the [weekly command and cost estimate](README.md#weekly-canary-regression-check).
+The November 22 owner decision skips canary dispatch in candidate runs. Each dev canary contributes an assumed zero difference to the candidate score. An earlier merge took badge removal from 3/3 to 0/3 through a protocol bug. The weekly check scores every valid canary under both judges and repeats each miss once. See the [weekly command and cost estimate](README.md#weekly-canary-regression-check).
 
 The classification uses three repeats from `plan-baseline4.report/main-a` and three from `plan-baseline5.report/main-b` at `7207f2793`. The dev-only dual-judge summary in `plan-baseline5.report/dev-task-paired.json` supplies photo pass counts. A repeat passes a judge when every photo passes that judge. The ten-photo catalogue passed 47/60 individual photos under Sol and 60/60 under Gemini. Every Sol repeat missed at least one photo, giving that task 0/6 and 6/6. T9 remains quarantined and has no six-repeat baseline.
 
@@ -204,6 +204,25 @@ The same two saved dev arms and whole-source randomization give the following 10
 The screen meets the 35% null and 95% planted-gain targets on the pair used to tune it. The sequential Wilson upper bound clears 5%. The 0.03987 detectable difference is 19.9% above 0.03324, and 71.53% power falls below 80%. Running all 153 non-canary trials leaves the detectable difference at 0.03987 on these archives. The repeats removed by this schedule had identical paired outcomes, so running them again in the replay leaves the non-canary variance estimate unchanged. The earlier adaptive estimate used the full dev cohort, including canaries.
 
 Reproduce with `npx vite-node --script scripts/engine-eval/replaySequentialScore.ts --a "$BASELINE" --b "$BASELINE_NOISE" --tiers-only --draws 10000 --seed 60984`. The replay uses the same archived Sol proxy for all three schedules. The screen was calibrated on this single dev pair. Its sensitivity to gains concentrated in one family, live dual-judge behavior and fresh qualification remain unmeasured.
+
+#### Zero differences for dev canaries
+
+The seven dev canaries each get one task’s weight with a paired difference of exactly zero in `--screen` and sequential `--score`. Reports mark each row **assumed — weekly check**. The candidate run supplies no canary evidence. The weekly `--set canary` run is the regression check for these tasks.
+
+At each look, let `W` be the sum of measured task weights. A complete task contributes one unit across its photos and repeats. Multiply the measured mean difference, standard error, interval bounds and thresholds by `W / (W + 7)`. The historical error floor, screen clipping and statistical decisions are computed on measured pairs. The assumed zeros add no information, so the smaller standard error on the reported scale carries no precision gain. Scaling the gain and its thresholds together preserves every screen and sequential decision. The candidate's measured pair count, source count, timing, delivery and judge evidence come from actual receipts.
+
+The 10,000-draw replay at seed `60984` used the same two dev archives and whole-source A/B swaps. The current schedule plants +0.05 on the tasks it runs. The earlier adaptive counterfactual keeps the same measured canary noise and schedule, and plants gains only on tasks outside the canary tier. Detectable differences below are expressed in rubric percentage points at the full scheduled look.
+
+| Dev replay | Measured trials / sources | Detectable difference | Power with the stated plant | False accepts | 95% Wilson interval for false accepts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Earlier adaptive, +0.05 on all tasks | 136 / 44 | 3.324 | 84.44% | 151/10,000 (1.51%) | 1.29%–1.77% |
+| Earlier adaptive, +0.05 on non-canaries | 136 / 44 | 3.324 | 70.67% | 151/10,000 (1.51%) | 1.29%–1.77% |
+| Current, measured tasks only | 123 / 41 | 3.987 | 71.53% | 143/10,000 (1.43%) | 1.22%–1.68% |
+| Current, seven assumed zeros | 123 / 41 | 3.417 | 71.53% | 143/10,000 (1.43%) | 1.22%–1.68% |
+
+Of the earlier 3.324-to-3.987-point gap, 0.570 points (86%) disappear when the current score uses the same 49-task denominator. The remaining 0.093 points reflect the different measured cohorts and variance estimates in this replay. Measuring all 153 non-canary trials gives the same 3.987-point threshold on the measured-only scale, so the saved non-canary repeats do not explain the gap. Planting gain leaves the detectable difference unchanged. On the 49-task scale, +5 points across 42 measured tasks is +4.286 points, which shrinks in the same proportion as the detectable difference. Keeping the old schedule and withholding the plant from its canaries lowers its power by 13.77 percentage points. With gains confined to non-canaries, the current schedule is 0.86 percentage points above that earlier replay. These estimates use one saved Sol A/B pair and cover dev efficacy only.
+
+Use the same `--tiers-only` command above. The `varianceScheduled` and `varianceScheduledWithAssumedCanaries` replay entries have identical stopping and resource summaries, including screen promotion of 32.85% under the null and 97.87% with the plant.
 
 ### Expanded main baseline at `7207f2793`, 2026-11-22
 
