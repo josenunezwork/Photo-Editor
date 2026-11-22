@@ -2426,7 +2426,9 @@ Landed at `5a4f3c4db`. Ask Set uses the single-photo Keep path for native adjust
 region-locked raster edits. A configured Gemini-to-OpenAI fallback requires a new request, fresh consent and a
 sufficient allowance. Local branches can use read-only scene and protection masks within a bounded edit. The engine
 improves pane separation and shelf contact, mailbox shadow cleanup, composite seams and silver handle rims. The
-landing gate runs the real-catalogue cases serially. ADRs 0165–0178 record the decisions and their integration status.
+landing gate runs the five real-catalogue cases serially when their inputs change, in full and fallback runs,
+and in explicit `--only editor-unit` reruns. Changes to Git-ignored catalogue photos require an explicit
+editor-unit or full run. ADRs 0165–0178 record the decisions and their integration status.
 
 Integration recorded 7,033 scoped unit passes, all five serial catalogue cases, 11 guard probes, 184 Python tests
 and 60 Chromium spec cases. Static, production bundle and chunk checks passed. Ask Set preview wrote zero History
