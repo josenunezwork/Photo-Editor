@@ -28,6 +28,14 @@ Three scored repeats give 174 dev photo trials, including 57 in the `dev-retired
 
 ## Main baseline and repeatability
 
+### Sequential candidate scoring rule
+
+Freeze the candidate and register the two complete, protocol-matched main archives before dispatch. Development comparisons pair by task, source and repeat against the mean of the two archived rubric scores. The analysis retains equal manifest-task weight, averages repeats within each task-photo and clusters by source. The historical standard error is the full-dev A/B pair estimate times √0.75, the variance ratio for comparing a new arm with the mean of two equally variable independent arms. At each look, use the larger of the observed paired standard error and the historical standard error scaled by √(planned trials / paired trials). The detectable difference is 2.4865 times the full-dev historical standard error.
+
+Use four prespecified development looks at 25%, 50%, 75% and 100% of planned dev trials. Round up to a whole dispatch so a catalogue repeat stays together. Drain in-flight work before evaluating a look or advancing to the next repeat. Task order is seeded before dispatch and shuffled within each repeat. Recompute the paired difference at each look, with a central 90% normal interval. Stop for futility when its upper bound falls below +0.05 rubric points. Stop for efficacy when the adjusted lower bound is strictly positive and the point estimate reaches the detectable difference. The one-sided normal critical values are 2.808, 2.576, 2.327 and 1.881. Their nominal alpha spends are 0.0025, 0.005, 0.010 and 0.030, totaling 0.0475 by the Bonferroni bound without assuming independent looks. This controls nominal alpha under the normal approximation. An unresolved final dev look is inconclusive.
+
+`--screen` runs the entire first dev repeat with the same 90% futility rule against the archived first-repeat scores. A screen reports futility or promotion. A dev efficacy decision opens the fixed, complete three-repeat held-out cohort, including at the final dev boundary. Qualification still requires the fresh cohort's paired 90% photo-bootstrap lower bound against Main A to exceed zero and valid receipts, settlements and refusal counts. The sequential result publishes held-out cohort aggregates. Dev decisions and early stops have a separate receipt from a complete main score.
+
 ### Expanded main baseline at `7207f2793`, 2026-11-22
 
 Main A and Main B each completed 264 photo trials on the same revision. This pair establishes the expanded main baseline and its run-to-run noise. Use a protocol-matched main run for a later candidate comparison.
