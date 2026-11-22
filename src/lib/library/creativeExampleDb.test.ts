@@ -66,12 +66,12 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('creative example persistence and settlement', () => {
-  it('creates the complete v7 schema through the public creative-example entry', async () => {
+  it('creates the complete v11 schema through the public creative-example entry', async () => {
     await saveCreativeExampleV1(example(), preview, event());
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 10,
-      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
+      version: 11,
+      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projectFileHandles', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });

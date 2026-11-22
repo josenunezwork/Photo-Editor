@@ -46,12 +46,12 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('CP12 schema-five rollback foundation', () => {
-  it('creates the complete v7 schema through public continuity cross-store access', async () => {
+  it('creates the complete v11 schema through public continuity cross-store access', async () => {
     await seed(context());
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 10,
-      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projects', 'providerKeys', 'recentAssets'],
+      version: 11,
+      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projectFileHandles', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });
@@ -75,7 +75,7 @@ describe('CP12 schema-five rollback foundation', () => {
     });
     expect(await loadProjectStrict(projectId)).toEqual(legacy);
     const db = await openCreativeExampleDatabaseV1();
-    expect(db.version).toBe(10);
+    expect(db.version).toBe(11);
     expect([...db.objectStoreNames]).toContain('creativeContinuity');
     db.close();
     expect(await runCreativeExampleTransactionV1('readonly', (_projects, rows, _store, continuity) => ({ rows, continuity })))
