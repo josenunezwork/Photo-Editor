@@ -28,3 +28,13 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: suggestion }));
   expect(send).toHaveBeenCalledWith(suggestion);
 });
+
+it('keeps textual refinement available and disables strength for a retained frame', () => {
+  const send = vi.fn(async () => {});
+  const session: Followups = { snapshot: () => ({ count: 1, selected: 1, strength: 1, busy: false, notice: null, goal: 'Frame the subject', remainingModelCostMicros: 0, remainingImageCostMicros: 0 }), preview: () => null, pixels: () => null, send, select: vi.fn(), strength: vi.fn(), discard: vi.fn() };
+  render(<GeneralImageFollowups session={session} framed />);
+  expect(screen.getByRole('slider')).toHaveProperty('disabled', true);
+  expect(screen.getByRole('button', { name: COPY.less })).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('button', { name: COPY.detail }));
+  expect(send).toHaveBeenCalledWith(COPY.detail);
+});

@@ -1769,7 +1769,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           ) : null}
           {view?.taskId ? (
             <>
-              {followups && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase) ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} paidHoldSummary={followupHoldSummary} /> : null}
+              {followups && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase) ? <GeneralImageFollowups keptUndone={keptUndone} session={followups} framed={selected?.frame !== undefined} paidHoldSummary={followupHoldSummary} /> : null}
               {view.humanCandidates && selected ? <div className="hidden lg:block"><GeneralImageCandidateNotes cost={state.worker?.imageService?.maxCostMicrosPerCall} /></div> : null}
               {view.phase === 'needs-input' && question ? (
                 <section ref={focus.bind('question')} tabIndex={-1} aria-labelledby={`${questionId}-heading`} className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
