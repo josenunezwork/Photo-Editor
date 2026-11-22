@@ -366,13 +366,13 @@ browser 259, Ask and engine 73, census, bundle (entry 280.5, boot 655.5, install
 images; the Pro Layers panel shows one row at 1280×720 while a blend-mode note is open; 48 MP recovery is unqualified;
 Keep on arrival is checked only against the fake worker; gate after two or three lanes that share a contract, not eight.
 
-**Scoped landing gate (2026-11-13).** `npm run gate` runs what a change can break — static checks, editor unit tests,
-the default browser suite, the Ask and engine journeys, the census and the bundle budget — and adds the engine-worker
-and offline-pipeline unit tests only when their source paths changed; unknown base or changed test infrastructure
-runs everything. `npm run gate:full` is the complete proof (release tags, nightly). `GATE_BASE` names the commit of
-the last green gate during an unpushed stretch (local tag `gate-green`). Full gate on the merged tree, quiet machine:
-GREEN in about 17.5 minutes — verify 78 s, unit corpus 512 s (23,546 tests), default browser 241 s (225), Ask and
-engine 113 s (52), census 103 s, bundle 1 s.
+**Scoped landing gate before browser suite retirement (2026-11-13).** At this checkpoint, the gate selected
+static checks, editor unit tests, the default browser suite, the Ask and engine journeys, the census and the
+bundle budget. It added engine-worker and offline-pipeline tests when their source paths changed. An unknown base
+or changed test infrastructure ran everything. The full gate on the merged tree took about 17.5 minutes on a quiet
+machine. Verify took 78 s, the unit corpus took 512 s (23,546 tests), the default browser suite took 241 s (225),
+Ask and engine took 113 s (52), the census took 103 s and the bundle check took 1 s.
+The [current working agreement](#working-agreement-current) describes the checks after retirement.
 
 **Retail shelf tickets (2026-11-06).** The [retail ticket workflow](docs/RETAIL_TICKETS.md)
 produces US Letter sheets with 15 cut cards per page. It preserves each product,
