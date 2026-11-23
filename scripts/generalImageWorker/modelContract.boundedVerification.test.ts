@@ -69,7 +69,9 @@ describe('bounded verifier', () => {
     expect(parseGeneralImageModelRequest({ ...turn, shareEvidence: false })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...turn, remainingInspections: 1 })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...turn, previews: turn.previews.slice(0, -1) })).toBeNull();
-    expect(parseGeneralImageModelRequest({ ...turn, verification: undefined })).toBeNull();
+    const ordinary = parseGeneralImageModelRequest({ ...turn, verification: undefined });
+    expect(ordinary).not.toBeNull();
+    expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'verification', checks: modelChecks(turn) } }, ordinary!)).toThrow();
     expect(await buildGeneralImageVerificationRequests({ ...request, shareEvidence: false }, source, candidate, null)).toEqual([]);
   });
 

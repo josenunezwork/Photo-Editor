@@ -2973,7 +2973,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         plannedItems = archiveItems.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
         confirmationItems = planEvalQueueItems(tasks, { ...options, repeats: null, runTag: CANARY_CONFIRM_TAG });
       } else if (options.qualifyHeldout) {
-        await requireCurrentMainBaseline(baselineA.revision);
+        await requireMainBaseline(baselineA.revision, comparisonMain);
         const evidence = await readHeldoutBaselineEvidence(options.heldoutGeminiReplay!, heldoutItems, baselineA, baselineB);
         heldoutCanaries = canaryTaskIds(evidence.counts);
         heldoutItems = heldoutItems.filter(item => !heldoutCanaries.has(item.task.id));
