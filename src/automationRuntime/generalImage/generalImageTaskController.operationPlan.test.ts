@@ -423,3 +423,49 @@ it('shares critic overview limits with bounded verification and admits evaluated
   expect(generalImageAdmissibleOperationKinds(scene, 'Brighten only the product. Leave the background unchanged.')).toEqual([]);
   expect(generalImageAdmissibleOperationKinds({ ...scene, localSkills: 'evaluation' }, 'Brighten only the product. Leave the background unchanged.')).toEqual(['masked-tone']);
 });
+
+it('sends browserGeometry without a fake 0.00/255 delta on cross-grid framing and real pixel delta on same-grid drafts', async () => {
+  const run = fixture(() => compound);
+  const status = await run.worker.status(new AbortController().signal);
+  vi.mocked(run.worker.status).mockResolvedValue({ ...status, preservationReview: true });
+  await run.start('Give it a 1200 × 900 landscape crop.');
+  expect(run.propose).toHaveBeenCalledOnce();
+  const crossGridCritic = run.propose.mock.calls[0]![0];
+  expect(crossGridCritic.role).toBe('critic');
+  expect(crossGridCritic.browserMeasurement).toBeNull();
+  expect(crossGridCritic.browserGeometry).toMatchObject({
+    sourceWidth: 320,
+    sourceHeight: 300,
+    candidateWidth: 1200,
+    candidateHeight: 900,
+    outputWidth: 1200,
+    outputHeight: 900,
+    gridChanged: true,
+    geometricTransform: true,
+    backdropReplaced: false,
+  });
+  expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(crossGridCritic)))?.browserGeometry).toEqual(crossGridCritic.browserGeometry);
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
+  run.controller.dispose();
+
+  const sameGridRun = fixture(() => compound);
+  const sameStatus = await sameGridRun.worker.status(new AbortController().signal);
+  vi.mocked(sameGridRun.worker.status).mockResolvedValue({ ...sameStatus, preservationReview: true });
+  await sameGridRun.start('Change the background to light gray.');
+  expect(sameGridRun.propose).toHaveBeenCalledOnce();
+  const sameGridCritic = sameGridRun.propose.mock.calls[0]![0];
+  expect(sameGridCritic.role).toBe('critic');
+  expect(sameGridCritic.browserMeasurement?.changedPixels).toBeGreaterThan(0);
+  expect(sameGridCritic.browserMeasurement?.meanAbsoluteDelta).toBeGreaterThan(0);
+  expect(sameGridCritic.browserGeometry).toMatchObject({
+    sourceWidth: 320,
+    sourceHeight: 300,
+    outputWidth: 320,
+    outputHeight: 300,
+    gridChanged: false,
+    backdropReplaced: true,
+  });
+  expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(sameGridCritic)))?.browserGeometry).toEqual(sameGridCritic.browserGeometry);
+  expect(sameGridRun.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
+  sameGridRun.controller.dispose();
+});

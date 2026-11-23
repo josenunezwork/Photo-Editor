@@ -13,6 +13,10 @@ import { createGeneralImageWorkerService, type GeneralImageWorkerBackend } from 
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 import { generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
+import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 
 const origin = 'http://127.0.0.1:6242';
 const token = 'a'.repeat(64);
@@ -271,4 +275,135 @@ it('keeps the verifier peer and task alive when one verification request disconn
   }
   expect((await preservation).status).toBe(200);
   expect((await run.turn(request)).status).toBe(200);
+});
+
+it('admits on-device framing drafts to Ready through controller + worker modelContract for both Sol-shaped and Gemini-shaped reviews, while rejecting wrong framing', async () => {
+  const port = await new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close(error => error || !address || typeof address === 'string' ? reject(error ?? new Error('No port')) : resolve(address.port));
+    });
+  });
+  let mode: 'sol-accept' | 'gemini-accept' | 'wrong-framing' = 'sol-accept';
+  const observedTurnMetadata: Record<string, unknown>[] = [];
+  const observedGuidance: string[] = [];
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async turn => {
+    const prepared = prepareGeneralImageModelContract(turn);
+    observedTurnMetadata.push(JSON.parse(prepared.turnMetadata) as Record<string, unknown>);
+    observedGuidance.push(prepared.turnGuidance);
+    if (turn.role === 'critic') {
+      const raw = mode === 'wrong-framing'
+        ? {
+          proposal: {
+            kind: 'critique',
+            verdict: 'revise',
+            uncertainReason: null,
+            summary: 'The product sits off-center with uneven margins.',
+            issues: ['Left and right margins are uneven.'],
+            metRequirementIds: [],
+            unmetRequirementIds: ['req-1'],
+            sourceComparison: {
+              revision: 'source-comparison-v2',
+              reviewScope: 'individual-item',
+              edgeEvidence: 'sufficient',
+              requirements: [{ requirementId: 'req-1', sourceObservation: 'Product on plain backdrop.', candidateObservation: 'Product sits off-center.', result: 'unmet' }],
+              preservation: { sourceLandmarks: ['Product silhouette'], candidateDifferences: ['Shifted left'], result: 'preserved' },
+              preservationChecks: {
+                framing: { result: 'fail', observation: 'Margins are visibly uneven.' },
+                'framed-detail-preserved': { result: 'pass', observation: 'Product geometry is preserved.' },
+              },
+            },
+          },
+        }
+        : {
+          proposal: {
+            kind: 'critique',
+            verdict: 'accept',
+            uncertainReason: null,
+            summary: mode === 'sol-accept'
+              ? 'Framed the product cleanly on a 1200 × 900 landscape canvas.'
+              : 'Framed the product to 1200 × 900 px with centered balanced margins and crisp detail.',
+            issues: [],
+            metRequirementIds: ['req-1'],
+            unmetRequirementIds: [],
+            sourceComparison: {
+              revision: 'source-comparison-v2',
+              reviewScope: 'individual-item',
+              edgeEvidence: 'sufficient',
+              requirements: [{
+                requirementId: 'req-1',
+                sourceObservation: 'Original product photo on plain studio backdrop.',
+                candidateObservation: 'Output is 1200 × 900 landscape with centered placement and balanced margins.',
+                result: 'met',
+              }],
+              preservation: {
+                sourceLandmarks: ['Product shape and finish'],
+                candidateDifferences: ['Padded symmetrically onto a 1200 × 900 landscape canvas'],
+                result: 'preserved',
+              },
+              preservationChecks: {
+                framing: { result: 'pass', observation: 'Output is 1200 × 900 with balanced margins.' },
+                'framed-detail-preserved': { result: 'pass', observation: 'Proportions and finish match the source.' },
+              },
+            },
+          },
+        };
+      return generalImageTestTurn(turn, validateGeneralImageModelProposal(raw, turn));
+    }
+    return generalImageTestTurn(turn, { kind: 'finish', outcome: 'unsupported', summary: 'Legacy fallback reached.', unmet: ['req-1'] });
+  });
+  service = createGeneralImageWorkerService({
+    origin, token, port,
+    backend: { status: async () => candidateFixtureStatus, propose, imageEdit: vi.fn() },
+    runner: { available: async () => true, experiment: vi.fn(), cancel: async () => {} },
+  });
+  await service.listen();
+  const rawFetch = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: Parameters<typeof rawFetch>[0], init?: Parameters<typeof rawFetch>[1]) => {
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const routed = rawUrl.startsWith(GENERAL_IMAGE_WORKER_ORIGIN)
+      ? `http://127.0.0.1:${port}${rawUrl.slice(GENERAL_IMAGE_WORKER_ORIGIN.length)}`
+      : rawUrl;
+    const headers = new Headers(init?.headers);
+    headers.set('Origin', origin);
+    return rawFetch(routed, { ...init, headers });
+  });
+  try {
+    const worker = createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`);
+    for (const nextMode of ['sol-accept', 'gemini-accept', 'wrong-framing'] as const) {
+      mode = nextMode;
+      observedTurnMetadata.length = 0;
+      observedGuidance.length = 0;
+      const publish = vi.fn<import('@/lib/automation/generalImage/types').GeneralImageCanvasPort['publish']>(async () => ({ status: 'cancelled' }));
+      const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish });
+      await controller.start({
+        goal: 'Give it a 1200 × 900 landscape crop.',
+        assets: [operationTestPhoto(false)],
+        sourceKey: null,
+        binding: { documentId: 'doc', revision: 1, generation: 1 },
+        sharePreviews: true,
+        maxImageCostMicros: 0,
+        maxModelCostMicros: 400_000,
+      });
+      expect(observedTurnMetadata[0]).toHaveProperty('geometrySummary');
+      expect(observedTurnMetadata[0]).not.toHaveProperty('targetChangeSummary');
+      expect(observedGuidance[0]).not.toContain('below the minimum for general image edit');
+      const snap = controller.getSnapshot();
+      if (nextMode === 'wrong-framing') {
+        expect(snap.phase).toBe('unsupported');
+        expect(snap.candidates[0]?.review).toBe('revise');
+        expect(snap.candidates[0]?.reviewSummary).toContain('Margins are visibly uneven.');
+      } else {
+        expect(snap.phase).toBe('ready');
+        expect(snap.delivery?.basis).toBe('accepted');
+        expect(snap.candidates[0]?.review).toBe('accepted');
+        expect(snap.candidates[0]?.pixels).toMatchObject({ width: 1200, height: 900 });
+      }
+      controller.dispose();
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

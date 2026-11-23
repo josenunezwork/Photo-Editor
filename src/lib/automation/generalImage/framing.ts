@@ -99,6 +99,15 @@ export function sameFrameSize(a: Size, b: Size): boolean {
   return a.width === b.width && a.height === b.height;
 }
 
+/** True when the framing transform leaves coordinates on the same source pixel grid without scaling, rotation, or shift. */
+export function isIdentityGeneralImageFrameTransform(transform: GeneralImageFrameTransform): boolean {
+  return sameFrameSize(transform.source, transform.output)
+    && Math.abs(transform.scale - 1) < 1e-6
+    && Math.abs(transform.rotation) < 1e-6
+    && Math.abs(transform.centerX - transform.source.width / 2) < 0.5
+    && Math.abs(transform.centerY - transform.source.height / 2) < 0.5;
+}
+
 export function generalImageFrameAllowed(contract: GeneralImageRequestContract, operation: GeneralImageFrameOperation, instructions: readonly string[]): boolean {
   if (!contract.families.includes('framing') && !contract.replacesBackground) return false;
   if (operation.kind === 'crop') return contract.families.includes('framing');

@@ -443,15 +443,103 @@ function countPairedNativeCrops(previews: GeneralImageModelRequest['previews']):
   return pairs;
 }
 
+export interface GeneralImageGeometryReviewEvaluation {
+  readonly sourceWidth: number | null;
+  readonly sourceHeight: number | null;
+  readonly candidateWidth: number | null;
+  readonly candidateHeight: number | null;
+  readonly outputWidth: number | null;
+  readonly outputHeight: number | null;
+  readonly gridChanged: boolean;
+  readonly geometricTransform: boolean;
+  readonly backdropReplaced: boolean;
+  readonly skipsPixelDeltaFloor: boolean;
+  readonly requestedSize: Readonly<{ width: number; height: number }> | null;
+  readonly requestedSizeMatch: boolean | null;
+  readonly scale: number | null;
+  readonly rotation: number | null;
+  readonly measuredChecks: readonly string[];
+}
+
+const HOST_FRAMING_CANVAS_RE = /^Host framing places the original on a (\d+)\s*[×x]\s*(\d+)\s*px canvas\./;
+
+/**
+ * Evaluates whether a critic request reviews a framing, geometric, backdrop-change, or cross-grid candidate.
+ * Cross-grid and geometric framing operations are judged by dimensions, placement/margins, backdrop cleanliness,
+ * and visual fidelity rather than the same-grid general-edit pixel-change floor.
+ */
+export function evaluateGeneralImageGeometryReview(request: GeneralImageModelRequest): GeneralImageGeometryReviewEvaluation | null {
+  if (request.role !== 'critic' || !request.shareEvidence) return null;
+  const contract = requestContract(request.goal, request.userDirections);
+  const source = request.assets.find(asset => asset.role === 'source') ?? null;
+  const fullSource = request.previews.find(preview => preview.role === 'source' && !preview.crop) ?? null;
+  const fullCandidate = request.previews.find(preview => preview.role === 'candidate' && !preview.crop) ?? null;
+  const bg = request.browserGeometry ?? null;
+  const hostFramingMatch = HOST_FRAMING_CANVAS_RE.exec(request.feedback);
+  const hostOutputWidth = hostFramingMatch ? Number.parseInt(hostFramingMatch[1]!, 10) : null;
+  const hostOutputHeight = hostFramingMatch ? Number.parseInt(hostFramingMatch[2]!, 10) : null;
+  const pureFramingContract = contract.families.includes('framing')
+    && contract.families.every(family => family === 'framing' || family === 'background');
+  const previewGridDiffers = fullSource !== null && fullCandidate !== null
+    && (fullSource.width !== fullCandidate.width || fullSource.height !== fullCandidate.height);
+  const measurementGridDiffers = source !== null && request.browserMeasurement != null
+    && request.browserMeasurement.totalPixels !== source.width * source.height;
+  const factsGridDiffers = request.verifiedFacts?.dimensionsMatchSource === false;
+  const hostOutputDiffers = source !== null && hostOutputWidth !== null && hostOutputHeight !== null
+    && (hostOutputWidth !== source.width || hostOutputHeight !== source.height);
+  const gridChanged = bg?.gridChanged === true || previewGridDiffers || measurementGridDiffers || factsGridDiffers || hostOutputDiffers;
+  const geometricTransform = bg?.geometricTransform === true
+    || (bg === null && (hostFramingMatch !== null || pureFramingContract));
+  const backdropReplaced = bg?.backdropReplaced === true || contract.replacesBackground;
+  const skipsPixelDeltaFloor = gridChanged || geometricTransform || pureFramingContract;
+  if (!bg && !gridChanged && !geometricTransform && !backdropReplaced) return null;
+
+  const sourceWidth = bg?.sourceWidth ?? source?.width ?? null;
+  const sourceHeight = bg?.sourceHeight ?? source?.height ?? null;
+  const candidateWidth = bg?.candidateWidth ?? request.verifiedFacts?.candidateWidth ?? (gridChanged ? hostOutputWidth : sourceWidth);
+  const candidateHeight = bg?.candidateHeight ?? request.verifiedFacts?.candidateHeight ?? (gridChanged ? hostOutputHeight : sourceHeight);
+  const outputWidth = bg?.outputWidth ?? hostOutputWidth ?? candidateWidth;
+  const outputHeight = bg?.outputHeight ?? hostOutputHeight ?? candidateHeight;
+  const requestedSize = contract.targetSize;
+  const requestedSizeMatch = requestedSize !== null && outputWidth !== null && outputHeight !== null
+    ? outputWidth === requestedSize.width && outputHeight === requestedSize.height
+    : null;
+
+  return Object.freeze({
+    sourceWidth,
+    sourceHeight,
+    candidateWidth,
+    candidateHeight,
+    outputWidth,
+    outputHeight,
+    gridChanged,
+    geometricTransform,
+    backdropReplaced,
+    skipsPixelDeltaFloor,
+    requestedSize,
+    requestedSizeMatch,
+    scale: bg?.scale ?? null,
+    rotation: bg?.rotation ?? null,
+    measuredChecks: bg?.measuredChecks ?? Object.freeze([]),
+  });
+}
+
 /**
  * Evaluates whether a critic request's measured visible change inside the target meets the named minimum
- * for its intent. Returns null when measurements are absent or evidence sharing is disabled.
+ * for its intent. Returns null when measurements are absent, unmeasured across a different/geometric grid,
+ * or evidence sharing is disabled.
  */
 export function evaluateGeneralImageMinimumVisibleChange(request: GeneralImageModelRequest): GeneralImageMinimumVisibleChangeEvaluation | null {
   if (request.role !== 'critic' || !request.shareEvidence || !request.browserMeasurement || request.browserMeasurement.totalPixels <= 0) return null;
+  const geometry = evaluateGeneralImageGeometryReview(request);
+  if (geometry?.skipsPixelDeltaFloor) return null;
+  const m = request.browserMeasurement;
+  // A positive changedPixels count with exact 0.00 meanAbsoluteDelta is mathematically impossible for a real
+  // pixel-by-pixel diff and indicates an unmeasured placeholder (such as a cross-grid or host-framed draft).
+  if (m.changedPixels > 0 && m.meanAbsoluteDelta === 0) return null;
+  if (geometry?.backdropReplaced && m.changedPixels > 0) return null;
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
   const threshold = GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE[intent];
-  const m = request.browserMeasurement;
   const rm = request.browserRegionMeasurement ?? null;
   const round2 = (value: number) => Math.round(value * 100) / 100;
   const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
@@ -719,6 +807,7 @@ export function evaluateGeneralImageFineDetailInspection(
   overlayInspection: OverlayTextPlateInspectionState | null = null,
 ): GeneralImageFineDetailInspectionState | null {
   if (request.role !== 'critic' || !request.shareEvidence) return null;
+  if (evaluateGeneralImageGeometryReview(request)?.gridChanged) return null;
   let category: GeneralImageFineDetailCategory | null = null;
   if (overlayInspection !== null) {
     category = 'overlay-text';
@@ -757,7 +846,26 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
   if (request.role !== 'critic') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
   const threshold = GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE[intent];
+  const geometry = evaluateGeneralImageGeometryReview(request);
   const change = evaluateGeneralImageMinimumVisibleChange(request);
+  if (geometry?.skipsPixelDeltaFloor) {
+    const dimsNote = geometry.sourceWidth !== null && geometry.sourceHeight !== null && geometry.outputWidth !== null && geometry.outputHeight !== null
+      ? ` Verified dimensions: source ${geometry.sourceWidth} × ${geometry.sourceHeight} px → output ${geometry.outputWidth} × ${geometry.outputHeight} px.`
+      : '';
+    const gridNote = geometry.gridChanged || geometry.geometricTransform
+      ? ' BEFORE and AFTER use different coordinates or canvas dimensions; compare matching visual features, proportions, and detail rather than pixel-aligned deltas.'
+      : '';
+    const checksNote = geometry.measuredChecks.length > 0
+      ? ` Host measured checks passed: ${geometry.measuredChecks.join(', ')}.`
+      : '';
+    const sizeMismatchNote = geometry.requestedSizeMatch === false && geometry.requestedSize !== null && geometry.outputWidth !== null && geometry.outputHeight !== null
+      ? ` Output dimensions are ${geometry.outputWidth} × ${geometry.outputHeight} px, which does not match the requested ${geometry.requestedSize.width} × ${geometry.requestedSize.height} px. You MUST NOT return accept; return revise naming the dimension mismatch.`
+      : '';
+    const backdropNote = geometry.backdropReplaced
+      ? ' Verify the new backdrop matches the requested colour or transparency cleanly with no leftover old-background halos or trapped remnants inside openings or lettering.'
+      : '';
+    return ` Intent: framing, geometry, or cross-grid layout.${dimsNote}${gridNote}${checksNote}${sizeMismatchNote} Do NOT apply a same-grid pixel-change delta floor to this framing/geometry edit; judge it by geometrySummary and the visual previews: (1) exact requested output dimensions and aspect ratio, (2) centered placement with balanced margins/padding and no unintended blank corners or clipped product parts, (3) faithful product proportions, finish, and detail, and preservation of unrequested elements (such as existing logos or markings when removal was not asked for).${backdropNote} If the framing, margins, dimensions, backdrop, or product detail are visibly wrong, return verdict revise naming the specific defect; if they cleanly satisfy the request, return verdict accept with empty issues.`;
+  }
   const source = request.assets.find(asset => asset.role === 'source');
   const fullIsNative = source !== undefined && request.previews.some(preview => preview.role === 'source' && !preview.crop && preview.width === source.width && preview.height === source.height);
   const pairedCrops = countPairedNativeCrops(request.previews);
@@ -784,7 +892,9 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
   const barelyChangedNote = change?.belowMinimum
     ? ` Measured target change is below the minimum for ${threshold.label} (barely changed: ${change.reason ?? `mean target change ${change.targetMeanAbsoluteDelta.toFixed(2)}/255`}). You MUST NOT return accept; return revise naming the measured change.`
     : '';
-  const floorNote = ` Minimum visible change floor for ${threshold.label}: mean target delta >= ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 and >= ${(threshold.minTargetChangedFraction * 100).toFixed(0)}% of target pixels changed${threshold.minWholeMeanAbsoluteDelta > 0 ? ` (and whole-image mean delta >= ${threshold.minWholeMeanAbsoluteDelta.toFixed(1)}/255)` : ''}; below this is barely changed and cannot be accepted.`;
+  const floorNote = geometry?.backdropReplaced && change === null
+    ? ''
+    : ` Minimum visible change floor for ${threshold.label}: mean target delta >= ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 and >= ${(threshold.minTargetChangedFraction * 100).toFixed(0)}% of target pixels changed${threshold.minWholeMeanAbsoluteDelta > 0 ? ` (and whole-image mean delta >= ${threshold.minWholeMeanAbsoluteDelta.toFixed(1)}/255)` : ''}; below this is barely changed and cannot be accepted.`;
 
   switch (intent) {
     case 'composite-realism': {
@@ -818,6 +928,9 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
     case 'upscale-detail':
       return ` Intent: upscale and sharpen detail.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate crop side by side alongside targetChangeSummary: reject imperceptible edits (barely changed), invented hardware, warped proportions, or garbled original markings.`;
     case 'general':
+      if (geometry?.backdropReplaced && change === null) {
+        return ` Intent: backdrop replacement.${missingCropNote}${overlayPlateNote} Compare the overview and attached 100% source/candidate crops: verify the new backdrop matches the requested colour or transparency cleanly, check subject edges and lettering/openings for trapped old-background remnants or halos, and confirm the subject stays intact. If remnants, halos, or subject damage remain, return verdict revise naming the location; if clean, return verdict accept with empty issues.`;
+      }
       return ` Intent: general image edit.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary before accepting.`;
   }
 }
@@ -1531,13 +1644,14 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
   const nativeAdjustment = nativeAdjustmentMetadata(nativeAdjustmentPlanning(request));
   const composition = critic && request.shareEvidence ? request.browserCompositionEvidence : undefined;
   const browserCompositionEvidence = composition ? { kind: composition.kind, sourceSha256: composition.sourceSha256, candidateSha256: composition.candidateSha256, editable: composition.editable } : null;
+  const geometrySummary = critic ? evaluateGeneralImageGeometryReview(request) : null;
   const targetChange = critic ? evaluateGeneralImageMinimumVisibleChange(request) : null;
   const groundingSource = critic && request.shareEvidence && classifyGeneralImageTaskIntent(request.goal, request.userDirections) === 'composite-grounding'
     ? request.assets.find(asset => asset.role === 'source') : undefined;
   // Project only pixel coordinates. The candidate report and any free-form claims stay outside the independent critic.
   const compositeInspection = groundingSource ? parseGeneralImageCollateralBoxes(request.feedback, 'composite').slice(0, 3)
     .filter(box => box.width > 0 && box.height > 0 && box.x + box.width <= groundingSource.width && box.y + box.height <= groundingSource.height) : [];
-  const review = critic ? { ...common, ...(compositeInspection.length > 0 ? { compositeInspection } : {}), ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(overlayPlateMetadata ? { overlayPlateReview: overlayPlateMetadata } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, ...(targetChange ? { targetChangeSummary: targetChange } : {}), browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
+  const review = critic ? { ...common, ...(compositeInspection.length > 0 ? { compositeInspection } : {}), ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(overlayPlateMetadata ? { overlayPlateReview: overlayPlateMetadata } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, ...(geometrySummary ? { geometrySummary } : {}), ...(targetChange ? { targetChangeSummary: targetChange } : {}), browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
     ...common, ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), ...(pythonTools ? { pythonTools: describeGeneralImagePythonTools(pythonTools) } : {}), ...(nativeAdjustment ? { nativeAdjustmentStep: nativeAdjustment, milestonePlanning: { goal: 'visible outcome', inputs: 'admitted existing inputs', result: 'checked candidate then explicit Keep', recipes: 'optional guidance', toolCalls: 'ordered and individually admitted' } } : {}), experimentContract: { context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 }, journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
     ...(currentRegions !== null ? { currentRegionInput: { ...parseGeneralImageCurrentRegionInputCapability(request.currentRegionInput)!, sourceAssetId: GENERAL_IMAGE_CURRENT_ASSET_ID, pythonSource: 'accepted CURRENT with a CURRENT-bound target region', originalProtectionPreserved: true } } : {}),
     ...(localRepair ? { localRepairInput: { ...localRepair, accepted: false, incumbent: false } } : {}),
@@ -1843,6 +1957,24 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
       return fail(`fine-detail accept (${fineDetail.category}) requires at least one 100% native source/candidate view before accepting`);
     }
     return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: `Fine-detail acceptance (${fineDetail.category}) requires at least one 100% native source and candidate view.`, issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+  }
+  // Cross-grid and framing drafts are checked against explicit requested output dimensions instead of same-grid pixel deltas.
+  const geometryReview = evaluateGeneralImageGeometryReview(request);
+  if (geometryReview?.requestedSizeMatch === false && geometryReview.requestedSize !== null && geometryReview.outputWidth !== null && geometryReview.outputHeight !== null && parsed.verdict === 'accept') {
+    const mismatchIssue = `Output dimensions are ${geometryReview.outputWidth} × ${geometryReview.outputHeight} px, which does not match the requested ${geometryReview.requestedSize.width} × ${geometryReview.requestedSize.height} px.`;
+    const mergedIssues = [...parsed.issues, mismatchIssue].filter((item, idx, arr) => arr.indexOf(item) === idx).slice(0, 12);
+    return {
+      ...value,
+      proposal: {
+        ...canonical,
+        verdict: 'revise',
+        uncertainReason: null,
+        summary: mismatchIssue,
+        issues: mergedIssues,
+        metRequirementIds: [],
+        unmetRequirementIds: visualRequirements.map(req => req.id),
+      },
+    };
   }
   // An edit whose visible change inside the target is below the named minimum for its intent cannot be accepted as done ("barely changed").
   const minimumChange = evaluateGeneralImageMinimumVisibleChange(request);

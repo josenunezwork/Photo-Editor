@@ -56,6 +56,21 @@ export interface GeneralImageInspectionRect { readonly x: number; readonly y: nu
 export interface GeneralImagePreviewCrop extends GeneralImageInspectionRect { readonly sourceWidth: number; readonly sourceHeight: number; readonly zoom?: GeneralImageInspectionZoom }
 export interface GeneralImagePreview { readonly assetId: string; readonly role: 'source' | 'reference' | 'candidate' | 'region' | 'diagnostic' | 'diagnostic-output' | 'diagnostic-map'; readonly dataUrl: string; readonly width: number; readonly height: number; readonly crop?: GeneralImagePreviewCrop }
 export interface GeneralImageMeasurement { readonly changedPixels: number; readonly totalPixels: number; readonly meanAbsoluteDelta: number; readonly maxOutsideMaskDelta: number | null; readonly opaquePixels: number }
+/** Critic-only host geometry summary for framing, resize, crop, padding, backdrop-change, or cross-grid candidates. */
+export interface GeneralImageBrowserGeometryMeasurement {
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+  readonly candidateWidth: number;
+  readonly candidateHeight: number;
+  readonly outputWidth: number;
+  readonly outputHeight: number;
+  readonly gridChanged: boolean;
+  readonly geometricTransform: boolean;
+  readonly backdropReplaced: boolean;
+  readonly scale: number | null;
+  readonly rotation: number | null;
+  readonly measuredChecks: readonly string[];
+}
 /** Deterministic byte-level facts computed from native source, candidate, and permission-mask rasters. */
 export interface GeneralImageVerifiedFacts {
   readonly dimensionsMatchSource: boolean;
@@ -319,6 +334,8 @@ export interface GeneralImageModelRequest {
   readonly regionCapabilities?: readonly GeneralImageRegionCapability[];
   /** Critic-only local aggregate; it carries no author text, pixels, program, or lineage. */
   readonly browserMeasurement?: GeneralImageMeasurement | null;
+  /** Critic-only host geometry summary when a candidate changes output grid, framing, or backdrop. */
+  readonly browserGeometry?: GeneralImageBrowserGeometryMeasurement | null;
   readonly browserRegionMeasurement?: GeneralImageRegionMeasurement | null;
   /** Deterministic byte-level facts verified against native source, candidate, and permission mask. */
   readonly verifiedFacts?: GeneralImageVerifiedFacts | null;

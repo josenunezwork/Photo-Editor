@@ -8,7 +8,7 @@ import { GeneralImageContinuationAdmissionLedger } from './generalImageContinuat
 import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes, yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, isIdentityGeneralImageFrameTransform, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
 import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
@@ -1802,7 +1802,10 @@ export function createGeneralImageTaskController(
 
   const browserChecks = async (candidate: GeneralImageCandidate) => {
     const framing = framedCandidates.get(candidate.pixels);
-    if (framing) {
+    const source = input ? sourceAsset(input.assets) : null;
+    if (framing && (!source || !sameFrameSize(source, candidate.pixels)
+      || !isIdentityGeneralImageFrameTransform(framing.transform)
+      || (framing.requestedSize !== null && !sameFrameSize(input?.nativeSourceSize ?? source, framing.requestedSize)))) {
       const { width, height } = framing.requestedSize ?? candidate.pixels;
       return `Host framing places the original on a ${width} × ${height} px canvas. BEFORE and AFTER show different coordinates. Compare matching visual features rather than matching pixel positions.`;
     }
@@ -2521,6 +2524,29 @@ export function createGeneralImageTaskController(
     const feedback = labelled?.length ? [checks, 'Labelled native source/candidate pairs:',
       ...labelled.map(({ x, y, width, height, label }) => `${label}: x ${x}, y ${y}, ${width} × ${height} px.`)].join('\n') : checks;
     if (!qualityCurrent()) return null;
+    const criticSource = sourceAsset(input.assets)!;
+    const sameGrid = sameFrameSize(criticSource, candidate.pixels);
+    const framing = framedCandidates.get(candidate.pixels);
+    const gridChanged = !sameGrid || (framing?.requestedSize != null && !sameFrameSize(input.nativeSourceSize ?? criticSource, framing.requestedSize));
+    const geometricTransform = framing !== undefined && !isIdentityGeneralImageFrameTransform(framing.transform);
+    const backdropReplaced = framing?.localRaster?.background != null
+      || (framing?.operationRaster?.steps.some(step => step.kind === 'frame' && step.frame.localRaster?.background != null) ?? false);
+    const browserGeometry = input.sharePreviews && (gridChanged || geometricTransform || backdropReplaced || candidate.upscale === true)
+      ? Object.freeze({
+        sourceWidth: criticSource.width,
+        sourceHeight: criticSource.height,
+        candidateWidth: candidate.pixels.width,
+        candidateHeight: candidate.pixels.height,
+        outputWidth: framing?.requestedSize?.width ?? candidate.pixels.width,
+        outputHeight: framing?.requestedSize?.height ?? candidate.pixels.height,
+        gridChanged,
+        geometricTransform,
+        backdropReplaced,
+        scale: framing ? Math.round(framing.transform.scale * 10_000) / 10_000 : null,
+        rotation: framing ? Math.round(framing.transform.rotation * 100) / 100 : null,
+        measuredChecks: Object.freeze([...(settledGate(candidate)?.measured ?? [])]),
+      })
+      : null;
     const routing: GeneralImageModelRequest['routing'] = expert !== 'none' ? { route: 'expert-critic', reason: expert === 'qualification' ? 'method-qualification' : expert === 'generative' ? 'generative-review' : 'uncertain-review' } : { route: 'critic', reason: 'critic' };
     return {
       version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: revision, role: 'critic', routingPolicyId: status!.modelRouting.policyId, routing, maxModelCostMicros: input.maxModelCostMicros, ...modelCallCapField, planAllowed: false, goal: view.goal,
@@ -2540,7 +2566,8 @@ export function createGeneralImageTaskController(
       observations: [], userDirections: directionsFor('critic'),
       requirements: Object.freeze(view.requirements.filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(({ id, text }) => ({ id, text }))),
       step: view.step,
-      browserMeasurement: candidate.measurement,
+      browserMeasurement: sameGrid ? candidate.measurement : null,
+      ...(browserGeometry ? { browserGeometry } : {}),
       ...(input.sharePreviews && candidate.verifiedFacts ? { verifiedFacts: candidate.verifiedFacts } : {}),
       ...(compositionEvidence ? { browserCompositionEvidence: compositionEvidence } : {}),
       ...(workingReview || regionEvidence === null ? {} : { browserRegionMeasurement: regionEvidence }),
@@ -3236,9 +3263,10 @@ export function createGeneralImageTaskController(
       framedCandidates.set(pixels, frame);
       routingReason = 'routine';
       placeholderRequirement = false;
+      const measuredFrame = sameFrameSize(source, pixels) ? measureGeneralImageCandidate(source, pixels, null) : null;
       const candidate: GeneralImageCandidate = Object.freeze({
         id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary: result.report.summary,
-        measurement: Object.freeze({ changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
+        measurement: Object.freeze(measuredFrame ?? { changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
         hardChecks: 'passed', review: input?.sharePreviews ? 'pending' : 'unreviewed', reviewSummary: '',
         reviewRevision: null, requirementIds: Object.freeze([...claimed]), metRequirementIds: Object.freeze([]),
       });
@@ -6927,13 +6955,15 @@ export function createGeneralImageTaskController(
     const reviewSummary = skill ? OPERATION_COPY.skillReview : removal ? OPERATION_COPY.removal(removal)
       : planned ? OPERATION_COPY.checked : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
+    const source = input ? sourceAsset(input.assets) : null;
+    const measuredDelta = source && sameFrameSize(source, pixels) ? measureGeneralImageCandidate(source, pixels, null) : null;
     const candidate: GeneralImageCandidate = Object.freeze({
       id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary, reviewSummary,
       ...(planned ? { operationPlan: true as const } : {}),
       ...(removal ? { removal } : {}),
       review: 'unreviewed', reviewRevision: view.intentRevision, hardChecks: 'passed',
       requirementIds: Object.freeze(view.requirements.map(requirement => requirement.id)), metRequirementIds: [],
-      measurement: Object.freeze({ changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
+      measurement: Object.freeze(measuredDelta ?? { changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
     });
     const gate: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured });
     gateResults.set(pixels, gate);
