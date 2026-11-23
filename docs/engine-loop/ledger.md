@@ -868,3 +868,15 @@ The approximate detectable difference was 0.0573 rubric points at 80% power. The
 The completed run took 41m 26s from first photo start to final photo finish and 65m 26s including the slot wait and setup. The reservation cap was $5.00 and the settled stop was $4.00, with $0.50 reserved per edit. Peak settled plus open reservations was $3.432532. The largest settled edit was $0.079290, with zero open reservations and zero fail-closed charges at exit.
 
 The first launch stopped invalid at 16/90 terminal planner refusals and $0 spend. A synthetic probe reproduced a fork isolation failure before model dispatch because the disposable workspace inherited repository instructions. A private, isolated Git root for scratch let the existing isolation check pass. A fresh retry used the same scorer, engine and cap, and recorded 5% weekly Codex usage before dispatch. Per-task receipts and crop evidence remain in the private qualification archive.
+
+## Shared main archives and staged scoring for the next registration
+
+Select protocol 5 with `--shared-baseline` from the next registered round. It looks up the two complete main arms by the exact local main revision, checks the SHA-256 of each score file, and keeps retries and both arms bound to the same budget ledger. Existing protocol 4 commands and the frozen weekly canary keep their settings.
+
+Protocol 5 uses a 900 s task deadline for both arms, a 600 s planner-turn deadline and the controller's existing 250 s review reserve. No saved development receipt in the timing study crossed the 650 s opening before that reserve. The deadline can still affect planning before it expires. No changes were made to the rubric, pair weights, repeat rule, sequential looks or confidence thresholds.
+
+Gemini can prepare candidate votes in parallel with edits and cache them by image, rubric, crops and executable binding. A separate DEV archive command can prepare the same Gemini votes outside the bench slot. Sol finishes each batch under the single bench slot before any result is used for a score or qualification.
+
+On archived dev receipts, four-worker staged judging projected 40.7 minutes for a 44.3-minute inline screen and 97.6 minutes for 107.8 minutes of inline sequential dev. The archived baseline arms projected effectively the same execution time with either judge schedule. At the supplied 4h 46m planning rate for a 336-trial arm, reusing the complete pair avoids about 9h 32m of duplicate registration per later lane. The manifest on the implementation branch schedules 174 dev and 90 fresh trials at three repeats. The 228-dev and 108-fresh count is the planning workload supplied for the expanded runs.
+
+Replaying 10,000 draws on the saved main arms reproduced a 3.417 percentage-point detectable difference with assumed canaries (3.987 points on measured tasks only). This result holds for a scheduling replay with the original verdicts. The new deadline and fresh variance still require a new matched pair before asserting unchanged live sensitivity. [Receipt timings and assumptions](score-wall-time.md) · [Operator commands](README.md)
