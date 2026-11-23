@@ -36,6 +36,7 @@ import {
   renderGeneralImagePreviewCropFromBytes,
   renderGeneralImagePreviewFromBytes,
 } from './pixels';
+import { GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_EDGE } from './types';
 import type { GeneralImageInspectionRect, GeneralImageMeasurement, GeneralImageVerifiedFacts, GeneralImagePixels, GeneralImagePreview } from './types';
 import { findGeneralImageRecolorResidue } from './recolorResidue';
 
@@ -155,7 +156,7 @@ export type PixelPreparation =
   | { readonly kind: 'png'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'encode'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
   | { readonly kind: 'encodeSource'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
-  | { readonly kind: 'preview'; readonly pixels: GeneralImagePixels; readonly assetId: string; readonly role: GeneralImagePreview['role']; readonly rect?: GeneralImageInspectionRect; readonly zoom?: import('./types').GeneralImageInspectionZoom }
+  | { readonly kind: 'preview'; readonly criticOverview?: boolean; readonly pixels: GeneralImagePixels; readonly assetId: string; readonly role: GeneralImagePreview['role']; readonly rect?: GeneralImageInspectionRect; readonly zoom?: import('./types').GeneralImageInspectionZoom }
   | { readonly kind: 'digest'; readonly pixels: GeneralImagePixels }
   | { readonly kind: 'measure'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly baseline: GeneralImagePixels; readonly comparisonMask: GeneralImagePixels | null; readonly overlayStructure?: OverlayStructureScope; readonly inspectRecolor?: true }
   | { readonly kind: 'changeRects'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly mask: GeneralImagePixels | null; readonly k: number }
@@ -257,9 +258,9 @@ export async function preparePixels(input: PixelPreparation) {
         if (hit && hit.width === input.pixels.width && hit.height === input.pixels.height) {
           return input.rect
             ? renderGeneralImagePreviewCropFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role, input.rect, input.zoom)
-            : renderGeneralImagePreviewFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role);
+            : renderGeneralImagePreviewFromBytes(hit.width, hit.height, hit.bytes, input.assetId, input.role, input.criticOverview ? GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE : GENERAL_IMAGE_PREVIEW_EDGE);
         }
-        return await (input.rect ? createGeneralImagePreviewCrop(input.pixels, input.assetId, input.role, input.rect, input.zoom) : createGeneralImagePreview(input.pixels, input.assetId, input.role));
+        return await (input.rect ? createGeneralImagePreviewCrop(input.pixels, input.assetId, input.role, input.rect, input.zoom) : createGeneralImagePreview(input.pixels, input.assetId, input.role, input.criticOverview));
       }
       case 'digest': {
         const hit = recentRasters.get(input.pixels.rgbaBase64);

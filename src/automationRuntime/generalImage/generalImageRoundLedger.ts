@@ -52,6 +52,7 @@ export function generalImageForecastStrategies(proposal: GeneralImageProposal): 
 interface ReviewRoundInput {
   readonly intentRevision: number;
   readonly candidate: GeneralImageCandidate | null;
+  readonly reviewedCandidateId?: string;
   readonly verdict: 'accept' | 'revise' | 'reject' | 'uncertain';
   readonly met: readonly string[];
   readonly issues: readonly string[];
@@ -116,6 +117,7 @@ export class GeneralImageRoundLedger {
       findingIds: Object.freeze(continuing ? [...forecast.findingIds] : []),
       additionalRounds: continuing ? forecast.additionalRounds : 0, reason: forecast.reason,
       strategy: Object.freeze(continuing ? generalImageForecastStrategies(forecast.action) : []),
+      ...(continuing && forecast.base ? { base: forecast.base } : {}),
       outcome, closed: Object.freeze([]),
     }));
     if (outcome === 'pending') this.#pending = this.#forecasts.length - 1;
@@ -186,7 +188,8 @@ export class GeneralImageRoundLedger {
     this.#attemptSequence = input.attempts.at(-1)?.sequence ?? this.#attemptSequence;
     const round = this.#rounds.length + 1;
     this.#rounds.push(Object.freeze({
-      intentRevision: input.intentRevision, round, bestCandidateId: input.bestCandidateId, bestScore: input.bestScore,
+      intentRevision: input.intentRevision, round, ...(input.reviewedCandidateId ? { reviewedCandidateId: input.reviewedCandidateId } : {}),
+      bestCandidateId: input.bestCandidateId, bestScore: input.bestScore,
       elapsedMs: input.elapsedMs, paidCalls: input.paidCalls, imageCostMicros: input.imageCostMicros,
       open: Object.freeze(this.#open.map(({ id, text }) => Object.freeze({ id, text }))),
       closed: Object.freeze(closed), attempts: Object.freeze([...input.attempts]),

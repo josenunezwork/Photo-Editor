@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { CALIBRATION_MODELS } from './calibrationJudge';
-import { CANARY_CONFIRM_TAG, canaryTrialVerdict, readHeldoutTaskPassCounts, summarizeCanaryAttempts } from './canaryScore';
+import {
+  CANARY_CONFIRM_TAG, canaryTrialVerdict, readHeldoutBaselineEvidence, readHeldoutTaskPassCounts,
+  scoreHeldoutBaselineConsensus, summarizeCanaryAttempts,
+} from './canaryScore';
 import { planEvalQueueItems, type EvalQueueItem } from './evalPlan';
 import { CODEX_JUDGE_MODEL } from './judge';
 import type { EvalReportTrial } from './report';
@@ -55,6 +58,20 @@ it('requires the two archives, both judges, private replay, and a fixed weekly s
   expect(() => parseCliArgs(['--set', 'canary', ...args.slice(0, -2)])).toThrow('--heldout-gemini-replay');
   expect(() => parseCliArgs(['--set', 'canary', ...args, '--repeats', '2'])).toThrow('repeat schedule');
   expect(() => parseCliArgs(['--set', 'canary', ...args, '--budget-ledger', '/tmp/shared'])).toThrow('--budget-scope');
+});
+
+it('requires a standalone fresh cohort with the registered baseline pair and both judges', () => {
+  const args = ['--qualify-heldout', '--out', '/tmp/trial/heldout', '--budget-micros', '5000000',
+    '--settled-stop-micros', '4000000', '--docker-image', 'worker:local', '--baseline', '/tmp/a/score.json',
+    '--baseline-noise', '/tmp/b/score.json', '--agy-judge', '--heldout-gemini-replay', '/tmp/prior/heldout'];
+  expect(parseCliArgs(args)).toMatchObject({
+    qualifyHeldout: true, split: 'heldout', repeats: 3, budgetMicros: 5_000_000, settledStopMicros: 4_000_000,
+  });
+  expect(() => parseCliArgs([...args, '--score'])).toThrow('standalone');
+  expect(() => parseCliArgs([...args, '--split', 'all'])).toThrow('registered cohorts');
+  expect(() => parseCliArgs([...args, '--only', 'sample'])).toThrow('no task ID filters');
+  expect(() => parseCliArgs(args.slice(0, -3))).toThrow('requires --agy-judge');
+  expect(() => parseCliArgs([...args, '--judge-cache', '/tmp/trial/heldout/cache'])).toThrow('--judge-cache must be outside heldout');
 });
 
 it('reruns only initial misses and reports a repeated nondelivery as a regression', async () => {
@@ -128,14 +145,18 @@ it('derives private held-out tiers from complete six-repeat receipts and matchin
           assets.push(createHash('sha256').update(file).digest('hex'));
         }
         await writeFile(join(hold, 'runs', item.runKey + '.json'), JSON.stringify(record));
-        votes.push(JSON.stringify({ key: item.runKey, assets, checks: judged(true, true).candidateEvidence!.gemini!.checks, error: null }));
+        const geminiPass = arm !== 0 || index !== 2;
+        votes.push(JSON.stringify({ key: item.runKey, assets, checks: judged(true, geminiPass).candidateEvidence!.gemini!.checks, error: null }));
         return row;
       }));
       await writeFile(join(directory, `gemini-${name}.jsonl`), votes.join('\n'), { mode: 0o600 });
       return { scoreFile: join(report, 'score.json'), revision: 'base', protocol: 'test', cohortDigest: 'cohort',
         receiptDigest: rubricReceiptDigest(scoreRubricReceipts(rows)), devCohortDigest: undefined, rubric: new Map(), trials: [] };
     }));
-    expect(await readHeldoutTaskPassCounts(directory, items, arms[0]!, arms[1]!)).toEqual(new Map([[multi.id, [5, 6]]]));
+    const evidence = await readHeldoutBaselineEvidence(directory, items, arms[0]!, arms[1]!);
+    expect(evidence.counts).toEqual(new Map([[multi.id, [5, 5]]]));
+    const consensus = await scoreHeldoutBaselineConsensus(evidence.main, items.slice(0, 4));
+    expect([...consensus.values()].map(observation => observation.rubric)).toEqual([0, 0, 0, 1]);
     await writeFile(join(root, 'main-a', 'heldout', 'runs', items[0]!.runKey, 'result.png'), 'changed bytes');
     await expect(readHeldoutTaskPassCounts(directory, items, arms[0]!, arms[1]!)).rejects.toThrow('does not match its saved images');
   } finally {
