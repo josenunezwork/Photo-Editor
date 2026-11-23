@@ -74,6 +74,19 @@ it('requires a standalone fresh cohort with the registered baseline pair and bot
   expect(() => parseCliArgs([...args, '--judge-cache', '/tmp/trial/heldout/cache'])).toThrow('--judge-cache must be outside heldout');
 });
 
+it('uses embedded dual-judge receipts for an expanded main registration and its standalone qualification', () => {
+  const common = ['--extended-cohorts', '--removal-dev', '/tmp/marked-fixtures', '--budget-micros', '22000000',
+    '--settled-stop-micros', '20000000', '--docker-image', 'worker:local', '--agy-judge'];
+  expect(parseCliArgs(['--score', '--out', '/tmp/a2', ...common])).toMatchObject({
+    extendedCohorts: true, split: 'all', repeats: 3, removalDev: '/tmp/marked-fixtures', heldoutGeminiReplay: null,
+  });
+  const qualification = ['--qualify-heldout', '--out', '/tmp/fresh/heldout', ...common,
+    '--baseline', '/tmp/a2/score.json', '--baseline-noise', '/tmp/b2/score.json'];
+  expect(parseCliArgs(qualification)).toMatchObject({ qualifyHeldout: true, split: 'heldout', extendedCohorts: true });
+  expect(() => parseCliArgs([...qualification, '--heldout-gemini-replay', '/tmp/replay'])).toThrow('binds framing and removal');
+  expect(() => parseCliArgs(qualification.filter(arg => arg !== '--agy-judge'))).toThrow('requires --agy-judge');
+});
+
 it('reruns only initial misses and reports a repeated nondelivery as a regression', async () => {
   const tasks = ['pass', 'transient', 'regression'].map(id => task(id));
   const baseline = new Map<string, TaskPassCounts>(tasks.map(({ id }) => [id, [6, 5]]));
@@ -157,6 +170,14 @@ it('derives private held-out tiers from complete six-repeat receipts and matchin
     expect(evidence.counts).toEqual(new Map([[multi.id, [5, 5]]]));
     const consensus = await scoreHeldoutBaselineConsensus(evidence.main, items.slice(0, 4));
     expect([...consensus.values()].map(observation => observation.rubric)).toEqual([0, 0, 0, 1]);
+    const embedded = await readHeldoutBaselineEvidence(null, items, arms[0]!, arms[1]!);
+    expect(embedded.counts).toEqual(new Map([[multi.id, [5, 6]]]));
+    const embeddedConsensus = await scoreHeldoutBaselineConsensus(embedded.main, items.slice(0, 4));
+    expect([...embeddedConsensus.values()].map(observation => observation.rubric)).toEqual([0, 0, 1, 1]);
+    const incomplete = receipt(items[0]!, judged(false, true)).record!;
+    const { candidateEvidence: _candidateEvidence, ...solOnly } = incomplete.judge!;
+    await writeFile(join(root, 'main-a', 'heldout', 'runs', items[0]!.runKey + '.json'), JSON.stringify({ ...incomplete, judge: solOnly }));
+    await expect(readHeldoutBaselineEvidence(null, items, arms[0]!, arms[1]!)).rejects.toThrow('need both qualification judges');
     await writeFile(join(root, 'main-a', 'heldout', 'runs', items[0]!.runKey, 'result.png'), 'changed bytes');
     await expect(readHeldoutTaskPassCounts(directory, items, arms[0]!, arms[1]!)).rejects.toThrow('does not match its saved images');
   } finally {

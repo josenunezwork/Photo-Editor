@@ -66,6 +66,7 @@ import {
 } from './imageIo';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
 import { assertDevPath } from './calibrationData';
+import { auditCatalogueReceipts } from './catalogueJudgeComparability';
 import {
   CANARY_CONFIRM_TAG, canaryTaskIds, readHeldoutBaselineEvidence, readHeldoutTaskPassCounts,
   scoreHeldoutBaselineConsensus, summarizeCanaryAttempts,
@@ -323,6 +324,7 @@ export interface CliOptions {
   readonly heldoutGeminiReplay: string | null;
   readonly baseline: string | null;
   readonly baselineNoise: string | null;
+  readonly extendedCohorts: boolean;
   readonly framingMain: boolean;
   readonly removalMain: boolean;
   readonly legacyPlanner: boolean;
@@ -383,7 +385,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --qualify-heldout | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--bounded-verifier] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score [--dev-only] | --screen | --qualify-heldout | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--extended-cohorts --removal-dev <directory>] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--bounded-verifier] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -410,6 +412,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (canary && (score || requestedSets.length !== 1)) throw new Error('--set canary is a standalone weekly regression check.');
   const baseline = val('--baseline');
   const baselineNoise = val('--baseline-noise');
+  const extendedCohorts = args.includes('--extended-cohorts');
   const framingMain = args.includes('--register-framing-main');
   const removalMain = args.includes('--register-removal-main');
   const removalDev = val('--removal-dev');
@@ -418,7 +421,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const framingA = val('--framing-baseline');
   const framingB = val('--framing-baseline-noise');
   const comparisonMain = val('--comparison-main');
-  if (args.includes('--comparison-main') && ((!framingMain && !framingA && !removalMain && !removalA) || !comparisonMain || !/^[a-f0-9]{40}$/.test(comparisonMain))) {
+  if (args.includes('--comparison-main') && ((!extendedCohorts && !framingMain && !framingA && !removalMain && !removalA) || !comparisonMain || !/^[a-f0-9]{40}$/.test(comparisonMain))) {
     throw new Error('--comparison-main requires a full main revision for a registered framing comparison.');
   }
   if (args.includes('--baseline') && (!registered || !baseline)) throw new Error('--baseline requires a registered evaluation and a saved score.json path.');
@@ -444,14 +447,14 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('Framing registration requires --score --agy-judge on main. A candidate requires both registered framing and standard main arms.');
   }
   const heldoutGeminiReplay = val('--heldout-gemini-replay');
-  if ((canary || qualifyHeldout) && (!agyJudge || !heldoutGeminiReplay)) {
+  if ((canary || qualifyHeldout) && (!agyJudge || (!extendedCohorts && !heldoutGeminiReplay))) {
     throw new Error(`${canary ? '--set canary' : '--qualify-heldout'} requires --agy-judge and --heldout-gemini-replay.`);
   }
   if (args.includes('--heldout-gemini-replay') && (!heldoutGeminiReplay || !agyJudge || !baselineNoise || screen)) {
     throw new Error('--heldout-gemini-replay requires an archived Gemini replay directory and a held-out dual-judge run.');
   }
   const judgeCachePath = val('--judge-cache');
-  if (agyJudge && !baselineNoise && !framingMain && !removalMain && !legacyPlanner) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
+  if (agyJudge && !baselineNoise && !extendedCohorts && !framingMain && !removalMain && !legacyPlanner) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
   if (args.includes('--judge-cache') && (!agyJudge || !judgeCachePath)) {
     throw new Error('--judge-cache requires a directory and --agy-judge.');
   }
@@ -463,13 +466,21 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     }
   }
   if (canary && judgeCachePath) throw new Error('--set canary uses fresh judge evidence for both attempts.');
-  if ((removalMain || args.some(arg => ['--removal-dev', '--removal-baseline', '--removal-baseline-noise'].includes(arg))) &&
+  if (extendedCohorts && (!score || !agyJudge || !removalDev || framingMain || removalMain
+    || framingA || framingB || removalA || removalB || heldoutGeminiReplay)) {
+    throw new Error('--extended-cohorts requires the registered judge and removal fixtures, and binds framing and removal in each main arm.');
+  }
+  if (!extendedCohorts && (removalMain || args.some(arg => ['--removal-dev', '--removal-baseline', '--removal-baseline-noise'].includes(arg))) &&
     (!score || !agyJudge || !removalDev || (removalMain
       ? screen || framingMain || !!framingA || !!baseline || !!baselineNoise || !!removalA || !!removalB
       : !baseline || !baselineNoise || !removalA || !removalB))) {
     throw new Error('Removal development scoring requires the registered judge and either a main registration or two matching removal main archives.');
   }
-  const registeredSplit = qualifyHeldout ? 'heldout' : screen || removalMain ? 'dev' : 'all';
+  const devOnlyScore = args.includes('--dev-only');
+  if (devOnlyScore && (!score || !baselineNoise || screen || qualifyHeldout || heldoutGeminiReplay)) {
+    throw new Error('--dev-only requires paired sequential development scoring.');
+  }
+  const registeredSplit = qualifyHeldout ? 'heldout' : screen || removalMain || devOnlyScore ? 'dev' : 'all';
   const split = args.includes('--split') ? val('--split') : registered ? registeredSplit : 'dev';
   if (split !== 'dev' && split !== 'heldout' && split !== 'all') throw new Error('Invalid --split; choose dev, heldout, or all.');
   const sets = parseEvalTaskSets(canary || (requestedSets.length === 0 && (args.includes('--split') || score)) ? ['all'] : requestedSets);
@@ -605,7 +616,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     heldoutGeminiReplay: heldoutGeminiReplay ? resolve(heldoutGeminiReplay) : null,
     baseline: baseline ? resolve(baseline) : null,
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
-    framingMain, removalMain, operationPlanEffort, legacyPlanner, boundedVerifier,
+    extendedCohorts, framingMain, removalMain, operationPlanEffort, legacyPlanner, boundedVerifier,
     removalDev: removalDev ? resolve(removalDev) : null,
     removalBaselines: removalA && removalB ? [resolve(removalA), resolve(removalB)] as const : null,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
@@ -2867,18 +2878,21 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.qualifyHeldout ? 'all' : options.split);
   const registered = options.score || options.canary;
   const sequential = !options.canary && !options.qualifyHeldout && options.baselineNoise !== null;
-  const framingTasks = FRAMING_ROUTE_TASKS.filter(task => options.split === 'all' || evalTaskSplit(task) === options.split);
+  const framingTasks = FRAMING_ROUTE_TASKS.filter(task => options.qualifyHeldout || options.split === 'all' || evalTaskSplit(task) === options.split);
   const removalTasks = options.removalDev ? await loadRemovalRouteTasks(options.removalDev) : [];
   const tasks = options.removalMain ? removalTasks : options.framingMain ? framingTasks
-    : [...taskFile.tasks, ...(options.framingBaselines ? framingTasks : []), ...removalTasks];
+    : [...taskFile.tasks, ...(options.extendedCohorts || options.framingBaselines ? framingTasks : []), ...removalTasks];
   const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary ? { ...options, repeats: 3 } : options);
   let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
   const standardDev = devArchiveItems.filter(item => !isSupplementalScoreTask(item.task));
+  const baselineDev = options.extendedCohorts ? devArchiveItems : standardDev;
   const removalDev = devArchiveItems.filter(item => isRemovalRouteTask(item.task));
   const framingDev = devArchiveItems.filter(item => isFramingRouteTask(item.task));
   let heldoutItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'heldout');
   let heldoutCanaries: ReadonlySet<string> = new Set();
+  let freshMainTrials: readonly EvalReportTrial[] = [];
+  let freshComparisonTrials: readonly EvalReportTrial[] = [];
   const ledgerRoot = roots.heldout ?? roots.dev;
   const outputFor = (item: EvalQueueItem) => artifactRootFor(roots, evalTaskSplit(item.task));
   const taskKey = (item: EvalQueueItem) => options.budgetScope ? `${options.budgetScope}/${item.runKey}` : item.runKey;
@@ -2919,13 +2933,15 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       await runExecFile('git', ['merge-base', '--is-ancestor', comparisonMain, 'main']);
       await runExecFile('git', ['merge-base', '--is-ancestor', comparisonMain, head.trim()]);
     }
-    if (options.framingMain || options.removalMain) await requireMainBaseline(head.trim(), comparisonMain, true);
+    if (options.framingMain || options.removalMain || (options.extendedCohorts && !options.baselineNoise)) {
+      await requireMainBaseline(head.trim(), comparisonMain, true);
+    }
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocolFields = {
       scoring: 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
       node: process.versions.node, repeats: 3, planner: options.plannerModel, critic: options.criticModel,
-      judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
+      judge: options.extendedCohorts ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
     };
@@ -2936,12 +2952,12 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     devCohortDigest = await digestTasks(devTasks);
     if (options.baselineNoise && options.baseline) {
       [baselineA, baselineB] = await Promise.all([
-        readDevScoreArchive(options.baseline, standardDev), readDevScoreArchive(options.baselineNoise, standardDev),
+        readDevScoreArchive(options.baseline, baselineDev), readDevScoreArchive(options.baselineNoise, baselineDev),
       ]);
       // A changed sandbox is recorded for the candidate. Each main arm must
       // still match the archived image and every other protocol field.
       const baselineProtocol = JSON.stringify({ ...protocolFields, dockerImage: options.baselineDockerImageId ?? protocolFields.dockerImage });
-      requireScoreBaselinePair(baselineA, baselineB, baselineProtocol, framingDev.length || removalDev.length
+      requireScoreBaselinePair(baselineA, baselineB, baselineProtocol, !options.extendedCohorts && (framingDev.length || removalDev.length)
         ? await digestTasks(devTasks.filter(task => !isSupplementalScoreTask(task))) : devCohortDigest);
       if (options.framingBaselines) {
         const [first, second] = options.framingBaselines;
@@ -2973,9 +2989,11 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         plannedItems = archiveItems.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
         confirmationItems = planEvalQueueItems(tasks, { ...options, repeats: null, runTag: CANARY_CONFIRM_TAG });
       } else if (options.qualifyHeldout) {
-        await requireMainBaseline(baselineA.revision, comparisonMain);
-        const evidence = await readHeldoutBaselineEvidence(options.heldoutGeminiReplay!, heldoutItems, baselineA, baselineB);
+        await requireMainBaseline(baselineA.revision, comparisonMain, options.extendedCohorts);
+        const evidence = await readHeldoutBaselineEvidence(options.heldoutGeminiReplay, heldoutItems, baselineA, baselineB);
         heldoutCanaries = canaryTaskIds(evidence.counts);
+        freshMainTrials = evidence.main.trials;
+        freshComparisonTrials = evidence.comparison.trials;
         heldoutItems = heldoutItems.filter(item => !heldoutCanaries.has(item.task.id));
         if (!heldoutItems.length) throw new Error('No fresh trials remain after excluding canaries.');
         await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
@@ -2985,14 +3003,15 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         baselineRubric = await scoreHeldoutBaselineConsensus(evidence.main, heldoutItems);
         plannedItems = heldoutItems;
       } else {
-        await requireMainBaseline(baselineA.revision, comparisonMain);
+        await requireMainBaseline(baselineA.revision, comparisonMain, options.extendedCohorts);
         const rescore = (arm: NonNullable<typeof baselineA>) => options.candidateJudgeCache
           ? scoreArchiveMeasurements(arm.trials, () => dirname(arm.scoreFile)) : arm.rubric;
         const [mainA, mainB] = await Promise.all([rescore(baselineA), rescore(baselineB)]);
         const a = new Map([...mainA, ...(framingArms?.[0].rubric ?? []), ...(removalArms?.[0].rubric ?? [])]);
         const b = new Map([...mainB, ...(framingArms?.[1].rubric ?? []), ...(removalArms?.[1].rubric ?? [])]);
         devBaselineRubric = a;
-        const stableTasks = stableRepeatTasks(baselineA.trials, baselineB.trials);
+        const overStandardTasks = (row: EvalReportTrial) => !isSupplementalScoreTask(row.item.task);
+        const stableTasks = stableRepeatTasks(baselineA.trials.filter(overStandardTasks), baselineB.trials.filter(overStandardTasks));
         const schedule = tieredCandidateItems(devArchiveItems, devTierCounts!, stableTasks);
         singleRepeatDevTasks = stableTasks.filter(id => classifyTaskTier(devTierCounts!.get(id)!) !== 'canary');
         pooledBaseline = poolScoreBaselines(options.screen ? schedule.screen : schedule.sequential, a, b, schedule.assumedCanaries);
@@ -3142,7 +3161,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           if (!options.dryRun && managed && status.imageService?.provider !== options.imageProvider) {
             throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
           }
-          if (options.removalBaselines && (!status.operationPlan || !status.markRemoval)) {
+          if ((options.removalBaselines || options.extendedCohorts && options.operationPlanEffort) && (!status.operationPlan || !status.markRemoval)) {
             throw new Error('The candidate worker has not qualified the typed removal executor.');
           }
           const criticProvider = status.modelRouting.critic.provider ?? status.provider;
@@ -3562,6 +3581,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     const devDiagnostics = stopReason ? [] : compareRubricScores(
       devReceipts.map(row => row.item), devBaselineRubric!, scoreRubricReceipts(devReceipts),
     );
+    const catalogue = !stopReason && options.extendedCohorts ? await Promise.all([
+      auditCatalogueReceipts(devReceipts, baselineA!.trials, roots.dev, dirname(baselineA!.scoreFile), true),
+      auditCatalogueReceipts(devReceipts, baselineB!.trials, roots.dev, dirname(baselineB!.scoreFile), true),
+    ]) : undefined;
     sequentialResult = {
       version: 2, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
@@ -3583,6 +3606,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       singleRepeatDevTasks,
       judgePolicy: candidateJudge ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL,
       devDiagnosticsAgainstMainA: devDiagnostics,
+      ...(catalogue ? { catalogueAgainstA2AndB2: catalogue } : {}),
       operationRoutes: {
         dev: summarizeOperationRouteScore(devReceipts, [...baselineA!.trials, ...(framingArms?.[0].trials ?? []), ...(removalArms?.[0].trials ?? [])], devBaselineRubric),
         ...(operationQualification ? { fresh: operationQualification } : {}),
@@ -3603,14 +3627,26 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     if (!stopReason && refusals.invalid) stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
     const heldout = stopReason ? [] : compareRubricScores(heldoutItems, baselineRubric!, scoreRubricReceipts(rows));
     const fresh = heldout.find(row => row.cohort === 'heldout-fresh');
-    const outcome = stopReason ? 'invalid' : fresh?.familyRegressions.length ? 'heldout-regression' : heldoutScoreOutcome(fresh, true);
+    const catalogue = !stopReason && options.extendedCohorts ? await Promise.all([
+      auditCatalogueReceipts(rows, freshMainTrials, roots.heldout!, join(dirname(baselineA!.scoreFile), 'heldout'), false),
+      auditCatalogueReceipts(rows, freshComparisonTrials, roots.heldout!, join(dirname(baselineB!.scoreFile), 'heldout'), false),
+    ]) : undefined;
+    const unexplainedAlarms = fresh?.familyRegressions.filter(alarm =>
+      alarm.family !== 'catalogue' || !catalogue?.[0].judgeNoiseOnIdenticalOutputs);
+    const outcome = stopReason ? 'invalid' : unexplainedAlarms?.length ? 'heldout-regression' : heldoutScoreOutcome(fresh, true);
     if (stopReason) process.exitCode ||= 2;
     const result = {
       version: 1, revision: scoreIdentity!.revision, protocol: scoreIdentity!.protocol, cohortDigest: scoreIdentity!.cohortDigest,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
-      judgePolicy: CANDIDATE_JUDGE_POLICY, excludedCanaries: heldoutCanaries.size, outcome, stopReason, recorded, refusals, heldout,
+      judgePolicy: CANDIDATE_JUDGE_POLICY, excludedCanaries: heldoutCanaries.size, outcome, stopReason, recorded,
+      refusals, heldout,
+      ...(catalogue ? { catalogueAgainstA2AndB2: catalogue } : {}),
+      ...(stopReason ? {} : { operationRoutes: summarizeOperationRouteScore(rows, freshMainTrials, baselineRubric) }),
     };
-    await writeFile(join(roots.heldout!, 'qualification-score.json'), JSON.stringify(result, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    const summary = JSON.stringify(result, null, 2) + '\n';
+    await writeFile(join(roots.heldout!, 'qualification-score.json'), summary, { mode: 0o600, flag: 'wx' });
+    await writeFile(join(roots.dev, 'qualification-summary.json'),
+      JSON.stringify({ ...result, stopReason: stopReason ? 'See the private operator report.' : null }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     process.stdout.write(`[eval] Fresh held-out qualification: ${outcome}, ${recorded}/${heldoutItems.length} receipts, ${fresh?.familyRegressions.length ?? 0} family regression alarm(s).${stopReason ? ` ${stopReason}` : ''}\n`);
   } else if (weeklyCanaryCounts) {
     const confirmedItems = confirmationItems.filter(item => confirmationIds.has(item.task.id));
@@ -3647,7 +3683,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       if (invalidRefusals) {
         stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
         process.exitCode = 2;
-      } else if (snapshot.heldMicros !== 0 || !trials.every(isCompleteScoreReceipt)) {
+      } else if (snapshot.heldMicros !== 0 || !trials.every(row => isCompleteScoreReceipt(row)
+        && (!options.extendedCohorts || evalTaskSplit(row.item.task) === 'dev' || hasQualificationEvidence(row)))) {
         stopReason = 'A receipt, settlement or judge verdict is missing. The score is incomplete.';
         process.exitCode = 1;
       } else {
