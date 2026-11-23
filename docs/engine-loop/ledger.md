@@ -850,3 +850,48 @@ At 1440 × 900 in Chromium, Ask showed a 1,200 × 1,200 draft from the 4,000 × 
 Both screens used four workers, the 1,200 s task limit, Sol at ultrafast, and the registered Gemini/Sol candidate judging route. The first attempt collected 39/39 receipts in 25m 54s and settled $0.864869. The scorer reported an invalid result because the T3 mailbox trial's agy judge returned a protocol error. A dev-only receipt audit found that single incomplete judgment. Its all-fail and all-pass diagnostic bounds both cleared the numerical promotion threshold, but the run had no registered decision. The fresh retry at the same revision exited zero in 27m 54s with 39/39 matched trials over 32 sources and zero terminal model or transport refusals. It settled $0.921114. The shared ledger ended at $1.785983 settled with zero open reservations, within the $8.50 reservation cap and $7.50 settled stop. The largest settled edit was $0.077804.
 
 The retry returned **futility**. The clipped difference was +0.00275 against the +0.00811 promotion threshold. The raw difference was −0.00068 with a 90% interval of [−0.04638, +0.04503] and a detectable difference of 0.05560. Against Main A on the same 39 trials, both arms delivered 38. The all-request means were 0.6560 for Main A and 0.6346 for the candidate, and the delivered-only means were 0.6732 and 0.6513. The full dev diagnostic had no family alarm. The retired dev split flagged overlay text at −0.50 [−0.67, −0.33] on two sources. Neither screen exercised the new route, so those scores measure the existing paths. The ≥7/9 framing target remains unverified, and the futility decision kept sequential scoring and fresh qualification closed.
+
+## Phase 1 framing measurement and shadow separation, 2026-11-22
+
+The on-device framing runner separates attached cast shadows from the product bounds when backdrop attenuation, interior smoothness and an independently supported foreground outline agree. It uses the product for placement and preserves the verified shadow in the source transform or as per-channel attenuation on a replacement backdrop. Ambiguous opaque products retain the existing matte. The cast can use padding that would otherwise be available to the product. The renderer keeps the specified canvas size and uses the same transform for preview and native replay.
+
+On the 4,000 × 4,000 Fishwife carton, the measured product gutter imbalance dropped from 129 to 3 px horizontally and from 108 to 0 px vertically in a 1,200 × 1,200 result. The cast remained visible. Chromium at 1,440 × 900 reported the draft in 2.685 s and Keep in 1.832 s. No off-origin requests followed submission. The draft left History at zero, Keep added one command, and Undo restored the source-layer SHA-256, original dimensions and visibility.
+
+The six SMB shop photographs below use independent product bounds, visually checked on the originals. The entries give the absolute differences between left/right and top/bottom gutters in the same 1,200 × 1,200 render. None had a supported cast-shadow extension. Existing detached corner artwork still influenced their placement in the original matte.
+
+| Development fixture | Left/right before → after | Top/bottom before → after |
+| --- | ---: | ---: |
+| 94 vented double tier | 250 → 250 px | 5 → 5 px |
+| 06 decorative vertical mailbox | 259 → 259 px | 120 → 120 px |
+| 13 recessed vertical mailbox | 50 → 50 px | 294 → 294 px |
+| 14 aluminum thumb latch | 84 → 84 px | 202 → 202 px |
+| 19 Regency pedestal mailbox | 252 → 252 px | 56 → 56 px |
+| 37 pedestal base cover | 32 → 32 px | 208 → 208 px |
+
+The offline manifest replay routed all six additional dev requests at exact size in 0.759–1.441 s after capture, with no model calls. It still admitted none of the 49 standard dev prompts, including compound controls E08, E09 and H10. The new requests cover balanced square, 2,000 px on white, portrait, backdrop extension, solid background and landscape framing. Six matching fresh requests use existing private fixture filenames. The operator runs the same judge policy on the two new main arms and the candidate. The standard protocol-matched main archives retain their existing weights and cohort definitions, and the additions always contribute three repeats per case. Shared dispatch uses four workers, a 1,200 s task limit, $6.00 in settled plus open reservations, and a stop on new reservations at $5.00 settled.
+
+A further six shop originals outside the benchmark retained the same admission decisions. The two admitted photos produced byte-identical previews.
+
+Typecheck and 3,656 unit tests passed with Node 24.20.0, including 1,064 controller tests and 2,432 worker tests. The settled-stop test failed at the boundary when the comparison was deliberately broken and passed after restoration.
+
+The standard main arms at `7207f2793` matched all 174 registered dev receipts per arm and the engine at `4b4ad161d`, main when this work started. Main advanced during the queue wait, so the scorer explicitly pinned `4b4ad161d` as the comparison. The supplemental main engine used that same source at the tooling-only revision `23bf8edf6`. Both supplemental arms registered 36/36 trials with zero terminal model or transport refusals. Their charges were $0.227462 and $0.249661.
+
+The first registration attempt reported 36/36 planner refusals before model dispatch and spent $0. The app-server synthetic probe reproduced `thread-isolation` under both short and long working paths inside the checkout and passed in the lane’s private external scratch directory. The next main attempt recorded 36 receipts with zero refusals and spent $0.269834, then failed while making the dev report because the report required a registered crop for every task. The reporter now falls back to the center of the source for crop-free tasks. A dev-only replay regenerated all 18 contact sheets and weakest-case evidence. The two completed main registrations used fresh outputs.
+
+**Screen promoted.** The candidate at `1d0d860ea` completed 57/57 matched trials over 38 source photos, including all three repeats of each new case. The clipped difference was +0.05368 against the +0.00837 threshold. The raw difference was +0.10271, 90% interval [+0.04188, +0.16355], with a detectable difference of 0.04749. There was no family regression alarm in either development cohort. Against Main A, 57/57 candidate trials delivered and 41/57 main trials delivered. The corresponding all-request rubric means were 0.6447 and 0.4839, and the delivered-only means were 0.6447 and 0.6728. The both-delivered paired interval was [−0.05812, +0.08600]. The screen settled $0.959053, for $1.706010 total with no open reservations at that boundary.
+
+| New development requests | Candidate | Main A | Main B |
+| --- | ---: | ---: | ---: |
+| Delivered / planned | 18/18 | 3/18 | 3/18 |
+| Exact requested size / planned | 18/18 | 3/18 | 3/18 |
+| Median first draft when recorded | 0.776 s | 14.217 s | 10.411 s |
+| Mean planner and critic tokens per request | 0 | 99,732 | 114,100 |
+| All-request rubric | 0.5556 | 0.1111 | 0.1111 |
+| Delivered-only rubric | 0.5556 | 0.6667 | 0.6667 |
+| All rubric checks passed | 0/18 | 0/18 | 0/18 |
+
+All 18 new candidate trials routed on device and met the equivalent 14/18 delivery target. The judges awarded 30/54 checks across those drafts. They found uneven margins around the product where the source corner logo was included in the matte, softened product or logo detail on some resized drafts, and a pale fringe or altered label interiors on the light-gray backdrop. Measured size and delivery therefore improved while the visual rubric still flagged defects.
+
+**Sequential scoring stopped for futility, so Phase 1 did not qualify.** The first 25% look used 36/141 planned dev photo trials over 28 sources. The paired difference was −0.01938 with a 90% interval of [−0.05751, +0.01875]. Its upper bound fell below the scaled practical gain of +0.04186. The old-badge family triggered a regression alarm against Main A at −0.22222, 90% interval [−0.33333, −0.11111] on three photos. This alarm occurred on the existing model route. The run does not establish what caused the difference. Both arms delivered 27/36 on that look. Both new framing cases that reached it delivered on device at exact size with no engine tokens. The compound E08 and E09 controls took the existing model route and finished unsupported. H10 did not reach dispatch and declined local routing in the offline replay.
+
+The sequential command exited zero with 36 receipts, zero terminal model or transport refusals and zero judge protocol errors. Fresh candidate qualification stayed closed under the preregistered rule. The two matching main archives contain their fresh baseline receipts. There is no candidate fresh interval or live fallback result on ineligible fresh photos. The sequential run settled $0.783842, for $2.489852 across all attempts and zero open reservations. No provider calls were added to the on-device drafts, and no paid work remains running. The comparison qualifies neither the lane nor the newer live main revision.
