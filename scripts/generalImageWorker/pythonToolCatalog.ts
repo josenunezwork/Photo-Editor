@@ -1,3 +1,4 @@
+import type { GeneralImagePreservationFamily } from '@/lib/automation/generalImage/requestContract';
 import { GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_REVISION, GENERAL_IMAGE_GLASS_RECESS_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION, GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_REVISION, GENERAL_IMAGE_PRODUCT_FRAME_HELPER_REVISION, GENERAL_IMAGE_RECOLOR_TO_TARGET_HELPER_REVISION, GENERAL_IMAGE_REFINE_MASK_EDGES_HELPER_REVISION, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_REVISION, GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_REVISION, generalImageProgramCharacterBudget } from './pythonPreludes';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 
@@ -38,6 +39,15 @@ export function describeGeneralImagePythonTools(tools: GeneralImageQualifiedPyth
   return {
     ...base,
     toolkitRevision: tools.toolkitRevision,
+    ...(tools.inpaintRegion ? { inpaintLocalRegion: {
+      revision: tools.inpaintRegion,
+      call: 'inpaint_local_region(image_rgba, mask=None) [global; one inference per experiment]',
+      useWhen: 'Fill small opaque marks, overlay text, stickers or blemishes on textured surroundings. Use clean-sample fill for flat areas and recover original detail from translucent lettering where possible. The model predicts missing RGB from surrounding pixels. Check seams and product detail before accepting it.',
+      inputs: 'Current source-grid uint8 RGBA plus an optional source-grid boolean removal mask, e.g. images["mask"][..., 3] > 0. Default uses the admitted region. If no region was admitted, supply a tight boolean mask. Cover antialiasing and shadows without including details that should stay.',
+      bounds: 'The native-size mask and up to 32 px of surrounding context per side must fit in one crop of at most 512 × 512 px. Inspect or split distant targets into separate regions. The existing experiment deadline and 512 MiB limit apply.',
+      example: 'def edit(images, context):\n    r = inpaint_local_region(images[context["sourceAssetId"]])\n    return {"pixels": r["pixels"], "summary": "Filled the selected mark using surrounding texture.", "measurements": r["measurements"]}',
+      returns: 'Source-sized RGBA with only RGB inside the admitted mask replaced. Pixels outside the mask and all alpha bytes are copied exactly.',
+    } } : {}),
     programCharacterBudget: {
       maxProgramCharacters: programBudget.maxProgramCharacters,
       remainingProgramCharactersByHelper: programBudget.remainingProgramCharactersByHelper,
@@ -225,4 +235,49 @@ export function describeGeneralImagePythonToolOverview(tools: GeneralImageQualif
       ['matteForeground', 'defringeSubjectEdges', 'harmonizeSubjectToScene', 'addContactShadow', 'productFrame', 'recolorToTarget', 'refineMaskEdges', 'unmixOverlayText', 'refineOverlayResidue', 'glassRecess', 'compositeFloorShadow', 'mergeCandidateRegions', 'composeForegroundBackground', 'warpPerspectiveRgba', 'recolorPreservingLuminance'].includes(key),
     ).map(([key, helper]) => [key, overview(helper as Readonly<Record<string, unknown>>)])),
   };
+}
+type PythonToolCatalog = ReturnType<typeof describeGeneralImagePythonTools>;
+type PythonToolKey = keyof (Extract<PythonToolCatalog, { toolkitRevision: string }>);
+
+const COMPOSITION_HELPERS = [
+  'matteForeground', 'defringeSubjectEdges', 'composeForegroundBackground',
+  'warpPerspectiveRgba', 'harmonizeSubjectToScene', 'addContactShadow', 'compositeFloorShadow',
+] as const;
+const OVERLAY_HELPERS = ['unmixOverlayText', 'refineOverlayResidue', 'inpaintLocalRegion'] as const;
+const HELPERS_BY_FAMILY = {
+  glass: ['glassRecess'],
+  composite: COMPOSITION_HELPERS,
+  background: [...COMPOSITION_HELPERS, 'productFrame'],
+  framing: ['productFrame', 'warpPerspectiveRgba'],
+  badge: ['inpaintLocalRegion'],
+  overlay: OVERLAY_HELPERS,
+  'surface-text': OVERLAY_HELPERS,
+  upscale: ['productFrame'],
+  recolor: ['recolorToTarget', 'recolorPreservingLuminance'],
+} as const satisfies Record<GeneralImagePreservationFamily, readonly PythonToolKey[]>;
+
+/** Keep the manual stable across ordinary turns. Compact signatures preserve discovery when the contract misses an edit. */
+export function describeGeneralImagePlannerPythonTools(
+  tools: GeneralImageQualifiedPythonTools,
+  families: readonly GeneralImagePreservationFamily[],
+) {
+  const catalog = describeGeneralImagePythonTools(tools);
+  if (tools.toolkitRevision !== GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION) return catalog;
+
+  const detailed = new Set<string>(['refineMaskEdges', 'mergeCandidateRegions']);
+  for (const family of families) {
+    for (const key of HELPERS_BY_FAMILY[family]) detailed.add(key);
+  }
+  if (families.length === 0) detailed.add('matteForeground');
+
+  const otherQualifiedCalls: Record<string, string> = {};
+  const entries: [string, unknown][] = [];
+  for (const [key, value] of Object.entries(catalog)) {
+    if (typeof value === 'object' && value !== null && 'call' in value && typeof value.call === 'string' && !detailed.has(key)) {
+      otherQualifiedCalls[key] = value.call;
+    } else {
+      entries.push([key, value]);
+    }
+  }
+  return { ...Object.fromEntries(entries), otherQualifiedCalls };
 }

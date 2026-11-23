@@ -315,6 +315,7 @@ export interface CliOptions {
   readonly framingMain: boolean;
   readonly framingBaselines: readonly [string, string] | null;
   readonly comparisonMain: string | null;
+  readonly baselineDockerImageId: string | null;
   readonly screen: boolean;
   readonly candidateJudgeCache: string | null;
   readonly nearMissRoot: string | null;
@@ -364,7 +365,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -399,6 +400,11 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (args.includes('--baseline') && (!registered || !baseline)) throw new Error('--baseline requires a registered evaluation and a saved score.json path.');
   if ((args.includes('--baseline-noise') || screen || canary) && (!registered || !baseline || !baselineNoise)) {
     throw new Error('Sequential scoring, --screen, and --set canary require --baseline and --baseline-noise score.json paths.');
+  }
+  const baselineDockerImageId = val('--baseline-docker-image-id');
+  if (args.includes('--baseline-docker-image-id') && (!score || !baselineNoise
+    || !baselineDockerImageId || !/^sha256:[a-f0-9]{64}$/.test(baselineDockerImageId))) {
+    throw new Error('--baseline-docker-image-id requires a paired candidate score and an immutable sha256 image ID.');
   }
   const agyJudge = args.includes('--agy-judge');
   if (framingMain && (!score || screen || baselineNoise || !agyJudge || framingA || framingB)
@@ -553,6 +559,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     framingMain,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
     comparisonMain,
+    baselineDockerImageId,
     screen,
     candidateJudgeCache: agyJudge ? (canary ? join(resolvedOutRoot, 'canary-judge-cache') :
       resolve(judgeCachePath ?? join(dirname(resolvedOutRoot), '.engine-eval-judge-cache'))) : null,
@@ -2798,20 +2805,22 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     if (options.framingMain) await requireMainBaseline(head.trim(), comparisonMain, true);
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
-    const protocol = JSON.stringify({
+    const protocolFields = {
       scoring: 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
       node: process.versions.node, repeats: 3, planner: options.plannerModel, critic: options.criticModel,
       judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
-    });
+    };
+    const protocol = JSON.stringify(protocolFields);
     const digestTasks = (rows: readonly EvalTaskDefinition[]) => scoreCohortDigest(rows, taskFile.defaultPhotoRoot, options.nearMissRoot);
     devCohortDigest = await digestTasks(devTasks);
     if (options.baselineNoise && options.baseline) {
       [baselineA, baselineB] = await Promise.all([
         readDevScoreArchive(options.baseline, standardDev), readDevScoreArchive(options.baselineNoise, standardDev),
       ]);
-      requireScoreBaselinePair(baselineA, baselineB, protocol, framingDev.length
+    };
+    const protocol = JSON.stringify(protocolFields);
         ? await digestTasks(devTasks.filter(task => !isFramingRouteTask(task))) : devCohortDigest);
       if (options.framingBaselines) {
         const [first, second] = options.framingBaselines;

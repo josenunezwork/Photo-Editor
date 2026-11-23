@@ -5,9 +5,12 @@ import type { Size } from '@/lib/marketplace/types';
 import { generalImageFramePreviewSize } from './framing';
 import { requestContract } from './requestContract';
 import { generalImageUpscaleDimensions, generalImageUpscaleRefusal, UPSCALE_MODEL_SCALE } from './upscale';
+import { GENERAL_IMAGE_REMOVAL_GRID, generalImageRemovalWindow } from './operationRemoval';
 
 export const GENERAL_IMAGE_OPERATION_PLAN = 'general-image-operation-plan-v1';
 export const GENERAL_IMAGE_OPERATION_PLAN_HEADER = 'X-General-Image-Operation-Plan';
+export const GENERAL_IMAGE_REMOVAL_PLAN_HEADER = 'X-General-Image-Removal-Plan';
+export const GENERAL_IMAGE_REMOVAL_PLAN = 'general-image-removal-plan-v1';
 export const GENERAL_IMAGE_OPERATION_PREVIEW_EDGE = 768;
 export const GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS = 3_200_000;
 export const GENERAL_IMAGE_OPERATION_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
@@ -38,12 +41,13 @@ export interface GeneralImageOperationScene {
   readonly corners: readonly OperationCorner[];
   readonly logoReference: boolean;
   readonly upscale: boolean;
+  readonly markRemoval?: true;
 }
 
 interface OperationDefinition {
   readonly parameters: Readonly<Record<string, Parameter>>;
   readonly measurements: readonly string[];
-  readonly executor: 'device';
+  readonly executor: 'device' | 'local-worker';
   readonly description: string;
   readonly available: (scene: GeneralImageOperationScene) => boolean;
 }
@@ -78,6 +82,13 @@ export const GENERAL_IMAGE_OPERATIONS = {
     parameters: { corner: choice(...GENERAL_IMAGE_OPERATION_CORNERS) },
     measurements: ['corner-mark-removed', 'outside-mark-exact'], executor: 'device', available: scene => scene.corners.length > 0,
     description: 'Clear an isolated graphic on a uniform corner. Does not cover lettering or graphics on the subject.',
+  },
+  'remove-mark': {
+    parameters: { left: integer(0, GENERAL_IMAGE_REMOVAL_GRID), top: integer(0, GENERAL_IMAGE_REMOVAL_GRID),
+      right: integer(0, GENERAL_IMAGE_REMOVAL_GRID), bottom: integer(0, GENERAL_IMAGE_REMOVAL_GRID) },
+    measurements: ['outside-mark-exact', 'alpha-preserved'], executor: 'local-worker',
+    available: scene => scene.markRemoval === true && !scene.logoReference,
+    description: 'Remove one small, clearly visible mark such as a sticker, price tag, or see-through caption anywhere in the photo. Supply a tight box enclosing the whole mark, normalized independently on each axis from 0 to 10000. Do not choose a technique. Use as the only operation.',
   },
   'replace-logo': {
     parameters: { corner: choice(...GENERAL_IMAGE_OPERATION_CORNERS) },
@@ -160,6 +171,9 @@ function parseOperation(value: unknown): GeneralImageOperation | null {
     case 'adjust-tone-colour':
       if (Object.values(operation.parameters).every(value => value === 0)) return null;
       break;
+    case 'remove-mark':
+      if (operation.parameters.left >= operation.parameters.right || operation.parameters.top >= operation.parameters.bottom) return null;
+      break;
     case 'upscale': {
       const { scale, width, height } = operation.parameters;
       if ((width === 0) !== (height === 0) || (width === 0 ? scale === 1 : scale !== 1)) return null;
@@ -189,6 +203,8 @@ export function generalImageOperationPlanAllowed(reply: GeneralImageOperationPla
   return reply.operations.every((operation, index) => {
     if (!GENERAL_IMAGE_OPERATIONS[operation.kind].available(scene)) return false;
     switch (operation.kind) {
+      case 'remove-mark':
+        return reply.operations.length === 1 && generalImageRemovalWindow(operation.parameters, scene.native) !== null;
       case 'remove-corner-mark':
       case 'replace-logo':
         return scene.corners.includes(operation.parameters.corner) && reply.operations.slice(0, index)
@@ -222,13 +238,15 @@ function sceneSize(value: unknown): Size | null {
 }
 
 export function parseGeneralImageOperationScene(value: unknown): GeneralImageOperationScene | null {
-  const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'] });
+  const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'],
+    optional: ['markRemoval'] });
   if (!raw) return null;
   const native = sceneSize(raw.native), working = sceneSize(raw.working);
   const { backdrop, tilt, logoReference, upscale } = raw;
   if (!native || !working || (backdrop !== 'plain' && backdrop !== 'transparent' && backdrop !== 'uncertain')
     || (tilt !== null && (typeof tilt !== 'number' || !matchesParameter(tilt, number(-GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES))))
-    || typeof logoReference !== 'boolean' || typeof upscale !== 'boolean') return null;
+    || typeof logoReference !== 'boolean' || typeof upscale !== 'boolean'
+    || 'markRemoval' in raw && raw.markRemoval !== true) return null;
   const rawCorners = readDenseDataArray(raw.corners, GENERAL_IMAGE_OPERATION_CORNERS.length);
   const corners = GENERAL_IMAGE_OPERATION_CORNERS.filter(corner => rawCorners?.includes(corner));
   if (!rawCorners || corners.length !== rawCorners.length) return null;
@@ -241,7 +259,7 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
       || x + width > working.width || y + height > working.height) return null;
     subject = { x, y, width, height };
   } else if (raw.subject !== null) return null;
-  return { native, working, backdrop, subject, tilt, corners, logoReference, upscale };
+  return { native, working, backdrop, subject, tilt, corners, logoReference, upscale, ...(raw.markRemoval ? { markRemoval: true } : {}) };
 }
 
 /** Ordinary planner turns cannot emit registry actions, even through a custom worker backend. */
@@ -268,7 +286,9 @@ function coversRecognizedEdits(operations: readonly GeneralImageOperation[], goa
     switch (family) {
       case 'background': return includes('replace-background');
       case 'framing': return includes('frame', 'straighten');
-      case 'badge': return includes('remove-corner-mark', 'replace-logo');
+      case 'badge': return includes('remove-corner-mark', 'remove-mark', 'replace-logo');
+      case 'overlay':
+      case 'surface-text': return includes('remove-mark');
       case 'upscale': return includes('upscale');
       default: return false;
     }

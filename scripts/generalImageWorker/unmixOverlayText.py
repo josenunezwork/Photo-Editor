@@ -122,6 +122,55 @@ def _uot_detect_strokes(L, a, b, overlay_mask, overlay_color):
     return seed, fringe
 
 
+def _uot_fit_overlay_across_strokes(rgb, seed, fringe):
+    # Clean samples on both sides of a stroke can agree even where the adjacent window includes a seam.
+    clean = ~ndimage.binary_dilation(fringe, iterations=2)
+    ys, xs = np.nonzero(ndimage.binary_erosion(seed))
+    substrate, observed = [], []
+    for axis_y, axis_x in ((1, 0), (0, 1)):
+        donor = np.zeros((2, len(xs), 3), dtype=rgb.dtype)
+        found = np.zeros((2, len(xs)), dtype=bool)
+        for side, direction in enumerate((-1, 1)):
+            for step in range(2, 22):
+                yy, xx = ys + step * direction * axis_y, xs + step * direction * axis_x
+                within = (yy >= 0) & (yy < clean.shape[0]) & (xx >= 0) & (xx < clean.shape[1])
+                valid = np.flatnonzero(within & ~found[side])
+                take = valid[clean[yy[valid], xx[valid]]]
+                donor[side, take] = rgb[yy[take], xx[take]]
+                found[side, take] = True
+        agree = found.all(axis=0) & (np.abs(donor[0] - donor[1]).max(axis=1) <= 12)
+        substrate.append(donor[:, agree].mean(axis=0))
+        observed.append(rgb[ys[agree], xs[agree]])
+
+    u, c = np.concatenate(substrate), np.concatenate(observed)
+    if len(u) < 32:
+        return None
+    keep = np.ones(len(u), dtype=bool)
+    for _ in range(3):
+        clean, mixed = u[keep], c[keep]
+        lo, hi = np.percentile(clean, (2, 98), axis=0)
+        span = float((hi - lo).max())
+        if span < 25:
+            return None
+        clean_mean, mixed_mean = clean.mean(axis=0), mixed.mean(axis=0)
+        du, dc = clean - clean_mean, mixed - mixed_mean
+        slope = float((du * dc).sum() / max((du * du).sum(), 1))
+        alpha = float(np.clip(1 - slope, 0.05, 0.95))
+        ink = np.clip((mixed_mean - (1 - alpha) * clean_mean) / alpha, 0, 255)
+        error = np.abs(c - ((1 - alpha) * u + alpha * ink)).mean(axis=1)
+        inliers = error <= 4
+        if inliers.sum() < max(32, len(u) * 0.70):
+            return None
+        if np.array_equal(keep, inliers):
+            break
+        keep = inliers
+    mae = float(error[keep].mean())
+    if not (0.15 <= alpha <= 0.85 and mae <= 3):
+        return None
+    return {"alpha": alpha, "overlay": ink, "fitMae": mae, "pairs": int(keep.sum()),
+            "hasOpacityAnchor": True, "pairedSurfaceSpan": span, "isTranslucent": 1}
+
+
 def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=None):
     # Pair uniform eroded stroke interiors with nearby uniform clean backgrounds to fit C = (1 - a) * U + a * O.
     h, w, _ = rgb.shape
@@ -218,6 +267,7 @@ def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=
         "overlay": overlay_o.astype(np.float32),
         "fitMae": fit_mae,
         "pairs": len(pu_arr),
+        "pairedSurfaceSpan": float(np.ptp(pu_arr, axis=0).max()),
         "hasOpacityAnchor": has_opacity_anchor,
         "isTranslucent": is_translucent,
     }
@@ -1426,6 +1476,7 @@ def unmix_overlay_text(
     edit_mask=None,
     overlay_color="auto",
     clean_white_backdrop=True,
+    report_opacity_evidence=False,
 ):
     """Recovers small white/light nameplates and translucent coloured text overlays on device by alpha-unmixing.
 
@@ -1503,7 +1554,9 @@ def unmix_overlay_text(
     source_luma = _uot_luma(rgb)
     shadow_fit = _uot_fit_drop_shadow(source_luma, stroke_fringe) if mode != "plates" and stroke_px >= 16 else None
     shadow = shadow_fit[0] if shadow_fit is not None else None
-    est = _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, min(h, w), shadow) if int(stroke_seed.sum()) >= 16 else None
+    est = _uot_fit_overlay_across_strokes(rgb, stroke_seed, stroke_fringe) if report_opacity_evidence and shadow is None else None
+    if est is None and int(stroke_seed.sum()) >= 16:
+        est = _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, min(h, w), shadow)
     if est is None:
         return _empty_result(stroke_px)
 
@@ -1770,6 +1823,8 @@ def unmix_overlay_text(
     }
     if source_detail_recovered:
         measurements["sourceDetailRecovered"] = source_detail_recovered
+    if report_opacity_evidence:
+        measurements["pairedSurfaceSpan"] = round(est["pairedSurfaceSpan"], 3)
     plates_out = []
     plate_rects = []
     for idx_b, box in enumerate(plate_boxes, 1):

@@ -7167,7 +7167,7 @@ export function createGeneralImageTaskController(
     }
   };
 
-  const deliverLocalFrame = ({ pixels, frame, measured, opaquePixels }: LocalPhotoFrameDraft, stillCurrent?: () => boolean) => {
+  const deliverLocalFrame = ({ pixels, frame, measured, opaquePixels, removal }: LocalPhotoFrameDraft, stillCurrent?: () => boolean) => {
     const planned = stillCurrent !== undefined;
     if (!planned) {
       abort = new AbortController();
@@ -7178,11 +7178,13 @@ export function createGeneralImageTaskController(
     const startedAt = planned ? view.startedAt : now();
     const size = frame.requestedSize ?? pixels;
     const summary = planned ? OPERATION_COPY.ready(size.width, size.height) : LOCAL_FRAME_COPY.ready(size.width, size.height);
-    const reviewSummary = planned ? OPERATION_COPY.checked : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
+    const reviewSummary = removal ? OPERATION_COPY.removal(removal)
+      : planned ? OPERATION_COPY.checked : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
     const candidate: GeneralImageCandidate = Object.freeze({
       id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary, reviewSummary,
       ...(planned ? { operationPlan: true as const } : {}),
+      ...(removal ? { removal } : {}),
       review: 'unreviewed', reviewRevision: view.intentRevision, hardChecks: 'passed',
       requirementIds: Object.freeze(view.requirements.map(requirement => requirement.id)), metRequirementIds: [],
       measurement: Object.freeze({ changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels }),
@@ -7307,9 +7309,12 @@ export function createGeneralImageTaskController(
     const current = () => live(runEpoch) && input === captured && view.intentRevision === 0 && pendingDirection === null;
     const { measureGeneralImageOperationScene } = await import('@/lib/automation/generalImage/operationSceneFacts');
     if (!current()) return false;
-    const facts = measureGeneralImageOperationScene(source, captured.nativeSourceSize ?? source, reference,
+    const measuredFacts = measureGeneralImageOperationScene(source, captured.nativeSourceSize ?? source, reference,
       !!options.upscale || typeof document !== 'undefined');
-    if (!facts || reference && !facts.scene.logoReference) return false;
+    if (!measuredFacts || reference && !measuredFacts.scene.logoReference) return false;
+    const markRemoval = status.markRemoval && (sameFrameSize(measuredFacts.scene.native, measuredFacts.scene.working)
+      || captured.binding && canvas.readOperationCrop);
+    const facts = markRemoval ? { ...measuredFacts, scene: { ...measuredFacts.scene, markRemoval: true as const } } : measuredFacts;
 
     // The ordinary turn owns the model reservation and worker grant, including the original fallback permissions.
     const request: GeneralImageModelRequest = {
@@ -7361,7 +7366,19 @@ export function createGeneralImageTaskController(
     if (!current() || signal.aborted) return false;
     const active = beginRequest('experiment');
     try {
-      const draft = executeGeneralImageOperationPlan(plan, facts);
+      const remove = plan.operations[0];
+      let mark = null;
+      if (remove?.kind === 'remove-mark') {
+        const { prepareGeneralImageMarkRemoval } = await import('./generalImageOperationRemoval');
+        mark = await prepareGeneralImageMarkRemoval({ location: remove.parameters, facts, canvas, binding: captured.binding,
+          taskId: view.taskId!, signal, current, experiment: (request, signal) => {
+            set({ experiments: view.experiments + 1 });
+            return worker.experiment(request, signal);
+          },
+        });
+        if (!mark || !current()) return false;
+      }
+      const draft = executeGeneralImageOperationPlan(plan, facts, mark);
       const target = requestedGeneralImageFrameSize(currentRequestContract());
       if (!draft || target && (!draft.frame.requestedSize || !sameFrameSize(target, draft.frame.requestedSize))) return false;
       if (!current()) return false;

@@ -15,10 +15,12 @@ const plan = (...operations: GeneralImageOperation[]) => ({ kind: 'operation-pla
 
 describe('measured image operations', () => {
   it('shares the schema and parser boundary for every declared parameter and the plan limit', () => {
-    const schema = generalImageOperationPlanSchema(allDevOperationTestScene);
+    const schema = generalImageOperationPlanSchema({ ...allDevOperationTestScene, markRemoval: true, logoReference: false });
     const branch = schema.properties.proposal.anyOf[1]!;
     expect(branch.properties).toHaveProperty('operations.maxItems', GENERAL_IMAGE_MAX_OPERATIONS);
-    expect(branch.properties).toHaveProperty('operations.items.anyOf', Object.entries(GENERAL_IMAGE_OPERATIONS).map(([kind, operation]) => ({
+    const scene = { ...allDevOperationTestScene, markRemoval: true as const, logoReference: false };
+    expect(branch.properties).toHaveProperty('operations.items.anyOf', Object.entries(GENERAL_IMAGE_OPERATIONS)
+      .filter(([, operation]) => operation.available(scene)).map(([kind, operation]) => ({
       type: 'object', required: ['kind', 'parameters'], additionalProperties: false,
       properties: {
         kind: { type: 'string', enum: [kind] },

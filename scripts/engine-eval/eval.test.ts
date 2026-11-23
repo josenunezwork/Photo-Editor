@@ -58,6 +58,18 @@ import { buildAllSheetsAndSummary, oneRoundForecastCalibration } from './sheet';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
 
+it('requires a paired score and an immutable baseline image pin for a sandbox candidate', () => {
+  const id = 'sha256:' + 'b'.repeat(64);
+  const paired = ['--out', '/tmp/eval', '--screen', '--baseline', 'a/score.json', '--baseline-noise', 'b/score.json',
+    '--docker-image', 'worker:candidate', '--budget-micros', '6000000'];
+  expect(parseCliArgs(paired).baselineDockerImageId).toBeNull();
+  expect(parseCliArgs([...paired, '--baseline-docker-image-id', id])).toMatchObject({
+    baselineDockerImageId: id, dockerImage: 'worker:candidate',
+  });
+  expect(() => parseCliArgs([...paired, '--baseline-docker-image-id', 'worker:old'])).toThrow('immutable sha256 image ID');
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--baseline-docker-image-id', id])).toThrow('paired candidate score');
+});
+
 it('rejects a worker that silently lowers the requested critic model effort', () => {
   const options = parseCliArgs([
     '--out', '/tmp/eval', '--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--image-provider', 'openai',

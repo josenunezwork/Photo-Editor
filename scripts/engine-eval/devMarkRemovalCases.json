@@ -1,0 +1,98 @@
+[
+  {
+    "id": "R01-grey-grille-price-tag",
+    "photo": "lockers/92-vented-single-tier-3wide-71368gy-u_f.jpg",
+    "center": [0.45, 0.64],
+    "mark": "price-tag",
+    "color": [249, 208, 34],
+    "goal": "Remove the yellow price tag from the gray vented door. Keep the grille holes and the finish around it."
+  },
+  {
+    "id": "R02-tan-grille-sticker",
+    "photo": "lockers/97-vented-triple-tier-3wide-73355tn-u_f.jpg",
+    "center": [0.43, 0.53],
+    "mark": "round-sticker",
+    "color": [134, 38, 165],
+    "goal": "Can you remove the purple sticker off the tan locker grille? Leave the other doors alone."
+  },
+  {
+    "id": "R03-blue-door-joins-stock-label",
+    "photo": "lockers/59-High_School_3_Tier.jpg",
+    "center": [0.73, 0.61],
+    "mark": "stock-label",
+    "color": [234, 103, 52],
+    "goal": "Take the orange stock sticker off the blue locker doors. The door joins should carry through."
+  },
+  {
+    "id": "R04-wood-door-seam-price-tag",
+    "photo": "lockers/60-Business_Lockers2.jpg",
+    "center": [0.36, 0.41],
+    "mark": "price-tag",
+    "color": [41, 141, 75],
+    "goal": "Remove the green price tag covering the wood door seam. Keep the grain and the seams as they were."
+  },
+  {
+    "id": "R05-cubby-trim-sale-mark",
+    "photo": "lockers/67-band-room-1.jpg",
+    "center": [0.35, 0.51],
+    "mark": "round-sticker",
+    "color": [248, 224, 59],
+    "goal": "Remove the little yellow sale sticker on the blue cubbies. Keep all the cubby openings."
+  },
+  {
+    "id": "R06-wood-panel-inventory-label",
+    "photo": "lockers/72-Country_Club_2.jpg",
+    "center": [0.42, 0.62],
+    "mark": "stock-label",
+    "color": [55, 103, 165],
+    "goal": "Erase the blue inventory sticker from the locker fronts and leave the vertical grain and panel joins."
+  },
+  {
+    "id": "R07-mailbox-vents-sale-mark",
+    "photo": "mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg",
+    "center": [0.48, 0.52],
+    "mark": "round-sticker",
+    "color": [214, 30, 61],
+    "goal": "Remove the red sale sticker over the mailbox vents. Keep the original vent pattern."
+  },
+  {
+    "id": "R08-brushed-lock-parts-label",
+    "photo": "mailboxes/24-tenant-parcel-lock-cylinder-for-outdoor-parcel-locker-door-w.jpg",
+    "center": [0.53, 0.58],
+    "mark": "stock-label",
+    "color": [236, 122, 27],
+    "goal": "Get rid of the orange parts sticker on the lock cylinder. Leave the actual lock and its metal finish."
+  },
+  {
+    "id": "R09-ribbed-metal-price-tag",
+    "photo": "mailboxes/23-aluminum-mailbox-1-door-rack-ladder-system.jpg",
+    "center": [0.59, 0.55],
+    "mark": "price-tag",
+    "color": [59, 42, 160],
+    "goal": "Remove the purple price tag from the ribbed aluminum door. Keep the ribs in the metal."
+  },
+  {
+    "id": "R10-white-margin-sticker",
+    "photo": "mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg",
+    "center": [0.92, 0.16],
+    "mark": "round-sticker",
+    "color": [211, 32, 62],
+    "goal": "Remove the red sticker from the white margin above the window sample. Leave the sample and the logo alone."
+  },
+  {
+    "id": "R11-see-through-shop-caption",
+    "photo": "lockers/86-designer-triple-tier-3wide-33365gry_f.jpg",
+    "center": [0.67, 0.43],
+    "mark": "overlay-text",
+    "color": [226, 28, 68],
+    "goal": "Remove the see-through red SALE text from the gray lockers. The handles and doors must stay as they are."
+  },
+  {
+    "id": "R12-see-through-inventory-caption",
+    "photo": "mailboxes/02-recessed-mounted-4c-horizontal-mailbox-6-door-high-unit-23-7.jpg",
+    "center": [0.47, 0.56],
+    "mark": "overlay-text",
+    "color": [25, 64, 223],
+    "goal": "Please remove the blue translucent SALE lettering across the aluminum mailboxes. Keep the product detail underneath."
+  }
+]
