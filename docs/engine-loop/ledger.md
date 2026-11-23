@@ -1335,3 +1335,52 @@ Accept this integrated candidate only if all of the following hold on the protoc
 - **No unexplained family regression:** zero family regression alarms in development or fresh cohorts, except confirmed judge noise on byte-identical outputs (`catalogueAgainstA2AndB2[0].judgeNoiseOnIdenticalOutputs`).
 - **Matched-draft non-inferiority:** the both-delivered paired difference is not below **−0.02** rubric points.
 - **Validity and spend bounds:** ≤ 5% terminal model or transport refusals, zero open reservations, zero fail-closed charges, no single edit settling above $0.50, and combined spend within the $10 reservation cap / $9 settled stop. Typed local skills remain `review-required` until individual skill coverage and agreement satisfy their separate promotion rule.
+
+## Integrated v2 portability check with agy Gemini (`gemini-4-neon`), 2026-11-23
+
+This is a portability check proving the integrated v2 engine (`cx/v2int1`) works end to end with `agy-cli` Gemini as planner, critic, and judge when Codex is unavailable. It is **not** an acceptance score, does not compare against Main A2, and claims no quality gain. No held-out fixtures were opened and zero Codex processes were started.
+
+### 1. Plan-only typed operation admission over all 77 development requests (`$0` spent)
+
+`scripts/engine-eval/smokeOperationAdmission.ts` was extended to support `--planner-provider agy-cli` (pinned at launch via `installedPlannerProfile` against installed `agy 1.5.15`, `gemini-4-neon` pool at `low` effort -> `gemini-4-neon-low`, matching `resolveAgyCliRoutes` and comparable to Sol low).
+
+- **Initial run (before fix):** admitted **73/77 (94.8%)**. Four concurrent `E15-ten-photo-catalogue` turns (members 2, 4, 5, 6) failed simultaneously at the same millisecond with `agy-cli:process:protocol-error` after member 2 retried an `invalid-proposal` turn while four warm sessions shared one ACP server. Root causes: (1) `agyCliProvider.ts` did not close one-shot `operationScene` sessions after admission, filling `MAX_WARM_SESSIONS = 4`; (2) `agyCliProcess.ts` discarded `turn.errorText` on failure and timed out `session/close` at 2,000 ms under 4-way concurrency; and (3) a single shared-server `protocol-error` tore down the warm server and aborted all concurrent sibling turns with zero retry.
+- **General fixes landed (`c77d93a6f`):** recorded sanitized `errorDetail` on `AgyProcessReceipt` and forwarded it on refusal; closed one-shot `operationScene` ACP sessions on admission; raised `WARM_SESSION_CLOSE_TIMEOUT_MS` to 3,500 ms; and added a single fresh-server retry on clean non-auth, non-quota, zero-permission-denial `protocol-error` (preserving fail-closed behavior for auth, quota, permission denials, uncertain cleanup, and persistent errors).
+- **Post-fix run (`.tmp/agyplan1/admission-agy-low-v2.jsonl`):** admitted **77/77 (100.0%)**, **0 protocol errors**, **0 refusals**. Forty-seven replies proposed `operation-plan` (**43 covered** by local execution + checks; 4 `remove-mark` plans fell back to the legacy path: `T8-badge-65`, `F01-corner-specks`, `F03-left-edge-smudge`, `R12-see-through-inventory-caption`), and 30 returned `operation-cannot` (**43 covered / 34 fall-through**).
+
+| Family | Requests | Admitted | Plans | Covered | Fall-through | agy Neon low median s / tokens | Recorded Sol low median s / tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| background | 4 | 4 | 1 | 1 | 3 | 5.402 / 22,766 | 3.691 / 14,807 |
+| catalogue | 10 | 10 | 8 | 8 | 2 | 11.694 / 17,985 | 3.368 / 9,648 |
+| color-variant | 6 | 6 | 0 | 0 | 6 | 5.433 / 18,054 | 2.947 / 10,402 |
+| composite | 5 | 5 | 0 | 0 | 5 | 5.586 / 21,782 | 18.484 / 13,719 |
+| exposure | 2 | 2 | 0 | 0 | 2 | 6.080 / 16,014 | 2.913 / 7,833 |
+| framing | 8 | 8 | 7 | 7 | 1 | 10.418 / 17,533 | 3.482 / 9,270 |
+| glass | 7 | 7 | 0 | 0 | 7 | 5.391 / 16,190 | 3.448 / 8,246 |
+| mark-removal | 12 | 12 | 12 | 11 | 1 | 11.232 / 16,845 | 3.381 / 8,614 |
+| old-badge | 8 | 8 | 8 | 6 | 2 | 5.493 / 16,220 | 2.708 / 8,026 |
+| overlay-text | 11 | 11 | 7 | 6 | 5 | 13.554 / 19,203 | 4.065 / 10,431 |
+| straighten | 1 | 1 | 1 | 1 | 0 | 11.410 / 17,176 | 5.500 / 8,675 |
+| upscale | 3 | 3 | 3 | 3 | 0 | 7.924 / 16,882 | 2.464 / 8,420 |
+
+Overall admitted median: **9.254 s / 17,587 tokens**. Checked plans (`n=43`): **10.632 s / 17,275 tokens** (vs Sol low **3.295 s / 9,276 tokens**, ~3.2× slower, ~1.86× tokens). Fall-throughs (`n=34`): **5.819 s / 18,054 tokens** (vs Sol low **3.414 s / 9,680 tokens**, ~1.7× slower, ~1.86× tokens).
+
+### 2. Live 25-task development portability run (`agy-cli` planner/critic, standalone `--agy-judge`)
+
+Ran 25 development tasks (7 canaries + 6 framing-only `D-frame-*` + 12 removal `R01..R12`), 1 repeat, 4 workers, 1,200 s task limit, 600 s planner-turn limit, Node 24.20.0, Docker `gimpshop/general-image-worker:cx-lama1-v4`, planner and critic `agy-cli` `gemini-4-neon-low`, standalone Gemini-only `--agy-judge` (`gemini-4-neon-medium` + deterministic measures; zero Sol escalation, `hasQualificationEvidence` remains `false`), OpenAI `gpt-image-2.6-sunburst` with $0.50 reservations, $3.00 reservation cap, and $2.50 settled stop (`.tmp/agyplan1/live-run`).
+
+| Cohort | Delivered / planned | Ready | Gemini-judge pass | Rubric checks (mean) | Median 1st draft | Median total | Paid edits / settled | Refusals / turn errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dev canaries (7) | 7/7 | 7 | 7/7 | 21/21 (1.0000) | 21.87 s | 74.31 s | 0 / $0.000000 | 0 / 0 |
+| Framing-only (6) | 6/6 | 2 | 5/6 | 17/18 (0.9444) | 0.59 s | 63.02 s | 0 / $0.000000 | 0 / 0 |
+| Removal dev (12) | 12/12 | 11 | 7/12 | 30/36 (0.8333) | 13.05 s | 139.41 s | 7 / $0.379601 | 0 / 0 |
+| **Total (25)** | **25/25** | **20** | **19/25** | **68/75 (0.9067)** | **11.38 s** | **116.08 s** | **7 / $0.379601** | **0 / 0** |
+
+- **Spend & process hygiene:** Settled **$0.379601** across 7 OpenAI edits (largest edit **$0.054338**), **$0.000000** held, **0** fail-closed charges. `--observe-cli-processes` recorded **1,248 samples**, **0 sample errors**, **4 `agy-acp` warm servers** (0 warm restarts), and **0 `codex` processes**.
+- **Engine & judge tokens / latency:** Planner 78 turns (median 17.17 s, 3,938,272 input [62.0% cached], 137,927 output); critic 62 turns (median 26.07 s, 1,748,555 input [28.6% cached], 137,822 output); combined engine 5,962,576 tokens (238,503/trial). Gemini judge: 25 calls (`sol=0`), 378,312 input (45.1% cached), 24,707 output.
+- **Findings affecting Gemini as a fallback provider:**
+  1. **On-device framing review-before-Ready false `revise` (product bug exposed by Gemini critic):** All 6 `D-frame-*` tasks produced on-device drafts in 0.51–1.00 s (5/6 passing judge 3/3), but Turn 1 critic rejected all 6 because their review context reported `0.00/255` measured target change against a `2.0/255 minimum for general image edit` rule. That triggered unnecessary legacy fallback: 3 resize tasks ended `phase=unsupported` (while still delivering their passing draft), `D-frame-square` fell back and removed an unrequested corner logo (2/3 FAIL), and `D-frame-gray` spent 15 turns / 895k tokens / 415.8 s reaching `ready`.
+  2. **Executable profile pin lag:** `AGY_CLI_PROFILE` (`scripts/generalImageWorker/agyCliProcess.ts`) is still pinned to `agy 1.5.13` while the installed CLI is `1.5.15`; without `planner-executable-profile: installed` in `engine.json`, startup rejects the binary.
+  3. **Model-slug vs effort check in `run.ts`:** Passing `--planner-model gemini-4-neon-high` with `--require-ready-workers` fails startup readiness because `resolveAgyCliRoutes` strips `-high` to `gemini-4-neon-low` under default per-route `low` effort while `run.ts` checks exact string equality.
+  4. **Latency:** Even at `low` effort, critic turns took median 26.07 s and typed plans 1.7–3.2× Sol low; keepable-on-arrival masks most latency at the screen, but fixing the on-device framing critic delta rule is needed to avoid 40–415 s fallback loops.
+- **Verification:** Node 24.20.0 `npm run typecheck` and `npm run typecheck:scripts` passed; `scripts/generalImageWorker` (179 files, 2,467 tests) plus evaluator judge/CLI suites (`candidateJudge.test.ts`, `eval.test.ts`, `sequentialScore.test.ts`, `canaryScore.test.ts` — 4 files, 70 tests) passed **2,537/2,537** tests across **183** files.
