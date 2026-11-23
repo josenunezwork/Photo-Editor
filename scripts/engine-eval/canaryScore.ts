@@ -21,7 +21,7 @@ async function readPrivateJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(await resolvePrivateEvalFile(path, 'Held-out baseline evidence'), 'utf8')) as unknown;
 }
 
-async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiPath: string) {
+async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiPath: string | null) {
   const root = await realpath(join(dirname(arm.scoreFile), 'heldout'));
   if (root !== join(dirname(arm.scoreFile), 'heldout') || ((await stat(root)).mode & 0o077) !== 0
     || await realpath(join(root, 'runs')) !== join(root, 'runs')) {
@@ -33,6 +33,22 @@ async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiP
     throw new Error('Held-out baseline receipts are incomplete or differ from score.json.');
   }
 
+  const gemini = new Set<string>();
+  const geminiChecks = new Map<string, readonly CalibrationCheck[]>();
+  if (geminiPath === null) {
+    if (!trials.every(hasQualificationEvidence)) throw new Error('Registered main receipts need both qualification judges.');
+    const solPass = new Set<string>();
+    for (const { item, record } of trials) {
+      const evidence = record.judge?.candidateEvidence;
+      if (!record.resultFile || record.modelRefusal || !evidence) continue;
+      const passes = (call: typeof evidence.sol) => evidence.measures.every(check => check.pass)
+        && (call?.checks.every(check => check.label === 'pass') ?? true);
+      if (passes(evidence.sol)) solPass.add(item.runKey);
+      if (passes(evidence.gemini)) gemini.add(item.runKey);
+    }
+    return { solPass, gemini, geminiChecks, trials, root, embeddedConsensus: true };
+  }
+
   const keys = new Set(items.map(item => item.runKey));
   const votes = new Map<string, Record<string, unknown>>();
   const raw = await readFile(await resolvePrivateEvalFile(geminiPath, 'Held-out Gemini replay'), 'utf8');
@@ -41,8 +57,6 @@ async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiP
     if (!isRecord(row) || typeof row.key !== 'string') throw new Error('Invalid saved Gemini verdict.');
     if (keys.has(row.key)) votes.set(row.key, row);
   }
-  const gemini = new Set<string>();
-  const geminiChecks = new Map<string, readonly CalibrationCheck[]>();
   for (const { item, record } of trials) {
     if (!record.resultFile) continue;
     const vote = votes.get(item.runKey);
@@ -64,7 +78,7 @@ async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiP
       gemini.add(item.runKey);
     }
   }
-  return { sol, gemini, geminiChecks, trials, root };
+  return { solPass: new Set([...sol].filter(([, observation]) => observation.pass).map(([key]) => key)), gemini, geminiChecks, trials, root, embeddedConsensus: false };
 }
 
 export async function readHeldoutTaskPassCounts(
@@ -74,18 +88,20 @@ export async function readHeldoutTaskPassCounts(
 }
 
 export async function readHeldoutBaselineEvidence(
-  directory: string, items: readonly EvalQueueItem[], a: Arm, b: Arm,
+  directory: string | null, items: readonly EvalQueueItem[], a: Arm, b: Arm,
 ) {
   if (!items.length || items.some(item => evalTaskSplit(item.task) !== 'heldout')) {
     throw new Error('Private tier registration requires the complete held-out trial keys.');
   }
-  const binding = await readPrivateJson(join(directory, 'gemini-transport.json'));
-  if (!isRecord(binding) || binding.model !== CALIBRATION_MODELS['agy-cli'] || binding.votesPerOutput !== 1) {
-    throw new Error('Held-out tier registration requires the saved Gemini replay binding.');
+  if (directory !== null) {
+    const binding = await readPrivateJson(join(directory, 'gemini-transport.json'));
+    if (!isRecord(binding) || binding.model !== CALIBRATION_MODELS['agy-cli'] || binding.votesPerOutput !== 1) {
+      throw new Error('Held-out tier registration requires the saved Gemini replay binding.');
+    }
   }
   const arms = await Promise.all([
-    readHeldoutArm(a, items, join(directory, 'gemini-main-a.jsonl')),
-    readHeldoutArm(b, items, join(directory, 'gemini-main-b.jsonl')),
+    readHeldoutArm(a, items, directory === null ? null : join(directory, 'gemini-main-a.jsonl')),
+    readHeldoutArm(b, items, directory === null ? null : join(directory, 'gemini-main-b.jsonl')),
   ] as const);
   const counts = new Map<string, TaskPassCounts>();
   const repeats = new Map<string, EvalQueueItem[]>();
@@ -99,11 +115,11 @@ export async function readHeldoutBaselineEvidence(
     const id = photos[0]!.task.id;
     const [sol, gemini] = counts.get(id) ?? [0, 0];
     counts.set(id, [
-      sol + arms.filter(arm => photos.every(photo => arm.sol.get(photo.runKey)?.pass)).length,
+      sol + arms.filter(arm => photos.every(photo => arm.solPass.has(photo.runKey))).length,
       gemini + arms.filter(arm => photos.every(photo => arm.gemini.has(photo.runKey))).length,
     ]);
   }
-  return { counts, main: arms[0] };
+  return { counts, main: arms[0], comparison: arms[1] };
 }
 
 export async function scoreHeldoutBaselineConsensus(
@@ -111,6 +127,7 @@ export async function scoreHeldoutBaselineConsensus(
 ) {
   const keys = new Set(items.map(item => item.runKey));
   const trials = archive.trials.filter(row => keys.has(row.item.runKey));
+  if (archive.embeddedConsensus) return scoreRubricReceipts(trials);
   const measured = await applyArchiveMeasurements(trials, row => readScoreTrialImages(archive.root, row, false));
   return scoreRubricReceipts(measured.rows.map(row => {
     const { record, item } = row;

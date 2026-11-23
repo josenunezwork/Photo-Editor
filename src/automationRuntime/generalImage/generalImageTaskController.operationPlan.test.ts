@@ -85,6 +85,27 @@ it('shows a keepable draft before one routine critic decides whether it is ready
   run.controller.dispose();
 });
 
+it('uses the negotiated larger critic overviews for a measured draft on a different grid', async () => {
+  const run = fixture(() => compound);
+  const base = operationTestPhoto(true);
+  const pixels = await run.upscale(base, { width: 640, height: 600 });
+  const status = await run.worker.status(new AbortController().signal);
+  vi.mocked(run.worker.status).mockResolvedValue({ ...status, namedContinuation: true,
+    qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } });
+  await run.start(compoundGoal, { assets: [{ ...base, ...pixels }] });
+  const [planner, critic] = run.propose.mock.calls.map(([request]) => request);
+  expect(planner?.operationScene?.working).toEqual({ width: 640, height: 600 });
+  expect(critic?.previews).toEqual([
+    expect.objectContaining({ role: 'source', width: 640, height: 600 }),
+    expect.objectContaining({ role: 'candidate', width: 600, height: 600 }),
+  ]);
+  expect(critic?.qualityEvidence).toBeUndefined();
+  expect(critic?.remainingInspections).toBe(0);
+  expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(critic)))?.previews).toHaveLength(2);
+  expect(run.controller.getSnapshot().phase).toBe('ready');
+  run.controller.dispose();
+});
+
 it('passes a cited defect to the existing planner without marking the draft ready', async () => {
   const issue = 'The replacement has a visible rim.';
   const run = fixture(() => compound, false, false, () => ({ kind: 'critique', verdict: 'revise', summary: 'One defect remains.', issues: [issue] }));

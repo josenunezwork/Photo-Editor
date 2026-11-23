@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { planEvalQueueItems } from './evalPlan';
 import { judgeCacheIdentity } from './judgeCache';
+import type { EvalReportTrial } from './report';
 import { matchesScoreTrial, readScoreTrialImages, readScoreTrials } from './scoreArchive';
 import { EVAL_TASK_SETS } from './types';
 import { loadEvalTaskSelection } from './tasks';
@@ -75,6 +77,56 @@ export function compareCatalogueJudgeInputs(input: {
     disagreements,
     missingFromA: [...idsB].filter(id => !idsA.has(id)).sort(),
     missingFromB: [...idsA].filter(id => !idsB.has(id)).sort(),
+  };
+}
+
+export async function auditCatalogueReceipts(
+  candidate: readonly EvalReportTrial[], main: readonly EvalReportTrial[], candidateRoot: string, mainRoot: string, devOnly: boolean,
+) {
+  const baseline = new Map(main.map(row => [row.item.runKey, row]));
+  const rows = candidate.filter(row => row.item.task.category === 'catalogue');
+  let bothDelivered = 0;
+  let bothUndelivered = 0;
+  let exactInputsAndPng = 0;
+  let exactPairsWithJudgeDisagreement = 0;
+  let complete = true;
+  for (const row of rows) {
+    const reference = baseline.get(row.item.runKey);
+    if (!reference || !matchesScoreTrial(row) || !matchesScoreTrial(reference)) {
+      complete = false;
+      continue;
+    }
+    if (!row.record?.resultFile && !reference.record?.resultFile) {
+      bothUndelivered++;
+      continue;
+    }
+    if (!row.record?.resultFile || !reference.record?.resultFile) continue;
+    bothDelivered++;
+    const images = await Promise.all([
+      readScoreTrialImages(mainRoot, reference, devOnly), readScoreTrialImages(candidateRoot, row, devOnly),
+    ]).catch(() => null);
+    if (!images) { complete = false; continue; }
+    const files = await Promise.all([
+      readFile(join(mainRoot, reference.record.resultFile)), readFile(join(candidateRoot, row.record.resultFile)),
+    ]).catch(() => null);
+    if (!files) { complete = false; continue; }
+    const [mainImages, candidateImages] = images;
+    const [mainPng, candidatePng] = files;
+    const evidence = compareCatalogueJudgeInputs({
+      runKey: row.item.runKey, taskA: reference.item.task, taskB: row.item.task,
+      sourceA: mainImages.source, resultA: mainImages.result, sourceB: candidateImages.source, resultB: candidateImages.result,
+      recordA: reference.record, recordB: row.record,
+    });
+    if (evidence.exactBoundInputs && mainPng.equals(candidatePng)) {
+      exactInputsAndPng++;
+      if (evidence.disagreements.length) exactPairsWithJudgeDisagreement++;
+    }
+    if (row.record.modelRefusal || reference.record.modelRefusal || !row.record.judge || !reference.record.judge
+      || evidence.missingFromA.length || evidence.missingFromB.length) complete = false;
+  }
+  return {
+    pairs: rows.length, bothDelivered, bothUndelivered, exactInputsAndPng, exactPairsWithJudgeDisagreement, complete,
+    judgeNoiseOnIdenticalOutputs: complete && bothUndelivered + exactInputsAndPng === rows.length && exactPairsWithJudgeDisagreement > 0,
   };
 }
 

@@ -1,6 +1,11 @@
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { EvalTaskDefinition, EvalTaskRunRecord } from './types';
-import { compareCatalogueJudgeInputs } from './catalogueJudgeComparability';
+import { auditCatalogueReceipts, compareCatalogueJudgeInputs } from './catalogueJudgeComparability';
+import { writePngRgba } from './imageIo';
+import type { EvalQueueItem } from './evalPlan';
 
 const task: EvalTaskDefinition = {
   id: 'E15-ten-photo-catalogue',
@@ -136,4 +141,31 @@ it('includes the prompt and rubric in the bound identity', () => {
   });
 
   expect(result).toMatchObject({ exactBoundInputs: false, sameTask: false, sameSource: true, sameResult: true });
+});
+
+it('requires byte-identical outputs and complete verdicts to explain an alarm', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'catalogue-comparison-')));
+  try {
+    const a = join(root, 'main');
+    const b = join(root, 'candidate');
+    const main = record(true);
+    const candidate = record(false);
+    const item = { task, runKey: main.runKey, runTag: main.runTag, photoIndex: 0 } as EvalQueueItem;
+    for (const arm of [a, b]) {
+      await mkdir(join(arm, 'runs', main.runKey), { recursive: true });
+      await writePngRgba(join(arm, main.sourceFile), image(1));
+      await writePngRgba(join(arm, main.resultFile!), image(2));
+    }
+    const compare = (candidateRecord: EvalTaskRunRecord) => auditCatalogueReceipts(
+      [{ item, record: candidateRecord }], [{ item, record: main }], b, a, true,
+    );
+    expect(await compare(candidate)).toMatchObject({
+      pairs: 1, bothDelivered: 1, exactInputsAndPng: 1, exactPairsWithJudgeDisagreement: 1, judgeNoiseOnIdenticalOutputs: true,
+    });
+    expect(await compare({ ...candidate, resultFile: null })).toMatchObject({ judgeNoiseOnIdenticalOutputs: false });
+    await writePngRgba(join(b, main.resultFile!), image(3));
+    expect(await compare(candidate)).toMatchObject({ exactInputsAndPng: 0, judgeNoiseOnIdenticalOutputs: false });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
