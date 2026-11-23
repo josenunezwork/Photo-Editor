@@ -122,6 +122,13 @@ export async function readHeldoutBaselineEvidence(
   return { counts, main: arms[0], comparison: arms[1] };
 }
 
+export async function readEmbeddedHeldoutBaseline(arm: Arm, items: readonly EvalQueueItem[]) {
+  if (!items.length || items.some(item => evalTaskSplit(item.task) !== 'heldout')) {
+    throw new Error('Private qualification requires the complete held-out trial keys.');
+  }
+  return readHeldoutArm(arm, items, null);
+}
+
 export async function scoreHeldoutBaselineConsensus(
   archive: Awaited<ReturnType<typeof readHeldoutArm>>, items: readonly EvalQueueItem[],
 ) {

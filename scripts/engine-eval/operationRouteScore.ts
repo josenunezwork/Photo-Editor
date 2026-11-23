@@ -59,13 +59,14 @@ function measuredReview(rows: readonly EvalReportTrial[], scores: ReadonlyMap<st
     const review = record!.plannerTurns.find(turn => turn.role === 'critic' && turn.reviewedCandidateIds?.some(id => ids.has(id)));
     return review ?? [];
   });
+  const delivered = routed.filter(({ record }) => Boolean(record?.resultFile && !record.modelRefusal));
   const ready = routed.filter(({ record }) => record!.finalPhase === 'ready'
     && record!.candidates.some(candidate => candidate.id === record!.selectedCandidateId
       && candidate.measuredRoute === route && candidate.review === 'accepted'));
   const judged = ready.filter(row => scores.get(row.item.runKey)?.judged);
   const judgePass = judged.filter(row => scores.get(row.item.runKey)?.pass).length;
   return {
-    routed: routed.length, reviewed: reviewed.length, ready: ready.length, judgedReady: judged.length, judgePass,
+    routed: routed.length, delivered: delivered.length, reviewed: reviewed.length, ready: ready.length, judgedReady: judged.length, judgePass,
     readyPrecision: judged.length ? judgePass / judged.length : null,
     medianCriticMs: median(reviewed.map(turn => turn.durationMs)),
     medianCriticTokens: median(reviewed.flatMap(turn => turn.usage ? [turn.usage.inputTokens + turn.usage.outputTokens] : [])),

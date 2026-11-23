@@ -7,7 +7,7 @@ import { buildEvalReport } from './report';
 import { parseCliArgs, runTaskQueue } from './run';
 import { matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
 import { compareRubricScores, rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
-import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom } from './sequentialScore';
+import { evaluateDevLook, heldoutScoreOutcome, MATCHED_DRAFT_MARGIN, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom, singleMainBaseline, singleMainHeldoutOutcome } from './sequentialScore';
 import { ASSUMED_CANARY_EVIDENCE, devTierRegistry, tieredCandidateItems } from './taskTiers';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskRunRecord } from './types';
@@ -68,6 +68,53 @@ it('matches each phase to the same expanded main arms and keeps the fresh schedu
     .toMatchObject({ split: 'dev', screen: false, qualifyHeldout: false, extendedCohorts: true, comparisonMain });
   expect(parseCliArgs([...args, '--out', '/tmp/fresh/heldout', '--qualify-heldout']))
     .toMatchObject({ split: 'heldout', qualifyHeldout: true, extendedCohorts: true, heldoutGeminiReplay: null, comparisonMain });
+});
+
+it('limits a single-main comparison to screen, sequential dev-only and standalone fresh qualification', () => {
+  const comparison = [
+    '--single-main', '--extended-cohorts', '--agy-judge', '--removal-dev', '/tmp/marked',
+    '--baseline', '/tmp/a/score.json', '--comparison-main', 'a'.repeat(40), '--docker-image', 'toolkit',
+    '--baseline-docker-image-id', `sha256:${'b'.repeat(64)}`, '--operation-plan-effort', 'medium',
+    '--evaluate-local-skills', '--bounded-verifier', '--budget-micros', '10000000', '--settled-stop-micros', '9000000',
+  ];
+  const dev = ['--out', '/tmp/lane/dev', ...comparison];
+  expect(parseCliArgs(['--screen', ...dev])).toMatchObject({
+    singleMain: true, screen: true, split: 'dev', repeats: 1, evaluateLocalSkills: true, boundedVerifier: true,
+  });
+  expect(parseCliArgs(['--score', '--dev-only', ...dev])).toMatchObject({
+    singleMain: true, screen: false, split: 'dev', repeats: 3, evaluateLocalSkills: true, boundedVerifier: true,
+  });
+  expect(parseCliArgs(['--qualify-heldout', '--out', '/tmp/lane/fresh/heldout', ...comparison])).toMatchObject({
+    singleMain: true, qualifyHeldout: true, split: 'heldout', repeats: 3, evaluateLocalSkills: true, boundedVerifier: true,
+  });
+  expect(() => parseCliArgs(['--score', ...dev])).toThrow('--single-main requires');
+  expect(() => parseCliArgs(['--screen', ...dev, '--baseline-noise', '/tmp/b/score.json'])).toThrow('one --baseline');
+  expect(() => parseCliArgs(['--screen', ...dev.filter(arg => arg !== '--extended-cohorts')])).toThrow('registered extended candidate');
+});
+
+it('uses one main archive for scores and the historical A/B noise floor for single-main screen and sequential looks', async () => {
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan).slice(0, 12);
+  const scores = (value: number) => new Map(items.map(item => [item.runKey, observation(value)]));
+  const a = scores(0.5);
+  const baseline = singleMainBaseline(items, a, []);
+  expect(baseline.observations).toBe(a);
+  expect(baseline.detectableDifference).toBeCloseTo(0.0384 * Math.sqrt(174 / items.length));
+  const screenLook = evaluateDevLook(items, baseline, scores(0.54), 'screen');
+  expect(screenLook.decision).toBe('promote');
+  expect(screenLook.standardError).toBe(baseline.standardError);
+  expect(screenLook.difference).toBeCloseTo(0.04);
+  const seqLook = evaluateDevLook(items, baseline, scores(0.70), SCORE_LOOKS[3]);
+  expect(seqLook.decision).toBe('efficacy');
+});
+
+it('requires the fresh matched-draft estimate to meet the -0.02 margin as well as a positive all-request interval', () => {
+  expect(MATCHED_DRAFT_MARGIN).toBe(-0.02);
+  const fresh = { matched: 108, planned: 108, allRequests: { interval: [0.001, 0.1] as const } };
+  expect(singleMainHeldoutOutcome(fresh, -0.02)).toBe('qualified');
+  expect(singleMainHeldoutOutcome(fresh, -0.021)).toBe('matched-draft-regression');
+  expect(singleMainHeldoutOutcome(fresh, null)).toBe('heldout-inconclusive');
+  expect(singleMainHeldoutOutcome({ ...fresh, allRequests: { interval: [0, 0.1] } }, 0.05)).toBe('heldout-inconclusive');
 });
 
 it('locks look boundaries to drained repeat groups and keeps catalogue photos together', async () => {

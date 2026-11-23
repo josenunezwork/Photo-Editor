@@ -32,6 +32,11 @@ export function summarizeBoundedVerifierScore(
     && item.task.rubric.every(check => record.judge!.checks.some(verdict => verdict.id === check.id)));
   const passing = withVerdicts.filter(({ item, record }) =>
     item.task.rubric.every(check => record?.judge?.checks.find(verdict => verdict.id === check.id)?.pass)).length;
+  const allReady = trials.filter(({ record }) => record?.finalPhase === 'ready' && record.resultFile && !record.modelRefusal);
+  const allReadyJudged = allReady.filter(({ item, record }) => record?.judge?.error === null
+    && item.task.rubric.every(check => record.judge!.checks.some(verdict => verdict.id === check.id)));
+  const allReadyPassing = allReadyJudged.filter(({ item, record }) =>
+    item.task.rubric.every(check => record?.judge?.checks.find(verdict => verdict.id === check.id)?.pass)).length;
   const baseline = scoreRubricReceipts(uncontestedRows(main));
   const candidate = scoreRubricReceipts(eligible);
   const families = [...new Set(eligible.map(row => row.item.task.category))].sort().map(family => ({
@@ -44,6 +49,7 @@ export function summarizeBoundedVerifierScore(
   const turns = trials.flatMap(({ record }) => record?.plannerTurns.filter(turn => turn.boundedVerification) ?? []);
   return {
     ready: { eligible: ready.length, judged: withVerdicts.length, passing, precision: withVerdicts.length ? passing / withVerdicts.length : null },
+    allChecksReady: { ready: allReady.length, judged: allReadyJudged.length, passing: allReadyPassing, precision: allReadyJudged.length ? allReadyPassing / allReadyJudged.length : null },
     families,
     glass: {
       stopped: glass.length,

@@ -108,6 +108,19 @@ interface PooledBaseline {
   readonly weightScale: number;
 }
 
+export function singleMainBaseline(
+  items: readonly EvalQueueItem[], observations: ReadonlyMap<string, RubricObservation>, assumedCanaries: readonly AssumedCanaryScore[],
+): PooledBaseline {
+  // The historical Sol Main A/B table used 174 development trials with detectable difference 0.0384.
+  // Main A2 supplies paired baseline scores; the earlier pair supplies the noise floor without the sqrt(0.75) pooling factor.
+  const detectableDifference = 0.0384 * Math.sqrt(174 / items.length);
+  const clusters = [...pairedPhotoDifferences(items, observations, observations, false).values()];
+  return {
+    observations, detectableDifference, standardError: detectableDifference / DETECTABLE_DIFFERENCE_MULTIPLIER,
+    trials: items.length, assumedCanaries, weightScale: canaryWeightScale(items, clusters, assumedCanaries),
+  };
+}
+
 export type DevDecision = 'continue' | 'futility' | 'efficacy' | 'inconclusive' | 'promote';
 export type ScreenLook = 'screen' | 'historical-screen';
 
@@ -179,4 +192,15 @@ export function heldoutScoreOutcome(fresh: {
   if (!fresh || fresh.matched !== fresh.planned || !bounds) return 'heldout-inconclusive';
   if (bounds[0] > 0) return 'qualified';
   return bounds[1] < 0 ? 'heldout-regression' : 'heldout-inconclusive';
+}
+
+export const MATCHED_DRAFT_MARGIN = -0.02;
+
+export function singleMainHeldoutOutcome(
+  fresh: Parameters<typeof heldoutScoreOutcome>[0], matchedDraftDifference: number | null,
+) {
+  const outcome = heldoutScoreOutcome(fresh, true);
+  if (outcome !== 'qualified') return outcome;
+  if (matchedDraftDifference === null) return 'heldout-inconclusive';
+  return matchedDraftDifference < MATCHED_DRAFT_MARGIN ? 'matched-draft-regression' : outcome;
 }
