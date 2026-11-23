@@ -45,14 +45,17 @@ import {
   createLoopbackPortRouter,
   createEvalQuotaStop,
   detectAgyQuotaBlock,
+  expectedEvalRouteModel,
   extractImageEditUpstreamFailure,
   formatModelTurnError,
   loopbackHttpFetch,
   parseCliArgs,
   planEvalQueueItems,
   requireExactEvalRoutes,
+  requireReadyEvalWorkerRoutes,
   runTaskQueue,
 } from './run';
+import { createAgyCliRoutingPolicy } from '../generalImageWorker/agyCliProvider';
 import { classifyEvalCliProcess } from './processObservation';
 import { buildAllSheetsAndSummary, oneRoundForecastCalibration } from './sheet';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
@@ -105,6 +108,56 @@ it('rejects a worker that silently lowers the requested critic model effort', ()
   expect(() => requireExactEvalRoutes(status, {
     ...options, plannerModel: policy.routine.model, criticModel: policy.critic.model,
   })).toThrow('Bench requires image service openai');
+});
+
+it('matches agy-cli suffixed --planner-model against per-route resolved family and effort while rejecting wrong family or effort', () => {
+  expect(expectedEvalRouteModel('routine', 'agy-cli', 'gemini-4-neon-high', null)).toBe('gemini-4-neon-low');
+  expect(expectedEvalRouteModel('expert-critic', 'agy-cli', 'gemini-4-neon-high', null)).toBe('gemini-4-neon-medium');
+  expect(expectedEvalRouteModel('expert-critic', 'agy-cli', 'gemini-4-neon-high', 'agy-cli')).toBe('gemini-4-neon-low');
+  expect(expectedEvalRouteModel('routine', 'agy-cli', 'gemini-4-argon-high', null)).toBe('gemini-4-argon-medium');
+  expect(expectedEvalRouteModel('routine', 'codex-cli', 'gpt-6.2-sol', null)).toBe('gpt-6.2-sol');
+
+  const agyPolicy = createAgyCliRoutingPolicy({
+    routes: {
+      routine: { model: 'gemini-4-neon-high' },
+      repair: { model: 'gemini-4-neon-high' },
+      critic: { model: 'gemini-4-neon-high' },
+      'expert-critic': { model: 'gemini-4-neon-high' },
+    },
+  });
+  const imageService = { provider: 'openai', model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 500_000, executionRevision: 'rev-1' } as const;
+  const agyStatus = {
+    version: GENERAL_IMAGE_PROTOCOL, workerId: 'bench', runtime: 'ready', provider: 'agy-cli',
+    model: agyPolicy.routine.model, providerReady: true, modelRouting: agyPolicy, imageService,
+  } as const;
+  const options = parseCliArgs([
+    '--out', '/tmp/eval', '--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high',
+    '--image-provider', 'openai', '--require-ready-workers',
+  ]);
+  expect(() => requireReadyEvalWorkerRoutes(agyStatus, options, 0)).not.toThrow();
+  expect(() => requireExactEvalRoutes(agyStatus, options)).not.toThrow();
+
+  // Explicit --critic-provider agy-cli caps expert-critic to low effort, matching launcherBackend.
+  const criticCappedPolicy = createAgyCliRoutingPolicy({
+    routes: {
+      routine: { model: 'gemini-4-neon-high' },
+      repair: { model: 'gemini-4-neon-high' },
+      critic: { model: 'gemini-4-neon-high' },
+      'expert-critic': { model: 'gemini-4-neon-high', effort: 'low' },
+    },
+  });
+  const criticCappedStatus = { ...agyStatus, modelRouting: criticCappedPolicy };
+  const explicitCriticOptions = parseCliArgs([
+    '--out', '/tmp/eval', '--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high',
+    '--critic-provider', 'agy-cli', '--critic-model', 'gemini-4-neon-high',
+    '--image-provider', 'openai', '--require-ready-workers',
+  ]);
+  expect(() => requireReadyEvalWorkerRoutes(criticCappedStatus, explicitCriticOptions, 0)).not.toThrow();
+  expect(() => requireExactEvalRoutes(criticCappedStatus, explicitCriticOptions)).not.toThrow();
+
+  // Wrong family or wrong resolved effort is still refused.
+  expect(() => requireReadyEvalWorkerRoutes({ ...agyStatus, model: 'gemini-4-carbon-low' }, options, 0)).toThrow('different provider or model route');
+  expect(() => requireExactEvalRoutes(criticCappedStatus, options)).toThrow('Bench route expert-critic');
 });
 
 it('distinguishes long-lived CLI servers and fallback exec from version probes', () => {

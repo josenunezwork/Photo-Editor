@@ -30,6 +30,7 @@ import {
   type GeneralImageApprovedImageReferenceInput,
   type GeneralImageAsset,
   type GeneralImageCandidate,
+  type GeneralImageModelRoute,
   type GeneralImageUpstreamFailureReason,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
@@ -47,6 +48,7 @@ import {
   GENERAL_IMAGE_PLANNER_PROVIDERS,
   type GeneralImagePlannerProvider,
 } from '../generalImageWorker/launcherBackend';
+import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from '../generalImageWorker/agyCliProvider';
 import { createQualificationCanvasStub } from '../generalImageWorker/qualification/harness';
 import {
   DEFAULT_EVAL_BUDGET_MICROS,
@@ -2818,6 +2820,46 @@ export function projectDevBudget(snapshot: BudgetLedgerSnapshot, keys: ReadonlyS
   };
 }
 
+/** Resolves the model slug a managed worker advertises for `route`, matching per-route effort resolution for `agy-cli`. */
+export function expectedEvalRouteModel(
+  route: GeneralImageModelRoute,
+  provider: GeneralImagePlannerProvider | null,
+  requestedModel: string | null,
+  explicitCriticProvider: GeneralImagePlannerProvider | null,
+): string | null {
+  if (requestedModel === null) return null;
+  if (provider !== 'agy-cli') return requestedModel;
+  const effort = route === 'expert-critic' && explicitCriticProvider === 'agy-cli'
+    ? AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT
+    : undefined;
+  return resolveAgyCliRoutes({
+    [route]: { model: requestedModel, ...(effort ? { effort } : {}) },
+  })[route].model;
+}
+
+/** Verifies `--require-ready-workers` provider/model agreement using resolved per-route family and effort. */
+export function requireReadyEvalWorkerRoutes(
+  status: GeneralImageWorkerStatus,
+  options: Pick<CliOptions, 'plannerProvider' | 'plannerModel' | 'criticProvider' | 'criticModel' | 'imageProvider'>,
+  slot: number,
+): void {
+  const criticProvider = status.modelRouting.critic.provider ?? status.provider;
+  const criticModel = status.modelRouting.critic.model;
+  const effectivePlannerProvider = options.plannerProvider ?? (status.provider as GeneralImagePlannerProvider);
+  const effectiveCriticProvider = options.criticProvider ?? (criticProvider as GeneralImagePlannerProvider);
+  const expectedPlannerModel = expectedEvalRouteModel('routine', effectivePlannerProvider, options.plannerModel, options.criticProvider);
+  const expectedCriticModel = expectedEvalRouteModel('critic', effectiveCriticProvider, options.criticModel, options.criticProvider);
+  if (
+    status.imageService?.provider !== options.imageProvider
+    || (options.plannerProvider !== null && status.provider !== options.plannerProvider)
+    || (expectedPlannerModel !== null && status.model !== expectedPlannerModel)
+    || (options.criticProvider !== null && criticProvider !== options.criticProvider)
+    || (expectedCriticModel !== null && criticModel !== expectedCriticModel)
+  ) {
+    throw new Error(`Worker ${slot} reported a different provider or model route than the benchmark requested.`);
+  }
+}
+
 /** Verifies the managed worker resolved explicit model names before any trial can dispatch. */
 export function requireExactEvalRoutes(
   status: GeneralImageWorkerStatus,
@@ -2825,11 +2867,12 @@ export function requireExactEvalRoutes(
 ): void {
   for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
     const isCritic = route === 'critic' || route === 'expert-critic';
-    const model = isCritic ? options.criticModel ?? options.plannerModel : options.plannerModel;
+    const rawModel = isCritic ? options.criticModel ?? options.plannerModel : options.plannerModel;
     const provider = isCritic ? options.criticProvider ?? options.plannerProvider : options.plannerProvider;
+    const expectedModel = expectedEvalRouteModel(route, provider, rawModel, options.criticProvider);
     const observed = status.modelRouting[route];
-    if (!model || model !== observed.model || !provider || provider !== (observed.provider ?? status.provider)) {
-      throw new Error(`Bench route ${route} resolved to ${observed.provider ?? status.provider}/${observed.model}; expected ${provider ?? '(explicit provider)'}/${model ?? '(explicit model)'}.`);
+    if (!expectedModel || expectedModel !== observed.model || !provider || provider !== (observed.provider ?? status.provider)) {
+      throw new Error(`Bench route ${route} resolved to ${observed.provider ?? status.provider}/${observed.model}; expected ${provider ?? '(explicit provider)'}/${expectedModel ?? '(explicit model)'}.`);
     }
   }
   if (status.imageService?.provider !== options.imageProvider) {
@@ -3289,13 +3332,7 @@ async function executeEval(
           }
           const criticProvider = status.modelRouting.critic.provider ?? status.provider;
           const criticModel = status.modelRouting.critic.model;
-          if (options.requireReadyWorkers && (
-            status.imageService?.provider !== options.imageProvider
-            || (options.plannerProvider !== null && status.provider !== options.plannerProvider)
-            || (options.plannerModel !== null && status.model !== options.plannerModel)
-            || (options.criticProvider !== null && criticProvider !== options.criticProvider)
-            || (options.criticModel !== null && criticModel !== options.criticModel)
-          )) throw new Error(`Worker ${slot} reported a different provider or model route than the benchmark requested.`);
+          if (options.requireReadyWorkers) requireReadyEvalWorkerRoutes(status, options, slot);
           if (registered && status.imageService?.model !== OPENAI_IMAGE_MODELS[0]) {
             throw new Error(`Worker ${slot} reported an unexpected OpenAI image model.`);
           }
