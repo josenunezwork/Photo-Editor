@@ -2188,3 +2188,11 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
     expect(new Set(fullQueued.map(item => item.runKey)).size).toBe(frontierCount * 3);
   });
 });
+
+
+it('restricts the legacy planner diagnostic to named development cases under a cap', () => {
+  const args = ['--out', '/tmp/legacy-alarm', '--legacy-planner', '--agy-judge', '--split', 'dev', '--budget-micros', '1000000'];
+  expect(() => parseCliArgs(args)).toThrow('development diagnostic with named tasks');
+  expect(parseCliArgs([...args, '--only', 'E02-gray-corner-logo'])).toMatchObject({ legacyPlanner: true, requireReadyWorkers: true });
+  expect(() => parseCliArgs([...args, '--only', 'E02-gray-corner-logo', '--score'])).toThrow('development diagnostic');
+});

@@ -317,6 +317,7 @@ export interface CliOptions {
   readonly baselineNoise: string | null;
   readonly framingMain: boolean;
   readonly removalMain: boolean;
+  readonly legacyPlanner: boolean;
   readonly operationPlanEffort: 'low' | 'medium' | null;
   readonly removalDev: string | null;
   readonly removalBaselines: readonly [string, string] | null;
@@ -372,7 +373,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -423,6 +424,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('--operation-plan-effort requires a paired candidate score and low or medium.');
   }
   const agyJudge = args.includes('--agy-judge');
+  const legacyPlanner = args.includes('--legacy-planner');
   if (framingMain && (!score || screen || baselineNoise || !agyJudge || framingA || framingB)
     || (args.includes('--framing-baseline') || args.includes('--framing-baseline-noise'))
       && (!score || !baselineNoise || !framingA || !framingB || !agyJudge)) {
@@ -434,7 +436,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('--heldout-gemini-replay requires an archived Gemini replay directory and a held-out dual-judge run.');
   }
   const judgeCachePath = val('--judge-cache');
-  if (agyJudge && !baselineNoise && !framingMain && !removalMain) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
+  if (agyJudge && !baselineNoise && !framingMain && !removalMain && !legacyPlanner) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
   if (args.includes('--judge-cache') && (!agyJudge || !judgeCachePath)) {
     throw new Error('--judge-cache requires a directory and --agy-judge.');
   }
@@ -458,6 +460,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const nearMissRoot = val('--near-miss-root');
   if (args.includes('--near-miss-root') && !nearMissRoot) throw new Error('--near-miss-root requires a prior report directory.');
   const onlyRaw = collectCsv('--only');
+  if (legacyPlanner && (registered || split !== 'dev' || !onlyRaw.length || !agyJudge || !val('--budget-micros'))) {
+    throw new Error('--legacy-planner is a development diagnostic with named tasks, the paired visual judge and an explicit cap.');
+  }
   const runTag = val('--run-tag');
   const runTagsRaw = collectCsv('--run-tags');
   const rawRepeats = val('--repeats') ?? (screen || canary ? '1' : score ? '3' : null);
@@ -529,7 +534,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('Invalid --docker-image value; non-empty image tag or id expected.');
   }
   if (dockerImage !== null && attachUri !== null) throw new Error('--docker-image requires a managed engine.');
-  const requireReadyWorkers = registered || args.includes('--require-ready-workers');
+  const requireReadyWorkers = registered || legacyPlanner || args.includes('--require-ready-workers');
   if (requireReadyWorkers && (dryRun || attachUri !== null || inFlight !== null)) {
     throw new Error('--require-ready-workers requires a live managed worker pool.');
   }
@@ -578,7 +583,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     heldoutGeminiReplay: heldoutGeminiReplay ? resolve(heldoutGeminiReplay) : null,
     baseline: baseline ? resolve(baseline) : null,
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
-    framingMain, removalMain, operationPlanEffort,
+    framingMain, removalMain, operationPlanEffort, legacyPlanner,
     removalDev: removalDev ? resolve(removalDev) : null,
     removalBaselines: removalA && removalB ? [resolve(removalA), resolve(removalB)] as const : null,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
@@ -3232,7 +3237,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             runTag: photo.runTag,
             outRoot: outputFor(photo),
             baseWorker: worker.baseWorker,
-            status: worker.status,
+            status: options.legacyPlanner
+              ? (({ operationPlan: _plan, markRemoval: _removal, ...status }) => status)(worker.status)
+              : worker.status,
             deliveryGateReady: worker.deliveryGateReady,
             budget,
             dryRun: options.dryRun,
@@ -3246,7 +3253,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             concurrency,
             quotaStop,
             codexQuota,
-            scoreMeasures: registered,
+            scoreMeasures: registered || options.legacyPlanner,
             candidateJudge: options.canary && photo.runTag === CANARY_CONFIRM_TAG ? confirmationJudge : candidateJudge,
             retireTask,
             signal,
@@ -3423,7 +3430,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   }
   if (process.exitCode && !stopReason) stopReason = 'The command did not complete cleanly.';
   const snapshot = await budget.refresh();
-  if (options.framingMain || options.framingBaselines || options.removalMain || options.removalBaselines) {
+  if (options.framingMain || options.framingBaselines || options.removalMain || options.removalBaselines || options.legacyPlanner) {
     process.stdout.write(`[eval] Shared budget: $${(snapshot.settledMicros / 1_000_000).toFixed(6)} settled, $${(snapshot.heldMicros / 1_000_000).toFixed(6)} held.\n`);
   }
   let completeScore: EvalScore | null = null;
