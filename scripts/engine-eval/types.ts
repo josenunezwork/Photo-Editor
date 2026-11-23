@@ -119,12 +119,14 @@ export interface RecordedPlannerTurn {
   readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
   readonly typedPlan?: true;
+  readonly boundedVerification?: true;
   readonly operations?: readonly string[];
   readonly explanation: string | null;
   readonly summary: string | null;
   readonly prompt: string | null;
   readonly program: string | null;
   readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
+  readonly verificationChecks?: readonly import('@/lib/automation/generalImage/boundedVerification').GeneralImageVerificationCheck[];
   readonly reviewedCandidateIds?: readonly string[];
   readonly criticCropViews?: readonly Readonly<{
     assetId: string;

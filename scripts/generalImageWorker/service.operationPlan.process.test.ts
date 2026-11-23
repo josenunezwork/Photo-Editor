@@ -12,6 +12,7 @@ import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend } from './service';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
+import { generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
 
 const origin = 'http://127.0.0.1:6242';
 const token = 'a'.repeat(64);
@@ -41,7 +42,10 @@ const request: GeneralImageModelRequest = {
 let service: ReturnType<typeof createGeneralImageWorkerService> | undefined;
 afterEach(async () => { await service?.close(); service = undefined; });
 
-async function setup(reply: GeneralImageProposal, qualified = false, experimentalLocalSkills = false) {
+async function setup(reply: GeneralImageProposal, qualified = false,
+  experimentalLocalSkillsOrReview?: boolean | ((turn: GeneralImageModelRequest, signal: AbortSignal) => Promise<GeneralImageProposal>)) {
+  const experimentalLocalSkills = typeof experimentalLocalSkillsOrReview === 'boolean' ? experimentalLocalSkillsOrReview : false;
+  const review = typeof experimentalLocalSkillsOrReview === 'function' ? experimentalLocalSkillsOrReview : undefined;
   const port = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
@@ -50,9 +54,10 @@ async function setup(reply: GeneralImageProposal, qualified = false, experimenta
       server.close(error => error || !address || typeof address === 'string' ? reject(error ?? new Error('No port')) : resolve(address.port));
     });
   });
-  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async turn => generalImageTestTurn(turn, turn.operationScene ? reply
-    : turn.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'The product fits.', issues: [], metRequirementIds: ['req-1'] }
-      : question));
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async (turn, signal) => generalImageTestTurn(turn,
+    turn.verification && review ? await review(turn, signal) : turn.operationScene ? reply
+      : turn.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'The product fits.', issues: [], metRequirementIds: ['req-1'] }
+        : question));
   const imageEdit = vi.fn();
   const experiment = vi.fn(async ({ assets }: GeneralImageExperimentRequest) => {
     const source = assets[0]!, mask = decodeGeneralImagePixels(assets[1]!)!;
@@ -73,10 +78,10 @@ async function setup(reply: GeneralImageProposal, qualified = false, experimenta
   await service.listen();
   const url = `http://127.0.0.1:${port}`;
   const headers = { Origin: origin, Authorization: `Bearer ${token}` };
-  const post = (path: 'turn' | 'experiment', body: GeneralImageModelRequest | GeneralImageExperimentRequest) => fetch(`${url}/v1/${path}`, {
-    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  const post = (path: 'turn' | 'experiment', body: GeneralImageModelRequest | GeneralImageExperimentRequest, signal?: AbortSignal) => fetch(`${url}/v1/${path}`, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   });
-  return { propose, imageEdit, experiment, turn: (body: GeneralImageModelRequest) => post('turn', body),
+  return { propose, imageEdit, experiment, turn: (body: GeneralImageModelRequest, signal?: AbortSignal) => post('turn', body, signal),
     compute: (body: GeneralImageExperimentRequest) => post('experiment', body), status: () => fetch(`${url}/v1/status`, { headers }) };
 }
 
@@ -197,4 +202,73 @@ describe('operation planner admission', () => {
     expect((await run.turn(request)).status).toBe(422);
     expect(run.imageEdit).not.toHaveBeenCalled();
   });
+});
+
+function verificationTurns() {
+  const bytes = new Uint8Array(size.width * size.height * 4).fill(255);
+  const previews = [renderGeneralImagePreviewFromBytes(size.width, size.height, bytes, 'source', 'source', 1024),
+    renderGeneralImagePreviewFromBytes(size.width, size.height, bytes, 'candidate', 'candidate', 1024)];
+  const { operationScene: _scene, imageService: _imageService, ...plan } = request;
+  return (scope: 'edit' | 'preservation' | 'all'): GeneralImageModelRequest => ({
+    ...plan, imageServicesAllowed: false, role: 'critic', routing: { route: 'critic', reason: 'critic' }, previews,
+    requirements: [{ id: 'req-1', text: goal }], verification: { scope, alternateOperations: [] },
+  });
+}
+
+it('admits two verifier scopes concurrently under the same task budget and refuses duplicates', async () => {
+  let release: () => void = () => {};
+  const block = new Promise<void>(resolve => { release = resolve; });
+  const run = await setup(cannot, false, async turn => {
+    await block;
+    return { kind: 'verification', checks: generalImageVerificationRubric(turn).map(({ id }) => ({
+      id, result: 'unclear', observation: 'The photo needs a closer look.', defect: null, alternateOperation: null,
+    })) };
+  });
+  const turn = verificationTurns();
+  expect((await run.turn(request)).status).toBe(200);
+  expect((await run.turn({ ...turn('all'), intentEpoch: 1 })).status).toBe(409);
+  expect((await run.turn({ ...turn('all'), shareEvidence: false })).status).toBe(400);
+  const started = Promise.all([run.turn(turn('edit')), run.turn(turn('preservation'))]);
+  try {
+    await vi.waitFor(() => expect(run.propose.mock.calls.filter(([req]) => req.verification)).toHaveLength(2));
+    expect((await run.turn(turn('all'))).status).toBe(409);
+  } finally {
+    release();
+  }
+  const results = await started;
+  expect(results.map(response => response.status)).toEqual([200, 200]);
+  expect(run.propose).toHaveBeenCalledTimes(3);
+  expect(run.imageEdit).not.toHaveBeenCalled();
+});
+
+
+it('keeps the verifier peer and task alive when one verification request disconnects', async () => {
+  let release: () => void = () => {};
+  const block = new Promise<void>(resolve => { release = resolve; });
+  const run = await setup(cannot, false, async (turn, signal) => {
+    await block;
+    signal.throwIfAborted();
+    return { kind: 'verification', checks: generalImageVerificationRubric(turn).map(({ id }) => ({
+      id, result: 'pass', observation: 'The visible result meets the check.', defect: null, alternateOperation: null,
+    })) };
+  });
+  const turn = verificationTurns();
+  expect((await run.turn(request)).status).toBe(200);
+  const disconnect = new AbortController();
+  const edit = run.turn(turn('edit'), disconnect.signal).catch(error => error);
+  const preservation = run.turn(turn('preservation'));
+  try {
+    await vi.waitFor(() => expect(run.propose).toHaveBeenCalledTimes(3));
+    disconnect.abort();
+    expect(await edit).toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => {
+      const calls = run.propose.mock.calls.filter(([req]) => req.verification);
+      expect(calls.find(([req]) => req.verification?.scope === 'edit')?.[1].aborted).toBe(true);
+      expect(calls.find(([req]) => req.verification?.scope === 'preservation')?.[1].aborted).toBe(false);
+    });
+  } finally {
+    release();
+  }
+  expect((await preservation).status).toBe(200);
+  expect((await run.turn(request)).status).toBe(200);
 });

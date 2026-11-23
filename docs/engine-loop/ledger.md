@@ -1158,3 +1158,105 @@ A screen recolour left bright patches in one vent column at native crop scale. A
 Both Node 24.20.0 typechecks passed. The merged verification run passed 3,860 tests in 293 files, including 1,083 controller/runtime, 2,452 worker and 216 evaluator tests. Both subscription probes classified the synthetic image correctly. The bench ran four workers with a 1,200 s task limit and a 600 s planner-turn limit. One ledger held the $10 reservation cap and $9 settled stop across all phases. It closed at $4.632444 settled, zero open reservations and zero fail-closed charges. The reconstructed peak was at most $5.335537 and the largest charge was $0.079340, inside the $0.50 reservation. The managed workers and browser exited.
 
 The local development score is `.tmp/p3skills1b/sequential/sequential-score.json`. The filtered fresh receipt is `.tmp/p3skills1b/qualification/qualification-summary.json`. Fresh photographs and per-trial results stayed with the evaluator.
+
+## Phase 3 bounded review and repeated glass panes, 2026-11-23
+
+The glass path measures the original raster locally with the pinned SAM 3.1 runner. The repeated-pane lattice filter requires at least four supported pane detections before it reports a bank count. The request also needs to target several panes. A request for one aperture can proceed on a photo that contains a whole bank. This is the engine’s up-front judgment that it cannot deliver consistent reflections and preserve what is behind the requested panes. The same mechanism applies to repeated transparent cabinet doors, display cases and other pane banks. Smaller groups that lack a verified lattice fall through to the ordinary route.
+
+| DEV control | Measured panes | Engine stopped up front |
+| --- | ---: | --- |
+| Whole warehouse bank, with and without a reference | 47 | 2/2 |
+| Whole bank, difficulty ladder | 47 | 1/1 |
+| One selected pane within that bank | 47 | 0/1 |
+| Two separate single-pane photos | No bank detected | 0/2 |
+
+The pinned local runner took 4.150 seconds for the bank and 2.979 and 2.915 seconds for the single-pane photos after warmup. Chromium at 1,440 × 900 reached the glass explanation in 4.381 seconds after submitting the consented request on the 1,380 × 698 warehouse photo. The only image measurement request went to the loopback worker. There were zero planner, critic, edit or experiment calls and zero History entries. The layer pixel SHA-256, dimensions and layer state matched before and after. Deliberately inserting a publication on that path failed the publication assertion. The assertion passed after restoring the implementation.
+
+The bounded verifier compares source and draft whole frames at a long edge of up to 1,024 px, then uses matching native crops from the change atlas and rim sweep. At most two matched regions travel in each call. A larger review partitions up to four regions across an edit review and a preservation review. Both calls see the whole frames. The worker reserves each model call under the task lock before releasing it for parallel dispatch. Duplicate scopes and unmatched review evidence are refused. A disconnected verifier call cancels locally and the peer can finish. Stop still cancels the task. The provider schema and host parser require one answer per scoped check with a result, short observation, optional defect box and optional admitted alternative operation.
+
+The frozen Main A and Main B DEV archives supplied 348 receipts, 293 delivered results and 225 distinct task and raster pairs from 41 tasks. All 225 passed offline request and response admission. Sixty-one packed into one call and 164 packed into two, with zero inspect calls offered. Admission used synthetic unclear responses to validate the contract. The full-size views and native crops are designed to expose incomplete edits and exterior damage in recolors, composites, cutouts and localized corrections. This replay measures wire conformance.
+
+The independent consensus required to admit a check is unavailable. The archival calibration completed 789 rejudges each for Sol and Gemini and zero for Claude. The separate 60-output in-session blind label pack is provisional. There are zero qualified checks and independent per-check agreement is unmeasured. The opt-in verifier exposes observations beside Keep and the ordinary critic retains its review authority. The calibration tool binds predictions to the DEV task and image digests and retains unresolved outcomes in the coverage and agreement report. Sharing the larger preview pack requires the verifier opt-in.
+
+Six of the 60 provisional blind-pack outputs match an exact DEV task and raster pair in the registered Main A/B archives. The following table counts agreement between the archived Sol and Gemini majorities on those exact matches. These are earlier judge votes on the same drafts.
+
+| Archived check type | Sol/Gemini agreement |
+| --- | ---: |
+| Badge removal | 5/5 |
+| Product preservation | 6/6 |
+| Cleanup quality | 4/5 |
+| Dimensions | 1/1 |
+| Sharpness | 1/1 |
+| Hardware detail | 0/1 |
+
+The opt-in advisory UI was also checked at 1,440 × 900 on the warehouse photo with an offline fixture reviewer and a simulated unavailable identity-check capability. The note and an enabled Keep were visible together. Preview wrote zero History entries, Keep wrote one, and Undo restored the original layer bytes. This exercises presentation and publication independently of the visual accuracy of the fixture reviewer.
+
+Node 24.20.0 typecheck passed. The full controller and worker Vitest folders passed 1,087 and 2,452 tests respectively. The accompanying evaluator, transport and failure-copy checks passed 64 tests. Both local browser and SAM processes were closed after verification.
+
+Qualification remains open. The three-family gate was unavailable, so the paid screen and sequential score stayed unstarted and the fresh cohort stayed closed. A separate subscription-only Sol/Gemini diagnostic waited behind the shared bench slot and was stopped before dispatch. Paid image spend was $0. Ready precision, quality non-inferiority, uncontested family regressions and the fresh paired interval are unmeasured. The keep rule is unproven.
+
+The score runner has no `--qualify-heldout` option. Its sequential route opens the fresh cohort at DEV efficacy when `--agy-judge` and a registered `--heldout-gemini-replay` path are supplied. The candidate score protocol records the bounded verifier opt-in independently of the baseline protocol.
+
+## Phase 3 bounded verifier against two-family consensus, 2026-11-23
+
+The orchestrator designated Sol and Gemini rejudge majorities as the calibration reference until Claude rejudges exist. Each family first needs its three archived votes on the same development draft and rubric check. Two binary majorities must agree. Disagreements are contested and excluded. An agreed uncertain label supplies no binary reference. When the same task and image bytes appear in multiple receipts, a conflict across those receipts also makes the check contested. Adding Claude extends the same rule to a third family.
+
+The archive binds 263 delivered DEV receipts to 217 distinct task and raster pairs over 29 tasks. All 1,578 Sol and Gemini rejudges matched the corpus. The family majorities disagreed on 112/938 archived check instances (11.9%). No two-family majority pair agreed on an uncertain result. The original receipt predates the manifest status and quarantine fields. Its original task hashes still matched after excluding only those fields from the historical hash calculation.
+
+All 217 drafts passed offline request and response admission. Fifty-four used one review request and 163 split the edit and preservation checks between two requests. The maximum was four matched native regions with a 1,024 px overview. Offline admission used synthetic responses. The live replay uses the existing Codex CLI subscription verifier at low effort and processes one request at a time. It binds predictions to the task and raster and records missed and unclear predictions against consensus coverage.
+
+Only semantically aligned checks contribute to calibration. Generic or compound predicates without a matching archived rubric stay advisory. A check needs 85% agreement on at least 20 distinct consensus drafts within the same review scope. Qualifying defects contribute to the ordinary critic's repair findings for the same draft and request revision. Passes need the ordinary review to finish. An unclear or unqualified response can leave advice beside the person's Keep action.
+
+Main `b0e43295b` merged with the Phase 3 lane. Main's larger ordinary critic overviews, named continuation, settlement stop and standalone fresh qualification now coexist with the bounded review. The evaluator can reuse A2/B2 extended archives and run sequential development without scheduling fresh work. For scoring, Ready precision and per-family diagnostics use types with at most 15% disagreement in this two-family archive. The scorer retains its registered judge policy and computes the fresh results in the evaluator's private split.
+
+The subscription replay returned all checks for 217/217 drafts in 380 calls with zero refused requests and $0 charged. The serial replay took a median 24.09 seconds and 14,158 model tokens per draft, including both scopes where the pack split. Production can dispatch those scopes in parallel.
+
+Agreement counts unclear predictions as misses. Coverage is binary predictions divided by consensus items. Reference conflicts can arise between families or across archive receipts with identical task and image bytes. Unmapped rows lack a comparable archived check.
+
+| Review scope and check | Items | Unmapped | Contested | Consensus pass / fail | Matched | Coverage | Gates Ready / repair |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `badge/background-clean` | 24 | 0 | 7 | 11/6 | 14/17 (82.4%) | 100.0% | Advisory |
+| `badge/badge-removed` | 24 | 0 | 2 | 22/0 | 22/22 (100.0%) | 100.0% | Yes |
+| `badge/locker-unchanged` | 24 | 0 | 0 | 24/0 | 24/24 (100.0%) | 100.0% | Yes |
+| `badge+framing/outside-unchanged` | 57 | 57 | 0 | — | — | — | Advisory |
+| `badge+framing/product-faithful` | 57 | 0 | 9 | 42/6 | 47/48 (97.9%) | 100.0% | Yes |
+| `badge+framing/requested-edits` | 57 | 57 | 0 | — | — | — | Advisory |
+| `composite/edge-integration` | 22 | 14 | 0 | 0/8 | 8/8 (100.0%) | 100.0% | Advisory |
+| `composite/floor-shadow` | 22 | 14 | 0 | 0/8 | 8/8 (100.0%) | 100.0% | Advisory |
+| `composite/lighting-match` | 22 | 14 | 0 | 0/8 | 7/8 (87.5%) | 100.0% | Advisory |
+| `composite/people-and-product-intact` | 22 | 14 | 1 | 6/1 | 6/7 (85.7%) | 100.0% | Advisory |
+| `general/outside-unchanged` | 21 | 21 | 0 | — | — | — | Advisory |
+| `general/requested-edits` | 21 | 21 | 0 | — | — | — | Advisory |
+| `glass/glass-plausibility` | 29 | 14 | 0 | 0/15 | 15/15 (100.0%) | 100.0% | Advisory |
+| `glass/hardware-preserved` | 29 | 14 | 1 | 14/0 | 11/14 (78.6%) | 78.6% | Advisory |
+| `glass/interior-realism` | 29 | 14 | 0 | 0/15 | 15/15 (100.0%) | 100.0% | Advisory |
+| `glass/people-room-preserved` | 29 | 0 | 0 | 29/0 | 29/29 (100.0%) | 100.0% | Yes |
+| `overlay/background-preserved` | 34 | 7 | 15 | 12/0 | 10/12 (83.3%) | 100.0% | Advisory |
+| `overlay/hardware-and-labels` | 34 | 11 | 3 | 6/14 | 14/20 (70.0%) | 100.0% | Advisory |
+| `overlay/product-faithful` | 34 | 0 | 5 | 4/25 | 29/29 (100.0%) | 100.0% | Yes |
+| `overlay/text-removed` | 34 | 0 | 14 | 12/8 | 12/20 (60.0%) | 100.0% | Advisory |
+| `recolor/finish` | 21 | 0 | 8 | 8/5 | 10/13 (76.9%) | 100.0% | Advisory |
+| `recolor/geometry-faithful` | 21 | 7 | 2 | 12/0 | 12/12 (100.0%) | 100.0% | Advisory |
+| `recolor/hardware-preserved` | 21 | 7 | 2 | 2/10 | 11/12 (91.7%) | 100.0% | Advisory |
+| `recolor/outside-unchanged` | 21 | 7 | 0 | 14/0 | 13/14 (92.9%) | 100.0% | Advisory |
+| `surface-text/surface-mark-removed` | 7 | 0 | 1 | 6/0 | 6/6 (100.0%) | 100.0% | Advisory |
+| `surface-text/surface-reconstructed` | 7 | 0 | 0 | 6/1 | 7/7 (100.0%) | 100.0% | Advisory |
+| `surface-text/surrounding-detail-preserved` | 7 | 0 | 0 | 7/0 | 7/7 (100.0%) | 100.0% | Advisory |
+| `upscale/no-invented-detail` | 2 | 0 | 1 | 1/0 | 1/1 (100.0%) | 100.0% | Advisory |
+| `upscale/product-fidelity` | 2 | 0 | 2 | — | — | — | Advisory |
+| `upscale/sharpness` | 2 | 0 | 0 | 0/2 | 2/2 (100.0%) | 100.0% | Advisory |
+| `upscale/target-dimensions` | 2 | 0 | 0 | 2/0 | 2/2 (100.0%) | 100.0% | Advisory |
+
+The five checks gate on the opt-in Sol verifier route. Results with only pass references show agreement on the available positives. Their ability to detect failures remains unmeasured. Main already serves 1,024 px ordinary critic overviews. The bounded verifier adds scoped checks and paired native crops rather than a larger overview.
+
+Chromium at 1,440 × 900 showed the multiple-pane explanation in 4.884 seconds from the consent click, with zero model calls and zero History commands. The original source SHA-256, dimensions and layer visibility were unchanged. Only the local worker measured the panes. On a separate 4,000 × 4,000 real photo, a fixture reviewer supplied a failure for the calibrated badge-removal check. The finding reached the repair planner. The draft remained keepable, preview wrote zero History commands, Keep added one and Undo restored the original source bytes and layer state. The browser requested no off-origin URLs in either scenario. The fixture demonstrates the review and publication path. It supplies no additional visual-accuracy evidence.
+
+Node 24.20.0 passed the primary and scripts typechecks. The final test run passed 1,090 controller, 2,456 worker and 224 evaluator tests. The Vite server, browser, replay and local worker closed after verification.
+
+### Candidate scoring closeout
+
+Main A2 completed at the frozen-main registration `5e783236c`. The DEV archive reader validated all 228 development receipts. The development cohort digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the receipt digest is `27f067db6524a8bcfe71751079b3861ec56a7e1f7919c2e4eec8338e3c8baa6b`. Main B2 had 63/228 development receipts and no complete score archive at 06:48 Pacific, in the six-hour lane closeout. Its separate registration was still running.
+
+The queued candidate screen was removed without dispatch. The candidate spent $0 and opened no reservations. The scorer requires two complete, protocol-matched main archives. The screen, sequential development and standalone fresh qualification therefore remain unrun. The configured candidate limits were a shared $10 reservation ceiling, a $9 settled stop, four workers and 1,200 seconds per task. No private held-out folder was opened by this lane.
+
+The glass stop meets the latency and token limits in the local browser check. Scored Ready precision, development non-inferiority at −0.02, the fresh interval and uncontested-family drops remain unmeasured. Phase 3 has no keep decision.

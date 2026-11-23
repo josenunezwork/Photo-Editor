@@ -1,4 +1,5 @@
-import { generalImageOperationReplyAllowed } from './operationRegistry';
+import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount } from './operationRegistry';
+import { generalImageVerificationProposalAllowed } from './boundedVerification';
 import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
   isProjectCapabilityAuthoringRunId,
@@ -499,6 +500,15 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     ...createGeneralImageNativeAdjustmentClient(request),
     ...createGeneralImageRepairInputClient(request),
     ...createGeneralImageDeliveryGateClient(request),
+    async glassPaneCount(source, signal) {
+      const input = sendable(parseGeneralImagePhotoWarmupRequest({ version: GENERAL_IMAGE_PROTOCOL, source: { ...source, id: 'source' } }));
+      const digest = await digestGeneralImagePixels(input.source);
+      const answer = readExactDataRecord(await request('sam/glass-pane-count', input, signal), { required: ['sourceSha256', 'panes'] });
+      if (!answer || answer.sourceSha256 !== digest || !(answer.panes === null || isMeasuredGlassPaneCount(answer.panes))) {
+        throw new Error('The image worker returned an invalid glass measurement.');
+      }
+      return answer.panes;
+    },
     async prewarmPhoto(source, signal) {
       const warmup = sendable(parseGeneralImagePhotoWarmupRequest({ version: GENERAL_IMAGE_PROTOCOL, source }));
       const [value, digest] = await Promise.all([request('sam/prewarm', warmup, signal, SHORT_REQUEST_TIMEOUT_MS), digestGeneralImagePixels(warmup.source)]);
@@ -511,7 +521,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     async activateWorkingInput(input, signal) { const sent = sendable(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose({ regionChainMaxSteps, regionChainExperiment, ...input }, signal) {
       let sent: typeof input;
-      try { sent = input.operationScene !== undefined || input.actionAdmission !== undefined || input.roundForecast !== undefined || input.preservationReview !== undefined || input.glassFallbackPending !== undefined || input.multiPlan !== undefined || input.batchReview !== undefined || input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.diagnosticCandidate !== undefined || input.diagnosticCandidateSelection !== undefined || input.diagnosticCandidateTarget !== undefined || input.diagnosticCandidates !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined ? sendable(parseGeneralImageModelRequest(input)) : input; } catch { throw new GeneralImageUnsentModelRequestError(); }
+      try { sent = input.actionAdmission !== undefined || input.roundForecast !== undefined || input.operationScene !== undefined || input.verification !== undefined || input.preservationReview !== undefined || input.glassFallbackPending !== undefined || input.multiPlan !== undefined || input.batchReview !== undefined || input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.diagnosticCandidate !== undefined || input.diagnosticCandidateSelection !== undefined || input.diagnosticCandidateTarget !== undefined || input.diagnosticCandidates !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined ? sendable(parseGeneralImageModelRequest(input)) : input; } catch { throw new GeneralImageUnsentModelRequestError(); }
       try {
         if (sent.qualityEvidence && !await verifyGeneralImageQualityReviewContext(sent.qualityEvidence, sent.previews, sent.qualityEvidence, () => !signal.aborted)) throw new GeneralImageUnsentModelRequestError();
         if (new TextEncoder().encode(JSON.stringify(sent)).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new GeneralImageUnsentModelRequestError();
@@ -525,6 +535,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const result = parseGeneralImageModelTurnResult(wire, sent.methodPreparedReference, sent.methodSupportSet);
       if (!result || result.workingAcceptedReview && (!sent.workingReview || result.workingAcceptedReview.outputId !== sent.workingReview.outputId || result.workingAcceptedReview.scopeDigest !== sent.workingReview.scopeDigest || result.workingAcceptedReview.taskId !== sent.taskId || result.workingAcceptedReview.intentEpoch !== sent.intentEpoch)) throw new GeneralImageModelTurnError('invalid-model-receipt');
       if (!generalImageOperationReplyAllowed(result.proposal, sent.operationScene, sent.goal)) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt);
+      if (!generalImageVerificationProposalAllowed(result.proposal, sent)) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt);
       const proposedChain = result.proposal.kind === 'chain' ? result.proposal : result.proposal.kind === 'plan' && result.proposal.initialAction?.kind === 'chain' ? result.proposal.initialAction : null;
       if (proposedChain && !generalImageRegionChainProposalAllowed({ ...sent, regionChainMaxSteps, regionChainExperiment }, proposedChain)) throw new GeneralImageModelTurnError('invalid-model-receipt');
       if (result.proposal.kind === 'image-edit-variants' && (sent.role !== 'planner' || !sent.imageVariants || result.proposal.variants.length > sent.imageVariants.maxVariantsNow || result.proposal.maskAssetId !== (sent.assets.find(asset => asset.role === 'mask')?.id ?? null))) throw new GeneralImageModelTurnError('invalid-model-receipt');

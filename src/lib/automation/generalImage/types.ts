@@ -88,7 +88,7 @@ export type GeneralImageActiveRequest = Readonly<{ kind: 'worker-status' | 'reti
 export type GeneralImageActivityEvent = 'task-started' | 'worker-checked' | 'plan' | 'inspect' | 'region' | 'compose' | 'experiment-started' | 'candidate' | 'observation' | 'refused' | 'image-edit-reserved' | 'image-edit-skipped' | 'verdict' | 'question' | 'answer' | 'correction' | 'direction-queued' | 'direction-replaced' | 'direction-delivered' | 'hold' | 'resume' | 'finish' | 'failure' | 'stop' | 'expired' | 'late-result-ignored' | 'publish' | 'continue' | 'refusal' | 'no-change' | 'repeat' | 'incumbent' | 'proceed';
 export interface GeneralImageTaskJournalEntry extends GeneralImageJournalEntry { readonly at: number; readonly event: GeneralImageActivityEvent; readonly taskId: string; readonly step: number; readonly requirementIds?: readonly string[] }
 /** Closed cause for a task's terminal phase; the phase says what happened, the reason says why. */
-export type GeneralImageTaskTerminalReason = 'accepted' | 'deadline-accepted' | 'deadline-minor' | 'budget-minor' | 'deadline-none' | 'expired' | 'uncertain-stopped' | 'stalled-no-progress' | 'people-unchecked' | 'relaxed-accepted' | 'provider-unavailable' | 'model-allowance' | 'model-call-limit' | 'repair-limit' | 'invalid-receipt' | 'quality-evidence-unavailable' | 'criteria-unavailable' | 'diagnostic-failed' | 'inspection-limit' | 'method-limit' | 'variants-partial' | 'planner-complete' | 'planner-unsupported' | 'needs-input' | 'stopped' | 'source-changed' | 'internal';
+export type GeneralImageTaskTerminalReason = 'accepted' | 'deadline-accepted' | 'deadline-minor' | 'budget-minor' | 'deadline-none' | 'expired' | 'uncertain-stopped' | 'stalled-no-progress' | 'people-unchecked' | 'relaxed-accepted' | 'provider-unavailable' | 'model-allowance' | 'model-call-limit' | 'repair-limit' | 'invalid-receipt' | 'quality-evidence-unavailable' | 'criteria-unavailable' | 'diagnostic-failed' | 'inspection-limit' | 'method-limit' | 'variants-partial' | 'planner-complete' | 'planner-unsupported' | 'glass-pane-limit' | 'needs-input' | 'stopped' | 'source-changed' | 'internal';
 /** One line per terminal reason; the Record keeps the table exhaustive when the union grows. */
 export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTaskTerminalReason, string>> = /*#__PURE__*/ Object.freeze({
   accepted: 'An accepted result ended the task.',
@@ -114,6 +114,7 @@ export const GENERAL_IMAGE_TASK_TERMINAL_REASONS: Readonly<Record<GeneralImageTa
   'variants-partial': 'A best-of image batch produced no usable selected result.',
   'planner-complete': 'The planner finished, or an unshared task ended after its one unreviewed result.',
   'planner-unsupported': 'The planner reported the task as unsupported.',
+  'glass-pane-limit': 'The engine judged that it could not deliver consistent reflections across a measured pane bank.',
   'needs-input': 'The planner asked the user a question.',
   stopped: 'The user stopped the task.',
   'source-changed': 'The photo changed before publication.',
@@ -255,6 +256,7 @@ export interface GeneralImageModelRequest {
   readonly role: 'planner' | 'critic';
   /** Critic-only: enables the task-family preservation checklist on a paired worker that advertises it. */
   readonly preservationReview?: true;
+  readonly verification?: import('./boundedVerification').GeneralImageVerificationContext;
   readonly workingInput?: GeneralImageWorkingInputCapability;
   readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStepPlanningContext;
   readonly continuationReview?: GeneralImageContinuationReviewBinding;
@@ -404,7 +406,8 @@ type GeneralImageForecastAction = Exclude<GeneralImageOrdinaryProposal, { kind: 
 export type GeneralImageRoundForecastProposal =
   | Readonly<{ kind: 'round-forecast'; decision: 'stop'; reason: string }>
   | Readonly<{ kind: 'round-forecast'; decision: 'continue'; base?: GeneralImageContinuationBase; findingIds: readonly string[]; additionalRounds: 1 | 2 | 3; reason: string; action: GeneralImageForecastAction }>;
-export type GeneralImageProposal = GeneralImageOrdinaryProposal | GeneralImageRoundForecastProposal;
+export type GeneralImageProposal = GeneralImageOrdinaryProposal | GeneralImageRoundForecastProposal
+  | Readonly<{ kind: 'verification'; checks: readonly import('./boundedVerification').GeneralImageVerificationCheck[] }>;
 
 export interface GeneralImageReviewedRound {
   readonly intentRevision: number;
@@ -480,6 +483,7 @@ export type GeneralImageExperimentBranchListener = (
   stop: () => Promise<void>,
 ) => void;
 export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariantsWorkerPort> {
+  glassPaneCount?(source: GeneralImageAsset, signal: AbortSignal): Promise<number | null>;
   prewarmPhoto?(source: GeneralImageAsset, signal: AbortSignal): Promise<import('./photoWarmup').GeneralImagePhotoWarmupResult>;
   deliveryGateStatus?(signal: AbortSignal): Promise<import('./deliveryGateTypes').GeneralImageDeliveryGateStatus | null>;
   prepareDeliveryGate?(request: import('./deliveryGateTypes').GeneralImageDeliveryGatePrepareRequest, signal: AbortSignal): Promise<import('./deliveryGateTypes').GeneralImageDeliveryGatePrepareResult>;
@@ -545,7 +549,7 @@ export interface GeneralImageAttempt {
   readonly note: string;
   readonly approvedReferenceDigests?: readonly string[];
 }
-export interface GeneralImageCandidate { readonly operationPlan?: true; readonly removal?: import('./operationRemoval').GeneralImageRemovalReceipt; readonly frame?: import('./framing').GeneralImageFrameTransform; readonly upscale?: true; readonly localFallback?: boolean; readonly humanOptionNumber?: number; readonly deliveryGateNotes?: readonly string[]; readonly qualityEvidence?: GeneralImageQualityEvidence; readonly qualityReviewContext?: GeneralImageQualityReviewContext; readonly verifiedFacts?: GeneralImageVerifiedFacts; readonly pixelLock?: import('./pixelLock').GeneralImagePixelLockSummary; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly canonicalRegionKey?: string | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly id: string; readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurement: GeneralImageMeasurement; readonly hardChecks: 'passed' | 'failed'; readonly review: GeneralImageCandidateReview; readonly reviewSummary: string; readonly reviewRevision: number | null; readonly requirementIds: readonly string[]; readonly metRequirementIds: readonly string[]; readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStep; readonly composition?: GeneralImageCompositionPlan; readonly stagedCompositionId?: string }
+export interface GeneralImageCandidate { readonly operationPlan?: true; readonly removal?: import('./operationRemoval').GeneralImageRemovalReceipt; readonly frame?: import('./framing').GeneralImageFrameTransform; readonly upscale?: true; readonly localFallback?: boolean; readonly humanOptionNumber?: number; readonly deliveryGateNotes?: readonly string[]; readonly verificationNotes?: readonly string[]; readonly qualityEvidence?: GeneralImageQualityEvidence; readonly qualityReviewContext?: GeneralImageQualityReviewContext; readonly verifiedFacts?: GeneralImageVerifiedFacts; readonly pixelLock?: import('./pixelLock').GeneralImagePixelLockSummary; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly canonicalRegionKey?: string | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly id: string; readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurement: GeneralImageMeasurement; readonly hardChecks: 'passed' | 'failed'; readonly review: GeneralImageCandidateReview; readonly reviewSummary: string; readonly reviewRevision: number | null; readonly requirementIds: readonly string[]; readonly metRequirementIds: readonly string[]; readonly nativeAdjustmentStep?: GeneralImageNativeAdjustmentStep; readonly composition?: GeneralImageCompositionPlan; readonly stagedCompositionId?: string }
 export interface GeneralImageStep { readonly step: number; readonly taskId: string; readonly candidateId: string; readonly candidateDigest: string; readonly requirementIds: readonly string[]; readonly basis: 'model' | 'human'; readonly form: GeneralImagePublicationForm; readonly historyEntryId: string; readonly layerId: string; readonly binding: GeneralImageSourceBinding; readonly sourceKey: string | null; readonly changedPixels: number; readonly previewDataUrl: string | null; readonly pixelLockVerdict?: import('./pixelLock').CanonicalRegionDocumentVerdict }
 export interface GeneralImageApprovedImageReferenceInput { readonly assetId: string; readonly purpose: string; readonly disclosed: true }
 export interface GeneralImageTaskInput { readonly nativeSourceSize?: Readonly<{ width: number; height: number }>; readonly assignmentId?: string; readonly assignmentAllowanceMicros?: number; readonly assignmentModelAllowanceMicros?: number; readonly assignmentTotalAllowanceMicros?: number; readonly candidateCount?: 1 | 3; readonly originalReferenceSharing?: GeneralImageOriginalReferenceAdmission; readonly approvedImageReferences?: readonly GeneralImageApprovedImageReferenceInput[]; readonly goal: string; readonly assets: readonly GeneralImageAsset[]; readonly binding: GeneralImageSourceBinding | null; readonly sourceKey: string | null; readonly canonicalRegionKey?: string | null; readonly canonicalRegion?: import('./pixelLock').CanonicalApprovedRegion | null; readonly areaEdit?: boolean; readonly areaOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly sharePreviews: boolean; readonly maxImageCostMicros: number; readonly maxModelCostMicros: number; readonly selectedMethods?: readonly GeneralImageMethodVersion[]; readonly selectedMethodLearning?: readonly GeneralImageSelectedMethodLearning[]; readonly selectedMethodEvidence?: readonly GeneralImageSelectedMethodEvidence[]; readonly requireInitialPlan?: boolean }

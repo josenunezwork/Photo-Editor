@@ -141,7 +141,8 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
       const plannerDifficultyTrigger = import.meta.env.VITE_GENERAL_IMAGE_PLANNER_DIFFICULTY_TRIGGER === 'true';
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
-        plannerDifficultyTrigger, ...(deliveryPolicy ? { deliveryPolicy } : {}),
+        plannerDifficultyTrigger, boundedVerifier: import.meta.env.DEV && import.meta.env.VITE_GENERAL_IMAGE_BOUNDED_VERIFIER === 'true',
+        ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };
     }} /> : null}</div>;

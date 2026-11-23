@@ -26,7 +26,12 @@ it('reuses the registered three-repeat pair and restricts a screen to one dev re
   const args = ['--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local',
     '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json'];
   expect(parseCliArgs(['--score', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'all' });
+  expect(parseCliArgs(['--score', '--dev-only', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'dev' });
+  expect(() => parseCliArgs(['--score', '--dev-only', ...args, '--split', 'all'])).toThrow('registered cohorts');
+  expect(() => parseCliArgs(['--screen', '--dev-only', ...args])).toThrow('paired sequential development');
   expect(parseCliArgs(['--screen', ...args])).toMatchObject({ score: true, screen: true, repeats: 1, split: 'dev' });
+  expect(parseCliArgs(['--screen', ...args]).boundedVerifier).toBe(false);
+  expect(parseCliArgs(['--screen', ...args, '--bounded-verifier']).boundedVerifier).toBe(true);
   expect(parseCliArgs(['--screen', ...args]).candidateJudgeCache).toBeNull();
   expect(parseCliArgs(['--screen', ...args, '--agy-judge', '--judge-cache', '/tmp/local-judges']).candidateJudgeCache).toBe('/tmp/local-judges');
   expect(() => parseCliArgs(['--score', ...args.slice(0, -2), '--agy-judge'])).toThrow('two archived baselines');
@@ -48,6 +53,21 @@ it('registers matched framing arms without accepting an unpaired candidate scree
   const revision = 'a'.repeat(40);
   expect(parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a', '--framing-baseline-noise', '/tmp/framing-b', '--comparison-main', revision]).comparisonMain)
     .toBe(revision);
+});
+
+it('matches each phase to the same expanded main arms and keeps the fresh schedule standalone', () => {
+  const comparisonMain = 'a'.repeat(40);
+  const args = [
+    '--agy-judge', '--extended-cohorts', '--removal-dev', '/tmp/marked', '--bounded-verifier',
+    '--budget-micros', '10000000', '--settled-stop-micros', '9000000', '--docker-image', 'worker:local',
+    '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json', '--comparison-main', comparisonMain,
+  ];
+  expect(parseCliArgs([...args, '--out', '/tmp/screen', '--screen']))
+    .toMatchObject({ split: 'dev', screen: true, extendedCohorts: true, boundedVerifier: true });
+  expect(parseCliArgs([...args, '--out', '/tmp/dev', '--score', '--dev-only']))
+    .toMatchObject({ split: 'dev', screen: false, qualifyHeldout: false, extendedCohorts: true, comparisonMain });
+  expect(parseCliArgs([...args, '--out', '/tmp/fresh/heldout', '--qualify-heldout']))
+    .toMatchObject({ split: 'heldout', qualifyHeldout: true, extendedCohorts: true, heldoutGeminiReplay: null, comparisonMain });
 });
 
 it('locks look boundaries to drained repeat groups and keeps catalogue photos together', async () => {

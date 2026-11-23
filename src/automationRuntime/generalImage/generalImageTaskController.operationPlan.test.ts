@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, generalImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
@@ -6,6 +7,7 @@ import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/pro
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestImplementation } from '@/test/generalImageModelFixture';
+import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
@@ -24,13 +26,16 @@ const accept = (request: GeneralImageModelRequest): GeneralImageProposal =>
   ({ kind: 'critique', verdict: 'accept', summary: 'Looks complete.', issues: [], metRequirementIds: request.requirements.map(({ id }) => id) });
 
 function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>, followup = false, removal = false,
-  review: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal> = accept) {
+  review: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal> = accept,
+  glassPaneCount?: NonNullable<GeneralImageWorkerPort['glassPaneCount']>) {
   const propose = vi.fn(generalImageTestImplementation(async request => request.operationScene ? reply(request) : request.role === 'critic' ? review(request) : oldRoute));
   const worker: GeneralImageWorkerPort = {
     status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true,
       ...(removal ? { markRemoval: true as const } : {}),
+      ...(glassPaneCount ? { regionCapabilities: [{ modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }] } : {}),
       provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null })),
-    propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}),
+    propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}), ...(glassPaneCount ? { glassPaneCount } : {}),
   };
   const publish = vi.fn<import('@/lib/automation/generalImage/types').GeneralImageCanvasPort['publish']>(async () => ({ status: 'cancelled' }));
   const readOperationCrop = vi.fn(async (_binding, crop: { width: number; height: number }) => new Uint8Array(crop.width * crop.height * 4).fill(255));
@@ -52,6 +57,55 @@ function fixture(reply: (request: GeneralImageModelRequest) => GeneralImagePropo
     maxModelCostMicros: 100_000, ...restrictions });
   return { controller, worker, propose, publish, onRetainedFrame, upscale, start, readOperationCrop };
 }
+
+const glassBankGoal = 'Make the objects in all the display case windows look like they are behind real glass.';
+
+it('stops on a measured multi-pane glass request and leaves nothing for Keep to publish', async () => {
+  const measure = vi.fn(async () => 8);
+  const run = fixture(() => compound, false, false, accept, measure);
+  await run.start(glassBankGoal);
+  expect(measure).toHaveBeenCalledOnce();
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', modelCalls: 0, candidates: [],
+    selectedCandidateId: null, summary: GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes });
+  await run.controller.keep('human');
+  expect(run.publish).not.toHaveBeenCalled();
+  expect(run.propose).not.toHaveBeenCalled();
+  expect(run.worker.experiment).not.toHaveBeenCalled();
+  expect(run.worker.imageEdit).not.toHaveBeenCalled();
+  expect(run.onRetainedFrame).not.toHaveBeenCalled();
+  run.controller.dispose();
+});
+
+it.each([
+  ['Make the left window look like real glass. Leave the other panes alone.', 8, true, false],
+  ['Make only the contents inside the lockers’ upper-left aperture look real behind glass.', 8, true, false],
+  [glassBankGoal, 1, true, true],
+  [glassBankGoal, null, true, true],
+  [glassBankGoal, 8, false, false],
+] as const)('keeps the ordinary route for %s with count %s and sharing %s', async (goal, count, sharePreviews, measures) => {
+  const measure = vi.fn(async () => count);
+  const run = fixture(() => ({ kind: 'operation-cannot' }), false, false, accept, measure);
+  await run.start(goal, { sharePreviews });
+  expect(measure).toHaveBeenCalledTimes(Number(measures));
+  expect(run.propose).toHaveBeenCalled();
+  expect(run.controller.getSnapshot().summary).toBe(oldRoute.summary);
+  run.controller.dispose();
+});
+
+it('discards a pane count that returns after Stop', async () => {
+  let finish!: (count: number) => void;
+  const measure = vi.fn(() => new Promise<number>(resolve => { finish = resolve; }));
+  const run = fixture(() => compound, false, false, accept, measure);
+  const started = run.start(glassBankGoal);
+  await vi.waitFor(() => expect(measure).toHaveBeenCalledOnce());
+  run.controller.stop();
+  finish(8);
+  await started;
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [] });
+  expect(run.publish).not.toHaveBeenCalled();
+  expect(run.propose).not.toHaveBeenCalled();
+  run.controller.dispose();
+});
 
 it('shows a keepable draft before one routine critic decides whether it is ready', async () => {
   let complete!: (proposal: GeneralImageProposal) => void;

@@ -88,6 +88,10 @@ export function generalImagePreservationRubric(request: GeneralImageRequestContr
   return checks.filter(({ check }) => check.length > 0);
 }
 
+export function isGeneralImageEditCheck(id: string): boolean {
+  return EFFECT_CHECKS.has(id) || id === 'requested-edits' || id === 'target-dimensions';
+}
+
 export function formatGeneralImagePreservationRubric(checks: readonly GeneralImagePreservationCheck[], protectedDetails: readonly string[] = []): string {
   return [
     'Compare the whole source and result, then inspect every supplied pair of corresponding native-resolution detail views. A visible defect in any relevant crop fails its check even if the whole result looks convincing. Separate existing source flaws from new damage. Report each check as pass, fail, or unclear, with a concrete observation identifying the feature and location. If evidence is insufficient, mark the check unclear and request a close-up when available. Respect explicit user scope and preservation instructions.',

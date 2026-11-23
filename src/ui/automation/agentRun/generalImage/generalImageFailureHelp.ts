@@ -3,6 +3,7 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageC
 import { generalImageFailureCause, generalImageNothingDelivered, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
 import { GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { GENERAL_IMAGE_COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 
 export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request';
 
@@ -43,9 +44,13 @@ function closedSentence(view: GeneralImageTaskView, selected: GeneralImageCandid
   if (view.notice?.kind === 'worker-changed') return RECOVERY_COPY.guidance.workerChanged;
   if (view.notice?.kind === 'worker-unavailable') return RECOVERY_COPY.guidance.workerUnavailable;
   if (view.phase === 'expired') return RESULT_COPY.timeExpired;
-  if (view.phase === 'unsupported') return RESULT_COPY.unsupported;
+  if (view.phase === 'unsupported') return unsupportedSentence(view);
   return generalImageFailureCause(view)
     ?? (selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : RECOVERY_COPY.safeError);
+}
+
+function unsupportedSentence(view: GeneralImageTaskView): string {
+  return view.terminalReason === 'glass-pane-limit' ? GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes : RESULT_COPY.unsupported;
 }
 
 /**
@@ -83,7 +88,7 @@ export function generalImageFailureHelp(
     : view.phase === 'expired'
       ? RESULT_COPY.timeExpired
       : view.phase === 'unsupported'
-        ? RESULT_COPY.unsupported
+        ? unsupportedSentence(view)
         : generalImageFailureCause(view)
           ?? (options.selected?.hardChecks === 'failed' ? RESULT_COPY.checkFailed : GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN);
 
@@ -101,7 +106,7 @@ export function generalImageFailureHelp(
     )
   ) {
     action = 'try-on-device';
-  } else if (view.imageServiceFailure) {
+  } else if (view.imageServiceFailure || view.terminalReason === 'glass-pane-limit') {
     action = 'change-request';
   } else if (options.canRetry) {
     action = 'try-again';

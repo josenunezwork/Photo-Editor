@@ -1,7 +1,12 @@
+import { GENERAL_IMAGE_VERIFICATION_MAX_REGIONS } from '@/lib/automation/generalImage/criticCoverageKernel';
+import {
+  GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, generalImageVerificationFindings, generalImageVerificationProposalAllowed,
+  generalImageVerificationScopeKey, reconcileBoundedVerification,
+} from '@/lib/automation/generalImage/boundedVerification';
 import { generalImageActionAdmissionOf, generalImageNamedContinuationError } from '@/lib/automation/generalImage/continuationAdmission';
 import { GeneralImageContinuationAdmissionLedger } from './generalImageContinuationAdmission';
 import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
-import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageOperationReplyAllowed, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes, yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
@@ -259,6 +264,8 @@ export interface GeneralImageTaskControllerOptions {
    * facts and withholds one accept per task while a strong collateral box has no finding; absent or 'off' leaves reviews as before.
    */
   readonly criticCoverage?: 'atlas+rim' | 'off';
+  /** Development replay can collect advisory results while the independent calibration is pending. */
+  readonly boundedVerifier?: boolean;
   /**
    * Delivery when a task stops without an accepted result. `bestEffort` (default on) hands over the best candidate that passed the hard
    * checks, the verified facts and `gate`, with no introduced critical or major finding, where a stop used to deliver minor-or-nothing.
@@ -717,6 +724,8 @@ export function createGeneralImageTaskController(
   const criticCoverageOn = options.criticCoverage === 'atlas+rim';
   // Coverage and per-target crop measurements per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
+  const boundedReviews = new WeakMap<GeneralImagePixels, Readonly<{ revision: number; notes: readonly string[]; issues: readonly string[] }>>();
+  const operationScenes = new WeakMap<GeneralImageAsset, GeneralImageOperationScene>();
   const candidateTargetCropNotes = new WeakMap<GeneralImagePixels, string>();
   const candidatePaneStreakFlags = new WeakMap<GeneralImagePixels, boolean>();
   const candidatePreservationConcerns = new WeakMap<GeneralImagePixels, Readonly<{ revision: number; concern: MeasuredPreservationConcern }>>();
@@ -2662,6 +2671,7 @@ export function createGeneralImageTaskController(
     const hasWorkingReview = context !== null && workingInputs.reviewBinding(candidate, context) !== undefined;
     const evidence = new GeneralImageCriticEvidence(criticCropCapacity(hasRubric, hasWorkingReview));
     let autoEvidenceAttached = false;
+    let boundedReviewSent = false;
     let hostCrops: readonly GeneralImagePreservationCrop[] = [];
     // Repeated or unadmissible close-ups earn one inspection-free verdict call before the candidate is left unreviewed.
     let finalVerdict = false;
@@ -2775,6 +2785,12 @@ export function createGeneralImageTaskController(
             ? [prepared.feedback, extraCoverageFeedback].filter(Boolean).join('\n')
             : prepared.feedback;
         const request = { ...prepared, remainingInspections: Math.min(prepared.remainingInspections, inspectionLimit), ...(finalVerdict || extraCoverageFeedback !== null ? { feedback: feedbackForTurn } : {}) };
+        if (!singleTurn && !boundedReviewSent && options.boundedVerifier && !pendingMethod && !variantBatch.active && !batchCurrent && !preparedDirection) {
+          boundedReviewSent = true;
+          await reviewBoundedCandidate(run, request, evidenceBinding.source, candidate);
+          if (!live(run) || reviewRevision !== view.intentRevision || pendingDirection !== preparedDirection) return 'stale';
+          if (modelReceiptInvalid) throw new ModelAdmissionError(MODEL_COPY.invalidReceipt, 'invalid-receipt');
+        }
         // Preview preparation may yield; bind the verdict to the revision that built this request.
         const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'critic' as const };
         const previousReceipt = view.modelReceipts.at(-1);
@@ -2879,6 +2895,46 @@ export function createGeneralImageTaskController(
       }
     }
     return null;
+  };
+
+  const reviewBoundedCandidate = async (
+    run: number, request: GeneralImageModelRequest, source: GeneralImageAsset, candidate: GeneralImageCandidate,
+  ): Promise<void> => {
+    const captured = input;
+    const policy = status?.modelRouting;
+    if (!captured || !policy || captured.assets.filter(asset => asset.role === 'reference').length > 1
+      || generalImageWithinDeadlineReserve(deadline, now())) return;
+    const current = () => live(run) && input === captured && view.intentRevision === request.intentEpoch && pendingDirection === null
+      && view.candidates.some(entry => entry.id === candidate.id && entry.pixels === candidate.pixels);
+    const ceiling = policy.critic.maxCostMicrosPerCall;
+    const legacyCost = policy[request.routing.route].maxCostMicrosPerCall;
+    const capacity = (calls: number) => view.modelCalls + calls + 1 <= modelCallCap
+      && modelReserved + calls * ceiling + legacyCost <= modelAllowance
+      && taskModelReserved + calls * ceiling + legacyCost <= captured.maxModelCostMicros;
+    if (!capacity(1)) return;
+    try {
+      const { buildGeneralImageVerificationRequests } = await import('./generalImageBoundedVerification');
+      const coverage = await criticCoverageFor(source, candidate, [], GENERAL_IMAGE_VERIFICATION_MAX_REGIONS);
+      if (!current()) return;
+      const scene = operationScenes.get(source);
+      const requests = await buildGeneralImageVerificationRequests(request, source, candidate, coverage,
+        scene ? generalImageAdmissibleOperationKinds(scene, request.goal) : [], captured.assets.find(asset => asset.role === 'reference'));
+      if (!current() || !requests.length || !capacity(requests.length)) return;
+      const result = await Promise.allSettled(requests.map(review => proposeWithOneRepair(run, review, null, 0, current, false)));
+      if (!current() || modelReceiptInvalid) return;
+      const checks = result.flatMap((entry, index) => entry.status === 'fulfilled' && entry.value?.kind === 'verification'
+        && generalImageVerificationProposalAllowed(entry.value, requests[index]!) ? entry.value.checks : []);
+      const route = policy.critic;
+      const calibrated = (route.provider ?? policy.plannerProvider) === 'codex-cli' && route.model === GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL;
+      const scope = generalImageVerificationScopeKey(request.goal, request.userDirections);
+      const findings = generalImageVerificationFindings(checks, scope, calibrated ? undefined : {});
+      const notes = [...findings.advisory, ...findings.gating.filter(check => check.result === 'unclear')]
+        .filter(check => check.result !== 'pass').map(check => check.observation);
+      const issues = findings.gating.filter(check => check.result === 'fail').map(check => check.observation);
+      boundedReviews.set(candidate.pixels, { revision: request.intentEpoch, notes: [...new Set(notes)], issues });
+    } catch {
+      // A failed optional review leaves the admitted candidate available for ordinary review.
+    }
   };
 
   const reviewFinishedBranch = async (
@@ -3909,6 +3965,9 @@ export function createGeneralImageTaskController(
     const concern = preservationConcernFor(candidate);
     if (concern) verdict = reconcileMeasuredPreservation(verdict, concern, view.requirements
       .filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
+    const verification = boundedReviews.get(candidate.pixels);
+    const verifierIssues = verification?.revision === revision ? verification.issues : [];
+    verdict = reconcileBoundedVerification(verdict, verifierIssues);
     const gate = gateVetoesAccept || batchCandidatePixels.has(candidate.pixels) ? settledGate(candidate) : null;
     const gateDisposition = deliveryGateDisposition(candidate, gate);
     const peopleUncheckedOnAccept = verdict.verdict === 'accept' && gateDisposition === 'hold-people-unchecked';
@@ -3926,7 +3985,8 @@ export function createGeneralImageTaskController(
     if (current?.() === false) return 'repair';
     const { qualityEvidence: _priorEvidence, qualityReviewContext: _priorContext, ...withoutPriorQuality } = candidate;
     const gateNotes = readGeneralImageDeliveryGateNotes(gate);
-    candidate = Object.freeze({ ...withoutPriorQuality, ...(quality ?? {}), ...(gateNotes.length > 0 ? { deliveryGateNotes: Object.freeze([...gateNotes]) } : {}) });
+    candidate = Object.freeze({ ...withoutPriorQuality, ...(quality ?? {}), ...(gateNotes.length > 0 ? { deliveryGateNotes: Object.freeze([...gateNotes]) } : {}),
+      ...(verification?.revision === revision && verification.notes.length > 0 ? { verificationNotes: verification.notes } : {}) });
     journal('review', verdict.summary, candidate.id, candidate.measurement);
     if (current?.() === false) return 'repair';
     settleCycle();
@@ -4061,7 +4121,8 @@ export function createGeneralImageTaskController(
       holdUncheckedPeople(revisioned, { current });
       return 'ready';
     }
-    if (verdict.verdict !== 'accept' && !status?.namedContinuation && !incompleteChecklist && relaxedAcceptable(revisioned, revision, verdict.issues)) {
+    if (verdict.verdict !== 'accept' && !status?.namedContinuation && !incompleteChecklist
+      && verifierIssues.length === 0 && relaxedAcceptable(revisioned, revision, verdict.issues)) {
       // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
       const relaxedGate = settledGate(relaxed);
@@ -7035,6 +7096,24 @@ export function createGeneralImageTaskController(
     if (live(runEpoch)) await run(runEpoch, null, feedback);
   };
 
+  const tryGlassPaneLimit = async (runEpoch: number): Promise<boolean> => {
+    const captured = input;
+    if (!captured?.sharePreviews || !worker.glassPaneCount || !status?.operationPlan
+      || !status.regionCapabilities?.some(capability => capability.scoreModes.some(mode => mode.promptKind === 'text'))
+      || view.modelCalls !== 0 || view.intentRevision !== 0 || view.step !== 1 || captured.areaEdit
+      || captured.canonicalRegionKey || captured.canonicalRegion || captured.requireInitialPlan
+      || captured.selectedMethods?.length || captured.candidateCount === 3 || captured.originalReferenceSharing
+      || captured.assets.filter(asset => asset.role === 'source').length !== 1
+      || captured.assets.some(asset => asset.role === 'mask')) return false;
+    const current = () => live(runEpoch) && input === captured && view.intentRevision === 0 && pendingDirection === null;
+    const { judgeGeneralImageGlassLimit, requestsMultiPaneGlass } = await import('@/lib/automation/generalImage/operationSceneFacts');
+    if (!current() || !requestsMultiPaneGlass(view.goal)) return false;
+    const count = await worker.glassPaneCount(sourceAsset(captured.assets)!, abort!.signal).catch(() => null);
+    if (!current() || count === null || !judgeGeneralImageGlassLimit(view.goal, { glassPaneCount: count })) return false;
+    fail(runEpoch, 'glass-pane-limit', OPERATION_COPY.multipleGlassPanes, 'unsupported');
+    return true;
+  };
+
   const tryOperationPlan = async (runEpoch: number): Promise<boolean> => {
     const captured = input;
     if (!status?.operationPlan || !captured?.sharePreviews || view.modelCalls !== 0 || view.intentRevision !== 0
@@ -7058,6 +7137,7 @@ export function createGeneralImageTaskController(
       candidate.scoreModes.some(mode => mode.promptKind === 'geometric' && mode.scoreKind === 'predicted-iou')) : undefined;
     const facts = { ...measuredFacts, scene: { ...measuredFacts.scene, ...(markRemoval ? { markRemoval: true as const } : {}),
       ...(skillMode ? { localSkills: skillMode } : {}), ...(capability ? { localSkillSegmentation: true as const } : {}) } };
+    if (options.boundedVerifier) operationScenes.set(source, facts.scene);
 
     // The ordinary turn owns the model reservation and worker grant, including the original fallback permissions.
     const request: GeneralImageModelRequest = {
@@ -7217,7 +7297,7 @@ export function createGeneralImageTaskController(
         originalReferenceSharing = sharing;
         originalReferenceTask = task;
       }
-      if (!replay && await tryOperationPlan(runEpoch)) return;
+      if (!replay && (await tryGlassPaneLimit(runEpoch) || await tryOperationPlan(runEpoch))) return;
       if (live(runEpoch)) await run(runEpoch, replay);
     } catch (error) {
       if (localCandidate && !modelReceiptInvalid) finishLocalUnchecked();

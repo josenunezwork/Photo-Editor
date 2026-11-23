@@ -1,4 +1,4 @@
-import type { GeneralImageInspectionRect } from './types';
+import { GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, type GeneralImageInspectionRect } from './types';
 import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from './collateralFacts';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -214,6 +214,29 @@ export function generalImageCriticCoverage(input: GeneralImageCriticCoverageInpu
   covered = rasterize(sweepPairs, width, height, covered);
   const atlasDroppedTiles = tiles.filter(tile => !atlasPairs.some(pair => contains(pair, tile.rect))).length;
   return Object.freeze({ tiles, atlasPairs: Object.freeze(atlasPairs.map(rect => Object.freeze(rect))), sweepPairs: Object.freeze(sweepPairs.map(rect => Object.freeze(rect))), atlasDroppedTiles, componentsInViews, rimCoverageBefore, rimCoverageAfter: coverageOf(rim, covered) });
+}
+
+export const GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE = GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE;
+export const GENERAL_IMAGE_VERIFICATION_MAX_REGIONS = 4;
+export const GENERAL_IMAGE_VERIFICATION_REGIONS_PER_CALL = 2;
+export type GeneralImageVerificationScope = 'all' | 'edit' | 'preservation';
+
+export function packGeneralImageVerificationRegions(
+  coverage: Pick<GeneralImageCriticCoverage, 'atlasPairs' | 'sweepPairs'>,
+): readonly Readonly<{ scope: GeneralImageVerificationScope; rects: readonly GeneralImageInspectionRect[] }>[] {
+  const unique = new Map<string, GeneralImageInspectionRect>();
+  for (const rect of [...coverage.atlasPairs, ...coverage.sweepPairs]) {
+    const { x, y, width, height } = rect;
+    if (![x, y, width, height].every(Number.isSafeInteger) || x < 0 || y < 0
+      || width < 1 || height < 1 || width > MAX_TILE || height > MAX_TILE) continue;
+    unique.set(`${x}/${y}/${width}/${height}`, rect);
+  }
+  const regions = [...unique.values()].slice(0, GENERAL_IMAGE_VERIFICATION_MAX_REGIONS);
+  if (regions.length <= GENERAL_IMAGE_VERIFICATION_REGIONS_PER_CALL) return [{ scope: 'all', rects: regions }];
+  return [
+    { scope: 'edit', rects: regions.slice(0, GENERAL_IMAGE_VERIFICATION_REGIONS_PER_CALL) },
+    { scope: 'preservation', rects: regions.slice(GENERAL_IMAGE_VERIFICATION_REGIONS_PER_CALL) },
+  ];
 }
 
 export function generalImageCollateralFacts(summary: string): Readonly<{ strong: string; evidence: string }> {

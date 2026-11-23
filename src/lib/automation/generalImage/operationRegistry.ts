@@ -45,6 +45,7 @@ export interface GeneralImageOperationScene {
   readonly markRemoval?: true;
   readonly localSkills?: 'evaluation' | 'qualified';
   readonly localSkillSegmentation?: true;
+  readonly glassPaneCount?: number;
 }
 
 interface OperationDefinition {
@@ -347,16 +348,17 @@ function sceneSize(value: unknown): Size | null {
 
 export function parseGeneralImageOperationScene(value: unknown): GeneralImageOperationScene | null {
   const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'],
-    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation'] });
+    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'glassPaneCount'] });
   if (!raw) return null;
   const native = sceneSize(raw.native), working = sceneSize(raw.working);
-  const { backdrop, tilt, logoReference, upscale } = raw;
+  const { backdrop, tilt, logoReference, upscale, glassPaneCount } = raw;
   if (!native || !working || (backdrop !== 'plain' && backdrop !== 'transparent' && backdrop !== 'uncertain')
     || (tilt !== null && (typeof tilt !== 'number' || !matchesParameter(tilt, number(-GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES))))
     || typeof logoReference !== 'boolean' || typeof upscale !== 'boolean'
     || 'markRemoval' in raw && raw.markRemoval !== true
     || 'localSkills' in raw && raw.localSkills !== 'evaluation' && raw.localSkills !== 'qualified'
-    || 'localSkillSegmentation' in raw && (raw.localSkillSegmentation !== true || raw.localSkills === undefined)) return null;
+    || 'localSkillSegmentation' in raw && (raw.localSkillSegmentation !== true || raw.localSkills === undefined)
+    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)) return null;
   const rawCorners = readDenseDataArray(raw.corners, GENERAL_IMAGE_OPERATION_CORNERS.length);
   const corners = GENERAL_IMAGE_OPERATION_CORNERS.filter(corner => rawCorners?.includes(corner));
   if (!rawCorners || corners.length !== rawCorners.length) return null;
@@ -370,7 +372,9 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
     subject = { x, y, width, height };
   } else if (raw.subject !== null) return null;
   return { native, working, backdrop, subject, tilt, corners, logoReference, upscale, ...(raw.markRemoval ? { markRemoval: true } : {}),
-    ...(raw.localSkills === 'evaluation' || raw.localSkills === 'qualified' ? { localSkills: raw.localSkills } : {}), ...(raw.localSkillSegmentation ? { localSkillSegmentation: true } : {}) };
+    ...(raw.localSkills === 'evaluation' || raw.localSkills === 'qualified' ? { localSkills: raw.localSkills } : {}),
+    ...(raw.localSkillSegmentation ? { localSkillSegmentation: true } : {}),
+    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}) };
 }
 
 export function generalImageLocalSkillMatchesGoal(kind: GeneralImageLocalSkillKind, goal: string): boolean {
@@ -382,6 +386,34 @@ export function generalImageLocalSkillMatchesGoal(kind: GeneralImageLocalSkillKi
     case 'cutout-background': return families[0] === 'background';
     case 'masked-tone': return families.length === 0 && requestsGeneralImageMaskedTone(goal);
   }
+}
+
+export function isMeasuredGlassPaneCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+export function isGeneralImageOperationKind(value: unknown): value is GeneralImageOperationKind {
+  return kinds.some(kind => kind === value);
+}
+
+export function generalImageAdmissibleOperationKinds(scene: GeneralImageOperationScene, goal: string): readonly GeneralImageOperationKind[] {
+  const { families } = requestContract(goal);
+  return kinds.filter(kind => {
+    if (!generalImageOperationAllowedForGoal(kind, scene, goal)) return false;
+    if (isGeneralImageLocalSkill(kind)) return true;
+    return families.some(family => {
+      switch (kind) {
+        case 'frame':
+        case 'straighten': return family === 'framing';
+        case 'replace-background': return family === 'background';
+        case 'remove-corner-mark':
+        case 'replace-logo': return family === 'badge';
+        case 'remove-mark': return family === 'badge' || family === 'overlay' || family === 'surface-text';
+        case 'upscale': return family === 'upscale';
+        default: return false;
+      }
+    });
+  });
 }
 
 /** Ordinary planner turns cannot emit registry actions, even through a custom worker backend. */
