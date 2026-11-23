@@ -15,6 +15,8 @@ The two complete baseline arms at `7207f2793` recorded 348 development trials. E
 
 The first two arms include 1.1 worker-minutes of catalogue authoring in total. Their phase totals leave less than a worker-minute of residual work *within* recorded trial spans. Fresh and setup time cannot be isolated with these dev intervals. The last row stops at the final dev receipt. All data above came from dev `runs/*.json`, dev `catalogue/*/method.json`, and published score aggregates.
 
+Worker IDs from the two newer dev logs isolate the drain at look and repeat boundaries. Sum the time from each slot’s final receipt to the last receipt in its stage, starting at stage entry for slots with no receipt. These drains accounted for 18.3 of 18.8 unassigned worker-minutes in the screen and 31.6 of 32.7 in sequential development. The remaining capacity includes setup between trials and work outside receipt timestamps.
+
 | Family, complete A/B pair | Dev trials | Edit median (s) | Edit p90 (s) | Edit p95 (s) | Edit max (s) | Judge median, judged only (s) | Judge time (worker-min) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Background | 18 | 72.1 | 228.8 | 249.2 | 249.2 | 11.6 | 2.2 |
