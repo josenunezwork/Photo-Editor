@@ -1156,3 +1156,11 @@ The five checks gate on the opt-in Sol verifier route. Results with only pass re
 Chromium at 1,440 × 900 showed the multiple-pane explanation in 4.884 seconds from the consent click, with zero model calls and zero History commands. The original source SHA-256, dimensions and layer visibility were unchanged. Only the local worker measured the panes. On a separate 4,000 × 4,000 real photo, a fixture reviewer supplied a failure for the calibrated badge-removal check. The finding reached the repair planner. The draft remained keepable, preview wrote zero History commands, Keep added one and Undo restored the original source bytes and layer state. The browser requested no off-origin URLs in either scenario. The fixture demonstrates the review and publication path. It supplies no additional visual-accuracy evidence.
 
 Node 24.20.0 passed the primary and scripts typechecks. The final test run passed 1,090 controller, 2,456 worker and 224 evaluator tests. The Vite server, browser, replay and local worker closed after verification.
+
+### Candidate scoring closeout
+
+Main A2 completed at the frozen-main registration `5e783236c`. The DEV archive reader validated all 228 development receipts. The development cohort digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the receipt digest is `27f067db6524a8bcfe71751079b3861ec56a7e1f7919c2e4eec8338e3c8baa6b`. Main B2 had 63/228 development receipts and no complete score archive at 06:48 Pacific, in the six-hour lane closeout. Its separate registration was still running.
+
+The queued candidate screen was removed without dispatch. The candidate spent $0 and opened no reservations. The scorer requires two complete, protocol-matched main archives. The screen, sequential development and standalone fresh qualification therefore remain unrun. The configured candidate limits were a shared $10 reservation ceiling, a $9 settled stop, four workers and 1,200 seconds per task. No private held-out folder was opened by this lane.
+
+The glass stop meets the latency and token limits in the local browser check. Scored Ready precision, development non-inferiority at −0.02, the fresh interval and uncontested-family drops remain unmeasured. Phase 3 has no keep decision.
