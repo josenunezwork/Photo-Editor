@@ -1152,3 +1152,7 @@ Agreement counts unclear predictions as misses. Coverage is binary predictions d
 | `upscale/target-dimensions` | 2 | 0 | 0 | 2/0 | 2/2 (100.0%) | 100.0% | Advisory |
 
 The five checks gate on the opt-in Sol verifier route. Results with only pass references show agreement on the available positives. Their ability to detect failures remains unmeasured. Main already serves 1,024 px ordinary critic overviews. The bounded verifier adds scoped checks and paired native crops rather than a larger overview.
+
+Chromium at 1,440 × 900 showed the multiple-pane explanation in 4.884 seconds from the consent click, with zero model calls and zero History commands. The original source SHA-256, dimensions and layer visibility were unchanged. Only the local worker measured the panes. On a separate 4,000 × 4,000 real photo, a fixture reviewer supplied a failure for the calibrated badge-removal check. The finding reached the repair planner. The draft remained keepable, preview wrote zero History commands, Keep added one and Undo restored the original source bytes and layer state. The browser requested no off-origin URLs in either scenario. The fixture demonstrates the review and publication path. It supplies no additional visual-accuracy evidence.
+
+Node 24.20.0 passed the primary and scripts typechecks. The final test run passed 1,090 controller, 2,456 worker and 224 evaluator tests. The Vite server, browser, replay and local worker closed after verification.
