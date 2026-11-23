@@ -73,7 +73,7 @@ import {
   CANARY_CONFIRM_TAG, canaryTaskIds, readHeldoutBaselineEvidence, readHeldoutTaskPassCounts,
   scoreHeldoutBaselineConsensus, summarizeCanaryAttempts,
 } from './canaryScore';
-import { CANDIDATE_JUDGE_POLICY, createCandidateJudge, hasQualificationEvidence } from './candidateJudge';
+import { AGY_JUDGE_ONLY_POLICY, CANDIDATE_JUDGE_POLICY, createCandidateJudge, hasQualificationEvidence } from './candidateJudge';
 import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } from './codexQuota';
 import { CODEX_JUDGE_MODEL, failedJudgeVerdict, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { summarizeOperationRouteScore } from './operationRouteScore';
@@ -352,6 +352,7 @@ export interface CliOptions {
   readonly comparisonMain: string | null;
   readonly baselineDockerImageId: string | null;
   readonly screen: boolean;
+  readonly agyJudgeOnly: boolean;
   readonly candidateJudgeCache: string | null;
   readonly nearMissRoot: string | null;
   readonly outRoot: string;
@@ -475,7 +476,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('--heldout-gemini-replay requires an archived Gemini replay directory and a held-out dual-judge run.');
   }
   const judgeCachePath = val('--judge-cache');
-  if (agyJudge && !baselineNoise && !extendedCohorts && !framingMain && !removalMain && !legacyPlanner) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
+  const agyJudgeOnly = agyJudge && !registered && !legacyPlanner;
+  if (agyJudge && registered && !baselineNoise && !extendedCohorts && !framingMain && !removalMain && !legacyPlanner) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
   if (args.includes('--judge-cache') && (!agyJudge || !judgeCachePath)) {
     throw new Error('--judge-cache requires a directory and --agy-judge.');
   }
@@ -491,7 +493,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     || framingA || framingB || removalA || removalB || heldoutGeminiReplay)) {
     throw new Error('--extended-cohorts requires the registered judge and removal fixtures, and binds framing and removal in each main arm.');
   }
-  if (!extendedCohorts && (removalMain || args.some(arg => ['--removal-dev', '--removal-baseline', '--removal-baseline-noise'].includes(arg))) &&
+  const removalBaselineFlags = args.some(arg => ['--removal-baseline', '--removal-baseline-noise'].includes(arg));
+  if (!extendedCohorts && (removalMain || removalBaselineFlags || (registered && args.includes('--removal-dev'))) &&
     (!score || !agyJudge || !removalDev || (removalMain
       ? screen || framingMain || !!framingA || !!baseline || !!baselineNoise || !!removalA || !!removalB
       : !baseline || !baselineNoise || !removalA || !removalB))) {
@@ -504,6 +507,12 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const registeredSplit = qualifyHeldout ? 'heldout' : screen || removalMain || devOnlyScore ? 'dev' : 'all';
   const split = args.includes('--split') ? val('--split') : registered ? registeredSplit : 'dev';
   if (split !== 'dev' && split !== 'heldout' && split !== 'all') throw new Error('Invalid --split; choose dev, heldout, or all.');
+  if (agyJudgeOnly && split !== 'dev') {
+    throw new Error('Standalone --agy-judge is allowed only on --split dev.');
+  }
+  if (!registered && args.includes('--removal-dev') && (!removalDev || split !== 'dev')) {
+    throw new Error('--removal-dev requires a directory and --split dev.');
+  }
   const sets = parseEvalTaskSets(canary || (requestedSets.length === 0 && (args.includes('--split') || score)) ? ['all'] : requestedSets);
   if (split !== 'dev' && ['--tasks', '--only', '--repeat-only', '--attach'].some(flag => args.includes(flag))) {
     throw new Error('Held-out runs require the built-in manifest, a managed worker, and no task ID filters.');
@@ -553,6 +562,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const budgetScope = val('--budget-scope');
   const judgeProvider = args.includes('--judge-provider') ? val('--judge-provider') : registered ? 'codex-cli' : 'gemini';
   if (judgeProvider !== 'gemini' && judgeProvider !== 'codex-cli') throw new Error('Invalid --judge-provider value; select gemini or codex-cli.');
+  if (agyJudgeOnly && args.includes('--judge-provider') && judgeProvider === 'codex-cli') {
+    throw new Error('Standalone --agy-judge never invokes codex-cli.');
+  }
   const imageProvider = args.includes('--image-provider') ? val('--image-provider') : registered ? 'openai' : 'gemini';
   if (imageProvider !== 'gemini' && imageProvider !== 'openai') throw new Error('Invalid --image-provider value; select gemini or openai.');
   if (attachUri !== null && args.includes('--image-provider')) throw new Error('--image-provider requires a managed engine.');
@@ -644,6 +656,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     comparisonMain,
     baselineDockerImageId,
     screen,
+    agyJudgeOnly,
     candidateJudgeCache: agyJudge ? (canary ? join(resolvedOutRoot, 'canary-judge-cache') :
       resolve(judgeCachePath ?? join(dirname(resolvedOutRoot), '.engine-eval-judge-cache'))) : null,
     nearMissRoot: nearMissRoot ? resolve(nearMissRoot) : null,
@@ -1259,6 +1272,7 @@ interface EvalPhotoRunInput {
   readonly codexQuota?: CodexQuotaPause;
   readonly scoreMeasures?: boolean;
   readonly candidateJudge?: ReturnType<typeof createCandidateJudge>;
+  readonly agyJudgeOnly?: boolean;
   readonly retireTask?: (taskId: string) => Promise<void>;
   readonly signal?: AbortSignal;
   readonly isWorkerAlive?: () => boolean;
@@ -1269,7 +1283,7 @@ interface EvalPhotoRunInput {
 
 type EvalPhotoJudgeInput = Pick<EvalPhotoRunInput,
   'task' | 'runKey' | 'budget' | 'quotaStop' | 'codexQuota' | 'budgetScope' | 'judgeProvider'
-  | 'dryRun' | 'skipJudge' | 'signal' | 'scoreMeasures' | 'concurrency' | 'candidateJudge'
+  | 'dryRun' | 'skipJudge' | 'signal' | 'scoreMeasures' | 'concurrency' | 'candidateJudge' | 'agyJudgeOnly'
 >;
 
 async function judgeEvalPhoto(
@@ -1303,7 +1317,7 @@ async function judgeEvalPhoto(
           : error instanceof Error ? error.message : 'Candidate judge failed.';
         return {
           ...failedJudgeVerdict(task, message),
-          model: CANDIDATE_JUDGE_POLICY, durationMs: Math.round(performance.now() - started), settledMicros: 0,
+          model: input.agyJudgeOnly ? AGY_JUDGE_ONLY_POLICY : CANDIDATE_JUDGE_POLICY, durationMs: Math.round(performance.now() - started), settledMicros: 0,
           inputTokens: null, outputTokens: null, cachedInputTokens: null,
         };
       }
@@ -2958,9 +2972,11 @@ async function executeEval(
   const registered = options.score || options.canary;
   const sequential = !options.canary && !options.qualifyHeldout && options.baselineNoise !== null;
   const framingTasks = FRAMING_ROUTE_TASKS.filter(task => options.qualifyHeldout || options.split === 'all' || evalTaskSplit(task) === options.split);
+  const includeFramingForOnly = !registered && options.split === 'dev'
+    && (options.only?.some(id => framingTasks.some(task => task.id === id)) ?? false);
   const removalTasks = options.removalDev ? await loadRemovalRouteTasks(options.removalDev) : [];
   const tasks = options.removalMain ? removalTasks : options.framingMain ? framingTasks
-    : [...taskFile.tasks, ...(options.extendedCohorts || options.framingBaselines ? framingTasks : []), ...removalTasks];
+    : [...taskFile.tasks, ...(options.extendedCohorts || options.framingBaselines || includeFramingForOnly ? framingTasks : []), ...removalTasks];
   const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary ? { ...options, repeats: 3 } : options);
   let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
@@ -3188,7 +3204,7 @@ async function executeEval(
   const devReceipts: EvalReportTrial[] = [];
   let devDecision: ReturnType<typeof evaluateDevLook>['decision'] | null = null;
   let heldoutOpened = false;
-  const candidateJudge = options.candidateJudgeCache ? createCandidateJudge(options.candidateJudgeCache, signals.cancel, options.canary) : undefined;
+  const candidateJudge = options.candidateJudgeCache ? createCandidateJudge(options.candidateJudgeCache, signals.cancel, options.canary, options.agyJudgeOnly) : undefined;
   const confirmationJudge = options.canary
     ? createCandidateJudge(options.candidateJudgeCache! + '-confirm', signals.cancel, true) : undefined;
   const reusable = (item: EvalQueueItem) => reusableEvalTrial(outputFor(item), item, checkpoint.protocolDigest, {
@@ -3474,8 +3490,9 @@ async function executeEval(
             concurrency,
             quotaStop,
             codexQuota,
-            scoreMeasures: registered || options.legacyPlanner,
+            scoreMeasures: registered || options.legacyPlanner || options.agyJudgeOnly,
             candidateJudge: options.canary && photo.runTag === CANARY_CONFIRM_TAG ? confirmationJudge : candidateJudge,
+            agyJudgeOnly: options.agyJudgeOnly,
             retireTask,
             signal,
             protocolDigest: checkpoint.protocolDigest,

@@ -797,6 +797,32 @@ describe('eval runner flags and planner matrix comparison', () => {
     }
   });
 
+  it('supports standalone Gemini-only --agy-judge and --removal-dev on --split dev without invoking codex-cli', () => {
+    const parsed = parseCliArgs([
+      '--out', '/tmp/agy-dev',
+      '--set', 'all',
+      '--split', 'dev',
+      '--planner-provider', 'agy-cli',
+      '--planner-model', 'gemini-4-neon-high',
+      '--critic-provider', 'agy-cli',
+      '--critic-model', 'gemini-4-neon-high',
+      '--agy-judge',
+      '--removal-dev', '/tmp/removal-dev',
+      '--only', 'T6-badge-55,D-frame-square,R01-grey-grille-price-tag',
+    ]);
+    expect(parsed).toMatchObject({
+      agyJudgeOnly: true,
+      split: 'dev',
+      plannerProvider: 'agy-cli',
+      criticProvider: 'agy-cli',
+      removalDev: '/tmp/removal-dev',
+    });
+    expect(parsed.candidateJudgeCache).toBeTruthy();
+    expect(() => parseCliArgs(['--out', '/tmp/heldout', '--split', 'heldout', '--agy-judge'])).toThrow('Standalone --agy-judge is allowed only on --split dev.');
+    expect(() => parseCliArgs(['--out', '/tmp/agy-dev', '--split', 'dev', '--agy-judge', '--judge-provider', 'codex-cli'])).toThrow('never invokes codex-cli');
+    expect(() => parseCliArgs(['--out', '/tmp/heldout', '--split', 'heldout', '--removal-dev', '/tmp/removal-dev'])).toThrow('--removal-dev requires a directory and --split dev.');
+  });
+
   it('passes a standalone in-flight limit and host slot limit to a managed offline worker', () => {
     const parsed = parseCliArgs(['--out', '/tmp/eval-shared', '--in-flight', '20', '--compute-slots', '12', '--dry-run']);
     expect(parsed).toMatchObject({ concurrency: 1, inFlight: 20, computeSlots: 12, dryRun: true });

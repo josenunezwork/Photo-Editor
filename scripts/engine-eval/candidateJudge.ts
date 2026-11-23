@@ -18,6 +18,7 @@ const SINGLE_JUDGE_TYPES = new Set([
 ]);
 const JUDGE_CACHE_PROTOCOL = 'engine-eval-candidate-v1';
 export const CANDIDATE_JUDGE_POLICY = `${JUDGE_CACHE_PROTOCOL}:${CALIBRATION_MODELS['agy-cli']}+${CODEX_JUDGE_MODEL}`;
+export const AGY_JUDGE_ONLY_POLICY = `${JUDGE_CACHE_PROTOCOL}:${CALIBRATION_MODELS['agy-cli']}`;
 type JudgeMode = NonNullable<JudgeResult['candidateEvidence']>['mode'];
 type JudgeUsage = CandidateJudgeCall['usage'];
 type Verdict = Pick<CandidateJudgeCall, 'checks' | 'usage' | 'durationMs'>;
@@ -42,7 +43,7 @@ export function candidateCheckNeedsSol(task: EvalTaskDefinition, id: string, lab
 }
 
 export async function judgeCandidateResult(
-  input: JudgeInput, measured: readonly JudgeCheckVerdict[], mode: JudgeMode, judges: CandidateJudges,
+  input: JudgeInput, measured: readonly JudgeCheckVerdict[], mode: JudgeMode, judges: CandidateJudges, geminiOnly = false,
 ): Promise<JudgeResult> {
   const start = performance.now();
   const deterministic = new Map(measured.map(check => [check.id, check]));
@@ -52,7 +53,7 @@ export async function judgeCandidateResult(
   const needsSol = new Set([...visual].filter(id => {
     const label = geminiChecks.get(id)?.label;
     if (!label) throw new Error('Gemini omitted a requested candidate check.');
-    return candidateCheckNeedsSol(input.task, id, label, mode);
+    return !geminiOnly && candidateCheckNeedsSol(input.task, id, label, mode);
   }));
   const sol = needsSol.size ? await judges.sol(subset(input, needsSol)) : null;
   const solChecks = new Map(sol?.checks.map(check => [check.id, check]));
@@ -62,7 +63,7 @@ export async function judgeCandidateResult(
     const first = geminiChecks.get(id)!;
     const second = solChecks.get(id);
     if (needsSol.has(id) && !second) throw new Error('Sol omitted a requested candidate check.');
-    if (mode === 'qualification') {
+    if (mode === 'qualification' && !geminiOnly) {
       return { id, pass: first.label === 'pass' && second?.label === 'pass', reason: `Gemini (${first.label}): ${first.reason} Sol (${second!.label}): ${second!.reason}` };
     }
     // Match the archived Sol score on checks where calibration calls for escalation.
@@ -111,7 +112,7 @@ export function hasQualificationEvidence({ item, record }: EvalReportTrial): boo
   });
 }
 
-export function createCandidateJudge(root: string, signal: AbortSignal, canary = false) {
+export function createCandidateJudge(root: string, signal: AbortSignal, canary = false, geminiOnly = false) {
   const caches = { dev: createJudgeCache(root, 'dev'), heldout: createJudgeCache(root, 'heldout') };
   let agy: ReturnType<typeof openCalibrationJudge> | undefined;
   let solProfile: Promise<string> | undefined;
@@ -132,7 +133,7 @@ export function createCandidateJudge(root: string, signal: AbortSignal, canary =
   }
 
   return (input: JudgeInput, measured: readonly JudgeCheckVerdict[], split: EvalTaskSplit, onGeminiQuota: () => void) =>
-    judgeCandidateResult(input, canary ? [] : measured, canary || split === 'heldout' ? 'qualification' : 'development', {
+    judgeCandidateResult(input, canary ? [] : measured, !geminiOnly && (canary || split === 'heldout') ? 'qualification' : 'development', {
       async gemini(visual) {
         const judge = await (agy ??= openCalibrationJudge('agy-cli', signal));
         return cached(split, visual, `agy-cli/medium:${judge.executableProfile}`, judge.model, async blindId => {
@@ -146,6 +147,7 @@ export function createCandidateJudge(root: string, signal: AbortSignal, canary =
         });
       },
       async sol(visual) {
+        if (geminiOnly) throw new Error('Gemini-only candidate judge never invokes Codex CLI.');
         const profile = await (solProfile ??= installedPlannerProfile('codex-cli', CODEX_CLI_DEFAULT_EXECUTABLE, { PATH: process.env.PATH }));
         return cached(split, visual, `codex-cli/high/fast:${profile}`, CODEX_JUDGE_MODEL, async () => {
           const result = await runCodexCliJudge({ ...visual, strictChecks: true });
@@ -156,5 +158,5 @@ export function createCandidateJudge(root: string, signal: AbortSignal, canary =
           return { checks, usage, durationMs: result.durationMs };
         });
       },
-    });
+    }, geminiOnly);
 }

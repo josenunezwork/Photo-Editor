@@ -214,6 +214,8 @@ export interface AgyProcessReceipt {
   readonly retainedWorkspace: string | null;
   readonly permissionDenials: number;
   readonly failure: 'spawn-error' | 'stdin-error' | 'output-limit' | 'aborted' | 'deadline' | 'inactivity' | 'protocol-error' | 'cleanup-uncertain' | null;
+  /** Sanitized diagnostic reason recorded only when `failure !== null` so protocol and transport errors carry their cause. */
+  readonly errorDetail?: string;
 }
 
 export interface AgyProcessResult {
@@ -319,6 +321,16 @@ function classifyFailureDiagnostics(combinedDiag: string): Readonly<{ notSignedI
   const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
   const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
   return { notSignedIn, usageLimited };
+}
+
+function sanitizeErrorDetail(raw: string): string | undefined {
+  const cleaned = raw
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '••••')
+    .replace(/sk-[0-9A-Za-z_-]{16,}/g, '••••')
+    .replace(/Bearer\s+[0-9A-Za-z._-]+/gi, 'Bearer ••••')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned ? cleaned.slice(0, 240) : undefined;
 }
 
 /** Runs one closed ACP turn against an empty read-only workspace, denying any tool permission request immediately. */
@@ -599,6 +611,10 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
   // An ACP stdio server normally stays resident until stdin EOF or SIGTERM; once the prompt response arrived cleanly,
   // a signal-terminated shutdown (exitCode === null) is expected after group collection succeeds.
   const succeeded = failure === null && promptDone && (exitCode === 0 || exitCode === null);
+  const combinedDiag = !succeeded
+    ? `${errorText} ${Buffer.concat(stderrChunks).subarray(0, 16_384).toString('utf8')}`
+    : '';
+  const errorDetail = !succeeded ? sanitizeErrorDetail(combinedDiag) : undefined;
   const receipt: AgyProcessReceipt = Object.freeze({
     pid,
     exitCode: succeeded && exitCode === null ? 0 : exitCode,
@@ -611,11 +627,9 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
     retainedWorkspace: removed ? null : workspace,
     permissionDenials,
     failure,
+    ...(errorDetail ? { errorDetail } : {}),
   });
 
-  const combinedDiag = !succeeded
-    ? `${errorText} ${Buffer.concat(stderrChunks).subarray(0, 16_384).toString('utf8')}`
-    : '';
   const { notSignedIn, usageLimited } = succeeded
     ? { notSignedIn: false, usageLimited: false }
     : classifyFailureDiagnostics(combinedDiag);
@@ -682,7 +696,7 @@ interface WarmAcpServer {
   teardownPromise: Promise<Readonly<{ groupAbsent: boolean; workspaceRemoved: boolean; signalFailures: number }>> | null;
 }
 
-const WARM_SESSION_CLOSE_TIMEOUT_MS = 2000;
+const WARM_SESSION_CLOSE_TIMEOUT_MS = 3500;
 const MAX_STDERR_TAIL_CHARS = 16_384;
 /** Maximum idle warm ACP sessions kept open concurrently per warm server before LRU eviction. */
 const MAX_WARM_SESSIONS = 4;
@@ -710,15 +724,21 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     }
   };
 
-  const failServer = (server: WarmAcpServer, reason: NonNullable<AgyProcessReceipt['failure']>) => {
+  const failServer = (server: WarmAcpServer, reason: NonNullable<AgyProcessReceipt['failure']>, detail?: string) => {
     if (!server.broken) {
       server.broken = true;
       server.brokenReason = reason;
+      if (detail) {
+        server.stderrTail = `${detail} ${server.stderrTail}`.slice(0, MAX_STDERR_TAIL_CHARS);
+      }
     }
-    const err = new Error(`ACP server failed: ${reason}`);
+    const err = new Error(`ACP server failed: ${reason}${detail ? ` (${detail})` : ''}`);
     for (const entry of server.pending.values()) entry.reject(err);
     server.pending.clear();
-    for (const turn of server.turns) turn.failTurn?.(reason);
+    for (const turn of server.turns) {
+      if (detail && !turn.errorText) turn.errorText = detail;
+      turn.failTurn?.(reason);
+    }
   };
 
   const teardownServer = (
@@ -858,11 +878,11 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       try {
         msg = JSON.parse(line);
       } catch {
-        failServer(server, 'protocol-error');
+        failServer(server, 'protocol-error', `invalid-json-line: ${line.slice(0, 120)}`);
         return;
       }
       if (!isRecord(msg) || msg.jsonrpc !== '2.0') {
-        failServer(server, 'protocol-error');
+        failServer(server, 'protocol-error', `non-jsonrpc-frame: ${line.slice(0, 120)}`);
         return;
       }
 
@@ -931,7 +951,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       server.exitCode = code;
       server.closed = true;
       server.resolveClose();
-      failServer(server, server.brokenReason ?? 'protocol-error');
+      failServer(server, server.brokenReason ?? 'protocol-error', `server-closed(code=${String(code)})`);
     });
     child.once('error', () => {
       if (server.pid === null) {
@@ -1040,11 +1060,11 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
       );
       const closeRes = await closeRpc.promise;
       if (closeRes.msg.error !== undefined) {
-        failServer(server, 'protocol-error');
+        failServer(server, 'protocol-error', `session/close error: ${JSON.stringify(closeRes.msg.error).slice(0, 180)}`);
       }
-    } catch {
+    } catch (error) {
       // A warm server that hangs or fails on session/close is torn down and respawned on the next turn.
-      failServer(server, fallbackFailure);
+      failServer(server, fallbackFailure, `session/close failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
@@ -1243,9 +1263,10 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           sessionNewId = newRpc.id;
           const newRes = await newRpc.promise;
           if (newRes.msg.error !== undefined || turn.sessionId === null) {
-            if (newRes.msg.error !== undefined) turn.errorText += ` ${JSON.stringify(newRes.msg.error).slice(0, 512)}`;
+            const detail = `session/new error: ${newRes.msg.error !== undefined ? JSON.stringify(newRes.msg.error).slice(0, 180) : 'missing sessionId'}`;
+            turn.errorText += ` ${detail}`;
             turn.failure ??= 'protocol-error';
-            failServer(server, 'protocol-error');
+            failServer(server, 'protocol-error', detail);
             throw new Error('session/new failed');
           }
 
@@ -1266,9 +1287,10 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
           setModelId = setModelRpc.id;
           const setModelRes = await setModelRpc.promise;
           if (setModelRes.msg.error !== undefined) {
-            turn.errorText += ` ${JSON.stringify(setModelRes.msg.error).slice(0, 512)}`;
+            const detail = `session/set_model error: ${JSON.stringify(setModelRes.msg.error).slice(0, 180)}`;
+            turn.errorText += ` ${detail}`;
             turn.failure ??= 'protocol-error';
-            failServer(server, 'protocol-error');
+            failServer(server, 'protocol-error', detail);
             throw new Error('session/set_model failed');
           }
 
@@ -1292,9 +1314,10 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
             setEffortId = setEffortRpc.id;
             const setEffortRes = await setEffortRpc.promise;
             if (setEffortRes.msg.error !== undefined) {
-              turn.errorText += ` ${JSON.stringify(setEffortRes.msg.error).slice(0, 512)}`;
+              const detail = `session/set_config_option error: ${JSON.stringify(setEffortRes.msg.error).slice(0, 180)}`;
+              turn.errorText += ` ${detail}`;
               turn.failure ??= 'protocol-error';
-              failServer(server, 'protocol-error');
+              failServer(server, 'protocol-error', detail);
               throw new Error('session/set_config_option failed');
             }
           }
@@ -1342,8 +1365,9 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         });
         const promptRes = await promptRpc.promise;
         if (promptRes.msg.error !== undefined) {
+          const detail = `session/prompt error: ${JSON.stringify(promptRes.msg.error).slice(0, 180)}`;
           turn.failure ??= 'protocol-error';
-          failServer(server, 'protocol-error');
+          failServer(server, 'protocol-error', detail);
         }
       } catch {
         if (turn.failure === null) {
@@ -1415,6 +1439,8 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
 
       const succeeded = turn.failure === null && turn.promptDone;
       const stderrSnapshot = server?.stderrTail ?? '';
+      const combinedDiag = !succeeded ? `${turn.errorText} ${stderrSnapshot}` : '';
+      const errorDetail = !succeeded ? sanitizeErrorDetail(combinedDiag) : undefined;
       const receipt: AgyProcessReceipt = Object.freeze({
         pid,
         exitCode: succeeded ? 0 : (server?.exitCode ?? null),
@@ -1427,10 +1453,11 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         retainedWorkspace: removed ? null : turnWorkspace,
         permissionDenials: turn.permissionDenials,
         failure: turn.failure,
+        ...(errorDetail ? { errorDetail } : {}),
       });
       const { notSignedIn, usageLimited } = succeeded
         ? { notSignedIn: false, usageLimited: false }
-        : classifyFailureDiagnostics(`${turn.errorText} ${stderrSnapshot}`);
+        : classifyFailureDiagnostics(combinedDiag);
 
       return Object.freeze({
         stdout: succeeded ? Buffer.from(turn.frames.join('\n') + '\n', 'utf8') : new Uint8Array(),

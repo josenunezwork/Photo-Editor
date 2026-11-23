@@ -371,6 +371,37 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(vi.mocked(runAgyCliProcess).mock.calls[0]![0].inactivityTimeoutMs).toBe(60_000);
   });
 
+  it('retries once on a clean transient protocol-error without retrying auth, quota, or permission-denial failures and surfaces sanitized errorDetail', async () => {
+    const transient: AgyProcessResult = {
+      stdout: new Uint8Array(),
+      receipt: { ...processReceipt, exitCode: 0, failure: 'protocol-error', errorDetail: 'session/prompt error: {"code":-32603,"message":"internal"}' },
+    };
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce(transient).mockResolvedValueOnce(success());
+    const recovered = await backend().propose(request, signal());
+    expect(recovered.proposal).toEqual(finish.proposal);
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
+
+    vi.mocked(runAgyCliProcess).mockClear();
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce(transient).mockResolvedValueOnce(transient);
+    await expect(backend().propose(request, signal())).rejects.toMatchObject({
+      reason: 'provider-refused',
+      detail: 'agy-cli:process:protocol-error (session/prompt error: {"code":-32603,"message":"internal"})',
+    });
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(2);
+
+    vi.mocked(runAgyCliProcess).mockClear();
+    const denied: AgyProcessResult = {
+      stdout: new Uint8Array(),
+      receipt: { ...processReceipt, exitCode: 0, permissionDenials: 1, failure: 'protocol-error', errorDetail: 'denied' },
+    };
+    vi.mocked(runAgyCliProcess).mockResolvedValueOnce(denied);
+    await expect(backend().propose(request, signal())).rejects.toMatchObject({
+      reason: 'provider-refused',
+      detail: 'agy-cli:process:protocol-error (denied)',
+    });
+    expect(runAgyCliProcess).toHaveBeenCalledTimes(1);
+  });
+
   it('caps agy-cli repair turns at 240s by default, respects a lower turnTimeoutMs override, and reports refusalCause turn-deadline on deadline failure', async () => {
     vi.useFakeTimers();
     try {
