@@ -3069,6 +3069,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           if (!options.dryRun && managed && status.imageService?.provider !== options.imageProvider) {
             throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
           }
+          if (options.removalBaselines && (!status.operationPlan || !status.markRemoval)) {
+            throw new Error('The candidate worker has not qualified the typed removal executor.');
+          }
           const criticProvider = status.modelRouting.critic.provider ?? status.provider;
           const criticModel = status.modelRouting.critic.model;
           if (options.requireReadyWorkers && (
