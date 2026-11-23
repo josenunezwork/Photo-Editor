@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_LOCAL_SKILL_EVALUATION, GENERAL_IMAGE_LOCAL_SKILL_HEADER, GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID } from '@/lib/automation/generalImage/operationSkillSupport';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
@@ -40,7 +41,7 @@ const request: GeneralImageModelRequest = {
 let service: ReturnType<typeof createGeneralImageWorkerService> | undefined;
 afterEach(async () => { await service?.close(); service = undefined; });
 
-async function setup(reply: GeneralImageProposal, qualified = false) {
+async function setup(reply: GeneralImageProposal, qualified = false, experimentalLocalSkills = false) {
   const port = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
@@ -60,7 +61,7 @@ async function setup(reply: GeneralImageProposal, qualified = false) {
       report: { summary: 'Removed mark.', measurements: { removalMethod: 3 } } };
   });
   service = createGeneralImageWorkerService({
-    origin, token, port, backend: { status: async () => candidateFixtureStatus, propose, imageEdit },
+    origin, token, port, experimentalLocalSkills, backend: { status: async () => candidateFixtureStatus, propose, imageEdit },
     runner: { available: async () => true, experiment, cancel: async () => {},
       ...(qualified ? { qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
         imageId: 'sha256:' + 'b'.repeat(64), revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, inpaintRegion: GENERAL_IMAGE_INPAINT_HELPER_REVISION,
@@ -78,6 +79,30 @@ async function setup(reply: GeneralImageProposal, qualified = false) {
 }
 
 describe('operation planner admission', () => {
+  it('refuses a forged local skill mode before dispatching a model turn', async () => {
+    const run = await setup(cannot, true);
+    const response = await run.turn({ ...request, operationScene: { ...request.operationScene!, localSkills: 'evaluation' } });
+    expect(response.status).toBe(409);
+    expect(run.propose).not.toHaveBeenCalled();
+    expect((await run.status()).headers.get(GENERAL_IMAGE_LOCAL_SKILL_HEADER)).toBeNull();
+  });
+
+  it('advertises the evaluated capability and keeps worker variants behind their task grant', async () => {
+    const run = await setup(cannot, true, true);
+    const status = await run.status();
+    expect(status.headers.get(GENERAL_IMAGE_LOCAL_SKILL_HEADER)).toBe(GENERAL_IMAGE_LOCAL_SKILL_EVALUATION);
+    expect(status.headers.get('access-control-expose-headers')).toContain(GENERAL_IMAGE_LOCAL_SKILL_HEADER);
+    const body = { ...request, operationScene: { ...request.operationScene!, localSkills: 'evaluation' as const } };
+    expect((await run.turn(body)).status).toBe(200);
+    const pixels = encodeGeneralImagePixels(32, 32, new Uint8Array(32 * 32 * 4).fill(255))!;
+    expect((await run.compute({ version: GENERAL_IMAGE_PROTOCOL, taskId: body.taskId, intentEpoch: 0,
+      program: GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID + ':0', maskRegionIds: ['region_1_1'],
+      assets: [{ ...pixels, role: 'source', name: 'Native skill detail', id: 'source' }],
+    })).status).toBe(409);
+    expect(run.experiment).not.toHaveBeenCalled();
+    expect(run.imageEdit).not.toHaveBeenCalled();
+  });
+
   it('sends a family manual and admits exactly one crop into the fixed local removal program', async () => {
     const mark = { kind: 'remove-mark', parameters: { left: 3800, top: 3900, right: 4800, bottom: 4700 } } as const;
     const run = await setup({ kind: 'operation-plan', operations: [mark] }, true);

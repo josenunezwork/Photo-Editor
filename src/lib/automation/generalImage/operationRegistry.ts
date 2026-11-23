@@ -1,4 +1,4 @@
-import { assessGeneralImageSkillEvidence, GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE } from './operationSkillCards';
+import { assessGeneralImageSkillEvidence, GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE, requestsGeneralImageMaskedTone } from './operationSkillCards';
 import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
@@ -185,9 +185,15 @@ export function generalImageOperationAvailable(kind: GeneralImageOperationKind, 
     || assessGeneralImageSkillEvidence(GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE[kind] ?? null) === 'admitted');
 }
 
+export function generalImageOperationAllowedForGoal(kind: GeneralImageOperationKind, scene: GeneralImageOperationScene, goal: string): boolean {
+  if (!generalImageOperationAvailable(kind, scene)) return false;
+  if (isGeneralImageLocalSkill(kind)) return generalImageLocalSkillMatchesGoal(kind, goal);
+  return kind !== 'adjust-tone-colour' || !scene.localSkills || !requestsGeneralImageMaskedTone(goal);
+}
+
 export function generalImageOperationPlanSchema(scene: GeneralImageOperationScene, goal?: string) {
-  const choices = kinds.filter(kind => generalImageOperationAvailable(kind, scene)
-    && (!isGeneralImageLocalSkill(kind) || goal === undefined || generalImageLocalSkillMatchesGoal(kind, goal))).map(kind => exactObject({
+  const choices = kinds.filter(kind => goal === undefined ? generalImageOperationAvailable(kind, scene)
+    : generalImageOperationAllowedForGoal(kind, scene, goal)).map(kind => exactObject({
     kind: choice(kind), parameters: exactObject(GENERAL_IMAGE_OPERATIONS[kind].parameters),
     ...(isGeneralImageLocalSkill(kind) ? { variants: { type: 'array', minItems: MIN_VARIANTS,
       maxItems: MAX_VARIANTS, items: exactObject(GENERAL_IMAGE_LOCAL_SKILL_VARIANTS[kind]) } } : {}),
@@ -367,7 +373,6 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
     ...(raw.localSkills === 'evaluation' || raw.localSkills === 'qualified' ? { localSkills: raw.localSkills } : {}), ...(raw.localSkillSegmentation ? { localSkillSegmentation: true } : {}) };
 }
 
-const EXPOSURE = /\b(?:brighten(?:ing)?|darken(?:ing)?|lighten(?:ing)?|exposure|underexposed|overexposed)\b/iu;
 export function generalImageLocalSkillMatchesGoal(kind: GeneralImageLocalSkillKind, goal: string): boolean {
   const { families, targetSize } = requestContract(goal);
   if (targetSize || families.length > 1) return false;
@@ -375,7 +380,7 @@ export function generalImageLocalSkillMatchesGoal(kind: GeneralImageLocalSkillKi
     case 'recolor-surface': return families[0] === 'recolor';
     case 'ground-composite': return families[0] === 'composite';
     case 'cutout-background': return families[0] === 'background';
-    case 'masked-tone': return families.length === 0 && EXPOSURE.test(goal);
+    case 'masked-tone': return families.length === 0 && requestsGeneralImageMaskedTone(goal);
   }
 }
 
@@ -388,7 +393,8 @@ export function generalImageOperationReplyAllowed(
   if (reply.kind === 'operation-plan' || reply.kind === 'operation-cannot') {
     const parsed = parseGeneralImageOperationPlanReply(reply);
     return !!scene && !!parsed && generalImageOperationPlanAllowed(parsed, scene)
-      && (parsed.kind === 'operation-cannot' || coversRecognizedEdits(parsed.operations, goal));
+      && (parsed.kind === 'operation-cannot' || parsed.operations.every(operation => generalImageOperationAllowedForGoal(operation.kind, scene, goal))
+        && coversRecognizedEdits(parsed.operations, goal));
   }
   return scene === undefined || reply.kind === 'question';
 }
@@ -397,8 +403,6 @@ export function generalImageOperationReplyAllowed(
 function coversRecognizedEdits(operations: readonly GeneralImageOperation[], goal: string): boolean {
   const { families, protected: protections } = requestContract(goal);
   const includes = (...kinds: GeneralImageOperationKind[]) => operations.some(operation => kinds.includes(operation.kind));
-  const skill = operations.find(operation => isGeneralImageLocalSkill(operation.kind));
-  if (skill && isGeneralImageLocalSkill(skill.kind) && !generalImageLocalSkillMatchesGoal(skill.kind, goal)) return false;
   if (protections.some(text => /^(?:the |this |current |original |existing )*(?:background|backdrop)\b/iu.test(text))
     && includes('replace-background', 'cutout-background', 'adjust-tone-colour')) return false;
   return families.every(family => {

@@ -1,4 +1,5 @@
-import { GENERAL_IMAGE_OPERATIONS, generalImageOperationPlanSchema, generalImageOperationReplyAllowed } from '@/lib/automation/generalImage/operationRegistry';
+import { generalImageSkillCards } from '@/lib/automation/generalImage/operationSkillCards';
+import { GENERAL_IMAGE_OPERATIONS, generalImageOperationAllowedForGoal, generalImageOperationPlanSchema, generalImageOperationReplyAllowed, type GeneralImageOperationKind } from '@/lib/automation/generalImage/operationRegistry';
 import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, type GeneralImagePreservationCheck } from '@/lib/automation/generalImage/preservationRubric';
 import { criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
@@ -2207,18 +2208,23 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const scene = request.operationScene;
     const tools = getGeneralImagePythonToolContext(request);
     const families = requestContract(request.goal).families;
-    const operations = Object.fromEntries(Object.entries(GENERAL_IMAGE_OPERATIONS)
-      .filter(([, operation]) => operation.available(scene)).map(([kind, operation]) => [kind, operation.description]));
+    const operations = Object.fromEntries((Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[])
+      .filter(kind => generalImageOperationAllowedForGoal(kind, scene, request.goal))
+      .map(kind => [kind, GENERAL_IMAGE_OPERATIONS[kind].description]));
+    const skillCards = generalImageSkillCards(request.goal, { scene, semanticMaskAvailable: scene.localSkillSegmentation === true })
+      .filter(card => Object.hasOwn(operations, card.operationKind))
+      .map(({ operationKind, version, guidance }) => ({ operationKind, version, guidance }));
     return {
       instructions: 'Translate the entire request into the offered photo operations, in execution order. If any requested edit or protection cannot be satisfied, return operation-cannot. Never deliver a subset. Ask a question only if the request would be covered once answered. Corner operations go before geometry, tone after geometry, and upscale runs alone. Respect measured scene facts and do not invent regions or reference assets. For remove-mark, locate the actual mark using the source preview and keep the box tight. The supplied helper manual describes executor capabilities. Return registry operations only, with no programs or helper calls.',
       metadata: JSON.stringify({ goal: request.goal, scene, operations,
-        ...(tools ? { helperManual: describeGeneralImagePlannerPythonTools(tools, families) } : {}),
+        ...(tools && skillCards.length === 0 ? { helperManual: describeGeneralImagePlannerPythonTools(tools, families) } : {}),
+        ...(skillCards.length ? { skillCards, variantGuidance: 'For a skill, give 2–3 distinct numeric variants. Put your preferred variant first. Keep the target and support fixed. A skill runs alone. If the request needs other edits or a protected part lies inside the target, return operation-cannot.' } : {}),
       }),
       previews: request.shareEvidence ? request.previews.map(preview => ({
         metadata: JSON.stringify({ role: 'source', width: preview.width, height: preview.height }),
         dataUrl: preview.dataUrl,
       })) : [],
-      turnMetadata: '', turnGuidance: '', schema: generalImageOperationPlanSchema(scene),
+      turnMetadata: '', turnGuidance: '', schema: generalImageOperationPlanSchema(scene, request.goal),
     };
   }
   const pythonTools = getGeneralImagePythonToolContext(request);

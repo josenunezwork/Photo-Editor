@@ -23,7 +23,7 @@ export const GENERAL_IMAGE_LOCAL_SKILLS: readonly GeneralImageLocalSkillCard[] =
     needsSubjectMask: true,
     guidance: 'Match subject lighting and edges, then confine contact shadows to the floor. Preserve people and protected pixels.' },
   { operationKind: 'cutout-background', version: 1, families: ['background'],
-    helpers: ['defringeSubjectEdges.py', 'sam31Runner.ts'], needsSubjectMask: true,
+    helpers: ['localFrameRunner.ts', 'sam31Runner.ts'], needsSubjectMask: true,
     guidance: 'Extract the subject with a measured matte and preserve detail and edge color when replacing the background.' },
   { operationKind: 'masked-tone', version: 1, families: ['masked-tone'],
     helpers: ['methodLocalOperations.ts', 'sam31Runner.ts'], needsSubjectMask: true,
@@ -43,10 +43,14 @@ export interface GeneralImageSkillScene {
   readonly semanticMaskAvailable: boolean;
 }
 
+export function requestsGeneralImageMaskedTone(goal: string): boolean {
+  return /\b(?:brighten(?:ing)?|darken(?:ing)?|lighten(?:ing)?|exposure|underexposed|overexposed)\b/iu.test(goal)
+    && /\b(?:subject|product|object|inside|area|region|mask|only|selective(?:ly)?)\b/iu.test(goal);
+}
+
 export function generalImageSkillCards(goal: string, facts: GeneralImageSkillScene): readonly GeneralImageLocalSkillCard[] {
   const families: SkillFamily[] = [...requestContract(goal).families];
-  if (/\b(?:brighten|darken|exposure|shadows?|highlights?|tone)\b/iu.test(goal)
-    && /\b(?:subject|product|object|inside|area|region|mask|only|selective(?:ly)?)\b/iu.test(goal)) families.push('masked-tone');
+  if (requestsGeneralImageMaskedTone(goal)) families.push('masked-tone');
   return GENERAL_IMAGE_LOCAL_SKILLS.filter(skill => skill.families.some(family => families.includes(family))
     && (!skill.needsSubjectMask || facts.semanticMaskAvailable || facts.scene.subject !== null));
 }

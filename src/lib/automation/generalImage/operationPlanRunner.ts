@@ -11,17 +11,20 @@ import { measureGeneralImageTilt, type GeneralImageOperationFacts } from './oper
 import { GENERAL_IMAGE_OPERATIONS, generalImageOperationPlanAllowed, type GeneralImageOperation, type GeneralImageOperationPlanReply } from './operationRegistry';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
 import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type GeneralImageRemovalReceipt } from './operationRemoval';
+import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
 
 type RasterStep =
   | Readonly<{ kind: 'corner'; repair: GeneralImageCornerRepair }>
   | Readonly<{ kind: 'mark'; patch: GeneralImageRemovalPatch }>
+  | Readonly<{ kind: 'local-skill'; patch: GeneralImageNativeSkillPatch }>
   | Readonly<{ kind: 'frame'; frame: GeneralImageRetainedFrame }>;
 
 type Tone = Extract<CreativeAssignmentOperationValueV1, { kind: 'exposure' | 'temperature' | 'vibrance' }>;
 export interface GeneralImageRetainedOperationRaster {
   readonly steps: readonly RasterStep[];
   readonly tone: readonly Tone[];
+  readonly maskedTone?: Readonly<{ mask: Uint8Array; size: Size; exposureMilliEv: number }>;
 }
 
 const BACKGROUND_MATCH_TOLERANCE = 8;
@@ -40,8 +43,8 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
   for (const step of raster.steps) {
     if (step.kind === 'frame') {
       current = renderFrame(current, step.frame.requestedSize ?? step.frame.transform.output, step.frame);
-    } else if (step.kind === 'mark') {
-      if (!sameFrameSize(current, step.patch.native)) throw new Error('The native mark grid changed.');
+    } else if (step.kind === 'mark' || step.kind === 'local-skill') {
+      if (!sameFrameSize(current, step.patch.native)) throw new Error('The native patch grid changed.');
       current = applyGeneralImageRemovalPatch(current, step.patch);
     } else {
       const repaired = repairGeneralImageCorner(current, step.repair);
@@ -221,6 +224,10 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
         image = output;
         break;
       }
+      case 'recolor-surface':
+      case 'ground-composite':
+      case 'cutout-background':
+      case 'masked-tone':
       case 'upscale':
         return null; // The controller uses the existing asynchronous on-device enlargement.
     }

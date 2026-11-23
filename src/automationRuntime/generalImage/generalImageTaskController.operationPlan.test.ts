@@ -190,3 +190,54 @@ it('uses the existing source-grid fidelity gate for an enlargement returned by t
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ upscale: true, pixels: { width: 640, height: 600 } }] });
   run.controller.dispose();
 });
+
+it('shows the primary masked exposure before its one advisory review and retains editable native Keep', async () => {
+  const goal = 'Brighten only the product. Leave the background unchanged.';
+  const nativeSourceSize = { width: 4000, height: 3000 };
+  let finishReview!: () => void;
+  const reviewed = new Promise<void>(resolve => { finishReview = resolve; });
+  const run = fixture(() => oldRoute);
+  const originalStatus = await run.worker.status(new AbortController().signal);
+  vi.mocked(run.worker.status).mockResolvedValue({ ...originalStatus, localSkills: 'evaluation' });
+  run.propose.mockImplementation(generalImageTestImplementation(async request => {
+    if (request.role === 'critic') {
+      await reviewed;
+      return { kind: 'critique', verdict: 'accept', summary: 'The product is brighter.', issues: [], metRequirementIds: [] };
+    }
+    const scene = request.operationScene;
+    if (!scene?.subject) return oldRoute;
+    const subject = scene.subject;
+    const { width, height } = scene.working;
+    const parameters = {
+      left: Math.max(0, Math.floor((subject.x - 2) / width * 10000)),
+      top: Math.max(0, Math.floor((subject.y - 2) / height * 10000)),
+      right: Math.min(10000, Math.ceil((subject.x + subject.width + 2) / width * 10000)),
+      bottom: Math.min(10000, Math.ceil((subject.y + subject.height + 2) / height * 10000)),
+      direction: 'brighter' as const, targetLuma: 205,
+    };
+    return { kind: 'operation-plan', operations: [{ kind: 'masked-tone', parameters,
+      variants: [{ exposureMilliEv: 500 }, { exposureMilliEv: 1200 }] }] };
+  }));
+  const pending = run.start(goal, { assets: [operationTestPhoto(false)], nativeSourceSize });
+  try {
+    await vi.waitFor(() => {
+      const view = run.controller.getSnapshot();
+      expect(view.phase, view.summary).toBe('reviewing');
+    });
+    expect(run.controller.getSnapshot()).toMatchObject({ candidates: [{ hardChecks: 'passed', review: 'unreviewed' }] });
+    expect(run.publish).not.toHaveBeenCalled();
+    finishReview();
+    await pending;
+    expect(run.propose.mock.calls.map(([request]) => request.role)).toEqual(['planner', 'critic']);
+    expect(run.worker.imageEdit).not.toHaveBeenCalled();
+    expect(run.worker.experiment).not.toHaveBeenCalled();
+    expect(run.onRetainedFrame).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+      requestedSize: nativeSourceSize, operationRaster: expect.objectContaining({ maskedTone: expect.objectContaining({ exposureMilliEv: 500 }) }),
+    }));
+    await run.controller.keep();
+    expect(run.publish).toHaveBeenCalledTimes(1);
+  } finally {
+    finishReview();
+    run.controller.dispose();
+  }
+});

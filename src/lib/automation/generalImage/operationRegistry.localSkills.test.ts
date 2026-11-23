@@ -24,7 +24,9 @@ describe('registered local skill admission', () => {
     [tone, goal], [recolor, 'Recolor the surface deep blue.'], [ground, 'Add a contact shadow so it touches the floor.'],
     [cutout, 'Remove the background.'],
   ] as const)('shares the bounded variant schema and strict parser for $kind', (operation, goal) => {
-    const schema = generalImageOperationPlanSchema(scene, goal).properties.proposal.anyOf[1]!.properties.operations!.items.anyOf;
+    const planSchema = generalImageOperationPlanSchema(scene, goal).properties.proposal.anyOf[1]!.properties;
+    if (!('operations' in planSchema)) throw new Error('Missing operation plan schema.');
+    const schema = planSchema.operations.items.anyOf;
     const skill = schema.find(entry => entry.properties.kind.enum[0] === operation.kind);
     expect(skill?.required).toEqual(['kind', 'parameters', 'variants']);
     expect(skill?.properties.variants).toMatchObject({ minItems: 2, maxItems: 3, items: { additionalProperties: false } });
@@ -39,6 +41,9 @@ describe('registered local skill admission', () => {
     expect(generalImageOperationReplyAllowed(plan(tone), undefined, goal)).toBe(false);
     expect(generalImageOperationReplyAllowed(plan(tone), scene, 'Crop and brighten the product.')).toBe(false);
     expect(generalImageOperationReplyAllowed(plan(cutout), scene, goal)).toBe(false);
+    expect(generalImageOperationReplyAllowed(plan({ kind: 'adjust-tone-colour', parameters: {
+      exposureMilliEv: 500, temperaturePermille: 0, tintPermille: 0, saturationPermille: 0,
+    } }), scene, 'Brighten only the product.')).toBe(false);
     expect(parseGeneralImageOperationPlanReply(plan({ ...tone, variants: [tone.variants[0]] }))).toBeNull();
     expect(parseGeneralImageOperationPlanReply(plan({ ...tone, variants: [tone.variants[0], { exposureMilliEv: -200 }] }))).toBeNull();
     expect(parseGeneralImageOperationPlanReply(plan({ ...tone, variants: [tone.variants[0], { exposureMilliEv: 800, red: 200 }] }))).toBeNull();
