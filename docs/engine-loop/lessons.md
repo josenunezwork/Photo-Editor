@@ -104,3 +104,18 @@ Read this before starting an engine lane. Each entry says what was tried, what h
 **Watch for**
 - A tool that wins offline but is used in only a few trials. Count calls per family before scoring.
 - Reuse it as a deterministic executor (v2 registry `remove-corner-mark`, Phase 3 `remove-margin-text`) where routing does not depend on the planner choosing it, and score it on removal-heavy cases with repeats.
+
+## 9. Standard/Deep limits and a per-family helper manual (limits1, 2026-11-22)
+
+**Result:** not kept. Dev screen +0.0425 and sequential dev +0.0632 against the A/B pair, but against item 6 (now main) −0.0281 [−0.0696, +0.0286], so non-inferiority within 0.02 is unproven. Fresh held-out +0.0240 [−0.0161, +0.0619], inconclusive. Call-limit exits fell from 9 to 0 and time-limit exits rose from 0 to 13. Calls per photo fell from 8.13 to 6.47. Scored code is at `121e7df69` on `cx/limits1`.
+
+**Likely reasons**
+- Raising the call cap moved runs from the call limit to the time limit. The loop's length, not the cap, is the cost.
+- Comparing against the registered A/B pair flattered it. The right comparator is the current main (item 6).
+
+**Keep from it**
+- The per-family helper manual cut planner text by 23–55% (63.1 kB to 12.8–42.1 kB) with no sign of harm. Reuse it in v2's plan call rather than re-scoring it on the old loop.
+
+**Watch for**
+- A limit change that only moves which limit ends the run.
+- Scoring a change against an older baseline when main has moved.
