@@ -63,15 +63,28 @@ describe('local photo framing', () => {
     if (goal === `${framing} ${background}`) {
       const frame = retained[0]!;
       const measured = measureGeneralImageFramingMargins(generalImageRetainedFrameMatte(frame)!.alpha, frame.transform);
-      expect(measured.topMargin).toBeCloseTo(20, -1);
-      expect(measured.bottomMargin).toBeCloseTo(20, -1);
-      expect(measured.leftMargin).toBe(measured.rightMargin);
+      expect(frame.transform.scale).toBe(1);
+      expect(measured.topMargin).toBeCloseTo(40, -1);
+      expect(measured.bottomMargin).toBeCloseTo(40, -1);
+      expect(Math.abs(measured.leftMargin! - measured.rightMargin!)).toBeLessThanOrEqual(1);
     }
     expect(publish).not.toHaveBeenCalled();
     expect(gate).not.toHaveBeenCalled();
     controller.stop();
     controller.dispose();
     for (const operation of Object.values(worker)) expect(operation).not.toHaveBeenCalled();
+  });
+
+  it('meets explicit margins when they fit without enlarging the product', async () => {
+    const { controller, start, retained } = fixture();
+    await start('Resize to 180 × 140 px with 20 px margins. Replace the background with pure white.');
+    expect(controller.getSnapshot().phase).toBe('ready');
+    const frame = retained[0]!;
+    const measured = measureGeneralImageFramingMargins(generalImageRetainedFrameMatte(frame)!.alpha, frame.transform);
+    expect(measured.topMargin).toBeCloseTo(20, -1);
+    expect(measured.bottomMargin).toBeCloseTo(20, -1);
+    expect(frame.transform.scale).toBeLessThan(1);
+    controller.dispose();
   });
 
   it.each([

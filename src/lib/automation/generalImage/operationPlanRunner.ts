@@ -1,10 +1,10 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
-import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
+import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { LocalFrameRequest } from './localFrameRequest';
-import { executeLocalPhotoFrame, renderRetainedLocalPhotoFrame, type LocalPhotoFrameDraft } from './localFrameRunner';
+import { executeLocalPhotoFrame, readLocalPhotoFrameFacts, renderRetainedLocalPhotoFrame, type LocalPhotoFrameDraft } from './localFrameRunner';
 import { applyOperationsPreviewRgba } from './methodLocalOperations';
 import { localMethodWorkingSource } from './methodLocalSubject';
 import { measureGeneralImageTilt, type GeneralImageOperationFacts } from './operationSceneFacts';
@@ -120,10 +120,11 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
   facts: GeneralImageOperationFacts, mark: GeneralImageRemovalPatch | null = null): LocalPhotoFrameDraft | null {
   if (!generalImageOperationPlanAllowed(plan, facts.scene)) return null;
   const { operations } = plan;
-  const usesSubject = operations.some(operation => operation.kind === 'frame' || operation.kind === 'replace-background');
-  // The scene fit ignores detached marks; geometry or a new background may omit them unless the plan explicitly clears them.
-  if (usesSubject && [...facts.corners.keys()].some(corner => !operations.some(operation =>
-    operation.kind === 'remove-corner-mark' && operation.parameters.corner === corner))) return null;
+  // The planner's scene sees through recognized marks. The output still uses
+  // the full matte whenever the request leaves any of those marks in place.
+  const retainedMarks = [...facts.corners].filter(([corner]) => !operations.some(operation =>
+    operation.kind === 'remove-corner-mark' && operation.parameters.corner === corner)).map(([, mark]) => mark);
+  let retainOriginalMarks = retainedMarks.length > 0;
   let image = facts.source;
   let native = facts.scene.native;
   let framing = facts.frame;
@@ -156,6 +157,10 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
       }
       case 'frame':
       case 'replace-background': {
+        if (retainOriginalMarks) {
+          framing = readLocalPhotoFrameFacts(image);
+          retainOriginalMarks = false;
+        }
         if (!framing) return null;
         let frame = operation.kind === 'frame' ? operation : undefined;
         let background = operation.kind === 'replace-background' ? operation : undefined;
@@ -166,16 +171,23 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
         const result = executeLocalPhotoFrame(frameRequest(frame, background), image, native, framing);
         if (!result) return null;
         const transform = result.frame.transform;
+        const left = transform.centerX - transform.output.width / (2 * transform.scale);
+        const top = transform.centerY - transform.output.height / (2 * transform.scale);
+        if (retainedMarks.some(({ box }) => box.x < left || box.y < top
+          || box.x + box.width > left + transform.output.width / transform.scale
+          || box.y + box.height > top + transform.output.height / transform.scale)) return null;
         const warped = warpGeneralImageFrameMask(result.productMatte, transform);
         const output = { ...transform.output, data: result.rgba };
         const color = result.frame.localRaster?.background;
-        if (warped.retained < 0.99 || background && (!color || !backgroundMatches(output, warped.mask, color))) return null;
+        const renderedMatte = background && generalImageRetainedFrameMatte(result.frame);
+        if (warped.retained < 0.99 || background && (!color || !renderedMatte
+          || !backgroundMatches(output, warpGeneralImageFrameMask(renderedMatte.alpha, transform).mask, color))) return null;
         steps.push({ kind: 'frame', frame: result.frame });
         native = result.frame.requestedSize!;
         image = output;
         framing = { matte: warped.mask, working: localMethodWorkingSource({ ...transform.output, rgba: image.data }),
           sourceAlphaCutout: color === 'transparent' || !color && framing.sourceAlphaCutout, refractiveTrimap: false };
-        if (frame) GENERAL_IMAGE_OPERATIONS.frame.measurements.forEach(check => measured.add(check));
+        if (frame) result.measured.forEach(check => measured.add(check));
         if (background) GENERAL_IMAGE_OPERATIONS['replace-background'].measurements.forEach(check => measured.add(check));
         break;
       }

@@ -5,7 +5,7 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { generalImageRetainedFrameMatte, measureGeneralImageFramingMargins } from './framingRaster';
 import { readLocalFrameRequest } from './localFrameRequest';
 import { executeLocalPhotoFrame, prepareLocalPhotoFrame, renderRetainedLocalPhotoFrame } from './localFrameRunner';
-import { separateFramingCastShadow } from './localFrameSubject';
+import { framingProductMatte, separateFramingCastShadow } from './localFrameSubject';
 import { encodeGeneralImagePixels } from './pixels';
 
 function studio(dx: number, dy: number, subject = [70, 32, 155, 255]) {
@@ -126,4 +126,21 @@ it('unmixes pale silhouette pixels and copies the enclosed light label onto a ne
   expect(at(14, 14)).toBe(229);
   expect(at(8, 11)).toBeLessThan(172);
   expect(at(7, 11)).toBe(191);
+});
+
+
+it('uses visible studio paper to split an artificial bridge in a placement matte', () => {
+  const photo = studio(0, 0);
+  for (let x = 137; x < 170; x++) photo.alpha[100 * photo.width + x] = 255;
+  for (let y = 95; y < 105; y++) for (let x = 160; x < 178; x++) {
+    const i = y * photo.width + x;
+    photo.alpha[i] = 255;
+    photo.data.set([55, 32, 160, 255], i * 4);
+  }
+  for (let i = 0; i < photo.alpha.length; i++) {
+    if (photo.data[i * 4] === 240) photo.data.fill(255, i * 4, i * 4 + 3);
+  }
+  const placed = framingProductMatte(photo.alpha, photo, true);
+  expect(placed[100 * photo.width + 170]).toBe(0);
+  expect(placed[100 * photo.width + 130]).toBe(255);
 });

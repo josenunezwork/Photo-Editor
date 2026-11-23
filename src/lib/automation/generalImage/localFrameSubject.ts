@@ -1,3 +1,4 @@
+import { trimStudioWhiteMatteSpill } from '@/lib/marketplace/cutoutDetails';
 import { dilate, erode, labelComponents, nearestSiteIndex } from '@/lib/marketplace/morphology';
 import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import type { RgbaImage } from '@/lib/marketplace/types';
@@ -8,9 +9,20 @@ interface FramingSubject {
 }
 
 /** Keep connected product parts together. Comparable-size disconnected objects still count toward the frame. */
-export function framingProductMatte(alpha: Uint8Array, width: number, height: number): Uint8Array {
-  const solid = Uint8Array.from(alpha, value => Number(value >= 128));
-  const { components, labels } = labelComponents(solid, width, height, 8);
+export function framingProductMatte(alpha: Uint8Array, source: RgbaImage, opaque: boolean): Uint8Array {
+  const { width, height } = source;
+  let solid = Uint8Array.from(alpha, value => Number(value >= 128));
+  let labelled = labelComponents(solid, width, height, 8);
+  if (labelled.components.length === 1 && opaque) {
+    // A softened studio matte can join nearby ink and the product across paper
+    // that is visibly connected to the backdrop. Check that paper before grouping.
+    const trimmed = trimStudioWhiteMatteSpill(source, alpha);
+    if (trimmed !== alpha) {
+      solid = Uint8Array.from(trimmed, value => Number(value >= 128));
+      labelled = labelComponents(solid, width, height, 8);
+    }
+  }
+  const { components, labels } = labelled;
   if (components.length < 2) return alpha;
   const largest = components.reduce((max, part) => Math.max(max, part.pixels), 0);
   const included = new Set(components.filter(part => part.pixels >= largest * 0.2).map(part => part.id));

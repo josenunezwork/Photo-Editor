@@ -69,12 +69,9 @@ export function prepareLocalPhotoFrame(goal: string, source: GeneralImagePixels,
   const data = decodeGeneralImagePixels(source);
   if (!data) return null;
   const sourceImage = { width: source.width, height: source.height, data };
-  const { evidence, working, workingAlpha } = deriveClassicalSubject({ width: source.width, height: source.height, rgba: data });
-  const matte = evidence.alpha;
-  const refractiveTrimap = evidence.route === STUDIO_GLASS_SUBJECT_ROUTE;
-  const sourceAlphaCutout = evidence.route === 'source-alpha';
-  if (!matte || (evidence.route !== 'plain-background' && !sourceAlphaCutout && !refractiveTrimap)) return null;
-  const result = executeLocalPhotoFrame(request, sourceImage, native, { matte, refractiveTrimap, sourceAlphaCutout, working, workingAlpha });
+  const facts = readLocalPhotoFrameFacts(sourceImage);
+  if (!facts) return null;
+  const result = executeLocalPhotoFrame(request, sourceImage, native, facts);
   if (!result) return null;
   const { frame, rgba, measured } = result;
   const pixels = encodeGeneralImagePixels(frame.transform.output.width, frame.transform.output.height, rgba);
@@ -94,6 +91,15 @@ export interface LocalPhotoFrameFacts {
   readonly refractiveTrimap: boolean;
 }
 
+export function readLocalPhotoFrameFacts(source: RgbaImage): LocalPhotoFrameFacts | null {
+  const { evidence, working, workingAlpha } = deriveClassicalSubject({ width: source.width, height: source.height, rgba: source.data });
+  const matte = evidence.alpha;
+  const refractiveTrimap = evidence.route === STUDIO_GLASS_SUBJECT_ROUTE;
+  const sourceAlphaCutout = evidence.route === 'source-alpha';
+  if (!matte || (evidence.route !== 'plain-background' && !sourceAlphaCutout && !refractiveTrimap)) return null;
+  return { matte, working, workingAlpha, sourceAlphaCutout, refractiveTrimap };
+}
+
 export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts) {
   const { matte: originalMatte, working, workingAlpha, refractiveTrimap, sourceAlphaCutout } = facts;
   const sourceSize = { width: sourceImage.width, height: sourceImage.height };
@@ -106,7 +112,7 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   const border = !sourceAlphaCutout ? cutoutBorderStatistics(working) : null;
   const sweep = !sourceAlphaCutout && !refractiveTrimap ? estimateStudioSweepField(working) : null;
   const backdrop = sweep?.borderRgb ?? (border ? [border.mean[0]!, border.mean[1]!, border.mean[2]!] as const : null);
-  const primary = workingAlpha && framingProductMatte(workingAlpha, working.width, working.height);
+  const primary = workingAlpha && framingProductMatte(workingAlpha, working, !sourceAlphaCutout && !refractiveTrimap);
   const separated = primary && !sourceAlphaCutout && !refractiveTrimap
     ? separateFramingCastShadow(working, primary, sweep, backdrop) : null;
   const toSource = (alpha: Uint8Array) => sameFrameSize(working, sourceSize) ? alpha
@@ -159,5 +165,10 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
     if (verified.positionError > tolerance || verified.fillError > tolerance) return null;
   }
   const rgba = renderLocalPhotoFrame(sourceImage, output, frame);
-  return { frame, rgba, productMatte: matte, measured: Object.freeze(request.frame ? ['output-size', 'subject-position', 'subject-fill'] : ['output-size']) };
+  const measured = ['output-size'];
+  if (request.frame) {
+    measured.push('subject-position');
+    if (Math.abs(scale - idealScale) < 1e-6) measured.push('subject-fill');
+  }
+  return { frame, rgba, productMatte: matte, measured: Object.freeze(measured) };
 }

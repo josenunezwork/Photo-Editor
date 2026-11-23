@@ -47,6 +47,15 @@ describe('measured image operations', () => {
     expect(renderRetainedOperationRaster(facts.source, result.frame.operationRaster!).data).toEqual(decodeGeneralImagePixels(result.pixels));
   });
 
+  it('replaces the backdrop with an intact detached graphic inside the retained frame', () => {
+    const pixels = operationTestPhoto(true);
+    const facts = measureGeneralImageOperationScene(pixels, pixels)!;
+    const result = executeGeneralImageOperationPlan(plan(background), facts)!;
+    const output = decodeGeneralImagePixels(result.pixels)!;
+    const mark = (274 * pixels.width + 251) * 4;
+    expect(output.slice(mark, mark + 4)).toEqual(Uint8Array.of(18, 56, 143, 255));
+  });
+
   it.each(['remove-corner-mark', 'replace-logo'] as const)('changes only the measured corner with %s', kind => {
     const source = operationTestPhoto(true);
     const logo = encodeGeneralImagePixels(4, 2, Uint8Array.of(0, 0, 0, 0, 200, 0, 50, 255, 200, 0, 50, 255, 0, 0, 0, 0,
