@@ -1275,7 +1275,7 @@ The integrated candidate branch (`cx/v2int1`) combines the v2 framing, registry 
 
 ### Tomorrow’s scoring commands
 
-Scoring compares this candidate against the expanded current-main pair pinned to `b0e43295ba774388f6318af8c9f5652271385261`. Main A2 is complete at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json` (protocol SHA-256 `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, dev fixture digest `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`, full fixture digest `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`). Complete a protocol-matched Main B2 `score.json` first, then run the three candidate phases below from a clean commit on `cx/v2int1` sharing one **$10.00 reservation cap** (`--budget-micros 10000000`) and **$9.00 settled stop** (`--settled-stop-micros 9000000`) with $0.50 per-edit reservations. Each phase supports clean stop/resume (exit code 75).
+Scoring compares this candidate against Main A2 pinned to `b0e43295ba774388f6318af8c9f5652271385261`, using Main A2 alone with the historical A/B noise table (owner decision 2026-11-23). Main A2 is complete at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json` (protocol SHA-256 `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, dev fixture digest `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`, full fixture digest `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`). Run the three candidate phases below against A2 alone with the historical A/B noise table from a clean commit sharing one **$10.00 reservation cap** (`--budget-micros 10000000`) and **$9.00 settled stop** (`--settled-stop-micros 9000000`) with $0.50 per-edit reservations. Each phase supports clean stop/resume (exit code 75).
 
 ```sh
 export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
@@ -1284,11 +1284,11 @@ export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
 OUT="$PWD/.tmp/v2int1-score"
 PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
 MAIN_A2="/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json"
-MAIN_B2="/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/score.json"
+# Score against Main A2 alone using the historical A/B noise table (owner decision 2026-11-23).
 mkdir -p -m 700 "$OUT/heldout"
 
 COMMON=(
-  --baseline "$MAIN_A2" --baseline-noise "$MAIN_B2"
+  --baseline "$MAIN_A2"
   --comparison-main b0e43295ba774388f6318af8c9f5652271385261
   --docker-image gimpshop/general-image-worker:cx-lama1-v4
   --baseline-docker-image-id sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87
@@ -1329,7 +1329,7 @@ python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane 
 
 ### Keep rule
 
-Accept this integrated candidate only if all of the following hold on the protocol-matched A2/B2 score:
+Accept this integrated candidate only if all of the following hold on the protocol-matched Main A2 score using the historical A/B noise table:
 
 - **Fresh held-out gain:** the paired 90% photo-bootstrap lower bound on `heldout-fresh` lies strictly above zero (`outcome: "qualified"`).
 - **No unexplained family regression:** zero family regression alarms in development or fresh cohorts, except confirmed judge noise on byte-identical outputs (`catalogueAgainstA2AndB2[0].judgeNoiseOnIdenticalOutputs`).
