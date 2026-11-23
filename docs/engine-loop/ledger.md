@@ -935,3 +935,101 @@ The following developer diagnostics use only the two target families, whose rece
 Overlay text had median first drafts of 17.63 s, 21.46 s and 21.00 s on Main A, Main B and the candidate, with median task times of 231.00 s, 186.96 s and 278.71 s. Badge first drafts took 10.01 s, 6.45 s and 5.52 s, with median task times of 56.05 s, 74.81 s and 39.22 s. Three overlay experiment programs referenced LaMa and no badge experiment program did. The badge difference also fell below the historical A/B difference of 0.111. Neither family cleared its detectable difference.
 
 The screen settled $0.866015 across 15 image edits, with $0 open and a largest charge of $0.077684. The settled-plus-reserved cap was $6.00, the settled stop $5.00 and the per-edit reservation $0.50. Overlay trials settled $0.163199 across three edits. Badge trials settled $0. The receipt archive, sensitivity replay and offline results are retained under `.tmp/lama/` in the candidate worktree.
+
+## Phase 2 registry, one-call planning and measured removal, 2026-11-22
+
+The candidate merges the shadow-aware framing and new paired framing fixtures at `9daa63df3` and measured mark removal at `2485c1869`. Placement uses connected product support and checks apparent bridges against visible studio paper. Detached marks inside the chosen frame remain visible when removal is not part of the request. The frame integrates the exact resize footprint in linear light and pads at native scale if requested fill would enlarge the source. The backdrop renderer copies opaque interior pixels from the source and limits colour decontamination to the silhouette band. These mechanisms apply to product shots with detached marketplace branding, package detail reduced for a smaller delivery size, and other studio photos moving from white to a tinted backdrop.
+
+On the seven framing photos the same 1,200 × 1,200 placement check gave the absolute opposing gutter differences below. The six SMB products were outlined in the source independently of the admitted matte. The Fishwife carton outline excludes the visible cast shadow. The previous arm includes the shadow-aware framing change.
+
+| Source | Left/right before → after | Top/bottom before → after |
+| --- | ---: | ---: |
+| 94 vented locker bank | 250 → 2 px | 5 → 0 px |
+| 06 vertical mailbox | 259 → 0 px | 120 → 0 px |
+| 13 recessed mailbox | 49 → 0 px | 294 → 1 px |
+| 14 thumb latch | 84 → 1 px | 202 → 0 px |
+| 19 Regency pedestal mailbox | 252 → 0 px | 56 → 2 px |
+| 37 pedestal base cover | 32 → 0 px | 208 → 0 px |
+| Fishwife albacore carton | 0 → 0 px | 2 → 2 px |
+
+Independent real-photo checks used the Fishwife carton and fish knife at 16 MP, the Bag Balm tin at 12.4 MP, and the Fly By Jing noodles at 13.0 MP. The carton and tin showed crisper printed strokes at 1,200 px. On the light-gray backdrop the selected carton and tin label interiors matched all 112,200 and 54,000 decoded source pixels, respectively. Before the change the same samples differed at 34,075 and 13,573 pixels. A narrow light rim remains visible on part of the tin silhouette. Side-by-sides, source bounds and geometry receipts are in the local `framing-proof` directory.
+
+Chromium at 1,440 × 900 opened the 4,000 × 4,000 carton real photo. Ask showed the draft in 2.506 s, and Keep completed in 2.339 s. Preview left History at zero, Keep added one command, and Undo restored the original dimensions, visibility and source-layer SHA-256. No off-origin requests followed submission. Offline, all six framing development prompts reached their exact canvas sizes in 0.450–1.073 s.
+
+The offline replay admitted 20/20 registry plans and 12/12 mark plans. Each live arm sent one typed request per photo through the paired worker and ran the admitted operations with their real local checks. Each admitted 77/77 requests, including six framing-only and twelve marked development photos, with no terminal protocol errors. Forty replies in each arm proposed operations. Low passed the local checks on 35, medium on 36. All other replies fell through. Timing below is the median time for the planner call in that family, including replies with no plan. Tokens sum model input and output from the turn receipts. The arms had no paid image access and settled $0 each.
+
+| Family | Requests | Low plans | Low checked | Low seconds / tokens | Medium plans | Medium checked | Medium seconds / tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| background | 4 | 1 | 1 | 3.691 / 14,807 | 1 | 1 | 3.364 / 14,806 |
+| catalogue | 10 | 8 | 8 | 3.368 / 9,648 | 8 | 8 | 4.052 / 9,694 |
+| color-variant | 6 | 0 | 0 | 2.947 / 10,402 | 0 | 0 | 3.018 / 10,402 |
+| composite | 5 | 0 | 0 | 18.484 / 13,719 | 0 | 0 | 3.035 / 13,717 |
+| exposure | 2 | 0 | 0 | 2.913 / 7,833 | 0 | 0 | 4.409 / 7,832 |
+| framing | 8 | 8 | 8 | 3.482 / 9,270 | 7 | 6 | 3.697 / 9,358 |
+| glass | 7 | 0 | 0 | 3.448 / 8,246 | 0 | 0 | 2.776 / 8,245 |
+| mark-removal | 12 | 6 | 4 | 3.381 / 8,614 | 7 | 6 | 3.595 / 8,694 |
+| old-badge | 8 | 8 | 7 | 2.708 / 8,026 | 8 | 7 | 2.893 / 8,050 |
+| overlay-text | 11 | 6 | 4 | 4.065 / 10,431 | 6 | 5 | 3.954 / 10,483 |
+| straighten | 1 | 0 | 0 | 5.500 / 8,675 | 0 | 0 | 3.870 / 8,614 |
+| upscale | 3 | 3 | 3 | 2.464 / 8,420 | 3 | 3 | 2.954 / 8,501 |
+
+Low’s checked plans had a 3.295 s median planner call and 9,276 tokens. Medium’s had 3.648 s and 9,362 tokens. Low passed two more framing requests that Ask already serves without a model. Medium passed two more mark removals and one more overlay request. The score therefore uses medium for the typed call and keeps the previous routine, repair and critic efforts on the legacy routes. The added turn on smoke fall-through requests cost a median 3.414 s and 9,680 tokens at low, and 3.357 s and 9,377 tokens at medium.
+
+The smoke harness initially used a pairing origin the client would reject, and an exploratory run lacked the saved-draft root for the follow-ups. The final arms used the canonical private origin and the registered draft archive. The original bare Docker image also exposed a merged worker startup defect. Its inspection omitted the optional labels map. Looking up the optional map safely qualified the original image without LaMa and still found the LaMa label on `cx-lama1-v4`.
+
+Node 24.20.0 typecheck and 3,587 tests passed on the scored code. This includes all 1,079 controller tests, all 2,440 image-worker tests and 68 focused framing, planner and evaluator tests.
+
+The standard main archives at `7207f2793` and the paired supplemental framing archives at `23bf8edf6` freeze the scored engine at `4b4ad161d`. Main has since advanced with critic changes. The two new main removal archives run that same engine from the tooling-only registration `79e3d70fd`, with three repeats of each of the twelve marked photos. Main A and B each delivered 36/36 and passed 26/36 with the judges. All-request means were 0.8611 and 0.8426, and median first drafts were 42.56 and 41.01 s. These registrations settled $0.869208 and $0.978034 respectively. There were no terminal refusals or judge protocol errors.
+
+A diagnostic replay bypassed the typed planner on the three photos from the earlier old-badge alarm. It kept the original sandbox and registered judge route. The earlier run scored 5/9 rubric checks against Main A’s 7/9. The replay scored 7/9, and Main B scored 8/9. The original −0.222 difference against Main A did not reproduce and is treated as run-to-run noise. The replay settled $0.
+
+The first screen at `2e242686f` planned 93 pairs and dispatched 69. The tier selector included every removal repeat, while the final dispatch stages dropped the second and third repeats. Its promotion is invalid for the registered cohort. It settled $0.838180. The regression test reproduced 12 of 36 removal dispatches, then passed with the shared repeat predicate and the guard that requires the planned and dispatched screen counts to agree. Typecheck and all 60 affected evaluator tests passed after the runner fix.
+
+The corrected screen at `56b3fe608` completed 93/93 pairs across 50 source photos, including all 18 framing and all 36 removal trials. It used medium effort for the typed call, four workers, a 1,200 s task limit and LaMa sandbox `cx-lama1-v4`. The clipped difference was +0.02955 versus the +0.00873 promotion threshold. The raw paired difference was +0.10677 with a 90% interval of [+0.03072, +0.18282]. Seven canaries retain assumed zero differences. There were no terminal model or transport refusals and no judge protocol errors. This screen settled $0.927583 and brought combined settled spend to $3.613005 with zero open reservations.
+
+The framing-only route delivered 18/18 at exact size, with zero engine tokens and a 0.619 s median first draft. Each main arm delivered 3/18. The candidate scored 0.889 over all requests and 12/18 passed every judge check. Each main arm scored 0.111 over all requests and 0.667 on delivered drafts. Judges consistently flagged a pale fringe beneath one cabinet on gray and softened small branding on the extension case. The delivery and speed criteria passed in development. The whole screen registered a separate catalogue alarm against Main A at −0.125 [−0.200, −0.050] on ten photos using the catalogue runner.
+
+On the 23 matched typed deliveries, median tokens fell from 152,499 to 8,578 (17.8×), and median time to first draft fell from 42.05 s to 5.41 s (7.8×). All 23 delivered in both arms. The task-weighted rubric difference was −0.051 [−0.162, +0.071], which misses the −0.020 non-inferiority margin and the +0.035 gain alternative. Across all matched requests in the three families with typed deliveries, differences were 0.000 [−0.222, +0.222] for old-badge, −0.012 [−0.217, +0.125] for overlay text, and +0.009 [−0.102, +0.120] for mark removal. Fall-through occurred on 42/93 requests, each after a typed turn with a median 3.135 s and 8,704 tokens. Another 18 used the on-device framing route, and ten used the separately scored catalogue runner.
+
+| Registry operation | Typed measured passes | Whole-request judge passes | Agreement |
+| --- | ---: | ---: | ---: |
+| Frame | 0 | 0 | Unmeasured |
+| Straighten | 0 | 0 | Unmeasured |
+| Replace background | 0 | 0 | Unmeasured |
+| Adjust tone and colour | 0 | 0 | Unmeasured |
+| Remove corner mark | 2 | 1 | 50.0% |
+| Replace logo | 0 | 0 | Unmeasured |
+| Upscale | 0 | 0 | Unmeasured |
+| Remove mark | 21 | 13 | 61.9% |
+
+Among the 36 dedicated mark-removal trials, measured fill ran three times and passed the judge three times. Unmix ran three times and passed three. LaMa ran thirteen times and passed seven. Seventeen fell through, and twelve of those passed the judge. The dedicated typed removal agreement was 13/19 (68.4%). Both removal operations go back under review under the 85% criterion. The other six registry operations have no typed judge-agreement evidence in the screen. The on-device framing rubric is reported above.
+
+Sequential development reached efficacy at its final look after 177 pairs. The first three looks continued at +0.1062 (45 pairs), +0.0805 (89 pairs) and +0.0859 (133 pairs). The final difference was +0.0950. The six framing-only development cases again delivered 18/18 at exact size, with zero engine tokens, a 0.565 s median first draft (0.468–1.051 s) and a 0.889 rubric. Twelve passed every judge check.
+
+The typed route delivered 35 development drafts against 30 on the same Main A requests. The all-request paired difference was +0.156 [+0.006, +0.325]. On both-delivered requests it was −0.050 [−0.136, +0.035]. Those 30 pairs used median 8,622 vs 169,260 tokens (19.6×) and 5.36 vs 22.38 s to first draft (4.2×). The larger all-request gain reflects improved delivery, while shared deliveries still miss non-inferiority. Of 93 legacy fall-throughs, 92 had a typed turn with median overhead of 3.242 s and 10,202 tokens. Nineteen requests used a direct device route, and 30 were on the separate catalogue runner.
+
+| Registry operation | Sequential dev measured passes | Whole-request judge passes | Agreement |
+| --- | ---: | ---: | ---: |
+| Frame | 3 | 0 | 0.0% |
+| Straighten | 0 | 0 | Unmeasured |
+| Replace background | 3 | 0 | 0.0% |
+| Adjust tone and colour | 0 | 0 | Unmeasured |
+| Remove corner mark | 8 | 3 | 37.5% |
+| Replace logo | 0 | 0 | Unmeasured |
+| Upscale | 0 | 0 | Unmeasured |
+| Remove mark | 27 | 14 | 51.9% |
+
+The frame and background observations overlap compound requests. Agreement uses the registered whole-request pass, so those rows do not assign failure to a single operation. The four measured operations fall below the 85% required for the typed route. The standalone framing-only evidence above is separate. In the 36 dedicated sequential development removal trials, fill ran three times with three judge passes, unmix three with three passes, LaMa twelve with six passes, and fall-through eighteen with eleven passes. Dedicated typed removal agreement was 12/18 (66.7%).
+
+
+Sequential development’s final adjusted lower bound was +0.0061. The 90% interval was [+0.0172, +0.1727]. The catalogue alarm reproduced at −0.117 [−0.175, −0.058] over ten development photos on the separate catalogue runner. A contested glass alarm also appeared at −0.111 [−0.148, −0.074] on three development photos and −0.148 [−0.222, −0.074] on three retired held-out photos now used for development. Old-badge did not trigger a sequential development alarm.
+
+The sequential scorer finished all 108 fresh pairs across 30 distinct photos and returned `qualified` for the aggregate candidate. Against frozen main, the candidate delivered 75/108 versus 54/108. The all-request mean was 0.5270 versus 0.3627. The task-weighted paired difference was +0.1764 with a 90% interval of [+0.0705, +0.2806]. On both-delivered pairs the difference was +0.0539 [−0.0527, +0.1590]. All 75 candidate deliveries have a fresh judge verdict. No judge protocol retry was needed.
+
+Fresh framing doubled exact-size delivery to 12/18 versus 6/18. The 12 local drafts used zero tokens, took a median 0.539 s, and passed every judge check on six. Main’s six drafts took a median 11.254 s and five passed every check. All six candidate framing requests that fell through ended without a draft. The all-request framing difference was +0.2593 [−0.0185, +0.5556], with zero framing-specific family alarms. The both-delivered framing difference was −0.0556 [−0.1111, 0.0000]. Phase 1 meets its development delivery, size, speed and token targets. The aggregate fresh interval is above zero, the framing-only interval crosses zero, and the broader candidate still has a catalogue family alarm. This run does not independently qualify a Phase 1 release.
+
+Fresh routing fell through on 60/108 requests (55.6%), with zero terminal typed `cannot` outcomes. All 60 added one typed turn, at a median 2.827 s and 8,512 tokens. Fifteen of 108 used the typed measured route, including three catalogue exceptions. Twelve used direct device framing and 21 used the separate catalogue path. The 15 typed drafts each attempted frame, replace background and remove corner mark together. The judge passed 3/15 (20.0%) for the whole request, so the same agreement applies to each of the three operations and does not identify the responsible operation. The other five operations had no fresh measured-versus-judge evidence. Dedicated mark-removal cases were registered for development only.
+
+**Phase 2 does not meet the keep rule.** The matched-draft speed and token targets and the aggregate fresh interval pass. The covered both-delivered development interval falls below the −0.020 non-inferiority margin, and agreement is below 85% for all four measured operations. The higher all-request score on covered development requests includes delivery gains and does not resolve the operation-level failure. Frame, replace background, remove corner mark and remove mark return to review. The four other operations remain unqualified without paired judge evidence. The run neither changes the default provider policy nor promotes any route to release.
+
+Combined settled spend across both main removal registrations, the two screen attempts and sequential scoring was $8.008489, with $0 open. Sequential scoring accounted for $4.395484. The $10 reservation cap, $9 stop on new reservations and $0.50 per-edit abort remained in force. The lane ran Node 24.20.0, four workers, the 1,200 s task limit and the marked LaMa Docker image. No pushes or release actions were taken.
