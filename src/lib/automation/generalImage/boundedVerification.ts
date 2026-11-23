@@ -123,7 +123,13 @@ export function generalImageVerificationPreviewsAllowed(
 export type GeneralImageVerifierCalibration = Readonly<Record<string, Readonly<{ matched: number; consensus: number }>>>;
 
 export const GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL = 'gpt-6.2-sol';
-export const GENERAL_IMAGE_VERIFIER_CALIBRATION: GeneralImageVerifierCalibration = Object.freeze({});
+export const GENERAL_IMAGE_VERIFIER_CALIBRATION: GeneralImageVerifierCalibration = Object.freeze({
+  'badge/badge-removed': { matched: 22, consensus: 22 },
+  'badge/locker-unchanged': { matched: 24, consensus: 24 },
+  'badge+framing/product-faithful': { matched: 47, consensus: 48 },
+  'glass/people-room-preserved': { matched: 29, consensus: 29 },
+  'overlay/product-faithful': { matched: 29, consensus: 29 },
+});
 
 export function generalImageVerificationScopeKey(goal: string, userDirections: readonly string[]): string {
   return [...requestContract(goal, userDirections).families].sort().join('+') || 'general';

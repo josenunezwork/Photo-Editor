@@ -1112,3 +1112,43 @@ All 217 drafts passed offline request and response admission. Fifty-four used on
 Only semantically aligned checks contribute to calibration. Generic or compound predicates without a matching archived rubric stay advisory. A check needs 85% agreement on at least 20 distinct consensus drafts within the same review scope. Qualifying defects contribute to the ordinary critic's repair findings for the same draft and request revision. Passes need the ordinary review to finish. An unclear or unqualified response can leave advice beside the person's Keep action.
 
 Main `b0e43295b` merged with the Phase 3 lane. Main's larger ordinary critic overviews, named continuation, settlement stop and standalone fresh qualification now coexist with the bounded review. The evaluator can reuse A2/B2 extended archives and run sequential development without scheduling fresh work. For scoring, Ready precision and per-family diagnostics use types with at most 15% disagreement in this two-family archive. The scorer retains its registered judge policy and computes the fresh results in the evaluator's private split.
+
+The subscription replay returned all checks for 217/217 drafts in 380 calls with zero refused requests and $0 charged. The serial replay took a median 24.09 seconds and 14,158 model tokens per draft, including both scopes where the pack split. Production can dispatch those scopes in parallel.
+
+Agreement counts unclear predictions as misses. Coverage is binary predictions divided by consensus items. Reference conflicts can arise between families or across archive receipts with identical task and image bytes. Unmapped rows lack a comparable archived check.
+
+| Review scope and check | Items | Unmapped | Contested | Consensus pass / fail | Matched | Coverage | Gates Ready / repair |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `badge/background-clean` | 24 | 0 | 7 | 11/6 | 14/17 (82.4%) | 100.0% | Advisory |
+| `badge/badge-removed` | 24 | 0 | 2 | 22/0 | 22/22 (100.0%) | 100.0% | Yes |
+| `badge/locker-unchanged` | 24 | 0 | 0 | 24/0 | 24/24 (100.0%) | 100.0% | Yes |
+| `badge+framing/outside-unchanged` | 57 | 57 | 0 | — | — | — | Advisory |
+| `badge+framing/product-faithful` | 57 | 0 | 9 | 42/6 | 47/48 (97.9%) | 100.0% | Yes |
+| `badge+framing/requested-edits` | 57 | 57 | 0 | — | — | — | Advisory |
+| `composite/edge-integration` | 22 | 14 | 0 | 0/8 | 8/8 (100.0%) | 100.0% | Advisory |
+| `composite/floor-shadow` | 22 | 14 | 0 | 0/8 | 8/8 (100.0%) | 100.0% | Advisory |
+| `composite/lighting-match` | 22 | 14 | 0 | 0/8 | 7/8 (87.5%) | 100.0% | Advisory |
+| `composite/people-and-product-intact` | 22 | 14 | 1 | 6/1 | 6/7 (85.7%) | 100.0% | Advisory |
+| `general/outside-unchanged` | 21 | 21 | 0 | — | — | — | Advisory |
+| `general/requested-edits` | 21 | 21 | 0 | — | — | — | Advisory |
+| `glass/glass-plausibility` | 29 | 14 | 0 | 0/15 | 15/15 (100.0%) | 100.0% | Advisory |
+| `glass/hardware-preserved` | 29 | 14 | 1 | 14/0 | 11/14 (78.6%) | 78.6% | Advisory |
+| `glass/interior-realism` | 29 | 14 | 0 | 0/15 | 15/15 (100.0%) | 100.0% | Advisory |
+| `glass/people-room-preserved` | 29 | 0 | 0 | 29/0 | 29/29 (100.0%) | 100.0% | Yes |
+| `overlay/background-preserved` | 34 | 7 | 15 | 12/0 | 10/12 (83.3%) | 100.0% | Advisory |
+| `overlay/hardware-and-labels` | 34 | 11 | 3 | 6/14 | 14/20 (70.0%) | 100.0% | Advisory |
+| `overlay/product-faithful` | 34 | 0 | 5 | 4/25 | 29/29 (100.0%) | 100.0% | Yes |
+| `overlay/text-removed` | 34 | 0 | 14 | 12/8 | 12/20 (60.0%) | 100.0% | Advisory |
+| `recolor/finish` | 21 | 0 | 8 | 8/5 | 10/13 (76.9%) | 100.0% | Advisory |
+| `recolor/geometry-faithful` | 21 | 7 | 2 | 12/0 | 12/12 (100.0%) | 100.0% | Advisory |
+| `recolor/hardware-preserved` | 21 | 7 | 2 | 2/10 | 11/12 (91.7%) | 100.0% | Advisory |
+| `recolor/outside-unchanged` | 21 | 7 | 0 | 14/0 | 13/14 (92.9%) | 100.0% | Advisory |
+| `surface-text/surface-mark-removed` | 7 | 0 | 1 | 6/0 | 6/6 (100.0%) | 100.0% | Advisory |
+| `surface-text/surface-reconstructed` | 7 | 0 | 0 | 6/1 | 7/7 (100.0%) | 100.0% | Advisory |
+| `surface-text/surrounding-detail-preserved` | 7 | 0 | 0 | 7/0 | 7/7 (100.0%) | 100.0% | Advisory |
+| `upscale/no-invented-detail` | 2 | 0 | 1 | 1/0 | 1/1 (100.0%) | 100.0% | Advisory |
+| `upscale/product-fidelity` | 2 | 0 | 2 | — | — | — | Advisory |
+| `upscale/sharpness` | 2 | 0 | 0 | 0/2 | 2/2 (100.0%) | 100.0% | Advisory |
+| `upscale/target-dimensions` | 2 | 0 | 0 | 2/0 | 2/2 (100.0%) | 100.0% | Advisory |
+
+The five checks gate on the opt-in Sol verifier route. Results with only pass references show agreement on the available positives. Their ability to detect failures remains unmeasured. Main already serves 1,024 px ordinary critic overviews. The bounded verifier adds scoped checks and paired native crops rather than a larger overview.
