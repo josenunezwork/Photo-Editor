@@ -836,7 +836,10 @@ async function readDevRubricTrials(root: string, tasks: ReadonlyMap<string, Eval
 }
 
 async function loadDevComparisonTrials(baselineDir: string, candidateDir: string, tasksPath: string) {
-  const { tasks } = await loadEvalTaskSelection(tasksPath, EVAL_TASK_SETS, 'dev');
+  assertDevPath(tasksPath);
+  const tasksFile = await realpath(tasksPath);
+  assertDevPath(tasksFile);
+  const { tasks } = await loadEvalTaskSelection(tasksFile, EVAL_TASK_SETS, 'dev');
   const taskMap = new Map(tasks.map(task => [task.id, task]));
   const [before, after] = await Promise.all([
     readDevRubricTrials(baselineDir, taskMap), readDevRubricTrials(candidateDir, taskMap),
@@ -894,7 +897,10 @@ async function main(): Promise<void> {
   }
   const outRoot = resolve(parsed.outRoot ?? parsed.combinedDir);
   const tasksPath = resolve(parsed.tasksPath ?? join(process.cwd(), 'scripts/engine-eval/tasks.json'));
+  const args = process.argv.slice(2);
   if (Boolean(parsed.judgeArchives) !== Boolean(parsed.judgeReference)
+    || args.includes('--judge-reference') !== Boolean(parsed.judgeReference)
+    || args.filter(arg => arg === '--judge-archive').length !== (parsed.judgeArchives?.length ?? 0)
     || (parsed.judgeReference && !parsed.agreedChecks) || (parsed.agreedChecks && parsed.rubricOnly)) {
     throw new Error('Use --agreed-checks alone or with both --judge-reference and the ordered --judge-archive roots.');
   }

@@ -71,7 +71,6 @@ export async function loadAgreementReference(archives: readonly string[], replay
 }
 
 interface Counts {
-  instances: number;
   complete: number;
   agreed: number;
   contested: number;
@@ -84,7 +83,7 @@ interface Counts {
 
 type VotePair = readonly [CheckLabel | null, CheckLabel | null];
 const empty = (): Counts => ({
-  instances: 0, complete: 0, agreed: 0, contested: 0, bothUncertain: 0,
+  complete: 0, agreed: 0, contested: 0, bothUncertain: 0,
   solPass: 0, geminiPass: 0, solUncertain: 0, geminiUncertain: 0,
 });
 
@@ -94,7 +93,6 @@ export function consensusFor(index: ReturnType<typeof indexVotes>, output: Calib
 }
 
 function tally(counts: Counts, [sol, gemini]: VotePair) {
-  counts.instances++;
   if (sol === null || gemini === null) return;
   counts.complete++;
   counts.solPass += Number(sol === 'pass');
