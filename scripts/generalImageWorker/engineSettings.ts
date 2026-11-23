@@ -634,7 +634,7 @@ export async function installedPythonTools(args: readonly string[], ports: Pick<
   // Read the label and the image ID in the same inspection so a retag cannot split the evidence.
   const [imageId, inpaintLabel] = (await ports.command('docker', [
     '--host', `unix://${socket}`, 'image', 'inspect', '--format',
-    `{{.Id}} {{index .Config.Labels "${GENERAL_IMAGE_INPAINT_IMAGE_LABEL}"}}`, image,
+    `{{.Id}} {{with index .Config "Labels"}}{{index . "${GENERAL_IMAGE_INPAINT_IMAGE_LABEL}"}}{{end}}`, image,
   ])).trim().split(/\s+/);
   const qualification = qualificationFor(imageId ?? '', inpaintLabel);
   if (!qualification) throw new Error(`The container runtime gave no usable image id for ${image}.`);

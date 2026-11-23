@@ -540,7 +540,7 @@ describe('named helpers', () => {
     const args = ['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS, '--origin', 'http://127.0.0.1:5173'];
     const tools = await installedPythonTools(args, { command: port.command, temporaryDirectory });
     expect(tools).not.toBeNull();
-    expect(port.calls).toEqual([['--host', 'unix:///run/d.sock', 'image', 'inspect', '--format', `{{.Id}} {{index .Config.Labels "${GENERAL_IMAGE_INPAINT_IMAGE_LABEL}"}}`, 'toolkit:1']]);
+    expect(port.calls).toEqual([['--host', 'unix:///run/d.sock', 'image', 'inspect', '--format', `{{.Id}} {{with index .Config "Labels"}}{{index . "${GENERAL_IMAGE_INPAINT_IMAGE_LABEL}"}}{{end}}`, 'toolkit:1']]);
     expect(tools!.imageId).toBe(IMAGE_ID);
     expect(tools!.path.startsWith(temporaryDirectory)).toBe(true);
     expect(tools!.args).toEqual(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', tools!.path, '--origin', 'http://127.0.0.1:5173']);
