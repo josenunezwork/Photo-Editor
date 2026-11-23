@@ -21,6 +21,7 @@ export interface CalibrationOutput {
   readonly savedTonePass: boolean | null;
   readonly pixels: string;
   readonly assets: Readonly<{ source: Asset; result: Asset; original?: Asset }>;
+  readonly scoreEvidence?: Pick<EvalTaskRunRecord, 'measures' | 'outsideChange' | 'modelRefusal'>;
 }
 
 interface Asset {
@@ -82,6 +83,7 @@ async function loadOutput(record: EvalTaskRunRecord, directory: string, archive:
   return {
     id: digest(JSON.stringify([archive, record.runKey, pixels])).slice(0, 24), archive, pixels, runKey: record.runKey, task,
     assets: { source, result, ...(original ? { original } : {}) },
+    scoreEvidence: { measures: record.measures, outsideChange: record.outsideChange, modelRefusal: record.modelRefusal },
     ready: record.finalPhase === 'ready', savedPass: judge?.overallPass ?? null,
     savedTonePass: task.id === 'E10-brighten-dark-blue' ? judge?.checks.find(check => check.id === 'check-1')?.pass ?? null : null,
   };

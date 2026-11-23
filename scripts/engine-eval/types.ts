@@ -377,6 +377,7 @@ export interface EvalTaskRunRecord {
   readonly candidates: readonly RecordedCandidate[];
   readonly outsideChange: OutsideChangeReport | null;
   readonly judge: JudgeResult | null;
+  readonly judgeFinishedAt?: string;
   readonly judgeProvider?: 'gemini' | 'codex-cli' | 'agy-cli';
   readonly judgeSharesCriticModel?: boolean;
   readonly error: string | null;

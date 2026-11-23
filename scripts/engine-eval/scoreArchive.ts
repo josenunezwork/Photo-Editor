@@ -14,8 +14,8 @@ export function isCompleteScoreReceipt({ item, record }: EvalReportTrial): boole
     && (record.modelRefusal || !record.resultFile || (!record.error && record.judge && !record.judge.error)));
 }
 
-export function matchesScoreTrial({ item, record }: EvalReportTrial): boolean {
-  if (!record || !isCompleteScoreReceipt({ item, record }) || record.runTag !== item.runTag || record.dryRun !== false
+export function matchesEditedScoreTrial({ item, record }: EvalReportTrial): boolean {
+  if (!record || record.runKey !== item.runKey || record.taskId !== item.task.id || record.runTag !== item.runTag || record.dryRun !== false
     || record.prompt !== item.task.prompt || (record.batchMember !== undefined && record.batchMember !== item.photoIndex + 1)) return false;
   const followup = record.sourceFile ? item.task.followup : undefined;
   if (followup && record.followup?.firstResultSha256 !== followup.sha256) return false;
@@ -23,6 +23,10 @@ export function matchesScoreTrial({ item, record }: EvalReportTrial): boolean {
   const observed = normalize(record.sourcePhoto);
   // Historical receipts used an absolute path in the scoring checkout. The fixture digest checks its bytes.
   return observed === expected || (!isAbsolute(expected) && isAbsolute(observed) && observed.endsWith(sep + expected));
+}
+
+export function matchesScoreTrial(row: EvalReportTrial): boolean {
+  return isCompleteScoreReceipt(row) && matchesEditedScoreTrial(row);
 }
 
 export async function readScoreTrials(items: readonly EvalQueueItem[], root: (item: EvalQueueItem) => string, devOnly = false) {
@@ -40,7 +44,7 @@ async function resolveDevPath(path: string) {
   return resolved;
 }
 
-export async function readScoreTrialImages(root: string, { item, record }: EvalReportTrial, devOnly: boolean) {
+export async function readScoreTrialImages(root: string, { item, record }: EvalReportTrial, devOnly: boolean, includeOriginal = false) {
   const base = `runs/${item.runKey}`;
   if (record?.sourceFile !== `${base}/source.png` || record.resultFile !== `${base}/result.png`) {
     throw new Error('Saved score images do not match their trial receipt.');
@@ -52,8 +56,14 @@ export async function readScoreTrialImages(root: string, { item, record }: EvalR
     if (actual !== path) throw new Error('Expected an ordinary score image inside its report directory.');
     return readImageRgba(actual);
   };
-  const [source, result] = await Promise.all([load(record.sourceFile), load(record.resultFile)]);
-  return { source, result };
+  const originalFile = includeOriginal && item.task.followup ? record.followup?.originalFile : undefined;
+  if (includeOriginal && item.task.followup && originalFile !== `${base}/original.png`) {
+    throw new Error('Saved original image does not match its follow-up receipt.');
+  }
+  const [source, result, original] = await Promise.all([
+    load(record.sourceFile), load(record.resultFile), originalFile ? load(originalFile) : undefined,
+  ]);
+  return { source, result, ...(original ? { original } : {}) };
 }
 
 export async function readDevScoreArchive(scorePath: string, items: readonly EvalQueueItem[]) {

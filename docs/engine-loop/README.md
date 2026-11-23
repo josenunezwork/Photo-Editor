@@ -4,7 +4,9 @@ Develop with the dev set. The benchmark operator opens the fresh split when a ca
 
 ## One scoring command
 
-Before dispatch, establish the authorized upstream charge bound described in the ledger and set `CAP_MICROS` to that cap in microdollars. Run from the branch being measured in a clean worktree. Set `NEAR_MISS_ROOT` to the saved 18b report directory containing the three hash-bound drafts. Set `OUT` to a fresh local directory. Set `BASELINE` and `BASELINE_NOISE` to the `score.json` files from the complete Main A and Main B runs. Keep both dev receipt directories and Main A’s private held-out receipts beside their respective score files. Reuse the pair while the scored engine on local `main`, fixtures and registered protocol match.
+For the next registered round, use `--shared-baseline`. The evaluator resolves Main A and Main B from the exact local `main` commit under `~/.gimpshop-tools/engine-baselines/<main-revision>/`. The revision directory contains one registration per arm, each with the score file's canonical path and SHA-256. Keep those score files and their receipt directories in place and private. The evaluator checks both registrations before dispatch and still verifies protocol, fixture and rubric receipts. Benchmarks already registered with explicit baseline paths keep their commands and protocol.
+
+Before dispatch, establish the authorized upstream charge bound described in the ledger and set `CAP_MICROS` to that cap in microdollars. Run from the branch being measured in a clean worktree. Set `NEAR_MISS_ROOT` to the saved 18b report directory containing the three hash-bound drafts. Set `OUT` to a fresh local directory.
 
 For qualification, make the private `holdout-fixtures/` directory available under `tests/fixtures/photos/smb/` in the worktree running the evaluator. Git ignores the photo bytes. The evaluator checks the held-out fixture bytes and crop bounds when dev clears an efficacy boundary.
 
@@ -16,14 +18,14 @@ export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
   ~/.config/ai-keys/session-node ~/.config/ai-keys/session/cli.mjs run \
   --profile photo-editor --aliases openai -- \
   env VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- \
-  --score --out "$OUT" --baseline "$BASELINE" --baseline-noise "$BASELINE_NOISE" \
+  --score --shared-baseline --out "$OUT" \
   --heldout-gemini-replay "$HELDOUT_GEMINI_REPLAY" \
-  --near-miss-root "$NEAR_MISS_ROOT" --budget-micros "$CAP_MICROS" --image-cost-micros 500000 --concurrency 4 \
+  --near-miss-root "$NEAR_MISS_ROOT" --budget-micros "$CAP_MICROS" --image-cost-micros 500000 \
   --planner-provider codex-cli --planner-model gpt-6.2-sol --model-service-tier fast \
   --critic-provider codex-cli --critic-model gpt-6.2-sol \
   --image-provider openai --judge-provider codex-cli --agy-judge \
   --docker-image gimpshop/general-image-worker:experimental-toolkit-v2 \
-  --port 49382 --planner-turn-timeout-sec 600 --task-timeout-sec 1200
+  --port 49382
 ```
 
 With both saved arms, `--score` schedules one repeat of each dev signal or frontier task whose rubric outcomes agree across all six baseline repeats. Other signal and frontier tasks get three repeats. The four registered looks can stop dispatch early for futility or efficacy. Use `--screen` in place of `--score` for one repeat of all dev signal tasks and the frontier tasks with differing baseline outcomes. It reports `futility` or `promote` using a paired score that limits the influence of extreme source-photo swings. Omit `--heldout-gemini-replay` for a screen. A promoted candidate starts sequential scoring with a fresh output and budget scope and runs its own first repeat. All seven dev canaries contribute zero paired difference to both candidate scores and are labeled **assumed — weekly check**. The weekly command measures them for regressions. [Repeat schedule](ledger.md#variance-based-repeats-within-tiers) · [Canary assumptions and replay](ledger.md#zero-differences-for-dev-canaries)
@@ -32,13 +34,28 @@ Set `HELDOUT_GEMINI_REPLAY` to the operator’s private replay directory for the
 
 The evaluator starts all managed workers before dispatch and checks that they advertise the requested routes. The worker CLI’s `fast` setting maps to Codex `ultrafast`. The separate judge also uses Sol at ultrafast, with high reasoning effort on the subscription. The protocol binds Codex version, Docker image ID and run settings. New archives carry independent dev fixture and rubric receipt digests. Older archives are checked against the saved dev totals before dispatch and Main A’s full digest is verified before qualification.
 
+The shared protocol sets four edit workers, a 900 s task deadline and a 600 s planner-turn deadline for all arms. It runs Sol judging in batches after each sequential edit stage, including repeat boundaries, and after editing each fixed baseline arm. The decision waits for every required verdict. The serial bench slot covers all editing and Sol judging. With `--agy-judge`, up to two agy Gemini judges can prepare votes as edited rasters arrive.
+
 Add `--agy-judge` to a candidate command to send its visual judging evidence to agy Gemini on the subscription. This covers dev and, after efficacy, the fresh qualification set. The evaluator applies conclusive measurements to candidate receipts and saved baseline receipts, sends Gemini one call for the visual checks on a result, and sends Sol one call for uncertain, contested or uncalibrated checks. In fresh qualification, every visual pass requires a pass from both Gemini and Sol. Run the response-bearing subscription probes before using this option for a live candidate.
 
 `--agy-judge` caches complete verdicts under `.engine-eval-judge-cache` beside the output directory. Pass `--judge-cache <directory>` to share a different private local cache across candidate commands. Its development and fresh verdicts stay in separate private directories. Matching source, result, optional original, rubric, crops and judge binding reuse the same verdict. Each receipt records cache hits and any token usage reported by either judge. The ledger carries the archived timing estimates.
 
+An operator can prepare agy Gemini votes from saved development edits outside the bench slot. Pass the same private cache directory to the score. This command uses only the agy subscription and requires explicit authorization to send the archived development evidence. The scorer still obtains any required Sol verdict under the slot.
+
+```sh
+npx vite-node scripts/engine-eval/primeGeminiCache.ts -- \
+  --archive "$DEV_REPORT" --judge-cache "$JUDGE_CACHE" --send-dev-evidence
+```
+
 Use a successful, response-bearing subscription probe on the requested Codex model and tier before starting. A model quota or billing refusal stops new provider dispatch while in-flight work settles. For a transient planner, critic, or Codex judge refusal, the scorer waits one second and retries that turn once. Terminal model refusals fail their photo trial and earn zero quality credit. A run with terminal model or transport refusals on more than 5% of planned photo trials is invalid. Keep incomplete receipts and their spend in the shared ledger. Use `score.json` only from a complete command with exit code zero.
 
-To register a new main pair after the scored engine changes, omit `--baseline-noise`, `--heldout-gemini-replay` and `--agy-judge`. Run `--score` twice in separate output directories with a **single** shared ledger. Omit `--baseline` for Main A and pass A’s `score.json` as `--baseline` for Main B. Create a private `heldout/` directory with mode 0700 and pass `--budget-ledger /absolute/path/heldout/noise-budget.json` to both invocations. Use `--budget-scope main-a` and `--budget-scope main-b` respectively. The authorized cap applies to combined settled and in-flight reservations across both runs. An OpenAI provider charge above a reservation invalidates the run and prevents further dispatch. See the ledger for the upstream cost-limit constraint.
+### Register the main pair once
+
+Use the scoring command from a clean worktree at the exact local `main` commit. Omit `--heldout-gemini-replay` and `--agy-judge`. Run `--score --shared-baseline --register-main a` and then `--score --shared-baseline --register-main b`, with a fresh output directory and a unique budget scope each time. For stable locations, put the output directories under `~/.gimpshop-tools/engine-baselines/<main-revision>/attempts/`. Main B loads Main A from the registry.
+
+Use a **single** shared ledger for both arms and every retry. Create a private `heldout/` directory with mode 0700 and pass `--budget-ledger /absolute/path/heldout/noise-budget.json` to all invocations. The authorized cap applies to combined settled and in-flight reservations. An OpenAI charge above its reservation invalidates the run and stops dispatch. See the ledger for the upstream cost-limit constraint.
+
+Registration publishes only after a complete score, and the evaluator refuses a second registration of a saved arm before starting workers. Concurrent registrations for the revision are excluded. If a process is killed abruptly, check that it has exited before removing the empty `registering/` lock directory. To retry an incomplete arm, retain the existing report and ledger, then use a fresh output directory and budget scope. Advance `main` to register a new pair for changed engine code or protocol.
 
 ## Weekly canary regression check
 

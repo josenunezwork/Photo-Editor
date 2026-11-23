@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
 import { buildEvalReport } from './report';
 import { parseCliArgs, runTaskQueue } from './run';
-import { matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
+import { matchesEditedScoreTrial, matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
 import { compareRubricScores, rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom } from './sequentialScore';
 import { ASSUMED_CANARY_EVIDENCE, devTierRegistry, tieredCandidateItems } from './taskTiers';
@@ -224,6 +224,9 @@ it('checks a development archive before opening any private receipt', async () =
     expect(matchesScoreTrial({ item, record })).toBe(true);
     expect(matchesScoreTrial({ item, record: { ...record, runTag: 'r2' } })).toBe(false);
     expect(matchesScoreTrial({ item, record: { ...record, sourcePhoto: 'other.jpg' } })).toBe(false);
+    const edited = { ...record, resultFile: `runs/${item.runKey}/result.png`, error: null };
+    expect(matchesEditedScoreTrial({ item, record: edited })).toBe(true);
+    expect(matchesScoreTrial({ item, record: edited })).toBe(false);
     const rubric = new Map([[item.runKey, { rubric: 0, delivered: false, judged: false, pass: false }]]);
     const score = {
       version: 2, revision: 'a'.repeat(40), protocol: '{}', cohortDigest: 'b'.repeat(64), receiptDigest: 'c'.repeat(64),

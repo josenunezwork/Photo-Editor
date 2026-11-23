@@ -39,3 +39,18 @@ The published older pair took 138m 33s and 119m 47s for 174 dev plus 90 fresh tr
 ## Deadline proposal
 
 Register a 900 s task deadline, keeping the existing 600 s turn deadline and 250 s review reserve. The 650 s before the reserve exceeds the slowest measured development edit (506.9 s) by 143.1 s. A shorter deadline would risk changing the controller's repair decisions well before the timer fires. The 900 s cap removes up to five minutes from an individual task that would have hit 1,200 s. None of the 618 development receipts in this analysis reached 650 s, so a simple time-truncation replay would save zero minutes on these archives. Changes to deadline-aware planning can still alter outputs. The next arm pair and fresh evaluation must establish the new detectable difference.
+
+## Replay with batched judging
+
+The scheduling replay sorts dev receipts by recorded start time, groups catalogue work by task and repeat, and queues work on the first available worker. It preserves the archived candidate looks and repeat barriers. Inline timing charges each worker for the recorded edit and judge durations. Batched timing queues Gemini on two workers as each edit group finishes, ignores provider time on recorded cache hits, and runs Sol after the edit stage. The replay uses the same receipts and rubric verdicts in both columns. It models neither worker startup nor quota pauses. Its estimate for the archived candidate screen is within 0.2 minutes of the observed dev receipt span. The older baseline dev spans contain additional unassigned time.
+
+| Archived dev workload | Inline, four workers | Batched, four workers | Batched, six workers if qualified | Batched, eight workers if qualified |
+| --- | ---: | ---: | ---: | ---: |
+| 93-trial screen | 44.3 min | 40.7 min | 30.3 min | 25.7 min |
+| 177-trial sequential dev | 107.8 min | 97.6 min | 72.7 min | 62.4 min |
+| Main A, 174 dev trials | 80.8 min | 80.8 min | 55.1 min | 42.5 min |
+| Main B, 174 dev trials | 86.1 min | 86.0 min | 58.7 min | 44.8 min |
+
+At four workers, plan for roughly 26–42 minutes on screens that previously took 30–45 minutes. For a score whose dev workload matches the measured example, subtract about ten minutes from the old 1–3 hour range and budget the original fresh-phase allowance. Early futility can save fewer minutes. A cold baseline arm still needs about 4h 46m at the supplied current-cohort rate, with no measurable benefit from Sol batching on the archived dev arms. A later lane on the same revision spends zero wall time running baseline arms. These projections assume comparable routes, cache-hit rates, provider behavior and bench availability.
+
+The batching replay changes no verdict, task weight, look, repeat count or threshold. The earlier published 3.417 percentage-point detectable difference on the all-task dev scale is identical if those archived verdicts are held fixed. Actual detectable difference for a newly registered pair depends on its outcomes. The shorter deadline, service behavior under higher concurrency and fresh-photo variance require live evidence before an equivalence claim.

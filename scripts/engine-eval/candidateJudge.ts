@@ -21,6 +21,11 @@ export const CANDIDATE_JUDGE_POLICY = `${JUDGE_CACHE_PROTOCOL}:${CALIBRATION_MOD
 type JudgeMode = NonNullable<JudgeResult['candidateEvidence']>['mode'];
 type JudgeUsage = CandidateJudgeCall['usage'];
 type Verdict = Pick<CandidateJudgeCall, 'checks' | 'usage' | 'durationMs'>;
+export const GEMINI_JUDGE_WORKERS = 2;
+export interface PreparedGeminiVerdict {
+  readonly evidenceKey: string;
+  readonly verdict: CandidateJudgeCall;
+}
 
 interface CandidateJudges {
   readonly gemini: (input: JudgeInput) => Promise<CandidateJudgeCall>;
@@ -29,6 +34,11 @@ interface CandidateJudges {
 
 function subset(input: JudgeInput, ids: ReadonlySet<string>): JudgeInput {
   return { ...input, task: { ...input.task, rubric: input.task.rubric.filter(check => ids.has(check.id)) } };
+}
+
+function visualChecks(input: JudgeInput, measured: readonly JudgeCheckVerdict[]) {
+  const measuredIds = new Set(measured.map(check => check.id));
+  return new Set(input.task.rubric.filter(check => !measuredIds.has(check.id)).map(check => check.id));
 }
 
 function combinedUsage(calls: readonly CandidateJudgeCall[], field: keyof NonNullable<JudgeUsage>): number | null {
@@ -46,7 +56,7 @@ export async function judgeCandidateResult(
 ): Promise<JudgeResult> {
   const start = performance.now();
   const deterministic = new Map(measured.map(check => [check.id, check]));
-  const visual = new Set(input.task.rubric.filter(check => !deterministic.has(check.id)).map(check => check.id));
+  const visual = visualChecks(input, measured);
   const gemini = visual.size ? await judges.gemini(subset(input, visual)) : null;
   const geminiChecks = new Map(gemini?.checks.map(check => [check.id, check]));
   const needsSol = new Set([...visual].filter(id => {
@@ -111,12 +121,10 @@ export function hasQualificationEvidence({ item, record }: EvalReportTrial): boo
   });
 }
 
-export function createCandidateJudge(root: string, signal: AbortSignal, canary = false) {
+function createCachedJudgeCalls(root: string) {
   const caches = { dev: createJudgeCache(root, 'dev'), heldout: createJudgeCache(root, 'heldout') };
-  let agy: ReturnType<typeof openCalibrationJudge> | undefined;
-  let solProfile: Promise<string> | undefined;
 
-  async function cached(
+  return async function cached(
     split: EvalTaskSplit, input: JudgeInput, binding: string, model: string,
     dispatch: (id: string) => Promise<Verdict>,
   ): Promise<CandidateJudgeCall> {
@@ -129,21 +137,48 @@ export function createCandidateJudge(root: string, signal: AbortSignal, canary =
     });
     input.signal?.throwIfAborted();
     return { ...entry.value, model, cacheHit: entry.hit };
-  }
+  };
+}
 
-  return (input: JudgeInput, measured: readonly JudgeCheckVerdict[], split: EvalTaskSplit, onGeminiQuota: () => void) =>
-    judgeCandidateResult(input, canary ? [] : measured, canary || split === 'heldout' ? 'qualification' : 'development', {
+export function createGeminiJudge(root: string, signal: AbortSignal) {
+  const cached = createCachedJudgeCalls(root);
+  let agy: ReturnType<typeof openCalibrationJudge> | undefined;
+  async function judgeVisual(visual: JudgeInput, split: EvalTaskSplit, onGeminiQuota: () => void) {
+    const judge = await (agy ??= openCalibrationJudge('agy-cli', signal));
+    return cached(split, visual, `agy-cli/medium:${judge.executableProfile}`, judge.model, async blindId => {
+      const started = performance.now();
+      let usage: JudgeUsage = null;
+      const checks = await calibrateChecks(judge, visual, blindId, visual.signal ?? signal, value => { usage = value; }).catch(error => {
+        if (error instanceof Error && error.message.includes('subscription limit')) onGeminiQuota();
+        throw error;
+      });
+      return { checks, usage, durationMs: Math.round(performance.now() - started) };
+    });
+  }
+  return {
+    judgeVisual,
+    async prime(input: JudgeInput, measured: readonly JudgeCheckVerdict[], split: EvalTaskSplit, onGeminiQuota: () => void): Promise<PreparedGeminiVerdict | null> {
+      const ids = visualChecks(input, measured);
+      if (!ids.size) return null;
+      const visual = subset(input, ids);
+      return { evidenceKey: judgeCacheIdentity(visual, '').key, verdict: await judgeVisual(visual, split, onGeminiQuota) };
+    },
+  };
+}
+
+export function createCandidateJudge(root: string, signal: AbortSignal, canary = false) {
+  const gemini = createGeminiJudge(root, signal);
+  const cached = createCachedJudgeCalls(root);
+  let solProfile: Promise<string> | undefined;
+  return Object.assign((
+    input: JudgeInput, measured: readonly JudgeCheckVerdict[], split: EvalTaskSplit, onGeminiQuota: () => void,
+    preparedGemini?: Promise<PreparedGeminiVerdict | null>,
+  ) => judgeCandidateResult(input, canary ? [] : measured, canary || split === 'heldout' ? 'qualification' : 'development', {
       async gemini(visual) {
-        const judge = await (agy ??= openCalibrationJudge('agy-cli', signal));
-        return cached(split, visual, `agy-cli/medium:${judge.executableProfile}`, judge.model, async blindId => {
-          const started = performance.now();
-          let usage: JudgeUsage = null;
-          const checks = await calibrateChecks(judge, visual, blindId, visual.signal ?? signal, value => { usage = value; }).catch(error => {
-            if (error instanceof Error && error.message.includes('subscription limit')) onGeminiQuota();
-            throw error;
-          });
-          return { checks, usage, durationMs: Math.round(performance.now() - started) };
-        });
+        if (!preparedGemini) return gemini.judgeVisual(visual, split, onGeminiQuota);
+        const answer = await preparedGemini;
+        if (answer?.evidenceKey !== judgeCacheIdentity(visual, '').key) throw new Error('Prepared Gemini verdict differs from the score evidence.');
+        return answer.verdict;
       },
       async sol(visual) {
         const profile = await (solProfile ??= installedPlannerProfile('codex-cli', CODEX_CLI_DEFAULT_EXECUTABLE, { PATH: process.env.PATH }));
@@ -156,5 +191,5 @@ export function createCandidateJudge(root: string, signal: AbortSignal, canary =
           return { checks, usage, durationMs: result.durationMs };
         });
       },
-    });
+    }), { primeGemini: gemini.prime });
 }

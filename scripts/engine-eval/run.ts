@@ -71,6 +71,7 @@ import {
 } from './canaryScore';
 import { CANDIDATE_JUDGE_POLICY, createCandidateJudge, hasQualificationEvidence } from './candidateJudge';
 import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } from './codexQuota';
+import { createGeminiWarmup } from './deferredJudging';
 import { CODEX_JUDGE_MODEL, failedJudgeVerdict, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { measuredRubricVerdicts, scoreArchiveMeasurements } from './measuredRubric';
 import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
@@ -82,8 +83,12 @@ import {
   MAX_SCORE_REFUSAL_PERCENT, parseScoreBaseline, rubricReceiptDigest, scoreCohortDigest, scoreRefusalSummary,
   scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores, type EvalScore, type RubricObservation,
 } from './score';
-import { isCompleteScoreReceipt, matchesScoreTrial, readBaselineRubric, readDevScoreArchive, readScoreTrials, requireScoreBaselinePair } from './scoreArchive';
+import {
+  isCompleteScoreReceipt, matchesEditedScoreTrial, matchesScoreTrial, readBaselineRubric, readDevScoreArchive,
+  readScoreTrialImages, readScoreTrials, requireScoreBaselinePair,
+} from './scoreArchive';
 import { stableRepeatTasks } from './repeatSchedule';
+import { sharedBaselineRegistry, type MainArm } from './sharedBaseline';
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
@@ -121,6 +126,9 @@ import type {
 const DEFAULT_WORKER_PORT = 48732;
 const DEFAULT_ORIGIN = 'http://127.0.0.1:5173';
 const DEFAULT_TASK_TIMEOUT_SEC = 300;
+const REGISTERED_TASK_TIMEOUT_SEC = 900;
+const REGISTERED_PLANNER_TIMEOUT_SEC = 600;
+const REGISTERED_WORKERS = 4;
 const evalTaskTimeoutMs = (seconds: number) => Math.min(seconds * 1000, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
 export const DEFAULT_EVAL_CONCURRENCY = 1;
@@ -320,6 +328,8 @@ export interface CliOptions {
   readonly heldoutGeminiReplay: string | null;
   readonly baseline: string | null;
   readonly baselineNoise: string | null;
+  readonly sharedBaseline: boolean;
+  readonly registerMain: MainArm | null;
   readonly screen: boolean;
   readonly candidateJudgeCache: string | null;
   readonly nearMissRoot: string | null;
@@ -370,7 +380,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --qualify-heldout | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --qualify-heldout | --set canary] [--shared-baseline [--register-main a|b] | --baseline <score.json> [--baseline-noise <score.json>]] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -397,8 +407,16 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (canary && (score || requestedSets.length !== 1)) throw new Error('--set canary is a standalone weekly regression check.');
   const baseline = val('--baseline');
   const baselineNoise = val('--baseline-noise');
+  const sharedBaseline = args.includes('--shared-baseline');
+  const registerMain = val('--register-main');
+  if ((sharedBaseline && (!score || baseline || baselineNoise))
+    || (args.includes('--register-main') && (!sharedBaseline || screen || qualifyHeldout
+      || (registerMain !== 'a' && registerMain !== 'b')))) {
+    throw new Error('Use --shared-baseline with a score and no explicit baseline paths. Use --register-main a|b with --score to register an arm.');
+  }
+  const usesBaselinePair = sharedBaseline ? registerMain === null : Boolean(baseline && baselineNoise);
   if (args.includes('--baseline') && (!registered || !baseline)) throw new Error('--baseline requires a registered evaluation and a saved score.json path.');
-  if ((args.includes('--baseline-noise') || screen || canary || qualifyHeldout) && (!registered || !baseline || !baselineNoise)) {
+  if ((args.includes('--baseline-noise') || screen || canary || qualifyHeldout) && (!registered || !usesBaselinePair)) {
     throw new Error('Sequential scoring, --screen, --qualify-heldout, and --set canary require --baseline and --baseline-noise score.json paths.');
   }
   const agyJudge = args.includes('--agy-judge');
@@ -406,11 +424,11 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if ((canary || qualifyHeldout) && (!agyJudge || !heldoutGeminiReplay)) {
     throw new Error(`${canary ? '--set canary' : '--qualify-heldout'} requires --agy-judge and --heldout-gemini-replay.`);
   }
-  if (args.includes('--heldout-gemini-replay') && (!heldoutGeminiReplay || !agyJudge || !baselineNoise || screen)) {
+  if (args.includes('--heldout-gemini-replay') && (!heldoutGeminiReplay || !agyJudge || !usesBaselinePair || screen)) {
     throw new Error('--heldout-gemini-replay requires an archived Gemini replay directory and a held-out dual-judge run.');
   }
   const judgeCachePath = val('--judge-cache');
-  if (agyJudge && !baselineNoise) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
+  if (agyJudge && !usesBaselinePair) throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
   if (args.includes('--judge-cache') && (!agyJudge || !judgeCachePath)) {
     throw new Error('--judge-cache requires a directory and --agy-judge.');
   }
@@ -451,7 +469,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const repeatTag = val('--repeat-tag') ?? 'r2';
   const port = Number(val('--port') ?? '48742');
   const rawConcurrency = val('--concurrency');
-  const concurrency = rawConcurrency === null ? DEFAULT_EVAL_CONCURRENCY : Number(rawConcurrency);
+  const concurrency = rawConcurrency === null
+    ? sharedBaseline ? REGISTERED_WORKERS : DEFAULT_EVAL_CONCURRENCY : Number(rawConcurrency);
   const attachUri = val('--attach');
   const dryRun = args.includes('--dry-run');
   const optionalLimit = (flag: string, maximum: number): number | null => {
@@ -475,9 +494,10 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (imageProvider !== 'gemini' && imageProvider !== 'openai') throw new Error('Invalid --image-provider value; select gemini or openai.');
   if (attachUri !== null && args.includes('--image-provider')) throw new Error('--image-provider requires a managed engine.');
   const imageCostMicros = Number(val('--image-cost-micros') ?? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS));
-  const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(DEFAULT_TASK_TIMEOUT_SEC));
+  const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(sharedBaseline ? REGISTERED_TASK_TIMEOUT_SEC : DEFAULT_TASK_TIMEOUT_SEC));
   const rawPlannerTurnTimeoutSec = val('--planner-turn-timeout-sec');
-  const plannerTurnTimeoutSec = rawPlannerTurnTimeoutSec === null ? null : Number(rawPlannerTurnTimeoutSec);
+  const plannerTurnTimeoutSec = rawPlannerTurnTimeoutSec === null
+    ? sharedBaseline ? REGISTERED_PLANNER_TIMEOUT_SEC : null : Number(rawPlannerTurnTimeoutSec);
   const rawPlannerProvider = val('--planner-provider') ?? (registered ? 'codex-cli' : null);
   if (rawPlannerProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawPlannerProvider)) {
     throw new Error(`Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
@@ -520,6 +540,11 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error(`${canary ? '--set canary' : '--score'} requires the registered cohorts and repeat schedule, Codex Sol at ultrafast, an OpenAI image service, a Docker image and an explicit budget cap.`);
   }
   if (registered && budgetLedgerPath && !budgetScope) throw new Error('A registered evaluation with a shared budget ledger requires a unique --budget-scope.');
+  if (registerMain && !budgetLedgerPath) throw new Error('Shared baseline registration requires --budget-ledger and --budget-scope.');
+  if (sharedBaseline && (concurrency !== REGISTERED_WORKERS || taskTimeoutSec !== REGISTERED_TASK_TIMEOUT_SEC
+    || plannerTurnTimeoutSec !== REGISTERED_PLANNER_TIMEOUT_SEC)) {
+    throw new Error(`The shared baseline protocol uses ${REGISTERED_WORKERS} workers, a ${REGISTERED_TASK_TIMEOUT_SEC} s task deadline, and a ${REGISTERED_PLANNER_TIMEOUT_SEC} s planner deadline.`);
+  }
   if ([runTag, repeatTag, ...runTagsRaw, budgetScope].some(value => value !== null && !/^[A-Za-z0-9_-]{1,64}$/.test(value))) {
     throw new Error('Run tags and budget scope must be 1 to 64 letters, numbers, underscores or hyphens.');
   }
@@ -555,6 +580,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     heldoutGeminiReplay: heldoutGeminiReplay ? resolve(heldoutGeminiReplay) : null,
     baseline: baseline ? resolve(baseline) : null,
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
+    sharedBaseline,
+    registerMain: registerMain === 'a' || registerMain === 'b' ? registerMain : null,
     screen,
     candidateJudgeCache: agyJudge ? (canary ? join(resolvedOutRoot, 'canary-judge-cache') :
       resolve(judgeCachePath ?? join(dirname(resolvedOutRoot), '.engine-eval-judge-cache'))) : null,
@@ -1160,6 +1187,7 @@ interface EvalPhotoRunInput {
   readonly budget: EvalBudgetTracker;
   readonly dryRun: boolean;
   readonly skipJudge: boolean;
+  readonly deferJudge?: boolean;
   readonly judgeProvider: EvalJudgeProvider;
   readonly imageCostMicros: number;
   readonly taskTimeoutSec: number;
@@ -1181,7 +1209,7 @@ interface EvalPhotoRunInput {
 
 type EvalPhotoJudgeInput = Pick<EvalPhotoRunInput,
   'task' | 'runKey' | 'budget' | 'quotaStop' | 'codexQuota' | 'budgetScope' | 'judgeProvider'
-  | 'dryRun' | 'skipJudge' | 'signal' | 'scoreMeasures' | 'concurrency' | 'candidateJudge'
+  | 'dryRun' | 'skipJudge' | 'deferJudge' | 'signal' | 'scoreMeasures' | 'concurrency' | 'candidateJudge'
 >;
 
 async function judgeEvalPhoto(
@@ -1189,6 +1217,7 @@ async function judgeEvalPhoto(
   measures: readonly EvalMeasureResult[] | undefined, outside: OutsideChangeReport | null,
   observeTrialModelRefusal: (role: 'judge', refusal: EvalModelRefusal, willRetry: boolean) => void,
   onCapped: (reason: string) => void,
+  preparedGemini?: ReturnType<ReturnType<typeof createCandidateJudge>['primeGemini']>,
 ): Promise<EvalTaskRunRecord['judge']> {
   const { task, runKey, budget, quotaStop } = input;
   const budgetTaskKey = input.budgetScope ? `${input.budgetScope}/${runKey}` : runKey;
@@ -1198,7 +1227,7 @@ async function judgeEvalPhoto(
     onProcessFailure: (label: string) => quotaStop.observeJudgeProcessFailure(runKey, input.judgeProvider, label),
   } : undefined;
 
-  if (!input.dryRun && !input.skipJudge && !quotaStop?.signal.aborted && !input.signal?.aborted) {
+  if (!input.dryRun && !input.skipJudge && !input.deferJudge && !quotaStop?.signal.aborted && !input.signal?.aborted) {
     const imageEvidence = { source: nativeSource, result: resultImage };
     if (input.candidateJudge) {
       const signal = AbortSignal.any([input.signal, quotaStop?.signal].filter(value => value !== undefined));
@@ -1209,7 +1238,7 @@ async function judgeEvalPhoto(
           codexQuota: input.codexQuota,
           scoreModelFailure: (refusal, willRetry) => observeTrialModelRefusal('judge', refusal, willRetry),
         }, measuredRubricVerdicts(task, measures, outside, imageEvidence), evalTaskSplit(task),
-        () => quotaStop?.observeJudge(runKey, 'agy-cli', null));
+        () => quotaStop?.observeJudge(runKey, 'agy-cli', null), preparedGemini);
       } catch (error) {
         const message = error instanceof SyntaxError ? 'Candidate judge returned invalid JSON.'
           : error instanceof Error ? error.message : 'Candidate judge failed.';
@@ -2300,7 +2329,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     error: runError,
   };
 
-  if (input.catalogue) await writeCatalogueReceipt(join(outRoot, 'runs'), `${runKey}.json`, record);
+  if (input.catalogue || input.deferJudge) await writeCatalogueReceipt(join(outRoot, 'runs'), `${runKey}.json`, record);
   else await writeFile(join(outRoot, 'runs', `${runKey}.json`), JSON.stringify(record, null, 2) + '\n', 'utf8');
   return record;
 }
@@ -2740,6 +2769,9 @@ async function requireCurrentMainBaseline(archivedRevision: string): Promise<voi
 }
 
 export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
+  if (options.sharedBaseline && !options.registerMain && (!options.baseline || !options.baselineNoise)) {
+    throw new Error('Load the registered main pair before running a shared score.');
+  }
   // Qualification reads the full manifest to validate the saved baseline, then schedules only fresh trials.
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.qualifyHeldout ? 'all' : options.split);
   const registered = options.score || options.canary;
@@ -2785,7 +2817,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocol = JSON.stringify({
-      scoring: 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
+      scoring: options.sharedBaseline ? 5 : 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
+      ...(options.sharedBaseline ? { judgeScheduling: 'staged' } : {}),
       node: process.versions.node, repeats: 3, planner: options.plannerModel, critic: options.criticModel,
       judge: CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
@@ -2916,6 +2949,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
   const quotaStop = createEvalQuotaStop(registered, options.stopOnProviderRefusal);
+  const judgeAbort = new AbortController();
+  const judgeSignal = AbortSignal.any([runAbort.signal, quotaStop.signal, judgeAbort.signal]);
+  const geminiWarmup = options.sharedBaseline && candidateJudge ? createGeminiWarmup() : undefined;
   const codexQuota = !options.dryRun && registered && (
     options.plannerProvider === 'codex-cli' || options.criticProvider === 'codex-cli' || options.judgeProvider === 'codex-cli'
   ) ? createCodexQuotaPause({
@@ -2930,6 +2966,43 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const workerErrors: { slot: number; stage: string; message: string }[] = [];
   let closeSharedWorker: (() => Promise<void>) | undefined;
   let stopReason: string | null = null;
+
+  const judgeBatch = async (items: readonly EvalQueueItem[]) => {
+    const rows = await readScoreTrials(items, outputFor);
+    if (!rows.every(matchesEditedScoreTrial)) throw new Error('A judge batch has a missing or mismatched edit receipt.');
+    const delivered = rows.filter(({ record }) => record.resultFile && !record.modelRefusal);
+    if (!delivered.length) return;
+    process.stdout.write(`[eval] Judging ${delivered.length} delivered trial(s) after edit dispatch.\n`);
+    const result = await runTaskQueue({
+      items: delivered, concurrency, signal: judgeSignal, maxRetriesOnWorkerFailure: 0,
+      startWorker: async slot => slot, closeWorker: async () => {},
+      runItem: async (_worker, row, _slot, signal) => {
+        const { item, record } = row;
+        const split = evalTaskSplit(item.task);
+        const out = outputFor(item);
+        const { source, result, original } = await readScoreTrialImages(out, row, split === 'dev', true);
+        let modelRefusal: EvalTaskRunRecord['modelRefusal'];
+        let { cappedReason } = record;
+        const judge = await judgeEvalPhoto({
+          task: item.task, runKey: item.runKey, budget, budgetScope: options.budgetScope, quotaStop, codexQuota,
+          signal, judgeProvider: options.judgeProvider, concurrency, dryRun: false, scoreMeasures: true, skipJudge: false, candidateJudge,
+        }, source, result, original ?? null, record.measures, record.outsideChange, (role, kind, willRetry) => {
+          if (!willRetry && kind !== 'quota') modelRefusal ??= { role, kind };
+        }, reason => { cappedReason ??= reason; }, geminiWarmup?.get(item.runKey));
+        signal.throwIfAborted();
+        const updated: EvalTaskRunRecord = {
+          ...record, judge, cappedReason, ...(modelRefusal ? { modelRefusal } : {}),
+          judgeFinishedAt: new Date().toISOString(),
+          ...(candidateJudge && record.criticModel && judge?.candidateEvidence?.sol
+            ? { judgeSharesCriticModel: record.criticModel === CODEX_JUDGE_MODEL } : {}),
+        };
+        await writeCatalogueReceipt(join(out, 'runs'), `${item.runKey}.json`, updated);
+      },
+    });
+    if (!judgeSignal.aborted && (result.itemErrors.size || result.completedCount !== delivered.length)) {
+      throw new Error('A judge batch did not produce every required verdict.');
+    }
+  };
 
   try {
     if (dispatches.length > 0) {
@@ -3034,10 +3107,14 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         ...(pooledBaseline && baselineA ? { stages: {
           ends: stageEnds,
           complete: async (index: number) => {
+            if (judgeSignal.aborted) return 'stop';
+            const items = stages[index]!.groups.flatMap(group => group.photos)
+              .filter(item => !heldoutCanaries.has(item.task.id));
+            if (options.sharedBaseline) await judgeBatch(items);
+            if (judgeSignal.aborted) return 'stop';
             if (index >= devStages.length) return 'continue';
-            if (runAbort.signal.aborted || quotaStop.signal.aborted) return 'stop';
             const stage = devStages[index]!;
-            const rows = await readScoreTrials(stage.groups.flatMap(group => group.photos), outputFor);
+            const rows = await readScoreTrials(items, outputFor);
             if (!rows.every(matchesScoreTrial)) throw new Error('A development stage has a missing or mismatched receipt.');
             devReceipts.push(...rows);
             const look = options.screen ? 'screen' : stage.look;
@@ -3074,7 +3151,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             return { advanceTo: devStages.length };
           },
         } } : options.qualifyHeldout ? { stages: {
-          ends: stageEnds, complete: async () => 'continue' as const,
+          ends: stageEnds, complete: async index => {
+            if (options.sharedBaseline && !judgeSignal.aborted) await judgeBatch(stages[index]!.groups.flatMap(group => group.photos));
+            return judgeSignal.aborted ? 'stop' : 'continue';
+          },
         } } : weeklyCanaryCounts ? { stages: {
           ends: [grouped.length, dispatches.length],
           complete: async (index: number) => {
@@ -3136,6 +3216,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             budget,
             dryRun: options.dryRun,
             skipJudge: options.skipJudge,
+            deferJudge: options.sharedBaseline,
             judgeProvider: options.judgeProvider,
             imageCostMicros: options.imageCostMicros,
             taskTimeoutSec: options.taskTimeoutSec,
@@ -3230,6 +3311,17 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         },
         onItemComplete: (records, { photos }, _index, slot) => {
           for (const record of records) {
+            if (geminiWarmup && record.resultFile && !record.modelRefusal && !judgeSignal.aborted) {
+              const item = photos.find(photo => photo.runKey === record.runKey)!;
+              geminiWarmup.enqueue(record.runKey, async () => {
+                judgeSignal.throwIfAborted();
+                const split = evalTaskSplit(item.task);
+                const evidence = await readScoreTrialImages(outputFor(item), { item, record }, split === 'dev', true);
+                const measured = measuredRubricVerdicts(item.task, record.measures, record.outsideChange, evidence);
+                return candidateJudge!.primeGemini({ ...evidence, task: item.task, runKey: item.runKey, signal: judgeSignal },
+                  measured, split, () => quotaStop.observeJudge(item.runKey, 'agy-cli', null));
+              });
+            }
             if (evalTaskSplit(photos[0]!.task) === 'dev') {
               const imgUsd = (record.settledImageMicros / 1_000_000).toFixed(4);
               const judgeUsd = ((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(4);
@@ -3250,6 +3342,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         },
       });
 
+      if (options.registerMain && !queueResult.stoppedEarly && !queueResult.itemErrors.size && !judgeSignal.aborted) {
+        await judgeBatch(plannedItems);
+      }
       const refusal = quotaStop.block();
       if (refusal) {
         const marker = refusal.kind === 'quota' ? 'quota-blocked' : 'provider-refused';
@@ -3295,6 +3390,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     process.stderr.write(`[eval] Failed: ${stopReason}\n`);
     process.exitCode = 1;
   } finally {
+    if (geminiWarmup) {
+      judgeAbort.abort();
+      await geminiWarmup.drain();
+    }
     if (processObservation) {
       const observation = await processObservation.stop();
       await writeFile(join(ledgerRoot, 'cli-processes.json'), JSON.stringify(observation, null, 2) + '\n', { mode: 0o600 })
@@ -3414,16 +3513,18 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     const cohorts = summarizeCohortScores(reportTrials.map(row => row.item), rubric);
     const refusals = scoreRefusalSummary(trials);
     const refusalLine = `Terminal model or transport refusals: ${refusals.count}/${refusals.planned} photo trials (${(100 * refusals.count / refusals.planned).toFixed(2)}%).`;
-    const invalidRefusals = scoreIdentity !== null && refusals.invalid;
+    const devTrials = trials.filter(row => evalTaskSplit(row.item.task) === 'dev');
+    const invalidRefusals = scoreIdentity !== null && (refusals.invalid
+      || (options.sharedBaseline && scoreRefusalSummary(devTrials).invalid));
     if (scoreIdentity && !stopReason) {
       if (invalidRefusals) {
         stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
         process.exitCode = 2;
-      } else if (snapshot.heldMicros !== 0 || !trials.every(isCompleteScoreReceipt)) {
+      } else if (snapshot.heldMicros !== 0 || !trials.every(options.sharedBaseline ? matchesScoreTrial : isCompleteScoreReceipt)) {
         stopReason = 'A receipt, settlement or judge verdict is missing. The score is incomplete.';
         process.exitCode = 1;
       } else {
-        const devRubric = scoreRubricReceipts(trials.filter(row => evalTaskSplit(row.item.task) === 'dev'));
+        const devRubric = scoreRubricReceipts(devTrials);
         completeScore = {
           ...scoreIdentity, receiptDigest: rubricReceiptDigest(rubric), devCohortDigest,
           devReceiptDigest: rubricReceiptDigest(devRubric), cohorts, families,
@@ -3467,8 +3568,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   }
 }
 
-async function main(): Promise<void> {
-  const options = parseCliArgs(process.argv.slice(2));
+async function runWithArtifactRoots(options: CliOptions): Promise<void> {
   const roots = await prepareEvalArtifactRoots(options.outRoot, options.split, options.score || options.canary);
   const previousTmpDir = process.env.TMPDIR;
   try {
@@ -3488,6 +3588,23 @@ async function main(): Promise<void> {
       if (previousTmpDir === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = previousTmpDir;
     }
+  }
+}
+
+async function main(): Promise<void> {
+  const options = parseCliArgs(process.argv.slice(2));
+  if (!options.sharedBaseline) return runWithArtifactRoots(options);
+  const { stdout: revision } = await runExecFile('git', ['rev-parse', 'refs/heads/main']);
+  const registry = sharedBaselineRegistry(join(homedir(), '.gimpshop-tools', 'engine-baselines'), revision.trim());
+  if (!options.registerMain) return runWithArtifactRoots({ ...options, ...await registry.pair() });
+
+  const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
+  const registration = await registry.begin(options.registerMain, head.trim(), options.budgetLedgerPath!);
+  try {
+    await runWithArtifactRoots({ ...options, baseline: registration.baseline });
+    if (!process.exitCode) await registration.publish(join(options.outRoot, 'score.json'));
+  } finally {
+    await registration.release();
   }
 }
 
