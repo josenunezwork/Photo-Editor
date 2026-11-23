@@ -45,7 +45,8 @@ export interface GeneralImageSkillScene {
 
 export function requestsGeneralImageMaskedTone(goal: string): boolean {
   return /\b(?:brighten(?:ing)?|darken(?:ing)?|lighten(?:ing)?|exposure|underexposed|overexposed)\b/iu.test(goal)
-    && /\b(?:subject|product|object|inside|area|region|mask|only|selective(?:ly)?)\b/iu.test(goal);
+    && (/\b(?:subject|product|object|inside|area|region|mask|only|selective(?:ly)?)\b/iu.test(goal)
+      || requestContract(goal).protected.some(text => /\b(?:background|backdrop)\b/iu.test(text)));
 }
 
 export function generalImageSkillCards(goal: string, facts: GeneralImageSkillScene): readonly GeneralImageLocalSkillCard[] {

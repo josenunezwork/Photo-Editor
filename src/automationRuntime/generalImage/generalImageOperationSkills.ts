@@ -53,8 +53,8 @@ async function segmentSkillMasks(operation: GeneralImageLocalSkillOperation, con
   const { worker, capability, facts, source, signal, taskId } = context;
   const locations = generalImageSkillLocations(operation);
   const sameGrid = { x: 0, y: 0, width: source.width, height: source.height };
-  if (locations.length === 1 && facts.frame && !facts.frame.refractiveTrimap && !facts.corners.size
-    && (operation.kind === 'masked-tone' || operation.kind === 'cutout-background')) {
+  if (locations.length === 1 && facts.frame && !facts.frame.refractiveTrimap
+    && (operation.kind === 'masked-tone' || operation.kind === 'cutout-background' && !facts.corners.size)) {
     const projected = projectGeneralImageSkillMask(facts.frame.matte, source, source, sameGrid, locations[0]!);
     const kept = projected?.reduce((sum, value) => sum + value, 0) ?? 0;
     const all = facts.frame.matte.reduce((sum, value) => sum + value, 0);

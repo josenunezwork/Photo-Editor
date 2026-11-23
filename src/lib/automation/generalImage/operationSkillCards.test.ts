@@ -56,3 +56,10 @@ describe('local operation skills', () => {
     ]) expect(assessGeneralImageSkillEvidence({ ...evidence, ...change })).toBe('review-required');
   });
 });
+
+
+it('routes selective exposure when the person explicitly protects the backdrop', () => {
+  expect(generalImageSkillCards('Lift the exposure of the jacket. Leave the tiled backdrop unchanged.', {
+    scene: { subject: {} }, semanticMaskAvailable: false,
+  }).map(card => card.operationKind)).toEqual(['masked-tone']);
+});
