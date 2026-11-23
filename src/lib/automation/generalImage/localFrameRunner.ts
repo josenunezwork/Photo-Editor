@@ -100,15 +100,8 @@ export function readLocalPhotoFrameFacts(source: RgbaImage): LocalPhotoFrameFact
   return { matte, working, workingAlpha, sourceAlphaCutout, refractiveTrimap };
 }
 
-export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts) {
+function measureLocalFrameSubject(facts: LocalPhotoFrameFacts, sourceSize: Size) {
   const { matte: originalMatte, working, workingAlpha, refractiveTrimap, sourceAlphaCutout } = facts;
-  const sourceSize = { width: sourceImage.width, height: sourceImage.height };
-  const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
-  const units = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
-  const requestedSize = request.size ?? (!aspect ? { width: native.width, height: native.height }
-    : { width: units * aspect.width, height: units * aspect.height });
-  const output = generalImageFramePreviewSize(requestedSize);
-  if (!output) return null;
   const border = !sourceAlphaCutout ? cutoutBorderStatistics(working) : null;
   const sweep = !sourceAlphaCutout && !refractiveTrimap ? estimateStudioSweepField(working) : null;
   const backdrop = sweep?.borderRgb ?? (border ? [border.mean[0]!, border.mean[1]!, border.mean[2]!] as const : null);
@@ -123,6 +116,23 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   const renderedMatte = separated && primary && primary !== workingAlpha
     ? Uint8Array.from(toSource(primary), (value, i) => value ? matte[i]! : originalMatte[i]!)
     : separated ? matte : originalMatte;
+  return { matte, renderedMatte, separated, primary, border, sweep, backdrop };
+}
+
+export function localFrameProductMatte(facts: LocalPhotoFrameFacts, sourceSize: Size): Uint8Array {
+  return measureLocalFrameSubject(facts, sourceSize).matte;
+}
+
+export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts) {
+  const { working, refractiveTrimap, sourceAlphaCutout } = facts;
+  const sourceSize = { width: sourceImage.width, height: sourceImage.height };
+  const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
+  const units = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
+  const requestedSize = request.size ?? (!aspect ? { width: native.width, height: native.height }
+    : { width: units * aspect.width, height: units * aspect.height });
+  const output = generalImageFramePreviewSize(requestedSize);
+  if (!output) return null;
+  const { matte, renderedMatte, separated, primary, border, sweep, backdrop } = measureLocalFrameSubject(facts, sourceSize);
   const box = wholeProductBounds(matte, sourceSize);
   if (!box) return null;
   const limitingEdge = output.width / box.width <= output.height / box.height ? requestedSize.width : requestedSize.height;

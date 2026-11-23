@@ -1,7 +1,7 @@
 import { sliceRgbaRect, type AreaEditRect } from '@/lib/automation/generalImage/areaEdit';
 import { isWholePhotoEngineRegionCoverage, measureMaskEditableFraction } from '@/lib/automation/generalImage/editScope';
 import { sameFrameSize, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
-import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
+import { localFrameProductMatte, type LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
 import { localSkillIdentityFrame, measureLocalTone, renderGeneralImageDeviceSkill,
   type GeneralImageDeviceSkillRender, type GeneralImageDeviceSkillResult } from '@/lib/automation/generalImage/operationDeviceSkill';
 import { runGeneralImageLocalSearch } from '@/lib/automation/generalImage/operationLocalSearch';
@@ -55,9 +55,10 @@ async function segmentSkillMasks(operation: GeneralImageLocalSkillOperation, con
   const sameGrid = { x: 0, y: 0, width: source.width, height: source.height };
   if (locations.length === 1 && facts.frame && !facts.frame.refractiveTrimap
     && (operation.kind === 'masked-tone' || operation.kind === 'cutout-background' && !facts.corners.size)) {
-    const projected = projectGeneralImageSkillMask(facts.frame.matte, source, source, sameGrid, locations[0]!);
+    const matte = localFrameProductMatte(facts.frame, source);
+    const projected = projectGeneralImageSkillMask(matte, source, source, sameGrid, locations[0]!);
     const kept = projected?.reduce((sum, value) => sum + value, 0) ?? 0;
-    const all = facts.frame.matte.reduce((sum, value) => sum + value, 0);
+    const all = matte.reduce((sum, value) => sum + value, 0);
     if (projected && all > 0 && kept / all >= 0.98) return [{ alpha: projected, id: null }];
   }
   if (!capability || !worker.region) return null;
