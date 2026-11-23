@@ -40,6 +40,12 @@ Use a successful, response-bearing subscription probe on the requested Codex mod
 
 To register a new main pair after the scored engine changes, omit `--baseline-noise`, `--heldout-gemini-replay` and `--agy-judge`. Run `--score` twice in separate output directories with a **single** shared ledger. Omit `--baseline` for Main A and pass A’s `score.json` as `--baseline` for Main B. Create a private `heldout/` directory with mode 0700 and pass `--budget-ledger /absolute/path/heldout/noise-budget.json` to both invocations. Use `--budget-scope main-a` and `--budget-scope main-b` respectively. The authorized cap applies to combined settled and in-flight reservations across both runs. An OpenAI provider charge above a reservation invalidates the run and prevents further dispatch. See the ledger for the upstream cost-limit constraint.
 
+## Extended main pair
+
+Use `--extended-cohorts --removal-dev "$MARKED_DEV" --agy-judge` to include the six development framing requests, twelve marked development photos and six operator-owned fresh framing requests. Both arms run every eligible case three times. The frozen main registration commit changes only the evaluator and its task definitions. It uses the same development judge policy as the candidate and saves both judge verdicts for fresh results. Exact judge inputs may reuse verdicts through the shared cache.
+
+Use the same extended cohort arguments, both score archives and the pinned `--comparison-main` for the candidate. Run `--screen`, then `--score` for sequential development. After efficacy, `--qualify-heldout` starts a standalone run from the same candidate commit. It verifies the frozen main arms and uses the embedded fresh verdicts. The operator can share `qualification-summary.json` from the run parent. It contains cohort and family statistics, measured route costs and the catalogue identity audit.
+
 ## Weekly canary regression check
 
 Run on the revision under test from a clean worktree. Set `BASELINE4_REPORT` and `BASELINE5_REPORT` to the saved report roots, `WEEKLY_OUT` to a fresh local path and `WEEKLY_CAP_MICROS` to the authorized cap. Use the original near-miss drafts and fixtures. The command uses the frozen comparison pair so it can detect a regression after the engine on main changes.
