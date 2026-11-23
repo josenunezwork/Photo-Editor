@@ -7,7 +7,7 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
-import { generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
+import * as boundedVerification from '@/lib/automation/generalImage/boundedVerification';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
 
 // Unreadable coverage pixels are simulated by the atlas returning no result, which the controller's coverage reader passes through.
@@ -34,7 +34,7 @@ async function run(summary: string, options: GeneralImageTaskControllerOptions =
       if (request.role === 'planner') return generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Clean the halo', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' });
       critics.push(request);
       if (request.verification) return generalImageTestTurn(request, {
-        kind: 'verification', checks: generalImageVerificationRubric(request).map(({ id }) => ({
+        kind: 'verification', checks: boundedVerification.generalImageVerificationRubric(request).map(({ id }) => ({
           id, result: 'fail', observation: 'A pale edge remains near the edit.', defect: null, alternateOperation: null,
         })),
       });
@@ -59,6 +59,21 @@ describe('critic coverage for generative candidates', () => {
     ] });
     expect(f.worker.imageEdit).toHaveBeenCalledOnce();
     f.controller.dispose();
+  });
+  it('keeps a draft selectable while a qualified defect blocks the ordinary accept', async () => {
+    const gate = vi.spyOn(boundedVerification, 'generalImageVerificationFindings')
+      .mockImplementation(checks => ({ gating: checks.slice(0, 1), advisory: checks.slice(1) }));
+    try {
+      const f = await run('External image-edit candidate received.', { boundedVerifier: true });
+      expect(f.controller.getSnapshot()).toMatchObject({
+        phase: 'partial', selectedCandidateId: 'candidate-1',
+        candidates: [{ review: 'revise', reviewSummary: 'A pale edge remains near the edit.' }],
+      });
+      expect(f.worker.imageEdit).toHaveBeenCalledOnce();
+      f.controller.dispose();
+    } finally {
+      gate.mockRestore();
+    }
   });
   it("attaches change-atlas pairs and forwards the collateral facts only with 'atlas+rim'", async () => {
     const f = await run(`External image-edit candidate received. ${STRONG} ${EVIDENCE}`, { criticCoverage: 'atlas+rim' });

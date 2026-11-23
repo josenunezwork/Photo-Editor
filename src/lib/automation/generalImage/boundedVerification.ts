@@ -146,10 +146,12 @@ export function generalImageVerificationFindings(
 export function reconcileBoundedVerification(
   verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, issues: readonly string[],
 ): Extract<GeneralImageProposal, { kind: 'critique' }> {
-  if (issues.length === 0 || verdict.verdict === 'uncertain') return verdict;
+  if (issues.length === 0) return verdict;
+  const { uncertainReason: _uncertainReason, ...review } = verdict;
   return {
-    ...verdict,
-    ...(verdict.verdict === 'accept' ? { verdict: 'revise' as const, summary: issues[0]!, metRequirementIds: [] } : {}),
+    ...review,
+    ...(verdict.verdict === 'accept' || verdict.verdict === 'uncertain'
+      ? { verdict: 'revise' as const, summary: issues[0]!, metRequirementIds: [] } : {}),
     issues: [...new Set([...verdict.issues, ...issues])],
   };
 }

@@ -99,5 +99,10 @@ describe('bounded verifier', () => {
     });
     expect(reconcileBoundedVerification({ ...accepted, verdict: 'revise', issues: ['The trim changed.'] }, ['The old badge is still visible.']).issues)
       .toEqual(['The trim changed.', 'The old badge is still visible.']);
+    const uncertain = reconcileBoundedVerification({
+      ...accepted, verdict: 'uncertain', uncertainReason: 'insufficient-evidence',
+    }, ['The old badge is still visible.']);
+    expect(uncertain.verdict).toBe('revise');
+    expect(uncertain.uncertainReason).toBeUndefined();
   });
 });

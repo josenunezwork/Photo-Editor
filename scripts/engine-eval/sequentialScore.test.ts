@@ -55,6 +55,21 @@ it('registers matched framing arms without accepting an unpaired candidate scree
     .toBe(revision);
 });
 
+it('matches each phase to the same expanded main arms and keeps the fresh schedule standalone', () => {
+  const comparisonMain = 'a'.repeat(40);
+  const args = [
+    '--agy-judge', '--extended-cohorts', '--removal-dev', '/tmp/marked', '--bounded-verifier',
+    '--budget-micros', '10000000', '--settled-stop-micros', '9000000', '--docker-image', 'worker:local',
+    '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json', '--comparison-main', comparisonMain,
+  ];
+  expect(parseCliArgs([...args, '--out', '/tmp/screen', '--screen']))
+    .toMatchObject({ split: 'dev', screen: true, extendedCohorts: true, boundedVerifier: true });
+  expect(parseCliArgs([...args, '--out', '/tmp/dev', '--score', '--dev-only']))
+    .toMatchObject({ split: 'dev', screen: false, qualifyHeldout: false, extendedCohorts: true, comparisonMain });
+  expect(parseCliArgs([...args, '--out', '/tmp/fresh/heldout', '--qualify-heldout']))
+    .toMatchObject({ split: 'heldout', qualifyHeldout: true, extendedCohorts: true, heldoutGeminiReplay: null, comparisonMain });
+});
+
 it('locks look boundaries to drained repeat groups and keeps catalogue photos together', async () => {
   const { tasks } = await devTasks();
   const items = planEvalQueueItems(tasks, plan);

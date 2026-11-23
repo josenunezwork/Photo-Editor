@@ -20,7 +20,7 @@ it('counts Ready against the uncontested checks and records the cost of the glas
     finalPhase: 'ready', resultFile: 'result.png', judge,
     plannerTurns: [{ boundedVerification: true, proposalKind: 'verification', durationMs: 75,
       usage: { inputTokens: 50, outputTokens: 4 } }],
-  } as EvalTaskRunRecord;
+  } as unknown as EvalTaskRunRecord;
   const glass = {
     item: { ...item, runKey: 'glass', task: { ...item.task, category: 'glass', rubric: [{ id: 'glass-plausibility', check: 'The glass looks plausible.' }] } },
     record: { finalPhase: 'unsupported', terminalReason: 'glass-pane-limit', totalMs: 4_100, plannerTurns: [] } as unknown as EvalTaskRunRecord,

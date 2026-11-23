@@ -3950,7 +3950,8 @@ export function createGeneralImageTaskController(
     if (concern) verdict = reconcileMeasuredPreservation(verdict, concern, view.requirements
       .filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
     const verification = boundedReviews.get(candidate.pixels);
-    if (verification?.revision === revision) verdict = reconcileBoundedVerification(verdict, verification.issues);
+    const verifierIssues = verification?.revision === revision ? verification.issues : [];
+    verdict = reconcileBoundedVerification(verdict, verifierIssues);
     const gate = gateVetoesAccept || batchCandidatePixels.has(candidate.pixels) ? settledGate(candidate) : null;
     const gateDisposition = deliveryGateDisposition(candidate, gate);
     const peopleUncheckedOnAccept = verdict.verdict === 'accept' && gateDisposition === 'hold-people-unchecked';
@@ -4104,7 +4105,8 @@ export function createGeneralImageTaskController(
       holdUncheckedPeople(revisioned, { current });
       return 'ready';
     }
-    if (verdict.verdict !== 'accept' && !status?.namedContinuation && !incompleteChecklist && relaxedAcceptable(revisioned, revision, verdict.issues)) {
+    if (verdict.verdict !== 'accept' && !status?.namedContinuation && !incompleteChecklist
+      && verifierIssues.length === 0 && relaxedAcceptable(revisioned, revision, verdict.issues)) {
       // The review stays 'revise' (or 'rejected'): only the task ends, so worker review-bound accept accounting stays honest.
       const relaxed = view.candidates.find(entry => entry.id === revisioned.id) ?? revisioned;
       const relaxedGate = settledGate(relaxed);

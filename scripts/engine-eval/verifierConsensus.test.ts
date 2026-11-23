@@ -5,7 +5,7 @@ import type { CalibrationVote } from './rejudge';
 import { verifierConsensus, type BoundedVerifierPrediction } from './verifierConsensus';
 
 const task: CalibrationOutput['task'] = {
-  id: 'badge', category: 'old-badge', photoPaths: ['source.png'], approvedArea: 'engine-finds-it',
+  id: 'badge', category: 'old-badge', status: 'frontier', photoPaths: ['source.png'], approvedArea: 'engine-finds-it',
   cropBoxes: [], paidCallCap: 0, prompt: 'Remove the corner badge. Keep the product unchanged.',
   rubric: [{ id: 'badge-removed', check: 'The old badge is gone.' }],
 };
@@ -35,7 +35,7 @@ it('excludes family disagreements and counts missing and unclear predictions aga
     ...drafts.flatMap((output, index) => votesFor(output, index === 22 ? 'fail' : 'pass', index === 23 ? 'fail' : 'pass')),
     ...votesFor(duplicate, 'pass', 'pass'),
   ];
-  const predictions = new Map<string, BoundedVerifierPrediction>(drafts.map((output, index) => [output.pixels, {
+  const predictions = new Map(drafts.map((output, index): [string, BoundedVerifierPrediction] => [output.pixels, {
     admitted: true, checks: index === 20 ? {} : { 'badge-removed': index === 21 ? 'unclear' : index >= 18 ? 'fail' : 'pass' },
   }]));
   const result = verifierConsensus([...drafts, duplicate], votes, predictions);
