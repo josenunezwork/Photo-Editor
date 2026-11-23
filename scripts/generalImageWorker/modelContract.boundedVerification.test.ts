@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildGeneralImageVerificationRequests } from '@/automationRuntime/generalImage/generalImageBoundedVerification';
-import { generalImageVerificationFindings, generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
+import { generalImageVerificationFindings, generalImageVerificationRubric, reconcileBoundedVerification } from '@/lib/automation/generalImage/boundedVerification';
 import { packGeneralImageVerificationRegions } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
@@ -81,10 +81,23 @@ describe('bounded verifier', () => {
     if (verdict.kind !== 'verification') throw new Error('Expected a verifier result.');
     const [first, second] = verdict.checks;
     expect(first && second).toBeTruthy();
-    expect(generalImageVerificationFindings(verdict.checks)).toEqual({ gating: [], advisory: verdict.checks });
-    expect(generalImageVerificationFindings(verdict.checks, {
-      [first!.id]: { agreement: 0.85, contested: false }, [second!.id]: { agreement: 0.99, contested: true },
+    expect(generalImageVerificationFindings(verdict.checks, 'glass', {})).toEqual({ gating: [], advisory: verdict.checks });
+    expect(generalImageVerificationFindings(verdict.checks, 'glass', {
+      [`glass/${first!.id}`]: { matched: 17, consensus: 20 }, [`glass/${second!.id}`]: { matched: 19, consensus: 19 },
     })).toEqual({ gating: [first], advisory: [second] });
-    expect(generalImageVerificationFindings(verdict.checks, { [first!.id]: { agreement: 0.849, contested: false } }).gating).toEqual([]);
+    const below = { [`glass/${first!.id}`]: { matched: 84, consensus: 100 } };
+    expect(generalImageVerificationFindings(verdict.checks, 'glass', below).gating).toEqual([]);
+    const otherScope = { [`recolor/${first!.id}`]: { matched: 20, consensus: 20 } };
+    expect(generalImageVerificationFindings(verdict.checks, 'glass', otherScope).gating).toEqual([]);
+  });
+
+  it('uses an admitted defect as a repair finding while retaining other critic issues', () => {
+    const accepted = { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [], metRequirementIds: ['req-1'] } as const;
+    expect(reconcileBoundedVerification(accepted, [])).toBe(accepted);
+    expect(reconcileBoundedVerification(accepted, ['The old badge is still visible.'])).toMatchObject({
+      verdict: 'revise', metRequirementIds: [], issues: ['The old badge is still visible.'],
+    });
+    expect(reconcileBoundedVerification({ ...accepted, verdict: 'revise', issues: ['The trim changed.'] }, ['The old badge is still visible.']).issues)
+      .toEqual(['The trim changed.', 'The old badge is still visible.']);
   });
 });

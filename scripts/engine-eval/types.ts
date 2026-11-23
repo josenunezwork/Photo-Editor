@@ -119,6 +119,7 @@ export interface RecordedPlannerTurn {
   readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
   readonly typedPlan?: true;
+  readonly boundedVerification?: true;
   readonly operations?: readonly string[];
   readonly explanation: string | null;
   readonly summary: string | null;

@@ -1,13 +1,17 @@
+import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildGeneralImageVerificationRequests, measureGeneralImageVerificationCoverage } from '@/automationRuntime/generalImage/generalImageBoundedVerification';
-import { GENERAL_IMAGE_VERIFIER_MIN_ADMISSION, generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
+import { GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, GENERAL_IMAGE_VERIFIER_MIN_ADMISSION, generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { createCodexCliGeneralImageProviderBackend } from '../generalImageWorker/codexCliProvider';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from '../generalImageWorker/modelContract';
-import { loadDevOutputs, loadJudgeInput, type CalibrationOutput } from './calibrationData';
+import { assertDevPath, digest, loadDevOutputs, loadJudgeInput, type CalibrationOutput } from './calibrationData';
+import { loadVerifierReference } from './calibrateVerifier';
+import { doublyRejudgedOutputs } from './verifierConsensus';
 
 export async function prepareBoundedVerifierReplay(output: CalibrationOutput) {
   const { source: original, result } = await loadJudgeInput(output);
@@ -50,11 +54,90 @@ export async function prepareBoundedVerifierReplay(output: CalibrationOutput) {
     checks: expected, images: { source: original, result } };
 }
 
+async function dispatchDevelopmentReplay(archives: string[], replay: string, directory: string) {
+  assertDevPath(directory);
+  const { outputs, votes } = await loadVerifierReference(archives, replay);
+  const eligible = doublyRejudgedOutputs(outputs, votes);
+  const unique = [...new Map(eligible.map(output => [output.pixels, output])).values()];
+  if (!unique.length) throw new Error('No DEV drafts have complete rejudges from both families.');
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const actual = await realpath(directory);
+  assertDevPath(actual);
+  const backend = createCodexCliGeneralImageProviderBackend({
+    workerId: 'dev-verifier-replay', maxConcurrentModelCalls: 2,
+    routes: { critic: { model: GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, effort: 'low' } },
+  });
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  let completed = 0;
+  let consecutiveRefusals = 0;
+  try {
+    const { modelRouting, providerReady } = await backend.status(abort.signal);
+    if (!providerReady) throw new Error('The subscription verifier executable is unavailable.');
+    console.log(`Bounded review: ${unique.length} distinct DEV drafts from ${eligible.length} doubly rejudged receipts. Subscription only.`);
+    for (const output of unique) {
+      if (abort.signal.aborted) break;
+      const receipt = join(actual, `${output.pixels}.json`);
+      const existing = await readFile(receipt, 'utf8').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (existing) {
+        const saved = JSON.parse(existing);
+        if (saved.taskDigest !== digest(JSON.stringify(output.task)) || saved.pixels !== output.pixels
+          || saved.model !== modelRouting.critic.model
+          || saved.policyId !== modelRouting.policyId) throw new Error('Saved verifier receipt has a different input or model policy.');
+        if (saved.complete) { completed++; continue; }
+      }
+      const start = performance.now();
+      const prepared = await prepareBoundedVerifierReplay(output).catch(() => null);
+      const requests = prepared?.requests ?? [];
+      const results = await Promise.allSettled(requests.map(request => backend.propose({
+        ...request, routingPolicyId: modelRouting.policyId, maxModelCostMicros: modelRouting.critic.maxCostMicrosPerCall,
+      }, abort.signal)));
+      if (abort.signal.aborted) break;
+      const checks = results.flatMap(result => result.status === 'fulfilled' && result.value.proposal.kind === 'verification'
+        ? result.value.proposal.checks.map(({ id, result }) => ({ id, result })) : []);
+      const complete = prepared !== null && checks.length === prepared.checks.length;
+      const failures = results.flatMap(result => result.status === 'rejected'
+        ? [result.reason instanceof Error ? result.reason.message.slice(0, 180) : 'Provider refused the request.'] : []);
+      const temporary = `${receipt}.tmp`;
+      await writeFile(temporary, JSON.stringify({
+        taskDigest: digest(JSON.stringify(output.task)), pixels: output.pixels, policyId: modelRouting.policyId,
+        model: modelRouting.critic.model, admitted: prepared !== null, complete, checks, calls: requests.length, failures,
+        durationMs: Math.round(performance.now() - start),
+        usage: results.flatMap(result => result.status === 'fulfilled' && result.value.receipt.usage ? [result.value.receipt.usage] : []),
+      }) + '\n', { mode: 0o600 });
+      await rename(temporary, receipt);
+      if (complete) completed++;
+      consecutiveRefusals = checks.length ? 0 : consecutiveRefusals + 1;
+      if (consecutiveRefusals >= 3) throw new Error('Verifier returned no checks on three consecutive drafts.');
+      if (completed % 10 === 0 || !complete) console.log(`Verified ${completed}/${unique.length} drafts.`);
+    }
+    console.log(`Completed ${completed}/${unique.length} DEV drafts.`);
+    if (completed !== unique.length) process.exitCode = 2;
+  } finally {
+    process.off('SIGINT', stop);
+    process.off('SIGTERM', stop);
+    await backend.close?.();
+  }
+}
+
 async function main() {
   const { values } = parseArgs({ args: process.argv.slice(2).filter(arg => arg !== '--'), options: {
-    archive: { type: 'string', multiple: true },
+    archive: { type: 'string', multiple: true }, replay: { type: 'string' }, out: { type: 'string' },
+    'send-dev-evidence': { type: 'boolean' },
   } });
-  if (values.archive?.length !== 2) throw new Error('Supply --archive <Main A DEV receipt root> and --archive <Main B DEV receipt root>.');
+  if (values.replay || values.out || values['send-dev-evidence']) {
+    if (!values.archive?.length || !values.replay || !values.out || !values['send-dev-evidence']) {
+      throw new Error('Dispatch requires the DEV archives, --replay, --out and --send-dev-evidence.');
+    }
+    await dispatchDevelopmentReplay(values.archive, values.replay, values.out);
+    return;
+  }
+  if (!values.archive?.length) throw new Error('Supply at least one --archive <DEV receipt root>.');
   const { outputs, coverage } = await loadDevOutputs(values.archive, 'scripts/engine-eval/tasks.json');
   const unique = [...new Map(outputs.map(output => [output.pixels, output])).values()];
   const checks = new Map<string, number>();

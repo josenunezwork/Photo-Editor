@@ -191,6 +191,24 @@ async function loadVotes(directory: string, outputs: readonly CalibrationOutput[
   return series.flat();
 }
 
+export async function loadVerifierReference(archives: readonly string[], directory: string) {
+  const { outputs, coverage } = await loadDevOutputs(archives, 'scripts/engine-eval/tasks.json');
+  assertDevPath(directory);
+  const replay = await realpath(directory);
+  assertDevPath(replay);
+  const corpus: unknown = JSON.parse(await readDevFile(join(replay, 'corpus.json')));
+  const current = calibrationCorpusReceipt(outputs, coverage);
+  // The original receipt predates manifest quarantine metadata. Its task hash still binds the request and rubric.
+  const legacy = { ...current, outputs: current.outputs.map((row, index) => {
+    const { status: _status, quarantineReason: _quarantine, ...previous } = outputs[index]!.task;
+    return { ...row, task: digest(JSON.stringify(previous)) };
+  }) };
+  if (!isDeepStrictEqual(corpus, current) && !isDeepStrictEqual(corpus, legacy)) {
+    throw new Error('Replay corpus does not match the registered DEV archives.');
+  }
+  return { outputs, votes: await loadVotes(replay, outputs) };
+}
+
 async function main() {
   const { values } = parseArgs({ args: process.argv.slice(2).filter(arg => arg !== '--'), options: {
     archive: { type: 'string', multiple: true }, 'reference-archive': { type: 'string', multiple: true },

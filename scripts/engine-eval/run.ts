@@ -65,6 +65,7 @@ import {
   type RgbaImage,
 } from './imageIo';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
+import { summarizeBoundedVerifierScore } from './boundedVerifierScore';
 import { assertDevPath } from './calibrationData';
 import { auditCatalogueReceipts } from './catalogueJudgeComparability';
 import {
@@ -1502,6 +1503,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               usage: turn.receipt.usage ? { ...turn.receipt.usage } : null,
               proposalKind: p.kind,
               ...(request.operationScene ? { typedPlan: true as const } : {}),
+              ...(request.verification ? { boundedVerification: true as const } : {}),
               ...(p.kind === 'operation-plan' ? { operations: p.operations.map(operation => operation.kind) } : {}),
               explanation: 'explanation' in p && typeof p.explanation === 'string' ? p.explanation : null,
               summary: 'summary' in p && typeof p.summary === 'string' ? p.summary : null,
@@ -1542,6 +1544,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               usage: receipt?.usage ? { ...receipt.usage } : null,
               proposalKind: null,
               ...(request.operationScene ? { typedPlan: true as const } : {}),
+              ...(request.verification ? { boundedVerification: true as const } : {}),
               explanation: null,
               summary: null,
               prompt: null,
@@ -3606,6 +3609,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       singleRepeatDevTasks,
       judgePolicy: candidateJudge ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL,
       devDiagnosticsAgainstMainA: devDiagnostics,
+      ...(options.boundedVerifier && !stopReason ? { boundedVerifier: summarizeBoundedVerifierScore(devReceipts, baselineA!.trials) } : {}),
+      ...(options.boundedVerifier ? { sharedBudget: { settledMicros: snapshot.settledMicros, heldMicros: snapshot.heldMicros } } : {}),
       ...(catalogue ? { catalogueAgainstA2AndB2: catalogue } : {}),
       operationRoutes: {
         dev: summarizeOperationRouteScore(devReceipts, [...baselineA!.trials, ...(framingArms?.[0].trials ?? []), ...(removalArms?.[0].trials ?? [])], devBaselineRubric),
@@ -3640,6 +3645,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
       judgePolicy: CANDIDATE_JUDGE_POLICY, excludedCanaries: heldoutCanaries.size, outcome, stopReason, recorded,
       refusals, heldout,
+      ...(options.boundedVerifier && !stopReason ? { boundedVerifier: summarizeBoundedVerifierScore(rows, freshMainTrials) } : {}),
+      ...(options.boundedVerifier ? { sharedBudget: { settledMicros: snapshot.settledMicros, heldMicros: snapshot.heldMicros } } : {}),
       ...(catalogue ? { catalogueAgainstA2AndB2: catalogue } : {}),
       ...(stopReason ? {} : { operationRoutes: summarizeOperationRouteScore(rows, freshMainTrials, baselineRubric) }),
     };

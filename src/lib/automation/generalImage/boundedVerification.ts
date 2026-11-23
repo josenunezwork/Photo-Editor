@@ -10,6 +10,7 @@ import type { GeneralImageModelRequest, GeneralImagePreview, GeneralImageProposa
 
 export const GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS = 6_000_000;
 export const GENERAL_IMAGE_VERIFIER_AGREEMENT = 0.85;
+export const GENERAL_IMAGE_VERIFIER_MIN_CONSENSUS = 20;
 export const GENERAL_IMAGE_VERIFIER_MIN_ADMISSION = 0.95;
 
 export interface GeneralImageVerificationContext {
@@ -119,19 +120,36 @@ export function generalImageVerificationPreviewsAllowed(
     && resultCrops.every(({ crop }) => crop?.zoom === undefined && overviewMatches(resultFull, { width: crop!.sourceWidth, height: crop!.sourceHeight }));
 }
 
-export type GeneralImageVerifierCalibration = Readonly<Record<string, Readonly<{ agreement: number; contested: boolean }>>>;
+export type GeneralImageVerifierCalibration = Readonly<Record<string, Readonly<{ matched: number; consensus: number }>>>;
 
-// The archived independent label pass is incomplete. A checked-in calibration can populate this table once it qualifies.
+export const GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL = 'gpt-6.2-sol';
 export const GENERAL_IMAGE_VERIFIER_CALIBRATION: GeneralImageVerifierCalibration = Object.freeze({});
 
+export function generalImageVerificationScopeKey(goal: string, userDirections: readonly string[]): string {
+  return [...requestContract(goal, userDirections).families].sort().join('+') || 'general';
+}
+
 export function generalImageVerificationFindings(
-  checks: readonly GeneralImageVerificationCheck[], calibration = GENERAL_IMAGE_VERIFIER_CALIBRATION,
+  checks: readonly GeneralImageVerificationCheck[], scope: string, calibration = GENERAL_IMAGE_VERIFIER_CALIBRATION,
 ) {
   const gating: GeneralImageVerificationCheck[] = [];
   const advisory: GeneralImageVerificationCheck[] = [];
   for (const check of checks) {
-    const proof = Object.hasOwn(calibration, check.id) ? calibration[check.id] : undefined;
-    (proof && !proof.contested && proof.agreement >= GENERAL_IMAGE_VERIFIER_AGREEMENT && proof.agreement <= 1 ? gating : advisory).push(check);
+    const key = `${scope}/${check.id}`;
+    const proof = Object.hasOwn(calibration, key) ? calibration[key] : undefined;
+    (proof && proof.consensus >= GENERAL_IMAGE_VERIFIER_MIN_CONSENSUS && proof.matched <= proof.consensus
+      && proof.matched / proof.consensus >= GENERAL_IMAGE_VERIFIER_AGREEMENT ? gating : advisory).push(check);
   }
   return { gating, advisory };
+}
+
+export function reconcileBoundedVerification(
+  verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, issues: readonly string[],
+): Extract<GeneralImageProposal, { kind: 'critique' }> {
+  if (issues.length === 0 || verdict.verdict === 'uncertain') return verdict;
+  return {
+    ...verdict,
+    ...(verdict.verdict === 'accept' ? { verdict: 'revise' as const, summary: issues[0]!, metRequirementIds: [] } : {}),
+    issues: [...new Set([...verdict.issues, ...issues])],
+  };
 }

@@ -1,6 +1,9 @@
 import { GENERAL_IMAGE_VERIFICATION_MAX_REGIONS } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
-import { generalImageVerificationFindings, generalImageVerificationProposalAllowed } from '@/lib/automation/generalImage/boundedVerification';
+import {
+  GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, generalImageVerificationFindings, generalImageVerificationProposalAllowed,
+  generalImageVerificationScopeKey, reconcileBoundedVerification,
+} from '@/lib/automation/generalImage/boundedVerification';
 import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, operationUpscaleTarget, parseGeneralImageOperationPlanReply, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes, yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { generalImageActionAdmissionOf, generalImageNamedContinuationError } from '@/lib/automation/generalImage/continuationAdmission';
@@ -721,7 +724,7 @@ export function createGeneralImageTaskController(
   const criticCoverageOn = options.criticCoverage === 'atlas+rim';
   // Coverage and per-target crop measurements per reviewed candidate's pixels, and the task whose one coverage downgrade is spent.
   const criticCoverageNotes = new WeakMap<GeneralImagePixels, string>();
-  const verificationNotes = new WeakMap<GeneralImagePixels, Readonly<{ revision: number; notes: readonly string[] }>>();
+  const boundedReviews = new WeakMap<GeneralImagePixels, Readonly<{ revision: number; notes: readonly string[]; issues: readonly string[] }>>();
   const operationScenes = new WeakMap<GeneralImageAsset, GeneralImageOperationScene>();
   const candidateTargetCropNotes = new WeakMap<GeneralImagePixels, string>();
   const candidatePaneStreakFlags = new WeakMap<GeneralImagePixels, boolean>();
@@ -2905,9 +2908,14 @@ export function createGeneralImageTaskController(
       if (!current() || modelReceiptInvalid) return;
       const checks = result.flatMap((entry, index) => entry.status === 'fulfilled' && entry.value?.kind === 'verification'
         && generalImageVerificationProposalAllowed(entry.value, requests[index]!) ? entry.value.checks : []);
-      const findings = generalImageVerificationFindings(checks);
-      const notes = findings.advisory.filter(check => check.result !== 'pass').map(check => check.observation);
-      if (notes.length) verificationNotes.set(candidate.pixels, { revision: request.intentEpoch, notes: [...new Set(notes)] });
+      const route = policy.critic;
+      const calibrated = (route.provider ?? policy.plannerProvider) === 'codex-cli' && route.model === GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL;
+      const scope = generalImageVerificationScopeKey(request.goal, request.userDirections);
+      const findings = generalImageVerificationFindings(checks, scope, calibrated ? undefined : {});
+      const notes = [...findings.advisory, ...findings.gating.filter(check => check.result === 'unclear')]
+        .filter(check => check.result !== 'pass').map(check => check.observation);
+      const issues = findings.gating.filter(check => check.result === 'fail').map(check => check.observation);
+      boundedReviews.set(candidate.pixels, { revision: request.intentEpoch, notes: [...new Set(notes)], issues });
     } catch {
       // A failed optional review leaves the admitted candidate available for ordinary review.
     }
@@ -3941,6 +3949,8 @@ export function createGeneralImageTaskController(
     const concern = preservationConcernFor(candidate);
     if (concern) verdict = reconcileMeasuredPreservation(verdict, concern, view.requirements
       .filter(requirement => !requirement.proof || requirement.proof.kind === 'visual').map(requirement => requirement.id));
+    const verification = boundedReviews.get(candidate.pixels);
+    if (verification?.revision === revision) verdict = reconcileBoundedVerification(verdict, verification.issues);
     const gate = gateVetoesAccept || batchCandidatePixels.has(candidate.pixels) ? settledGate(candidate) : null;
     const gateDisposition = deliveryGateDisposition(candidate, gate);
     const peopleUncheckedOnAccept = verdict.verdict === 'accept' && gateDisposition === 'hold-people-unchecked';
@@ -3958,9 +3968,8 @@ export function createGeneralImageTaskController(
     if (current?.() === false) return 'repair';
     const { qualityEvidence: _priorEvidence, qualityReviewContext: _priorContext, ...withoutPriorQuality } = candidate;
     const gateNotes = readGeneralImageDeliveryGateNotes(gate);
-    const verification = verificationNotes.get(candidate.pixels);
     candidate = Object.freeze({ ...withoutPriorQuality, ...(quality ?? {}), ...(gateNotes.length > 0 ? { deliveryGateNotes: Object.freeze([...gateNotes]) } : {}),
-      ...(verification?.revision === revision ? { verificationNotes: verification.notes } : {}) });
+      ...(verification?.revision === revision && verification.notes.length > 0 ? { verificationNotes: verification.notes } : {}) });
     journal('review', verdict.summary, candidate.id, candidate.measurement);
     if (current?.() === false) return 'repair';
     settleCycle();

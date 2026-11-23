@@ -26,6 +26,9 @@ it('reuses the registered three-repeat pair and restricts a screen to one dev re
   const args = ['--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local',
     '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json'];
   expect(parseCliArgs(['--score', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'all' });
+  expect(parseCliArgs(['--score', '--dev-only', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'dev' });
+  expect(() => parseCliArgs(['--score', '--dev-only', ...args, '--split', 'all'])).toThrow('registered cohorts');
+  expect(() => parseCliArgs(['--screen', '--dev-only', ...args])).toThrow('paired sequential development');
   expect(parseCliArgs(['--screen', ...args])).toMatchObject({ score: true, screen: true, repeats: 1, split: 'dev' });
   expect(parseCliArgs(['--screen', ...args]).boundedVerifier).toBe(false);
   expect(parseCliArgs(['--screen', ...args, '--bounded-verifier']).boundedVerifier).toBe(true);
