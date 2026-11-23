@@ -84,7 +84,7 @@ async function tryReclaimStaleLock(lockPath: string): Promise<void> {
   }
 }
 
-async function withCrossProcessFileLock<T>(
+export async function withCrossProcessFileLock<T>(
   ledgerPath: string,
   fn: () => Promise<T>,
   timeoutMs = DEFAULT_LOCK_TIMEOUT_MS,
@@ -122,11 +122,11 @@ async function withCrossProcessFileLock<T>(
   });
 }
 
-async function writeJsonAtomic(filePath: string, payload: string): Promise<void> {
+export async function writeEvalJsonAtomic(filePath: string, value: unknown): Promise<void> {
   await mkdir(dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.tmp.${process.pid}.${randomBytes(6).toString('hex')}`;
   try {
-    await writeFile(tmpPath, payload, { encoding: 'utf8', mode: 0o600 });
+    await writeFile(tmpPath, JSON.stringify(value, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     await rename(tmpPath, filePath);
   } catch (error) {
     await unlink(tmpPath).catch(() => undefined);
@@ -200,6 +200,7 @@ export class EvalBudgetTracker {
   private readonly settledStopMicros: number | null;
   private entries: BudgetLedgerEntry[];
   private sequence = 0;
+  private readonly attemptCalls = new Set<string>();
   private readonly ledgerPath: string | null;
   private readonly memoryMutexKey: string;
 
@@ -387,7 +388,7 @@ export class EvalBudgetTracker {
 
   private async writeToDiskUnlocked(): Promise<void> {
     if (!this.ledgerPath) return;
-    await writeJsonAtomic(this.ledgerPath, JSON.stringify(this.snapshot(), null, 2) + '\n');
+    await writeEvalJsonAtomic(this.ledgerPath, this.snapshot());
   }
 
   /** Reloads the latest persisted ledger state under lock so cross-process holds and settlements are visible. */
@@ -404,6 +405,7 @@ export class EvalBudgetTracker {
       await this.reloadFromDiskUnlocked();
       const callId = this.reserve(input);
       await this.writeToDiskUnlocked();
+      this.attemptCalls.add(callId);
       return callId;
     });
   }
@@ -473,6 +475,18 @@ export class EvalBudgetTracker {
       await this.reloadFromDiskUnlocked();
       this.releaseUnsent(callId, note);
       await this.writeToDiskUnlocked();
+    });
+  }
+
+  /** A dispatched call without a final receipt keeps its entire hold. Other scopes may still be running. */
+  async closeAttempt(orphanedCalls: readonly string[] = []): Promise<BudgetLedgerSnapshot> {
+    return this.runLocked(async () => {
+      await this.reloadFromDiskUnlocked();
+      for (const id of [...orphanedCalls, ...this.attemptCalls]) {
+        this.settleFailClosed(id, 'Evaluation stopped without a confirmed provider charge');
+      }
+      await this.writeToDiskUnlocked();
+      return this.snapshot();
     });
   }
 

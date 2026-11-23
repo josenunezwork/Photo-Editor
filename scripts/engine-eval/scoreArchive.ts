@@ -15,8 +15,13 @@ export function isCompleteScoreReceipt({ item, record }: EvalReportTrial): boole
     && (record.modelRefusal || !record.resultFile || (!record.error && record.judge && !record.judge.error)));
 }
 
-export function matchesScoreTrial({ item, record }: EvalReportTrial): boolean {
-  if (!record || !isCompleteScoreReceipt({ item, record }) || record.runTag !== item.runTag || record.dryRun !== false
+export function matchesScoreTrial(row: EvalReportTrial): boolean {
+  return isCompleteScoreReceipt(row) && matchesScoreTrialIdentity(row, false);
+}
+
+export function matchesScoreTrialIdentity({ item, record }: EvalReportTrial, dryRun: boolean): boolean {
+  if (!record || record.runKey !== item.runKey || record.taskId !== item.task.id
+    || record.runTag !== item.runTag || record.dryRun !== dryRun
     || record.prompt !== item.task.prompt || (record.batchMember !== undefined && record.batchMember !== item.photoIndex + 1)) return false;
   const followup = record.sourceFile ? item.task.followup : undefined;
   if (followup && record.followup?.firstResultSha256 !== followup.sha256) return false;

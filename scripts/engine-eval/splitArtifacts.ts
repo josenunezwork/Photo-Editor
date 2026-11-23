@@ -1,5 +1,6 @@
 import { lstat, mkdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse } from 'node:path';
+import { EVAL_CHECKPOINT, evalPathExists } from './resume';
 import type { EvalSplitSelection, EvalTaskSplit } from './types';
 
 export interface EvalArtifactRoots {
@@ -8,7 +9,7 @@ export interface EvalArtifactRoots {
 }
 
 export async function prepareEvalArtifactRoots(
-  outRoot: string, split: EvalSplitSelection, freshOutput = false,
+  outRoot: string, split: EvalSplitSelection, freshOutput = false, allowResume = false,
 ): Promise<EvalArtifactRoots> {
   if (split === 'heldout' && basename(outRoot) !== 'heldout') {
     throw new Error('--split heldout requires a fresh --out directory named heldout.');
@@ -16,12 +17,19 @@ export async function prepareEvalArtifactRoots(
   if (split === 'dev') {
     if (freshOutput) {
       await mkdir(dirname(outRoot), { recursive: true });
-      await mkdir(outRoot, { mode: 0o700 });
+      if (allowResume && await evalPathExists(join(outRoot, EVAL_CHECKPOINT))) await privateEvalDirectory(outRoot);
+      else await mkdir(outRoot, { mode: 0o700 });
     }
     return { dev: outRoot, heldout: null };
   }
   const parent = split === 'heldout' ? dirname(outRoot) : outRoot;
-  if (freshOutput) {
+  if (allowResume && await evalPathExists(join(parent, 'heldout', EVAL_CHECKPOINT))) {
+    const resolvedParent = await realpath(parent);
+    const heldout = join(resolvedParent, 'heldout');
+    await privateEvalDirectory(heldout);
+    return { dev: resolvedParent, heldout };
+  }
+  if (freshOutput && split !== 'heldout') {
     await mkdir(dirname(parent), { recursive: true });
     await mkdir(parent, { mode: 0o700 });
   } else {
@@ -32,6 +40,16 @@ export async function prepareEvalArtifactRoots(
   // Exclusive creation keeps old runs and symlinked destinations out of the private write path.
   await mkdir(heldout, { mode: 0o700 });
   return { dev: resolvedParent, heldout };
+}
+
+export async function privateEvalDirectory(path: string): Promise<void> {
+  await mkdir(path, { mode: 0o700 }).catch(error => {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  });
+  const info = await lstat(path);
+  if (!info.isDirectory() || (info.mode & 0o077) !== 0) {
+    throw new Error('Expected a private evaluation directory (mode 0700).');
+  }
 }
 
 export function artifactRootFor(roots: EvalArtifactRoots, split: EvalTaskSplit): string {

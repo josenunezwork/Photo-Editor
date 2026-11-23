@@ -230,7 +230,7 @@ Main A and Main B each completed 264 photo trials on the same revision. This pai
 
 Both runs used three repeats per task, four workers, Node 24.20.0, and Codex CLI 0.169.0 with Sol `gpt-6.2-sol` at ultrafast for planning, critique and live judging. The image route was OpenAI `gpt-image-2.6-sunburst`. The 1,200 s task limit applied to both the controller and evaluator watchdog, with a 600 s planner-turn limit and the app’s 250 s review reserve.
 
-The first Main B attempt recorded 215/264 receipts and settled $3.673546 before the previous lane’s four-hour deadline. The scorer requires a fresh output directory and budget scope, so the operator preserved that attempt and rescored Main B in full. One initial launch found misplaced private fixtures before dispatch and settled $0. The successful launch used polling to avoid the macOS FSEvents startup stall. The scorer verified its Docker image ID, settings, fixture digest and Main A rubric receipt digest before starting the workers.
+The first Main B attempt recorded 215/264 receipts and settled $3.673546 before the previous lane’s four-hour deadline. At that time, the scorer required a fresh output directory and budget scope, so the operator preserved that attempt and rescored Main B in full. One initial launch found misplaced private fixtures before dispatch and settled $0. The successful launch used polling to avoid the macOS FSEvents startup stall. The scorer verified its Docker image ID, settings, fixture digest and Main A rubric receipt digest before starting the workers.
 
 | Run | Dev recorded | Held-out recorded | Terminal model or transport refusals | Wall time | Settled | Open | Paid edits | Largest edit charge |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

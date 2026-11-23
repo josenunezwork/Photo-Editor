@@ -150,7 +150,9 @@ function median(values: readonly number[]): number | null {
   return (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2;
 }
 
-export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly FamilyScore[] {
+export function summarizeFamilyScores(
+  trials: readonly ScoreTrial[], accountedByTrial?: ReadonlyMap<string, number>,
+): readonly FamilyScore[] {
   const groups = new Map<string, { cohort: ScoreCohort; family: Family; trials: ScoreTrial[] }>();
   for (const trial of trials) {
     const { task } = trial.item;
@@ -175,8 +177,8 @@ export function summarizeFamilyScores(trials: readonly ScoreTrial[]): readonly F
       }
     }
     const drafts = rows.flatMap(({ record }) => record?.firstDraftMs == null ? [] : [record.firstDraftMs]);
-    const accountedMicros = rows.reduce((sum, { record }) =>
-      sum + (record?.settledImageMicros ?? 0) + (record?.heldImageMicros ?? 0) + (record?.judge?.settledMicros ?? 0), 0);
+    const accountedMicros = rows.reduce((sum, { item, record }) => sum + (accountedByTrial?.get(item.runKey)
+      ?? ((record?.settledImageMicros ?? 0) + (record?.heldImageMicros ?? 0) + (record?.judge?.settledMicros ?? 0))), 0);
     return {
       cohort, family, ...rubricTotals(rows.map(rubricObservation)),
       measured: Object.fromEntries([...measurements].sort(([a], [b]) => a.localeCompare(b))

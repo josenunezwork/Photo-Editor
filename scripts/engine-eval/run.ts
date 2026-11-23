@@ -11,7 +11,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MAX_WORKER_COMPUTE_SLOTS } from '../generalImageWorker/computePool';
-import { atomic as writeCatalogueReceipt } from '../catalogue/storage';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import {
@@ -55,6 +54,8 @@ import {
   EvalSettledStopError,
   EvalBudgetTracker,
   EvalTaskCallCapError,
+  withCrossProcessFileLock,
+  writeEvalJsonAtomic,
 } from './budget';
 import {
   alpha8ToRgba,
@@ -87,9 +88,17 @@ import {
 } from './score';
 import { isCompleteScoreReceipt, matchesScoreTrial, readBaselineRubric, readDevScoreArchive, readScoreTrials, requireScoreBaselinePair, scoreDispatchDigest } from './scoreArchive';
 import { isRemovalRouteTask, loadRemovalRouteTasks } from './removalTasks';
+import {
+  archiveEvalTrial, bindEvalCheckpoint, checkpointEvalProgress, EVAL_CHECKPOINT, EVAL_INTERRUPTED_EXIT_CODE, EvalResumeMismatchError,
+  evalDigest, evalFileDigest, evalPathExists, readEvalCheckpoint, reusableEvalTrial, verifyCheckpointLedger,
+  watchEvalSignals, writeEvalTrialReceipt, type EvalSignals,
+} from './resume';
 import { stableRepeatTasks } from './repeatSchedule';
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
-import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
+import {
+  artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots, privateEvalDirectory,
+  resolvePrivateEvalFile,
+} from './splitArtifacts';
 import { evalTaskSplit, FRAMING_ROUTE_TASKS, isFramingRouteTask, isFreshHoldout } from './taskSets';
 import { classifyTaskTier, DEV_TIER_BASELINE_REVISION, devTierRegistry, isSupplementalScoreTask, tieredCandidateItems, type TaskPassCounts } from './taskTiers';
 import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
@@ -178,17 +187,22 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
 export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal = false) {
   const stop = new AbortController();
   let blocked: { readonly runKey: string; readonly status: number | null; readonly reason: string; readonly kind: 'quota' | 'provider-refusal' } | null = null;
+  let providerOverage = false;
   const record = (runKey: string, status: number | null, reason: string, kind: 'quota' | 'provider-refusal' = 'quota') => {
     if (blocked) return;
     blocked = Object.freeze({ runKey, status, reason, kind });
     stop.abort(new Error(reason));
   };
   const observeCharge = (runKey: string, chargedMicros: number, holdMicros: number): void => {
-    if (chargedMicros > holdMicros) record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
+    if (chargedMicros > holdMicros) {
+      providerOverage = true;
+      record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
+    }
   };
   return {
     signal: stop.signal,
     block: () => blocked,
+    hasOverage: () => providerOverage,
     stopCodex(reason: 'billing' | 'weekly'): void {
       record('Codex account', reason === 'billing' ? 402 : null,
         reason === 'billing' ? 'Codex billing refused.' : 'Codex weekly usage exhausted.');
@@ -737,7 +751,6 @@ export interface ManagedEngine {
   readonly pid: number | null;
   readonly isAlive: () => boolean;
   readonly close: () => Promise<void>;
-  readonly forceKill: () => void;
 }
 
 function isProcessGroupAlive(pid: number): boolean {
@@ -845,10 +858,6 @@ async function startManagedEngine(options: {
     resolveChildExit();
   });
 
-  const forceKill = (): void => {
-    signalProcessGroup(child, 'SIGKILL');
-  };
-
   let closePromise: Promise<void> | null = null;
   const close = (): Promise<void> => {
     if (closePromise) return closePromise;
@@ -947,7 +956,6 @@ async function startManagedEngine(options: {
     pid: child.pid ?? null,
     isAlive: () => !exited && child.exitCode === null && !child.killed,
     close,
-    forceKill,
   };
 }
 
@@ -1238,7 +1246,7 @@ interface EvalPhotoRunInput {
   readonly retireTask?: (taskId: string) => Promise<void>;
   readonly signal?: AbortSignal;
   readonly isWorkerAlive?: () => boolean;
-  readonly registerController?: (controller: { stop: () => void | Promise<void> }) => () => void;
+  readonly protocolDigest?: string;
   readonly catalogue?: EvalTaskRunRecord['catalogue'];
   readonly expectedSourceDigest?: string;
 }
@@ -1434,6 +1442,15 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   let paidImageCalls = 0;
   let settledImageMicros = 0;
   let heldImageMicros = 0;
+  const pendingImageCalls = new Set<Promise<unknown>>();
+  const trackImageCall = <Args extends unknown[], Result>(run: (...args: Args) => Promise<Result>) =>
+    (...args: Args): Promise<Result> => {
+      const call = run(...args);
+      pendingImageCalls.add(call);
+      const done = () => { pendingImageCalls.delete(call); };
+      void call.then(done, done);
+      return call;
+    };
 
   const saveRegionMasks = async (items: readonly { id: string; width: number; height: number; coverage: number; score: number | null; scoreKind: string | null; bounds: EvalBox; alpha8Base64: string }[]): Promise<RecordedRegionItem[]> => {
     const saved: RecordedRegionItem[] = [];
@@ -1713,7 +1730,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
       }
 
       if (prop === 'imageEdit') {
-        return async (...callArgs: Parameters<GeneralImageWorkerPort['imageEdit']>) => {
+        return trackImageCall(async (...callArgs: Parameters<GeneralImageWorkerPort['imageEdit']>) => {
           const [request] = callArgs;
           const callIndex = imageEdits.length + 1;
           const t0 = relMs();
@@ -1768,7 +1785,9 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
 
           paidImageCalls += 1;
           try {
-            if (quotaStop?.signal.aborted) throw new GeneralImageImageServiceError('billing', 'notSent');
+            if (quotaStop?.signal.aborted || input.signal?.aborted || callArgs[1].aborted) {
+              throw new GeneralImageImageServiceError('billing', 'notSent');
+            }
             const res = await target.imageEdit(...callArgs);
             const pricingBasis = classifyImagePricingBasis(res);
             if (res.costStatus === 'actual' || res.costStatus === 'reported' || res.costStatus === 'upper-bound') {
@@ -1861,12 +1880,12 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
             });
             throw error;
           }
-        };
+        });
       }
 
       if (prop === 'imageVariants' && typeof target.imageVariants === 'function') {
         const origVariants = target.imageVariants.bind(target);
-        return async (...callArgs: Parameters<NonNullable<GeneralImageWorkerPort['imageVariants']>>) => {
+        return trackImageCall(async (...callArgs: Parameters<NonNullable<GeneralImageWorkerPort['imageVariants']>>) => {
           const [request] = callArgs;
           const callIndex = imageEdits.length + 1;
           const t0 = relMs();
@@ -1888,14 +1907,16 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
             cappedReason = reason;
             throw new GeneralImageImageServiceError('billing', 'notSent', undefined, undefined, undefined);
           }
-          if (quotaStop?.signal.aborted) {
+          if (quotaStop?.signal.aborted || input.signal?.aborted || callArgs[1].aborted) {
             await budget.releaseUnsentAtomic(budgetCallId, 'Stopped before variant dispatch');
             throw new GeneralImageImageServiceError('billing', 'notSent');
           }
           paidImageCalls += count;
+          let receivedOutcome = false;
           try {
             const [, signal, onOutcome, onPartial] = callArgs;
             const observeOutcome = (outcome: GeneralImageImageVariantOutcome) => {
+              receivedOutcome = true;
               if (outcome.kind === 'failed') quotaStop?.observeImage(runKey, status.imageService?.provider, outcome.failure);
               quotaStop?.observeVariantCharge(runKey, outcome.receipt, request.maxCostMicrosPerCall);
             };
@@ -1936,15 +1957,18 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
             });
             return res;
           } catch (error) {
-            if (error instanceof GeneralImageImageServiceError) quotaStop?.observeImage(runKey, status.imageService?.provider, error);
-            if (!(error instanceof GeneralImageImageServiceError)) {
-              quotaStop?.observeImage(runKey, status.imageService?.provider, { kind: 'unknown', dispatch: 'unknown' });
+            const classified = error instanceof GeneralImageImageServiceError ? error : null;
+            quotaStop?.observeImage(runKey, status.imageService?.provider, classified ?? { kind: 'unknown', dispatch: 'unknown' });
+            if (classified?.dispatch === 'notSent' && !receivedOutcome) {
+              await budget.releaseUnsentAtomic(budgetCallId, `${task.id} variants notSent`);
+              paidImageCalls -= count;
+            } else {
+              await budget.settleFailClosedAtomic(budgetCallId, `${task.id} variants error`);
+              heldImageMicros += hold;
             }
-            await budget.settleFailClosedAtomic(budgetCallId, `${task.id} variants error`);
-            heldImageMicros += hold;
             throw error;
           }
-        };
+        });
       }
 
       if (prop === 'evaluateDeliveryGate' && typeof target.evaluateDeliveryGate === 'function') {
@@ -2101,7 +2125,6 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     cappedReason ??= `task-timeout-${controllerTaskTimeoutMs / 1000}s`;
     void controller.stop();
   }, controllerTaskTimeoutMs);
-  const unregisterController = input.registerController?.(controller);
   const onAbortSignal = () => {
     void controller.stop();
   };
@@ -2133,6 +2156,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
       ...referenceAssets,
     ];
     quotaStop?.signal.throwIfAborted();
+    input.signal?.throwIfAborted();
     submissionMs = performance.now();
     await controller.start({
       goal,
@@ -2165,14 +2189,15 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   } catch (error) {
     runError = error instanceof Error ? error.message : String(error);
   } finally {
+    await Promise.allSettled(pendingImageCalls);
     clearTimeout(timeoutTimer);
     input.signal?.removeEventListener('abort', onAbortSignal);
-    unregisterController?.();
     unsub();
   }
 
   if (input.signal?.aborted) {
     controller.dispose();
+    await roundWrites;
     throw input.signal.reason ?? new Error(`Task ${runKey} aborted.`);
   }
   const view = controller.getSnapshot();
@@ -2276,6 +2301,9 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     : null;
 
   controller.dispose();
+  if (input.signal?.aborted && resultImage && !dryRun && !input.skipJudge && (!judgeResult || judgeResult.error)) {
+    input.signal.throwIfAborted();
+  }
 
   const usageByProvider: Record<string, {
     turns: number;
@@ -2404,13 +2432,12 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     error: runError,
   };
 
-  if (input.catalogue) await writeCatalogueReceipt(join(outRoot, 'runs'), `${runKey}.json`, record);
-  else await writeFile(join(outRoot, 'runs', `${runKey}.json`), JSON.stringify(record, null, 2) + '\n', 'utf8');
+  await writeEvalTrialReceipt(join(outRoot, 'runs', `${runKey}.json`), record, input.protocolDigest);
   return record;
 }
 
 export async function recordCataloguePhoto(
-  input: EvalPhotoJudgeInput & Pick<EvalPhotoRunInput, 'photoIndex' | 'photoRoot' | 'expectedSourceDigest' | 'runTag' | 'outRoot' | 'imageCostMicros'>,
+  input: EvalPhotoJudgeInput & Pick<EvalPhotoRunInput, 'photoIndex' | 'photoRoot' | 'expectedSourceDigest' | 'runTag' | 'outRoot' | 'imageCostMicros' | 'protocolDigest'>,
   catalogue: NonNullable<EvalTaskRunRecord['catalogue']>,
   methodResultFile: string | null,
   resultDigest?: string,
@@ -2464,7 +2491,7 @@ export async function recordCataloguePhoto(
     error: null,
   };
   input.signal?.throwIfAborted();
-  await writeCatalogueReceipt(join(outRoot, 'runs'), `${runKey}.json`, record);
+  await writeEvalTrialReceipt(join(outRoot, 'runs', `${runKey}.json`), record, input.protocolDigest);
   return record;
 }
 
@@ -2510,6 +2537,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   readonly maxRetriesOnWorkerFailure?: number;
   readonly requireAllWorkers?: boolean;
   readonly signal?: AbortSignal;
+  readonly cancelSignal?: AbortSignal;
 }): Promise<TaskQueueResult<TResult>> {
   const results: Array<TResult | undefined> = new Array(options.items.length).fill(undefined);
   const itemErrors = new Map<number, unknown>();
@@ -2527,6 +2555,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
   const workerCount = Math.max(1, Math.min(options.concurrency, options.items.length));
   const maxRetries = options.maxRetriesOnWorkerFailure ?? 1;
   const signal = options.signal ?? new AbortController().signal;
+  const cancelSignal = options.cancelSignal ?? signal;
   const queue: Array<{ readonly item: TItem; readonly index: number; readonly attempt: number }> = options.items.map(
     (item, index) => ({ item, index, attempt: 0 }),
   );
@@ -2636,7 +2665,7 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
           }
           if (decision === 'skip') continue;
           if (stoppedEarly || signal.aborted) break;
-          const result = await options.runItem(worker, next.item, slot, signal);
+          const result = await options.runItem(worker, next.item, slot, cancelSignal);
           results[next.index] = result;
           completedCount += 1;
           const after = await options.onItemComplete?.(result, next.item, next.index, slot);
@@ -2776,6 +2805,7 @@ export async function recoverScoreDispatch(input: {
   readonly outRoot: (photo: EvalQueueItem) => string;
   readonly imageCostMicros: number;
   readonly catalogue: boolean;
+  readonly protocolDigest?: string;
   readonly run: () => Promise<readonly EvalTaskRunRecord[]>;
 }): Promise<readonly EvalTaskRunRecord[]> {
   const startedAt = new Date().toISOString();
@@ -2817,7 +2847,7 @@ export async function recoverScoreDispatch(input: {
         candidates: [], outsideChange: null, judge: null, error: cause,
         ...(refusal === 'transient' || refusal === 'refused' ? { modelRefusal: { role: 'planner', kind: refusal } } : {}),
       };
-      await writeCatalogueReceipt(dir, name, record);
+      await writeEvalTrialReceipt(join(dir, name), record, input.protocolDigest);
       records.push(record);
     }
     return records;
@@ -2826,7 +2856,7 @@ export async function recoverScoreDispatch(input: {
 
 async function requireMainBaseline(archivedRevision: string, comparisonMain: string, framingRegistration = false): Promise<void> {
   // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
-  const scoringPaths = new Set(['evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
+  const scoringPaths = new Set(['budget.ts', 'catalogue.ts', 'catalogue.test.ts', 'evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'resume.ts', 'resume.test.ts', 'run.ts', 'score.ts', 'score.test.ts', 'scoreArchive.ts',
     'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
     'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
     'taskTiers.ts', 'taskTiers.test.ts', 'devTaskPasses.json', 'canaryScore.ts', 'canaryScore.test.ts'].map(path => `scripts/engine-eval/${path}`));
@@ -2868,6 +2898,33 @@ function frameRouteTotals(rows: readonly EvalReportTrial[]) {
 }
 
 export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
+  const signals = watchEvalSignals();
+  try {
+    await runEvalWithSignals(options, roots, signals);
+  } finally {
+    signals.close();
+  }
+}
+
+async function runEvalWithSignals(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>, signals: EvalSignals) {
+  const ledgerRoot = roots.heldout ?? roots.dev;
+  const checkpointPath = join(ledgerRoot, EVAL_CHECKPOINT);
+  await withCrossProcessFileLock(checkpointPath, async () => {
+    const budgetLedgerPath = !options.budgetLedgerPath ? join(ledgerRoot, 'budget-ledger.json')
+      : roots.heldout ? await assertPrivateEvalLedger(options.budgetLedgerPath) : options.budgetLedgerPath;
+    const run = () => executeEval(options, roots, signals, checkpointPath, budgetLedgerPath);
+    if (options.budgetLedgerPath) {
+      await withCrossProcessFileLock(`${budgetLedgerPath}.scope-${options.budgetScope ?? 'unscoped'}`, run);
+    } else {
+      await run();
+    }
+  });
+}
+
+async function executeEval(
+  options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>, signals: EvalSignals,
+  checkpointPath: string, budgetLedgerPath: string,
+): Promise<void> {
   // Qualification reads the full manifest to validate the saved baseline, then schedules only fresh trials.
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.qualifyHeldout ? 'all' : options.split);
   const registered = options.score || options.canary;
@@ -2897,9 +2954,23 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     taskFile.defaultPhotoRoot, options.nearMissRoot);
 
   const recordPath = (item: EvalQueueItem) => join(outputFor(item), 'runs', `${item.runKey}.json`);
-  const budgetLedgerPath = !options.budgetLedgerPath ? join(ledgerRoot, 'budget-ledger.json')
-    : roots.heldout ? await assertPrivateEvalLedger(options.budgetLedgerPath) : options.budgetLedgerPath;
+  const previousCheckpoint = await readEvalCheckpoint(checkpointPath);
+  if (previousCheckpoint && !await evalPathExists(budgetLedgerPath)) {
+    throw new Error('Cannot resume: the checkpoint budget ledger is missing.');
+  }
   const budget = await EvalBudgetTracker.open(budgetLedgerPath, options.budgetMicros, options.settledStopMicros);
+  const scopePrefix = options.budgetScope ? `${options.budgetScope}/` : '';
+  const scoped = (snapshot: BudgetLedgerSnapshot) => snapshot.entries.filter(entry => scopePrefix
+    ? entry.taskRunId.startsWith(scopePrefix) : !entry.taskRunId.includes('/'));
+  const initialEntries = scoped(await budget.refresh());
+  if (previousCheckpoint) verifyCheckpointLedger(previousCheckpoint, initialEntries);
+  else if (registered && initialEntries.length) {
+    throw new Error('This scoring run already has reservations. Use a fresh budget scope without discarding past spend.');
+  }
+  if (previousCheckpoint?.providerOverage || initialEntries.some(entry => entry.kind !== 'judge' && (entry.settledMicros ?? 0) > entry.holdMicros)) {
+    throw new Error('An image charge exceeded its reservation. This budget scope cannot dispatch further trials.');
+  }
+  const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
   let scoreIdentity: Pick<EvalScore, 'version' | 'revision' | 'protocol' | 'cohortDigest'> | null = null;
   let baseline: EvalScore | undefined;
   let baselineRubric: ReadonlyMap<string, RubricObservation> | undefined;
@@ -2915,13 +2986,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   let weeklyCanaryCounts: ReadonlyMap<string, TaskPassCounts> | undefined;
   let confirmationItems: readonly EvalQueueItem[] = [];
   if (registered) {
-    const scopePrefix = options.budgetScope ? `${options.budgetScope}/` : '';
-    if ((await budget.refresh()).entries.some(entry => entry.taskRunId.startsWith(scopePrefix))) {
-      throw new Error('This scoring run already has reservations. Use a fresh budget scope without discarding past spend.');
-    }
     const { stdout: worktreeChanges } = await runExecFile('git', ['status', '--porcelain', '--untracked-files=no']);
     if (worktreeChanges) throw new Error('Commit tracked worktree changes before scoring a revision.');
-    const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
     const comparisonMain = options.comparisonMain ?? 'main';
     if (options.comparisonMain) {
       await runExecFile('git', ['merge-base', '--is-ancestor', comparisonMain, 'main']);
@@ -3019,28 +3085,63 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       baselineRubric = await readBaselineRubric(options.baseline, baseline, plannedItems);
     }
   }
+  const { attachUri, force: _force, ...resumeOptions } = options;
+  const devFixtureDigest = devCohortDigest ?? await scoreCohortDigest(devTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+  const files = [options.baseline, options.baselineNoise, ...(options.framingBaselines ?? []), ...(options.removalBaselines ?? [])];
+  let checkpoint = bindEvalCheckpoint(previousCheckpoint, {
+    revision: head.trim(),
+    protocol: evalDigest({ ...resumeOptions, attachOrigin: attachUri ? new URL(attachUri).origin : null,
+      node: process.versions.node, protocol: scoreIdentity?.protocol, budgetLedgerPath }),
+    fixtures: evalDigest([devFixtureDigest, scoreIdentity?.cohortDigest ?? (roots.heldout
+      ? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) : null)]),
+    comparison: evalDigest({
+      files: await Promise.all(files.map(file => file ? evalFileDigest(file) : null)),
+      dev: devBaselineRubric && rubricReceiptDigest(devBaselineRubric),
+      pooled: pooledBaseline && [rubricReceiptDigest(pooledBaseline.observations), pooledBaseline.standardError],
+    }),
+  }, sequential, () => randomBytes(4).readUInt32LE());
+  if (!previousCheckpoint && !options.force) {
+    for (const item of (sequential ? devArchiveItems : [...plannedItems, ...confirmationItems])) {
+      if (await evalPathExists(recordPath(item))) {
+        throw new Error('Existing trial receipts have no protocol checkpoint. Preserve them and choose a fresh --out.');
+      }
+    }
+  }
+  const saveCheckpoint = () => writeEvalJsonAtomic(checkpointPath, checkpoint);
+  const bindFreshComparison = async () => {
+    if (!options.heldoutGeminiReplay && !options.extendedCohorts) return;
+    const files = ['gemini-transport.json', 'gemini-main-a.jsonl', 'gemini-main-b.jsonl'];
+    const digest = evalDigest({
+      replay: options.heldoutGeminiReplay ? await Promise.all(files.map(async name =>
+        evalFileDigest(await resolvePrivateEvalFile(join(options.heldoutGeminiReplay!, name), 'Gemini replay')))) : null,
+      rubric: baselineRubric && rubricReceiptDigest(baselineRubric),
+      tiers: options.canary ? [...weeklyCanaryCounts!] : [...heldoutCanaries],
+    });
+    if (checkpoint.freshComparisonDigest !== null && checkpoint.freshComparisonDigest !== digest) {
+      throw new EvalResumeMismatchError('Cannot resume: the fresh comparison pin changed.');
+    }
+    if (checkpoint.freshComparisonDigest === null) {
+      checkpoint = { ...checkpoint, freshComparisonDigest: digest };
+      await saveCheckpoint();
+    }
+  };
+  const orphaned = previousCheckpoint && (!options.budgetLedgerPath || options.budgetScope)
+    ? initialEntries.filter(entry => entry.status === 'held').map(entry => entry.callId) : [];
+  const initialSnapshot = await budget.closeAttempt(orphaned);
+  checkpoint = checkpointEvalProgress(checkpoint, new Set(checkpoint.completedTrialIds), scoped(initialSnapshot), initialSnapshot.settledMicros);
+  await saveCheckpoint();
+  if (options.qualifyHeldout || options.canary) await bindFreshComparison();
   process.stdout.write(
-    `[eval] Planned ${plannedItems.length} photo trial(s) (${options.inFlight === null ? `concurrency=${options.concurrency}` : `in-flight=${options.inFlight}, one worker`}). Mode: ${options.dryRun ? 'offline' : 'live'}. Budget: $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
+    `[eval] PID ${process.pid}. Planned ${plannedItems.length} photo trial(s) (${options.inFlight === null ? `concurrency=${options.concurrency}` : `in-flight=${options.inFlight}, one worker`}). Mode: ${options.dryRun ? 'offline' : 'live'}. Budget: $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
   );
 
   const devItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'dev');
-  const pendingTasks: EvalQueueItem[] = [];
-  for (const item of plannedItems) {
-    if (sequential && evalTaskSplit(item.task) === 'heldout') {
-      pendingTasks.push(item);
-      continue;
-    }
-    if (!options.force && await fileExists(recordPath(item))) {
-      if (registered) throw new Error('Scoring requires a fresh output directory.');
-      process.stdout.write(`[eval] Skipping already-completed ${item.runKey} (use --force to re-run).\n`);
-      continue;
-    }
-    pendingTasks.push(item);
-  }
-  for (const root of new Set((sequential ? devItems : plannedItems).map(outputFor))) await mkdir(join(root, 'runs'), { recursive: true });
-  const seed = sequential ? randomBytes(4).readUInt32LE() : null;
+  const makeRuns = (root: string) => root === roots.heldout ? privateEvalDirectory(join(root, 'runs'))
+    : mkdir(join(root, 'runs'), { recursive: true });
+  for (const root of new Set((sequential ? devItems : plannedItems).map(outputFor))) await makeRuns(root);
+  const seed = checkpoint.seed;
   const random = scoreRandom(seed ?? 0);
-  const grouped = groupEvalDispatch(pendingTasks);
+  const grouped = groupEvalDispatch(plannedItems);
   const devStages = sequential ? planScoreStages(grouped.filter(group => evalTaskSplit(group.photos[0]!.task) === 'dev'),
     options.screen ? 'screen' : 'sequential', random) : [];
   if (options.screen && devStages.reduce((total, stage) => total + stage.groups.reduce((n, group) => n + group.photos.length, 0), 0) !== devItems.length) {
@@ -3057,40 +3158,19 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const devReceipts: EvalReportTrial[] = [];
   let devDecision: ReturnType<typeof evaluateDevLook>['decision'] | null = null;
   let heldoutOpened = false;
-  const runAbort = new AbortController();
-  const candidateJudge = options.candidateJudgeCache ? createCandidateJudge(options.candidateJudgeCache, runAbort.signal, options.canary) : undefined;
+  const candidateJudge = options.candidateJudgeCache ? createCandidateJudge(options.candidateJudgeCache, signals.cancel, options.canary) : undefined;
   const confirmationJudge = options.canary
-    ? createCandidateJudge(options.candidateJudgeCache! + '-confirm', runAbort.signal, true) : undefined;
+    ? createCandidateJudge(options.candidateJudgeCache! + '-confirm', signals.cancel, true) : undefined;
+  const reusable = (item: EvalQueueItem) => reusableEvalTrial(outputFor(item), item, checkpoint.protocolDigest, {
+    dryRun: options.dryRun, skipJudge: options.skipJudge,
+    dualJudge: options.canary || (registered && evalTaskSplit(item.task) === 'heldout' && !!candidateJudge),
+  });
   const canaryRows = (items: readonly EvalQueueItem[]): Promise<readonly EvalReportTrial[]> => Promise.all(items.map(async item => ({
     item, record: await fileExists(recordPath(item)) ? JSON.parse(await readFile(recordPath(item), 'utf8')) as EvalTaskRunRecord : null,
   })));
   let confirmationIds: ReadonlySet<string> = new Set();
   const activeWorkers = new Set<ManagedEngine>();
   const processObservation = options.observeCliProcesses ? observeEvalCliProcesses(activeWorkers) : null;
-  const activeControllers = new Set<{ stop: () => void | Promise<void> }>();
-  let shutdownSignal: NodeJS.Signals | null = null;
-  let signalClosePromise: Promise<void> | null = null;
-
-  const handleSignal = (sig: NodeJS.Signals) => {
-    if (shutdownSignal !== null) {
-      process.stderr.write(`\n[eval] Second ${sig} received; force-killing all managed image workers...\n`);
-      for (const worker of activeWorkers) {
-        worker.forceKill();
-      }
-      process.exit(sig === 'SIGINT' ? 130 : 143);
-    }
-    shutdownSignal = sig;
-    process.stderr.write(`\n[eval] Received ${sig}; stopping active tasks and all managed image workers...\n`);
-    runAbort.abort(new Error(`Interrupted by ${sig}`));
-    for (const ctrl of activeControllers) {
-      void Promise.resolve().then(() => ctrl.stop()).catch(() => undefined);
-    }
-    signalClosePromise = Promise.allSettled([...activeWorkers].map(worker => worker.close())).then(() => undefined);
-  };
-  const onSigint = () => handleSignal('SIGINT');
-  const onSigterm = () => handleSignal('SIGTERM');
-  process.on('SIGINT', onSigint);
-  process.on('SIGTERM', onSigterm);
 
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
@@ -3098,7 +3178,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const codexQuota = !options.dryRun && registered && (
     options.plannerProvider === 'codex-cli' || options.criticProvider === 'codex-cli' || options.judgeProvider === 'codex-cli'
   ) ? createCodexQuotaPause({
-    signal: runAbort.signal,
+    signal: signals.cancel,
     readWeekly: signal => readCodexWeeklyUsage(signal, options.plannerProvider === 'codex-cli'
       ? options.plannerExecutable ?? undefined : options.criticExecutable ?? undefined),
     onPause: (backoffMs, weeklyUsed) => process.stdout.write(
@@ -3111,7 +3191,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   let stopReason: string | null = null;
 
   try {
-    if (dispatches.length > 0) {
+    if (dispatches.length > 0 && !signals.dispatch.aborted) {
       const workerCount = Math.min(concurrency, dispatches.length);
       const workerPorts = allocateWorkerPorts(options.port, options.inFlight === null ? workerCount : 1);
       const slotTag = (slot: number): string => concurrency > 1 ? `[${options.inFlight === null ? 'w' : 'task'}${slot}] ` : '';
@@ -3195,7 +3275,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           activeWorkers.delete(worker.managed);
         }
       };
-      const shared = options.inFlight === null ? null : await startWorker(0, runAbort.signal);
+      const shared = options.inFlight === null ? null : await startWorker(0, signals.dispatch);
       if (shared) closeSharedWorker = () => closeWorker(shared);
       let retiring: Promise<void> = Promise.resolve();
       const retireTask = shared ? (taskId: string) => {
@@ -3203,13 +3283,14 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         retiring = retirement.catch(() => undefined);
         return retirement;
       } : undefined;
-      const completedCataloguePhotos = new Set<string>();
+      const reused = new Map<string, EvalTaskRunRecord>();
 
       const queueResult = await runTaskQueue<EvalDispatch, PoolWorkerHandle, readonly EvalTaskRunRecord[]>({
         items: dispatches,
         concurrency: workerCount,
         requireAllWorkers: options.requireReadyWorkers,
-        signal: runAbort.signal,
+        signal: signals.dispatch,
+        cancelSignal: signals.cancel,
         startWorker: shared ? async () => shared : startWorker,
         closeWorker: shared ? async () => {} : closeWorker,
         ...(shared || registered ? { maxRetriesOnWorkerFailure: 0 } : {}),
@@ -3218,7 +3299,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           ends: stageEnds,
           complete: async (index: number) => {
             if (index >= devStages.length) return 'continue';
-            if (runAbort.signal.aborted || quotaStop.signal.aborted) return 'stop';
+            if (signals.dispatch.aborted || quotaStop.signal.aborted) return 'stop';
             const stage = devStages[index]!;
             const rows = await readScoreTrials(stage.groups.flatMap(group => group.photos), outputFor);
             if (!rows.every(matchesScoreTrial)) throw new Error('A development stage has a missing or mismatched receipt.');
@@ -3239,6 +3320,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             if (result.decision === 'continue') return 'continue';
             if (result.decision !== 'efficacy' || !candidateJudge || !options.heldoutGeminiReplay) return 'stop';
 
+            if (signals.dispatch.aborted) return 'stop';
             if ((await budget.refresh()).heldMicros !== 0) throw new Error('Development scoring has unsettled reservations.');
             const main = baselineA!;
             const standardHeldout = heldoutItems.filter(item => !isFramingRouteTask(item.task));
@@ -3260,8 +3342,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
                 row => matchesScoreTrial(row) && (evalTaskSplit(row.item.task) === 'dev' || hasQualificationEvidence(row)))));
               baselineRubric = new Map([...baselineRubric, ...arms[0]!]);
             }
-            if (runAbort.signal.aborted || quotaStop.signal.aborted) return 'stop';
-            await mkdir(join(roots.heldout!, 'runs'), { mode: 0o700 });
+            await bindFreshComparison();
+            if (signals.dispatch.aborted || quotaStop.signal.aborted) return 'stop';
+            await makeRuns(roots.heldout!);
             heldoutOpened = true;
             return { advanceTo: devStages.length };
           },
@@ -3270,7 +3353,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
         } } : weeklyCanaryCounts ? { stages: {
           ends: [grouped.length, dispatches.length],
           complete: async (index: number) => {
-            if (index === 0 && !runAbort.signal.aborted && !quotaStop.signal.aborted) {
+            if (index === 0 && !signals.dispatch.aborted && !quotaStop.signal.aborted) {
               const firstPass = summarizeCanaryAttempts(weeklyCanaryCounts!, await canaryRows(plannedItems), []);
               confirmationIds = new Set(firstPass.filter(row => row.trial !== 'pass').map(row => row.taskId));
               process.stdout.write(`[eval] Weekly canaries needing a confirmation run: ${confirmationIds.size}.\n`);
@@ -3288,12 +3371,21 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           if (heldoutCanaries.has(task.id) || (runTag === CANARY_CONFIRM_TAG && options.canary && !confirmationIds.has(task.id))) {
             return 'skip';
           }
-          if (codexQuota && !runAbort.signal.aborted) {
-            await codexQuota.wait(runAbort.signal).catch(error => {
-              if (!runAbort.signal.aborted) throw error;
+          if (!options.force) {
+            for (const photo of photos) {
+              const record = await reusable(photo);
+              if (!record) continue;
+              reused.set(photo.runKey, record);
+              if (evalTaskSplit(photo.task) === 'dev') process.stdout.write(`[eval] Reusing verified receipt for ${photo.runKey}.\n`);
+            }
+            if (photos.every(photo => reused.has(photo.runKey))) return 'skip';
+          }
+          if (codexQuota && !signals.dispatch.aborted) {
+            await codexQuota.wait(signals.dispatch).catch(error => {
+              if (!signals.dispatch.aborted) throw error;
             });
           }
-          if (runAbort.signal.aborted) return 'stop';
+          if (signals.dispatch.aborted) return 'stop';
           if (quotaStop.signal.aborted) return 'stop';
           if (options.dryRun) return 'continue';
           await budget.refresh();
@@ -3313,8 +3405,11 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           }
           return 'continue';
         },
-        runItem: async (worker, { setKey, photos }, slot, signal) => {
+        runItem: async (worker, { setKey, photos: group }, slot, signal) => {
+          const photos = group.filter(photo => !reused.has(photo.runKey));
           const item = photos[0]!;
+          for (const photo of photos) await archiveEvalTrial(outputFor(photo), photo.runKey);
+          signal.throwIfAborted();
           if (evalTaskSplit(item.task) === 'dev') {
             process.stdout.write(`[eval] ${slotTag(slot)}>>> Starting ${setKey ?? item.runKey} (${item.task.category}): "${item.task.prompt}"\n`);
           }
@@ -3348,19 +3443,15 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             candidateJudge: options.canary && photo.runTag === CANARY_CONFIRM_TAG ? confirmationJudge : candidateJudge,
             retireTask,
             signal,
+            protocolDigest: checkpoint.protocolDigest,
             isWorkerAlive: worker.managed ? worker.managed.isAlive : undefined,
-            registerController: ctrl => {
-              activeControllers.add(ctrl);
-              return () => {
-                activeControllers.delete(ctrl);
-              };
-            },
           });
           const recover = (members: readonly EvalQueueItem[], run: () => Promise<readonly EvalTaskRunRecord[]>) =>
             registered ? recoverScoreDispatch({
               photos: members, run, signal: AbortSignal.any([signal, quotaStop.signal]),
               budget, budgetScope: options.budgetScope, outRoot: outputFor,
               imageCostMicros: options.imageCostMicros, catalogue: setKey !== null,
+              protocolDigest: checkpoint.protocolDigest,
             }) : run();
           if (setKey === null) return recover(photos, async () => [await runSingleTask(photoInput(item))]);
           const runCatalogue = async () => {
@@ -3372,18 +3463,18 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             const setSignal = AbortSignal.any([signal, quotaStop.signal]);
             const previousDigests = new Set<string>();
             if (!options.force) {
-              for (const photo of plannedItems) {
-                if (photo.task !== item.task || photo.runTag !== item.runTag || !await fileExists(recordPath(photo))) continue;
-                const record = JSON.parse(await readFile(recordPath(photo), 'utf8')) as EvalTaskRunRecord;
+              for (const photo of group) {
+                const record = reused.get(photo.runKey);
+                if (!record) continue;
                 const digest = record.catalogue?.methodDigest;
                 if (!digest) throw new Error('The existing photo receipt has no catalogue method. Use a fresh output directory.');
                 previousDigests.add(digest);
-                completedCataloguePhotos.add(photo.runKey);
               }
               if (previousDigests.size > 1) throw new Error('The existing photo receipts use different catalogue methods.');
             }
             const set = await runEvalCatalogueSet({
               task: item.task, setKey, out, signal: setSignal, codexQuota,
+              finishLiveAuthoring: true,
               expectedMethodDigest: previousDigests.values().next().value,
               paths: item.task.photoPaths.map(path => resolveEvalPhotoPath(path, taskFile.defaultPhotoRoot)),
               route: options.dryRun ? null : {
@@ -3405,14 +3496,13 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
               };
               return { config, catalogue };
             };
-            const remaining = photos.filter(photo => !completedCataloguePhotos.has(photo.runKey));
             const remember = async (photo: EvalQueueItem, run: () => Promise<EvalTaskRunRecord>) => {
               const [record] = await recover([photo], async () => [await run()]);
               if (!record) throw new Error('The catalogue photo receipt already exists.');
-              completedCataloguePhotos.add(record.runKey);
               return record;
             };
-            return dispatchCataloguePhotos(set.receipt.rows, remaining, setSignal, async (photo, row) => {
+            const photoDispatchSignal = AbortSignal.any([signals.dispatch, setSignal]);
+            return dispatchCataloguePhotos(set.receipt.rows, photos, photoDispatchSignal, async (photo, row) => {
               return remember(photo, async () => {
                 const { config, catalogue } = rowInput(photo, row);
                 const result = row.outputs.find(output => output.path.endsWith('-result.png'));
@@ -3478,14 +3568,15 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
           break;
         }
       }
-      const stoppedForDecision = !heldoutOpened && devDecision !== null && devDecision !== 'continue' && !runAbort.signal.aborted;
+      const stoppedForDecision = !heldoutOpened && devDecision !== null && devDecision !== 'continue' && !signals.dispatch.aborted;
       if ((queueResult.stoppedEarly && !stoppedForDecision) || queueResult.itemErrors.size > 0) {
         stopReason ??= queueResult.itemErrors.size > 0 ? `${queueResult.itemErrors.size} queue items failed before finishing their receipts.` : 'Dispatch stopped early.';
-        process.exitCode ??= 1;
+        process.exitCode ||= 1;
       }
     }
 
   } catch (error) {
+    if (error instanceof EvalResumeMismatchError) throw error;
     stopReason = error instanceof Error ? error.message : String(error);
     if (roots.heldout) {
       workerErrors.push({ slot: -1, stage: 'run', message: stopReason });
@@ -3499,23 +3590,38 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       await writeFile(join(ledgerRoot, 'cli-processes.json'), JSON.stringify(observation, null, 2) + '\n', { mode: 0o600 })
         .catch(() => { process.stderr.write('[eval] Could not write CLI process observations.\n'); });
     }
-    process.off('SIGINT', onSigint);
-    process.off('SIGTERM', onSigterm);
-    if (signalClosePromise) {
-      await signalClosePromise;
-    }
     try { await closeSharedWorker?.(); } catch { process.exitCode = 1; }
     if (activeWorkers.size > 0) {
       await Promise.allSettled([...activeWorkers].map(worker => worker.close()));
       activeWorkers.clear();
     }
     router.restore();
-    if (shutdownSignal !== null) {
-      stopReason = `Interrupted by ${shutdownSignal}.`;
-      process.exitCode = shutdownSignal === 'SIGINT' ? 130 : 143;
-    }
   }
 
+  const saveProgress = async (snapshot: BudgetLedgerSnapshot) => {
+    const completed = new Set(checkpoint.completedTrialIds);
+    const inspected = sequential && !heldoutOpened ? devItems : [...plannedItems, ...confirmationItems];
+    for (const item of inspected) {
+      if (await reusable(item)) completed.add(item.runKey);
+      else completed.delete(item.runKey);
+    }
+    const entries = scoped(snapshot);
+    if (entries.some(entry => entry.status === 'held')) {
+      throw new Error('The evaluation budget scope still has unsettled reservations.');
+    }
+    checkpoint = checkpointEvalProgress(checkpoint, completed, entries, snapshot.settledMicros);
+    if (quotaStop.hasOverage()) checkpoint = { ...checkpoint, providerOverage: true };
+    await saveCheckpoint();
+  };
+  const saveInterruption = async () => {
+    if (!signals.dispatch.aborted) return false;
+    const snapshot = await budget.closeAttempt();
+    await saveProgress(snapshot);
+    process.exitCode = EVAL_INTERRUPTED_EXIT_CODE;
+    process.stdout.write(`[eval] Checkpoint saved with ${checkpoint.completedTrialIds.length} verified trial(s). Resume with the same command.\n`);
+    return true;
+  };
+  if (await saveInterruption()) return;
   if (roots.heldout && workerErrors.length) {
     await writeFile(join(roots.heldout, 'worker-errors.json'), JSON.stringify(workerErrors, null, 2) + '\n', { mode: 0o600 });
   }
@@ -3524,6 +3630,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   if (options.framingMain || options.framingBaselines || options.removalMain || options.removalBaselines || options.legacyPlanner) {
     process.stdout.write(`[eval] Shared budget: $${(snapshot.settledMicros / 1_000_000).toFixed(6)} settled, $${(snapshot.heldMicros / 1_000_000).toFixed(6)} held.\n`);
   }
+  if (!scoped(snapshot).some(entry => entry.status === 'held')) await saveProgress(snapshot);
   let completeScore: EvalScore | null = null;
   let sequentialResult: object | null = null;
   if (sequential) {
@@ -3635,10 +3742,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       ...(catalogue ? { catalogueAgainstA2AndB2: catalogue } : {}),
       ...(stopReason ? {} : { operationRoutes: summarizeOperationRouteScore(rows, freshMainTrials, baselineRubric) }),
     };
-    const summary = JSON.stringify(result, null, 2) + '\n';
-    await writeFile(join(roots.heldout!, 'qualification-score.json'), summary, { mode: 0o600, flag: 'wx' });
-    await writeFile(join(roots.dev, 'qualification-summary.json'),
-      JSON.stringify({ ...result, stopReason: stopReason ? 'See the private operator report.' : null }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    if (await saveInterruption()) return;
+    await writeEvalJsonAtomic(join(roots.heldout!, 'qualification-score.json'), result);
+    await writeEvalJsonAtomic(join(roots.dev, 'qualification-summary.json'),
+      { ...result, stopReason: stopReason ? 'See the private operator report.' : null });
     process.stdout.write(`[eval] Fresh held-out qualification: ${outcome}, ${recorded}/${heldoutItems.length} receipts, ${fresh?.familyRegressions.length ?? 0} family regression alarm(s).${stopReason ? ` ${stopReason}` : ''}\n`);
   } else if (weeklyCanaryCounts) {
     const confirmedItems = confirmationItems.filter(item => confirmationIds.has(item.task.id));
@@ -3655,7 +3762,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, baselineB!.receiptDigest] },
       outcome, stopReason, regressions, incomplete, results,
     };
-    await writeFile(join(roots.heldout!, 'canary-score.json'), JSON.stringify(weeklyReport, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    if (await saveInterruption()) return;
+    await writeEvalJsonAtomic(join(roots.heldout!, 'canary-score.json'), weeklyReport);
     process.stdout.write(`[eval] Weekly canaries: ${outcome}, ${regressions} confirmed regression(s), ${incomplete} unresolved task(s). See heldout/canary-score.json.\n`);
   } else if (roots.heldout || options.removalMain) {
     const trials: EvalReportTrial[] = [];
@@ -3665,7 +3773,13 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       trials.push({ item, record });
     }
     const reportTrials = options.score ? trials : trials.filter(row => evalTaskSplit(row.item.task) === 'heldout');
-    const families = summarizeFamilyScores(reportTrials);
+    const accountedByTrial = new Map<string, number>();
+    for (const entry of scoped(snapshot)) {
+      const key = entry.taskRunId.slice(scopePrefix.length);
+      const accounted = entry.status === 'held' ? entry.holdMicros : entry.settledMicros ?? 0;
+      accountedByTrial.set(key, (accountedByTrial.get(key) ?? 0) + accounted);
+    }
+    const families = summarizeFamilyScores(reportTrials, accountedByTrial);
     const rubric = scoreRubricReceipts(reportTrials);
     const cohorts = summarizeCohortScores(reportTrials.map(row => row.item), rubric);
     const refusals = scoreRefusalSummary(trials);
@@ -3717,32 +3831,33 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
     });
     process.stdout.write(`[eval] Generated ${rows.length} dev contact sheet(s) and report.md.\n`);
   }
-  if (completeScore) {
-    await writeFile(join(roots.dev, 'score.json'), JSON.stringify(completeScore, null, 2) + '\n', { flag: 'wx' });
-  }
-  if (sequentialResult) {
-    await writeFile(join(roots.dev, 'sequential-score.json'), JSON.stringify(sequentialResult, null, 2) + '\n', { flag: 'wx' });
-  }
+  if (await saveInterruption()) return;
+  if (completeScore) await writeEvalJsonAtomic(join(roots.dev, 'score.json'), completeScore);
+  if (sequentialResult) await writeEvalJsonAtomic(join(roots.dev, 'sequential-score.json'), sequentialResult);
+  await saveInterruption();
 }
 
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
-  const roots = await prepareEvalArtifactRoots(options.outRoot, options.split, options.score || options.canary);
+  const signals = watchEvalSignals();
   const previousTmpDir = process.env.TMPDIR;
+  let roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>> | undefined;
   try {
+    roots = await prepareEvalArtifactRoots(options.outRoot, options.split, options.score || options.canary, true);
     if (roots.heldout) {
       const scratch = join(roots.heldout, 'scratch');
-      await mkdir(scratch, { mode: 0o700 });
+      await privateEvalDirectory(scratch);
       process.env.TMPDIR = scratch;
     }
-    await runEval(options, roots);
+    await runEvalWithSignals(options, roots, signals);
   } catch (error) {
-    if (!roots.heldout) throw error;
+    if (!roots?.heldout) throw error;
     const message = error instanceof Error ? error.message : String(error);
     await writeFile(join(roots.heldout, 'error.txt'), message + '\n', { mode: 0o600 });
     throw new Error('Evaluation failed. The operator diagnostic is in heldout/error.txt.');
   } finally {
-    if (roots.heldout) {
+    signals.close();
+    if (roots?.heldout) {
       if (previousTmpDir === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = previousTmpDir;
     }
