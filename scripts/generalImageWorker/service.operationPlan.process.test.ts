@@ -49,7 +49,9 @@ async function setup(reply: GeneralImageProposal, qualified = false) {
       server.close(error => error || !address || typeof address === 'string' ? reject(error ?? new Error('No port')) : resolve(address.port));
     });
   });
-  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async turn => generalImageTestTurn(turn, turn.operationScene ? reply : question));
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async turn => generalImageTestTurn(turn, turn.operationScene ? reply
+    : turn.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'The product fits.', issues: [], metRequirementIds: ['req-1'] }
+      : question));
   const imageEdit = vi.fn();
   const experiment = vi.fn(async ({ assets }: GeneralImageExperimentRequest) => {
     const source = assets[0]!, mask = decodeGeneralImagePixels(assets[1]!)!;
@@ -78,6 +80,26 @@ async function setup(reply: GeneralImageProposal, qualified = false) {
 }
 
 describe('operation planner admission', () => {
+  it('admits a consented local draft review without granting image edits to the fallback planner', async () => {
+    const run = await setup(cannot);
+    const base = { ...request, operationScene: undefined };
+    const overview = renderGeneralImagePreviewFromBytes(size.width, size.height, new Uint8Array(size.width * size.height * 4).fill(255), 'source', 'source', 512);
+    const review: GeneralImageModelRequest = {
+      ...base, assignmentId: 'local-assignment', assignmentAllowanceMicros: request.maxImageCostMicros,
+      role: 'critic', routing: { route: 'critic', reason: 'critic' }, imageServicesAllowed: false,
+      requirements: [{ id: 'req-1', text: goal }], previews: [overview, { ...overview, role: 'candidate', assetId: 'candidate-1' }],
+    };
+    expect(parseGeneralImageModelRequest(review)).not.toBeNull();
+    expect((await run.turn({ ...review, shareEvidence: false })).ok).toBe(false);
+    expect((await run.turn({ ...review, imageServicesAllowed: true })).ok).toBe(false);
+    expect(run.propose).not.toHaveBeenCalled();
+    expect((await run.turn(review)).status).toBe(200);
+    expect((await run.turn({ ...base, previews: [] })).status).toBe(409);
+    expect((await run.turn({ ...base, previews: [], imageServicesAllowed: false })).status).toBe(200);
+    expect(run.propose.mock.calls.map(([turn]) => turn.imageServicesAllowed)).toEqual([false, false]);
+    expect(run.imageEdit).not.toHaveBeenCalled();
+  });
+
   it('sends a family manual and admits exactly one crop into the fixed local removal program', async () => {
     const mark = { kind: 'remove-mark', parameters: { left: 3800, top: 3900, right: 4800, bottom: 4700 } } as const;
     const run = await setup({ kind: 'operation-plan', operations: [mark] }, true);

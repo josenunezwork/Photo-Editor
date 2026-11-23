@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { measureGeneralImageFramingMargins, generalImageRetainedFrameMatte } from '@/lib/automation/generalImage/framingRaster';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createGeneralImageTaskController } from './generalImageTaskController';
@@ -25,8 +26,11 @@ function photo(busy = false) {
 function fixture() {
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const,
-      provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null })),
-    propose: vi.fn(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'unsupported', summary: 'Old route.', unmet: [] })),
+      provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
+      qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } })),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request, request.role === 'critic'
+      ? { kind: 'critique', verdict: 'accept', summary: 'The framing fits.', issues: [], metRequirementIds: request.requirements.map(({ id }) => id) }
+      : { kind: 'finish', outcome: 'unsupported', summary: 'Old route.', unmet: [] })),
     imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}),
     spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, assignment: null, unconfirmed: [] })),
   };
@@ -36,8 +40,8 @@ function fixture() {
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish }, {
     onRetainedFrame: (_pixels, frame) => retained.push(frame), deliveryPolicy: { gate, gateVetoesAccept: true },
   });
-  const start = (goal: string, source = photo(), areaEdit = false) => controller.start({ goal, assets: [source], sourceKey: null,
-    binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 1_500_000,
+  const start = (goal: string, source = photo(), areaEdit = false, sharePreviews = false) => controller.start({ goal, assets: [source], sourceKey: null,
+    binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews, maxImageCostMicros: 0, maxModelCostMicros: 1_500_000,
     ...(areaEdit ? { areaEdit } : {}),
   });
   return { controller, worker, publish, gate, start, retained };
@@ -53,8 +57,8 @@ describe('local photo framing', () => {
   ] as const)('delivers %s with no worker calls', async (goal, width, height, corner) => {
     const { controller, worker, start, publish, gate, retained } = fixture();
     await start(goal);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0, pendingPaidTurn: null,
-      candidates: [{ pixels: { width, height } }] });
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0, pendingPaidTurn: null,
+      delivery: { basis: 'best-effort' }, candidates: [{ review: 'unreviewed', pixels: { width, height } }] });
     const candidate = controller.getSnapshot().candidates[0]!;
     const rgba = decodeGeneralImagePixels(candidate.pixels)!;
     expect(Array.from(rgba.slice(0, 3))).toEqual(corner);
@@ -70,6 +74,8 @@ describe('local photo framing', () => {
     }
     expect(publish).not.toHaveBeenCalled();
     expect(gate).not.toHaveBeenCalled();
+    await controller.keep('human');
+    expect(publish).toHaveBeenCalledOnce();
     controller.stop();
     controller.dispose();
     for (const operation of Object.values(worker)) expect(operation).not.toHaveBeenCalled();
@@ -78,12 +84,26 @@ describe('local photo framing', () => {
   it('meets explicit margins when they fit without enlarging the product', async () => {
     const { controller, start, retained } = fixture();
     await start('Resize to 180 × 140 px with 20 px margins. Replace the background with pure white.');
-    expect(controller.getSnapshot().phase).toBe('ready');
+    expect(controller.getSnapshot().phase).toBe('partial');
     const frame = retained[0]!;
     const measured = measureGeneralImageFramingMargins(generalImageRetainedFrameMatte(frame)!.alpha, frame.transform);
     expect(measured.topMargin).toBeCloseTo(20, -1);
     expect(measured.bottomMargin).toBeCloseTo(20, -1);
     expect(frame.transform.scale).toBeLessThan(1);
+    controller.dispose();
+  });
+
+  it('reviews the device frame with one ordinary critic turn when sharing is allowed', async () => {
+    const { controller, worker, start, publish } = fixture();
+    await start(framing, photo(), false, true);
+    expect(worker.propose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      role: 'critic', shareEvidence: true, imageServicesAllowed: false, remainingInspections: 0,
+      assignmentId: expect.any(String), assignmentAllowanceMicros: 0,
+      routing: { route: 'critic', reason: 'critic' },
+      previews: expect.arrayContaining([expect.objectContaining({ role: 'source' }), expect.objectContaining({ role: 'candidate' })]),
+    }), expect.any(AbortSignal));
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ review: 'accepted' }], delivery: { basis: 'accepted' } });
+    expect(publish).not.toHaveBeenCalled();
     controller.dispose();
   });
 
@@ -96,7 +116,7 @@ describe('local photo framing', () => {
     [framing, false, true],
   ] as const)('keeps the existing route for %s (busy=%s, area=%s)', async (goal, busy, area) => {
     const { controller, worker, start, retained } = fixture();
-    await start(goal, photo(busy), area);
+    await start(goal, photo(busy), area, true);
     expect(retained).toHaveLength(0);
     expect(worker.status).toHaveBeenCalled();
     expect(worker.propose).toHaveBeenCalledOnce();

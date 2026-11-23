@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, generalImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestImplementation } from '@/test/generalImageModelFixture';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
@@ -20,8 +20,12 @@ const mark = { kind: 'remove-mark', parameters: { left: 3850, top: 3900, right: 
 const markPlan = { kind: 'operation-plan', operations: [mark] } as const;
 const markGoal = 'Remove the price sticker on the panel and leave the rest alone.';
 
-function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>, followup = false, removal = false) {
-  const propose = vi.fn(generalImageTestImplementation(async request => request.operationScene ? reply(request) : oldRoute));
+const accept = (request: GeneralImageModelRequest): GeneralImageProposal =>
+  ({ kind: 'critique', verdict: 'accept', summary: 'Looks complete.', issues: [], metRequirementIds: request.requirements.map(({ id }) => id) });
+
+function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>, followup = false, removal = false,
+  review: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal> = accept) {
+  const propose = vi.fn(generalImageTestImplementation(async request => request.operationScene ? reply(request) : request.role === 'critic' ? review(request) : oldRoute));
   const worker: GeneralImageWorkerPort = {
     status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true,
       ...(removal ? { markRemoval: true as const } : {}),
@@ -49,23 +53,81 @@ function fixture(reply: (request: GeneralImageModelRequest) => GeneralImagePropo
   return { controller, worker, propose, publish, onRetainedFrame, upscale, start, readOperationCrop };
 }
 
-it('delivers a compound draft after one planner call without running a critic or publishing', async () => {
-  const run = fixture(() => compound);
-  await run.start(compoundGoal);
-  expect(run.propose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+it('shows a keepable draft before one routine critic decides whether it is ready', async () => {
+  let complete!: (proposal: GeneralImageProposal) => void;
+  const run = fixture(() => compound, false, false, () => new Promise(resolve => { complete = resolve; }));
+  const status = await run.worker.status(new AbortController().signal);
+  vi.mocked(run.worker.status).mockResolvedValue({ ...status, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } });
+  const started = run.start(compoundGoal);
+  await vi.waitFor(() => expect(run.propose).toHaveBeenCalledTimes(2));
+  expect(run.propose).toHaveBeenNthCalledWith(1, expect.objectContaining({
     operationScene: expect.objectContaining({ corners: ['bottom-right'] }), role: 'planner', shareEvidence: true,
     previews: [expect.objectContaining({ role: 'source' })],
   }), expect.any(AbortSignal));
   const [request] = run.propose.mock.calls[0]!;
   expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(request)))?.operationScene).toEqual(request.operationScene);
-  expect(run.controller.getSnapshot()).toMatchObject({ modelCalls: 1, phase: 'ready', candidates: [
-    { hardChecks: 'passed', review: 'unreviewed', reviewSummary: GENERAL_IMAGE_OPERATION_COPY.removal({ method: 'clean-sample-fill', reason: 'uniform-surround' }),
+  const critique = run.propose.mock.calls[1]![0];
+  expect(critique).toMatchObject({ role: 'critic', routing: { route: 'critic' }, remainingInspections: 0, shareEvidence: true, imageServicesAllowed: false });
+  expect(critique.qualityEvidence).toBeUndefined();
+  expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(critique)))).not.toBeNull();
+  expect(run.controller.getSnapshot()).toMatchObject({ modelCalls: 2, phase: 'reviewing', selectedCandidateId: expect.any(String), candidates: [
+    { hardChecks: 'passed', review: 'unreviewed',
       pixels: { width: 300, height: 300 } },
   ] });
   expect(run.publish).not.toHaveBeenCalled();
+  complete(accept(critique));
+  await started;
+  expect(run.propose).toHaveBeenCalledTimes(2);
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ review: 'accepted' }], delivery: { basis: 'accepted' } });
   expect(run.worker.imageEdit).not.toHaveBeenCalled();
   expect(run.worker.experiment).not.toHaveBeenCalled();
   expect(run.onRetainedFrame).toHaveBeenCalledOnce();
+  run.controller.dispose();
+});
+
+it('passes a cited defect to the existing planner without marking the draft ready', async () => {
+  const issue = 'The replacement has a visible rim.';
+  const run = fixture(() => compound, false, false, () => ({ kind: 'critique', verdict: 'revise', summary: 'One defect remains.', issues: [issue] }));
+  await run.start(compoundGoal);
+  expect(run.propose.mock.calls.map(([request]) => request.routing.route)).toEqual(['routine', 'critic', 'routine']);
+  expect(run.propose.mock.calls[2]![0].feedback).toContain(issue);
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', candidates: [{ review: 'revise' }] });
+  expect(run.publish).not.toHaveBeenCalled();
+  run.controller.dispose();
+});
+
+it('leaves a keepable draft when the single review is unavailable', async () => {
+  const run = fixture(() => compound, false, false, () => { throw new Error('Review unavailable.'); });
+  await run.start(compoundGoal);
+  expect(run.propose).toHaveBeenCalledTimes(2);
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'partial', candidates: [{ review: 'unreviewed' }], delivery: { basis: 'best-effort' } });
+  expect(run.publish).not.toHaveBeenCalled();
+  await run.controller.keep('human');
+  expect(run.publish).toHaveBeenCalledOnce();
+  run.controller.dispose();
+});
+
+it('keeps an uncertain verdict advisory without asking another critic', async () => {
+  const run = fixture(() => compound, false, false, () => ({
+    kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'The edge is hard to see.', issues: [],
+  }));
+  await run.start(compoundGoal);
+  expect(run.propose.mock.calls.map(([request]) => request.routing.route)).toEqual(['routine', 'critic']);
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'partial', candidates: [{ review: 'unreviewed' }] });
+  run.controller.dispose();
+});
+
+it('ignores a critic reply after Keep takes ownership of the draft', async () => {
+  let complete!: (proposal: GeneralImageProposal) => void;
+  const run = fixture(() => compound, false, false, () => new Promise(resolve => { complete = resolve; }));
+  const started = run.start(compoundGoal);
+  await vi.waitFor(() => expect(run.propose).toHaveBeenCalledTimes(2));
+  await run.controller.keep('human');
+  complete(accept(run.propose.mock.calls[1]![0]));
+  await started;
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'partial', candidates: [{ review: 'unreviewed' }] });
+  expect(run.publish).toHaveBeenCalledOnce();
+  expect(run.propose).toHaveBeenCalledTimes(2);
   run.controller.dispose();
 });
 
@@ -95,7 +157,7 @@ it.each(['valid', 'outside', 'alpha', 'unsupported'] as const)('checks a %s loca
   expect(run.publish).not.toHaveBeenCalled();
   expect(run.worker.imageEdit).not.toHaveBeenCalled();
   if (variant === 'valid') {
-    expect(run.propose).toHaveBeenCalledOnce();
+    expect(run.propose).toHaveBeenCalledTimes(2);
     expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ removal: { method: 'lama', reason: 'occluded-texture' } }] });
     await run.controller.keep('human');
     expect(run.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
@@ -170,7 +232,7 @@ it('keeps a different-grid draft through the Ask wrapper and replans a direction
   session.strength(0.5);
   expect(session.snapshot().strength).toBe(1);
   await session.send('Use a little more padding.');
-  expect(run.propose.mock.calls[1]?.[0]).toMatchObject({
+  expect(run.propose.mock.calls[2]?.[0]).toMatchObject({
     goal: expect.stringContaining('The input is the original photo.'),
     operationScene: expect.objectContaining({ working: { width: 320, height: 300 } }),
   });
@@ -185,7 +247,7 @@ it('keeps a different-grid draft through the Ask wrapper and replans a direction
 it('uses the existing source-grid fidelity gate for an enlargement returned by the planner', async () => {
   const run = fixture(() => ({ kind: 'operation-plan', operations: [{ kind: 'upscale', parameters: { scale: 2, width: 0, height: 0 } }] }));
   await run.start('Give me twice as many pixels while preserving the aspect ratio.');
-  expect(run.propose).toHaveBeenCalledOnce();
+  expect(run.propose).toHaveBeenCalledTimes(2);
   expect(run.upscale).toHaveBeenCalledOnce();
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ upscale: true, pixels: { width: 640, height: 600 } }] });
   run.controller.dispose();

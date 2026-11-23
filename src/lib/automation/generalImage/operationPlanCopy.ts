@@ -3,7 +3,8 @@ import type { GeneralImageRemovalReceipt } from './operationRemoval';
 
 export const GENERAL_IMAGE_OPERATION_COPY = Object.freeze({
   preparing: 'Preparing your draft on this device…',
-  ready: (width: number, height: number) => `Your ${dimensionText(width, height)} draft is ready to review.`,
+  draft: (width: number, height: number) => `Draft at ${dimensionText(width, height)}.`,
+  needsReview: 'Check the draft on your photo before keeping it.',
   checked: 'Edit measurements passed on this device.',
   removal: (receipt: GeneralImageRemovalReceipt) => {
     switch (receipt.method) {
