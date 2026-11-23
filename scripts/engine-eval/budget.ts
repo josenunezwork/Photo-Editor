@@ -270,7 +270,8 @@ export class EvalBudgetTracker {
 
   canReserve(holdMicros: number): boolean {
     if (!Number.isSafeInteger(holdMicros) || holdMicros < 0) return false;
-    return this.settledMicros() + this.heldMicros() + holdMicros <= this.budgetMicros;
+    const settled = this.settledMicros();
+    return settled < (this.settledStopMicros ?? Infinity) && settled + this.heldMicros() + holdMicros <= this.budgetMicros;
   }
 
   taskImageCalls(taskRunId: string): number {

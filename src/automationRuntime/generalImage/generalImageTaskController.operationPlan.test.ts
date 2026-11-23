@@ -1,5 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
+import { generalImageAdmissibleOperationKinds } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS } from '@/lib/automation/generalImage/boundedVerification';
+import { GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE } from '@/lib/automation/generalImage/types';
 import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, generalImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
@@ -377,4 +381,45 @@ it('shows the primary masked exposure before its one advisory review and retains
     finishReview();
     run.controller.dispose();
   }
+});
+
+it('passes a cited local-skill defect to the ordinary planner instead of marking the draft ready', async () => {
+  const goal = 'Brighten only the product. Leave the background unchanged.';
+  const issue = 'The top lid is still underexposed.';
+  const run = fixture(() => oldRoute, false, false, () => ({ kind: 'critique', verdict: 'revise', summary: 'Needs more lift.', issues: [issue] }));
+  const originalStatus = await run.worker.status(new AbortController().signal);
+  vi.mocked(run.worker.status).mockResolvedValue({ ...originalStatus, localSkills: 'evaluation' });
+  run.propose.mockImplementation(generalImageTestImplementation(async request => {
+    if (request.role === 'critic') return { kind: 'critique', verdict: 'revise', summary: 'Needs more lift.', issues: [issue] };
+    const scene = request.operationScene;
+    if (!scene?.subject) return oldRoute;
+    const { x, y, width, height } = scene.subject;
+    const parameters = {
+      left: Math.max(0, Math.floor((x - 2) / scene.working.width * 10000)),
+      top: Math.max(0, Math.floor((y - 2) / scene.working.height * 10000)),
+      right: Math.min(10000, Math.ceil((x + width + 2) / scene.working.width * 10000)),
+      bottom: Math.min(10000, Math.ceil((y + height + 2) / scene.working.height * 10000)),
+      direction: 'brighter' as const, targetLuma: 205,
+    };
+    return { kind: 'operation-plan', operations: [{ kind: 'masked-tone', parameters,
+      variants: [{ exposureMilliEv: 500 }, { exposureMilliEv: 1200 }] }] };
+  }));
+  await run.start(goal, { assets: [operationTestPhoto(false)], nativeSourceSize: { width: 4000, height: 3000 } });
+  expect(run.propose.mock.calls.map(([request]) => request.routing.route)).toEqual(['routine', 'critic', 'routine']);
+  expect(run.propose.mock.calls[2]![0].feedback).toContain(issue);
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', candidates: [{ review: 'revise' }] });
+  expect(run.publish).not.toHaveBeenCalled();
+  run.controller.dispose();
+});
+
+it('shares critic overview limits with bounded verification and admits evaluated local skills as alternates', () => {
+  expect(GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE).toBe(GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE);
+  expect(GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS).toBe(GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT);
+  const scene = {
+    native: { width: 1000, height: 1000 }, working: { width: 1000, height: 1000 },
+    backdrop: 'plain' as const, subject: { x: 100, y: 100, width: 800, height: 800 },
+    tilt: null, corners: [] as const, logoReference: false, upscale: false,
+  };
+  expect(generalImageAdmissibleOperationKinds(scene, 'Brighten only the product. Leave the background unchanged.')).toEqual([]);
+  expect(generalImageAdmissibleOperationKinds({ ...scene, localSkills: 'evaluation' }, 'Brighten only the product. Leave the background unchanged.')).toEqual(['masked-tone']);
 });
