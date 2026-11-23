@@ -23,6 +23,11 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: '1fccd942b015f5488e27e3bd5349715b20425b85327b8ac91a2aed4d3130dc70',
     equivalent: 'c0c6de95f7cfbdf589797d72ac166323ce4b697e6bbdf6305fad1a12ef5f6739',
   }],
+  ['src/lib/automation/generalImage/pixels.ts', {
+    // The larger preview is opt-in for critic evidence. Local Look rendering uses the same pixel algorithms.
+    qualified: 'f5a4f9433bf16be5700bf069be449ed0e9c6c74d249b2c7a053ad20681fd88e5',
+    equivalent: '819949ce7f671fa9119ff4d27f941e724822a19e08b5e06afa3fc841b675570c',
+  }],
   ['scripts/catalogue/methodWorker.ts', {
     qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
     equivalent: '65acad6cb3e123ac56a7314d2aff445dba73b3bf3b0808930b4fe8d245bc48e4',

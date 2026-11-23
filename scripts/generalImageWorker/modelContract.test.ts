@@ -48,6 +48,29 @@ describe('provider-neutral admitted model contract', () => {
     expect(() => validateGeneralImageModelProposal({ proposal: response }, request)).toThrow();
   });
 
+  it('uses the same mask-scoped refusal in the named schema, guidance and action validator', () => {
+    const named: GeneralImageModelRequest = {
+      ...request, planAllowed: false, shareEvidence: true, routingPolicyId: 'd'.repeat(64),
+      roundForecast: { openFindingIds: ['req-1'], maxAdditionalRounds: 1, requiresNewStrategy: true,
+        admission: { bases: ['ORIGINAL'], refusals: [] } },
+    };
+    const refused: GeneralImageModelRequest = { ...named, roundForecast: {
+      ...named.roundForecast!, admission: {
+        bases: ['ORIGINAL'], refusals: [{ base: 'ORIGINAL', action: 'experiment', reason: 'This mask does not reach the seam.' }],
+      },
+    } };
+    const proposal = { kind: 'round-forecast', decision: 'continue', base: 'ORIGINAL', findingIds: ['req-1'], additionalRounds: 1, reason: 'Repair the visible seam.', action: experiment.proposal };
+    for (const next of [named, refused]) expect(parseGeneralImageModelRequest(next)?.roundForecast).toEqual(next.roundForecast);
+    const namedContract = prepareGeneralImageModelContract(named);
+    const refusedContract = prepareGeneralImageModelContract(refused);
+    expect(JSON.stringify(namedContract.schema)).toContain('"kind":{"type":"string","enum":["experiment"]}');
+    expect(JSON.stringify(refusedContract.schema)).not.toContain('"kind":{"type":"string","enum":["experiment"]}');
+    expect(refusedContract.turnGuidance).toContain('This mask does not reach the seam.');
+    expect(() => validateGeneralImageModelProposal({ proposal }, refused)).toThrow(expect.objectContaining({ detail: 'This mask does not reach the seam.' }));
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...proposal, base: 'CURRENT' } }, named)).toThrow(expect.objectContaining({ detail: expect.stringContaining('actual input') }));
+    expect(validateGeneralImageModelProposal({ proposal }, named)).toMatchObject({ kind: 'round-forecast', base: 'ORIGINAL' });
+  });
+
   it('admits branch confidence only with paired native crops and a clean individual verdict', async () => {
     const pixels = encodeGeneralImagePixels(2, 1, Uint8Array.from([20, 40, 80, 255, 30, 40, 90, 255]))!;
     const rect = { x: 0, y: 0, width: 1, height: 1 };

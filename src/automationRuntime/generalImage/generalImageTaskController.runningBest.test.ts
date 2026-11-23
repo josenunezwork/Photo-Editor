@@ -182,9 +182,9 @@ describe('running best across the task (never worse than the best seen)', () => 
     controller.dispose();
 
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('repair-limit');
     expect(view.selectedCandidateId).toBe('candidate-1');
-    expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', stopReason: 'stalled-no-progress', gate: { pass: true } });
+    expect(view.delivery).toMatchObject({ candidateId: 'candidate-1', basis: 'best-effort', stopReason: 'repair-limit', gate: { pass: true } });
   });
 
   it('T4 tie case: never replaces an earlier running best with an equal later candidate', async () => {
@@ -311,8 +311,8 @@ describe('running best across the task (never worse than the best seen)', () => 
         now: () => 0,
         createTaskId: () => `t1r2-${acceptCand10 ? 'full' : 'stop9'}`,
         maxModelCalls: 30,
-        maxStalledReviseRounds: null,
-        maxFruitlessOnDeviceExperiments: null,
+
+
         deliveryPolicy: {
           gateVetoesAccept: true,
           gate: (candidate: GeneralImageCandidate) => (candidate.id === 'candidate-4' || candidate.id === 'candidate-7') ? FAIL_PERSON : PASS_WITH_PEOPLE,
@@ -468,7 +468,7 @@ describe('running best across the task (never worse than the best seen)', () => 
     expect(caseC.delivery).toMatchObject({ candidateId: 'candidate-2', basis: 'best-effort', gate: { pass: true } });
   });
 
-  it('T1-glass stalled KeyError trace: delivers running-best cand-1 over broken paid cand-3 (cyan patch) and exposes openFindingBoxes when findings exist', async () => {
+  it('T1-glass KeyError trace: delivers running-best cand-1 over broken paid cand-3 (cyan patch) and exposes openFindingBoxes when findings exist', async () => {
     let plannerTurn = 0;
     let criticTurn = 0;
     let editStepNum = 0;
@@ -568,8 +568,8 @@ describe('running best across the task (never worse than the best seen)', () => 
     const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
       now: () => 0,
       createTaskId: () => 't1-glass-stall-replay',
-      maxStalledReviseRounds: null,
-      maxFruitlessOnDeviceExperiments: null,
+
+
       // Auto-retry allows continuing past IE1 so EX3/EX4 trigger settleStalledConvergence while all 3 candidates have introduced major findings.
       maxAutoImageRepairs: 1,
       deliveryPolicy: { gateVetoesAccept: true, gate: () => PASS_WITH_PEOPLE },
@@ -586,14 +586,14 @@ describe('running best across the task (never worse than the best seen)', () => 
     const view = controller.getSnapshot();
     controller.dispose();
 
-    // Every stalled settlement delivers the running-best gate-passing candidate (cand-1, NOT broken cand-3!).
+    // A repair-call limit delivers the running-best gate-passing candidate (cand-1, NOT broken cand-3!).
     expect(view.phase).toBe('partial');
-    expect(view.terminalReason).toBe('stalled-no-progress');
+    expect(view.terminalReason).toBe('repair-limit');
     expect(view.selectedCandidateId).toBe('candidate-1');
     expect(view.delivery).toMatchObject({
       candidateId: 'candidate-1',
       basis: 'best-effort',
-      stopReason: 'stalled-no-progress',
+      stopReason: 'repair-limit',
       gate: { pass: true },
     });
     // Planner turns after review receive priorOpenFindings, and experiments always receive openFindingBoxes whenever findings exist.

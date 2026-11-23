@@ -108,16 +108,17 @@ it('reports one-round forecast closures only when the next review evaluated them
 });
 
 describe('EvalBudgetTracker', () => {
-  it('stops new reservations at the settled limit while prior work can settle under the hard cap', () => {
-    const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000, settledStopMicros: 5_000_000 });
-    const settled = tracker.reserve({ taskRunId: 'settled', kind: 'image-edit', holdMicros: 5_000_000 });
-    const pending = tracker.reserve({ taskRunId: 'pending', kind: 'image-edit', holdMicros: 500_000 });
-    tracker.settle(settled, 5_000_000);
-    const next = { taskRunId: 'next', kind: 'image-edit' as const, holdMicros: 500_000 };
-    expect(tracker.canReserve(next.holdMicros)).toBe(false);
-    expect(() => tracker.reserve(next)).toThrow('Settled spend reached');
-    tracker.settle(pending, 80_000);
-    expect(tracker.settledMicros()).toBe(5_080_000);
+  it('blocks new paid work at the settled threshold while preserving already-open reservations', async () => {
+    const tracker = new EvalBudgetTracker({ budgetMicros: 8_500_000, settledStopMicros: 7_500_000 });
+    const reserve = (id: string, holdMicros: number) => tracker.reserveAtomic({ taskRunId: id, kind: 'image-edit', holdMicros });
+    const crossing = await reserve('crossing', 7_500_000);
+    const pending = await reserve('pending', 500_000);
+    await tracker.settleAtomic(crossing, 7_500_000);
+    expect(tracker.canReserve(500_000)).toBe(false);
+    await expect(reserve('blocked', 500_000)).rejects.toThrow('reached the stop threshold');
+    expect(tracker.heldMicros()).toBe(500_000);
+    await tracker.settleAtomic(pending, 50_000);
+    expect(tracker.settledMicros()).toBe(7_550_000);
     expect(tracker.heldMicros()).toBe(0);
   });
 

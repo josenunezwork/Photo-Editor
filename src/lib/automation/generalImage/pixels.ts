@@ -3,7 +3,7 @@ import { knownPixelStringPreview, knownValidPixelStringLength, rememberPixelStri
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { measureGeneralImageDetailRetention } from './detailRetention';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageInspectionZoom, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
+import { GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, GENERAL_IMAGE_PREVIEW_EDGE, GENERAL_IMAGE_LIMITS, type GeneralImageInspectionRect, type GeneralImageInspectionZoom, type GeneralImageMeasurement, type GeneralImagePixels, type GeneralImagePreview, type GeneralImageVerifiedFacts } from './types';
 
 const ASYNC_PIXEL_YIELD_BYTES = 262_144;
 const ASYNC_SLICE_BUDGET_MS = 6;
@@ -288,10 +288,12 @@ export function getQuickGeneralImagePreviewUrl(pixels: GeneralImagePixels): stri
 }
 
 /** One preview per live pixel object; exact source fields prevent reuse after caller mutation. */
-const previewMemo = new WeakMap<GeneralImagePixels, Readonly<{
+type PreviewMemo = Readonly<{
   sourceWidth: number; sourceHeight: number; rgbaBase64: string;
   width: number; height: number; dataUrl: string;
-}>>();
+}>;
+const previewMemo = new WeakMap<GeneralImagePixels, PreviewMemo>();
+const criticOverviewMemo = new WeakMap<GeneralImagePixels, PreviewMemo>();
 
 export function seedGeneralImagePreviewMemo(
   pixels: GeneralImagePixels,
@@ -320,7 +322,7 @@ export function renderGeneralImagePreviewFromBytes(
   bytes: Uint8Array,
   assetId: string,
   role: GeneralImagePreview['role'],
-  maxEdge = 512,
+  maxEdge = GENERAL_IMAGE_PREVIEW_EDGE,
 ): GeneralImagePreview {
   const scale = Math.min(1, maxEdge / Math.max(sourceWidth, sourceHeight));
   const width = Math.max(1, Math.round(sourceWidth * scale));
@@ -345,31 +347,37 @@ export function renderGeneralImagePreviewFromBytes(
   return { assetId, role, width, height, dataUrl: `data:image/png;base64,${bytesToBase64(png)}` };
 }
 
-const pendingPreviews = new WeakMap<GeneralImagePixels, { width: number; height: number; rgbaBase64: string; ready: Promise<GeneralImagePreview> }>();
+type PendingPreview = { width: number; height: number; rgbaBase64: string; ready: Promise<GeneralImagePreview> };
+const pendingPreviews = new WeakMap<GeneralImagePixels, PendingPreview>();
+const pendingCriticOverviews = new WeakMap<GeneralImagePixels, PendingPreview>();
 
 /** Preview downsampling has no publication authority; native candidates retain their original bytes. */
-export async function createGeneralImagePreview(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role']): Promise<GeneralImagePreview> {
-  const cached = previewMemo.get(pixels);
+export async function createGeneralImagePreview(pixels: GeneralImagePixels, assetId: string, role: GeneralImagePreview['role'], criticOverview = false): Promise<GeneralImagePreview> {
+  const larger = criticOverview && Math.max(pixels.width, pixels.height) > GENERAL_IMAGE_PREVIEW_EDGE;
+  const maxEdge = larger ? GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE : GENERAL_IMAGE_PREVIEW_EDGE;
+  const memo = larger ? criticOverviewMemo : previewMemo;
+  const pendingMemo = larger ? pendingCriticOverviews : pendingPreviews;
+  const cached = memo.get(pixels);
   if (cached && cached.sourceWidth === pixels.width && cached.sourceHeight === pixels.height && cached.rgbaBase64 === pixels.rgbaBase64) {
     return { assetId, role, width: cached.width, height: cached.height, dataUrl: cached.dataUrl };
   }
-  const pending = pendingPreviews.get(pixels);
+  const pending = pendingMemo.get(pixels);
   if (pending && pending.width === pixels.width && pending.height === pixels.height && pending.rgbaBase64 === pixels.rgbaBase64) {
     return { ...await pending.ready, assetId, role };
   }
   if (typeof window !== 'undefined' && typeof Worker !== 'undefined' && (generalImageByteLength(pixels.width, pixels.height) ?? 0) > ASYNC_PIXEL_YIELD_BYTES) {
     const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('./pixelPreparationClient');
     if (canPreparePixelsInWorker()) {
-      const existing = pendingPreviews.get(pixels);
+      const existing = pendingMemo.get(pixels);
       if (existing && existing.width === pixels.width && existing.height === pixels.height && existing.rgbaBase64 === pixels.rgbaBase64) return { ...await existing.ready, assetId, role };
       const snapshot = { width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 };
-      const ready = preparePixelsInWorker({ kind: 'preview', pixels: snapshot, assetId, role });
+      const ready = preparePixelsInWorker({ kind: 'preview', pixels: snapshot, assetId, role, ...(larger ? { criticOverview: true } : {}) });
       const held = { ...snapshot, ready };
-      pendingPreviews.set(pixels, held);
+      pendingMemo.set(pixels, held);
       let result: GeneralImagePreview;
       try { result = await ready; }
-      finally { if (pendingPreviews.get(pixels) === held) pendingPreviews.delete(pixels); }
-      previewMemo.set(pixels, { sourceWidth: snapshot.width, sourceHeight: snapshot.height, rgbaBase64: snapshot.rgbaBase64, width: result.width, height: result.height, dataUrl: result.dataUrl });
+      finally { if (pendingMemo.get(pixels) === held) pendingMemo.delete(pixels); }
+      memo.set(pixels, { sourceWidth: snapshot.width, sourceHeight: snapshot.height, rgbaBase64: snapshot.rgbaBase64, width: result.width, height: result.height, dataUrl: result.dataUrl });
       return result;
     }
   }
@@ -381,7 +389,7 @@ export async function createGeneralImagePreview(pixels: GeneralImagePixels, asse
     await yieldPixelSlice();
     sliceStart = performance.now();
   }
-  const scale = Math.min(1, 512 / Math.max(pixels.width, pixels.height));
+  const scale = Math.min(1, maxEdge / Math.max(pixels.width, pixels.height));
   const width = Math.max(1, Math.round(pixels.width * scale));
   const height = Math.max(1, Math.round(pixels.height * scale));
   let data = bytes;
@@ -409,7 +417,7 @@ export async function createGeneralImagePreview(pixels: GeneralImagePixels, asse
   }
   const png = encodeRgba8Png({ width, height, data });
   const dataUrl = `data:image/png;base64,${bytesToBase64(png)}`;
-  previewMemo.set(pixels, { sourceWidth: pixels.width, sourceHeight: pixels.height, rgbaBase64: pixels.rgbaBase64, width, height, dataUrl });
+  memo.set(pixels, { sourceWidth: pixels.width, sourceHeight: pixels.height, rgbaBase64: pixels.rgbaBase64, width, height, dataUrl });
   return { assetId, role, width, height, dataUrl };
 }
 
