@@ -163,14 +163,26 @@ export function renderAgreement(reference: Awaited<ReturnType<typeof loadAgreeme
     '', `## Rejudge with \`${CLARIFIED_RUBRIC_VERSION}\``, '',
     'Before and after use the same receipts with complete evidence. Unchanged checks on replayed drafts are controls. An edited type needs complete paired coverage, strictly higher binary agreement and no family pass-rate drop greater than 10 percentage points or drop to zero from a positive rate.', '',
     '| Check type | Matched / planned | Binary agreement before → after | Sol pass before → after | Gemini pass before → after | Uncertain Sol before → after | Uncertain Gemini before → after | Decision |',
-    '| --- | ---: | --- | --- | --- | --- | --- | --- |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
   ];
+  const changes = (before: Counts, after: Counts, eligible: number) => {
+    const change = (field: keyof Counts) => `${rate(before[field], before.complete)} → ${rate(after[field], after.complete)}`;
+    return `${after.complete}/${eligible} | ${change('agreed')} | ${change('solPass')} | ${change('geminiPass')}`;
+  };
   for (const [key, { matchedBefore: before, after, eligible }] of rows.filter(([key]) => key.startsWith('Type / '))) {
     const type = key.slice('Type / '.length);
-    const change = (field: keyof Counts) => `${rate(before[field], before.complete)} → ${rate(after[field], after.complete)}`;
     const decision = CLARIFIED_CHECK_TYPES.includes(type) ? rewriteDecision(before, after, eligible) : 'Unchanged';
-    revision.push(`| ${type} | ${after.complete}/${eligible} | ${change('agreed')} | ${change('solPass')} | ${change('geminiPass')} | ${change('solUncertain')} | ${change('geminiUncertain')} | ${decision} |`);
+    const solUncertain = `${rate(before.solUncertain, before.complete)} → ${rate(after.solUncertain, after.complete)}`;
+    const geminiUncertain = `${rate(before.geminiUncertain, before.complete)} → ${rate(after.geminiUncertain, after.complete)}`;
+    revision.push(`| ${type} | ${changes(before, after, eligible)} | ${solUncertain} | ${geminiUncertain} | ${decision} |`);
   }
+  revision.push('', '### Replayed manifest checks', '',
+    '| Manifest check | Matched / planned | Binary agreement before → after | Sol pass before → after | Gemini pass before → after |',
+    '| --- | ---: | ---: | ---: | ---: |');
+  for (const [key, { matchedBefore: before, after, eligible }] of rows) {
+    if (key.startsWith('Check / ') && eligible) revision.push(`| ${key.slice('Check / '.length)} | ${changes(before, after, eligible)} |`);
+  }
+
   return [...header, ...revision, ''].join('\n');
 }
 
@@ -187,23 +199,35 @@ async function bind(path: string, value: unknown) {
 async function replay(reference: Awaited<ReturnType<typeof loadAgreementReference>>, out: string, signal: AbortSignal) {
   const outputs = reference.outputs.filter(output => hasClarifiedCheck(output.task));
   const index = indexVotes(await readConsensusVotes(out, outputs, true));
+  const orderedTypes = new Map(CLARIFIED_CHECK_TYPES.map(type => [
+    type, outputs.filter(output => output.task.rubric.some(check => checkType(output.task, check.id) === type)).length,
+  ]));
+  const rank = (output: CalibrationOutput) => Math.min(...output.task.rubric
+    .map(check => orderedTypes.get(checkType(output.task, check.id)) ?? Infinity));
+  const hasVote = (output: CalibrationOutput, family: typeof CONSENSUS_FAMILIES[number], repeat: number) =>
+    index.get(output.id)?.some(vote => vote.family === family && vote.repeat === repeat);
+  const judges = [];
   for (const family of CONSENSUS_FAMILIES) {
-    const pending = outputs.filter(output => REPEATS.some(repeat =>
-      !index.get(output.id)?.some(vote => vote.family === family && vote.repeat === repeat)));
-    if (!pending.length) continue;
+    if (outputs.every(output => REPEATS.every(repeat => hasVote(output, family, repeat)))) continue;
     const judge = await openCalibrationJudge(family, signal);
     await bind(join(out, `${family}-profile.json`), { model: judge.model, executableProfile: judge.executableProfile });
     await preflightCalibrationJudge(judge, signal);
-    let count = 0;
-    let failures = 0;
-    for (const output of pending) {
-      signal.throwIfAborted();
-      const input = clarifiedJudgeInput(await loadJudgeInput(output));
-      const evidence = calibrationEvidence(input, output.id);
+    judges.push({ family, judge, count: 0, failures: 0, path: join(out, `${family}.jsonl`) });
+    console.log(`${family} image preflight passed (${judge.model}).`);
+  }
+  console.log(`Rejudging ${outputs.length} bound DEV receipts on subscription routes (up to ${outputs.length * 6} calls).`);
+  // Finish both families on each draft and cover rare check types first so an interrupted replay can still report pairs.
+  for (const output of outputs.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))) {
+    signal.throwIfAborted();
+    if (judges.every(({ family }) => REPEATS.every(repeat => hasVote(output, family, repeat)))) continue;
+    const input = clarifiedJudgeInput(await loadJudgeInput(output));
+    const evidence = calibrationEvidence(input, output.id);
+    const ids = output.task.rubric.map(check => check.id);
+    for (const state of judges) {
+      const { judge, family, path } = state;
       for (const repeat of REPEATS) {
-        if (index.get(output.id)?.some(vote => vote.family === family && vote.repeat === repeat)) continue;
+        if (hasVote(output, family, repeat)) continue;
         const start = performance.now();
-        const ids = output.task.rubric.map(check => check.id);
         const outcome = await judge.dispatch(evidence, signal).then(answer => parseCalibrationChecks(answer, ids))
           .then(checks => ({ checks, error: null }), (error: unknown) => ({
             checks: null, error: error instanceof SyntaxError ? 'Invalid judge JSON.' : error instanceof Error ? error.message : 'Judge failed.',
@@ -212,17 +236,18 @@ async function replay(reference: Awaited<ReturnType<typeof loadAgreementReferenc
         const vote: CalibrationVote = {
           ...outcome, family, phase: 'rejudge', outputId: output.id, repeat, durationMs: Math.round(performance.now() - start),
         };
-        await appendFile(join(out, `${family}.jsonl`), JSON.stringify(vote) + '\n', { mode: 0o600 });
-        failures = outcome.error === null ? 0 : failures + 1;
+        await appendFile(path, JSON.stringify(vote) + '\n', { mode: 0o600 });
+        state.failures = outcome.error === null ? 0 : state.failures + 1;
         if (outcome.error !== null) console.error(`${family} ${output.id}/${repeat}: ${outcome.error}`);
-        if (failures >= 3 || /rate.limit|usage limit|subscription limit|sign-in required|cleanup-uncertain/i.test(outcome.error ?? '')) {
+        if (state.failures >= 3 || /rate.limit|usage limit|subscription limit|sign-in required|cleanup-uncertain/i.test(outcome.error ?? '')) {
           throw new Error(`${family} replay stopped after a judge failure. Resume with the same output directory.`);
         }
-        if (++count % 20 === 0) console.log(`${family}: ${count} clarified votes attempted.`);
+        if (++state.count % 20 === 0) console.log(`${family}: ${state.count} clarified votes attempted.`);
       }
     }
-    console.log(`${family}: ${count} clarified votes attempted.`);
   }
+  for (const { family, count } of judges) console.log(`${family}: ${count} clarified votes attempted.`);
+
 }
 
 async function main() {

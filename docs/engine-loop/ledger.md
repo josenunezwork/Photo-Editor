@@ -868,3 +868,25 @@ The approximate detectable difference was 0.0573 rubric points at 80% power. The
 The completed run took 41m 26s from first photo start to final photo finish and 65m 26s including the slot wait and setup. The reservation cap was $5.00 and the settled stop was $4.00, with $0.50 reserved per edit. Peak settled plus open reservations was $3.432532. The largest settled edit was $0.079290, with zero open reservations and zero fail-closed charges at exit.
 
 The first launch stopped invalid at 16/90 terminal planner refusals and $0 spend. A synthetic probe reproduced a fork isolation failure before model dispatch because the disposable workspace inherited repository instructions. A private, isolated Git root for scratch let the existing isolation check pass. A fresh retry used the same scorer, engine and cap, and recorded 5% weekly Codex usage before dispatch. Per-task receipts and crop evidence remain in the private qualification archive.
+
+## Development judge agreement and paired scoring, 2026-11-23
+
+The [generated agreement report](judge-agreement.md) reproduces the 112 disagreements in 938 archived development check instances. It reports binary agreement and both family pass rates by check type, request family and manifest check. The 263 delivered receipts contain 217 distinct task and raster sets. Each family contributed three votes per receipt. A pair of uncertain majorities is unresolved. Seven types exceeded 15% disagreement across their full development cohorts. Some lower-disagreement types also varied by request family.
+
+The versioned replay adds observable decision criteria for cleanup, color change, color coverage, hardware detail, outside preservation, text removal and tone change. It adds relevant native source and result crops to the full-frame views using existing review geometry. This helps on thin lettering, joins in textured repairs, small protected features and partial coverage across painted surfaces. Source coordinates are used through resizing and omitted for requests that change the framing. The replay preserves check IDs and the request-specific requirements. Eligibility requires complete matched coverage for a type, higher binary agreement, and no family pass-rate drop to zero from a positive rate or by more than 10 percentage points. The registered rubric and keep rules use their existing policy.
+
+### Paired development replay
+
+`scripts/engine-eval/compare.ts --agreed-checks` reports the registered rubric, the agreed-checks result, per-type coverage and advisory disagreements. Pass and fail require matching binary Sol and Gemini labels. Each trial pair scores the same check IDs in both arms. When either delivered arm is contested, uncertain or missing a judge label on a check, that check leaves both denominators. Recorded nondelivery and terminal refusals still earn zero on otherwise scoreable checks. The comparison also reports three estimates on common trial support. Its two-family full-rubric reference treats a check as passing only when both families pass it and requires both labels on every delivered check. Trials with no scoreable checks remain visible in coverage.
+
+The archived Main A and complete Main B at `26382ecbc` supplied 117 paired DEV trials over 30 tasks and 29 source photos. The replay used all three archived Sol and Gemini votes in the calibration receipt for each draft. It matched 347 of 414 check pairs on both arms, with 67 contested in at least one arm and zero missing or jointly uncertain. Every trial pair retained at least one check. Main A delivered 110 trials and Main B 103. Both delivered on 103 trial pairs across 27 source photos.
+
+| Rubric policy | All-request paired difference | 90% photo-bootstrap interval | Detectable difference, all requests | Detectable difference, both delivered |
+| --- | ---: | ---: | ---: | ---: |
+| Registered | −0.0016 | [−0.0248, +0.0159] | 0.0295 | 0.0306 |
+| Two-family, full rubric | −0.0070 | [−0.0550, +0.0368] | 0.0678 | 0.0719 |
+| Two-family, agreed checks | −0.0061 | [−0.0359, +0.0222] | 0.0424 | 0.0450 |
+
+The agreed-checks estimate lowers the all-request detectable difference by 37.6% relative to the full two-family rubric. It raises it by 43.6% relative to the registered rubric. With the observed variance and the same mix of independently sampled source clusters, the squared ratios imply about 39% and 206% of the respective cluster counts for equal power. This is a planning approximation. The retained checks depend on the judges’ outcomes in both arms, so the score changes which visual defects count. Repeating the same source photos cannot establish those savings. All three intervals include zero.
+
+Keep the agreed-checks score advisory. Before proposing it for acceptance, freeze a policy on development data and compare paired power and defect coverage on fresh independent photos. In particular, make clear how checks omitted because they are difficult to judge would still surface missed edits. The owner’s existing keep rule remains the registered rule.

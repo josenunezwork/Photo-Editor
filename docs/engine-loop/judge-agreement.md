@@ -168,7 +168,7 @@ Agreement means identical binary majorities. A disagreement is contested. Two un
 Before and after use the same receipts with complete evidence. Unchanged checks on replayed drafts are controls. An edited type needs complete paired coverage, strictly higher binary agreement and no family pass-rate drop greater than 10 percentage points or drop to zero from a positive rate.
 
 | Check type | Matched / planned | Binary agreement before → after | Sol pass before → after | Gemini pass before → after | Uncertain Sol before → after | Uncertain Gemini before → after | Decision |
-| --- | ---: | --- | --- | --- | --- | --- | --- |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | badge removal | 0/44 | — → — | — → — | — → — | — → — | — → — | Unchanged |
 | cleanup quality | 0/58 | — → — | — → — | — → — | — → — | — → — | Pending |
 | color change | 0/28 | — → — | — → — | — → — | — → — | — → — | Pending |
@@ -186,3 +186,92 @@ Before and after use the same receipts with complete evidence. Unchanged checks 
 | sharpness | 0/14 | — → — | — → — | — → — | — → — | — → — | Unchanged |
 | text removal | 0/45 | — → — | — → — | — → — | — → — | — → — | Pending |
 | tone change | 0/14 | — → — | — → — | — → — | — → — | — → — | Pending |
+
+### Replayed manifest checks
+
+| Manifest check | Matched / planned | Binary agreement before → after | Sol pass before → after | Gemini pass before → after |
+| --- | ---: | ---: | ---: | ---: |
+| E01-blue-corner-logo / check-1 | 0/7 | — → — | — → — | — → — |
+| E01-blue-corner-logo / check-2 | 0/7 | — → — | — → — | — → — |
+| E01-blue-corner-logo / check-3 | 0/7 | — → — | — → — | — → — |
+| E03-mailbox-corner-logo / check-1 | 0/7 | — → — | — → — | — → — |
+| E03-mailbox-corner-logo / check-2 | 0/7 | — → — | — → — | — → — |
+| E03-mailbox-corner-logo / check-3 | 0/7 | — → — | — → — | — → — |
+| E05-both-margin-captions / check-1 | 0/7 | — → — | — → — | — → — |
+| E05-both-margin-captions / check-2 | 0/7 | — → — | — → — | — → — |
+| E05-both-margin-captions / check-3 | 0/7 | — → — | — → — | — → — |
+| E10-brighten-dark-blue / check-1 | 0/7 | — → — | — → — | — → — |
+| E10-brighten-dark-blue / check-2 | 0/7 | — → — | — → — | — → — |
+| E10-brighten-dark-blue / check-3 | 0/7 | — → — | — → — | — → — |
+| E12-tan-locker-navy / check-1 | 0/7 | — → — | — → — | — → — |
+| E12-tan-locker-navy / check-2 | 0/7 | — → — | — → — | — → — |
+| E12-tan-locker-navy / check-3 | 0/7 | — → — | — → — | — → — |
+| F01-corner-specks / check-1 | 0/7 | — → — | — → — | — → — |
+| F01-corner-specks / check-2 | 0/7 | — → — | — → — | — → — |
+| F01-corner-specks / check-3 | 0/7 | — → — | — → — | — → — |
+| F02-less-dark-navy / check-1 | 0/7 | — → — | — → — | — → — |
+| F02-less-dark-navy / check-2 | 0/7 | — → — | — → — | — → — |
+| F02-less-dark-navy / check-3 | 0/7 | — → — | — → — | — → — |
+| L-glass-easy / check-1 | 0/7 | — → — | — → — | — → — |
+| L-glass-easy / check-2 | 0/7 | — → — | — → — | — → — |
+| L-glass-easy / check-3 | 0/7 | — → — | — → — | — → — |
+| L-glass-hard / check-1 | 0/7 | — → — | — → — | — → — |
+| L-glass-hard / check-2 | 0/7 | — → — | — → — | — → — |
+| L-glass-hard / check-3 | 0/7 | — → — | — → — | — → — |
+| L-grounding-easy / check-1 | 0/7 | — → — | — → — | — → — |
+| L-grounding-easy / check-2 | 0/7 | — → — | — → — | — → — |
+| L-grounding-easy / check-3 | 0/7 | — → — | — → — | — → — |
+| L-grounding-hard / check-1 | 0/7 | — → — | — → — | — → — |
+| L-grounding-hard / check-2 | 0/7 | — → — | — → — | — → — |
+| L-grounding-hard / check-3 | 0/7 | — → — | — → — | — → — |
+| L-mailbox-easy / check-1 | 0/7 | — → — | — → — | — → — |
+| L-mailbox-easy / check-2 | 0/7 | — → — | — → — | — → — |
+| L-mailbox-easy / check-3 | 0/7 | — → — | — → — | — → — |
+| L-mailbox-hard / check-1 | 0/7 | — → — | — → — | — → — |
+| L-mailbox-hard / check-2 | 0/7 | — → — | — → — | — → — |
+| L-mailbox-hard / check-3 | 0/7 | — → — | — → — | — → — |
+| T1-glass / glass-plausibility | 0/8 | — → — | — → — | — → — |
+| T1-glass / hardware-preserved | 0/8 | — → — | — → — | — → — |
+| T1-glass / interior-realism | 0/8 | — → — | — → — | — → — |
+| T1-glass / people-room-preserved | 0/8 | — → — | — → — | — → — |
+| T10-upscale-02 / no-invented-detail | 0/7 | — → — | — → — | — → — |
+| T10-upscale-02 / product-fidelity | 0/7 | — → — | — → — | — → — |
+| T10-upscale-02 / sharpness | 0/7 | — → — | — → — | — → — |
+| T10-upscale-02 / target-dimensions | 0/7 | — → — | — → — | — → — |
+| T11-recolor-92 / dark-blue-finish | 0/7 | — → — | — → — | — → — |
+| T11-recolor-92 / geometry-faithful | 0/7 | — → — | — → — | — → — |
+| T11-recolor-92 / hardware-preserved | 0/7 | — → — | — → — | — → — |
+| T11-recolor-92 / outside-unchanged | 0/7 | — → — | — → — | — → — |
+| T12-recolor-95 / dark-blue-finish | 0/7 | — → — | — → — | — → — |
+| T12-recolor-95 / geometry-faithful | 0/7 | — → — | — → — | — → — |
+| T12-recolor-95 / hardware-preserved | 0/7 | — → — | — → — | — → — |
+| T12-recolor-95 / outside-unchanged | 0/7 | — → — | — → — | — → — |
+| T13-glass-reference / glass-plausibility | 0/7 | — → — | — → — | — → — |
+| T13-glass-reference / hardware-preserved | 0/7 | — → — | — → — | — → — |
+| T13-glass-reference / interior-realism | 0/7 | — → — | — → — | — → — |
+| T13-glass-reference / people-room-preserved | 0/7 | — → — | — → — | — → — |
+| T3-mailbox-text-02 / background-preserved | 0/8 | — → — | — → — | — → — |
+| T3-mailbox-text-02 / doors-and-locks-intact | 0/8 | — → — | — → — | — → — |
+| T3-mailbox-text-02 / red-text-gone | 0/8 | — → — | — → — | — → — |
+| T3-mailbox-text-02 / us-mail-plate-intact | 0/8 | — → — | — → — | — → — |
+| T4-mailbox-text-04 / bronze-mailbox-faithful | 0/8 | — → — | — → — | — → — |
+| T4-mailbox-text-04 / hardware-and-labels | 0/8 | — → — | — → — | — → — |
+| T4-mailbox-text-04 / outside-unchanged | 0/8 | — → — | — → — | — → — |
+| T4-mailbox-text-04 / red-custom-gone | 0/8 | — → — | — → — | — → — |
+| T5-mailbox-text-39 / outgoing-and-usmail | 0/8 | — → — | — → — | — → — |
+| T5-mailbox-text-39 / outside-unchanged | 0/8 | — → — | — → — | — → — |
+| T5-mailbox-text-39 / red-custom-gone | 0/8 | — → — | — → — | — → — |
+| T5-mailbox-text-39 / silver-doors-faithful | 0/8 | — → — | — → — | — → — |
+| T6-badge-55 / badge-removed | 0/8 | — → — | — → — | — → — |
+| T6-badge-55 / clean-background | 0/8 | — → — | — → — | — → — |
+| T6-badge-55 / locker-unchanged | 0/8 | — → — | — → — | — → — |
+| T7-badge-57 / badge-removed | 0/8 | — → — | — → — | — → — |
+| T7-badge-57 / clean-background | 0/8 | — → — | — → — | — → — |
+| T7-badge-57 / locker-unchanged | 0/8 | — → — | — → — | — → — |
+| T8-badge-65 / badge-removed | 0/7 | — → — | — → — | — → — |
+| T8-badge-65 / corner-clean | 0/7 | — → — | — → — | — → — |
+| T8-badge-65 / locker-unchanged | 0/7 | — → — | — → — | — → — |
+| T9-upscale-01 / no-invented-detail | 0/7 | — → — | — → — | — → — |
+| T9-upscale-01 / product-fidelity | 0/7 | — → — | — → — | — → — |
+| T9-upscale-01 / sharpness | 0/7 | — → — | — → — | — → — |
+| T9-upscale-01 / target-dimensions | 0/7 | — → — | — → — | — → — |
