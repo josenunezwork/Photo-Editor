@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, realpath } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, realpath, rename } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { compactCodexOutputSchema } from '../generalImageWorker/codexCliOutputSchema';
 import {
@@ -65,7 +65,7 @@ async function askCataloguePlanner(admission: MethodAuthoringAdmission, route: C
   return JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(response.lastMessage)) as unknown;
 }
 
-async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly string[]) {
+async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly string[], onDispatch: () => void) {
   const goal = input.task.prompt;
   const size = /\b(\d+)\s*[×x]\s*(\d+)\s*px\b/i.exec(goal);
   const padding = /\b(\d+)\s*px (?:of padding|on each end)/i.exec(goal);
@@ -109,7 +109,13 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
     capMicros: PROJECT_METHOD_AUTHORING.capMicros, expiresAt: Date.now() + input.route.timeoutMs,
   };
   const route = input.route;
-  const dispatch = () => (input.askPlanner ?? askCataloguePlanner)(admission, route, input.signal);
+  const dispatch = () => {
+    input.signal.throwIfAborted();
+    onDispatch();
+    // A live authoring claim can be retried only after its method has been saved or dispatch was prevented.
+    const signal = input.finishLiveAuthoring ? new AbortController().signal : input.signal;
+    return (input.askPlanner ?? askCataloguePlanner)(admission, route, signal);
+  };
   const proposal = await (input.codexQuota ? input.codexQuota.run(dispatch, input.signal) : dispatch());
   const method = validateAuthoredMethod(proposal, admission);
   const { artifact } = method;
@@ -138,6 +144,7 @@ interface CatalogueSetInput {
   readonly route: CatalogueAuthorRoute | null;
   readonly codexQuota?: CodexQuotaPause;
   readonly signal: AbortSignal;
+  readonly finishLiveAuthoring?: boolean;
   readonly expectedMethodDigest?: string;
   readonly onProgress?: Parameters<typeof runMethodFiles>[0]['onProgress'];
   readonly execute?: Parameters<typeof runMethodFiles>[0]['execute'];
@@ -167,6 +174,7 @@ export async function runEvalCatalogueSet(input: CatalogueSetInput) {
   const saved = await fetchSaved(methodPath);
   if (!saved) {
     if (input.expectedMethodDigest) throw new Error('The saved method for the existing catalogue receipts is missing.');
+    input.signal.throwIfAborted();
     // A killed live authoring call has an uncertain dispatch. Keep its claim and require a new run.
     // Offline authoring has no side effect and can be retried up to the point the method is committed.
     if (input.route) {
@@ -179,7 +187,15 @@ export async function runEvalCatalogueSet(input: CatalogueSetInput) {
       }
     }
     const started = performance.now();
-    version = await authorCatalogueMethod(input, paths);
+    let dispatched = false;
+    try {
+      version = await authorCatalogueMethod(input, paths, () => { dispatched = true; });
+    } catch (error) {
+      if (input.route && input.finishLiveAuthoring && input.signal.aborted && !dispatched) {
+        await rename(claimPath, `${claimPath}.interrupted-${randomUUID()}`);
+      }
+      throw error;
+    }
     authoringMs = Math.round(performance.now() - started);
     await save(methodPath, { binding, version, authoringMs });
   } else {
@@ -194,6 +210,7 @@ export async function runEvalCatalogueSet(input: CatalogueSetInput) {
     version = checked;
     authoringMs = entry.authoringMs;
   }
+  input.signal.throwIfAborted();
   const receipt = await runMethodFiles({
     method: version.definition, input: root, sources, out: localRoot, resume: true, jobs: 1,
     signal: input.signal, execute: input.execute, onProgress: input.onProgress,

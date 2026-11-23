@@ -159,6 +159,48 @@ it('leaves an interrupted authoring claim in place without sending the samples a
   expect(askPlanner).toHaveBeenCalledOnce();
 });
 
+it.each([true, false])('resumes a stopped authoring attempt (dispatched: %s)', async dispatched => {
+  const input = await sampleSet();
+  const { definition } = await handBuiltMethodVersion({
+    name: 'Studio', request: input.task.prompt, size: { width: 160, height: 160 },
+    margin: 0.1, background: '#ffffff', shadow: 'remove',
+  });
+  const stop = new AbortController();
+  const askPlanner = vi.fn<NonNullable<Parameters<typeof runEvalCatalogueSet>[0]['askPlanner']>>(async (_admission, _route, signal) => {
+    stop.abort(new Error('Stopped catalogue authoring'));
+    signal.throwIfAborted();
+    return definition;
+  });
+  const quota = dispatched ? undefined : {
+    wait: async () => undefined,
+    run: <T>(call: () => Promise<T>) => {
+      stop.abort(new Error('Stopped catalogue authoring'));
+      return call();
+    },
+  };
+  const execute = vi.fn(executeMethodWork);
+  await expect(runEvalCatalogueSet({
+    ...input, askPlanner, execute, signal: stop.signal, finishLiveAuthoring: true, codexQuota: quota,
+  })).rejects.toThrow('Stopped catalogue authoring');
+  expect(askPlanner).toHaveBeenCalledTimes(dispatched ? 1 : 0);
+  expect(execute).not.toHaveBeenCalled();
+
+  const resumed = await runEvalCatalogueSet({
+    ...input, askPlanner, execute, signal: new AbortController().signal, finishLiveAuthoring: true,
+  });
+  expect(askPlanner).toHaveBeenCalledOnce();
+  expect(resumed.receipt.count).toBe(10);
+
+  const stopPhotos = new AbortController();
+  const record = vi.fn(async ({ photoIndex }: { photoIndex: number }) => {
+    stopPhotos.abort();
+    return photoIndex;
+  });
+  expect(await dispatchCataloguePhotos(resumed.receipt.rows, input.paths.map((_, photoIndex) => ({ photoIndex })),
+    stopPhotos.signal, record, record)).toEqual([0]);
+  expect(record).toHaveBeenCalledOnce();
+});
+
 it('replays a judged local method output in the photo archive without a planner candidate', async () => {
   const { out, paths } = await sampleSet();
   const { task, options } = await taskAndOptions();
