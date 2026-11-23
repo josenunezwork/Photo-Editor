@@ -875,9 +875,15 @@ The [generated agreement report](judge-agreement.md) reproduces the 112 disagree
 
 The versioned replay adds observable decision criteria for cleanup, color change, color coverage, hardware detail, outside preservation, text removal and tone change. It adds relevant native source and result crops to the full-frame views using existing review geometry. This helps on thin lettering, joins in textured repairs, small protected features and partial coverage across painted surfaces. Source coordinates are used through resizing and omitted for requests that change the framing. The replay preserves check IDs and the request-specific requirements. Eligibility requires complete matched coverage for a type, higher binary agreement, and no family pass-rate drop to zero from a positive rate or by more than 10 percentage points. The registered rubric and keep rules use their existing policy.
 
+All 181 archived drafts with a revised check packed successfully in an offline replay. Each included native crops and full frames. The maximum was five matched crop pairs, twelve images and 3,442,480 bytes of base64-encoded images. The live comparison tests wording and crop evidence together.
+
+Rebuild the agreement report with `vite-node --script scripts/engine-eval/judgeAgreement.ts`, passing the original three calibration `--archive` roots in order and `--reference` for the existing vote directory. Add `--out` to read a bound clarified replay. Starting or resuming judge calls also requires `--send-dev-evidence` and the shared bench slot.
+
 ### Paired development replay
 
 `scripts/engine-eval/compare.ts --agreed-checks` reports the registered rubric, the agreed-checks result, per-type coverage and advisory disagreements. Pass and fail require matching binary Sol and Gemini labels. Each trial pair scores the same check IDs in both arms. When either delivered arm is contested, uncertain or missing a judge label on a check, that check leaves both denominators. Recorded nondelivery and terminal refusals still earn zero on otherwise scoreable checks. The comparison also reports three estimates on common trial support. Its two-family full-rubric reference treats a check as passing only when both families pass it and requires both labels on every delivered check. Trials with no scoreable checks remain visible in coverage.
+
+For the archived votes, pass `--judge-reference` and the same ordered `--judge-archive` roots alongside `--baseline` and `--combined`. The default uses the two family verdicts recorded in each arm’s receipts.
 
 The archived Main A and complete Main B at `26382ecbc` supplied 117 paired DEV trials over 30 tasks and 29 source photos. The replay used all three archived Sol and Gemini votes in the calibration receipt for each draft. It matched 347 of 414 check pairs on both arms, with 67 contested in at least one arm and zero missing or jointly uncertain. Every trial pair retained at least one check. Main A delivered 110 trials and Main B 103. Both delivered on 103 trial pairs across 27 source photos.
 
