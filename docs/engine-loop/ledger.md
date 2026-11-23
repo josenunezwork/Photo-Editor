@@ -1260,3 +1260,78 @@ Main A2 completed at the frozen-main registration `5e783236c`. The DEV archive r
 The queued candidate screen was removed without dispatch. The candidate spent $0 and opened no reservations. The scorer requires two complete, protocol-matched main archives. The screen, sequential development and standalone fresh qualification therefore remain unrun. The configured candidate limits were a shared $10 reservation ceiling, a $9 settled stop, four workers and 1,200 seconds per task. No private held-out folder was opened by this lane.
 
 The glass stop meets the latency and token limits in the local browser check. Scored Ready precision, development non-inferiority at −0.02, the fresh interval and uncontested-family drops remain unmeasured. Phase 3 has no keep decision.
+
+## Integrated v2 + Phase 3 candidate scoring plan, 2026-11-23
+
+The integrated candidate branch (`cx/v2int1`) combines the v2 framing, registry and measured removal pipeline with review-before-Ready, item 6 critic overviews and native detail crops, evaluator stop/resume (`e56ce74f4`), typed local skills with per-skill reporting (all `review-required`), measured multi-pane glass `cannot`, and the opt-in bounded verifier with five calibrated Sol checks gating Ready/repair (others advisory). The bounded verifier overview edge and character limits share `GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE` (1,024 px) and `GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT` (6,000,000 characters), and `EvalBudgetTracker.canReserve()` enforces `settledStopMicros`.
+
+### Offline proof
+
+- Node 24.20.0 `npm run typecheck` and `npm run typecheck:scripts` passed.
+- Offline Vitest suites (`scripts/engine-eval`, `scripts/generalImageWorker`, `src/automationRuntime/generalImage`, `src/lib/automation/generalImage`, `scripts/catalogue`) passed 5,200 of 5,203 tests on the initial run; after restoring the auto-merged `canReserve()` settled-stop guard, `scripts/engine-eval/eval.test.ts` (44/44) and `src/automationRuntime/generalImage/generalImageTaskController.operationPlan.test.ts` (29/29) passed. The one remaining mismatch is the pre-existing `methodLocalCatalog.test.ts` source-hash pin from v2 edits to `src/lib/marketplace/resample.ts` and `src/lib/selection/subjectBackgroundFill.ts`, left for `npm run pins` on landing.
+- All 16 Python helper unit tests passed (`test_bootstrap.py` 2/2, `test_lama_region.py` 6/6, `test_measured_mark_removal.py` 4/4, and `test_matting.py` 4/4 inside the offline `gimpshop/general-image-worker:cx-lama1-v4` container).
+- All four offline admission replays passed with zero paid calls: `replayOperationAdmission.ts` admitted 50/50 dev tasks (20/20 plans, 14/14 synthetic typed skills across all four skill kinds), `replayMarkRemovalAdmission.ts` admitted 12/12 marked dev cases, `replayLocalSkillCalibration.ts` replayed 149 DEV outputs / 11 observations from Main A2, and `replayBoundedVerifier.ts` packed 123/123 unique DEV outputs from Main A2 (31 single-call, 92 split-call, max 4 regions, 100% admission, 0 defects).
+- Chromium at 1,440 × 900 on the 4,000 × 4,000 (16 MP) Fishwife albacore shop photo exercised the loopback planner (`masked-tone`) and review-before-Ready critic accept (`ready` in 1.687 s, Keep in 1.181 s). Preview left History at 0; Keep added one editable `+0.5 EV` exposure adjustment with a native cast-shadow-separated mask (4,854,693 changed pixels, 0 exterior changes, 0 alpha changes, cast-shadow samples byte-exact); keyboard Undo restored the exported RGBA byte for byte and History to 0. Zero off-origin requests or paid calls occurred.
+
+### Tomorrow’s scoring commands
+
+Scoring compares this candidate against the expanded current-main pair pinned to `b0e43295ba774388f6318af8c9f5652271385261`. Main A2 is complete at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json` (protocol SHA-256 `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, dev fixture digest `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`, full fixture digest `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`). Complete a protocol-matched Main B2 `score.json` first, then run the three candidate phases below from a clean commit on `cx/v2int1` sharing one **$10.00 reservation cap** (`--budget-micros 10000000`) and **$9.00 settled stop** (`--settled-stop-micros 9000000`) with $0.50 per-edit reservations. Each phase supports clean stop/resume (exit code 75).
+
+```sh
+export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
+export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
+
+OUT="$PWD/.tmp/v2int1-score"
+PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
+MAIN_A2="/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json"
+MAIN_B2="/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/score.json"
+mkdir -p -m 700 "$OUT/heldout"
+
+COMMON=(
+  --baseline "$MAIN_A2" --baseline-noise "$MAIN_B2"
+  --comparison-main b0e43295ba774388f6318af8c9f5652271385261
+  --docker-image gimpshop/general-image-worker:cx-lama1-v4
+  --baseline-docker-image-id sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87
+  --extended-cohorts
+  --removal-dev "$PRIOR/cx-v2phase2b/removal-dev"
+  --near-miss-root "$PRIOR/codex/out/engbench18b.report"
+  --agy-judge --judge-cache "$OUT/score-judge-cache"
+  --operation-plan-effort medium --evaluate-local-skills --bounded-verifier
+  --budget-micros 10000000 --settled-stop-micros 9000000
+  --budget-ledger "$OUT/heldout/budget-ledger.json"
+  --image-cost-micros 500000 --image-provider openai --judge-provider codex-cli
+  --planner-provider codex-cli --planner-model gpt-6.2-sol --model-service-tier fast
+  --critic-provider codex-cli --critic-model gpt-6.2-sol
+  --concurrency 4 --task-timeout-sec 1200 --planner-turn-timeout-sec 600 --port 49321
+)
+
+# 1. Screen (promote before running sequential dev)
+python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+  --profile photo-editor --aliases openai -- \
+  env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
+  "${COMMON[@]}" --screen --out "$OUT/screen" --budget-scope v2int1-screen
+
+# 2. Sequential development (proceed to fresh qualification only on dev efficacy)
+python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+  --profile photo-editor --aliases openai -- \
+  env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
+  "${COMMON[@]}" --score --dev-only --out "$OUT/dev" --budget-scope v2int1-dev
+
+# 3. Fresh held-out qualification (standalone dual-judge fresh cohort)
+python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+  --profile photo-editor --aliases openai -- \
+  env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
+  "${COMMON[@]}" --qualify-heldout --out "$OUT/fresh/heldout" --budget-scope v2int1-fresh
+```
+
+### Keep rule
+
+Accept this integrated candidate only if all of the following hold on the protocol-matched A2/B2 score:
+
+- **Fresh held-out gain:** the paired 90% photo-bootstrap lower bound on `heldout-fresh` lies strictly above zero (`outcome: "qualified"`).
+- **No unexplained family regression:** zero family regression alarms in development or fresh cohorts, except confirmed judge noise on byte-identical outputs (`catalogueAgainstA2AndB2[0].judgeNoiseOnIdenticalOutputs`).
+- **Matched-draft non-inferiority:** the both-delivered paired difference is not below **−0.02** rubric points.
+- **Validity and spend bounds:** ≤ 5% terminal model or transport refusals, zero open reservations, zero fail-closed charges, no single edit settling above $0.50, and combined spend within the $10 reservation cap / $9 settled stop. Typed local skills remain `review-required` until individual skill coverage and agreement satisfy their separate promotion rule.
