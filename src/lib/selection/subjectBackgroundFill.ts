@@ -64,6 +64,8 @@ export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
   readonly targetFill?: number;
   /** Saved methods render the same placement that their editable layers use. */
   readonly transform?: LayoutTransform;
+  /** Attached cast-shadow pixels independently separated from the placement matte. */
+  readonly castShadow?: Size & { readonly alpha: Uint8Array; readonly backdrop: readonly [number, number, number] };
 }
 
 export interface FramedSubjectResult {
@@ -568,6 +570,7 @@ function applyShadowToBackground(
   width: number,
   height: number,
   allowNearBottom = false,
+  castDarkening?: Uint8Array,
 ): Uint8Array {
   const n = width * height;
   const footprint = new Uint8Array(n);
@@ -581,15 +584,17 @@ function applyShadowToBackground(
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
       const rawDark = darkening[i]!;
-      if (rawDark <= 0 || alpha[i]! >= 0.999) continue;
+      const cast = castDarkening ? Math.max(castDarkening[i * 3]!, castDarkening[i * 3 + 1]!, castDarkening[i * 3 + 2]!) / 255 : 0;
+      if (Math.max(rawDark, cast) <= 0 || alpha[i]! >= 0.999) continue;
       const fadeX = Math.min(smoothstep(borderFade * 0.6, borderFade * 1.5, x), smoothstep(borderFade * 0.6, borderFade * 1.5, width - 1 - x));
       const d = rawDark * fadeX * fadeY;
-      if (d <= SHADOW_FOOTPRINT_MIN) continue;
+      if (Math.max(d, cast) <= SHADOW_FOOTPRINT_MIN) continue;
       footprint[i] = 1;
       const a = alpha[i]!, p = i * 4;
       for (let c = 0; c < 3; c += 1) {
         const fgLin = SRGB8_TO_LINEAR[foreground[p + c]!]!;
-        const shadowedBg = bgLin[c]! * (1 - d);
+        const channelDrop = castDarkening?.[i * 3 + c] ?? 0;
+        const shadowedBg = bgLin[c]! * (1 - Math.max(d, channelDrop / 255));
         rgba[p + c] = encodeLinear(a * fgLin + (1 - a) * shadowedBg);
       }
     }
@@ -888,8 +893,8 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength, input.allowNearBottomShadow === true);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, input.allowNearBottomShadow);
-  } else if (shadow === 'keep' && sweep) {
-    const filterStrokes = input.filterStudioShadowStrokes === true;
+  } else if (shadow === 'keep' && (sweep || input.castShadow)) {
+    const filterStrokes = !!sweep && input.filterStudioShadowStrokes === true;
     const half = new Uint8Array(dn);
     for (let i = 0; i < dn; i += 1) if (outAlpha[i]! >= 0.25) half[i] = 1;
     const distSq = squaredDistanceTransform(half, dw, dh);
@@ -899,9 +904,12 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     );
     const maxReach = Math.max(8, Math.round(placedLongest * 0.065));
     const darkening = new Float32Array(dn);
+    const cast = input.castShadow;
+    const castDarkening = cast ? new Uint8Array(dn * 3) : null;
     const srgbDrop = filterStrokes ? new Float32Array(dn) : null;
     const bPix = new Float64Array(3);
-    const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
+    const deadband = Math.max(0.018, ((sweep?.noiseSigma ?? 0) * 2.0) / 255);
+    if (cast) bPix.set(cast.backdrop);
 
     for (let dy = 0; dy < dh; dy += 1) {
       const sy = Math.round((dy + 0.5 - transform.translateY) / transform.scale - 0.5);
@@ -911,18 +919,22 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       const grounding = input.refractiveTrimap
         ? smoothstep(0.92, 1, (sy - sourceBbox.y) / sourceBbox.height) : 1;
       if (grounding === 0) continue;
-      const wy = Math.min(sweep.height - 1, Math.floor((sy + 0.5) * sweep.height / sh));
+      const wy = sweep ? Math.min(sweep.height - 1, Math.floor((sy + 0.5) * sweep.height / sh)) : 0;
       for (let dx = 0; dx < dw; dx += 1) {
         const di = dy * dw + dx;
-        if (outAlpha[di]! >= 0.5) continue;
+        if (outAlpha[di]! >= (cast ? 0.999 : 0.5)) continue;
         const d = Math.sqrt(distSq[di]!);
-        if (d > maxReach) continue;
+        if (d > maxReach && !cast) continue;
         const sx = Math.round((dx + 0.5 - transform.translateX) / transform.scale - 0.5);
         if (sx < 0 || sx >= sw) continue;
-        const wx = Math.min(sweep.width - 1, Math.floor((sx + 0.5) * sweep.width / sw));
-        const wi = wy * sweep.width + wx;
-        if (!filterStrokes && !sweep.sweepShadow[wi]) continue;
-        sampleStudioSweepAt(sweep, wx, wy, bPix);
+        const wx = sweep ? Math.min(sweep.width - 1, Math.floor((sx + 0.5) * sweep.width / sw)) : 0;
+        const isSweepShadow = sweep?.sweepShadow[wy * sweep.width + wx];
+        const castX = cast ? Math.floor((sx + 0.5) * cast.width / sw) : 0;
+        const castY = cast ? Math.floor((sy + 0.5) * cast.height / sh) : 0;
+        const castCoverage = cast ? cast.alpha[castY * cast.width + castX]! / 255 : 0;
+        if (d > maxReach && !castCoverage) continue;
+        if (!filterStrokes && !isSweepShadow && !castCoverage) continue;
+        if (sweep) sampleStudioSweepAt(sweep, wx, wy, bPix);
         const sp = (sy * sw + sx) * 4;
         let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
         for (let c = 0; c < 3; c += 1) {
@@ -936,11 +948,17 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
           const pLum = 0.299 * rgba[sp]! + 0.587 * rgba[sp + 1]! + 0.114 * rgba[sp + 2]!;
           if (bLum > pLum) srgbDrop[di] = bLum - pLum;
         }
-        if (!sweep.sweepShadow[wi]) continue;
-        if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
-        const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
+        if (castDarkening && castCoverage) {
+          for (let c = 0; c < 3; c += 1) {
+            const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
+            const transmission = SRGB8_TO_LINEAR[rgba[sp + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
+            castDarkening[di * 3 + c] = Math.round(255 * Math.max(0, 1 - transmission) * cleanFade * castCoverage);
+          }
+        }
+        if (outAlpha[di]! >= 0.5 || !isSweepShadow || rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
+        const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
         darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
       }
     }
@@ -959,7 +977,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       });
       shadowStrokeDetected = filtered.shadowStrokeDetected;
     }
-    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
+    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false, castDarkening ?? undefined);
   }
 
   const result = {

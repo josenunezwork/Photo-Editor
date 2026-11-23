@@ -550,3 +550,48 @@ export const ADDITIONAL_EVAL_TASKS: readonly EvalTaskDefinition[] = [
   ...existingTasks.map(task => retiredHoldoutIds.has(task.id) ? { ...task, split: 'dev' as const } : task),
   ...newHoldout,
 ];
+
+const frameRouteRequests = [
+  ['square', 'Make it square. Center the product with even margins.', 1000, 1000],
+  ['large-white', 'Make it 2000 × 2000 on white.', 2000, 2000],
+  ['portrait', 'Make it a 4:5 portrait. Center the product. Resize to 800 × 1000.', 800, 1000],
+  ['extend', 'Extend the background to fill a square. Make it 1000 × 1000.', 1000, 1000],
+  ['gray', 'Change the background to light gray.', 1000, 1000],
+  ['padding', 'Give it a 1200 × 900 landscape crop.', 1200, 900],
+] as const;
+
+const frameRouteDevPhotos = [
+  'lockers/94-vented-double-tier-3wide-72365gy-u_f.jpg',
+  'mailboxes/06-traditional-mailbox-decorative-vertical-style.jpg',
+  'mailboxes/13-vertical-mailbox-6-doors-recessed-mounted-usps-access.jpg',
+  'mailboxes/14-thumb-latch-for-aluminum-mailbox-door.jpg',
+  'mailboxes/19-regency-decorative-cbu-includes-cbu-pedestal-cbu-top-and-ped.jpg',
+  'mailboxes/37-cluster-box-unit-pedestal-base-cover.jpg',
+] as const;
+
+const frameRouteFreshPhotos = ['H13-1.jpg', 'H15-1.jpg', 'H17-1.png', 'H16-1.jpg', 'H14-1.jpg', 'H18-1.png'] as const;
+
+function frameRouteTasks(split: EvalTaskSplit): readonly EvalTaskDefinition[] {
+  const fresh = split === 'heldout';
+  return frameRouteRequests.map(([name, prompt, width, height], index) => {
+    const backgroundOnly = name === 'gray';
+    return defineTask({
+      id: `${fresh ? 'H' : 'D'}-frame-${name}`, split, set: 'everyday', category: backgroundOnly ? 'background' : 'framing',
+      photos: fresh ? HOLDOUT_FIXTURE_PREFIX + frameRouteFreshPhotos[index]! : frameRouteDevPhotos[index]!,
+      prompt, cropBoxes: [], paidCallCap: 1,
+      measures: [size(width, height), ...(name === 'large-white' ? [white()] : [])],
+      checks: [
+        `The delivered canvas is exactly ${width} × ${height} pixels.`,
+        backgroundOnly ? 'The backdrop is a clean, consistent light gray and the original framing is preserved.'
+          : name === 'large-white' ? 'The whole product is centered on a clean opaque white backdrop.'
+          : name === 'extend' ? 'The backdrop extends naturally to fill the square with no patch edge or blank corners.'
+          : 'The whole product is visible and the opposing gutters are balanced on each axis.',
+        'The original product proportions, perspective, finish, hardware and existing branding remain intact.',
+      ],
+    });
+  });
+}
+
+export const FRAMING_ROUTE_TASKS = [...frameRouteTasks('dev'), ...frameRouteTasks('heldout')];
+const framingRouteIds = new Set(FRAMING_ROUTE_TASKS.map(({ id }) => id));
+export const isFramingRouteTask = (task: EvalTaskDefinition): boolean => framingRouteIds.has(task.id);

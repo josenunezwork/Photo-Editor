@@ -37,6 +37,19 @@ it('reuses the registered three-repeat pair and restricts a screen to one dev re
   expect(() => parseCliArgs(['--screen', ...args, '--only', 'T2-composite'])).toThrow('registered cohorts');
 });
 
+it('registers matched framing arms without accepting an unpaired candidate screen', () => {
+  const args = ['--out', '/tmp/framing', '--budget-micros', '6000000', '--settled-stop-micros', '5000000', '--docker-image', 'toolkit', '--agy-judge'];
+  expect(parseCliArgs(['--score', '--register-framing-main', ...args])).toMatchObject({ framingMain: true, framingBaselines: null, settledStopMicros: 5_000_000 });
+  const paired = ['--screen', ...args, '--baseline', '/tmp/standard-a', '--baseline-noise', '/tmp/standard-b'];
+  expect(() => parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a'])).toThrow('both registered framing');
+  expect(parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a', '--framing-baseline-noise', '/tmp/framing-b']).framingBaselines)
+    .toEqual(['/tmp/framing-a', '/tmp/framing-b']);
+  expect(() => parseCliArgs([...paired, '--comparison-main', 'main'])).toThrow('a full main revision');
+  const revision = 'a'.repeat(40);
+  expect(parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a', '--framing-baseline-noise', '/tmp/framing-b', '--comparison-main', revision]).comparisonMain)
+    .toBe(revision);
+});
+
 it('locks look boundaries to drained repeat groups and keeps catalogue photos together', async () => {
   const { tasks } = await devTasks();
   const items = planEvalQueueItems(tasks, plan);

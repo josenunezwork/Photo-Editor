@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
 import { classifyTaskTier, devTierRegistry, parseTaskPassCounts, tieredCandidateItems } from './taskTiers';
+import { FRAMING_ROUTE_TASKS, evalTaskSplit, isFramingRouteTask } from './taskSets';
+import { planScoreStages, scoreRandom } from './sequentialScore';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS } from './types';
 
@@ -41,4 +43,22 @@ it('screens signal and variable frontier tasks and repeats only variable non-can
   expect(sequential.some(item => item.task.id === 'T6-badge-55')).toBe(false);
   expect(screen.filter(item => item.task.id === 'E15-ten-photo-catalogue')).toHaveLength(10);
   expect(groupEvalDispatch(sequential).filter(group => group.setKey?.startsWith('E15')).map(group => group.photos.length)).toEqual([10, 10, 10]);
+});
+
+it('runs each registered framing case three times even when both main arms agree', async () => {
+  const { tasks } = await loadEvalTaskSelection('scripts/engine-eval/tasks.json', EVAL_TASK_SETS, 'dev');
+  const extension = FRAMING_ROUTE_TASKS.filter(task => evalTaskSplit(task) === 'dev');
+  expect(extension).toHaveLength(6);
+  expect(new Set(extension.flatMap(task => task.photoPaths)).size).toBe(6);
+  const options = { repeats: 3, only: null, runTag: null, runTags: null, repeatOnly: null, repeatTag: 'r2' };
+  const tiers = devTierRegistry(planEvalQueueItems(tasks, options));
+  const staged = tieredCandidateItems(planEvalQueueItems([...tasks, ...extension], options), tiers, extension.map(task => task.id));
+  const screen = planScoreStages(groupEvalDispatch(staged.screen), 'screen', scoreRandom(60984));
+  const dispatched = screen.flatMap(stage => stage.groups.flatMap(group => group.photos));
+  expect(dispatched.filter(item => isFramingRouteTask(item.task))).toHaveLength(18);
+  expect(dispatched.filter(item => !isFramingRouteTask(item.task)).every(item => item.runTag === 'r1')).toBe(true);
+  expect(staged.sequential.filter(item => isFramingRouteTask(item.task))).toHaveLength(18);
+  const fresh = FRAMING_ROUTE_TASKS.filter(task => evalTaskSplit(task) === 'heldout');
+  expect(fresh.map(task => task.prompt)).toEqual(extension.map(task => task.prompt));
+  expect(fresh.every(task => task.photoPaths[0]!.startsWith('holdout-fixtures/'))).toBe(true);
 });

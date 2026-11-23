@@ -24,6 +24,8 @@ import {
   parseCompareCliArgs,
 } from './compare';
 import { readImageRgba, writePngRgba } from './imageIo';
+import { buildEvalReport } from './report';
+import { FRAMING_ROUTE_TASKS } from './taskSets';
 import {
   DEFAULT_MATRIX_CONFIGS,
   aggregateConfigMetrics,
@@ -94,6 +96,19 @@ it('reports one-round forecast closures only when the next review evaluated them
 });
 
 describe('EvalBudgetTracker', () => {
+  it('stops new reservations at the settled limit while prior work can settle under the hard cap', () => {
+    const tracker = new EvalBudgetTracker({ budgetMicros: 6_000_000, settledStopMicros: 5_000_000 });
+    const settled = tracker.reserve({ taskRunId: 'settled', kind: 'image-edit', holdMicros: 5_000_000 });
+    const pending = tracker.reserve({ taskRunId: 'pending', kind: 'image-edit', holdMicros: 500_000 });
+    tracker.settle(settled, 5_000_000);
+    const next = { taskRunId: 'next', kind: 'image-edit' as const, holdMicros: 500_000 };
+    expect(tracker.canReserve(next.holdMicros)).toBe(false);
+    expect(() => tracker.reserve(next)).toThrow('Settled spend reached');
+    tracker.settle(pending, 80_000);
+    expect(tracker.settledMicros()).toBe(5_080_000);
+    expect(tracker.heldMicros()).toBe(0);
+  });
+
   it('blocks before a call whose hold would push settled + held over the hard cap', () => {
     const tracker = new EvalBudgetTracker({ budgetMicros: 8_000_000 });
     const c1 = tracker.reserve({ taskRunId: 'T1', kind: 'image-edit', holdMicros: 1_500_000, taskImageCap: 3 });
@@ -180,6 +195,30 @@ describe('EvalBudgetTracker', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('writes development evidence for a case registered without crop coordinates', async () => {
+  const outRoot = await mkdtemp(join(tmpdir(), 'engine-eval-uncropped-'));
+  try {
+    const task = FRAMING_ROUTE_TASKS[0]!;
+    const runKey = task.id;
+    const dir = `runs/${runKey}`;
+    const sourceFile = `${dir}/source.png`, resultFile = `${dir}/result.png`;
+    const image = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) };
+    await mkdir(join(outRoot, dir), { recursive: true });
+    await Promise.all([
+      writePngRgba(join(outRoot, sourceFile), image),
+      writePngRgba(join(outRoot, resultFile), image),
+      writeFile(join(outRoot, `${dir}.json`), JSON.stringify({ sourceFile, resultFile, judge: null,
+        measures: [{ id: 'size', kind: 'size', value: 0, unit: 'px', score: 1 }] })),
+    ]);
+    await buildEvalReport({ outRoot, items: [{ task, runKey, runTag: null, photoIndex: 0 }],
+      budget: new EvalBudgetTracker().snapshot(), dryRun: false, stopReason: null });
+    expect((await readFile(join(outRoot, 'report.md'), 'utf8'))).toContain('Source crop · Center of source');
+    expect(await readImageRgba(join(outRoot, `crops/${runKey}-source.png`))).toMatchObject({ width: 4, height: 4 });
+  } finally {
+    await rm(outRoot, { force: true, recursive: true });
+  }
 });
 
 describe('parseEvalTaskFile', () => {

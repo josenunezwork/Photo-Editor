@@ -156,7 +156,10 @@ async function writeWeakestCrops(outRoot: string, weakest: ReturnType<typeof wea
     const source = await readImageRgba(join(outRoot, record!.sourceFile));
     const result = await readImageRgba(join(outRoot, record!.resultFile!));
     const worst = [...record!.measures ?? []].filter(check => check.crop).sort((a, b) => a.score - b.score)[0];
-    const sourceBox = item.task.cropBoxes.find(box => box.label === worst?.crop) ?? item.task.cropBoxes[0]!;
+    const sourceBox = item.task.cropBoxes.find(box => box.label === worst?.crop) ?? item.task.cropBoxes[0] ?? {
+      label: 'Center of source', x: Math.floor(source.width / 4), y: Math.floor(source.height / 4),
+      width: Math.ceil(source.width / 2), height: Math.ceil(source.height / 2),
+    };
     const cleanFrame = ['framing', 'catalogue', 'straighten', 'background'].includes(item.task.category);
     const margin = record!.measures?.find(check => check.kind === 'margin')?.details;
     const resultBox = cleanFrame && margin

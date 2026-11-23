@@ -321,6 +321,7 @@ export interface EvalTaskRunRecord {
   }>;
   readonly firstDraftMs?: number | null;
   readonly firstDraftKind?: 'progressive' | 'selected' | null;
+  readonly onDeviceFrame?: true;
   readonly finalMs?: number | null;
   readonly dryRun: boolean;
   readonly startedAt: string;

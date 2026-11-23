@@ -4,6 +4,7 @@ import {
   DETECTABLE_DIFFERENCE_MULTIPLIER, pairedPhotoDifferences, photoDifferenceStats, type PhotoDifference, type RubricObservation,
 } from './score';
 import type { AssumedCanaryScore } from './taskTiers';
+import { isFramingRouteTask } from './taskSets';
 
 export const PRACTICAL_RUBRIC_GAIN = 0.05;
 const CENTRAL_90_CRITICAL = 1.644853627;
@@ -55,8 +56,9 @@ export function planScoreStages<T extends TrialGroup>(
   const stages: ScoreStage<T>[] = [];
   let count = 0;
   let nextLook = 0;
-  for (const repeat of mode === 'screen' ? ['r1'] : repeats) {
-    const round = groups.filter(group => group.photos[0]!.runTag === repeat);
+  for (const repeat of repeats) {
+    const round = groups.filter(group => group.photos[0]!.runTag === repeat
+      && (mode !== 'screen' || repeat === 'r1' || isFramingRouteTask(group.photos[0]!.task)));
     let batch: T[] = [];
     for (const group of mode === 'heldout' ? round : shuffled(round, random)) {
       batch.push(group);
