@@ -87,7 +87,7 @@ Read this before starting an engine lane. Each entry says what was tried, what h
 ## Rules these lessons produced
 
 - Score every engine change on dev plus held-out against a protocol-matched main run, with one bench at a time. Use the paired rubric rule in the ledger.
-- Use resume-from-saved-state for cheap development checks; keep the accept or reject score a fresh full run.
+- Use saved engine state for cheap development checks. Start each acceptance score with a fresh output and budget scope. If it is interrupted, resume from its own verified receipts with the same pinned inputs and ledger.
 - Replay generated structures and new request shapes offline before paying for a score.
 - Calibrate the verifier (critic, checklist, measured checks) against the judge before adding search.
 - No mechanical quality stops; safety limits (allowance, consent, Stop, time limit, paid-call cap) stay and are named in the result when they end a run.
