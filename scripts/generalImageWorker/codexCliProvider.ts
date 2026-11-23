@@ -55,6 +55,7 @@ export interface CodexCliGeneralImageProviderOptions {
   readonly executablePath?: string;
   readonly workerId: string;
   readonly routes?: CodexCliRouteConfiguration;
+  readonly operationPlanEffort?: 'low' | 'medium';
   /** Planner/critic speed tier: fast (default; maps to codex service_tier="ultrafast") or default (standard). */
   readonly serviceTier?: CodexCliServiceTier;
   readonly maxRepairCallsPerTask?: number;
@@ -148,7 +149,8 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       signal = AbortSignal.any([signal, closing.signal]);
       const route = request.routing.route;
       if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new UnsentModelTurnError('provider-refused');
-      const selected = policy[route], { model, effort } = routes[route];
+      const selected = policy[route], { model } = routes[route];
+      const effort = request.operationScene ? options.operationPlanEffort ?? routes[route].effort : routes[route].effort;
       const reservedMicros = selected.maxCostMicrosPerCall;
       if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new UnsentModelTurnError('provider-refused', null, 'codex-cli:allowance', 'allowance-exhausted');
       if (inFlight >= policy.maxConcurrentModelCalls) throw new UnsentModelTurnError('provider-refused');

@@ -228,6 +228,17 @@ describe('Codex CLI planner/critic backend with injected process results', () =>
     expect(result).toBeInstanceOf(GeneralImageModelTurnError); expect((result as GeneralImageModelTurnError).reason).toBe('wrong-role');
     expect((result as GeneralImageModelTurnError).receipt).toMatchObject({ route: 'expert-critic', model: 'gpt-fixture-expert', usage: { estimatedCostMicros: 0 } });
   });
+  it('changes effort only for the typed plan turn and leaves its legacy fallback at routine effort', async () => {
+    const provider = backend({ operationPlanEffort: 'medium' });
+    const size = { width: 1, height: 1 };
+    const typed = { ...request, shareEvidence: true, planAllowed: false,
+      operationScene: { native: size, working: size, backdrop: 'uncertain', subject: null, tilt: null,
+        corners: [], logoReference: false, upscale: false } } satisfies GeneralImageModelRequest;
+    vi.mocked(runCodexCliProcess).mockResolvedValueOnce(success(stream({ proposal: { kind: 'operation-cannot' } })));
+    await provider.propose(typed, signal());
+    await provider.propose(request, signal());
+    expect(vi.mocked(runCodexCliProcess).mock.calls.map(([input]) => input.effort)).toEqual(['medium', 'low']);
+  });
   it.each([
     ['another policy', { ...request, routingPolicyId: 'f'.repeat(64) }],
     ['a planner on a critic route', turn('planner', 'critic')],

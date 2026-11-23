@@ -61,6 +61,7 @@ export interface GeneralImageLauncherBackendConfiguration {
   readonly imageBestOf?: number;
   readonly originalReference?: boolean;
   readonly model?: string;
+  readonly operationPlanEffort?: 'low' | 'medium';
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly maxRepairCallsPerTask: number;
   readonly maxConcurrentModelCalls: number;
@@ -144,6 +145,10 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const imageBestOf = rawBestOf === null ? null : Number(rawBestOf);
   if (imageBestOf !== null && (!Number.isSafeInteger(imageBestOf) || imageBestOf < 1 || imageBestOf > IMAGE_EDIT_BEST_OF_MAX_ARMS)) throw new Error('Invalid --image-best-of value.');
   if (imageBestOf !== null && imageBestOf >= 2 && (imageProvider !== 'gemini' || imageCost === null || originalReference === 'enabled')) throw new Error('Best-of image edit requires an admitted Gemini image service.');
+  const operationPlanEffort = stringArgument('--operation-plan-reasoning-effort');
+  if (operationPlanEffort !== null && (plannerProvider !== 'codex-cli' || operationPlanEffort !== 'low' && operationPlanEffort !== 'medium')) {
+    throw new Error('Operation plan effort requires a Codex CLI planner and low or medium effort.');
+  }
   const reasoningEffort: Record<string, string> = {};
   for (const route of ['routine', 'repair', 'critic', 'expert-critic'] as const) {
     const value = stringArgument(`--${route}-reasoning-effort`);
@@ -168,6 +173,7 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const configuration: GeneralImageLauncherBackendConfiguration = {
     ...(Object.keys(reasoningEffort).length ? { reasoningEffort: reasoningEffort as GeneralImageRoutingConfiguration['reasoningEffort'] } : {}),
     plannerProvider,
+    ...(operationPlanEffort === null ? {} : { operationPlanEffort }),
     ...(plannerExecutable === null ? {} : { plannerExecutable }),
     ...(plannerExecutableProfile === null ? {} : { plannerExecutableProfile }),
     ...(criticProvider === undefined ? {} : { criticProvider }),
@@ -230,6 +236,7 @@ function createSingleModelBackend(options: Readonly<{
   readonly fetcher?: typeof fetch;
   readonly plannerModel?: string;
   readonly criticModel?: string;
+  readonly operationPlanEffort?: 'low' | 'medium';
   readonly reasoningEffort?: GeneralImageRoutingConfiguration['reasoningEffort'];
   readonly executable?: string;
   readonly executableProfile?: Readonly<{ bytes: number; sha256: string; versionLine?: string }>;
@@ -262,6 +269,7 @@ function createSingleModelBackend(options: Readonly<{
   if (options.provider === 'codex-cli') {
     return createCodexCliGeneralImageProviderBackend({
       ...cli,
+      operationPlanEffort: options.operationPlanEffort,
       onDiagnostic: ({ appServerFailures }) => {
         for (const { failure, protocolFailure, dispatched } of appServerFailures) {
           process.stderr.write(`Codex app-server attempt failed ${JSON.stringify({ failure, protocolFailure, dispatched })}\n`);
@@ -323,6 +331,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       plannerModel: configuration.model,
       criticModel: configuration.criticModel ?? configuration.model,
       reasoningEffort: singleEfforts,
+      operationPlanEffort: configuration.operationPlanEffort,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
       modelServiceTier: configuration.modelServiceTier,
@@ -352,6 +361,7 @@ export function createGeneralImageLauncherBackend(configuration: GeneralImageLau
       plannerModel: configuration.model,
       criticModel: configuration.model,
       reasoningEffort: plannerEfforts && Object.keys(plannerEfforts).length > 0 ? plannerEfforts : undefined,
+      operationPlanEffort: configuration.operationPlanEffort,
       executable: configuration.plannerExecutable,
       executableProfile: configuration.plannerExecutableProfile,
       modelServiceTier: configuration.modelServiceTier,
