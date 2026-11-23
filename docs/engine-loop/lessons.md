@@ -91,3 +91,31 @@ Read this before starting an engine lane. Each entry says what was tried, what h
 - Replay generated structures and new request shapes offline before paying for a score.
 - Calibrate the verifier (critic, checklist, measured checks) against the judge before adding search.
 - No mechanical quality stops; safety limits (allowance, consent, Stop, time limit, paid-call cap) stay and are named in the result when they end a run.
+
+## 8. LaMa local inpainting as a planner tool (lama1, 2026-11-22)
+
+**Result:** not promoted. The dev screen's clipped gain was −0.0065 against a +0.0081 promotion threshold; overlay text +0.030 [−0.047, +0.139] and badge +0.056 [0.000, +0.111], neither beyond noise. Offline, on nine shop photos with synthetic marks, it was far better than the current local routes: masked RGB error 48.78 → 6.11 for text and 23.36 → 7.39 for badges, all exterior bytes preserved, median 2.04 s, 311 MiB peak at 512 px. Branch `cx/lama1` (image `cx-lama1-v4`, SHA-pinned weights) is kept.
+
+**Likely reasons**
+- The planner seldom chose it: no badge trial called LaMa. Offering a better tool to a planner that does not pick it does not move the score.
+- The screen has few removal trials (7 overlay, 3 badge), so a real per-edit gain is under the detectable difference.
+- Some grille openings and small hardware detail came back less faithful; the judge may weigh those.
+
+**Watch for**
+- A tool that wins offline but is used in only a few trials. Count calls per family before scoring.
+- Reuse it as a deterministic executor (v2 registry `remove-corner-mark`, Phase 3 `remove-margin-text`) where routing does not depend on the planner choosing it, and score it on removal-heavy cases with repeats.
+
+## 9. Standard/Deep limits and a per-family helper manual (limits1, 2026-11-22)
+
+**Result:** not kept. Dev screen +0.0425 and sequential dev +0.0632 against the A/B pair, but against item 6 (now main) −0.0281 [−0.0696, +0.0286], so non-inferiority within 0.02 is unproven. Fresh held-out +0.0240 [−0.0161, +0.0619], inconclusive. Call-limit exits fell from 9 to 0 and time-limit exits rose from 0 to 13. Calls per photo fell from 8.13 to 6.47. Scored code is at `121e7df69` on `cx/limits1`.
+
+**Likely reasons**
+- Raising the call cap moved runs from the call limit to the time limit. The loop's length, not the cap, is the cost.
+- Comparing against the registered A/B pair flattered it. The right comparator is the current main (item 6).
+
+**Keep from it**
+- The per-family helper manual cut planner text by 23–55% (63.1 kB to 12.8–42.1 kB) with no sign of harm. Reuse it in v2's plan call rather than re-scoring it on the old loop.
+
+**Watch for**
+- A limit change that only moves which limit ends the run.
+- Scoring a change against an older baseline when main has moved.

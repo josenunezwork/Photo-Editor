@@ -1071,3 +1071,32 @@ Node 24.20.0 typecheck passed. The full controller and worker Vitest folders pas
 Qualification remains open. The three-family gate was unavailable, so the paid screen and sequential score stayed unstarted and the fresh cohort stayed closed. A separate subscription-only Sol/Gemini diagnostic waited behind the shared bench slot and was stopped before dispatch. Paid image spend was $0. Ready precision, quality non-inferiority, uncontested family regressions and the fresh paired interval are unmeasured. The keep rule is unproven.
 
 The score runner has no `--qualify-heldout` option. Its sequential route opens the fresh cohort at DEV efficacy when `--agy-judge` and a registered `--heldout-gemini-replay` path are supplied. The candidate score protocol records the bounded verifier opt-in independently of the baseline protocol.
+## Item 6 critic evidence on fresh held-out photos, 2026-11-22
+
+The frozen critic candidate `c4c5b53a3` scored at `212d9f149` after the merge of main `4b4ad161d`. Its larger overviews and native detail crops give the critic a view of small marks, repair boundaries and texture across local edits. The prior development run measured a Sol paired gain of +0.0445 with a 90% interval of [+0.0112, +0.0807].
+
+The evaluator's `--qualify-heldout` mode validated both registered baseline archives at `7207f2793`, their saved Gemini replay and the full fixture digest. It dispatched all 90 eligible fresh photo trials across 24 tasks and three repeats. There were zero fresh canary exclusions. Main A was the paired comparator. For both arms, conclusive measurements supplied the measured checks and every other check needed a pass from both Sol and Gemini. The evaluator ran four workers with a 1,200 s task limit and a 600 s planner-turn limit.
+
+| Fresh held-out measurement | Main A | Candidate |
+| --- | ---: | ---: |
+| Recorded photo trials | 90/90 | 90/90 |
+| Delivered photos | 48/90 | 48/90 |
+| All-request mean rubric | 0.3648 | 0.4046 |
+| Delivered-only mean rubric | 0.6840 | 0.7587 |
+| All checks passed | 15/90 | 17/90 |
+| Terminal model or transport refusals | 4/90 | 0/90 |
+| Critic turns | 223 | 200 |
+| Total critic seconds | 4,768.844 | 2,968.881 |
+| Engine model calls per photo trial | 5.956 | 5.756 |
+| Model calls per task repeat, including catalogue authoring | 7.528 | 7.278 |
+| Task repeats ending at the model-call limit | 0/72 | 7/72 |
+| Median first draft, seconds | 25.456 | 28.631 |
+| Mean percent of pixels outside target changed by more than 5, 27 observations per arm | 0.0133% | 0.0163% |
+| Paid image calls | 33 | 30 |
+| Settled image spend | $1.773619 | $1.649999 |
+
+The approximate detectable difference was 0.0573 rubric points at 80% power. The all-request paired gain was **+0.0472** with a **90% interval of [+0.0113, +0.0867]** across 30 distinct photos. Where both arms delivered, the paired gain was +0.1053 with a 90% interval of [+0.0323, +0.1771] across 16 distinct photos. **ACCEPT.** The all-request interval lies above zero and zero family regression alarms fired. Total critic time fell 37.7%. The prior development run reached the model-call limit on 1 baseline trial and 29 candidate trials.
+
+The completed run took 41m 26s from first photo start to final photo finish and 65m 26s including the slot wait and setup. The reservation cap was $5.00 and the settled stop was $4.00, with $0.50 reserved per edit. Peak settled plus open reservations was $3.432532. The largest settled edit was $0.079290, with zero open reservations and zero fail-closed charges at exit.
+
+The first launch stopped invalid at 16/90 terminal planner refusals and $0 spend. A synthetic probe reproduced a fork isolation failure before model dispatch because the disposable workspace inherited repository instructions. A private, isolated Git root for scratch let the existing isolation check pass. A fresh retry used the same scorer, engine and cap, and recorded 5% weekly Codex usage before dispatch. Per-task receipts and crop evidence remain in the private qualification archive.
