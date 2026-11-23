@@ -1075,3 +1075,18 @@ Native framing replay matched all 19 archived outputs byte for byte. The seven o
 Node 24.20.0 typecheck, all 1,084 controller tests, all 2,441 worker tests and 25 focused evaluator and rendering tests passed. Removing the new worker admission check for preview consent caused the targeted regression to fail. Restoring the check returned the worker suite to green.
 
 **Shipping remains unqualified.** The standard A/B archives at `7207f2793` precede the controller, worker and critic changes on the comparison main at `b0e43295b`. They fail the current-main lineage-and-source requirement. The supplemental framing and removal registrations cannot supply the full standard cohorts. Two replacement standard arms historically settled $8.822752 before any candidate scoring, already above this lane's $8 settled stop. The branch also predates main's standalone `--qualify-heldout` mode. No paid call was started and no private held-out data was inspected. Screen, sequential development, fresh qualification, post-review non-inferiority, live review cost and Ready precision remain unmeasured. The evaluator now records the selected measured route and the critic turn associated with its candidate, including a review that falls through to the existing planner.
+
+## Current main expanded registration, 2026-11-23
+
+The merge at `9b5cfe1a6` retains current main's larger critic overviews, native detail crops and saved Look identities alongside v2's single review before Ready. A measured draft stays visible and keepable while the critic checks it. The larger overviews support framing and enlargement across different output grids. Native detail crops support small marks, repair boundaries and finish preservation on a common grid.
+
+Main A2 finished from frozen engine `b0e43295ba774388f6318af8c9f5652271385261` and evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015`. The frozen commit changes only files under `scripts/engine-eval/`. The archive is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The candidate reader independently validated all 228 development receipts and their development fixture digest. The registration archive contains 108 complete fresh receipts. Each arm uses three repeats, four workers, a 1,200 s task limit, a 600 s planner-turn limit, Node 24.20.0 and Sol at ultrafast. It uses the candidate's development judging policy and Gemini plus Sol consensus on the fresh cohort.
+
+| Main A2 | Recorded | Delivered | All-request mean | All checks passed |
+| --- | ---: | ---: | ---: | ---: |
+| Development | 228/228 | 188 | 0.6265 | 93 |
+| Fresh | 108/108 | 55 | 0.3966 | 28 |
+
+Main A2 took approximately 4 h 46 min and settled $6.413661. The protocol SHA-256 is `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`. The development fixture digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`. The full fixture digest is `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`. The archive receipt digest is `27f067db6524a8bcfe71751079b3861ec56a7e1f7919c2e4eec8338e3c8baa6b`.
+
+The archived development catalogue audit reproduced the exact match on 10/10 source and output bindings against each old main arm. Judges disagreed for five pairs against Main A and seven against Main B, with no missing checks. The original catalogue alarm stays recorded as judge noise on identical results. The new evaluator records the same diagnostic against the expanded pair.

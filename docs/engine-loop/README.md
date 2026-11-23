@@ -46,6 +46,10 @@ Use `--extended-cohorts --removal-dev "$MARKED_DEV" --agy-judge` to include the 
 
 Use the same extended cohort arguments, both score archives and the pinned `--comparison-main` for the candidate. Run `--screen`, then `--score` for sequential development. After efficacy, `--qualify-heldout` starts a standalone run from the same candidate commit. It verifies the frozen main arms and uses the embedded fresh verdicts. The operator can share `qualification-summary.json` from the run parent. It contains cohort and family statistics, measured route costs and the catalogue identity audit.
 
+Main A2 is registered for engine `b0e43295ba774388f6318af8c9f5652271385261` using evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015` at local ref `refs/engine-eval/baselines/v2fix1b`. Its archive is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The protocol SHA-256 is `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, the development fixture digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the full fixture digest is `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`. Wait for a valid Main B2 `score.json` with the same identities before using the comparison pair. See [the registration receipt](ledger.md#current-main-expanded-registration-2026-11-23).
+
+The registered `MARKED_DEV` is `cx-v2phase2b/removal-dev` and the registered `NEAR_MISS_ROOT` is `codex/out/engbench18b.report`, both relative to `/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad`. Use those paths when reproducing the fixture digest.
+
 ## Weekly canary regression check
 
 Run on the revision under test from a clean worktree. Set `BASELINE4_REPORT` and `BASELINE5_REPORT` to the saved report roots, `WEEKLY_OUT` to a fresh local path and `WEEKLY_CAP_MICROS` to the authorized cap. Use the original near-miss drafts and fixtures. The command uses the frozen comparison pair so it can detect a regression after the engine on main changes.
