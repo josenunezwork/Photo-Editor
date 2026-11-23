@@ -50,6 +50,8 @@ Main A2 is registered for engine `b0e43295ba774388f6318af8c9f5652271385261` usin
 
 The registered `MARKED_DEV` is `cx-v2phase2b/removal-dev` and the registered `NEAR_MISS_ROOT` is `codex/out/engbench18b.report`, both relative to `/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad`. Use those paths when reproducing the fixture digest.
 
+Main B2's partial report is at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. The seven-hour cutoff stopped it at 83 of 228 development receipts, and it produced no `score.json`. A complete Main B2 registration on the same protocol is still required.
+
 ## Weekly canary regression check
 
 Run on the revision under test from a clean worktree. Set `BASELINE4_REPORT` and `BASELINE5_REPORT` to the saved report roots, `WEEKLY_OUT` to a fresh local path and `WEEKLY_CAP_MICROS` to the authorized cap. Use the original near-miss drafts and fixtures. The command uses the frozen comparison pair so it can detect a regression after the engine on main changes.
