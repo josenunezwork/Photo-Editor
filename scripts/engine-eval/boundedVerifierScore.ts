@@ -40,7 +40,7 @@ export function summarizeBoundedVerifierScore(
       .map(({ cohort, planned, matched, allRequests }) => ({ cohort, planned, matched, allRequests })),
   }));
   const glass = trials.flatMap(({ record }) => record?.terminalReason === 'glass-pane-limit' ? [record] : []);
-  const glassTokens = glass.map(record => tokenCount(record.plannerTurns));
+  const glassTokens = glass.flatMap(record => tokenCount(record.plannerTurns) ?? []);
   const turns = trials.flatMap(({ record }) => record?.plannerTurns.filter(turn => turn.boundedVerification) ?? []);
   return {
     ready: { eligible: ready.length, judged: withVerdicts.length, passing, precision: withVerdicts.length ? passing / withVerdicts.length : null },
@@ -48,7 +48,7 @@ export function summarizeBoundedVerifierScore(
     glass: {
       stopped: glass.length,
       maximumMs: glass.length ? Math.max(...glass.map(record => record.totalMs)) : null,
-      maximumTokens: glassTokens.length && glassTokens.every(tokens => tokens !== null) ? Math.max(...glassTokens as number[]) : null,
+      maximumTokens: glassTokens.length > 0 && glassTokens.length === glass.length ? Math.max(...glassTokens) : null,
     },
     verifier: {
       attempted: turns.length, answered: turns.filter(turn => turn.proposalKind === 'verification').length,

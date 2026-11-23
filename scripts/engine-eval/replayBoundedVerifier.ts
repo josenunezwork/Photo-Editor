@@ -2,6 +2,7 @@ import { mkdir, readFile, realpath, rename, writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { buildGeneralImageVerificationRequests, measureGeneralImageVerificationCoverage } from '@/automationRuntime/generalImage/generalImageBoundedVerification';
 import { GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, GENERAL_IMAGE_VERIFIER_MIN_ADMISSION, generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -64,7 +65,7 @@ async function dispatchDevelopmentReplay(archives: string[], replay: string, dir
   const actual = await realpath(directory);
   assertDevPath(actual);
   const backend = createCodexCliGeneralImageProviderBackend({
-    workerId: 'dev-verifier-replay', maxConcurrentModelCalls: 2,
+    workerId: 'dev-verifier-replay', maxConcurrentModelCalls: 1,
     routes: { critic: { model: GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, effort: 'low' } },
   });
   const abort = new AbortController();
@@ -94,9 +95,16 @@ async function dispatchDevelopmentReplay(archives: string[], replay: string, dir
       const start = performance.now();
       const prepared = await prepareBoundedVerifierReplay(output).catch(() => null);
       const requests = prepared?.requests ?? [];
-      const results = await Promise.allSettled(requests.map(request => backend.propose({
-        ...request, routingPolicyId: modelRouting.policyId, maxModelCostMicros: modelRouting.critic.maxCostMicrosPerCall,
-      }, abort.signal)));
+      const results: PromiseSettledResult<Awaited<ReturnType<typeof backend.propose>>>[] = [];
+      for (const request of requests) {
+        await delay(1_500, undefined, { signal: abort.signal });
+        try {
+          const value = await backend.propose({
+            ...request, routingPolicyId: modelRouting.policyId, maxModelCostMicros: modelRouting.critic.maxCostMicrosPerCall,
+          }, abort.signal);
+          results.push({ status: 'fulfilled', value });
+        } catch (error) { results.push({ status: 'rejected', reason: error }); }
+      }
       if (abort.signal.aborted) break;
       const checks = results.flatMap(result => result.status === 'fulfilled' && result.value.proposal.kind === 'verification'
         ? result.value.proposal.checks.map(({ id, result }) => ({ id, result })) : []);
