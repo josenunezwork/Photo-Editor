@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { resampleFramingRgba } from '@/lib/marketplace/resample';
+import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { generalImageRetainedFrameMatte, measureGeneralImageFramingMargins } from './framingRaster';
 import { readLocalFrameRequest } from './localFrameRequest';
-import { prepareLocalPhotoFrame, renderRetainedLocalPhotoFrame } from './localFrameRunner';
+import { executeLocalPhotoFrame, prepareLocalPhotoFrame, renderRetainedLocalPhotoFrame } from './localFrameRunner';
 import { separateFramingCastShadow } from './localFrameSubject';
 import { encodeGeneralImagePixels } from './pixels';
 
@@ -63,4 +65,65 @@ describe('framing a product with a cast shadow', () => {
     expect(readLocalFrameRequest('Make it a 4:5 portrait. Remove the badge.')).toBeNull();
     expect(readLocalFrameRequest('Make it 2000 × 2000 on white.')).toMatchObject({ size: { width: 2000, height: 2000 }, background: { kind: 'solid' } });
   });
+});
+
+it('uses the connected product for placement and retains an in-frame detached mark', () => {
+  const photo = studio(0, 0);
+  for (let y = 17; y < 25; y++) {
+    for (let x = 103; x < 113; x++) {
+      const i = y * photo.width + x;
+      photo.alpha[i] = 255;
+      photo.data.set([170, 12, 30, 255], i * 4);
+    }
+  }
+  const draft = executeLocalPhotoFrame(readLocalFrameRequest('Make it 220 × 220 on white.')!, photo, photo, {
+    matte: photo.alpha, workingAlpha: photo.alpha, working: photo, refractiveTrimap: false, sourceAlphaCutout: false,
+  })!;
+  expect(draft.frame.transform.centerX).toBe(102);
+  expect(draft.frame.transform.centerY).toBe(99);
+  const inset = executeLocalPhotoFrame(readLocalFrameRequest('Replace the background with light gray.')!, photo, photo, {
+    matte: photo.alpha, workingAlpha: photo.alpha, working: photo, refractiveTrimap: false, sourceAlphaCutout: false,
+  })!;
+  const anchor = (20 * photo.width + 108) * 4;
+  expect(inset.rgba.slice(anchor, anchor + 4)).toEqual(photo.data.slice(anchor, anchor + 4));
+});
+
+it('keeps an enlarged canvas at the requested size without enlarging the source product', () => {
+  const photo = studio(0, 0);
+  const draft = executeLocalPhotoFrame(readLocalFrameRequest('Make it 400 × 400 on white.')!, photo, photo, {
+    matte: photo.alpha, workingAlpha: photo.alpha, working: photo, refractiveTrimap: false, sourceAlphaCutout: false,
+  })!;
+  expect(draft.frame.requestedSize).toEqual({ width: 400, height: 400 });
+  expect(draft.frame.transform.scale).toBe(1);
+});
+
+it('integrates the destination footprint without averaging text strokes into adjacent pixels', () => {
+  const data = new Uint8Array(8 * 4 * 4).fill(255);
+  for (let y = 0; y < 4; y++) for (let x = 2; x < 4; x++) {
+    data.fill(0, (y * 8 + x) * 4, (y * 8 + x) * 4 + 3);
+  }
+  const transform = { scale: 0.5, translateX: 0, translateY: 0, canvas: { width: 4, height: 2 }, mode: 'centre' as const,
+    placedBox: { left: 0, top: 0, right: 4, bottom: 2 } };
+  expect([...resampleFramingRgba({ width: 8, height: 4, data }, transform)].filter((_, i) => i % 4 === 0))
+    .toEqual([255, 0, 255, 255, 255, 0, 255, 255]);
+});
+
+it('unmixes pale silhouette pixels and copies the enclosed light label onto a new backdrop', () => {
+  const width = 32, height = 32;
+  const rgba = new Uint8Array(width * height * 4).fill(255);
+  const subjectAlpha = new Uint8Array(width * height);
+  for (let y = 8; y < 24; y++) for (let x = 8; x < 24; x++) {
+    const i = y * width + x;
+    subjectAlpha[i] = x >= 13 && x <= 16 && y >= 13 && y <= 16 ? 200 : 255;
+    const byte = x === 8 ? 186 : x === 14 && y === 14 ? 229 : 40;
+    rgba.fill(byte, i * 4, i * 4 + 3);
+  }
+  const replacement = frameSubjectOnBackground({ width, height, rgba, subjectAlpha, background: [191, 191, 191], shadow: 'none',
+    preserveFramingDetail: true, targetSize: { width, height },
+    transform: { scale: 1, translateX: 0, translateY: 0, canvas: { width, height }, mode: 'centre',
+      placedBox: { left: 8, top: 8, right: 24, bottom: 24 } } }, false);
+  const at = (x: number, y: number) => replacement.rgba[(y * width + x) * 4];
+  expect(at(14, 14)).toBe(229);
+  expect(at(8, 11)).toBeLessThan(172);
+  expect(at(7, 11)).toBe(191);
 });

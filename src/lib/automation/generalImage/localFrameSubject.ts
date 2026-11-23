@@ -1,10 +1,25 @@
-import { dilate, erode, labelComponents } from '@/lib/marketplace/morphology';
+import { dilate, erode, labelComponents, nearestSiteIndex } from '@/lib/marketplace/morphology';
 import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
 import type { RgbaImage } from '@/lib/marketplace/types';
 
 interface FramingSubject {
   readonly alpha: Uint8Array;
   readonly castShadow: Uint8Array;
+}
+
+/** Keep connected product parts together. Comparable-size disconnected objects still count toward the frame. */
+export function framingProductMatte(alpha: Uint8Array, width: number, height: number): Uint8Array {
+  const solid = Uint8Array.from(alpha, value => Number(value >= 128));
+  const { components, labels } = labelComponents(solid, width, height, 8);
+  if (components.length < 2) return alpha;
+  const largest = components.reduce((max, part) => Math.max(max, part.pixels), 0);
+  const included = new Set(components.filter(part => part.pixels >= largest * 0.2).map(part => part.id));
+  if (included.size === components.length) return alpha;
+  const nearest = nearestSiteIndex(solid, width, height, 4);
+  return Uint8Array.from(alpha, (value, i) => {
+    const core = labels[i] || (nearest[i]! >= 0 ? labels[nearest[i]!] : 0);
+    return core && included.has(core) ? value : 0;
+  });
 }
 
 function supportedSpan(axis: Uint32Array): readonly [number, number] {

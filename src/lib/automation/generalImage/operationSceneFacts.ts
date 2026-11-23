@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, type GeneralImageOperationScene, 
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { sameFrameSize } from './framing';
+import { framingProductMatte } from './localFrameSubject';
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
 import type { GeneralImagePixels } from './types';
 
@@ -79,11 +80,17 @@ export function measureGeneralImageOperationScene(
   const matte = analysis.evidence.alpha;
   const sourceAlphaCutout = analysis.evidence.route === 'source-alpha';
   const refractiveTrimap = analysis.evidence.route === STUDIO_GLASS_SUBJECT_ROUTE;
-  const subject = matte && wholeProductBounds(matte, working);
+  const tight = matte && analysis.workingAlpha && wholeProductBounds(
+    framingProductMatte(analysis.workingAlpha, analysis.working.width, analysis.working.height), analysis.working);
+  const subject = tight ? {
+    x: Math.floor(tight.x * working.width / analysis.working.width), y: Math.floor(tight.y * working.height / analysis.working.height),
+    width: Math.ceil((tight.x + tight.width) * working.width / analysis.working.width) - Math.floor(tight.x * working.width / analysis.working.width),
+    height: Math.ceil((tight.y + tight.height) * working.height / analysis.working.height) - Math.floor(tight.y * working.height / analysis.working.height),
+  } : null;
   const backdrop = sourceAlphaCutout ? 'transparent'
     : analysis.evidence.route === 'plain-background' || refractiveTrimap ? 'plain' : 'uncertain';
   const frame = subject && matte && backdrop !== 'uncertain'
-    ? { matte, working: analysis.working, sourceAlphaCutout, refractiveTrimap } : null;
+    ? { matte, working: analysis.working, workingAlpha: analysis.workingAlpha, sourceAlphaCutout, refractiveTrimap } : null;
   const replacement = transparentLogo(logo);
   const tilt = measureGeneralImageTilt(cleaned);
   return { source, frame, corners, replacement, scene: { native: { width: native.width, height: native.height }, working,

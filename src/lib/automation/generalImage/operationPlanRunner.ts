@@ -110,7 +110,7 @@ function frameRequest(frame: Extract<GeneralImageOperation, { kind: 'frame' }> |
   background: Extract<GeneralImageOperation, { kind: 'replace-background' }> | undefined): LocalFrameRequest {
   const { width, height, square, margin, marginPixels } = frame?.parameters ?? { width: 0, height: 0, square: false, margin: 0, marginPixels: 0 };
   const color = background?.parameters;
-  return { frame: !!frame, square, size: width ? { width, height } : null,
+  return { frame: !!frame, square, ratio: null, size: width ? { width, height } : null,
     margin: marginPixels ? null : margin, marginPixels: marginPixels || null,
     background: color?.mode === 'transparent' ? resolveBackgroundColourName('transparent')
       : color ? { kind: 'solid', rgb: [color.red, color.green, color.blue], label: '', isWhiteStudio: false } : null };
@@ -166,7 +166,7 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
         const result = executeLocalPhotoFrame(frameRequest(frame, background), image, native, framing);
         if (!result) return null;
         const transform = result.frame.transform;
-        const warped = warpGeneralImageFrameMask(framing.matte, transform);
+        const warped = warpGeneralImageFrameMask(result.productMatte, transform);
         const output = { ...transform.output, data: result.rgba };
         const color = result.frame.localRaster?.background;
         if (warped.retained < 0.99 || background && (!color || !backgroundMatches(output, warped.mask, color))) return null;
@@ -198,7 +198,7 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
         if (framing) {
           const warped = warpGeneralImageFrameMask(framing.matte, transform);
           framing = warped.retained < 0.99 ? null : { ...framing, matte: warped.mask,
-            working: localMethodWorkingSource({ ...transform.output, rgba: image.data }) };
+            working: localMethodWorkingSource({ ...transform.output, rgba: image.data }), workingAlpha: null };
         }
         break;
       }

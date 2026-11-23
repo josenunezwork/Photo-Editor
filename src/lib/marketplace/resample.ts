@@ -37,8 +37,12 @@ interface AxisWeights {
   readonly hi: number;
 }
 
-function axisWeights(destSize: number, sourceSize: number, scale: number, translate: number): AxisWeights {
-  const radius = Math.max(1, 1 / scale);
+export function resampleAxisWeights(destSize: number, sourceSize: number, scale: number, translate: number, area = false): AxisWeights {
+  // Integrate each source pixel over the destination footprint. Using a tent
+  // this wide averages beyond that footprint and softens fine printed detail.
+  const integrate = area && scale < 1;
+  const radius = integrate ? 0.5 + 0.5 / scale : Math.max(1, 1 / scale);
+  const halfPixel = 0.5 / scale;
   const span = Math.ceil(2 * radius) + 1;
   const offset = new Int32Array(destSize), start = new Int32Array(destSize), count = new Int32Array(destSize);
   const weights = new Float64Array(destSize * span);
@@ -50,7 +54,8 @@ function axisWeights(destSize: number, sourceSize: number, scale: number, transl
     const first = Math.max(0, Math.ceil(u - radius)), last = Math.min(sourceSize - 1, Math.floor(u + radius));
     let n = 0, total = 0, begin = -1;
     for (let i = first; i <= last; i += 1) {
-      const w = 1 - Math.abs(i - u) / radius;
+      const w = integrate ? Math.min(i + 0.5, u + halfPixel) - Math.max(i - 0.5, u - halfPixel)
+        : 1 - Math.abs(i - u) / radius;
       if (w <= 0) {
         if (begin >= 0) break;
         continue;
@@ -71,11 +76,11 @@ function axisWeights(destSize: number, sourceSize: number, scale: number, transl
 /** Receives each covered canvas pixel: premultiplied linear RGB and the raw alpha sum. */
 type PixelSink = (index: number, alpha: number, r: number, g: number, b: number) => void;
 
-function accumulate(source: RgbaImage, alpha: Float32Array | null, transform: LayoutTransform, sink: PixelSink): void {
+function accumulate(source: RgbaImage, alpha: Float32Array | null, transform: LayoutTransform, sink: PixelSink, area = false): void {
   const { width: dw, height: dh } = transform.canvas;
   const sw = source.width, data = source.data;
-  const xw = axisWeights(dw, sw, transform.scale, transform.translateX);
-  const yw = axisWeights(dh, source.height, transform.scale, transform.translateY);
+  const xw = resampleAxisWeights(dw, sw, transform.scale, transform.translateX, area);
+  const yw = resampleAxisWeights(dh, source.height, transform.scale, transform.translateY, area);
   if (xw.hi < 0 || yw.hi < 0) return;
   const columns = xw.hi - xw.lo + 1;
   const rowColour = new Float64Array(columns * 3), rowAlpha = new Float64Array(columns);
@@ -164,5 +169,33 @@ export function resampleSourceOpaque(source: RgbaImage, transform: LayoutTransfo
     rgba[p + 2] = encodeLinear(b + 0);
     rgba[p + 3] = 255;
   });
+  return rgba;
+}
+
+
+export function resampleFramingRgba(source: RgbaImage, transform: LayoutTransform, padding?: readonly [number, number, number]): Uint8Array {
+  assertRgba(source, 'Source');
+  const rgba = new Uint8Array(transform.canvas.width * transform.canvas.height * 4);
+  const pad = padding?.map(channel => SRGB8_TO_LINEAR[channel]!);
+  if (padding) {
+    for (let p = 0; p < rgba.length; p += 4) {
+      rgba[p] = padding[0]; rgba[p + 1] = padding[1]; rgba[p + 2] = padding[2]; rgba[p + 3] = 255;
+    }
+  }
+  let alpha: Float32Array | null = null;
+  for (let p = 3; p < source.data.length; p += 4) {
+    if (source.data[p] === 255) continue;
+    alpha = Float32Array.from({ length: source.width * source.height }, (_, index) => source.data[index * 4 + 3]! / 255);
+    break;
+  }
+  accumulate(source, alpha, transform, (i, raw, r, g, b) => {
+    const a = snapAlpha(raw);
+    if (a === 0) return;
+    const p = i * 4;
+    rgba[p] = encodeLinear(pad ? r + (1 - a) * pad[0]! : r / a);
+    rgba[p + 1] = encodeLinear(pad ? g + (1 - a) * pad[1]! : g / a);
+    rgba[p + 2] = encodeLinear(pad ? b + (1 - a) * pad[2]! : b / a);
+    rgba[p + 3] = pad ? 255 : Math.round(a * 255);
+  }, true);
   return rgba;
 }
