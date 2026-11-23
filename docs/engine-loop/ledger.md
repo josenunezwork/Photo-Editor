@@ -1059,6 +1059,7 @@ Application and scripts typecheck passed on Node 24.20.0. The shared test slot p
 The first screen at `14999106b` waited about 4 hours 43 minutes for the single shared bench slot. It exited in fixture preflight because the command omitted `--near-miss-root`. The three archived Main A follow-up receipts all bind their starting rasters to `engbench18b.report`. With that root supplied, the DEV-only preflight passed for all 49 scored tasks and all 174 receipts in each baseline arm at `7207f2793`. The fixture digest was `3405877b03ad8565cda9db4f86b9ceff58fb4902ab0b7ec2dbeb9005faaa6050`.
 
 A different run took the slot before the corrected screen could dispatch. The retry remained queued for about 42 minutes and was stopped near the six-hour lane deadline with no evaluator output directory or worker child. Both attempts retained the $2.50 reservation cap, four workers, Node 24.20.0 and the 1,200 s task limit. Neither dispatched to a provider. Settled spend and reservations were $0. The lane has no live screen, sequential decision, fresh qualification, paired quality result, or live timing/token measurement. No benchmark or browser process from the lane remains active.
+
 ## Item 6 critic evidence on fresh held-out photos, 2026-11-22
 
 The frozen critic candidate `c4c5b53a3` scored at `212d9f149` after the merge of main `4b4ad161d`. Its larger overviews and native detail crops give the critic a view of small marks, repair boundaries and texture across local edits. The prior development run measured a Sol paired gain of +0.0445 with a 90% interval of [+0.0112, +0.0807].
@@ -1088,3 +1089,38 @@ The approximate detectable difference was 0.0573 rubric points at 80% power. The
 The completed run took 41m 26s from first photo start to final photo finish and 65m 26s including the slot wait and setup. The reservation cap was $5.00 and the settled stop was $4.00, with $0.50 reserved per edit. Peak settled plus open reservations was $3.432532. The largest settled edit was $0.079290, with zero open reservations and zero fail-closed charges at exit.
 
 The first launch stopped invalid at 16/90 terminal planner refusals and $0 spend. A synthetic probe reproduced a fork isolation failure before model dispatch because the disposable workspace inherited repository instructions. A private, isolated Git root for scratch let the existing isolation check pass. A fresh retry used the same scorer, engine and cap, and recorded 5% weekly Codex usage before dispatch. Per-task receipts and crop evidence remain in the private qualification archive.
+
+## Phase 3 typed local skills scoring, 2026-11-23
+
+**The scored branch qualified on aggregate fresh quality against the frozen fallback. All four typed skills remain review-required.** The only local skill used on fresh photos was grounding. Its family estimate fell by 0.1111, with a 90% interval of [−0.2222, 0.0000] after rounding. Fresh grounding draft time met the speed targets, and measured engine tokens exceeded 15,000. The three other skills lack fresh coverage.
+
+The evaluator scored `8fa43eaa8` after merging main `b0e43295b` at `c6076d017`. Main A2 validated 228 development receipts, but the Main B2 cutoff left 83/228 development receipts and no registered B2 score. The lane used the authorized Main A/B fallback at `7207f2793`, with both 174-receipt development archives and the `3405877b03ad8565cda9db4f86b9ceff58fb4902ab0b7ec2dbeb9005faaa6050` development fixture digest validated offline. The run included the hash-bound near-miss drafts from `engbench18b.report`. Comparison to the current-main pair and isolation of the typed skills' effect from inherited Phase 2 routes remain open.
+
+| Phase | Receipts | Delivered | Decision | Elapsed | Image calls | Settled |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| Screen | 39/39 | 39 | Promote. Clipped +0.0321 against +0.0081 minimum, raw +0.0514 | 44m 35s | 17 | $0.968476 |
+| Sequential development | 123/123 | 118 | Efficacy. +0.0777, 90% interval [+0.0121, +0.1433], adjusted lower +0.0027 | 1h 55m 30s | 43 | $2.362004 |
+| Fresh qualification | 90/90 | 63 | Qualified. +0.1398, 90% interval [+0.0496, +0.2380], zero registered family alarms | 52m 32s | 23 | $1.301964 |
+
+The fresh reference delivered 48/90, with 15 all-check passes against the candidate's 18. The all-request comparison covered 30 distinct photos. On both-delivered pairs the gain was +0.0388 with a 90% interval of [−0.0516, +0.1312] across 16 photos. This separates the delivery increase from the quality estimate on pairs with two drafts. Conclusive measurements supplied measured checks, and fresh visual passes required both Sol and Gemini. Zero fresh canaries were excluded and zero terminal model or transport refusals occurred across the three phases.
+
+### Skill use and judge agreement
+
+Draft and token medians below use the jointly delivered Main A matches for selected typed skills. Agreement counts shared Sol and Gemini visual labels. The screen delivered two recolours with 4/6 agreement and one masked exposure with 1/2 agreement.
+
+| Phase | Skill | Proposed / delivered | Shared checks agreed | Median first draft, candidate / Main A | Median engine tokens, candidate / Main A |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Development | Recolour | 6 / 6 | 17/18 | 8.60 / 9.40 s | 17,954 / 592,241 |
+| Development | Ground composite | 1 / 1 | 4/4 | 10.15 / 88.18 s | 16,755 / 439,180 |
+| Development | Cutout | 1 / 1 | 2/3 | 9.33 / 30.42 s | 16,356 / 535,028 |
+| Development | Masked exposure | 1 / 1 | 2/2 | 18.81 / 9.59 s | 14,161 / 154,303 |
+| Fresh | Ground composite | 7 / 4 | 9/12 | 7.69 / 55.59 s | 17,229 / 576,837 |
+| Fresh | Recolour, cutout, masked exposure | 0 / 0 each | — | — | — |
+
+The fresh grounding family included 12 matched trials over four distinct photos. Its interval fails the −0.02 non-inferiority margin. The speed and token pathway to keeping the skills therefore lacks proof despite large reductions on some matched drafts. In development, source and output bytes matched both main arms on all 30 catalogue pairs, explaining the catalogue alarm as judge variation on identical images. For old badges, the candidate dropped 0.2222 against Main A. Of six checks that passed in Main A and failed in the candidate, the two candidate judges agreed on two failures and disagreed on four. The baseline development visual score was saved Sol.
+
+A screen recolour left bright patches in one vent column at native crop scale. A masked exposure produced a subtle midtone lift with exact exterior pixels and passed 2/3 rubric checks. Independently, Chromium at 1,440 × 900 on a 4,000 × 4,000 real catalogue photo exercised Ask with a loopback planner and critic. Preview added zero History entries. Keep added one editable +0.5 EV exposure with native mask, with 4,854,693 changed pixels and zero exterior or alpha changes. Keyboard Undo restored the export byte for byte. No off-origin requests occurred in that browser replay.
+
+Both Node 24.20.0 typechecks passed. The merged verification run passed 3,860 tests in 293 files, including 1,083 controller/runtime, 2,452 worker and 216 evaluator tests. Both subscription probes classified the synthetic image correctly. The bench ran four workers with a 1,200 s task limit and a 600 s planner-turn limit. One ledger held the $10 reservation cap and $9 settled stop across all phases. It closed at $4.632444 settled, zero open reservations and zero fail-closed charges. The reconstructed peak was at most $5.335537 and the largest charge was $0.079340, inside the $0.50 reservation. The managed workers and browser exited.
+
+The local development score is `.tmp/p3skills1b/sequential/sequential-score.json`. The filtered fresh receipt is `.tmp/p3skills1b/qualification/qualification-summary.json`. Fresh photographs and per-trial results stayed with the evaluator.
