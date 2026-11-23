@@ -811,14 +811,19 @@ async function readDevRubricTrials(root: string, tasks: ReadonlyMap<string, Eval
   if (actual !== runs) throw new Error('Expected an ordinary DEV runs directory.');
   const names = (await readdir(runs, { withFileTypes: true }))
     .filter(entry => entry.isFile() && entry.name.endsWith('.json')).map(entry => entry.name).sort();
+  const taskIds = [...tasks.keys()];
   return (await Promise.all(names.map(async name => {
-    const task = tasks.get(name.split('__')[0]!.replace(/\.json$/, ''));
-    if (!task) throw new Error('A receipt is outside the development manifest.');
+    const key = name.slice(0, -'.json'.length);
+    if (!taskIds.some(id => key === id || key.startsWith(`${id}__`))) {
+      throw new Error('A receipt is outside the development manifest.');
+    }
     const path = join(runs, name);
     const actual = await realpath(path);
     assertDevPath(actual);
     if (actual !== path) throw new Error('Expected an ordinary DEV receipt.');
     const record = JSON.parse(await readFile(actual, 'utf8')) as EvalTaskRunRecord;
+    const task = tasks.get(record.taskId);
+    if (!task) throw new Error('A receipt is outside the development manifest.');
     if (task.status === 'quarantined') return [];
     const photoIndex = record.batchMember === undefined ? 0 : record.batchMember - 1;
     const count = evalTaskPhotoCount(task);
@@ -827,7 +832,7 @@ async function readDevRubricTrials(root: string, tasks: ReadonlyMap<string, Eval
     const runKey = task.id + repeat + member;
     if (!Number.isInteger(photoIndex) || photoIndex < 0 || photoIndex >= count
       || (count > 1 && record.batchSize !== count)
-      || record.runKey !== runKey || name !== `${runKey}.json` || record.taskId !== task.id || record.category !== task.category
+      || record.runKey !== runKey || name !== `${runKey}.json` || record.category !== task.category
       || record.prompt !== task.prompt) {
       throw new Error('A development receipt does not match its task, photo, or repeat.');
     }

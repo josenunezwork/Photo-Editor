@@ -1,6 +1,9 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compareAgreedChecks, type FamilyLabels } from './agreedCheckScore';
-import { parseCompareCliArgs } from './compare';
+import { loadDevAgreedCheckComparison, parseCompareCliArgs } from './compare';
 import type { EvalReportTrial } from './report';
 import type { CandidateJudgeCall, EvalTaskDefinition, EvalTaskRunRecord, JudgeResult } from './types';
 
@@ -78,5 +81,35 @@ describe('agreed-check paired comparison', () => {
       '--baseline', 'a', '--combined', 'b', '--agreed-checks', '--judge-reference', 'votes',
       '--judge-archive', 'a', '--judge-archive', 'partial', '--judge-archive', 'b',
     ])).toMatchObject({ agreedChecks: true, judgeReference: 'votes', judgeArchives: ['a', 'partial', 'b'] });
+  });
+
+  it('loads recorded dual-family labels through the development comparison entry point', async () => {
+    const temporary = await mkdtemp(join(tmpdir(), 'agreed-checks-'));
+    try {
+      const tasksFile = join(temporary, 'tasks.json');
+      const definedTask = {
+        ...task, id: 'remove__caption', category: 'glass', set: 'hard',
+        cropBoxes: [{ x: 0, y: 0, width: 1, height: 1, label: 'Caption' }],
+      };
+      await writeFile(tasksFile, JSON.stringify({ version: 1, defaultPhotoRoot: temporary, tasks: [definedTask] }));
+      const baseline = join(temporary, 'a');
+      const candidate = join(temporary, 'b');
+      const save = async (root: string, labels: readonly FamilyLabels[]) => {
+        const runKey = `${definedTask.id}__custom`;
+        const record = {
+          ...trial(labels).record, runKey, runTag: 'custom', taskId: definedTask.id,
+          category: definedTask.category, prompt: definedTask.prompt,
+        };
+        await mkdir(join(root, 'runs'), { recursive: true });
+        await writeFile(join(root, 'runs', `${runKey}.json`), JSON.stringify(record));
+      };
+      await save(baseline, [['pass', 'pass'], ['pass', 'fail'], ['fail', 'fail']]);
+      await save(candidate, [['fail', 'fail'], ['pass', 'pass'], ['fail', 'fail']]);
+      const score = await loadDevAgreedCheckComparison(baseline, candidate, tasksFile);
+      expect(score.coverage).toMatchObject({ scheduled: 3, scored: 2, contested: 1, missing: 0 });
+      expect(score.agreed[0]?.allRequests?.difference).toBe(-0.5);
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
   });
 });
