@@ -419,9 +419,9 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     || !baselineDockerImageId || !/^sha256:[a-f0-9]{64}$/.test(baselineDockerImageId))) {
     throw new Error('--baseline-docker-image-id requires a paired candidate score and an immutable sha256 image ID.');
   }
-  const operationPlanEffort = val('--operation-plan-effort');
-  if (args.includes('--operation-plan-effort') && (!baselineNoise || !score ||
-      operationPlanEffort !== 'low' && operationPlanEffort !== 'medium')) {
+  const rawOperationPlanEffort = val('--operation-plan-effort');
+  const operationPlanEffort = rawOperationPlanEffort === 'low' || rawOperationPlanEffort === 'medium' ? rawOperationPlanEffort : null;
+  if (args.includes('--operation-plan-effort') && (!baselineNoise || !score || operationPlanEffort === null)) {
     throw new Error('--operation-plan-effort requires a paired candidate score and low or medium.');
   }
   const agyJudge = args.includes('--agy-judge');

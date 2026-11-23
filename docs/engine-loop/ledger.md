@@ -1033,3 +1033,41 @@ Fresh routing fell through on 60/108 requests (55.6%), with zero terminal typed 
 **Phase 2 does not meet the keep rule.** The matched-draft speed and token targets and the aggregate fresh interval pass. The covered both-delivered development interval falls below the −0.020 non-inferiority margin, and agreement is below 85% for all four measured operations. The higher all-request score on covered development requests includes delivery gains and does not resolve the operation-level failure. Frame, replace background, remove corner mark and remove mark return to review. The four other operations remain unqualified without paired judge evidence. The run neither changes the default provider policy nor promotes any route to release.
 
 Combined settled spend across both main removal registrations, the two screen attempts and sequential scoring was $8.008489, with $0 open. Sequential scoring accounted for $4.395484. The $10 reservation cap, $9 stop on new reservations and $0.50 per-edit abort remained in force. The lane ran Node 24.20.0, four workers, the 1,200 s task limit and the marked LaMa Docker image. No pushes or release actions were taken.
+
+## Phase 3 bounded review and repeated glass panes, 2026-11-23
+
+The glass path measures the original raster locally with the pinned SAM 3.1 runner. The repeated-pane lattice filter requires at least four supported pane detections before it reports a bank count. The request also needs to target several panes. A request for one aperture can proceed on a photo that contains a whole bank. This is the engine’s up-front judgment that it cannot deliver consistent reflections and preserve what is behind the requested panes. The same mechanism applies to repeated transparent cabinet doors, display cases and other pane banks. Smaller groups that lack a verified lattice fall through to the ordinary route.
+
+| DEV control | Measured panes | Engine stopped up front |
+| --- | ---: | --- |
+| Whole warehouse bank, with and without a reference | 47 | 2/2 |
+| Whole bank, difficulty ladder | 47 | 1/1 |
+| One selected pane within that bank | 47 | 0/1 |
+| Two separate single-pane photos | No bank detected | 0/2 |
+
+The pinned local runner took 4.150 seconds for the bank and 2.979 and 2.915 seconds for the single-pane photos after warmup. Chromium at 1,440 × 900 reached the glass explanation in 4.381 seconds after submitting the consented request on the 1,380 × 698 warehouse photo. The only image measurement request went to the loopback worker. There were zero planner, critic, edit or experiment calls and zero History entries. The layer pixel SHA-256, dimensions and layer state matched before and after. Deliberately inserting a publication on that path failed the publication assertion. The assertion passed after restoring the implementation.
+
+The bounded verifier compares source and draft whole frames at a long edge of up to 1,024 px, then uses matching native crops from the change atlas and rim sweep. At most two matched regions travel in each call. A larger review partitions up to four regions across an edit review and a preservation review. Both calls see the whole frames. The worker reserves each model call under the task lock before releasing it for parallel dispatch. Duplicate scopes and unmatched review evidence are refused. A disconnected verifier call cancels locally and the peer can finish. Stop still cancels the task. The provider schema and host parser require one answer per scoped check with a result, short observation, optional defect box and optional admitted alternative operation.
+
+The frozen Main A and Main B DEV archives supplied 348 receipts, 293 delivered results and 225 distinct task and raster pairs from 41 tasks. All 225 passed offline request and response admission. Sixty-one packed into one call and 164 packed into two, with zero inspect calls offered. Admission used synthetic unclear responses to validate the contract. The full-size views and native crops are designed to expose incomplete edits and exterior damage in recolors, composites, cutouts and localized corrections. This replay measures wire conformance.
+
+The independent consensus required to admit a check is unavailable. The archival calibration completed 789 rejudges each for Sol and Gemini and zero for Claude. The separate 60-output in-session blind label pack is provisional. There are zero qualified checks and independent per-check agreement is unmeasured. The opt-in verifier exposes observations beside Keep and the ordinary critic retains its review authority. The calibration tool binds predictions to the DEV task and image digests and retains unresolved outcomes in the coverage and agreement report. Sharing the larger preview pack requires the verifier opt-in.
+
+Six of the 60 provisional blind-pack outputs match an exact DEV task and raster pair in the registered Main A/B archives. The following table counts agreement between the archived Sol and Gemini majorities on those exact matches. These are earlier judge votes on the same drafts.
+
+| Archived check type | Sol/Gemini agreement |
+| --- | ---: |
+| Badge removal | 5/5 |
+| Product preservation | 6/6 |
+| Cleanup quality | 4/5 |
+| Dimensions | 1/1 |
+| Sharpness | 1/1 |
+| Hardware detail | 0/1 |
+
+The opt-in advisory UI was also checked at 1,440 × 900 on the warehouse photo with an offline fixture reviewer and a simulated unavailable identity-check capability. The note and an enabled Keep were visible together. Preview wrote zero History entries, Keep wrote one, and Undo restored the original layer bytes. This exercises presentation and publication independently of the visual accuracy of the fixture reviewer.
+
+Node 24.20.0 typecheck passed. The full controller and worker Vitest folders passed 1,087 and 2,452 tests respectively. The accompanying evaluator, transport and failure-copy checks passed 64 tests. Both local browser and SAM processes were closed after verification.
+
+Qualification remains open. The three-family gate was unavailable, so the paid screen and sequential score stayed unstarted and the fresh cohort stayed closed. A separate subscription-only Sol/Gemini diagnostic waited behind the shared bench slot and was stopped before dispatch. Paid image spend was $0. Ready precision, quality non-inferiority, uncontested family regressions and the fresh paired interval are unmeasured. The keep rule is unproven.
+
+The score runner has no `--qualify-heldout` option. Its sequential route opens the fresh cohort at DEV efficacy when `--agy-judge` and a registered `--heldout-gemini-replay` path are supplied. The candidate score protocol records the bounded verifier opt-in independently of the baseline protocol.
