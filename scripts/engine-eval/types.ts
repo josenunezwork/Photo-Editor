@@ -125,6 +125,7 @@ export interface RecordedPlannerTurn {
   readonly prompt: string | null;
   readonly program: string | null;
   readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
+  readonly verificationChecks?: readonly import('@/lib/automation/generalImage/boundedVerification').GeneralImageVerificationCheck[];
   readonly reviewedCandidateIds?: readonly string[];
   readonly criticCropViews?: readonly Readonly<{
     assetId: string;

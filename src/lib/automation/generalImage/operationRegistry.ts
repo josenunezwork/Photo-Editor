@@ -269,6 +269,26 @@ export function isMeasuredGlassPaneCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+export function isGeneralImageOperationKind(value: unknown): value is GeneralImageOperationKind {
+  return kinds.some(kind => kind === value);
+}
+
+export function generalImageAdmissibleOperationKinds(scene: GeneralImageOperationScene, goal: string): readonly GeneralImageOperationKind[] {
+  const { families } = requestContract(goal);
+  return kinds.filter(kind => GENERAL_IMAGE_OPERATIONS[kind].available(scene) && families.some(family => {
+    switch (kind) {
+      case 'frame':
+      case 'straighten': return family === 'framing';
+      case 'replace-background': return family === 'background';
+      case 'remove-corner-mark':
+      case 'replace-logo': return family === 'badge';
+      case 'remove-mark': return family === 'badge' || family === 'overlay' || family === 'surface-text';
+      case 'upscale': return family === 'upscale';
+      default: return false;
+    }
+  }));
+}
+
 /** Ordinary planner turns cannot emit registry actions, even through a custom worker backend. */
 export function generalImageOperationReplyAllowed(
   reply: { readonly kind: string },

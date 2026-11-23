@@ -51,6 +51,7 @@ import {
 
 import { parseGeneralImagePhotoWarmupRequest } from '@/lib/automation/generalImage/photoWarmup';
 import { measureGlassPaneCount } from './glassPaneCount';
+import { generalImageVerificationProposalAllowed } from '@/lib/automation/generalImage/boundedVerification';
 import { GeneralImageDeliveryGateCache, deliveryGateStatus, parseDeliveryGateOperation } from './deliveryGate';
 import { timeImageWorkerPhase } from './phaseTiming';
 import { ImageVariantsBatch, imageVariantsCapacity } from './imageVariants';
@@ -197,6 +198,7 @@ class PersonCheckFailedError extends Error {
 
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
 interface TaskGrant {
+  verificationRounds?: Map<string, Readonly<{ digest: string; scopes: number }>>;
   markRemoval?: Readonly<{ intentEpoch: number; window: GeneralImageRemovalWindow }>;
   compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
   framedOutputs?: Map<string, Readonly<{ sourceSha256: string; frame: GeneralImageFrameTransform }>>;
@@ -1772,6 +1774,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const readOperationBody = () => readBody(request, isControl ? (path==='/v1/collection/stop'?2048:(isSpendControl||path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
       let value = await (path === '/v1/turn' ? timeImageWorkerPhase('turn-body', readOperationBody) : readOperationBody());
       if (!beforeDeadline()) throw new Error('cancelled');
+      const verificationTurn = path === '/v1/turn' && isExactDataRecord(value) && value.verification !== undefined
+        ? parseGeneralImageModelRequest(value) : null;
+      if (verificationTurn?.verification) operation.requestLocalCancellation = true;
       if (experimentStreamStop) {
         const parsed = readExactDataRecord(value, { required: ['taskId', 'intentEpoch', 'batchId'] });
         const grant = typeof parsed?.taskId === 'string' ? liveGrant(parsed.taskId) : null;
@@ -2538,7 +2543,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!after || grant.modelPolicy!==JSON.stringify(after.policy) || JSON.stringify(grant.imageService)!==JSON.stringify(after.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
         send(response,200,activation,origin); return;
       }
-      let turn = path === '/v1/turn' ? parseGeneralImageModelRequest(value) : null;
+      let turn = path === '/v1/turn' ? verificationTurn ?? parseGeneralImageModelRequest(value) : null;
       if(activeVariants?.active&&turn&&!(turn.role==='critic'&&activeVariants.matches(turn.taskId,turn.intentEpoch,activeVariants.batchId)&&activeVariants.allowsReview(turn.workingReview?.outputId))&&!(turn.role==='planner'&&turn.intentEpoch>activeVariants.request.intentEpoch)){send(response,409,{code:'image-variants-review-required'},origin);return;}
       if(variantRecord&&(variantRecord.revoked||!variantRecord.batch?.active||grants.get(turn?.taskId??'')?.variants!==variantRecord.batch||!variantRecord.batch.allowsReview(turn?.workingReview?.outputId))){send(response,409,{code:'image-variants-unavailable'},origin);return;}
       if(turn?.methodSupportSet&&JSON.stringify(turn.methodSupportSet)!==JSON.stringify(supportSetCap)){send(response,409,{code:'method-support-set-unavailable'},origin);return;}
@@ -2630,13 +2635,27 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           releaseAdmission(); releaseAdmission = null;
           pairing.protect(request.headers.authorization ?? '', parsed.taskId, () => liveGrant(parsed.taskId) === grant);
         }
-        if (!grant || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !advanceIntent(grant, parsed.intentEpoch) || grant.calls >= (collection?.child(parsed.taskId)?.session.manifest.numericRepair ? GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.modelCalls : generalImageModelCallCap(grant.maxModelCalls)) || (parsed.maxModelCalls ?? null) !== (grant.maxModelCalls ?? null) || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || parsed.maxModelCostMicros !== grant.maxModelCost || parsed.shareEvidence !== grant.sharing || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (!grant || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant
+          || (parsed.verification ? parsed.intentEpoch !== grant.intentEpoch : !advanceIntent(grant, parsed.intentEpoch)) || grant.calls >= (collection?.child(parsed.taskId)?.session.manifest.numericRepair ? GENERAL_IMAGE_COLLECTION_REPAIR_LIMITS.modelCalls : generalImageModelCallCap(grant.maxModelCalls)) || (parsed.maxModelCalls ?? null) !== (grant.maxModelCalls ?? null) || identity !== grant.identity || parsed.maxImageCostMicros !== grant.maxCost || parsed.maxModelCostMicros !== grant.maxModelCost || parsed.shareEvidence !== grant.sharing || (parsed.imageServicesAllowed && !grant.images)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if (parsed.assignmentId !== undefined && parsed.assignmentId !== grant.assignmentId
           || parsed.assignmentModelAllowanceMicros !== undefined && (parsed.assignmentModelAllowanceMicros !== grant.assignmentSpendLimits?.modelMicros
           || parsed.assignmentTotalAllowanceMicros !== grant.assignmentSpendLimits?.totalMicros)
           || grant.assignmentSpendLimits && parsed.imageVariants) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if (grant.images && ((currentImageService && !matchesImageService(grant.imageService, currentImageService)) || (parsed.imageService && !matchesImageService(grant.imageService, parsed.imageService)) || (parsed.imageServicesAllowed && requiresNamedImageService(grant.imageService) && !parsed.imageService))) { send(response, 409, { code: 'image-service-changed' }, origin); return; }
         if (grant.modelPolicy !== JSON.stringify(admittedPolicy)) { send(response, 409, { code: 'routing-policy-changed' }, origin); return; }
+        const verification = parsed.verification ? (() => {
+          const source = parsed.previews.find(view => view.role === 'source' && !view.crop);
+          const candidate = parsed.previews.find(view => view.role === 'candidate' && !view.crop);
+          if (!source || !candidate || child || !ordinaryTaskIds.has(parsed.taskId)) return null;
+          const key = `${parsed.intentEpoch}/${candidate.assetId}`;
+          const digest = createHash('sha256').update(source.dataUrl).update('\0').update(candidate.dataUrl).digest('hex');
+          const previous = grant.verificationRounds?.get(key);
+          const scope = parsed.verification?.scope;
+          const bits = scope === 'all' ? 3 : scope === 'edit' ? 1 : 2;
+          if (previous && (previous.digest !== digest || (previous.scopes & bits) !== 0)) return null;
+          return { key, digest, scopes: (previous?.scopes ?? 0) | bits };
+        })() : null;
+        if (parsed.verification && !verification) { send(response, 409, { code: 'verification-unavailable' }, origin); return; }
         if (parsed.routing.route === 'repair' && grant.repairCalls >= admittedPolicy.maxRepairCallsPerTask) { send(response, 409, { code: 'model-repair-limit-reached' }, origin); return; }
         let workingReview: WorkingInputReviewToken | null = null;
         let batchWorkingReview: WorkingInputReviewToken | null = null;
@@ -2789,6 +2808,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         else { grant.calls += 1; grant.modelCost += ceiling; }
         grant.repairCalls += Number(parsed.routing.route === 'repair');
         armTaskDeadline(grant);
+        if (verification) {
+          (grant.verificationRounds ??= new Map()).set(verification.key, { digest: verification.digest, scopes: verification.scopes });
+          // Read-only verifier calls share task accounting. Admit and charge each call under the task lock before letting its peer start.
+          releaseTask?.();
+          releaseTask = null;
+        }
         const assignmentWatch = modelCallId ? reservationLedger.watchAssignmentDispatch(grant.assignmentId, opSignal) : null;
         const providerSignal = assignmentWatch?.signal ?? (child ? AbortSignal.any([opSignal, child.dispatchSignal]) : opSignal);
         let modelSettled = false;
@@ -2820,9 +2845,13 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role,preparedReferenceCap,supportSetCap);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
+          if (parsed.verification && grant.intentEpoch !== parsed.intentEpoch) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
           if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
           if (!generalImageOperationReplyAllowed(proposal, parsed.operationScene, parsed.goal)) {
             throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'operation plan exceeds the admitted scene or request');
+          }
+          if (!generalImageVerificationProposalAllowed(proposal, parsed)) {
+            throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'verification exceeds the admitted review scope');
           }
           const chainProposal = proposal.kind === 'chain' ? proposal : proposal.kind === 'plan' && proposal.initialAction?.kind === 'chain' ? proposal.initialAction : null;
           if (chainProposal && !generalImageRegionChainProposalAllowed(backendRequest, chainProposal)) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }

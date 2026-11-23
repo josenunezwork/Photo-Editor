@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import { generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
 
 // Unreadable coverage pixels are simulated by the atlas returning no result, which the controller's coverage reader passes through.
@@ -32,6 +33,11 @@ async function run(summary: string, options: GeneralImageTaskControllerOptions =
     propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
       if (request.role === 'planner') return generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Clean the halo', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' });
       critics.push(request);
+      if (request.verification) return generalImageTestTurn(request, {
+        kind: 'verification', checks: generalImageVerificationRubric(request).map(({ id }) => ({
+          id, result: 'fail', observation: 'A pale edge remains near the edit.', defect: null, alternateOperation: null,
+        })),
+      });
       if (extra.criticAt !== undefined) clock = extra.criticAt;
       return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked', issues: [], ...(request.qualityEvidence ? { qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence.viewSetDigest, findings: [] } } : {}) });
     }),
@@ -44,6 +50,16 @@ async function run(summary: string, options: GeneralImageTaskControllerOptions =
 const crops = (request: GeneralImageModelRequest) => request.previews.filter(preview => preview.crop).map(preview => [preview.role, preview.crop!.x, preview.crop!.y, preview.crop!.width, preview.crop!.height]);
 
 describe('critic coverage for generative candidates', () => {
+  it('retains unqualified verifier findings as advice without changing the legacy verdict', async () => {
+    const f = await run('External image-edit candidate received.', { boundedVerifier: true });
+    expect(f.critics.map(turn => turn.verification?.scope)).toEqual(['all', undefined]);
+    expect(f.critics[0]).toMatchObject({ remainingInspections: 0, imageServicesAllowed: false });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted', candidates: [
+      { review: 'accepted', verificationNotes: ['A pale edge remains near the edit.'] },
+    ] });
+    expect(f.worker.imageEdit).toHaveBeenCalledOnce();
+    f.controller.dispose();
+  });
   it("attaches change-atlas pairs and forwards the collateral facts only with 'atlas+rim'", async () => {
     const f = await run(`External image-edit candidate received. ${STRONG} ${EVIDENCE}`, { criticCoverage: 'atlas+rim' });
     const first = f.critics[0]!;

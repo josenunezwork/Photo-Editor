@@ -4,7 +4,7 @@ import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { proposeStraighten } from '@/tools/autoStraighten';
 import { deriveClassicalSubject, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
-import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, type GeneralImageOperationScene, type OperationCorner } from './operationRegistry';
+import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, type GeneralImageOperationPlanReply, type GeneralImageOperationScene, type OperationCorner } from './operationRegistry';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { sameFrameSize } from './framing';
@@ -13,11 +13,11 @@ import type { LocalPhotoFrameFacts } from './localFrameRunner';
 import type { GeneralImagePixels } from './types';
 import { generalImageGlassEffectRequested } from './glassContentsIntent';
 import { requestContract } from './requestContract';
-import type { GeneralImageOperationPlanReply } from './operationRegistry';
 
 const PLURAL_PANES = /\b(?:both|all|several|multiple|two|three|four|five|six|[2-9]|\d{2,})(?:\s+[\w-]+){0,4}\s+(?:windows|panes|inserts|openings)\b/iu;
-const TARGET_ONE = /\b(?:one|single|1|a|the|this|that)(?:\s+[\w-]+){0,4}\s+(?:window|pane|insert|opening|compartment)\b/iu;
+const TARGET_ONE = /\b(?:one|single|1|a|the|this|that)(?:\s+[\w-]+){0,4}\s+(?:window|pane|insert|opening|compartment|aperture|cubby)\b/iu;
 const BANK_CONTENTS = /\b(?:things|contents|objects|items)\s+(?:inside|in|behind)\s+(?:the |these |those )?(?:lockers|cabinets|cubbies)\b/iu;
+const NARROW_SCOPE = /\b(?:only|just|first|second|third|last|topmost|bottommost|leftmost|rightmost|single)\b|['’]s?\s+\w+(?:-\w+)*\s+(?:pane|window|opening|aperture|compartment|cubby)\b/iu;
 
 export function requestsMultiPaneGlass(goal: string): boolean {
   const { families } = requestContract(goal);
@@ -26,8 +26,9 @@ export function requestsMultiPaneGlass(goal: string): boolean {
     !/^(?:keep|leave|preserve|protect|avoid|do not|don['’]t|never)\b/iu.test(clause));
   const target = edits.join(' ');
   if (TARGET_ONE.test(target)) return false;
-  return families.includes('glass') && BANK_CONTENTS.test(target)
-    || (families.includes('glass') || generalImageGlassEffectRequested(target)) && PLURAL_PANES.test(target);
+  const glass = families.includes('glass');
+  return (glass || generalImageGlassEffectRequested(target)) && PLURAL_PANES.test(target)
+    || glass && BANK_CONTENTS.test(target) && !NARROW_SCOPE.test(target);
 }
 
 /** A scene can contain many panes while the request selects just one of them. */

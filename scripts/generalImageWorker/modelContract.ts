@@ -1,6 +1,7 @@
 import { GENERAL_IMAGE_OPERATIONS, generalImageOperationPlanSchema, generalImageOperationReplyAllowed } from '@/lib/automation/generalImage/operationRegistry';
 import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, type GeneralImagePreservationCheck } from '@/lib/automation/generalImage/preservationRubric';
-import { criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
+import { boundedVerificationSchema, criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
+import { generalImageVerificationProposalAllowed, generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
 import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
@@ -2203,6 +2204,17 @@ function isPostCandidateRepairRequest(request: GeneralImageModelRequest): boolea
 /** Preview bytes remain separate so each transport can encode its own image parts. */
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
+  if (request.verification && request.role === 'critic' && request.shareEvidence) {
+    return {
+      instructions: 'Independently review the photo edit against the supplied checks. Compare the whole source and result, then the matched native crops. Read each crop in its full-frame context. Distinguish existing flaws from introduced damage. Return exactly one result per check, with a short concrete observation. Use unclear when the views do not establish a result. For a visible failure, give its bounding box in normalized result-image coordinates when a location is supported, and name an offered alternate operation only if it could fix the defect. Otherwise put null in those fields. Return the verification JSON in one turn.',
+      metadata: JSON.stringify({ goal: request.goal, directions: request.userDirections, scope: request.verification.scope,
+        checks: generalImageVerificationRubric(request), alternateOperations: request.verification.alternateOperations }),
+      previews: request.previews.map(({ assetId, role, width, height, crop, dataUrl }) => ({
+        metadata: JSON.stringify({ assetId, role, width, height, crop: crop ?? null }), dataUrl, detail: 'high',
+      })),
+      turnMetadata: '', turnGuidance: '', schema: boundedVerificationSchema(request),
+    };
+  }
   if (request.operationScene) {
     const scene = request.operationScene;
     const tools = getGeneralImagePythonToolContext(request);
@@ -2336,9 +2348,18 @@ const notAllowed = (proposal: GeneralImageProposal) => new GeneralImageModelTurn
 
 /** Semantic admission remains identical across model transports. Receipts belong to adapters. */
 export function validateGeneralImageModelProposal(value: unknown, request: GeneralImageModelRequest): GeneralImageProposal {
+  if (request.verification) {
+    const proposal = isRecord(value) && Object.keys(value).length === 1 && Object.hasOwn(value, 'proposal')
+      ? parseGeneralImageProposalForRole(value.proposal, request.role) : null;
+    if (!proposal || !generalImageVerificationProposalAllowed(proposal, request)) {
+      throw new GeneralImageModelTurnError('invalid-proposal', null, 'verification does not match the admitted checks or alternatives');
+    }
+    return proposal;
+  }
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
+  if (!generalImageVerificationProposalAllowed(proposal, request)) throw notAllowed(proposal);
   if (!generalImageOperationReplyAllowed(proposal, request.operationScene, request.goal)) throw notAllowed(proposal);
   if (request.operationScene) return proposal;
   if (proposal.kind === 'round-forecast') {
@@ -2348,7 +2369,7 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
     if (proposal.additionalRounds > context.maxAdditionalRounds || proposal.findingIds.some(id => !context.openFindingIds.includes(id))) throw notAllowed(proposal);
     if (!isRecord(value) || !isRecord(value.proposal)) throw notAllowed(proposal);
     const action = validateGeneralImageModelProposal({ proposal: value.proposal.action }, { ...request, roundForecast: undefined });
-    if (action.kind === 'round-forecast' || action.kind === 'finish' || action.kind === 'critique' || action.kind === 'batch-critique') throw notAllowed(proposal);
+    if (action.kind === 'round-forecast' || action.kind === 'finish' || action.kind === 'critique' || action.kind === 'batch-critique' || action.kind === 'verification') throw notAllowed(proposal);
     return { ...proposal, action };
   }
   if (request.roundForecast) throw notAllowed(proposal);

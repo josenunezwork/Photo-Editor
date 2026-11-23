@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { isRecord } from '@/lib/guards';
+import { GENERAL_IMAGE_VERIFIER_AGREEMENT, GENERAL_IMAGE_VERIFIER_MIN_ADMISSION } from '@/lib/automation/generalImage/boundedVerification';
 import { assertDevPath, calibrationCorpusReceipt, describeTone, digest, loadDevOutputs, type CalibrationOutput } from './calibrationData';
 import { JUDGE_FAMILIES, parseCalibrationChecks, type CheckLabel, type JudgeFamily } from './calibrationJudge';
 import { acceptanceCheck, checkType, CONTESTED_LIMIT, indexVotes, majoritiesFor, selectLabelPack, unanimousReference } from './labelPack';
@@ -146,13 +147,25 @@ export function calibrateVerifier(
   const rows = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([identity, count]) => ({
     id: (JSON.parse(identity) as string[])[0], types: [...count.types].sort(), agreement: count.total ? count.matched / count.total : null,
     matched: count.matched, total: count.total, unclear: count.unclear, missing: count.missing,
-    eligible: candidates.length > 0 && admitted / candidates.length >= 0.95 && count.total > 0
-      && count.missing === 0 && count.matched / count.total >= 0.85,
+    eligible: candidates.length > 0 && admitted / candidates.length >= GENERAL_IMAGE_VERIFIER_MIN_ADMISSION && count.total > 0
+      && count.matched / (count.total + count.missing) >= GENERAL_IMAGE_VERIFIER_AGREEMENT,
     solGeminiAgreement: count.diagnosticTotal ? count.diagnosticMatched / count.diagnosticTotal : null,
     solGeminiMatched: count.diagnosticMatched, solGeminiTotal: count.diagnosticTotal,
   }));
   return { admission: { admitted, total: candidates.length, rate: candidates.length ? admitted / candidates.length : null,
-    passes: candidates.length > 0 && admitted / candidates.length >= 0.95 }, completeReference, checks: rows };
+    passes: candidates.length > 0 && admitted / candidates.length >= GENERAL_IMAGE_VERIFIER_MIN_ADMISSION }, completeReference, checks: rows };
+}
+
+async function readDevFile(path: string, optional = false): Promise<string> {
+  assertDevPath(path);
+  try {
+    const actual = await realpath(path);
+    assertDevPath(actual);
+    return await readFile(actual, 'utf8');
+  } catch (error) {
+    if (optional && (error as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw error;
+  }
 }
 
 async function loadVotes(directory: string, outputs: readonly CalibrationOutput[]): Promise<CalibrationVote[]> {
@@ -161,10 +174,7 @@ async function loadVotes(directory: string, outputs: readonly CalibrationOutput[
   assertDevPath(actual);
   const byId = new Map(outputs.map(output => [output.id, output]));
   const series = await Promise.all(JUDGE_FAMILIES.map(async family => {
-    const content = await readFile(join(actual, `${family}.jsonl`), 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return '';
-      throw error;
-    });
+    const content = await readDevFile(join(actual, `${family}.jsonl`), true);
     return content.split(/\r?\n/).filter(line => line.trim()).flatMap((line): CalibrationVote[] => {
       const row: unknown = JSON.parse(line);
       if (!isRecord(row) || row.family !== family || typeof row.outputId !== 'string' || !byId.has(row.outputId)
@@ -198,13 +208,10 @@ async function main() {
   ]);
   const replay = await realpath(values.replay);
   assertDevPath(replay);
-  const corpus: unknown = JSON.parse(await readFile(join(replay, 'corpus.json'), 'utf8'));
+  const corpus: unknown = JSON.parse(await readDevFile(join(replay, 'corpus.json')));
   if (!isDeepStrictEqual(corpus, calibrationCorpusReceipt(reference.outputs, reference.coverage))) throw new Error('Replay corpus does not match the registered DEV archives.');
   const votes = await loadVotes(replay, reference.outputs);
-  const packRaw = await readFile(join(replay, 'label-pack-private.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return '';
-    throw error;
-  });
+  const packRaw = await readDevFile(join(replay, 'label-pack-private.json'), true);
   const pack: unknown = packRaw ? JSON.parse(packRaw) : [];
   if (!Array.isArray(pack) || pack.some(item => !isRecord(item) || typeof item.id !== 'string')) throw new Error('Invalid independent blind pack.');
   if (packRaw) {
@@ -214,7 +221,7 @@ async function main() {
       .map(({ output, blindId, stratum }) => ({ id: output.id, blindId, stratum }));
     if (!isDeepStrictEqual(pack, expectedPack)) throw new Error('Independent blind pack differs from the registered replay.');
   }
-  const predictions = parseVerifierPredictions(JSON.parse(await readFile(predictionPath, 'utf8')) as unknown);
+  const predictions = parseVerifierPredictions(JSON.parse(await readDevFile(predictionPath)) as unknown);
   process.stdout.write(JSON.stringify(calibrateVerifier(candidates.outputs, reference.outputs, votes, predictions, pack.map(item => item.id as string)), null, 2) + '\n');
 }
 

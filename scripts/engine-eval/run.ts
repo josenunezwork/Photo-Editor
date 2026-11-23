@@ -2,7 +2,6 @@ import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/fr
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
-import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -319,6 +318,7 @@ export interface CliOptions {
   readonly framingMain: boolean;
   readonly removalMain: boolean;
   readonly legacyPlanner: boolean;
+  readonly boundedVerifier: boolean;
   readonly operationPlanEffort: 'low' | 'medium' | null;
   readonly removalDev: string | null;
   readonly removalBaselines: readonly [string, string] | null;
@@ -374,7 +374,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--bounded-verifier] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -426,6 +426,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   }
   const agyJudge = args.includes('--agy-judge');
   const legacyPlanner = args.includes('--legacy-planner');
+  const boundedVerifier = args.includes('--bounded-verifier');
   if (framingMain && (!score || screen || baselineNoise || !agyJudge || framingA || framingB)
     || (args.includes('--framing-baseline') || args.includes('--framing-baseline-noise'))
       && (!score || !baselineNoise || !framingA || !framingB || !agyJudge)) {
@@ -584,7 +585,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     heldoutGeminiReplay: heldoutGeminiReplay ? resolve(heldoutGeminiReplay) : null,
     baseline: baseline ? resolve(baseline) : null,
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
-    framingMain, removalMain, operationPlanEffort, legacyPlanner,
+    framingMain, removalMain, operationPlanEffort, legacyPlanner, boundedVerifier,
     removalDev: removalDev ? resolve(removalDev) : null,
     removalBaselines: removalA && removalB ? [resolve(removalA), resolve(removalB)] as const : null,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
@@ -1193,6 +1194,7 @@ interface EvalPhotoRunInput {
   readonly baseWorker: GeneralImageWorkerPort;
   readonly status: GeneralImageWorkerStatus;
   readonly deliveryGateReady: boolean;
+  readonly boundedVerifier?: boolean;
   readonly budget: EvalBudgetTracker;
   readonly dryRun: boolean;
   readonly skipJudge: boolean;
@@ -1474,6 +1476,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               program: 'program' in p && typeof p.program === 'string' ? p.program : null,
               verdict: p.kind === 'critique' ? p.verdict : null,
               ...(p.kind === 'critique' && p.preservationChecks ? { preservationChecks: p.preservationChecks } : {}),
+              ...(p.kind === 'verification' ? { verificationChecks: p.checks } : {}),
               ...(request.role === 'critic' ? {
                 reviewedCandidateIds: request.previews.filter(preview => preview.role === 'candidate' && preview.crop === undefined).map(preview => preview.assetId),
                 criticCropViews: request.previews.flatMap(({ assetId, role, crop }) => crop ? [{ assetId, role, crop }] : []),
@@ -1971,6 +1974,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   }, {
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
+    boundedVerifier: input.boundedVerifier,
     onRetainedFrame: (pixels, frame) => { framed.set(pixels, frame); },
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
@@ -2267,7 +2271,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     firstDraftMs: firstDraftMs === null ? null : firstDraftMs + (input.catalogue?.localMs ?? 0),
     firstDraftKind,
     ...(() => {
-      if (view.phase === 'unsupported' && view.summary === GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes) {
+      if (view.phase === 'unsupported' && view.terminalReason === 'glass-pane-limit') {
         return { operationRoute: { route: 'cannot' as const, operations: [] } };
       }
       const typed = plannerTurns.find(turn => turn.typedPlan);
@@ -2877,7 +2881,8 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
     };
     const protocol = JSON.stringify({ ...protocolFields,
-      ...(options.operationPlanEffort ? { operationPlanEffort: options.operationPlanEffort } : {}) });
+      ...(options.operationPlanEffort ? { operationPlanEffort: options.operationPlanEffort } : {}),
+      ...(options.boundedVerifier ? { boundedVerifier: true } : {}) });
     const digestTasks = (rows: readonly EvalTaskDefinition[]) => scoreCohortDigest(rows, taskFile.defaultPhotoRoot, options.nearMissRoot);
     devCohortDigest = await digestTasks(devTasks);
     if (options.baselineNoise && options.baseline) {
@@ -3250,6 +3255,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
               ? (({ operationPlan: _plan, markRemoval: _removal, ...status }) => status)(worker.status)
               : worker.status,
             deliveryGateReady: worker.deliveryGateReady,
+            boundedVerifier: options.boundedVerifier,
             budget,
             dryRun: options.dryRun,
             skipJudge: options.skipJudge,

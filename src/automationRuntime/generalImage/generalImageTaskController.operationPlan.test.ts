@@ -73,6 +73,7 @@ it('stops on a measured multi-pane glass request and leaves nothing for Keep to 
 
 it.each([
   ['Make the left window look like real glass. Leave the other panes alone.', 8, true, false],
+  ['Make only the contents inside the lockers’ upper-left aperture look real behind glass.', 8, true, false],
   [glassBankGoal, 1, true, true],
   [glassBankGoal, null, true, true],
   [glassBankGoal, 8, false, false],
