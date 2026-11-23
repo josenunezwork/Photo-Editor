@@ -49,7 +49,7 @@ export interface EvalTaskDefinition {
   readonly status: 'frontier' | 'quarantined';
   readonly quarantineReason?: string;
   readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
-    | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue';
+    | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue' | 'mark-removal';
   readonly set?: EvalTaskSet;
   readonly split?: EvalTaskSplit;
   readonly difficulty?: 'easy' | 'medium' | 'hard';
@@ -118,6 +118,8 @@ export interface RecordedPlannerTurn {
   readonly model: string | null;
   readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
+  readonly typedPlan?: true;
+  readonly operations?: readonly string[];
   readonly explanation: string | null;
   readonly summary: string | null;
   readonly prompt: string | null;
@@ -320,6 +322,11 @@ export interface EvalTaskRunRecord {
     readonly scores: EvalFollowupDelta | null;
   }>;
   readonly firstDraftMs?: number | null;
+  readonly operationRoute?: {
+    readonly route: 'measured' | 'fall-through' | 'cannot' | 'device';
+    readonly operations: readonly string[];
+    readonly removal?: string;
+  };
   readonly firstDraftKind?: 'progressive' | 'selected' | null;
   readonly onDeviceFrame?: true;
   readonly finalMs?: number | null;

@@ -1,3 +1,4 @@
+import removalCases from './devMarkRemovalCases.json';
 import { expect, it } from 'vitest';
 import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
 import { classifyTaskTier, devTierRegistry, parseTaskPassCounts, tieredCandidateItems } from './taskTiers';
@@ -61,4 +62,15 @@ it('runs each registered framing case three times even when both main arms agree
   const fresh = FRAMING_ROUTE_TASKS.filter(task => evalTaskSplit(task) === 'heldout');
   expect(fresh.map(task => task.prompt)).toEqual(extension.map(task => task.prompt));
   expect(fresh.every(task => task.photoPaths[0]!.startsWith('holdout-fixtures/'))).toBe(true);
+});
+
+it('runs three repeats for every registered mark case in the screen and sequential schedule', () => {
+  const seed = FRAMING_ROUTE_TASKS.find(task => evalTaskSplit(task) === 'dev')!;
+  const cases = removalCases.map(entry => ({ ...seed, id: entry.id, category: 'mark-removal' as const }));
+  const options = { repeats: 3, only: null, runTag: null, runTags: null, repeatOnly: null, repeatTag: 'r2' };
+  const items = planEvalQueueItems(cases, options);
+  const planned = tieredCandidateItems(items, new Map(), cases.map(task => task.id));
+  expect(planned.screen).toHaveLength(36);
+  expect(planned.sequential).toHaveLength(36);
+  expect(planned.assumedCanaries).toEqual([]);
 });
