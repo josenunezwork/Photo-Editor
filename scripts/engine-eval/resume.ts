@@ -6,7 +6,7 @@ import { isRecord } from '@/lib/guards';
 import { writeEvalJsonAtomic } from './budget';
 import { hasQualificationEvidence } from './candidateJudge';
 import type { EvalQueueItem } from './evalPlan';
-import { matchesScoreTrial } from './scoreArchive';
+import { matchesScoreTrialIdentity } from './scoreArchive';
 import type { BudgetLedgerEntry, EvalTaskRunRecord } from './types';
 
 export const EVAL_INTERRUPTED_EXIT_CODE = 75;
@@ -78,6 +78,7 @@ export interface EvalCheckpoint {
   readonly settledMicros: number;
   readonly ledgerEntries: number;
   readonly ledgerDigest: string;
+  readonly providerOverage?: true;
 }
 
 export async function readEvalCheckpoint(path: string): Promise<EvalCheckpoint | null> {
@@ -95,7 +96,7 @@ export async function readEvalCheckpoint(path: string): Promise<EvalCheckpoint |
     || !Array.isArray(value.completedTrialIds) || value.completedTrialIds.some(key => typeof key !== 'string')
     || typeof value.settledMicros !== 'number' || !Number.isSafeInteger(value.settledMicros) || value.settledMicros < 0
     || typeof value.ledgerEntries !== 'number' || !Number.isSafeInteger(value.ledgerEntries) || value.ledgerEntries < 0
-    || typeof value.ledgerDigest !== 'string') {
+    || typeof value.ledgerDigest !== 'string' || (value.providerOverage !== undefined && value.providerOverage !== true)) {
     throw new Error('The evaluation checkpoint is invalid. Preserve it and its budget ledger.');
   }
   return value as unknown as EvalCheckpoint;
@@ -157,11 +158,9 @@ export async function reusableEvalTrial(
   if (!isRecord(resume) || resume.protocolDigest !== protocolDigest || resume.receiptDigest !== evalDigest(unsigned)
     || typeof resume.evidenceDigest !== 'string') return null;
   const record = unsigned as unknown as EvalTaskRunRecord;
-  if (record.schemaVersion !== 1 || record.dryRun !== options.dryRun || record.finalPhase === 'stopped'
+  if (record.schemaVersion !== 1 || record.finalPhase === 'stopped'
     || (!record.modelRefusal && record.error !== null)
-    || !matchesScoreTrial({ item, record: {
-      ...record, dryRun: false, ...(options.dryRun || options.skipJudge ? { resultFile: null } : {}),
-    } })) return null;
+    || !matchesScoreTrialIdentity({ item, record }, options.dryRun)) return null;
   if (record.resultFile && !record.modelRefusal && !options.dryRun && !options.skipJudge) {
     const checks = record.judge?.checks;
     if (!checks || record.judge?.error !== null || checks.length !== item.task.rubric.length

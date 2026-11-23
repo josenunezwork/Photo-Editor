@@ -183,17 +183,22 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
 export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal = false) {
   const stop = new AbortController();
   let blocked: { readonly runKey: string; readonly status: number | null; readonly reason: string; readonly kind: 'quota' | 'provider-refusal' } | null = null;
+  let providerOverage = false;
   const record = (runKey: string, status: number | null, reason: string, kind: 'quota' | 'provider-refusal' = 'quota') => {
     if (blocked) return;
     blocked = Object.freeze({ runKey, status, reason, kind });
     stop.abort(new Error(reason));
   };
   const observeCharge = (runKey: string, chargedMicros: number, holdMicros: number): void => {
-    if (chargedMicros > holdMicros) record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
+    if (chargedMicros > holdMicros) {
+      providerOverage = true;
+      record(runKey, null, `Provider reported a charge above its reservation on ${runKey}`);
+    }
   };
   return {
     signal: stop.signal,
     block: () => blocked,
+    hasOverage: () => providerOverage,
     stopCodex(reason: 'billing' | 'weekly'): void {
       record('Codex account', reason === 'billing' ? 402 : null,
         reason === 'billing' ? 'Codex billing refused.' : 'Codex weekly usage exhausted.');
@@ -1836,9 +1841,11 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
             throw new GeneralImageImageServiceError('billing', 'notSent');
           }
           paidImageCalls += count;
+          let receivedOutcome = false;
           try {
             const [, signal, onOutcome, onPartial] = callArgs;
             const observeOutcome = (outcome: GeneralImageImageVariantOutcome) => {
+              receivedOutcome = true;
               if (outcome.kind === 'failed') quotaStop?.observeImage(runKey, status.imageService?.provider, outcome.failure);
               quotaStop?.observeVariantCharge(runKey, outcome.receipt, request.maxCostMicrosPerCall);
             };
@@ -1879,12 +1886,15 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
             });
             return res;
           } catch (error) {
-            if (error instanceof GeneralImageImageServiceError) quotaStop?.observeImage(runKey, status.imageService?.provider, error);
-            if (!(error instanceof GeneralImageImageServiceError)) {
-              quotaStop?.observeImage(runKey, status.imageService?.provider, { kind: 'unknown', dispatch: 'unknown' });
+            const classified = error instanceof GeneralImageImageServiceError ? error : null;
+            quotaStop?.observeImage(runKey, status.imageService?.provider, classified ?? { kind: 'unknown', dispatch: 'unknown' });
+            if (classified?.dispatch === 'notSent' && !receivedOutcome) {
+              await budget.releaseUnsentAtomic(budgetCallId, `${task.id} variants notSent`);
+              paidImageCalls -= count;
+            } else {
+              await budget.settleFailClosedAtomic(budgetCallId, `${task.id} variants error`);
+              heldImageMicros += hold;
             }
-            await budget.settleFailClosedAtomic(budgetCallId, `${task.id} variants error`);
-            heldImageMicros += hold;
             throw error;
           }
         });
@@ -2093,6 +2103,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   } catch (error) {
     runError = error instanceof Error ? error.message : String(error);
   } finally {
+    await Promise.allSettled(pendingImageCalls);
     clearTimeout(timeoutTimer);
     input.signal?.removeEventListener('abort', onAbortSignal);
     unsub();
@@ -2100,7 +2111,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
 
   if (input.signal?.aborted) {
     controller.dispose();
-    await Promise.allSettled([...pendingImageCalls, roundWrites]);
+    await roundWrites;
     throw input.signal.reason ?? new Error(`Task ${runKey} aborted.`);
   }
   const view = controller.getSnapshot();
@@ -2741,7 +2752,7 @@ export async function recoverScoreDispatch(input: {
 
 async function requireCurrentMainBaseline(archivedRevision: string): Promise<void> {
   // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
-  const scoringPaths = new Set(['budget.ts', 'evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'resume.ts', 'resume.test.ts', 'run.ts', 'score.ts', 'scoreArchive.ts',
+  const scoringPaths = new Set(['budget.ts', 'catalogue.ts', 'catalogue.test.ts', 'evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'resume.ts', 'resume.test.ts', 'run.ts', 'score.ts', 'score.test.ts', 'scoreArchive.ts',
     'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
     'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
     'taskTiers.ts', 'taskTiers.test.ts', 'devTaskPasses.json', 'canaryScore.ts', 'canaryScore.test.ts'].map(path => `scripts/engine-eval/${path}`));
@@ -2811,13 +2822,14 @@ async function executeEval(
   }
   const budget = await EvalBudgetTracker.open(budgetLedgerPath, options.budgetMicros, options.settledStopMicros);
   const scopePrefix = options.budgetScope ? `${options.budgetScope}/` : '';
-  const scoped = (snapshot: BudgetLedgerSnapshot) => snapshot.entries.filter(entry => entry.taskRunId.startsWith(scopePrefix));
+  const scoped = (snapshot: BudgetLedgerSnapshot) => snapshot.entries.filter(entry => scopePrefix
+    ? entry.taskRunId.startsWith(scopePrefix) : !entry.taskRunId.includes('/'));
   const initialEntries = scoped(await budget.refresh());
   if (previousCheckpoint) verifyCheckpointLedger(previousCheckpoint, initialEntries);
   else if (registered && initialEntries.length) {
     throw new Error('This scoring run already has reservations. Use a fresh budget scope without discarding past spend.');
   }
-  if (initialEntries.some(entry => entry.kind !== 'judge' && (entry.settledMicros ?? 0) > entry.holdMicros)) {
+  if (previousCheckpoint?.providerOverage || initialEntries.some(entry => entry.kind !== 'judge' && (entry.settledMicros ?? 0) > entry.holdMicros)) {
     throw new Error('An image charge exceeded its reservation. This budget scope cannot dispatch further trials.');
   }
   const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
@@ -3167,7 +3179,7 @@ async function executeEval(
           if (heldoutCanaries.has(task.id) || (runTag === CANARY_CONFIRM_TAG && options.canary && !confirmationIds.has(task.id))) {
             return 'skip';
           }
-          if (previousCheckpoint && !options.force) {
+          if (!options.force) {
             for (const photo of photos) {
               const record = await reusable(photo);
               if (!record) continue;
@@ -3263,6 +3275,7 @@ async function executeEval(
             }
             const set = await runEvalCatalogueSet({
               task: item.task, setKey, out, signal: setSignal, codexQuota,
+              finishLiveAuthoring: true,
               expectedMethodDigest: previousDigests.values().next().value,
               paths: item.task.photoPaths.map(path => resolveEvalPhotoPath(path, taskFile.defaultPhotoRoot)),
               route: options.dryRun ? null : {
@@ -3289,7 +3302,8 @@ async function executeEval(
               if (!record) throw new Error('The catalogue photo receipt already exists.');
               return record;
             };
-            return dispatchCataloguePhotos(set.receipt.rows, photos, setSignal, async (photo, row) => {
+            const photoDispatchSignal = AbortSignal.any([signals.dispatch, setSignal]);
+            return dispatchCataloguePhotos(set.receipt.rows, photos, photoDispatchSignal, async (photo, row) => {
               return remember(photo, async () => {
                 const { config, catalogue } = rowInput(photo, row);
                 const result = row.outputs.find(output => output.path.endsWith('-result.png'));
@@ -3397,6 +3411,7 @@ async function executeEval(
       throw new Error('The evaluation budget scope still has unsettled reservations.');
     }
     checkpoint = checkpointEvalProgress(checkpoint, completed, entries, snapshot.settledMicros);
+    if (quotaStop.hasOverage()) checkpoint = { ...checkpoint, providerOverage: true };
     await saveCheckpoint();
   };
   const saveInterruption = async () => {
@@ -3503,7 +3518,13 @@ async function executeEval(
       trials.push({ item, record });
     }
     const reportTrials = options.score ? trials : trials.filter(row => evalTaskSplit(row.item.task) === 'heldout');
-    const families = summarizeFamilyScores(reportTrials);
+    const accountedByTrial = new Map<string, number>();
+    for (const entry of scoped(snapshot)) {
+      const key = entry.taskRunId.slice(scopePrefix.length);
+      const accounted = entry.status === 'held' ? entry.holdMicros : entry.settledMicros ?? 0;
+      accountedByTrial.set(key, (accountedByTrial.get(key) ?? 0) + accounted);
+    }
+    const families = summarizeFamilyScores(reportTrials, accountedByTrial);
     const rubric = scoreRubricReceipts(reportTrials);
     const cohorts = summarizeCohortScores(reportTrials.map(row => row.item), rubric);
     const refusals = scoreRefusalSummary(trials);

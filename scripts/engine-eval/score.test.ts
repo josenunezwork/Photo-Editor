@@ -274,6 +274,9 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
     { cohort: 'heldout', family: 'glass', trials: 1, judged: 1, passes: 1, measured: { size: { checks: 1, observed: 1, mean: 1 } } },
     { cohort: 'heldout-fresh', family: 'glass', trials: 1, judged: 1, passes: 1 },
   ]);
+  expect(summarizeFamilyScores(rows, new Map([[rows[0]!.item.runKey, 680_000]]))).toEqual(
+    scores.map((score, index) => index === 0 ? { ...score, accountedMicros: 2_300_000 } : score),
+  );
   const oneRefused = rows.map(row => row.item.task.id === freshHoldout.id
     ? { ...row, record: { ...row.record, modelRefusal: { role: 'critic' as const, kind: 'transient' as const } } }
     : row);

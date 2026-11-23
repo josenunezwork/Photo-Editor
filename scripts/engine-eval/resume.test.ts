@@ -2,7 +2,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:f
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
-import type { GeneralImageAsset, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { OPENAI_IMAGE_MODELS } from '../generalImageWorker/imagePrices';
 import { CODEX_JUDGE_MODEL } from './judge';
 import { writePngRgba } from './imageIo';
@@ -17,10 +17,12 @@ const stub = vi.hoisted(() => ({
   seed: 123456,
   fixture: null as EvalTaskFile | null,
   image: vi.fn<() => Promise<{ chargedMicros: number; costStatus: string }>>(),
-  judge: vi.fn<(task: EvalTaskDefinition) => Promise<JudgeResult>>(),
+  variants: vi.fn<() => Promise<{ outcomes: { kind: string; receipt: { actual: { chargedMicros: number } } }[] }>>(),
+  judge: vi.fn<(task: EvalTaskDefinition, key: string) => Promise<JudgeResult>>(),
   judgeStarted: vi.fn<(key: string, split: string) => void>(),
   photoStarted: vi.fn<(key: string) => void>(),
   pay: false,
+  useVariants: false,
 }));
 
 vi.mock('node:child_process', async importOriginal => {
@@ -59,6 +61,7 @@ vi.mock('@/lib/automation/generalImage/client', () => ({
       imageService: { provider: 'openai', model: OPENAI_IMAGE_MODELS[0] },
     }),
     imageEdit: stub.image,
+    imageVariants: stub.variants,
   }),
 }));
 
@@ -72,11 +75,18 @@ vi.mock('@/automationRuntime/generalImage/generalImageTaskController', () => ({
       dispose: () => cancellation.abort(),
       start: async ({ binding, assets }: { binding: { documentId: string }; assets: GeneralImageAsset[] }) => {
         stub.photoStarted(binding.documentId.slice('eval-'.length));
-        if (stub.pay) {
-          await worker.imageEdit(
-            { maxCostMicros: 500_000, prompt: 'Stub edit', mask: null } as Parameters<GeneralImageWorkerPort['imageEdit']>[0],
-            cancellation.signal,
-          );
+        const common = {
+          version: GENERAL_IMAGE_PROTOCOL, taskId: binding.documentId, intentEpoch: 1, source: assets[0]!, mask: null,
+        };
+        if (stub.useVariants) {
+          await worker.imageVariants!({
+            ...common, requestId: 'variant-batch', maxCostMicrosPerCall: 500_000,
+            reviewCeilingMicros: 0, selectorCeilingMicros: 0,
+            imageService: { provider: 'openai', model: OPENAI_IMAGE_MODELS[0], maxCostMicrosPerCall: 500_000, executionRevision: 'stub' },
+            variants: ['One', 'Two'].map(prompt => ({ prompt, explanation: 'Stub edit' })),
+          }, cancellation.signal);
+        } else if (stub.pay) {
+          await worker.imageEdit({ ...common, maxCostMicros: 500_000, prompt: 'Stub edit' }, cancellation.signal);
         }
         source = assets[0];
       },
@@ -92,7 +102,7 @@ vi.mock('./judge', async importOriginal => ({
   ...await importOriginal<typeof import('./judge')>(),
   runCodexCliJudge: async ({ task, runKey }: { task: EvalTaskDefinition; runKey: string }) => {
     stub.judgeStarted(runKey, 'dev');
-    return stub.judge(task);
+    return stub.judge(task, runKey);
   },
 }));
 
@@ -100,7 +110,7 @@ vi.mock('./candidateJudge', async importOriginal => ({
   ...await importOriginal<typeof import('./candidateJudge')>(),
   createCandidateJudge: () => async ({ task, runKey }: { task: EvalTaskDefinition; runKey: string }, _measures: unknown, split: string) => {
     stub.judgeStarted(runKey, split);
-    const result = await stub.judge(task);
+    const result = await stub.judge(task, runKey);
     return split === 'dev' ? result : {
       ...result,
       candidateEvidence: {
@@ -113,6 +123,20 @@ vi.mock('./candidateJudge', async importOriginal => ({
 function judgeCall(result: JudgeResult, model: string) {
   return { model, durationMs: 1, cacheHit: false, usage: null,
     checks: result.checks.map(check => ({ id: check.id, label: check.pass ? 'pass' : 'fail', reason: check.reason })) };
+}
+
+function verdict(task: EvalTaskDefinition, pass = true): JudgeResult {
+  return {
+    model: CODEX_JUDGE_MODEL, overallPass: pass,
+    checks: task.rubric.map(({ id }) => ({ id, pass, reason: 'Stub verdict' })),
+    summary: 'Stub verdict', inputTokens: null, outputTokens: null, settledMicros: 0, durationMs: 1, error: null,
+  };
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { resolve, promise };
 }
 
 const baselineRubric = (items: readonly EvalQueueItem[]) =>
@@ -194,14 +218,12 @@ describe('stop and resume evaluation', () => {
     stub.dockerImage = 'sha256:' + 'b'.repeat(64);
     stub.seed = 123456;
     stub.pay = false;
+    stub.useVariants = false;
     stub.photoStarted.mockReset();
     stub.judgeStarted.mockReset();
     stub.image.mockReset().mockResolvedValue({ chargedMicros: 60_000, costStatus: 'actual' });
-    stub.judge.mockReset().mockImplementation(async task => ({
-      model: CODEX_JUDGE_MODEL, overallPass: true,
-      checks: task.rubric.map(({ id }) => ({ id, pass: true, reason: 'Stub passed' })),
-      summary: 'Stub passed', inputTokens: null, outputTokens: null, settledMicros: 0, durationMs: 1, error: null,
-    }));
+    stub.variants.mockReset();
+    stub.judge.mockReset().mockImplementation(async task => verdict(task));
     tasks = ['first', 'second', 'third'].map(id => ({
       id, status: 'frontier', split: 'dev', category: 'old-badge', photoPaths: [id + '.png'],
       prompt: 'Remove the badge', approvedArea: 'engine-finds-it', paidCallCap: 3,
@@ -232,6 +254,31 @@ describe('stop and resume evaluation', () => {
     expect(result.stoppedEarly).toBe(true);
     expect(dispatched).toEqual(['first']);
     expect(result.results).toEqual(['first', undefined]);
+  });
+
+  it('drains both worker slots after stopping dispatch', async () => {
+    const stop = new AbortController();
+    const cancel = new AbortController();
+    const finish = deferred();
+    const bothStarted = deferred();
+    const started: string[] = [];
+    const queue = runTaskQueue({
+      items: ['first', 'second', 'third'], concurrency: 2, signal: stop.signal, cancelSignal: cancel.signal,
+      startWorker: async () => ({}),
+      closeWorker: async () => undefined,
+      runItem: async (_, item, _slot, signal) => {
+        started.push(item);
+        if (started.length === 2) bothStarted.resolve();
+        await finish.promise;
+        signal.throwIfAborted();
+        return item;
+      },
+    });
+    await bothStarted.promise;
+    stop.abort();
+    finish.resolve();
+    expect((await queue).results).toEqual(['first', 'second', undefined]);
+    expect(started).toHaveLength(2);
   });
 
   it('drains a mid-trial reservation, preserves the verdict, and reuses it under the original cap', async () => {
@@ -284,7 +331,7 @@ describe('stop and resume evaluation', () => {
   it('retries a failed verdict or modified receipt and keeps the previous evidence', async () => {
     const out = join(dir, 'run');
     stub.judge.mockImplementationOnce(async task => ({
-      ...await stub.judge(task), overallPass: false, error: 'Stub judge interrupted',
+      ...verdict(task, false), error: 'Stub judge interrupted',
     }));
     await runDev(out);
     const third = await readFile(receipt(out, 'third'), 'utf8');
@@ -295,6 +342,45 @@ describe('stop and resume evaluation', () => {
     expect(stub.photoStarted.mock.calls.flat()).toEqual(['first', 'second']);
     expect(await readFile(receipt(out, 'third'), 'utf8')).toBe(third);
     expect(await readdir(join(out, 'interrupted'))).toHaveLength(2);
+  });
+
+  it('keeps the overage stop in effect after an interruption', async () => {
+    const out = join(dir, 'run');
+    stub.pay = true;
+    stub.image.mockImplementationOnce(async () => {
+      signal('SIGINT');
+      return { chargedMicros: 500_001, costStatus: 'actual' };
+    });
+    expect(await runDev(out)).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    expect(await readLedger(out)).toMatchObject({ settledMicros: 500_001, heldMicros: 0 });
+    await expect(runDev(out)).rejects.toThrow('charge exceeded its reservation');
+    expect(stub.image).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a variant overage even when the batch charge is below its combined hold', async () => {
+    const out = join(dir, 'run');
+    stub.useVariants = true;
+    stub.variants.mockImplementationOnce(async () => {
+      signal('SIGINT');
+      return { outcomes: [500_001, 0].map(chargedMicros => ({ kind: 'candidate', receipt: { actual: { chargedMicros } } })) };
+    });
+    expect(await runDev(out)).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    expect(await readLedger(out)).toMatchObject({ settledMicros: 500_001, heldMicros: 0, entries: [{ holdMicros: 1_000_000 }] });
+    expect(await readEvalCheckpoint(join(out, EVAL_CHECKPOINT))).toMatchObject({ providerOverage: true });
+    await expect(runDev(out)).rejects.toThrow('charge exceeded its reservation');
+    expect(stub.variants).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the combined hold for a known-unsent variant batch', async () => {
+    const out = join(dir, 'run');
+    stub.useVariants = true;
+    stub.variants.mockImplementationOnce(async () => {
+      signal('SIGINT');
+      signal('SIGTERM');
+      throw new GeneralImageImageServiceError('unknown', 'notSent');
+    });
+    expect(await runDev(out)).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    expect(await readLedger(out)).toMatchObject({ settledMicros: 0, heldMicros: 0, entries: [{ status: 'released' }] });
   });
 
   it('retries a completed receipt when its image evidence changed', async () => {
@@ -327,6 +413,7 @@ describe('stop and resume evaluation', () => {
   });
 
   it('replays the same development looks and fresh qualification across two stops', async () => {
+    stub.judge.mockImplementation(async (task, key) => verdict(task, !/^case-[234]__r1$/.test(key)));
     const cases: EvalTaskDefinition[] = Array.from({ length: 10 }, (_, index) => ({
       ...tasks[0]!, id: index < 8 ? `case-${index}` : `H${index}`, photoPaths: [`case-${index}.png`],
       split: index < 8 ? 'dev' : 'heldout',
@@ -353,7 +440,9 @@ describe('stop and resume evaluation', () => {
     expect(uninterrupted.exitCode).toBe(0);
     const expectedOrder = stub.photoStarted.mock.calls.flat();
     const expected = await readFile(join(uninterrupted.out, 'sequential-score.json'), 'utf8');
-    expect(JSON.parse(expected)).toMatchObject({ outcome: 'qualified', looks: [{ decision: 'efficacy' }], heldout: expect.any(Array) });
+    expect(JSON.parse(expected)).toMatchObject({
+      outcome: 'qualified', looks: [{ decision: 'continue' }, { decision: 'efficacy' }], heldout: expect.any(Array),
+    });
 
     stub.photoStarted.mockClear();
     stub.judgeStarted.mockImplementationOnce(() => signal('SIGINT'));
