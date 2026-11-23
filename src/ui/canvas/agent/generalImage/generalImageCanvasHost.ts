@@ -1,5 +1,6 @@
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
+import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
@@ -1134,6 +1135,20 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     }
   };
   return Object.freeze({
+    readOperationCrop: async (binding: GeneralImageSourceBinding, crop: AreaEditRect, signal: AbortSignal) => {
+      const source = liveCapture(binding);
+      if (!source || !generalImageSignalIsLive(signal) || areaCaptures.has(binding) || bindingCanonicalRegionKeys.has(binding)
+        || ![crop.x, crop.y, crop.width, crop.height].every(Number.isSafeInteger)
+        || crop.x < 0 || crop.y < 0 || crop.width < 1 || crop.height < 1
+        || crop.width > GENERAL_IMAGE_REMOVAL_MAX_CROP || crop.height > GENERAL_IMAGE_REMOVAL_MAX_CROP
+        || crop.x + crop.width > source.target.width || crop.y + crop.height > source.target.height) return null;
+      try {
+        const pixels = await createDocumentRectReaderAsync(source.compositor, source.target, signal)(crop);
+        return generalImageSignalIsLive(signal) && liveCapture(binding) ? pixels : null;
+      } catch {
+        return null;
+      }
+    },
     // ── 4. Source Capture ─────────────────────────────────────────────────────
     capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {
       if (!generalImageSignalIsLive(signal)) return null;

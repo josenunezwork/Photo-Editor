@@ -1,13 +1,16 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
-import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
+  GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, GENERAL_IMAGE_REMOVAL_SOURCE_NAME, generalImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest, parseGeneralImageModelTurnResult } from '@/lib/automation/generalImage/protocol';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageModelRequest, type GeneralImageProposal } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend } from './service';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
 const origin = 'http://127.0.0.1:6242';
 const token = 'a'.repeat(64);
@@ -37,7 +40,7 @@ const request: GeneralImageModelRequest = {
 let service: ReturnType<typeof createGeneralImageWorkerService> | undefined;
 afterEach(async () => { await service?.close(); service = undefined; });
 
-async function setup(reply: GeneralImageProposal) {
+async function setup(reply: GeneralImageProposal, qualified = false) {
   const port = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
@@ -48,20 +51,65 @@ async function setup(reply: GeneralImageProposal) {
   });
   const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async turn => generalImageTestTurn(turn, turn.operationScene ? reply : question));
   const imageEdit = vi.fn();
+  const experiment = vi.fn(async ({ assets }: GeneralImageExperimentRequest) => {
+    const source = assets[0]!, mask = decodeGeneralImagePixels(assets[1]!)!;
+    const data = decodeGeneralImagePixels(source)!;
+    const index = mask.findIndex(value => value === 255);
+    data[index - 3] = 128;
+    return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(source.width, source.height, data)!,
+      report: { summary: 'Removed mark.', measurements: { removalMethod: 3 } } };
+  });
   service = createGeneralImageWorkerService({
     origin, token, port, backend: { status: async () => candidateFixtureStatus, propose, imageEdit },
-    runner: { available: async () => true, experiment: vi.fn(), cancel: async () => {} },
+    runner: { available: async () => true, experiment, cancel: async () => {},
+      ...(qualified ? { qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
+        imageId: 'sha256:' + 'b'.repeat(64), revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, inpaintRegion: GENERAL_IMAGE_INPAINT_HELPER_REVISION,
+      }) } : {}),
+    },
   });
   await service.listen();
   const url = `http://127.0.0.1:${port}`;
   const headers = { Origin: origin, Authorization: `Bearer ${token}` };
-  const turn = (body: GeneralImageModelRequest) => fetch(`${url}/v1/turn`, {
+  const post = (path: 'turn' | 'experiment', body: GeneralImageModelRequest | GeneralImageExperimentRequest) => fetch(`${url}/v1/${path}`, {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  return { propose, imageEdit, turn, status: () => fetch(`${url}/v1/status`, { headers }) };
+  return { propose, imageEdit, experiment, turn: (body: GeneralImageModelRequest) => post('turn', body),
+    compute: (body: GeneralImageExperimentRequest) => post('experiment', body), status: () => fetch(`${url}/v1/status`, { headers }) };
 }
 
 describe('operation planner admission', () => {
+  it('sends a family manual and admits exactly one crop into the fixed local removal program', async () => {
+    const mark = { kind: 'remove-mark', parameters: { left: 3800, top: 3900, right: 4800, bottom: 4700 } } as const;
+    const run = await setup({ kind: 'operation-plan', operations: [mark] }, true);
+    const body = { ...request, goal: 'Remove the see-through red watermark on the door.',
+      operationScene: { ...request.operationScene!, markRemoval: true as const } };
+    const { crop, mask } = generalImageRemovalWindow(mark.parameters, size)!;
+    const pixels = encodeGeneralImagePixels(crop.width, crop.height, new Uint8Array(crop.width * crop.height * 4).fill(255))!;
+    const dispatch = { version: GENERAL_IMAGE_PROTOCOL, taskId: body.taskId, intentEpoch: 0, program: GENERAL_IMAGE_REMOVAL_PROGRAM_ID,
+      assets: [{ ...pixels, name: GENERAL_IMAGE_REMOVAL_SOURCE_NAME, id: 'source', role: 'source' as const }] };
+    expect((await run.status()).headers.get(GENERAL_IMAGE_REMOVAL_PLAN_HEADER)).toBe(GENERAL_IMAGE_REMOVAL_PLAN);
+    expect((await run.compute(dispatch)).status).toBe(409);
+    expect((await run.turn(body)).status).toBe(200);
+    const requestSentToPlanner = run.propose.mock.calls[0]![0];
+    expect(JSON.parse(prepareGeneralImageModelContract(requestSentToPlanner).metadata).helperManual).toMatchObject({
+      unmixOverlayText: { call: expect.stringContaining('unmix_overlay_text') },
+      inpaintLocalRegion: { call: expect.stringContaining('inpaint_local_region') },
+      otherQualifiedCalls: { productFrame: expect.any(String) },
+    });
+    expect((await run.compute({ ...dispatch, intentEpoch: 1 })).status).toBe(409);
+    expect((await run.compute({ ...dispatch, assets: [{ ...dispatch.assets[0]!, name: 'Different asset' }] })).status).toBe(409);
+    expect((await run.compute(dispatch)).status).toBe(200);
+    expect((await run.compute(dispatch)).status).toBe(409);
+    expect(run.experiment).toHaveBeenCalledOnce();
+    const prepared = run.experiment.mock.calls[0]![0];
+    expect(prepared.program).toContain('def edit');
+    const permission = decodeGeneralImagePixels(prepared.assets[1]!)!;
+    expect(permission.filter(value => value === 255)).toHaveLength(mask.width * mask.height);
+    expect(permission[(mask.y * crop.width + mask.x) * 4 + 3]).toBe(255);
+    expect((await run.turn({ ...body, operationScene: undefined, previews: [] })).status).toBe(200);
+    expect(run.imageEdit).not.toHaveBeenCalled();
+  });
+
   it('keeps the consented overview at planner resolution and excludes unavailable operations', () => {
     const parsed = parseGeneralImageModelRequest(request)!;
     const contract = prepareGeneralImageModelContract(parsed);

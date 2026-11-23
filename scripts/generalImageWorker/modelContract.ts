@@ -13,7 +13,7 @@ import { criteriaRevisionContext, criteriaRevisionSchemas, criteriaRevisionPropo
 import { diagnosticRasterPlanning, diagnosticRasterMetadata, diagnosticRasterPreviewMetadata, diagnosticRasterInspectionIds, diagnosticRasterSchemas, diagnosticRasterProposalAllowed, DIAGNOSTIC_RASTER_GUIDANCE } from './diagnosticRasterModelContract';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, GENERAL_IMAGE_FINAL_INSPECTION_NOTICE, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK, GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, getGeneralImagePythonToolContext, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
-import { describeGeneralImagePythonTools, generalImageHelperFirstContract } from './pythonToolCatalog';
+import { describeGeneralImagePlannerPythonTools, describeGeneralImagePythonTools, generalImageHelperFirstContract } from './pythonToolCatalog';
 import { generalImageProgramCharacterBudget } from './pythonPreludes';
 import { parseGeneralImageCurrentRegionInputCapability } from '@/lib/automation/generalImage/currentRegionInputProtocol';
 import { parseGeneralImageRegionReference } from '@/lib/automation/generalImage/regionProtocol';
@@ -2205,11 +2205,15 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
   if (request.operationScene) {
     const scene = request.operationScene;
+    const tools = getGeneralImagePythonToolContext(request);
+    const families = requestContract(request.goal).families;
     const operations = Object.fromEntries(Object.entries(GENERAL_IMAGE_OPERATIONS)
       .filter(([, operation]) => operation.available(scene)).map(([kind, operation]) => [kind, operation.description]));
     return {
-      instructions: 'Translate the entire request into the offered photo operations, in execution order. If any requested edit or protection cannot be satisfied, return operation-cannot. Never deliver a subset. Ask a question only if the request would be covered once answered. Corner operations go before geometry, tone after geometry, and upscale runs alone. Respect measured scene facts and do not invent regions, reference assets, or coordinates.',
-      metadata: JSON.stringify({ goal: request.goal, scene, operations }),
+      instructions: 'Translate the entire request into the offered photo operations, in execution order. If any requested edit or protection cannot be satisfied, return operation-cannot. Never deliver a subset. Ask a question only if the request would be covered once answered. Corner operations go before geometry, tone after geometry, and upscale runs alone. Respect measured scene facts and do not invent regions or reference assets. For remove-mark, locate the actual mark using the source preview and keep the box tight. The supplied helper manual describes executor capabilities. Return registry operations only, with no programs or helper calls.',
+      metadata: JSON.stringify({ goal: request.goal, scene, operations,
+        ...(tools ? { helperManual: describeGeneralImagePlannerPythonTools(tools, families) } : {}),
+      }),
       previews: request.shareEvidence ? request.previews.map(preview => ({
         metadata: JSON.stringify({ role: 'source', width: preview.width, height: preview.height }),
         dataUrl: preview.dataUrl,

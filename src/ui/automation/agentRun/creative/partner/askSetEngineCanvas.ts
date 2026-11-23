@@ -82,6 +82,11 @@ export function createAskSetEngineCanvas(input: {
 
   return {
     capture: async () => null,
+    readOperationCrop: (binding, crop, signal) => binding !== captured.binding ? Promise.resolve(null)
+      : withCapture(withPreviewSource, signal, async (canvas, current, isActive) => {
+        const pixels = await canvas.readOperationCrop?.(current.binding, crop, signal);
+        return isActive() && !signal.aborted ? pixels ?? null : null;
+      }),
     registerCanonicalRegion: async request => {
       if (request.binding !== captured.binding) return null;
       return withCapture(withPreviewSource, previewSignal, async (canvas, current, isActive) => {

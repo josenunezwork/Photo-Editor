@@ -47,6 +47,7 @@ export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImage
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const output = ((y0 + y) * source.width + x0 + x) * 4;
+      if (!replacement && data[output + 3] !== 255) return null;
       const insideLogo = logo && x >= logoX && x < logoX + logoWidth && y >= logoY && y < logoY + logoHeight;
       const logoOffset = ((y - logoY) * logoWidth + x - logoX) * 4;
       const alpha = insideLogo ? logo![logoOffset + 3]! / 255 : 0;

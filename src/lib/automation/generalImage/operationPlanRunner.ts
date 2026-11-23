@@ -10,10 +10,12 @@ import { localMethodWorkingSource } from './methodLocalSubject';
 import { measureGeneralImageTilt, type GeneralImageOperationFacts } from './operationSceneFacts';
 import { GENERAL_IMAGE_OPERATIONS, generalImageOperationPlanAllowed, type GeneralImageOperation, type GeneralImageOperationPlanReply } from './operationRegistry';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
+import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type GeneralImageRemovalReceipt } from './operationRemoval';
 import { encodeGeneralImagePixels } from './pixels';
 
 type RasterStep =
   | Readonly<{ kind: 'corner'; repair: GeneralImageCornerRepair }>
+  | Readonly<{ kind: 'mark'; patch: GeneralImageRemovalPatch }>
   | Readonly<{ kind: 'frame'; frame: GeneralImageRetainedFrame }>;
 
 type Tone = Extract<CreativeAssignmentOperationValueV1, { kind: 'exposure' | 'temperature' | 'vibrance' }>;
@@ -38,6 +40,9 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
   for (const step of raster.steps) {
     if (step.kind === 'frame') {
       current = renderFrame(current, step.frame.requestedSize ?? step.frame.transform.output, step.frame);
+    } else if (step.kind === 'mark') {
+      if (!sameFrameSize(current, step.patch.native)) throw new Error('The native mark grid changed.');
+      current = applyGeneralImageRemovalPatch(current, step.patch);
     } else {
       const repaired = repairGeneralImageCorner(current, step.repair);
       if (!repaired) throw new Error('The native corner no longer matches its measured backdrop.');
@@ -112,7 +117,7 @@ function frameRequest(frame: Extract<GeneralImageOperation, { kind: 'frame' }> |
 }
 
 export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOperationPlanReply, { kind: 'operation-plan' }>,
-  facts: GeneralImageOperationFacts): LocalPhotoFrameDraft | null {
+  facts: GeneralImageOperationFacts, mark: GeneralImageRemovalPatch | null = null): LocalPhotoFrameDraft | null {
   if (!generalImageOperationPlanAllowed(plan, facts.scene)) return null;
   const { operations } = plan;
   const usesSubject = operations.some(operation => operation.kind === 'frame' || operation.kind === 'replace-background');
@@ -125,6 +130,7 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
   let tone: Tone[] = [];
   const steps: RasterStep[] = [];
   const measured = new Set<string>();
+  let removal: GeneralImageRemovalReceipt | undefined;
   for (let index = 0; index < operations.length; index++) {
     const operation = operations[index]!;
     switch (operation.kind) {
@@ -138,6 +144,14 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
         if (!result) return null;
         steps.push({ kind: 'corner', repair });
         image = result;
+        if (operation.kind === 'remove-corner-mark') removal = { method: 'clean-sample-fill', reason: 'uniform-surround' };
+        break;
+      }
+      case 'remove-mark': {
+        if (!mark) return null;
+        image = applyGeneralImageRemovalPatch(image, mark);
+        steps.push({ kind: 'mark', patch: mark });
+        removal = mark.receipt;
         break;
       }
       case 'frame':
@@ -217,5 +231,5 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
     operationRaster: Object.freeze({ steps: Object.freeze(steps), tone: Object.freeze(tone) }) });
   let opaquePixels = 0;
   for (let i = 3; i < image.data.length; i += 4) if (image.data[i] === 255) opaquePixels++;
-  return { pixels: Object.freeze(pixels), frame, measured: Object.freeze([...measured]), opaquePixels };
+  return { pixels: Object.freeze(pixels), frame, measured: Object.freeze([...measured]), opaquePixels, ...(removal ? { removal } : {}) };
 }

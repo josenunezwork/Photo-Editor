@@ -15,6 +15,7 @@ export interface LocalPhotoFrameDraft {
   readonly frame: GeneralImageRetainedFrame;
   readonly measured: readonly string[];
   readonly opaquePixels: number;
+  readonly removal?: import('./operationRemoval').GeneralImageRemovalReceipt;
 }
 
 function renderLocalPhotoFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame) {

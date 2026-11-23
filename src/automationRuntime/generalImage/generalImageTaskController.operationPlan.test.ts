@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { operationTestPhoto } from '@/lib/automation/generalImage/operationTestFixtures';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, generalImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePixels, type GeneralImageProposal, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestImplementation } from '@/test/generalImageModelFixture';
@@ -15,16 +16,21 @@ const operations = [
 ] as const;
 const compound = { kind: 'operation-plan', operations } as const;
 const oldRoute = { kind: 'finish', outcome: 'unsupported', summary: 'Legacy route.', unmet: [] } as const;
+const mark = { kind: 'remove-mark', parameters: { left: 3850, top: 3900, right: 4850, bottom: 4900 } } as const;
+const markPlan = { kind: 'operation-plan', operations: [mark] } as const;
+const markGoal = 'Remove the price sticker on the panel and leave the rest alone.';
 
-function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>, followup = false) {
+function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>, followup = false, removal = false) {
   const propose = vi.fn(generalImageTestImplementation(async request => request.operationScene ? reply(request) : oldRoute));
   const worker: GeneralImageWorkerPort = {
     status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true,
+      ...(removal ? { markRemoval: true as const } : {}),
       provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null })),
     propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(async () => {}),
   };
   const publish = vi.fn<import('@/lib/automation/generalImage/types').GeneralImageCanvasPort['publish']>(async () => ({ status: 'cancelled' }));
-  const canvas = { capture: vi.fn(), publish };
+  const readOperationCrop = vi.fn(async (_binding, crop: { width: number; height: number }) => new Uint8Array(crop.width * crop.height * 4).fill(255));
+  const canvas = { capture: vi.fn(), publish, readOperationCrop };
   const onRetainedFrame = vi.fn();
   const upscale = vi.fn(async (source: GeneralImagePixels, target: { width: number; height: number }) => {
     const rgba = decodeGeneralImagePixels(source)!;
@@ -40,7 +46,7 @@ function fixture(reply: (request: GeneralImageModelRequest) => GeneralImagePropo
   const start = (goal: string, restrictions = {}) => controller.start({ goal, assets: [operationTestPhoto(true)], sourceKey: null,
     binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0,
     maxModelCostMicros: 100_000, ...restrictions });
-  return { controller, worker, propose, publish, onRetainedFrame, upscale, start };
+  return { controller, worker, propose, publish, onRetainedFrame, upscale, start, readOperationCrop };
 }
 
 it('delivers a compound draft after one planner call without running a critic or publishing', async () => {
@@ -53,12 +59,69 @@ it('delivers a compound draft after one planner call without running a critic or
   const [request] = run.propose.mock.calls[0]!;
   expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(request)))?.operationScene).toEqual(request.operationScene);
   expect(run.controller.getSnapshot()).toMatchObject({ modelCalls: 1, phase: 'ready', candidates: [
-    { hardChecks: 'passed', review: 'unreviewed', reviewSummary: GENERAL_IMAGE_OPERATION_COPY.checked, pixels: { width: 300, height: 300 } },
+    { hardChecks: 'passed', review: 'unreviewed', reviewSummary: GENERAL_IMAGE_OPERATION_COPY.removal({ method: 'clean-sample-fill', reason: 'uniform-surround' }),
+      pixels: { width: 300, height: 300 } },
   ] });
   expect(run.publish).not.toHaveBeenCalled();
   expect(run.worker.imageEdit).not.toHaveBeenCalled();
   expect(run.worker.experiment).not.toHaveBeenCalled();
   expect(run.onRetainedFrame).toHaveBeenCalledOnce();
+  run.controller.dispose();
+});
+
+it.each(['valid', 'outside', 'alpha', 'unsupported'] as const)('checks a %s local mark result before retaining a native patch', async variant => {
+  const native = { width: 640, height: 600 };
+  const window = generalImageRemovalWindow(mark.parameters, native)!;
+  const run = fixture(() => markPlan, false, true);
+  vi.mocked(run.worker.experiment).mockImplementation(async ({ assets }) => {
+    const crop = assets[0]!, after = decodeGeneralImagePixels(crop)!;
+    const inside = (window.mask.y * crop.width + window.mask.x) * 4;
+    after.fill(200, inside, inside + 3);
+    after[inside + 4] = 200;
+    after[inside + crop.width * 4] = 200;
+    after[inside + (crop.width + 1) * 4] = 200;
+    if (variant === 'outside') after[0] = 200;
+    if (variant === 'alpha') after[inside + 3] = 200;
+    return { kind: 'candidate', pixels: encodeGeneralImagePixels(crop.width, crop.height, after)!,
+      report: { summary: 'Removed mark.', measurements: { removalMethod: variant === 'unsupported' ? 0 : 3 } } };
+  });
+  await run.start(markGoal, { nativeSourceSize: native });
+  expect(run.readOperationCrop).toHaveBeenCalledExactlyOnceWith(expect.any(Object), window.crop, expect.any(AbortSignal));
+  expect(run.worker.experiment).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    program: GENERAL_IMAGE_REMOVAL_PROGRAM_ID, assets: [expect.objectContaining({
+      role: 'source', width: window.crop.width, height: window.crop.height,
+    })],
+  }), expect.any(AbortSignal));
+  expect(run.publish).not.toHaveBeenCalled();
+  expect(run.worker.imageEdit).not.toHaveBeenCalled();
+  if (variant === 'valid') {
+    expect(run.propose).toHaveBeenCalledOnce();
+    expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ removal: { method: 'lama', reason: 'occluded-texture' } }] });
+    await run.controller.keep('human');
+    expect(run.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      frameKeep: expect.objectContaining({ operationRaster: expect.objectContaining({ steps: [expect.objectContaining({ kind: 'mark' })] }) }),
+    }));
+  } else {
+    expect(run.propose.mock.calls.map(([request]) => !!request.operationScene)).toEqual([true, false]);
+    expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', candidates: [] });
+    expect(run.onRetainedFrame).not.toHaveBeenCalled();
+  }
+  run.controller.dispose();
+});
+
+it('ignores a late removal result after Stop', async () => {
+  const run = fixture(() => markPlan, false, true);
+  let finish!: (result: Awaited<ReturnType<GeneralImageWorkerPort['experiment']>>) => void;
+  vi.mocked(run.worker.experiment).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  const started = run.start(markGoal, { nativeSourceSize: { width: 640, height: 600 } });
+  await vi.waitFor(() => expect(run.worker.experiment).toHaveBeenCalled());
+  run.controller.stop();
+  finish({ kind: 'refused', diagnostic: { stage: 'execute', code: 'deadline', exceptionClass: null, programLine: null } });
+  await started;
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [] });
+  expect(run.propose).toHaveBeenCalledOnce();
+  expect(run.onRetainedFrame).not.toHaveBeenCalled();
+  expect(run.publish).not.toHaveBeenCalled();
   run.controller.dispose();
 });
 

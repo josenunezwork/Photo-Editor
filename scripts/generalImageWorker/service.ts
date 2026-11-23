@@ -1,4 +1,9 @@
-import { GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, generalImageOperationReplyAllowed } from '@/lib/automation/generalImage/operationRegistry';
+import {
+  GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER,
+  generalImageOperationReplyAllowed,
+} from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, generalImageRemovalWindow, type GeneralImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
+import { prepareMeasuredMarkRemoval, verifyMeasuredMarkRemoval } from './measuredMarkRemoval';
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, parseGeneralImageFrameOperation, requestedGeneralImageFrameSize, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { measureGeneralImageFramingMargins, planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
@@ -191,6 +196,7 @@ class PersonCheckFailedError extends Error {
 
 /** Every grant budget is ordinary task accounting; held model capacity is reserved but not yet dispatched. */
 interface TaskGrant {
+  markRemoval?: Readonly<{ intentEpoch: number; window: GeneralImageRemovalWindow }>;
   compositeSubject?: Readonly<{ id: string; intentEpoch: number }>;
   framedOutputs?: Map<string, Readonly<{ sourceSha256: string; frame: GeneralImageFrameTransform }>>;
   readonly assignmentId: string; readonly assignmentSpendLimits?: AssignmentSpendLimits; glassCropEpoch?: number; regionChain?: GeneralImageRegionChainAdmission; regionChainRetried?: boolean; readonly maxModelCalls?: number; heldModelMicros: number; heldModelCalls: number; variants?: ImageVariantsBatch; variantRequests?: Map<string, VariantRequestRecord>; personMasksBySource?: Map<string, readonly Uint8Array[]>; completeSubjectMasksBySource?: Map<string, readonly Uint8Array[]>; unfinalizedEngineRegionIds?: Set<string>; overlayPlatesByCandidate?: Map<string, RegisteredOutputOverlayPlates>; readonly originalReferenceAdmission?:GeneralImageOriginalReferenceAdmission; diagnosticCandidate?:DiagnosticCandidateRegistry; diagnosticCandidateThrough?:number; diagnosticCandidateEnded?:boolean; diagnosticCandidateBlocked?:boolean; diagnosticBudget?:DiagnosticMapBudget; diagnosticRasters?:DiagnosticRasterRegistry; diagnosticRetired?:boolean; diagnosticBlocked?:boolean; readonly expires: number; readonly maxCost: number; readonly identity: string; readonly maxModelCost: number; readonly modelPolicy: string; readonly sharing: boolean; readonly assets: GeneralImageModelRequest['assets']; readonly images: boolean; imageBlocked: boolean; readonly imageService: GeneralImageWorkerStatus['imageService']; calls: number; repairCalls: number; modelCost: number; experiments: number; imageCalls: number; successfulImageCalls: number; regionCalls: number; reservedRegionCalls: number; cost: number; intentEpoch: number | null; revoked: boolean; readonly preparations: GeneralImageMethodRegionPreparations; regions: GeneralImageTaskRegionRegistry | null; working: WorkingInputRegistry | null; workingContext: GeneralImageModelRequest | null
@@ -204,7 +210,11 @@ function local(address: string | undefined): boolean { return address === HOST |
 function send(response: ServerResponse, status: number, value: unknown, origin?: string): void {
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
-  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}${response.hasHeader(GENERAL_IMAGE_GLASS_RELIGHT_HEADER) ? `, ${GENERAL_IMAGE_GLASS_RELIGHT_HEADER}` : ''}${response.hasHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER) ? `, ${GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER}` : ''}${response.hasHeader(GENERAL_IMAGE_OPERATION_PLAN_HEADER) ? `, ${GENERAL_IMAGE_OPERATION_PLAN_HEADER}` : ''}`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
+  const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...[
+    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_OPERATION_PLAN_HEADER,
+    GENERAL_IMAGE_REMOVAL_PLAN_HEADER,
+  ].filter(header => response.hasHeader(header))];
+  response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
 }
 async function sendPacketOrJson(request: IncomingMessage, response: ServerResponse, status: number, value: unknown, origin?: string, current?: () => boolean): Promise<void> {
@@ -1725,6 +1735,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           // Status bodies are exact records on older pages. Advertise the qualified helper independently.
           if (ready && options.runner.qualifiedPythonTools?.()?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION) {
             response.setHeader(GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_GLASS_RELIGHT_FEATURE);
+            response.setHeader(GENERAL_IMAGE_REMOVAL_PLAN_HEADER, GENERAL_IMAGE_REMOVAL_PLAN);
           }
           response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
           response.setHeader(GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_OPERATION_PLAN);
@@ -2824,7 +2835,15 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (!reviewedPolicy || grant.modelPolicy!==JSON.stringify(reviewedPolicy.policy) || (!localContinuation||reviewedPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(reviewedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
           }
           if(variantRecord?.revoked){send(response,409,{code:'image-variants-unavailable'},origin);return;}
-          if (parsed.role === 'planner') { grant.regionChain = chainProposal ? { proposal: chainProposal, executed: false, targetRegionId: null } : undefined; grant.regionChainRetried = undefined; }
+          if (parsed.role === 'planner') {
+            grant.regionChain = chainProposal ? { proposal: chainProposal, executed: false, targetRegionId: null } : undefined;
+            grant.regionChainRetried = undefined;
+            const scene = parsed.operationScene;
+            const remove = proposal.kind === 'operation-plan' ? proposal.operations[0] : undefined;
+            const window = scene && remove?.kind === 'remove-mark' ? generalImageRemovalWindow(remove.parameters, scene.native) : null;
+            grant.markRemoval = !child && window && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
+              ? { intentEpoch: parsed.intentEpoch, window } : undefined;
+          }
           if (child) await child.reviewed({ proposal, receipt });
           else if (!modelCallId) grant.modelCost -= ceiling - receipt.reservedMicros;
           const reviewOutcome=workingReview&&pendingWorkingReview?pendingWorkingReview.registry.settleReviewOutcome(workingReview,{proposal,receipt},opSignal):null;
@@ -3185,6 +3204,31 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (path === '/v1/experiment') {
         const parsed = parseGeneralImageExperimentRequest(value,preparedReferenceCap,supportSetCap); const grant = parsed ? liveGrant(parsed.taskId) : null;
         if (!parsed || !grant || parsed.collectionBinding&&child?.kind!=='collection' || grant.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+        if (parsed.program === GENERAL_IMAGE_REMOVAL_PROGRAM_ID) {
+          const admitted = grant.markRemoval;
+          const tools = options.runner.qualifiedPythonTools?.();
+          const prepared = admitted && tools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
+            && prepareMeasuredMarkRemoval(parsed, admitted.window, tools.inpaintRegion !== undefined);
+          if (child || !admitted || !prepared || !grant.sharing || parsed.intentEpoch !== admitted.intentEpoch
+            || grant.intentEpoch !== admitted.intentEpoch || grant.experiments !== 0 || !beforeDeadline(grant)) {
+            send(response, 409, { code: 'task-unavailable' }, origin);
+            return;
+          }
+          // A localized crop is distinct from the original task raster; consuming its own grant leaves the fallback source unpinned.
+          grant.markRemoval = undefined;
+          grant.experiments += 1;
+          operation!.taskId = parsed.taskId;
+          armTaskDeadline(grant);
+          operation!.computeStarted = true;
+          const result = parseGeneralImageExperimentOutcome(await options.runner.experiment(prepared, controller.signal));
+          const checked = verifyMeasuredMarkRemoval(prepared, admitted.window, result);
+          const current = () => !controller.signal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
+            && grant.intentEpoch === admitted.intentEpoch;
+          if (current()) await sendPacketOrJson(request, response, 200, checked ?? {
+            kind: 'refused', diagnostic: { stage: 'result', code: 'invalid-result', exceptionClass: null, programLine: null },
+          }, origin, current);
+          return;
+        }
         if (child && (!await child.allowExperiment(parsed) || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
         if (!await validMethodExecution(parsed, grant.assets,preparedReferenceCap,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
         const registry = taskRegions(grant, parsed.taskId, parsed.assets);
