@@ -1,3 +1,4 @@
+import { assessGeneralImageSkillEvidence, GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE, requestsGeneralImageMaskedTone } from './operationSkillCards';
 import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
@@ -42,6 +43,8 @@ export interface GeneralImageOperationScene {
   readonly logoReference: boolean;
   readonly upscale: boolean;
   readonly markRemoval?: true;
+  readonly localSkills?: 'evaluation' | 'qualified';
+  readonly localSkillSegmentation?: true;
 }
 
 interface OperationDefinition {
@@ -53,6 +56,27 @@ interface OperationDefinition {
 }
 
 const hasSubject = (scene: GeneralImageOperationScene) => scene.backdrop !== 'uncertain' && scene.subject !== null;
+const hasLocalMatte = (scene: GeneralImageOperationScene) => scene.localSkills !== undefined
+  && !scene.logoReference && (hasSubject(scene) || scene.localSkillSegmentation === true);
+const regionCoordinate = integer(0, GENERAL_IMAGE_REMOVAL_GRID);
+const regionBox = { left: regionCoordinate, top: regionCoordinate, right: regionCoordinate, bottom: regionCoordinate };
+const rgb = { red: integer(0, 255), green: integer(0, 255), blue: integer(0, 255) };
+
+export const GENERAL_IMAGE_LOCAL_SKILL_VARIANTS = {
+  'recolor-surface': { strength: number(0.5, 1), featherPx: number(0, 4) },
+  'ground-composite': { harmonize: number(0, 1), contact: number(0, 0.8) },
+  'cutout-background': { edgeSoftness: number(0.5, 1.5) },
+  'masked-tone': { exposureMilliEv: toneParameter('exposure', 'exposureMilliEv') },
+} as const satisfies Record<string, Readonly<Record<string, Parameter>>>;
+
+export type GeneralImageLocalSkillKind = keyof typeof GENERAL_IMAGE_LOCAL_SKILL_VARIANTS;
+export function isGeneralImageLocalSkill(kind: string): kind is GeneralImageLocalSkillKind {
+  return Object.hasOwn(GENERAL_IMAGE_LOCAL_SKILL_VARIANTS, kind);
+}
+
+function validLocalSkillBox(parameters: { left: number; top: number; right: number; bottom: number }): boolean {
+  return parameters.left < parameters.right && parameters.top < parameters.bottom;
+}
 
 // The same parameter rules build the model schema and parse its answer on both sides of the worker.
 export const GENERAL_IMAGE_OPERATIONS = {
@@ -102,18 +126,51 @@ export const GENERAL_IMAGE_OPERATIONS = {
     available: scene => scene.upscale && generalImageUpscaleRefusal(scene.working, generalImageUpscaleDimensions(scene.working, { scale: 2 })) === null,
     description: 'Enlarge by scale (width and height 0), or give both exact dimensions (scale 1). Preserves aspect ratio. Use as the only operation.',
   },
+  'recolor-surface': {
+    parameters: { ...regionBox, ...rgb },
+    measurements: ['colour-distance', 'uniformity', 'rim-preserved', 'outside-support-exact'],
+    executor: 'local-worker', available: scene => hasLocalMatte(scene) && scene.localSkillSegmentation === true,
+    description: 'Recolour one clearly identifiable surface to the requested RGB. Enclose the surface in a tight source box on the 0–10000 grid. Use the same box and RGB for all variants.',
+  },
+  'ground-composite': {
+    parameters: { ...regionBox, floorLeft: regionCoordinate, floorTop: regionCoordinate,
+      floorRight: regionCoordinate, floorBottom: regionCoordinate },
+    measurements: ['edge-fringe', 'scene-cast', 'floor-only-shadow', 'outside-support-exact'],
+    executor: 'local-worker', available: scene => scene.localSkills !== undefined && scene.localSkillSegmentation === true && !scene.logoReference,
+    description: 'Blend a single identifiable subject into its existing scene. Supply a tight subject box and a separate floor box on the 0–10000 source grid. Does not insert, move, replace, or relight objects.',
+  },
+  'cutout-background': {
+    parameters: { ...regionBox, mode: choice('solid', 'transparent'), ...rgb },
+    measurements: ['matte-confidence', 'edge-fringe', 'subject-retained'],
+    executor: 'device', available: hasLocalMatte,
+    description: 'Isolate a single distinct subject within a tight source box on the 0–10000 grid. Replace its surroundings with solid RGB or transparency. Use zero RGB for transparency. Does not generate a new scene.',
+  },
+  'masked-tone': {
+    parameters: { ...regionBox, targetLuma: integer(1, 254), direction: choice('brighter', 'darker') },
+    measurements: ['target-luma', 'outside-support-exact'],
+    executor: 'device', available: hasLocalMatte,
+    description: 'Apply editable exposure inside one tight subject box on the 0–10000 source grid. State the intended mean luma (8-bit sRGB) and direction. Every variant must adjust exposure in that direction.',
+  },
 } as const satisfies Record<string, OperationDefinition>;
 
 export type GeneralImageOperationKind = keyof typeof GENERAL_IMAGE_OPERATIONS;
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];
-export const GENERAL_IMAGE_MAX_OPERATIONS = kinds.length;
+export const GENERAL_IMAGE_MAX_OPERATIONS = kinds.filter(kind => !isGeneralImageLocalSkill(kind)).length;
 type ParameterValue<P> = P extends { enum: readonly (infer V)[] } ? V
   : P extends { type: 'boolean' } ? boolean : number;
 export type GeneralImageOperation = {
   [K in GeneralImageOperationKind]: Readonly<{ kind: K; parameters: Readonly<{
     [P in keyof typeof GENERAL_IMAGE_OPERATIONS[K]['parameters']]: ParameterValue<typeof GENERAL_IMAGE_OPERATIONS[K]['parameters'][P]>
-  }> }>;
+  }> } & (K extends GeneralImageLocalSkillKind ? { variants: readonly GeneralImageLocalSkillVariant<K>[] } : object)>;
 }[GeneralImageOperationKind];
+
+export type GeneralImageLocalSkillVariant<K extends GeneralImageLocalSkillKind> = Readonly<{
+  [P in keyof typeof GENERAL_IMAGE_LOCAL_SKILL_VARIANTS[K]]: ParameterValue<typeof GENERAL_IMAGE_LOCAL_SKILL_VARIANTS[K][P]>
+}>;
+export type GeneralImageLocalSkillOperation = Extract<GeneralImageOperation, { kind: GeneralImageLocalSkillKind }>;
+
+const MIN_VARIANTS = 2;
+const MAX_VARIANTS = 3;
 
 export type GeneralImageOperationPlanReply =
   | Readonly<{ kind: 'operation-plan'; operations: readonly GeneralImageOperation[] }>
@@ -123,9 +180,23 @@ const exactObject = <P extends Readonly<Record<string, unknown>>>(properties: P)
   type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
 });
 
-export function generalImageOperationPlanSchema(scene: GeneralImageOperationScene) {
-  const choices = kinds.filter(kind => GENERAL_IMAGE_OPERATIONS[kind].available(scene)).map(kind => exactObject({
+export function generalImageOperationAvailable(kind: GeneralImageOperationKind, scene: GeneralImageOperationScene): boolean {
+  return GENERAL_IMAGE_OPERATIONS[kind].available(scene) && (!isGeneralImageLocalSkill(kind) || scene.localSkills === 'evaluation'
+    || assessGeneralImageSkillEvidence(GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE[kind] ?? null) === 'admitted');
+}
+
+export function generalImageOperationAllowedForGoal(kind: GeneralImageOperationKind, scene: GeneralImageOperationScene, goal: string): boolean {
+  if (!generalImageOperationAvailable(kind, scene)) return false;
+  if (isGeneralImageLocalSkill(kind)) return generalImageLocalSkillMatchesGoal(kind, goal);
+  return kind !== 'adjust-tone-colour' || !scene.localSkills || !requestsGeneralImageMaskedTone(goal);
+}
+
+export function generalImageOperationPlanSchema(scene: GeneralImageOperationScene, goal?: string) {
+  const choices = kinds.filter(kind => goal === undefined ? generalImageOperationAvailable(kind, scene)
+    : generalImageOperationAllowedForGoal(kind, scene, goal)).map(kind => exactObject({
     kind: choice(kind), parameters: exactObject(GENERAL_IMAGE_OPERATIONS[kind].parameters),
+    ...(isGeneralImageLocalSkill(kind) ? { variants: { type: 'array', minItems: MIN_VARIANTS,
+      maxItems: MAX_VARIANTS, items: exactObject(GENERAL_IMAGE_LOCAL_SKILL_VARIANTS[kind]) } } : {}),
   }));
   return exactObject({ proposal: { anyOf: [
     exactObject({ kind: choice('operation-cannot') }),
@@ -144,16 +215,48 @@ function matchesParameter(value: unknown, rule: Parameter): boolean {
     && (rule.type !== 'integer' || Number.isSafeInteger(value));
 }
 
+function readParameters(value: unknown, rules: Readonly<Record<string, Parameter>>) {
+  const parameters = readExactDataRecord(value, { required: Object.keys(rules) });
+  return parameters && Object.entries(rules).every(([name, rule]) => matchesParameter(parameters[name], rule))
+    ? Object.freeze(Object.fromEntries(Object.keys(rules).map(name => [name, parameters[name]]))) : null;
+}
+
+function readLocalSkillVariants(kind: GeneralImageLocalSkillKind, value: unknown) {
+  const items = readDenseDataArray(value, MAX_VARIANTS);
+  if (!items || items.length < MIN_VARIANTS) return null;
+  const variants = items.map(item => readParameters(item, GENERAL_IMAGE_LOCAL_SKILL_VARIANTS[kind]));
+  if (variants.some(variant => variant === null) || new Set(variants.map(variant => JSON.stringify(variant))).size !== variants.length) return null;
+  return Object.freeze(variants);
+}
+
 function parseOperation(value: unknown): GeneralImageOperation | null {
-  const raw = readExactDataRecord(value, { required: ['kind', 'parameters'] });
+  const raw = readExactDataRecord(value, { required: ['kind', 'parameters'], optional: ['variants'] });
   const kind = kinds.find(name => name === raw?.kind);
   if (!raw || !kind) return null;
-  const rules = GENERAL_IMAGE_OPERATIONS[kind].parameters;
-  const parameters = readExactDataRecord(raw.parameters, { required: Object.keys(rules) });
-  if (!parameters || Object.entries(rules).some(([name, rule]) => !matchesParameter(parameters[name], rule))) return null;
+  const parameters = readParameters(raw.parameters, GENERAL_IMAGE_OPERATIONS[kind].parameters);
+  const variants = isGeneralImageLocalSkill(kind) ? readLocalSkillVariants(kind, raw.variants) : null;
+  if (!parameters || (isGeneralImageLocalSkill(kind) ? !variants : 'variants' in raw)) return null;
   // Every key and value above has the rule from the matching discriminant.
-  const operation = { kind, parameters: Object.freeze({ ...parameters }) } as GeneralImageOperation;
+  const operation = { kind, parameters, ...(variants ? { variants } : {}) } as GeneralImageOperation;
   switch (operation.kind) {
+    case 'recolor-surface':
+      if (!validLocalSkillBox(operation.parameters)) return null;
+      break;
+    case 'ground-composite': {
+      const { floorLeft, floorTop, floorRight, floorBottom } = operation.parameters;
+      if (!validLocalSkillBox(operation.parameters) || !validLocalSkillBox({ left: floorLeft, top: floorTop, right: floorRight, bottom: floorBottom })
+        || operation.variants.some(variant => !variant.harmonize && !variant.contact)) return null;
+      break;
+    }
+    case 'cutout-background': {
+      const p = operation.parameters;
+      if (!validLocalSkillBox(p) || p.mode === 'transparent' && (p.red || p.green || p.blue)) return null;
+      break;
+    }
+    case 'masked-tone':
+      if (!validLocalSkillBox(operation.parameters) || operation.variants.some(variant =>
+        variant.exposureMilliEv * (operation.parameters.direction === 'brighter' ? 1 : -1) <= 0)) return null;
+      break;
     case 'frame': {
       const { width, height, square, margin, marginPixels } = operation.parameters;
       if ((width === 0) !== (height === 0) || square && width !== height || width > 0 && !generalImageFramePreviewSize({ width, height })
@@ -201,8 +304,13 @@ export function operationUpscaleTarget(scene: GeneralImageOperationScene, parame
 export function generalImageOperationPlanAllowed(reply: GeneralImageOperationPlanReply, scene: GeneralImageOperationScene): boolean {
   if (reply.kind === 'operation-cannot') return true;
   return reply.operations.every((operation, index) => {
-    if (!GENERAL_IMAGE_OPERATIONS[operation.kind].available(scene)) return false;
+    if (!generalImageOperationAvailable(operation.kind, scene)) return false;
     switch (operation.kind) {
+      case 'recolor-surface':
+      case 'ground-composite':
+      case 'cutout-background':
+      case 'masked-tone':
+        return reply.operations.length === 1;
       case 'remove-mark':
         return reply.operations.length === 1 && generalImageRemovalWindow(operation.parameters, scene.native) !== null;
       case 'remove-corner-mark':
@@ -239,14 +347,16 @@ function sceneSize(value: unknown): Size | null {
 
 export function parseGeneralImageOperationScene(value: unknown): GeneralImageOperationScene | null {
   const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'],
-    optional: ['markRemoval'] });
+    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation'] });
   if (!raw) return null;
   const native = sceneSize(raw.native), working = sceneSize(raw.working);
   const { backdrop, tilt, logoReference, upscale } = raw;
   if (!native || !working || (backdrop !== 'plain' && backdrop !== 'transparent' && backdrop !== 'uncertain')
     || (tilt !== null && (typeof tilt !== 'number' || !matchesParameter(tilt, number(-GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES))))
     || typeof logoReference !== 'boolean' || typeof upscale !== 'boolean'
-    || 'markRemoval' in raw && raw.markRemoval !== true) return null;
+    || 'markRemoval' in raw && raw.markRemoval !== true
+    || 'localSkills' in raw && raw.localSkills !== 'evaluation' && raw.localSkills !== 'qualified'
+    || 'localSkillSegmentation' in raw && (raw.localSkillSegmentation !== true || raw.localSkills === undefined)) return null;
   const rawCorners = readDenseDataArray(raw.corners, GENERAL_IMAGE_OPERATION_CORNERS.length);
   const corners = GENERAL_IMAGE_OPERATION_CORNERS.filter(corner => rawCorners?.includes(corner));
   if (!rawCorners || corners.length !== rawCorners.length) return null;
@@ -259,7 +369,19 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
       || x + width > working.width || y + height > working.height) return null;
     subject = { x, y, width, height };
   } else if (raw.subject !== null) return null;
-  return { native, working, backdrop, subject, tilt, corners, logoReference, upscale, ...(raw.markRemoval ? { markRemoval: true } : {}) };
+  return { native, working, backdrop, subject, tilt, corners, logoReference, upscale, ...(raw.markRemoval ? { markRemoval: true } : {}),
+    ...(raw.localSkills === 'evaluation' || raw.localSkills === 'qualified' ? { localSkills: raw.localSkills } : {}), ...(raw.localSkillSegmentation ? { localSkillSegmentation: true } : {}) };
+}
+
+export function generalImageLocalSkillMatchesGoal(kind: GeneralImageLocalSkillKind, goal: string): boolean {
+  const { families, targetSize } = requestContract(goal);
+  if (targetSize || families.length > 1) return false;
+  switch (kind) {
+    case 'recolor-surface': return families[0] === 'recolor';
+    case 'ground-composite': return families[0] === 'composite';
+    case 'cutout-background': return families[0] === 'background';
+    case 'masked-tone': return families.length === 0 && requestsGeneralImageMaskedTone(goal);
+  }
 }
 
 /** Ordinary planner turns cannot emit registry actions, even through a custom worker backend. */
@@ -271,7 +393,8 @@ export function generalImageOperationReplyAllowed(
   if (reply.kind === 'operation-plan' || reply.kind === 'operation-cannot') {
     const parsed = parseGeneralImageOperationPlanReply(reply);
     return !!scene && !!parsed && generalImageOperationPlanAllowed(parsed, scene)
-      && (parsed.kind === 'operation-cannot' || coversRecognizedEdits(parsed.operations, goal));
+      && (parsed.kind === 'operation-cannot' || parsed.operations.every(operation => generalImageOperationAllowedForGoal(operation.kind, scene, goal))
+        && coversRecognizedEdits(parsed.operations, goal));
   }
   return scene === undefined || reply.kind === 'question';
 }
@@ -281,15 +404,17 @@ function coversRecognizedEdits(operations: readonly GeneralImageOperation[], goa
   const { families, protected: protections } = requestContract(goal);
   const includes = (...kinds: GeneralImageOperationKind[]) => operations.some(operation => kinds.includes(operation.kind));
   if (protections.some(text => /^(?:the |this |current |original |existing )*(?:background|backdrop)\b/iu.test(text))
-    && includes('replace-background', 'adjust-tone-colour')) return false;
+    && includes('replace-background', 'cutout-background', 'adjust-tone-colour')) return false;
   return families.every(family => {
     switch (family) {
-      case 'background': return includes('replace-background');
+      case 'background': return includes('replace-background', 'cutout-background');
       case 'framing': return includes('frame', 'straighten');
       case 'badge': return includes('remove-corner-mark', 'remove-mark', 'replace-logo');
       case 'overlay':
       case 'surface-text': return includes('remove-mark');
       case 'upscale': return includes('upscale');
+      case 'recolor': return includes('recolor-surface');
+      case 'composite': return includes('ground-composite');
       default: return false;
     }
   });

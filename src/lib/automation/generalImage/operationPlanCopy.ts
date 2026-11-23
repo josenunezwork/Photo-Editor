@@ -6,6 +6,8 @@ export const GENERAL_IMAGE_OPERATION_COPY = Object.freeze({
   draft: (width: number, height: number) => `Draft at ${dimensionText(width, height)}.`,
   needsReview: 'Check the draft on your photo before keeping it.',
   checked: 'Edit measurements passed on this device.',
+  skillReview: 'The draft is ready to keep while the visual review runs.',
+  skillUnreviewed: 'The draft is ready to review.',
   removal: (receipt: GeneralImageRemovalReceipt) => {
     switch (receipt.method) {
       case 'clean-sample-fill': return 'Filled the mark from the uniform surface around it.';

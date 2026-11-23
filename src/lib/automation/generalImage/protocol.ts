@@ -485,8 +485,8 @@ function journal(value: unknown): GeneralImageJournalEntry | null {
 function preview(value: unknown, critic: boolean, operation = false): GeneralImagePreview | null {
   const v = readExactDataRecord(value, { required: ['assetId', 'role', 'dataUrl', 'width', 'height'], optional: ['crop'] });
   const overview = critic && v?.crop === undefined && (v?.role === 'source' || v?.role === 'candidate');
-  const edge = operation ? GENERAL_IMAGE_OPERATION_PREVIEW_EDGE : overview ? GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE : GENERAL_IMAGE_PREVIEW_EDGE;
-  const dataLimit = operation ? GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS : overview ? GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT : GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT;
+  const edge = overview ? GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE : operation ? GENERAL_IMAGE_OPERATION_PREVIEW_EDGE : GENERAL_IMAGE_PREVIEW_EDGE;
+  const dataLimit = overview ? GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT : operation ? GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS : GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT;
   if (!v || !id(v.assetId) || !['source', 'reference', 'candidate', 'region', 'diagnostic', 'diagnostic-output', 'diagnostic-map'].includes(String(v.role)) || !count(v.width, edge) || !count(v.height, edge) || v.width === 0 || v.height === 0 || !text(v.dataUrl, dataLimit) || !generalImagePngDataUrl(v.dataUrl)) return null;
   let crop: GeneralImagePreviewCrop | undefined;
   if (v.crop !== undefined) {

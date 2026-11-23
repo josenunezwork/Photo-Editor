@@ -1,12 +1,12 @@
 import { expect, it } from 'vitest';
-import { summarizeOperationRouteScore } from './operationRouteScore';
+import { localSkillJudgeAgreement, summarizeOperationRouteScore } from './operationRouteScore';
 import type { EvalReportTrial } from './report';
-import type { EvalTaskRunRecord, RecordedPlannerTurn } from './types';
+import type { CandidateJudgeCall, EvalTaskRunRecord, JudgeResult, RecordedPlannerTurn } from './types';
 
 function trial(runKey: string, route: 'typed' | 'device-framing', accepted: boolean, judgePass: boolean, fellThrough = false): EvalReportTrial {
   const measured = { id: 'draft', measuredRoute: route, review: accepted ? 'accepted' : 'revise' };
   const usage = { inputTokens: 8_000, outputTokens: 300 };
-  const review = { role: 'critic', reviewedCandidateIds: [measured.id], usage, durationMs: 1_900 } as RecordedPlannerTurn;
+  const review = { role: 'critic', reviewedCandidateIds: [measured.id], usage, durationMs: 1_900 } as unknown as RecordedPlannerTurn;
   const selected = fellThrough ? { id: 'legacy', review: 'accepted' } : measured;
   const record = {
     firstDraftMs: 400, finalMs: accepted || fellThrough ? 2_400 : null, totalMs: 2_500,
@@ -15,11 +15,11 @@ function trial(runKey: string, route: 'typed' | 'device-framing', accepted: bool
     selectedCandidateId: selected.id, finalPhase: accepted || fellThrough ? 'ready' : 'partial',
     plannerTurns: [review], resultFile: 'result.png',
     judge: { error: null, overallPass: judgePass, checks: [{ id: 'framing', pass: judgePass }] },
-  } as EvalTaskRunRecord;
+  } as unknown as EvalTaskRunRecord;
   return {
     item: { runKey, photoIndex: 0, runTag: null, task: {
       id: runKey, category: 'framing', rubric: [{ id: 'framing', check: 'The product is fully visible.' }],
-    } as EvalReportTrial['item']['task'] },
+    } as unknown as EvalReportTrial['item']['task'] },
     record,
   };
 }
@@ -37,4 +37,18 @@ it('counts review cost on fall-through and judges Ready only when the selected m
     resources: { medianFirstDraftMs: 400, medianTimeToReadyMs: 2_400, medianTotalMs: 2_500 },
   });
   expect(score.measuredReview.deviceFraming).toMatchObject({ routed: 1, reviewed: 1, ready: 0, readyPrecision: null });
+});
+
+it('counts agreement on shared visual checks and exposes uncertain labels', () => {
+  const call = (checks: Record<string, 'pass' | 'fail' | 'uncertain'>): CandidateJudgeCall => ({
+    model: 'fixture', cacheHit: false, durationMs: 0, usage: null,
+    checks: Object.entries(checks).map(([id, label]) => ({ id, label, reason: 'fixture' })),
+  });
+  const evidence: JudgeResult['candidateEvidence'] = {
+    mode: 'development', measures: [{ id: 'measured', pass: true, reason: 'fixture' }],
+    gemini: call({ agreed: 'pass', different: 'fail', uncertain: 'uncertain', geminiOnly: 'pass' }),
+    sol: call({ agreed: 'pass', different: 'pass', uncertain: 'uncertain', solOnly: 'fail' }),
+  };
+  expect(localSkillJudgeAgreement([evidence])).toEqual({ shared: 3, agree: 2, uncertain: 1, rate: 2 / 3 });
+  expect(localSkillJudgeAgreement([])).toEqual({ shared: 0, agree: 0, uncertain: 0, rate: null });
 });

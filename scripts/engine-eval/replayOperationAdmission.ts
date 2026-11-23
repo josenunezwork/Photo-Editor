@@ -4,7 +4,7 @@ import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
 import { loadEvalTaskSelection, resolveEvalPhotoPath } from './tasks';
 import { readImageRgba } from './imageIo';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from '../generalImageWorker/modelContract';
-import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageOperationReplyAllowed, type GeneralImageOperation,
+import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageOperationReplyAllowed, generalImageLocalSkillMatchesGoal, generalImageOperationAvailable, type GeneralImageLocalSkillKind, type GeneralImageOperation,
   type GeneralImageOperationPlanReply } from '@/lib/automation/generalImage/operationRegistry';
 import { executeGeneralImageOperationPlan } from '@/lib/automation/generalImage/operationPlanRunner';
 import { measureGeneralImageOperationScene, type GeneralImageOperationFacts } from '@/lib/automation/generalImage/operationSceneFacts';
@@ -50,6 +50,65 @@ function stub(task: EvalTaskDefinition, facts: GeneralImageOperationFacts): Gene
   return { kind: 'operation-plan', operations };
 }
 
+
+const localSkillExamples: Readonly<Record<GeneralImageLocalSkillKind, GeneralImageOperation>> = {
+  'recolor-surface': { kind: 'recolor-surface', parameters: { left: 1500, top: 1500, right: 8500, bottom: 8500, red: 30, green: 70, blue: 120 },
+    variants: [{ strength: 0.8, featherPx: 1 }, { strength: 1, featherPx: 2 }] },
+  'ground-composite': { kind: 'ground-composite', parameters: { left: 1500, top: 1500, right: 8500, bottom: 8500,
+    floorLeft: 500, floorTop: 7000, floorRight: 9500, floorBottom: 9800 },
+    variants: [{ harmonize: 0.5, contact: 0.4 }, { harmonize: 0.7, contact: 0.5 }] },
+  'cutout-background': { kind: 'cutout-background', parameters: { left: 1500, top: 1500, right: 8500, bottom: 8500,
+    mode: 'transparent', red: 0, green: 0, blue: 0 },
+    variants: [{ edgeSoftness: 0.8 }, { edgeSoftness: 1.2 }] },
+  'masked-tone': { kind: 'masked-tone', parameters: { left: 1500, top: 1500, right: 8500, bottom: 8500, targetLuma: 150, direction: 'brighter' },
+    variants: [{ exposureMilliEv: 400 }, { exposureMilliEv: 800 }] },
+};
+
+/** Check the structured-output shape separately from the runtime parser. */
+function matchesSchema(value: unknown, schema: unknown): boolean {
+  if (!schema || typeof schema !== 'object') return false;
+  const rule = schema as Record<string, unknown>;
+  if (Array.isArray(rule.anyOf)) return rule.anyOf.some(child => matchesSchema(value, child));
+  if (Array.isArray(rule.enum) && !rule.enum.includes(value)) return false;
+  switch (rule.type) {
+    case 'object': {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || !rule.properties || typeof rule.properties !== 'object') return false;
+      const record = value as Record<string, unknown>;
+      const properties = rule.properties as Record<string, unknown>;
+      if (Array.isArray(rule.required) && rule.required.some(key => typeof key !== 'string' || !Object.hasOwn(record, key))) return false;
+      return Object.entries(record).every(([key, item]) => Object.hasOwn(properties, key)
+        ? matchesSchema(item, properties[key]) : rule.additionalProperties !== false);
+    }
+    case 'array':
+      return Array.isArray(value) && (typeof rule.minItems !== 'number' || value.length >= rule.minItems)
+        && (typeof rule.maxItems !== 'number' || value.length <= rule.maxItems)
+        && value.every(item => matchesSchema(item, rule.items));
+    case 'integer':
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value) && (rule.type !== 'integer' || Number.isInteger(value))
+        && (typeof rule.minimum !== 'number' || value >= rule.minimum) && (typeof rule.maximum !== 'number' || value <= rule.maximum);
+    case 'boolean': return typeof value === 'boolean';
+    case 'string': return typeof value === 'string';
+    default: return false;
+  }
+}
+
+function checkReply(reply: GeneralImageOperationPlanReply, request: GeneralImageModelRequest) {
+  const parsed = parseGeneralImageModelRequest(JSON.parse(JSON.stringify(request)));
+  const client = parseGeneralImageProposalForRole(JSON.parse(JSON.stringify(reply)), 'planner');
+  if (!parsed || !client) return { request: !!parsed, client: !!client, schema: false, worker: false, allowed: false };
+  const contract = prepareGeneralImageModelContract(parsed);
+  const schema = contract.previews.length === 1 && matchesSchema({ proposal: reply }, contract.schema);
+  const allowed = generalImageOperationReplyAllowed(client, parsed.operationScene, parsed.goal);
+  let worker = false;
+  try { worker = validateGeneralImageModelProposal({ proposal: reply }, parsed).kind === reply.kind; } catch { worker = false; }
+  return { request: true, client: true, schema, worker, allowed };
+}
+
+function admitted(check: ReturnType<typeof checkReply>): boolean {
+  return Object.values(check).every(Boolean);
+}
+
 function prohibited(path: string): boolean {
   return path.split(/[\\/]/u).some(segment => /^(?:heldout|holdout)(?:$|[-_])/iu.test(segment));
 }
@@ -61,7 +120,9 @@ async function replay() {
   const root = resolve(args[0] ?? defaultPhotoRoot);
   if (prohibited(root)) throw new Error('The replay takes development photos only.');
   const families = new Map<string, { tasks: number; members: number; admitted: number; planAdmitted: number; covered: number }>();
-  let plans = 0, admittedPlans = 0;
+  let plans = 0, admittedPlans = 0, cannotCount = 0;
+  const skills = new Map<GeneralImageLocalSkillKind, { proposed: number; admitted: number }>();
+  const taskChecks = new Map<string, boolean>();
   for (const task of tasks) {
     const family = families.get(task.category) ?? { tasks: 0, members: 0, admitted: 0, planAdmitted: 0, covered: 0 };
     family.tasks++;
@@ -80,7 +141,7 @@ async function replay() {
       const pixels = encodeGeneralImagePixels(working.width, working.height, rgba);
       const facts = pixels && measureGeneralImageOperationScene(pixels, native, undefined, true);
       if (!facts) throw new Error(`Could not measure development fixture ${task.id}.`);
-      const operationScene = facts.scene;
+      const operationScene = { ...facts.scene, localSkills: 'evaluation' as const, localSkillSegmentation: true as const };
       const goal = task.followup
         ? `The input shows the first draft of this request: "${task.followup.originalGoal}" The user's follow-up on that draft: "${task.prompt}"`
         : task.prompt;
@@ -97,28 +158,38 @@ async function replay() {
         previews: [renderGeneralImagePreviewFromBytes(working.width, working.height, facts.source.data, 'source', 'source',
           GENERAL_IMAGE_OPERATION_PREVIEW_EDGE)],
       };
-      const parsed = parseGeneralImageModelRequest(JSON.parse(JSON.stringify(request)));
-      const client = parseGeneralImageProposalForRole(JSON.parse(JSON.stringify(reply)), 'planner');
-      let admitted = false, covered = false;
-      if (parsed && client && generalImageOperationReplyAllowed(client, parsed.operationScene, parsed.goal)) {
-        const contract = prepareGeneralImageModelContract(parsed);
-        const result = validateGeneralImageModelProposal({ proposal: client }, parsed);
-        admitted = result.kind === reply.kind && contract.previews.length === 1;
-        // This is routing evidence. Upscale's image model and fidelity are exercised by controller tests, not by this replay.
-        covered = admitted && reply.kind === 'operation-plan' && (reply.operations[0]?.kind === 'upscale'
-          || executeGeneralImageOperationPlan(reply, facts) !== null);
-      }
-      family.admitted += Number(admitted);
-      family.planAdmitted += Number(admitted && reply.kind === 'operation-plan');
-      admittedPlans += Number(admitted && reply.kind === 'operation-plan');
+      const check = checkReply(reply, request);
+      const mainAdmitted = admitted(check);
+      const covered = mainAdmitted && reply.kind === 'operation-plan' && (reply.operations[0]?.kind === 'upscale'
+        || executeGeneralImageOperationPlan(reply, facts) !== null);
+      family.admitted += Number(mainAdmitted);
+      family.planAdmitted += Number(mainAdmitted && reply.kind === 'operation-plan');
+      admittedPlans += Number(mainAdmitted && reply.kind === 'operation-plan');
+      cannotCount += Number(reply.kind === 'operation-cannot');
       family.covered += Number(covered);
+      const skillChecks = (Object.keys(localSkillExamples) as GeneralImageLocalSkillKind[])
+        .filter(kind => generalImageLocalSkillMatchesGoal(kind, goal) && generalImageOperationAvailable(kind, operationScene))
+        .map(kind => {
+          const synthetic: GeneralImageOperationPlanReply = { kind: 'operation-plan', operations: [localSkillExamples[kind]] };
+          const result = checkReply(synthetic, request);
+          const summary = skills.get(kind) ?? { proposed: 0, admitted: 0 };
+          summary.proposed++;
+          summary.admitted += Number(admitted(result));
+          skills.set(kind, summary);
+          return { kind, ...result, admitted: admitted(result) };
+        });
+      const allAdmitted = mainAdmitted && skillChecks.every(item => item.admitted);
+      taskChecks.set(task.id, (taskChecks.get(task.id) ?? true) && allAdmitted);
       console.log(JSON.stringify({ id: task.id, family: task.category, member: index + 1, reply: reply.kind,
         operations: reply.kind === 'operation-plan' ? reply.operations.map(operation => operation.kind) : [],
-        admitted, route: covered ? 'covered' : 'fall-through' }));
+        admitted: mainAdmitted, check, route: covered ? 'covered' : 'fall-through', syntheticSkillChecks: skillChecks }));
     }
   }
-  console.log(JSON.stringify({ tasks: tasks.length, plans, admittedPlans, families: Object.fromEntries(families) }));
-  if (plans === 0 || admittedPlans / plans < 0.95 || [...families.values()].some(family => family.admitted !== family.members)) {
+  console.log(JSON.stringify({ tasks: tasks.length, taskAdmission: [...taskChecks.values()].filter(Boolean).length,
+    taskTotal: taskChecks.size, plans, admittedPlans, cannotCount, syntheticSkills: Object.fromEntries(skills),
+    families: Object.fromEntries(families), note: 'Synthetic skill parameters test schema and admission only. They are not model-generated plans or image-quality evidence.' }));
+  if (taskChecks.size !== tasks.length || [...taskChecks.values()].filter(Boolean).length / tasks.length < 0.95
+    || plans === 0 || admittedPlans / plans < 0.95 || [...skills.values()].some(skill => skill.admitted !== skill.proposed)) {
     throw new Error('Offline admission did not meet its threshold.');
   }
 }

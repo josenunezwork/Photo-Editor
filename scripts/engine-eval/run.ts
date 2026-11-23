@@ -334,6 +334,8 @@ export interface CliOptions {
   readonly split: EvalSplitSelection;
   readonly score: boolean;
   readonly qualifyHeldout: boolean;
+  readonly extendedCohorts: boolean;
+  readonly evaluateLocalSkills: boolean;
   readonly canary: boolean;
   readonly heldoutGeminiReplay: string | null;
   readonly baseline: string | null;
@@ -398,7 +400,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --qualify-heldout | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--extended-cohorts --removal-dev <directory>] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score | --screen | --qualify-heldout | --set canary] [--baseline <score.json> [--baseline-noise <score.json>]] [--baseline-docker-image-id <sha256:id>] [--comparison-main <sha>] [--extended-cohorts --removal-dev <directory>] [--evaluate-local-skills] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -429,13 +431,18 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const framingMain = args.includes('--register-framing-main');
   const removalMain = args.includes('--register-removal-main');
   const removalDev = val('--removal-dev');
+  const evaluateLocalSkills = args.includes('--evaluate-local-skills');
+  if (evaluateLocalSkills && (!score || !baselineNoise || args.includes('--legacy-planner'))) {
+    throw new Error('--evaluate-local-skills requires a registered paired candidate score.');
+  }
   const removalA = val('--removal-baseline');
   const removalB = val('--removal-baseline-noise');
   const framingA = val('--framing-baseline');
   const framingB = val('--framing-baseline-noise');
   const comparisonMain = val('--comparison-main');
-  if (args.includes('--comparison-main') && ((!extendedCohorts && !framingMain && !framingA && !removalMain && !removalA) || !comparisonMain || !/^[a-f0-9]{40}$/.test(comparisonMain))) {
-    throw new Error('--comparison-main requires a full main revision for a registered framing comparison.');
+  const registeredComparison = extendedCohorts || framingMain || framingA || removalMain || removalA || (score && baseline && baselineNoise);
+  if (args.includes('--comparison-main') && (!registeredComparison || !comparisonMain || !/^[a-f0-9]{40}$/.test(comparisonMain))) {
+    throw new Error('--comparison-main requires a full main revision for a registered paired score or supplemental baseline.');
   }
   if (args.includes('--baseline') && (!registered || !baseline)) throw new Error('--baseline requires a registered evaluation and a saved score.json path.');
   if ((args.includes('--baseline-noise') || screen || canary || qualifyHeldout) && (!registered || !baseline || !baselineNoise)) {
@@ -446,7 +453,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     || !baselineDockerImageId || !/^sha256:[a-f0-9]{64}$/.test(baselineDockerImageId))) {
     throw new Error('--baseline-docker-image-id requires a paired candidate score and an immutable sha256 image ID.');
   }
-  const operationPlanEffort = val('--operation-plan-effort');
+  const rawOperationPlanEffort = val('--operation-plan-effort');
+  const operationPlanEffort = rawOperationPlanEffort === 'low' || rawOperationPlanEffort === 'medium' ? rawOperationPlanEffort : null;
   if (args.includes('--operation-plan-effort') && (!baselineNoise || !score ||
       operationPlanEffort !== 'low' && operationPlanEffort !== 'medium')) {
     throw new Error('--operation-plan-effort requires a paired candidate score and low or medium.');
@@ -624,7 +632,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     heldoutGeminiReplay: heldoutGeminiReplay ? resolve(heldoutGeminiReplay) : null,
     baseline: baseline ? resolve(baseline) : null,
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
-    extendedCohorts, framingMain, removalMain, operationPlanEffort, legacyPlanner,
+    extendedCohorts, framingMain, removalMain, operationPlanEffort, legacyPlanner, evaluateLocalSkills,
     removalDev: removalDev ? resolve(removalDev) : null,
     removalBaselines: removalA && removalB ? [resolve(removalA), resolve(removalB)] as const : null,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
@@ -804,6 +812,7 @@ async function startManagedEngine(options: {
   readonly dockerImage: string | null;
   readonly plannerTurnTimeoutSec: number | null;
   readonly signal?: AbortSignal;
+  readonly evaluateLocalSkills?: boolean;
   readonly operationPlanEffort?: 'low' | 'medium' | null;
 }): Promise<ManagedEngine> {
   if (options.signal?.aborted) {
@@ -839,7 +848,8 @@ async function startManagedEngine(options: {
     cwd: process.cwd(),
     env: options.dryRun
       ? { PATH: process.env.PATH, TMPDIR: tempDir, VITE_AGENTIC_BUILD: 'true' }
-      : { ...process.env, PATH: workerPath, TMPDIR: tempDir },
+      : { ...process.env, PATH: workerPath, TMPDIR: tempDir,
+        ...(options.evaluateLocalSkills ? { GENERAL_IMAGE_EVALUATE_LOCAL_SKILLS: '1' } : {}) },
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -2041,7 +2051,11 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
       const { width, height } = frame.requestedSize ?? nativeSource;
       if (frame.operationRaster) {
         const { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } = await import('@/lib/automation/generalImage/operationPlanRunner');
-        return renderRetainedOperationPreviewTone(renderRetainedOperationRaster(nativeSource, frame.operationRaster), frame.operationRaster.tone);
+        const result = renderRetainedOperationPreviewTone(renderRetainedOperationRaster(nativeSource, frame.operationRaster), frame.operationRaster.tone);
+        const maskedTone = frame.operationRaster.maskedTone;
+        if (!maskedTone) return result;
+        const { renderLocalMaskedTone } = await import('@/lib/automation/generalImage/operationDeviceSkill');
+        return renderLocalMaskedTone(result, maskedTone.mask, maskedTone.size, maskedTone.exposureMilliEv);
       }
       const data = frame.localRaster
         ? (await import('@/lib/automation/generalImage/localFrameRunner')).renderRetainedLocalPhotoFrame(nativeSource, { width, height }, frame)
@@ -2353,7 +2367,8 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     firstDraftMs: firstDraftMs === null ? null : firstDraftMs + (input.catalogue?.localMs ?? 0),
     firstDraftKind,
     ...(() => {
-      const typed = plannerTurns.find(turn => turn.typedPlan);
+      const typed = plannerTurns.find(turn => turn.typedPlan && turn.proposalKind === 'operation-plan')
+        ?? plannerTurns.find(turn => turn.typedPlan);
       if (selected?.operationPlan || (typed?.operations?.includes('upscale') && selected?.upscale)) {
         return { operationRoute: { route: 'measured' as const, operations: typed?.operations ?? [],
           ...(selected.removal ? { removal: selected.removal.method } : {}) } };
@@ -3006,7 +3021,8 @@ async function executeEval(
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
     };
     const protocol = JSON.stringify({ ...protocolFields,
-      ...(options.operationPlanEffort ? { operationPlanEffort: options.operationPlanEffort } : {}) });
+      ...(options.operationPlanEffort ? { operationPlanEffort: options.operationPlanEffort } : {}),
+      ...(options.evaluateLocalSkills ? { localSkills: 'evaluation' } : {}) });
     const digestTasks = (rows: readonly EvalTaskDefinition[]) => scoreCohortDigest(rows, taskFile.defaultPhotoRoot, options.nearMissRoot);
     devCohortDigest = await digestTasks(devTasks);
     if (options.baselineNoise && options.baseline) {
@@ -3220,6 +3236,7 @@ async function executeEval(
             dockerImage: options.dockerImage,
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
             operationPlanEffort: options.operationPlanEffort,
+            evaluateLocalSkills: options.evaluateLocalSkills,
             signal,
           });
           activeWorkers.add(managed);
@@ -3233,6 +3250,9 @@ async function executeEval(
           const status = await waitForEngineReady(baseWorker, options.dryRun, options.requireReadyWorkers, signal);
           if (!options.dryRun && managed && status.imageService?.provider !== options.imageProvider) {
             throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
+          }
+          if (options.evaluateLocalSkills && (!status.operationPlan || status.localSkills !== 'evaluation')) {
+            throw new Error('The candidate worker has not advertised typed local skill evaluation.');
           }
           if ((options.removalBaselines || options.extendedCohorts && options.operationPlanEffort) && (!status.operationPlan || !status.markRemoval)) {
             throw new Error('The candidate worker has not qualified the typed removal executor.');

@@ -92,7 +92,7 @@ export function checkedGeneralImageRemovalPatch(source: RgbaImage, output: RgbaI
   return changed ? { native, box: { ...mask, x: crop.x + mask.x, y: crop.y + mask.y }, before, rgba, receipt } : null;
 }
 
-export function applyGeneralImageRemovalPatch(source: RgbaImage, patch: GeneralImageRemovalPatch): RgbaImage {
+export function applyGeneralImageRemovalPatch(source: RgbaImage, patch: Omit<GeneralImageRemovalPatch, 'receipt'>): RgbaImage {
   const { box, native, before, rgba } = patch;
   const nativeGrid = sameFrameSize(source, native);
   const scaleX = native.width / source.width, scaleY = native.height / source.height;

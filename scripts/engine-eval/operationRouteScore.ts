@@ -1,6 +1,31 @@
+import type { GeneralImageLocalSkillKind } from '@/lib/automation/generalImage/operationRegistry';
 import type { EvalReportTrial } from './report';
 import { compareRubricScores, scoreRubricReceipts, type RubricObservation } from './score';
-import type { EvalTaskRunRecord } from './types';
+import type { EvalTaskDefinition, EvalTaskRunRecord, JudgeResult } from './types';
+
+const LOCAL_SKILL_FAMILIES = {
+  'recolor-surface': 'color-variant',
+  'ground-composite': 'composite',
+  'cutout-background': 'background',
+  'masked-tone': 'exposure',
+} as const satisfies Record<GeneralImageLocalSkillKind, EvalTaskDefinition['category']>;
+
+export function localSkillJudgeAgreement(votes: readonly JudgeResult['candidateEvidence'][]) {
+  let shared = 0;
+  let agree = 0;
+  let uncertain = 0;
+  for (const evidence of votes) {
+    const gemini = new Map(evidence?.gemini?.checks.map(check => [check.id, check.label]));
+    for (const { id, label } of evidence?.sol?.checks ?? []) {
+      const other = gemini.get(id);
+      if (other === undefined) continue;
+      shared += 1;
+      agree += Number(other === label);
+      uncertain += Number(other === 'uncertain' || label === 'uncertain');
+    }
+  }
+  return { shared, agree, uncertain, rate: shared > 0 ? agree / shared : null };
+}
 
 function median(values: number[]) {
   values.sort((a, b) => a - b);
@@ -73,6 +98,23 @@ export function summarizeOperationRouteScore(
     const judgePass = judged.filter(row => candidateScores.get(row.item.runKey)?.pass).length;
     return [operation, { measuredPass: trials.length, judged: judged.length, judgePass, agreement: judged.length ? judgePass / judged.length : null }];
   }));
+  const localSkills = Object.fromEntries(Object.entries(LOCAL_SKILL_FAMILIES).map(([skill, family]) => {
+    const proposed = rows.filter(row => row.record?.plannerTurns.some(turn => turn.operations?.includes(skill)));
+    const selected = covered.filter(row => row.record?.operationRoute?.operations.includes(skill));
+    const familyRows = rows.filter(row => row.item.task.category === family);
+    const selectedKeys = new Set(selected.map(row => row.item.runKey));
+    const mainDelivered = main.filter(row => selectedKeys.has(row.item.runKey) && row.record?.resultFile && !row.record.modelRefusal);
+    const deliveredKeys = new Set(mainDelivered.map(row => row.item.runKey));
+    const resourcesCandidate = selected.filter(row => deliveredKeys.has(row.item.runKey) && row.record?.resultFile && !row.record.modelRefusal);
+    const matchedKeys = new Set(resourcesCandidate.map(row => row.item.runKey));
+    return [skill, {
+      family, proposed: proposed.length, selected: selected.length,
+      delivered: selected.filter(row => row.record?.resultFile && !row.record.modelRefusal).length,
+      judgeAgreement: localSkillJudgeAgreement(selected.map(row => row.record?.judge?.candidateEvidence)),
+      matchedDraftResources: { candidate: resources(resourcesCandidate), main: resources(mainDelivered.filter(row => matchedKeys.has(row.item.runKey))) },
+      ...(mainScores ? { familyRubric: compareRubricScores(familyRows.map(row => row.item), mainScores, candidateScores, false) } : {}),
+    }];
+  }));
   const fallThrough = records.filter(record => record.operationRoute?.route === 'fall-through');
   const overhead = fallThrough.flatMap(row => row.plannerTurns.filter(turn => turn.typedPlan));
   const removal = records.filter(record => record.category === 'mark-removal');
@@ -89,7 +131,7 @@ export function summarizeOperationRouteScore(
     coveredTiming: { candidate: resources(covered), main: resources(main.filter(row => keys.has(row.item.runKey))) },
     matchedTiming: { candidate: resources(matched), main: resources(main.filter(row => matchedKeys.has(row.item.runKey))) },
     measuredReview: { typed: measuredReview(rows, candidateScores, 'typed'), deviceFraming: measuredReview(rows, candidateScores, 'device-framing') },
-    family, agreement,
+    family, agreement, localSkills,
     removalMethods: Object.fromEntries(methods.map(method => [method, removal.filter(row => (row.operationRoute?.removal ?? 'fallback') === method).length])),
   };
 }

@@ -59,6 +59,60 @@ beforeEach(() => {
 });
 
 describe('general image canvas host', () => {
+  it('keeps masked exposure as an editable adjustment with a native mask and one undo', async () => {
+    const nativeSize = { width: 6, height: 4 };
+    const base = createRasterLayer({ id: 'base', name: 'Source', ...nativeSize });
+    const original = createDocument({ id: 'masked-exposure', name: 'Source', ...nativeSize, layers: [base], activeLayerId: base.id });
+    useEditorStore.getState().setDocument(original);
+    const createMask = vi.fn();
+    const masks: number[][] = [];
+    const uploadMask = vi.fn((_id: string, _width: number, _height: number, mask: Float32Array) => masks.push(Array.from(mask)));
+    const captureDrawableTiles = vi.fn((_id: string, _kind: string, _owner: string,
+      rects: readonly { x: number; y: number; width: number; height: number }[]) => rects.map(rect => {
+      const glY = nativeSize.height - rect.y - rect.height;
+      const data = new Uint8Array(rect.width * rect.height * 4);
+      for (let y = 0; y < rect.height; y++) for (let x = 0; x < rect.width; x++) {
+        const value = Math.round(masks.at(-1)![(glY + y) * nativeSize.width + rect.x + x]! * 255);
+        data.set([value, value, value, 255], (y * rect.width + x) * 4);
+      }
+      return { ...rect, glY, storage: 'rgba8', role: 'resource-mask', data };
+    }));
+    const dispose = vi.fn();
+    useEditorStore.setState({ resourceBridge: { createMask, uploadMask, captureDrawableTiles, disposeLayer: dispose } as unknown as LayerResourceBridge });
+    const native = new Uint8Array(nativeSize.width * nativeSize.height * 4).fill(128);
+    const compositor = { ...compositorWithPixels(nativeSize.width, nativeSize.height, native), caps: { maxTextureSize: 4096 } };
+    const port = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const signal = new AbortController().signal;
+    const { asset, binding } = (await port.capture(signal))!;
+    const transform = planGeneralImageFrame(nativeSize, nativeSize, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: 0 }, null)!;
+    const pixels = Object.freeze(encodeGeneralImagePixels(nativeSize.width, nativeSize.height, new Uint8Array(native.length).fill(150))!);
+    const alpha = new Uint8Array(nativeSize.width * nativeSize.height);
+    alpha[1 * nativeSize.width + 2] = 255;
+    alpha[1 * nativeSize.width + 3] = 128;
+    const frameKeep = issueGeneralImageFrameKeep({ binding, source: asset, pixels, transform, requestedSize: nativeSize, subjectMask: null,
+      operationRaster: { steps: [], tone: [], maskedTone: { mask: alpha, size: nativeSize, exposureMilliEv: 500 } } });
+    const request = { binding, pixels, name: 'Brighten subject', form: 'replacement' as const, signal, frameKeep };
+    await expect(port.publish({ ...request, frameKeep: { ...frameKeep } })).resolves.toMatchObject({ status: 'invalid' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    captureDrawableTiles.mockImplementationOnce(() => []);
+    await expect(port.publish(request)).resolves.toMatchObject({ status: 'failed' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    await expect(port.publish(request)).resolves.toMatchObject({ status: 'published' });
+    const document = useEditorStore.getState().document!;
+    expect(document.layers[0]).toMatchObject({ id: 'base', visible: true });
+    expect(document.layers[1]).toMatchObject({ type: 'adjustment', hasMask: true, effects: [{ type: 'exposure', params: { exposure: 0.5 } }] });
+    expect(masks[0]![2 * nativeSize.width + 2]).toBe(1);
+    expect(masks[0]![2 * nativeSize.width + 3]).toBeCloseTo(128 / 255);
+    expect(masks[0]!.filter(value => value !== 0)).toHaveLength(2);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toEqual(original);
+    expect(dispose).toHaveBeenCalledTimes(2);
+    useEditorStore.getState().redo();
+    expect(masks).toHaveLength(3);
+    expect(masks[2]).toEqual(masks[1]);
+  });
+
   it('enlarges only the captured full photo with an issued receipt and undoes the canvas and original layers together', async () => {
     const base = createRasterLayer({ id: 'base', name: 'Source', width: 5, height: 4 });
     useEditorStore.getState().setDocument(createDocument({

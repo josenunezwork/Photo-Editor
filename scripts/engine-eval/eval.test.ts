@@ -70,6 +70,25 @@ it('requires a paired score and an immutable baseline image pin for a sandbox ca
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--baseline-docker-image-id', id])).toThrow('paired candidate score');
 });
 
+it('allows a frozen main comparison revision for a registered paired screen', () => {
+  const main = 'a'.repeat(40);
+  const paired = ['--out', '/tmp/eval', '--screen', '--baseline', 'a/score.json', '--baseline-noise', 'b/score.json',
+    '--docker-image', 'worker:candidate', '--budget-micros', '2500000'];
+  expect(parseCliArgs([...paired, '--comparison-main', main]).comparisonMain).toBe(main);
+  expect(() => parseCliArgs([...paired, '--comparison-main', 'main'])).toThrow('requires a full main revision');
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--comparison-main', main])).toThrow('registered paired score');
+});
+
+it('only enables local skills for a paired registered score and accepts embedded fresh judge evidence', () => {
+  const paired = ['--out', '/tmp/eval/heldout', '--baseline', 'a/score.json', '--baseline-noise', 'b/score.json',
+    '--agy-judge', '--docker-image', 'worker:candidate', '--budget-micros', '10000000'];
+  expect(parseCliArgs([...paired, '--screen']).evaluateLocalSkills).toBe(false);
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--evaluate-local-skills'])).toThrow('registered paired candidate score');
+  expect(() => parseCliArgs([...paired, '--qualify-heldout', '--evaluate-local-skills'])).toThrow('heldout-gemini-replay');
+  expect(parseCliArgs([...paired, '--qualify-heldout', '--evaluate-local-skills', '--extended-cohorts', '--removal-dev', 'marked']))
+    .toMatchObject({ evaluateLocalSkills: true, extendedCohorts: true, qualifyHeldout: true, heldoutGeminiReplay: null });
+});
+
 it('rejects a worker that silently lowers the requested critic model effort', () => {
   const options = parseCliArgs([
     '--out', '/tmp/eval', '--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--image-provider', 'openai',

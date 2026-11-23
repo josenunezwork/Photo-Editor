@@ -1,7 +1,7 @@
 import { generalImageActionAdmissionOf, generalImageNamedContinuationError } from '@/lib/automation/generalImage/continuationAdmission';
 import { GeneralImageContinuationAdmissionLedger } from './generalImageContinuationAdmission';
 import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
-import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageOperationReplyAllowed, operationUpscaleTarget, parseGeneralImageOperationPlanReply } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageOperationReplyAllowed, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes, yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
@@ -6859,11 +6859,11 @@ export function createGeneralImageTaskController(
     }
   };
 
-  const stageMeasuredFrame = ({ pixels, frame, measured, opaquePixels, removal }: LocalPhotoFrameDraft, planned: boolean, current: () => boolean) => {
+  const stageMeasuredFrame = ({ pixels, frame, measured, opaquePixels, removal }: LocalPhotoFrameDraft, planned: boolean, current: () => boolean, skill = false) => {
     placeholderRequirement = false;
     const size = frame.requestedSize ?? pixels;
     const summary = planned ? OPERATION_COPY.draft(size.width, size.height) : LOCAL_FRAME_COPY.draft(size.width, size.height);
-    const reviewSummary = removal ? OPERATION_COPY.removal(removal)
+    const reviewSummary = skill ? OPERATION_COPY.skillReview : removal ? OPERATION_COPY.removal(removal)
       : planned ? OPERATION_COPY.checked : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
     const candidate: GeneralImageCandidate = Object.freeze({
@@ -7053,7 +7053,11 @@ export function createGeneralImageTaskController(
     if (!measuredFacts || reference && !measuredFacts.scene.logoReference) return false;
     const markRemoval = status.markRemoval && (sameFrameSize(measuredFacts.scene.native, measuredFacts.scene.working)
       || captured.binding && canvas.readOperationCrop);
-    const facts = markRemoval ? { ...measuredFacts, scene: { ...measuredFacts.scene, markRemoval: true as const } } : measuredFacts;
+    const skillMode = status.localSkills;
+    const capability = skillMode && worker.region ? status.regionCapabilities?.find(candidate =>
+      candidate.scoreModes.some(mode => mode.promptKind === 'geometric' && mode.scoreKind === 'predicted-iou')) : undefined;
+    const facts = { ...measuredFacts, scene: { ...measuredFacts.scene, ...(markRemoval ? { markRemoval: true as const } : {}),
+      ...(skillMode ? { localSkills: skillMode } : {}), ...(capability ? { localSkillSegmentation: true as const } : {}) } };
 
     // The ordinary turn owns the model reservation and worker grant, including the original fallback permissions.
     const request: GeneralImageModelRequest = {
@@ -7118,11 +7122,17 @@ export function createGeneralImageTaskController(
         });
         if (!mark || !current()) return false;
       }
-      const draft = executeGeneralImageOperationPlan(plan, facts, mark);
+      const skill = remove && 'variants' in remove && isGeneralImageLocalSkill(remove.kind) ? remove : null;
+      const draft = skill
+        ? await (await import('./generalImageOperationSkills')).executeGeneralImageLocalSkill(skill,
+          { facts, worker, capability, source, canvas, binding: captured.binding, taskId: view.taskId!, signal }).catch(() => null)
+        : executeGeneralImageOperationPlan(plan, facts, mark);
       const target = requestedGeneralImageFrameSize(currentRequestContract());
       if (!draft || target && (!draft.frame.requestedSize || !sameFrameSize(target, draft.frame.requestedSize))) return false;
       if (!current()) return false;
-      candidate = stageMeasuredFrame(draft, true, current);
+      if (view.holdRequested && !await suspendAt(runEpoch, 'before-critic', 'experimenting', false, current)) return false;
+      if (!current()) return false;
+      candidate = stageMeasuredFrame(draft, true, current, skill !== null);
     } finally {
       endRequest(active);
     }
@@ -7978,7 +7988,8 @@ export function createGeneralImageTaskController(
           endRequest(active);
         }
         if (result.status === 'published') {
-          const publishedForm = candidate.composition === undefined && candidate.nativeAdjustmentStep === undefined ? form : result.form;
+          const publishedForm = candidate.composition === undefined && candidate.nativeAdjustmentStep === undefined
+            && !frame?.operationRaster?.maskedTone ? form : result.form;
           // A later failed experiment cannot replace the method after this exact candidate publishes.
           lastProgram = candidatePrograms.get(candidate.id) ?? '';
           lastFailedProgram = '';

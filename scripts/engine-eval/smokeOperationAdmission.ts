@@ -138,7 +138,7 @@ try {
       return { ...base, admitted: planMs !== null, covered: false, checks: [], planMs: planMs ?? Math.round(performance.now() - beforePlan),
         usage: turnError?.receipt?.usage ?? null, error: turnError ? `${turnError.reason}: ${turnError.message}` : (error as Error).name };
     } finally {
-      await worker.cancel?.(id, AbortSignal.timeout(8_000)).catch(() => undefined);
+      await worker.cancel?.(id).catch(() => undefined);
     }
   };
   let next = 0;
