@@ -917,11 +917,19 @@ const LOCAL_FIRST_OVERLAY_GUIDANCE = [
   ' Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.',
 ].join('');
 const PAID_FIRST_OVERLAY_GUIDANCE = ' Run the bounded image-edit FIRST on the grown text mask when an approved image service is available. The worker narrows it to the strokes and measured shadow. Then restore the original plate lettering on device with unmix_overlay_text(src, mask, mode="plates", base_rgba=images["REPAIR"], clean_white_backdrop=True) when the original plate is recoverable. For this route, running mode="auto" before an image edit is reserved for a purely translucent overlay without drop shadow (hasDropShadow == 0 / unmixFirstAllowed == 1, with no companion within 16 px).';
+const LOCAL_INPAINT_GUIDANCE = ' For a small opaque mark over texture, use inpaint_local_region on the verified removal mask before a paid edit. Recover source detail from translucent overlays with the existing unmix helper first, and keep clean-sample fill for flat backdrops. Use a region-only chain when you need to check support before reconstructing. Compare the draft with the original near the mask at native scale. If context is insufficient or the draft distorts structure, use a different eligible operation.';
+
+function localInpaintPlanning(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null): boolean {
+  return request.role === 'planner' && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
+    && pythonTools.inpaintRegion !== undefined && request.remainingExperiments > 0
+    && classifyGeneralImageTaskIntent(request.goal, request.userDirections) === 'erase-reconstruct';
+}
 
 function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null, multiPlan: MultiPlanPlanning | null): string {
   if (request.role !== 'planner') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
   const hasToolkit = pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION && request.remainingExperiments !== 0;
+  const localInpaint = localInpaintPlanning(request, pythonTools);
   const badgeFleckLocalOnlyNote = isCornerBadgeFleckRepair(request)
     ? ' Open review findings on this corner-badge removal are faint specks or flecks on the plain/white backdrop: keep this repair strictly on device (do not call image-edit) by growing the free white backdrop fill by 4–6 px away from the product (excluding nearby product pixels) and refilling from the clean surrounding white.'
     : '';
@@ -931,13 +939,14 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
         const overprint = hasToolkit
           ? ` If the source shows a translucent overprint crossing the requested surface, recover the underlying seams and paint before removing the product's own glyphs. Apply the following recovery steps only to the verified overprint strokes on the requested surface.${LOCAL_OVERLAY_RECOVERY_GUIDANCE} Use the reviewed recovery as the base for removing any remaining glyphs on that surface.`
           : '';
-        return ` Intent: remove lettering from a product surface. Inspect every target at native size to locate its printed or embossed glyphs, including numbers and original words on the requested surface. Admit a tight editable region around those glyphs and their antialiasing. Keep the door seams, locks and plate borders in place and preserve markings on other surfaces.${overprint} Reconstruct each requested glyph area from clean samples of the same surface or plate on device when the texture is simple. For complex texture, use a bounded image edit only if already authorized. Inspect the cleared lettering and each adjacent structural edge before finishing.`;
+        return ` Intent: remove lettering from a product surface. Inspect every target at native size to locate its printed or embossed glyphs, including numbers and original words on the requested surface. Admit a tight editable region around those glyphs and their antialiasing. Keep the door seams, locks and plate borders in place and preserve markings on other surfaces.${overprint} Reconstruct each requested glyph area from clean samples of the same surface or plate on device when the texture is simple.${localInpaint ? LOCAL_INPAINT_GUIDANCE : ' For complex texture, use a bounded image edit only if already authorized.'} Inspect the cleared lettering and each adjacent structural edge before finishing.`;
       }
       const badgeGuidance = ` Intent: erase and reconstruct. For a corner badge, logo, seal, sticker or caption on a near-uniform backdrop, start with an on-device fill sampled from the clean surroundings. Protect the product and grow small fleck repairs 4–6 px away from it. Use image-edit only if the on-device result fails the gate or requires textured reconstruction.${badgeFleckLocalOnlyNote}`;
-      if (!isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return badgeGuidance;
+      if (!isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return badgeGuidance + (localInpaint ? LOCAL_INPAINT_GUIDANCE : '');
       const strokeGuidance = ` In the edit prompt, describe the content plainly and accurately, for example "the red promotional text 'CUSTOM' printed over this product photo". Keep the product's own surface and lettering intact, including original seams, doors and hardware. Describe the unmarked surface that replaces the overlay. If the service refuses on safety or policy grounds, prefer on-device work (unmix_overlay_text and plate restore when available) over rephrasing and resending. Text masks must cover anti-aliasing and drop shadows. General working regions can be dilated by 8 px or more at 1000 px. Use the tighter stroke footprint supplied for local-first experiments and for the image service. Use supplied grown regions directly and do not double-dilate.`;
       if (!hasToolkit) return badgeGuidance + strokeGuidance;
-      const route = overlayLocalFirst(request, pythonTools) ? LOCAL_FIRST_OVERLAY_GUIDANCE : PAID_FIRST_OVERLAY_GUIDANCE;
+      const route = localInpaint ? LOCAL_INPAINT_GUIDANCE
+        : overlayLocalFirst(request, pythonTools) ? LOCAL_FIRST_OVERLAY_GUIDANCE : PAID_FIRST_OVERLAY_GUIDANCE;
       const afterEdit = ' After a successful image-edit, NEVER call unmix_overlay_text with mode="auto" or omit mode. Use mode="plates" with the edited result as base_rgba for verified plateRects. For traces, ghost outlines, edge ticks or mottling, use refine_overlay_residue(base_rgba, src, overlay_mask, edit_mask=..., boxes=...) with the reviewed result as the base, the original as the footprint, and the cited finding boxes for scope.';
       return badgeGuidance + route + strokeGuidance + afterEdit;
     }
@@ -2242,7 +2251,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const attachedReferenceForImageEdit = hasAttachedReferenceForImageEdit(request);
   const glassContents = isGeneralImageGlassContentsIntent(activeIntentText(request.goal, request.userDirections));
   // Every conditional sentence, in its former instructions order; static role text stays in instructions so it caches.
-  const localOverlayFirst = overlayLocalFirst(request, pythonTools);
+  const localOverlayFirst = overlayLocalFirst(request, pythonTools) || localInpaintPlanning(request, pythonTools);
   const chainSteps = generalImageRegionChainCapacity(request);
   const chainExperiment = request.regionChainExperiment === true && chainSteps > 0 && request.remainingExperiments > 1;
   const guidance = [

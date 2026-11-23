@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import math
+from pathlib import Path
 import re
 import sys
 from typing import Any
@@ -209,6 +210,10 @@ def main() -> dict[str, Any]:
                                  "compose_foreground_background": __import__("compositing").compose_foreground_background,
                                  "warp_perspective_rgba": __import__("perspective").warp_perspective_rgba,
                                  "recolor_preserving_luminance": __import__("appearance").recolor_preserving_luminance}
+    if Path(__file__).with_name("big-lama.safetensors").is_file():
+        from lama_region import bind_inpaint_region
+
+        namespace["inpaint_local_region"] = bind_inpaint_region(source, permission_mask)
     try:
         compiled = compile(program, "<general-image-program>", "exec")
     except Exception as error:
