@@ -24,7 +24,7 @@ it('leaves the backdrop and attached cast shadow byte-exact in a subject-only ex
   }, {
     facts, source: { ...pixels, id: 'source', name: 'Product', role: 'source' }, binding: null,
     taskId: 'tone', signal: new AbortController().signal, capability: undefined,
-    worker: { status: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn() },
+    worker: { status: vi.fn(), propose: vi.fn(), experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn() },
     canvas: { capture: vi.fn(), publish: vi.fn() },
   });
   expect(draft?.frame.operationRaster?.maskedTone?.mask[shadow]).toBe(0);
