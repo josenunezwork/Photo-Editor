@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, GENERAL_IMAGE_VERIFIER_MIN_ADM
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { CODEX_APP_SERVER_PROFILE, codexAppServerAuthFile } from '../generalImageWorker/codexAppServerProcess';
 import { createCodexCliGeneralImageProviderBackend } from '../generalImageWorker/codexCliProvider';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from '../generalImageWorker/modelContract';
 import { assertDevPath, digest, loadDevOutputs, loadJudgeInput, type CalibrationOutput } from './calibrationData';
@@ -64,8 +65,10 @@ async function dispatchDevelopmentReplay(archives: string[], replay: string, dir
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const actual = await realpath(directory);
   assertDevPath(actual);
+  if (!(await codexAppServerAuthFile())) throw new Error('The native Codex subscription store is unavailable.');
   const backend = createCodexCliGeneralImageProviderBackend({
     workerId: 'dev-verifier-replay', maxConcurrentModelCalls: 1,
+    executableProfile: CODEX_APP_SERVER_PROFILE,
     routes: { critic: { model: GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, effort: 'low' } },
   });
   const abort = new AbortController();
