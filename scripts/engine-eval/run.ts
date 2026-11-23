@@ -2,6 +2,7 @@ import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/fr
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
+import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -2266,6 +2267,9 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     firstDraftMs: firstDraftMs === null ? null : firstDraftMs + (input.catalogue?.localMs ?? 0),
     firstDraftKind,
     ...(() => {
+      if (view.phase === 'unsupported' && view.summary === GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes) {
+        return { operationRoute: { route: 'cannot' as const, operations: [] } };
+      }
       const typed = plannerTurns.find(turn => turn.typedPlan);
       if (selected?.operationPlan || (typed?.operations?.includes('upscale') && selected?.upscale)) {
         return { operationRoute: { route: 'measured' as const, operations: typed?.operations ?? [],

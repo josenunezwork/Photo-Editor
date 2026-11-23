@@ -42,6 +42,7 @@ export interface GeneralImageOperationScene {
   readonly logoReference: boolean;
   readonly upscale: boolean;
   readonly markRemoval?: true;
+  readonly glassPaneCount?: number;
 }
 
 interface OperationDefinition {
@@ -239,14 +240,15 @@ function sceneSize(value: unknown): Size | null {
 
 export function parseGeneralImageOperationScene(value: unknown): GeneralImageOperationScene | null {
   const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'],
-    optional: ['markRemoval'] });
+    optional: ['markRemoval', 'glassPaneCount'] });
   if (!raw) return null;
   const native = sceneSize(raw.native), working = sceneSize(raw.working);
-  const { backdrop, tilt, logoReference, upscale } = raw;
+  const { backdrop, tilt, logoReference, upscale, glassPaneCount } = raw;
   if (!native || !working || (backdrop !== 'plain' && backdrop !== 'transparent' && backdrop !== 'uncertain')
     || (tilt !== null && (typeof tilt !== 'number' || !matchesParameter(tilt, number(-GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES))))
     || typeof logoReference !== 'boolean' || typeof upscale !== 'boolean'
-    || 'markRemoval' in raw && raw.markRemoval !== true) return null;
+    || 'markRemoval' in raw && raw.markRemoval !== true
+    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)) return null;
   const rawCorners = readDenseDataArray(raw.corners, GENERAL_IMAGE_OPERATION_CORNERS.length);
   const corners = GENERAL_IMAGE_OPERATION_CORNERS.filter(corner => rawCorners?.includes(corner));
   if (!rawCorners || corners.length !== rawCorners.length) return null;
@@ -259,7 +261,12 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
       || x + width > working.width || y + height > working.height) return null;
     subject = { x, y, width, height };
   } else if (raw.subject !== null) return null;
-  return { native, working, backdrop, subject, tilt, corners, logoReference, upscale, ...(raw.markRemoval ? { markRemoval: true } : {}) };
+  return { native, working, backdrop, subject, tilt, corners, logoReference, upscale, ...(raw.markRemoval ? { markRemoval: true } : {}),
+    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}) };
+}
+
+export function isMeasuredGlassPaneCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
 /** Ordinary planner turns cannot emit registry actions, even through a custom worker backend. */

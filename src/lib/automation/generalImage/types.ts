@@ -469,6 +469,7 @@ export type GeneralImageExperimentBranchListener = (
   stop: () => Promise<void>,
 ) => void;
 export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariantsWorkerPort> {
+  glassPaneCount?(source: GeneralImageAsset, signal: AbortSignal): Promise<number | null>;
   prewarmPhoto?(source: GeneralImageAsset, signal: AbortSignal): Promise<import('./photoWarmup').GeneralImagePhotoWarmupResult>;
   deliveryGateStatus?(signal: AbortSignal): Promise<import('./deliveryGateTypes').GeneralImageDeliveryGateStatus | null>;
   prepareDeliveryGate?(request: import('./deliveryGateTypes').GeneralImageDeliveryGatePrepareRequest, signal: AbortSignal): Promise<import('./deliveryGateTypes').GeneralImageDeliveryGatePrepareResult>;

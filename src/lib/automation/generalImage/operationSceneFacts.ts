@@ -11,6 +11,31 @@ import { sameFrameSize } from './framing';
 import { framingProductMatte } from './localFrameSubject';
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
 import type { GeneralImagePixels } from './types';
+import { generalImageGlassEffectRequested } from './glassContentsIntent';
+import { requestContract } from './requestContract';
+import type { GeneralImageOperationPlanReply } from './operationRegistry';
+
+const PLURAL_PANES = /\b(?:both|all|several|multiple|two|three|four|five|six|[2-9]|\d{2,})(?:\s+[\w-]+){0,4}\s+(?:windows|panes|inserts|openings)\b/iu;
+const TARGET_ONE = /\b(?:one|single|1|a|the|this|that)(?:\s+[\w-]+){0,4}\s+(?:window|pane|insert|opening|compartment)\b/iu;
+const BANK_CONTENTS = /\b(?:things|contents|objects|items)\s+(?:inside|in|behind)\s+(?:the |these |those )?(?:lockers|cabinets|cubbies)\b/iu;
+
+export function requestsMultiPaneGlass(goal: string): boolean {
+  const { families } = requestContract(goal);
+  if (families.some(family => family !== 'glass')) return false;
+  const edits = goal.split(/[.!?;\n]/u).map(clause => clause.trim()).filter(clause =>
+    !/^(?:keep|leave|preserve|protect|avoid|do not|don['’]t|never)\b/iu.test(clause));
+  const target = edits.join(' ');
+  if (TARGET_ONE.test(target)) return false;
+  return families.includes('glass') && BANK_CONTENTS.test(target)
+    || (families.includes('glass') || generalImageGlassEffectRequested(target)) && PLURAL_PANES.test(target);
+}
+
+/** A scene can contain many panes while the request selects just one of them. */
+export function judgeGeneralImageGlassLimit(
+  goal: string, scene: Pick<GeneralImageOperationScene, 'glassPaneCount'>,
+): Extract<GeneralImageOperationPlanReply, { kind: 'operation-cannot' }> | null {
+  return (scene.glassPaneCount ?? 0) > 1 && requestsMultiPaneGlass(goal) ? { kind: 'operation-cannot' } : null;
+}
 
 const MARK_EDGE_PADDING = 3;
 const STRAIGHTEN_SAMPLE_EDGE = 512;

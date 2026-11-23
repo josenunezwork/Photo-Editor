@@ -1,4 +1,4 @@
-import { generalImageOperationReplyAllowed } from './operationRegistry';
+import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount } from './operationRegistry';
 import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
   isProjectCapabilityAuthoringRunId,
@@ -499,6 +499,15 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     ...createGeneralImageNativeAdjustmentClient(request),
     ...createGeneralImageRepairInputClient(request),
     ...createGeneralImageDeliveryGateClient(request),
+    async glassPaneCount(source, signal) {
+      const input = sendable(parseGeneralImagePhotoWarmupRequest({ version: GENERAL_IMAGE_PROTOCOL, source: { ...source, id: 'source' } }));
+      const digest = await digestGeneralImagePixels(input.source);
+      const answer = readExactDataRecord(await request('sam/glass-pane-count', input, signal), { required: ['sourceSha256', 'panes'] });
+      if (!answer || answer.sourceSha256 !== digest || !(answer.panes === null || isMeasuredGlassPaneCount(answer.panes))) {
+        throw new Error('The image worker returned an invalid glass measurement.');
+      }
+      return answer.panes;
+    },
     async prewarmPhoto(source, signal) {
       const warmup = sendable(parseGeneralImagePhotoWarmupRequest({ version: GENERAL_IMAGE_PROTOCOL, source }));
       const [value, digest] = await Promise.all([request('sam/prewarm', warmup, signal, SHORT_REQUEST_TIMEOUT_MS), digestGeneralImagePixels(warmup.source)]);

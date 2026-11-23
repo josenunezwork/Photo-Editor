@@ -7296,6 +7296,24 @@ export function createGeneralImageTaskController(
     }
   };
 
+  const tryGlassPaneLimit = async (runEpoch: number): Promise<boolean> => {
+    const captured = input;
+    if (!captured?.sharePreviews || !worker.glassPaneCount || !status?.operationPlan
+      || !status.regionCapabilities?.some(capability => capability.scoreModes.some(mode => mode.promptKind === 'text'))
+      || view.modelCalls !== 0 || view.intentRevision !== 0 || view.step !== 1 || captured.areaEdit
+      || captured.canonicalRegionKey || captured.canonicalRegion || captured.requireInitialPlan
+      || captured.selectedMethods?.length || captured.candidateCount === 3 || captured.originalReferenceSharing
+      || captured.assets.filter(asset => asset.role === 'source').length !== 1
+      || captured.assets.some(asset => asset.role === 'mask')) return false;
+    const current = () => live(runEpoch) && input === captured && view.intentRevision === 0 && pendingDirection === null;
+    const { judgeGeneralImageGlassLimit, requestsMultiPaneGlass } = await import('@/lib/automation/generalImage/operationSceneFacts');
+    if (!current() || !requestsMultiPaneGlass(view.goal)) return false;
+    const count = await worker.glassPaneCount(sourceAsset(captured.assets)!, abort!.signal).catch(() => null);
+    if (!current() || count === null || !judgeGeneralImageGlassLimit(view.goal, { glassPaneCount: count })) return false;
+    fail(runEpoch, 'planner-unsupported', OPERATION_COPY.multipleGlassPanes, 'unsupported');
+    return true;
+  };
+
   const tryOperationPlan = async (runEpoch: number): Promise<boolean> => {
     const captured = input;
     if (!status?.operationPlan || !captured?.sharePreviews || view.modelCalls !== 0 || view.intentRevision !== 0
@@ -7432,7 +7450,7 @@ export function createGeneralImageTaskController(
         originalReferenceSharing = sharing;
         originalReferenceTask = task;
       }
-      if (!replay && await tryOperationPlan(runEpoch)) return;
+      if (!replay && (await tryGlassPaneLimit(runEpoch) || await tryOperationPlan(runEpoch))) return;
       if (live(runEpoch)) await run(runEpoch, replay);
     } catch (error) { if (live(runEpoch)) fail(runEpoch, 'provider-unavailable', `The worker status check failed: ${error instanceof Error ? error.message : 'unknown error'}`, !modelReceiptInvalid && hasDeliverable() ? 'partial' : 'failed'); }
   };

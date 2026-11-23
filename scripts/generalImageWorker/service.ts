@@ -50,6 +50,7 @@ import {
 // Search for "── N." to jump. Readers that parse this file as text: none.
 
 import { parseGeneralImagePhotoWarmupRequest } from '@/lib/automation/generalImage/photoWarmup';
+import { measureGlassPaneCount } from './glassPaneCount';
 import { GeneralImageDeliveryGateCache, deliveryGateStatus, parseDeliveryGateOperation } from './deliveryGate';
 import { timeImageWorkerPhase } from './phaseTiming';
 import { ImageVariantsBatch, imageVariantsCapacity } from './imageVariants';
@@ -1671,7 +1672,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || experimentStreamStop || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire')));
-      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/experiment-batch', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count','/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish','/v1/diagnostic-candidate','/v1/diagnostic-raster', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/experiment-batch', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : experimentStreamStop || path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'||(path==='/v1/diagnostic-raster/retire'||path==='/v1/diagnostic-candidate/retire') ? 'cancel' : 'status';
@@ -1793,6 +1794,21 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (!beforeDeadline()) throw new Error('cancelled');
         const result = await options.sam31.segment(parsed, controller.signal);
         if (beforeDeadline()) send(response, 200, { ...result, version: METHOD_SAM_VERSION }, origin);
+        return;
+      }
+      if (path === '/v1/sam/glass-pane-count') {
+        const parsed = parseGeneralImagePhotoWarmupRequest(value);
+        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const sam = options.sam31;
+        if (!sam) { send(response, 503, { code: 'sam-unavailable' }, origin); return; }
+        releaseSlot = await scheduler.acquireNative(controller.signal);
+        if (!beforeDeadline()) throw new Error('cancelled');
+        const { width, height, rgbaBase64 } = parsed.source;
+        const sha256 = sourceDigest(parsed.source);
+        if (!sha256) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const panes = await measureGlassPaneCount({ width, height, rgbaBase64, sha256 },
+          (request, signal) => sam.segment(request, signal), controller.signal);
+        if (beforeDeadline()) send(response, 200, { sourceSha256: sha256, panes }, origin);
         return;
       }
       if (path === '/v1/cache-asset') {
