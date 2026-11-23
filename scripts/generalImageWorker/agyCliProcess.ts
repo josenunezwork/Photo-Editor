@@ -33,12 +33,12 @@ export interface AgyCliExecutableProfile {
   readonly sha256: string;
 }
 
-/** Pinned installed `agy` build (1.5.13); another build requires an explicit `--planner-executable-profile`. */
+/** Pinned installed `agy` build (1.5.15); another build requires an explicit `--planner-executable-profile`. */
 export const AGY_CLI_PROFILE: AgyCliExecutableProfile = Object.freeze({
-  version: '1.5.13',
-  versionLine: '1.5.13',
-  bytes: 227_120_336,
-  sha256: '3f669d53b6a9807b161c327bf6ce33cdd24ecbf3026edcbb7347c004d1a2d9f2',
+  version: '1.5.15',
+  versionLine: '1.5.15',
+  bytes: 229_617_904,
+  sha256: '8097b24de18aba93324ee24d0d3f060906c58ba58562f4f1bd66f380906056a2',
 });
 
 export const AGY_CLI_DEFAULT_EXECUTABLE = join(homedir(), '.local', 'bin', 'agy');

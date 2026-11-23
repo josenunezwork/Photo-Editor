@@ -6,6 +6,7 @@ import type { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AGY_CLI_INACTIVITY_TIMEOUT_MS,
+  AGY_CLI_PROFILE,
   agyCliArguments,
   createAgyAcpWarmRunner,
   runAgyCliProcess,
@@ -188,13 +189,19 @@ describe('Agy process owner', () => {
     expect(reply).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } });
   });
 
-  it('verifies executable digest and exact --version line', async () => {
-    const executable = await fixture("console.log('1.5.13')");
+  it('pins AGY_CLI_PROFILE to agy 1.5.15 and verifies executable digest and exact --version line', async () => {
+    expect(AGY_CLI_PROFILE).toEqual({
+      version: '1.5.15',
+      versionLine: '1.5.15',
+      bytes: 229_617_904,
+      sha256: '8097b24de18aba93324ee24d0d3f060906c58ba58562f4f1bd66f380906056a2',
+    });
+    const executable = await fixture("console.log('1.5.15')");
     const bytes = await readFile(executable.path);
-    const profile = { version: '1.5.13', versionLine: '1.5.13', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
+    const profile = { version: '1.5.15', versionLine: '1.5.15', bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
     await expect(verifyAgyExecutable(executable.path, new AbortController().signal, performance.now() + 2000, profile)).resolves.toMatchObject({ path: executable.path });
     await expect(verifyAgyExecutable(executable.path, new AbortController().signal, performance.now() + 2000, { ...profile, sha256: '0'.repeat(64) })).rejects.toThrow();
-    await expect(verifyAgyExecutable(executable.path, new AbortController().signal, performance.now() + 2000, { ...profile, versionLine: '9.9.9' })).rejects.toThrow();
+    await expect(verifyAgyExecutable(executable.path, new AbortController().signal, performance.now() + 2000, { ...profile, versionLine: '1.5.13' })).rejects.toThrow();
   });
 
   it('collects an aborted process and kills the entire process group on deadline', async () => {
