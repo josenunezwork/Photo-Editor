@@ -72,5 +72,8 @@ it('runs three repeats for every registered mark case in the screen and sequenti
   const planned = tieredCandidateItems(items, new Map(), cases.map(task => task.id));
   expect(planned.screen).toHaveLength(36);
   expect(planned.sequential).toHaveLength(36);
+  const stages = planScoreStages(groupEvalDispatch(planned.screen), 'screen', scoreRandom(60984));
+  const dispatched = stages.flatMap(stage => stage.groups.flatMap(group => group.photos));
+  expect(dispatched.map(item => item.runKey).sort()).toEqual(planned.screen.map(item => item.runKey).sort());
   expect(planned.assumedCanaries).toEqual([]);
 });

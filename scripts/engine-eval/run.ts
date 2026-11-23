@@ -84,7 +84,7 @@ import { stableRepeatTasks } from './repeatSchedule';
 import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, scoreRandom } from './sequentialScore';
 import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
 import { evalTaskSplit, FRAMING_ROUTE_TASKS, isFramingRouteTask, isFreshHoldout } from './taskSets';
-import { classifyTaskTier, DEV_TIER_BASELINE_REVISION, devTierRegistry, tieredCandidateItems, type TaskPassCounts } from './taskTiers';
+import { classifyTaskTier, DEV_TIER_BASELINE_REVISION, devTierRegistry, isSupplementalScoreTask, tieredCandidateItems, type TaskPassCounts } from './taskTiers';
 import { groupEvalDispatch, planEvalQueueItems, type EvalDispatch, type EvalQueueItem } from './evalPlan';
 import { compareFollowupMeasures, scoreEvalMeasures, type EvalMeasureResult } from './measures';
 import { loadEvalTaskSelection, nearMissPath, parseEvalTaskSets, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
@@ -2815,11 +2815,10 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const removalTasks = options.removalDev ? await loadRemovalRouteTasks(options.removalDev) : [];
   const tasks = options.removalMain ? removalTasks : options.framingMain ? framingTasks
     : [...taskFile.tasks, ...(options.framingBaselines ? framingTasks : []), ...removalTasks];
-  const supplemental = (task: EvalTaskDefinition) => isFramingRouteTask(task) || isRemovalRouteTask(task);
   const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary ? { ...options, repeats: 3 } : options);
   let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
-  const standardDev = devArchiveItems.filter(item => !supplemental(item.task));
+  const standardDev = devArchiveItems.filter(item => !isSupplementalScoreTask(item.task));
   const removalDev = devArchiveItems.filter(item => isRemovalRouteTask(item.task));
   const framingDev = devArchiveItems.filter(item => isFramingRouteTask(item.task));
   let heldoutItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'heldout');
@@ -2885,7 +2884,7 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
       // still match the archived image and every other protocol field.
       const baselineProtocol = JSON.stringify({ ...protocolFields, dockerImage: options.baselineDockerImageId ?? protocolFields.dockerImage });
       requireScoreBaselinePair(baselineA, baselineB, baselineProtocol, framingDev.length || removalDev.length
-        ? await digestTasks(devTasks.filter(task => !supplemental(task))) : devCohortDigest);
+        ? await digestTasks(devTasks.filter(task => !isSupplementalScoreTask(task))) : devCohortDigest);
       if (options.framingBaselines) {
         const [first, second] = options.framingBaselines;
         framingArms = await Promise.all([readDevScoreArchive(first, framingDev), readDevScoreArchive(second, framingDev)]);
@@ -2962,6 +2961,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
   const grouped = groupEvalDispatch(pendingTasks);
   const devStages = sequential ? planScoreStages(grouped.filter(group => evalTaskSplit(group.photos[0]!.task) === 'dev'),
     options.screen ? 'screen' : 'sequential', random) : [];
+  if (options.screen && devStages.reduce((total, stage) => total + stage.groups.reduce((n, group) => n + group.photos.length, 0), 0) !== devItems.length) {
+    throw new Error('Screen dispatch must cover every scheduled development repeat.');
+  }
   const stages = heldoutItems.length && sequential
     ? [...devStages, ...planScoreStages(grouped.filter(group => evalTaskSplit(group.photos[0]!.task) === 'heldout'), 'heldout', random)]
     : devStages;
@@ -3163,9 +3165,9 @@ export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typ
             if (!heldoutItems.length) return 'stop';
             const heldoutTasks = [...new Set(heldoutItems.map(item => item.task))];
             await verifyEvalTaskFixtures(heldoutTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
-            const digest = await scoreCohortDigest(plannedTasks.filter(task => !supplemental(task)), taskFile.defaultPhotoRoot, options.nearMissRoot);
+            const digest = await scoreCohortDigest(plannedTasks.filter(task => !isSupplementalScoreTask(task)), taskFile.defaultPhotoRoot, options.nearMissRoot);
             if (digest !== main.cohortDigest) throw new Error('The full fixture digest differs from the archived main cohort.');
-            baselineRubric = await readBaselineRubric(main.scoreFile, main, archiveItems.filter(item => !supplemental(item.task)), matchesScoreTrial,
+            baselineRubric = await readBaselineRubric(main.scoreFile, main, archiveItems.filter(item => !isSupplementalScoreTask(item.task)), matchesScoreTrial,
               scoreArchiveMeasurements);
             if (framingArms) {
               const framingArchiveItems = archiveItems.filter(item => isFramingRouteTask(item.task));

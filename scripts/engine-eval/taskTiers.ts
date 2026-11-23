@@ -3,11 +3,13 @@ import devTaskPasses from './devTaskPasses.json';
 import type { EvalQueueItem } from './evalPlan';
 import { isRemovalRouteTask } from './removalTasks';
 import { applyRepeatSchedule } from './repeatSchedule';
+import type { EvalTaskDefinition } from './types';
 import { evalTaskSplit, isFramingRouteTask } from './taskSets';
 
 export type TaskPassCounts = readonly [sol: number, gemini: number];
 export type TaskTier = 'canary' | 'signal' | 'frontier';
 export const DEV_TIER_BASELINE_REVISION = devTaskPasses.baselineRevision;
+export const isSupplementalScoreTask = (task: EvalTaskDefinition): boolean => isFramingRouteTask(task) || isRemovalRouteTask(task);
 
 export const ASSUMED_CANARY_EVIDENCE = 'assumed — weekly check';
 export interface AssumedCanaryScore {
@@ -48,7 +50,7 @@ export function tieredCandidateItems(
   items: readonly EvalQueueItem[], counts: ReadonlyMap<string, TaskPassCounts>, stableTasks: readonly string[],
 ) {
   const stable = new Set(stableTasks);
-  const supplemental = ({ task }: EvalQueueItem) => isFramingRouteTask(task) || isRemovalRouteTask(task);
+  const supplemental = ({ task }: EvalQueueItem) => isSupplementalScoreTask(task);
   const canaries = new Set<string>();
   const eligible = items.flatMap(item => {
     if (supplemental(item)) return [{ item, tier: 'signal' as const }];

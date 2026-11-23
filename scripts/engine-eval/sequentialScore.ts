@@ -3,8 +3,7 @@ import type { EvalQueueItem } from './evalPlan';
 import {
   DETECTABLE_DIFFERENCE_MULTIPLIER, pairedPhotoDifferences, photoDifferenceStats, type PhotoDifference, type RubricObservation,
 } from './score';
-import type { AssumedCanaryScore } from './taskTiers';
-import { isFramingRouteTask } from './taskSets';
+import { isSupplementalScoreTask, type AssumedCanaryScore } from './taskTiers';
 
 export const PRACTICAL_RUBRIC_GAIN = 0.05;
 const CENTRAL_90_CRITICAL = 1.644853627;
@@ -58,7 +57,7 @@ export function planScoreStages<T extends TrialGroup>(
   let nextLook = 0;
   for (const repeat of repeats) {
     const round = groups.filter(group => group.photos[0]!.runTag === repeat
-      && (mode !== 'screen' || repeat === 'r1' || isFramingRouteTask(group.photos[0]!.task)));
+      && (mode !== 'screen' || repeat === 'r1' || isSupplementalScoreTask(group.photos[0]!.task)));
     let batch: T[] = [];
     for (const group of mode === 'heldout' ? round : shuffled(round, random)) {
       batch.push(group);
