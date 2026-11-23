@@ -16,9 +16,36 @@ function engineTokens(record: EvalTaskRunRecord) {
 
 function resources(rows: readonly EvalReportTrial[]) {
   const records = rows.flatMap(row => row.record ?? []);
-  const ms = records.flatMap(row => row.firstDraftMs == null ? [] : [row.firstDraftMs]);
+  const drafts = records.flatMap(row => row.firstDraftMs ?? []);
+  const ready = records.flatMap(row => row.finalMs ?? []);
+  const total = records.map(row => row.totalMs);
   const tokens = records.flatMap(record => engineTokens(record) ?? []);
-  return { measuredFirstDraft: ms.length, medianFirstDraftMs: median(ms), measuredEngineTokens: tokens.length, medianEngineTokens: median(tokens) };
+  return {
+    measuredFirstDraft: drafts.length, medianFirstDraftMs: median(drafts),
+    measuredTimeToReady: ready.length, medianTimeToReadyMs: median(ready), medianTotalMs: median(total),
+    measuredEngineTokens: tokens.length, medianEngineTokens: median(tokens),
+  };
+}
+
+function measuredReview(rows: readonly EvalReportTrial[], scores: ReadonlyMap<string, RubricObservation>, route: 'typed' | 'device-framing') {
+  const routed = rows.filter(row => row.record?.candidates?.some(candidate => candidate.measuredRoute === route));
+  const reviewed = routed.flatMap(({ record }) => {
+    const ids = new Set(record!.candidates.filter(candidate => candidate.measuredRoute === route).map(candidate => candidate.id));
+    const review = record!.plannerTurns.find(turn => turn.role === 'critic' && turn.reviewedCandidateIds?.some(id => ids.has(id)));
+    return review ?? [];
+  });
+  const ready = routed.filter(({ record }) => record!.finalPhase === 'ready'
+    && record!.candidates.some(candidate => candidate.id === record!.selectedCandidateId
+      && candidate.measuredRoute === route && candidate.review === 'accepted'));
+  const judged = ready.filter(row => scores.get(row.item.runKey)?.judged);
+  const judgePass = judged.filter(row => scores.get(row.item.runKey)?.pass).length;
+  return {
+    routed: routed.length, reviewed: reviewed.length, ready: ready.length, judgedReady: judged.length, judgePass,
+    readyPrecision: judged.length ? judgePass / judged.length : null,
+    medianCriticMs: median(reviewed.map(turn => turn.durationMs)),
+    medianCriticTokens: median(reviewed.flatMap(turn => turn.usage ? [turn.usage.inputTokens + turn.usage.outputTokens] : [])),
+    resources: resources(routed),
+  };
 }
 
 export function summarizeOperationRouteScore(
@@ -27,6 +54,8 @@ export function summarizeOperationRouteScore(
   const records = rows.flatMap(row => row.record ?? []);
   const covered = rows.filter(row => row.record?.operationRoute?.route === 'measured');
   const candidateScores = scoreRubricReceipts(rows);
+  const matched = covered.filter(row => candidateScores.get(row.item.runKey)?.delivered && mainScores?.get(row.item.runKey)?.delivered);
+  const matchedKeys = new Set(matched.map(row => row.item.runKey));
   const keys = new Set(covered.map(row => row.item.runKey));
   const comparison = mainScores ? compareRubricScores(covered.map(row => row.item), mainScores, candidateScores) : undefined;
   const family = [...new Set(rows.map(row => row.item.task.category))].map(name => {
@@ -58,6 +87,8 @@ export function summarizeOperationRouteScore(
     fallThroughPlanMedianTokens: median(overhead.flatMap(turn => turn.usage ? [turn.usage.inputTokens + turn.usage.outputTokens] : [])),
     coveredRubric: comparison,
     coveredTiming: { candidate: resources(covered), main: resources(main.filter(row => keys.has(row.item.runKey))) },
+    matchedTiming: { candidate: resources(matched), main: resources(main.filter(row => matchedKeys.has(row.item.runKey))) },
+    measuredReview: { typed: measuredReview(rows, candidateScores, 'typed'), deviceFraming: measuredReview(rows, candidateScores, 'device-framing') },
     family, agreement,
     removalMethods: Object.fromEntries(methods.map(method => [method, removal.filter(row => (row.operationRoute?.removal ?? 'fallback') === method).length])),
   };

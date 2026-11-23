@@ -1446,6 +1446,9 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
       if (prop === 'propose') {
         const proposeOnce = async (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
           const [request] = callArgs;
+          const reviewedCandidateIds = request.role === 'critic'
+            ? request.previews.filter(preview => preview.role === 'candidate' && preview.crop === undefined).map(preview => preview.assetId)
+            : undefined;
           const turnIndex = ++plannerAttemptCount;
           const t0 = relMs();
           try {
@@ -1474,7 +1477,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               verdict: p.kind === 'critique' ? p.verdict : null,
               ...(p.kind === 'critique' && p.preservationChecks ? { preservationChecks: p.preservationChecks } : {}),
               ...(request.role === 'critic' ? {
-                reviewedCandidateIds: request.previews.filter(preview => preview.role === 'candidate' && preview.crop === undefined).map(preview => preview.assetId),
+                reviewedCandidateIds,
                 criticCropViews: request.previews.flatMap(({ assetId, role, crop }) => crop ? [{ assetId, role, crop }] : []),
               } : {}),
               issues: p.kind === 'critique' ? [...p.issues] : [],
@@ -1505,6 +1508,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               usage: receipt?.usage ? { ...receipt.usage } : null,
               proposalKind: null,
               ...(request.operationScene ? { typedPlan: true as const } : {}),
+              ...(reviewedCandidateIds ? { reviewedCandidateIds } : {}),
               explanation: null,
               summary: null,
               prompt: null,
@@ -2094,6 +2098,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     : view.candidates.find(c => c.id === view.selectedCandidateId) ?? null;
 
   for (const candidate of view.candidates) {
+    const measuredRoute = candidate.operationPlan ? 'typed' : framed.get(candidate.pixels)?.localRaster ? 'device-framing' : undefined;
     const decoded = decodeGeneralImagePixels(candidate.pixels);
     const candFile = `runs/${runKey}/candidates/${candidate.id}.png`;
     if (decoded) {
@@ -2110,6 +2115,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
       height: candidate.pixels.height,
       hardChecks: candidate.hardChecks,
       review: candidate.review,
+      ...(measuredRoute ? { measuredRoute } : {}),
       reviewSummary: candidate.reviewSummary ?? null,
       deliveryGateNotes: candidate.deliveryGateNotes ? [...candidate.deliveryGateNotes] : [],
       measurement: candidate.measurement ?? null,

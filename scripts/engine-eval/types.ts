@@ -230,6 +230,7 @@ export interface RecordedCandidate {
   readonly height: number;
   readonly hardChecks: string;
   readonly review: string;
+  readonly measuredRoute?: 'typed' | 'device-framing';
   readonly reviewSummary: string | null;
   readonly deliveryGateNotes: readonly string[];
   readonly measurement: unknown;
