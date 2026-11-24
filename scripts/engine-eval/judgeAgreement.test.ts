@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CalibrationOutput } from './calibrationData';
 import { calibrationEvidence } from './calibrationJudge';
-import { clarifiedJudgeInput } from './clarifiedRubric';
+import { CLARIFIED_RUBRIC_VERSION, RETAINED_RUBRIC_VERSION, clarifiedJudgeInput } from './clarifiedRubric';
 import type { RgbaImage } from './imageIo';
 import { agreementReport, CONSENSUS_FAMILIES, rewriteDecision } from './judgeAgreement';
 import type { CalibrationVote } from './rejudge';
@@ -33,7 +33,7 @@ describe('clarified judge evidence', () => {
     const result = raster(72, 40);
     const input = { task, source, result, runKey: 'test' };
     const before = calibrationEvidence(input, 'test');
-    const clarified = clarifiedJudgeInput(input);
+    const clarified = clarifiedJudgeInput(input, CLARIFIED_RUBRIC_VERSION);
     const after = calibrationEvidence(clarified, 'test');
     expect(clarified.task.rubric[0]).toMatchObject({ id: 'check-1', check: expect.stringContaining('recognizable stroke') });
     expect(clarified.task.rubric[1]).toBe(task.rubric[1]);
@@ -49,9 +49,23 @@ describe('clarified judge evidence', () => {
     ]);
   });
 
+  it('applies only the development-qualified rewrites in the retained protocol', () => {
+    const checks = [
+      { id: 'check-1', check: 'Remove the caption.' },
+      { id: 'check-2', check: 'Blend the repaired area.' },
+      { id: 'hardware-preserved', check: 'Keep the lock.' },
+    ];
+    const input = { task: { ...task, rubric: checks }, source: raster(36, 20), result: raster(36, 20), runKey: 'test' };
+    const retained = clarifiedJudgeInput(input, RETAINED_RUBRIC_VERSION).task.rubric;
+    expect(retained.map(check => check.id)).toEqual(checks.map(check => check.id));
+    expect(retained[0]).toBe(checks[0]);
+    expect(retained[1]?.check).toContain('repair-shaped seam');
+    expect(retained[2]).toBe(checks[2]);
+  });
+
   it('avoids a false regional match when the request changes framing', () => {
     const framing = { ...task, category: 'framing' as const, rubric: [{ id: 'outside-unchanged', check: 'Preserve the surroundings.' }] };
-    const input = clarifiedJudgeInput({ task: framing, source: raster(36, 20), result: raster(30, 14), runKey: 'test' });
+    const input = clarifiedJudgeInput({ task: framing, source: raster(36, 20), result: raster(30, 14), runKey: 'test' }, CLARIFIED_RUBRIC_VERSION);
     expect(calibrationEvidence(input, 'test').crops).toEqual([]);
   });
 });

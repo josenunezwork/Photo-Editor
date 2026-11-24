@@ -3,6 +3,9 @@ import { checkType } from './labelPack';
 import type { EvalCropBox, EvalTaskDefinition } from './types';
 
 export const CLARIFIED_RUBRIC_VERSION = 'clarified-rubric-v1';
+export const RETAINED_RUBRIC_VERSION = 'clarified-rubric-retained-v1';
+export const CLARIFIED_RUBRIC_VERSIONS = [CLARIFIED_RUBRIC_VERSION, RETAINED_RUBRIC_VERSION] as const;
+export type ClarifiedRubricVersion = typeof CLARIFIED_RUBRIC_VERSIONS[number];
 
 const criteria: Readonly<Record<string, string>> = {
   'cleanup quality': 'Use the native views of the repaired area and its join to the surrounding surface. Pass if the texture, edges and shading continue across the repair. Fail for a visible repair-shaped seam, halo, smudge, patch, or clipped edge. If the area is obscured or missing from the evidence, mark uncertain.',
@@ -14,19 +17,28 @@ const criteria: Readonly<Record<string, string>> = {
   'tone change': 'Compare the named surface in the full frames and in the matching native views. Pass for a visible change in the requested direction and of the requested magnitude, with texture and shadows still distinguishable. Fail for no visible adjustment, the opposite adjustment, or clipped highlights or crushed shadows that erase detail. If exposure cannot be compared from the evidence, mark uncertain.',
 };
 
-export const CLARIFIED_CHECK_TYPES = Object.keys(criteria).sort();
+const trialTypes = Object.keys(criteria).sort();
+// The replay report records which trial changes met the development agreement and pass-rate criteria.
+const retainedTypes = ['cleanup quality', 'color change', 'color coverage', 'outside preservation', 'tone change'];
 
-export function hasClarifiedCheck(task: EvalTaskDefinition): boolean {
-  return task.rubric.some(check => Object.hasOwn(criteria, checkType(task, check.id)));
+export function clarifiedCheckTypes(version: ClarifiedRubricVersion): readonly string[] {
+  return version === RETAINED_RUBRIC_VERSION ? retainedTypes : trialTypes;
 }
 
-function nativeReviewBoxes(input: JudgeInput): readonly EvalCropBox[] {
+export function hasClarifiedCheck(task: EvalTaskDefinition, version: ClarifiedRubricVersion): boolean {
+  const types = clarifiedCheckTypes(version);
+  return task.rubric.some(check => types.includes(checkType(task, check.id)));
+}
+
+function nativeReviewBoxes(input: JudgeInput, types: readonly string[]): readonly EvalCropBox[] {
   const { task, source } = input;
   // Source coordinates transfer through resizing. Reframing can move the subject to a different place.
   if (['catalogue', 'framing', 'straighten'].includes(task.category)) return [];
   const preservation = task.preservationCrops ?? [];
-  const editFirst = task.rubric.some(check =>
-    ['cleanup quality', 'color change', 'color coverage', 'text removal', 'tone change'].includes(checkType(task, check.id)));
+  const editFirst = task.rubric.some(check => {
+    const type = checkType(task, check.id);
+    return types.includes(type) && ['cleanup quality', 'color change', 'color coverage', 'text removal', 'tone change'].includes(type);
+  });
   const boxes = editFirst ? [...task.cropBoxes, ...preservation] : [...preservation, ...task.cropBoxes];
   const unique = new Map<string, EvalCropBox>();
   for (const box of boxes) {
@@ -37,13 +49,15 @@ function nativeReviewBoxes(input: JudgeInput): readonly EvalCropBox[] {
   return [...unique.values()].slice(0, 5);
 }
 
-export function clarifiedJudgeInput(input: JudgeInput): JudgeInput {
-  if (!hasClarifiedCheck(input.task)) return input;
+export function clarifiedJudgeInput(input: JudgeInput, version: ClarifiedRubricVersion): JudgeInput {
+  if (!hasClarifiedCheck(input.task, version)) return input;
+  const types = clarifiedCheckTypes(version);
   const task = {
     ...input.task,
-    preservationCrops: nativeReviewBoxes(input),
+    preservationCrops: nativeReviewBoxes(input, types),
     rubric: input.task.rubric.map(check => {
-      const clarification = criteria[checkType(input.task, check.id)];
+      const type = checkType(input.task, check.id);
+      const clarification = types.includes(type) ? criteria[type] : undefined;
       return clarification ? { ...check, check: `${check.check} Decision criteria: ${clarification}` } : check;
     }),
   };

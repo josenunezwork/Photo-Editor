@@ -896,3 +896,23 @@ The archived Main A and complete Main B at `26382ecbc` supplied 117 paired DEV t
 The agreed-checks estimate lowers the all-request detectable difference by 37.6% relative to the full two-family rubric. It raises it by 43.6% relative to the registered rubric. With the observed variance and the same mix of independently sampled source clusters, the squared ratios imply about 39% and 206% of the respective cluster counts for equal power. This is a planning approximation. The retained checks depend on the judges’ outcomes in both arms, so the score changes which visual defects count. Repeating the same source photos cannot establish those savings. All three intervals include zero.
 
 The proposed acceptance variant would use the symmetric agreed-checks score in the existing paired photo-bootstrap rule, with the current cohort, delivery and refusal requirements. It would require a strictly positive lower bound and would publish every contested check for review of defects that the score omitted. Before adopting that variant, freeze it on development data and compare its power and defect coverage with the registered score on fresh independent photos. The archived A/B result supports advisory use on development. The owner’s existing keep rule remains the registered rule.
+
+### Completed clarified-rubric replay
+
+Scheduler job `ec363f494e3643508c468e336432806b` replayed all 181 affected development drafts and retained 1,086/1,086 subscription votes. Each family produced 543 votes plus one successful image preflight. The run took 4 h 55 min 34 s after dispatch, with no judge errors. Median per-vote times were 6.70 s for Sol and 23.22 s for Gemini. Paid API judge calls and image edits were zero, for $0 in evaluator charges. The vote and profile receipts remain in the worktree’s `node_modules/.cache/judgeclarity1/replay/`.
+
+The archived and revised calls named the same models, and the Codex CLI executable profile matched. The Gemini transport updated from agy 1.5.14 to 1.5.15 between runs. Wording, crops and the Gemini executable changed together, so the agreement difference cannot be attributed to wording or crops alone.
+
+| Edited check type | Binary agreement before → after | Sol pass before → after | Gemini pass before → after | Development decision |
+| --- | ---: | ---: | ---: | --- |
+| Cleanup quality | 43/58 → 48/58 | 33/58 → 33/58 | 40/58 → 37/58 | Retain for further evaluation |
+| Color change | 22/28 → 24/28 | 18/28 → 22/28 | 24/28 → 26/28 | Retain for further evaluation |
+| Color coverage | 3/7 → 6/7 | 1/7 → 4/7 | 5/7 → 5/7 | Retain for further evaluation |
+| Hardware detail | 61/74 → 50/74 | 38/74 → 42/74 | 47/74 → 52/74 | Reject |
+| Outside preservation | 79/95 → 93/95 | 80/95 → 93/95 | 94/95 → 95/95 | Retain for further evaluation |
+| Text removal | 30/45 → 27/45 | 27/45 → 28/45 | 32/45 → 24/45 | Reject |
+| Tone change | 7/14 → 9/14 | 7/14 → 9/14 | 14/14 → 14/14 | Retain for further evaluation |
+
+Across 321 instances of edited check types, binary agreement rose from 245/321 (76.3%) to 257/321 (80.1%). For the 289 unchanged check instances on the same drafts, it rose from 269/289 (93.1%) to 275/289 (95.2%). The controls were exposed to the new evidence and judge transport too. Outside-preservation agreement consisted entirely of passes in both versions, so this cohort gives no common fail reference for collateral damage. Color coverage has seven check instances, which limits the evidence for broader improvement.
+
+The five retained rewrites are available for future development replays with `--rubric-version clarified-rubric-retained-v1` and a fresh output directory. Hardware detail and text removal use their original wording in that protocol. The all-seven `clarified-rubric-v1` protocol remains available to regenerate this experiment. The five-check protocol is a selection from the completed trial, and still needs a matched-version replay as a combined rubric and confirmation on independent photos. The registered judge rubric and Keep rules retain their existing policy.
