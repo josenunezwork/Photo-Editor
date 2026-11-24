@@ -1,5 +1,4 @@
 import type { GeneralImageTaskTerminalReason } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 
 export const GENERAL_IMAGE_RECOVERY_COPY = {
   submittedGoal: 'Submitted request',
@@ -91,7 +90,7 @@ export const GENERAL_IMAGE_FAILURE_CAUSE_COPY: Readonly<Partial<Record<GeneralIm
   'method-limit': 'A method trial reached its limit.',
   'variants-partial': 'None of the image variants gave a usable result.',
   'planner-unsupported': 'The model reported that it cannot make this change.',
-  'glass-pane-limit': GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes,
+  'glass-pane-limit': 'The photo has several glass panes that cannot be kept consistent in one pass.',
   'uncertain-stopped': 'The review could not reach a verdict.',
   'stalled-no-progress': 'The engine stopped after several attempts made no measurable progress.',
   'people-unchecked': 'People could not be checked automatically — review faces and skin before keeping.',

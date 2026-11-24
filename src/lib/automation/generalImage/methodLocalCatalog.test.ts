@@ -62,6 +62,16 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
     equivalent: '9c4dc848e63c7ea4ea82555f6bae25ccf75292db2589087fae9ac75db9545489',
   }],
+  ['src/lib/marketplace/resample.ts', {
+    // Area downsampling and framing resample are opt-in for on-device framing; saved Look tent resampling is unchanged.
+    qualified: '49a5ce58aafc1b7d82c45596b11508fead9c2ca0a7db8293e225a9dd1b54671e',
+    equivalent: '291b70e9cd2565aa1139d327d93eaf92979745708413d04299fcab073f34e4ea',
+  }],
+  ['src/lib/selection/subjectBackgroundFill.ts', {
+    // Opaque interior preservation and attached cast-shadow compositing are opt-in; saved Look framing is unchanged.
+    qualified: 'fb367664ce7d0ecee2e2c9bde4afc736917eb07481294fd30f82eebd0cc71938',
+    equivalent: '502f09d2a59edb125286eb07b6d754b11d9f1beed28f9cd08d87e22e88817545',
+  }],
 ]);
 
 const additionalPinnedSources = [
