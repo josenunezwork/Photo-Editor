@@ -288,6 +288,11 @@ export interface JudgeResult {
     gemini: CandidateJudgeCall | null;
     sol: CandidateJudgeCall | null;
   }>;
+  readonly reusedFrom?: Readonly<{
+    source: 'baseline' | 'repeat';
+    runKey: string;
+    imageHash: string;
+  }>;
 }
 
 export interface CandidateJudgeCall {
