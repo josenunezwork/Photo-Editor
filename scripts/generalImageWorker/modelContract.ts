@@ -1,6 +1,9 @@
+import { generalImageSkillCards } from '@/lib/automation/generalImage/operationSkillCards';
+import { GENERAL_IMAGE_OPERATIONS, generalImageOperationAllowedForGoal, generalImageOperationPlanSchema, generalImageOperationReplyAllowed, type GeneralImageOperationKind } from '@/lib/automation/generalImage/operationRegistry';
 import { generalImageActionAdmissionOf, generalImageContinuationBase, generalImageContinuationRefusal, generalImageNamedContinuationError, isGeneralImageContinuationAction, type GeneralImageContinuationBase, type GeneralImageContinuationAdmission } from '@/lib/automation/generalImage/continuationAdmission';
 import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, type GeneralImagePreservationCheck } from '@/lib/automation/generalImage/preservationRubric';
-import { criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
+import { boundedVerificationSchema, criticPreservationChecks, criticPreservationGuidance, criticPreservationSchema, readCriticPreservationChecks } from './criticPreservation';
+import { generalImageVerificationProposalAllowed, generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
 import { generalImageGlassEffectRequested, isGeneralImageGlassContentsIntent } from '@/lib/automation/generalImage/glassContentsIntent';
 import { imageServicePrefersLocalOverlay } from '@/lib/automation/generalImage/imageServiceContext';
 import { parseGeneralImageCollateralBoxes } from '@/lib/automation/generalImage/collateralFacts';
@@ -13,7 +16,7 @@ import { criteriaRevisionContext, criteriaRevisionSchemas, criteriaRevisionPropo
 import { diagnosticRasterPlanning, diagnosticRasterMetadata, diagnosticRasterPreviewMetadata, diagnosticRasterInspectionIds, diagnosticRasterSchemas, diagnosticRasterProposalAllowed, DIAGNOSTIC_RASTER_GUIDANCE } from './diagnosticRasterModelContract';
 import { GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK, GENERAL_IMAGE_FINAL_INSPECTION_NOTICE, GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK, GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } from '@/lib/automation/generalImage/criticInspectionFeedback';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, getGeneralImagePythonToolContext, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
-import { describeGeneralImagePythonTools, generalImageHelperFirstContract } from './pythonToolCatalog';
+import { describeGeneralImagePlannerPythonTools, describeGeneralImagePythonTools, generalImageHelperFirstContract } from './pythonToolCatalog';
 import { generalImageProgramCharacterBudget } from './pythonPreludes';
 import { parseGeneralImageCurrentRegionInputCapability } from '@/lib/automation/generalImage/currentRegionInputProtocol';
 import { parseGeneralImageRegionReference } from '@/lib/automation/generalImage/regionProtocol';
@@ -440,15 +443,103 @@ function countPairedNativeCrops(previews: GeneralImageModelRequest['previews']):
   return pairs;
 }
 
+export interface GeneralImageGeometryReviewEvaluation {
+  readonly sourceWidth: number | null;
+  readonly sourceHeight: number | null;
+  readonly candidateWidth: number | null;
+  readonly candidateHeight: number | null;
+  readonly outputWidth: number | null;
+  readonly outputHeight: number | null;
+  readonly gridChanged: boolean;
+  readonly geometricTransform: boolean;
+  readonly backdropReplaced: boolean;
+  readonly skipsPixelDeltaFloor: boolean;
+  readonly requestedSize: Readonly<{ width: number; height: number }> | null;
+  readonly requestedSizeMatch: boolean | null;
+  readonly scale: number | null;
+  readonly rotation: number | null;
+  readonly measuredChecks: readonly string[];
+}
+
+const HOST_FRAMING_CANVAS_RE = /^Host framing places the original on a (\d+)\s*[×x]\s*(\d+)\s*px canvas\./;
+
+/**
+ * Evaluates whether a critic request reviews a framing, geometric, backdrop-change, or cross-grid candidate.
+ * Cross-grid and geometric framing operations are judged by dimensions, placement/margins, backdrop cleanliness,
+ * and visual fidelity rather than the same-grid general-edit pixel-change floor.
+ */
+export function evaluateGeneralImageGeometryReview(request: GeneralImageModelRequest): GeneralImageGeometryReviewEvaluation | null {
+  if (request.role !== 'critic' || !request.shareEvidence) return null;
+  const contract = requestContract(request.goal, request.userDirections);
+  const source = request.assets.find(asset => asset.role === 'source') ?? null;
+  const fullSource = request.previews.find(preview => preview.role === 'source' && !preview.crop) ?? null;
+  const fullCandidate = request.previews.find(preview => preview.role === 'candidate' && !preview.crop) ?? null;
+  const bg = request.browserGeometry ?? null;
+  const hostFramingMatch = HOST_FRAMING_CANVAS_RE.exec(request.feedback);
+  const hostOutputWidth = hostFramingMatch ? Number.parseInt(hostFramingMatch[1]!, 10) : null;
+  const hostOutputHeight = hostFramingMatch ? Number.parseInt(hostFramingMatch[2]!, 10) : null;
+  const pureFramingContract = contract.families.includes('framing')
+    && contract.families.every(family => family === 'framing' || family === 'background');
+  const previewGridDiffers = fullSource !== null && fullCandidate !== null
+    && (fullSource.width !== fullCandidate.width || fullSource.height !== fullCandidate.height);
+  const measurementGridDiffers = source !== null && request.browserMeasurement != null
+    && request.browserMeasurement.totalPixels !== source.width * source.height;
+  const factsGridDiffers = request.verifiedFacts?.dimensionsMatchSource === false;
+  const hostOutputDiffers = source !== null && hostOutputWidth !== null && hostOutputHeight !== null
+    && (hostOutputWidth !== source.width || hostOutputHeight !== source.height);
+  const gridChanged = bg?.gridChanged === true || previewGridDiffers || measurementGridDiffers || factsGridDiffers || hostOutputDiffers;
+  const geometricTransform = bg?.geometricTransform === true
+    || (bg === null && (hostFramingMatch !== null || pureFramingContract));
+  const backdropReplaced = bg?.backdropReplaced === true || contract.replacesBackground;
+  const skipsPixelDeltaFloor = gridChanged || geometricTransform || pureFramingContract;
+  if (!bg && !gridChanged && !geometricTransform && !backdropReplaced) return null;
+
+  const sourceWidth = bg?.sourceWidth ?? source?.width ?? null;
+  const sourceHeight = bg?.sourceHeight ?? source?.height ?? null;
+  const candidateWidth = bg?.candidateWidth ?? request.verifiedFacts?.candidateWidth ?? (gridChanged ? hostOutputWidth : sourceWidth);
+  const candidateHeight = bg?.candidateHeight ?? request.verifiedFacts?.candidateHeight ?? (gridChanged ? hostOutputHeight : sourceHeight);
+  const outputWidth = bg?.outputWidth ?? hostOutputWidth ?? candidateWidth;
+  const outputHeight = bg?.outputHeight ?? hostOutputHeight ?? candidateHeight;
+  const requestedSize = contract.targetSize;
+  const requestedSizeMatch = requestedSize !== null && outputWidth !== null && outputHeight !== null
+    ? outputWidth === requestedSize.width && outputHeight === requestedSize.height
+    : null;
+
+  return Object.freeze({
+    sourceWidth,
+    sourceHeight,
+    candidateWidth,
+    candidateHeight,
+    outputWidth,
+    outputHeight,
+    gridChanged,
+    geometricTransform,
+    backdropReplaced,
+    skipsPixelDeltaFloor,
+    requestedSize,
+    requestedSizeMatch,
+    scale: bg?.scale ?? null,
+    rotation: bg?.rotation ?? null,
+    measuredChecks: bg?.measuredChecks ?? Object.freeze([]),
+  });
+}
+
 /**
  * Evaluates whether a critic request's measured visible change inside the target meets the named minimum
- * for its intent. Returns null when measurements are absent or evidence sharing is disabled.
+ * for its intent. Returns null when measurements are absent, unmeasured across a different/geometric grid,
+ * or evidence sharing is disabled.
  */
 export function evaluateGeneralImageMinimumVisibleChange(request: GeneralImageModelRequest): GeneralImageMinimumVisibleChangeEvaluation | null {
   if (request.role !== 'critic' || !request.shareEvidence || !request.browserMeasurement || request.browserMeasurement.totalPixels <= 0) return null;
+  const geometry = evaluateGeneralImageGeometryReview(request);
+  if (geometry?.skipsPixelDeltaFloor) return null;
+  const m = request.browserMeasurement;
+  // A positive changedPixels count with exact 0.00 meanAbsoluteDelta is mathematically impossible for a real
+  // pixel-by-pixel diff and indicates an unmeasured placeholder (such as a cross-grid or host-framed draft).
+  if (m.changedPixels > 0 && m.meanAbsoluteDelta === 0) return null;
+  if (geometry?.backdropReplaced && m.changedPixels > 0) return null;
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
   const threshold = GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE[intent];
-  const m = request.browserMeasurement;
   const rm = request.browserRegionMeasurement ?? null;
   const round2 = (value: number) => Math.round(value * 100) / 100;
   const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
@@ -716,6 +807,7 @@ export function evaluateGeneralImageFineDetailInspection(
   overlayInspection: OverlayTextPlateInspectionState | null = null,
 ): GeneralImageFineDetailInspectionState | null {
   if (request.role !== 'critic' || !request.shareEvidence) return null;
+  if (evaluateGeneralImageGeometryReview(request)?.gridChanged) return null;
   let category: GeneralImageFineDetailCategory | null = null;
   if (overlayInspection !== null) {
     category = 'overlay-text';
@@ -754,7 +846,26 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
   if (request.role !== 'critic') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
   const threshold = GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE[intent];
+  const geometry = evaluateGeneralImageGeometryReview(request);
   const change = evaluateGeneralImageMinimumVisibleChange(request);
+  if (geometry?.skipsPixelDeltaFloor) {
+    const dimsNote = geometry.sourceWidth !== null && geometry.sourceHeight !== null && geometry.outputWidth !== null && geometry.outputHeight !== null
+      ? ` Verified dimensions: source ${geometry.sourceWidth} × ${geometry.sourceHeight} px → output ${geometry.outputWidth} × ${geometry.outputHeight} px.`
+      : '';
+    const gridNote = geometry.gridChanged || geometry.geometricTransform
+      ? ' BEFORE and AFTER use different coordinates or canvas dimensions; compare matching visual features, proportions, and detail rather than pixel-aligned deltas.'
+      : '';
+    const checksNote = geometry.measuredChecks.length > 0
+      ? ` Host measured checks passed: ${geometry.measuredChecks.join(', ')}.`
+      : '';
+    const sizeMismatchNote = geometry.requestedSizeMatch === false && geometry.requestedSize !== null && geometry.outputWidth !== null && geometry.outputHeight !== null
+      ? ` Output dimensions are ${geometry.outputWidth} × ${geometry.outputHeight} px, which does not match the requested ${geometry.requestedSize.width} × ${geometry.requestedSize.height} px. You MUST NOT return accept; return revise naming the dimension mismatch.`
+      : '';
+    const backdropNote = geometry.backdropReplaced
+      ? ' Verify the new backdrop matches the requested colour or transparency cleanly with no leftover old-background halos or trapped remnants inside openings or lettering.'
+      : '';
+    return ` Intent: framing, geometry, or cross-grid layout.${dimsNote}${gridNote}${checksNote}${sizeMismatchNote} Do NOT apply a same-grid pixel-change delta floor to this framing/geometry edit; judge it by geometrySummary and the visual previews: (1) exact requested output dimensions and aspect ratio, (2) centered placement with balanced margins/padding and no unintended blank corners or clipped product parts, (3) faithful product proportions, finish, and detail, and preservation of unrequested elements (such as existing logos or markings when removal was not asked for).${backdropNote} If the framing, margins, dimensions, backdrop, or product detail are visibly wrong, return verdict revise naming the specific defect; if they cleanly satisfy the request, return verdict accept with empty issues.`;
+  }
   const source = request.assets.find(asset => asset.role === 'source');
   const fullIsNative = source !== undefined && request.previews.some(preview => preview.role === 'source' && !preview.crop && preview.width === source.width && preview.height === source.height);
   const pairedCrops = countPairedNativeCrops(request.previews);
@@ -781,7 +892,9 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
   const barelyChangedNote = change?.belowMinimum
     ? ` Measured target change is below the minimum for ${threshold.label} (barely changed: ${change.reason ?? `mean target change ${change.targetMeanAbsoluteDelta.toFixed(2)}/255`}). You MUST NOT return accept; return revise naming the measured change.`
     : '';
-  const floorNote = ` Minimum visible change floor for ${threshold.label}: mean target delta >= ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 and >= ${(threshold.minTargetChangedFraction * 100).toFixed(0)}% of target pixels changed${threshold.minWholeMeanAbsoluteDelta > 0 ? ` (and whole-image mean delta >= ${threshold.minWholeMeanAbsoluteDelta.toFixed(1)}/255)` : ''}; below this is barely changed and cannot be accepted.`;
+  const floorNote = geometry?.backdropReplaced && change === null
+    ? ''
+    : ` Minimum visible change floor for ${threshold.label}: mean target delta >= ${threshold.minTargetMeanAbsoluteDelta.toFixed(1)}/255 and >= ${(threshold.minTargetChangedFraction * 100).toFixed(0)}% of target pixels changed${threshold.minWholeMeanAbsoluteDelta > 0 ? ` (and whole-image mean delta >= ${threshold.minWholeMeanAbsoluteDelta.toFixed(1)}/255)` : ''}; below this is barely changed and cannot be accepted.`;
 
   switch (intent) {
     case 'composite-realism': {
@@ -815,6 +928,9 @@ function criticIntentGuidance(request: GeneralImageModelRequest, quality: Genera
     case 'upscale-detail':
       return ` Intent: upscale and sharpen detail.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate crop side by side alongside targetChangeSummary: reject imperceptible edits (barely changed), invented hardware, warped proportions, or garbled original markings.`;
     case 'general':
+      if (geometry?.backdropReplaced && change === null) {
+        return ` Intent: backdrop replacement.${missingCropNote}${overlayPlateNote} Compare the overview and attached 100% source/candidate crops: verify the new backdrop matches the requested colour or transparency cleanly, check subject edges and lettering/openings for trapped old-background remnants or halos, and confirm the subject stays intact. If remnants, halos, or subject damage remain, return verdict revise naming the location; if clean, return verdict accept with empty issues.`;
+      }
       return ` Intent: general image edit.${floorNote}${missingCropNote}${overlayPlateNote}${barelyChangedNote} Compare every attached 100% source and candidate target crop side by side alongside targetChangeSummary before accepting.`;
   }
 }
@@ -917,11 +1033,19 @@ const LOCAL_FIRST_OVERLAY_GUIDANCE = [
   ' Only if the reviewed draft leaves visible lettering, use an authorized REPAIR image edit on those remaining strokes. The worker intersects that finding with source-derived strokes and shadow and composites onto the reviewed draft.',
 ].join('');
 const PAID_FIRST_OVERLAY_GUIDANCE = ' Run the bounded image-edit FIRST on the grown text mask when an approved image service is available. The worker narrows it to the strokes and measured shadow. Then restore the original plate lettering on device with unmix_overlay_text(src, mask, mode="plates", base_rgba=images["REPAIR"], clean_white_backdrop=True) when the original plate is recoverable. For this route, running mode="auto" before an image edit is reserved for a purely translucent overlay without drop shadow (hasDropShadow == 0 / unmixFirstAllowed == 1, with no companion within 16 px).';
+const LOCAL_INPAINT_GUIDANCE = ' For a small opaque mark over texture, use inpaint_local_region on the verified removal mask before a paid edit. Recover source detail from translucent overlays with the existing unmix helper first, and keep clean-sample fill for flat backdrops. Use a region-only chain when you need to check support before reconstructing. Compare the draft with the original near the mask at native scale. If context is insufficient or the draft distorts structure, use a different eligible operation.';
+
+function localInpaintPlanning(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null): boolean {
+  return request.role === 'planner' && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
+    && pythonTools.inpaintRegion !== undefined && request.remainingExperiments > 0
+    && classifyGeneralImageTaskIntent(request.goal, request.userDirections) === 'erase-reconstruct';
+}
 
 function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: GeneralImageQualifiedPythonTools | null, multiPlan: MultiPlanPlanning | null): string {
   if (request.role !== 'planner') return '';
   const intent = classifyGeneralImageTaskIntent(request.goal, request.userDirections);
   const hasToolkit = pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION && request.remainingExperiments !== 0;
+  const localInpaint = localInpaintPlanning(request, pythonTools);
   const badgeFleckLocalOnlyNote = isCornerBadgeFleckRepair(request)
     ? ' Open review findings on this corner-badge removal are faint specks or flecks on the plain/white backdrop: keep this repair strictly on device (do not call image-edit) by growing the free white backdrop fill by 4–6 px away from the product (excluding nearby product pixels) and refilling from the clean surrounding white.'
     : '';
@@ -931,13 +1055,14 @@ function plannerIntentGuidance(request: GeneralImageModelRequest, pythonTools: G
         const overprint = hasToolkit
           ? ` If the source shows a translucent overprint crossing the requested surface, recover the underlying seams and paint before removing the product's own glyphs. Apply the following recovery steps only to the verified overprint strokes on the requested surface.${LOCAL_OVERLAY_RECOVERY_GUIDANCE} Use the reviewed recovery as the base for removing any remaining glyphs on that surface.`
           : '';
-        return ` Intent: remove lettering from a product surface. Inspect every target at native size to locate its printed or embossed glyphs, including numbers and original words on the requested surface. Admit a tight editable region around those glyphs and their antialiasing. Keep the door seams, locks and plate borders in place and preserve markings on other surfaces.${overprint} Reconstruct each requested glyph area from clean samples of the same surface or plate on device when the texture is simple. For complex texture, use a bounded image edit only if already authorized. Inspect the cleared lettering and each adjacent structural edge before finishing.`;
+        return ` Intent: remove lettering from a product surface. Inspect every target at native size to locate its printed or embossed glyphs, including numbers and original words on the requested surface. Admit a tight editable region around those glyphs and their antialiasing. Keep the door seams, locks and plate borders in place and preserve markings on other surfaces.${overprint} Reconstruct each requested glyph area from clean samples of the same surface or plate on device when the texture is simple.${localInpaint ? LOCAL_INPAINT_GUIDANCE : ' For complex texture, use a bounded image edit only if already authorized.'} Inspect the cleared lettering and each adjacent structural edge before finishing.`;
       }
       const badgeGuidance = ` Intent: erase and reconstruct. For a corner badge, logo, seal, sticker or caption on a near-uniform backdrop, start with an on-device fill sampled from the clean surroundings. Protect the product and grow small fleck repairs 4–6 px away from it. Use image-edit only if the on-device result fails the gate or requires textured reconstruction.${badgeFleckLocalOnlyNote}`;
-      if (!isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return badgeGuidance;
+      if (!isOverlayTextRemovalTask([request.goal, ...request.userDirections])) return badgeGuidance + (localInpaint ? LOCAL_INPAINT_GUIDANCE : '');
       const strokeGuidance = ` In the edit prompt, describe the content plainly and accurately, for example "the red promotional text 'CUSTOM' printed over this product photo". Keep the product's own surface and lettering intact, including original seams, doors and hardware. Describe the unmarked surface that replaces the overlay. If the service refuses on safety or policy grounds, prefer on-device work (unmix_overlay_text and plate restore when available) over rephrasing and resending. Text masks must cover anti-aliasing and drop shadows. General working regions can be dilated by 8 px or more at 1000 px. Use the tighter stroke footprint supplied for local-first experiments and for the image service. Use supplied grown regions directly and do not double-dilate.`;
       if (!hasToolkit) return badgeGuidance + strokeGuidance;
-      const route = overlayLocalFirst(request, pythonTools) ? LOCAL_FIRST_OVERLAY_GUIDANCE : PAID_FIRST_OVERLAY_GUIDANCE;
+      const route = localInpaint ? LOCAL_INPAINT_GUIDANCE
+        : overlayLocalFirst(request, pythonTools) ? LOCAL_FIRST_OVERLAY_GUIDANCE : PAID_FIRST_OVERLAY_GUIDANCE;
       const afterEdit = ' After a successful image-edit, NEVER call unmix_overlay_text with mode="auto" or omit mode. Use mode="plates" with the edited result as base_rgba for verified plateRects. For traces, ghost outlines, edge ticks or mottling, use refine_overlay_residue(base_rgba, src, overlay_mask, edit_mask=..., boxes=...) with the reviewed result as the base, the original as the footprint, and the cited finding boxes for scope.';
       return badgeGuidance + route + strokeGuidance + afterEdit;
     }
@@ -1519,13 +1644,14 @@ function requestMetadata(request: GeneralImageModelRequest, pythonTools: General
   const nativeAdjustment = nativeAdjustmentMetadata(nativeAdjustmentPlanning(request));
   const composition = critic && request.shareEvidence ? request.browserCompositionEvidence : undefined;
   const browserCompositionEvidence = composition ? { kind: composition.kind, sourceSha256: composition.sourceSha256, candidateSha256: composition.candidateSha256, editable: composition.editable } : null;
+  const geometrySummary = critic ? evaluateGeneralImageGeometryReview(request) : null;
   const targetChange = critic ? evaluateGeneralImageMinimumVisibleChange(request) : null;
   const groundingSource = critic && request.shareEvidence && classifyGeneralImageTaskIntent(request.goal, request.userDirections) === 'composite-grounding'
     ? request.assets.find(asset => asset.role === 'source') : undefined;
   // Project only pixel coordinates. The candidate report and any free-form claims stay outside the independent critic.
   const compositeInspection = groundingSource ? parseGeneralImageCollateralBoxes(request.feedback, 'composite').slice(0, 3)
     .filter(box => box.width > 0 && box.height > 0 && box.x + box.width <= groundingSource.width && box.y + box.height <= groundingSource.height) : [];
-  const review = critic ? { ...common, ...(compositeInspection.length > 0 ? { compositeInspection } : {}), ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(overlayPlateMetadata ? { overlayPlateReview: overlayPlateMetadata } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, ...(targetChange ? { targetChangeSummary: targetChange } : {}), browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
+  const review = critic ? { ...common, ...(compositeInspection.length > 0 ? { compositeInspection } : {}), ...(boundaryReview ? { maskBoundaryReview: boundaryReview } : {}), ...(partialReview ? { partialApplicationReview: partialReview } : {}), ...(overlayPlateMetadata ? { overlayPlateReview: overlayPlateMetadata } : {}), ...(request.feedback === GENERAL_IMAGE_REDUNDANT_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_REDUNDANT_INSPECTION_NOTICE } : request.feedback === GENERAL_IMAGE_FINAL_INSPECTION_FEEDBACK ? { inspectionNotice: GENERAL_IMAGE_FINAL_INSPECTION_NOTICE } : {}), ...(continuation?{continuationReview:{assetId:continuation.assetId,width:continuation.width,height:continuation.height,parentPixelDigest:continuation.parentPixelDigest,contextDigest:continuation.contextDigest,meaning:'actual working-input reference',sourceComparisonBasis:'original-to-result'}}:{}), ...(quality ? { qualityEvidence: { version: quality.version, viewSetDigest: quality.viewSetDigest, sourceWidth: quality.sourceWidth, sourceHeight: quality.sourceHeight, detailAvailability: quality.detailAvailability, views: quality.views, coverage: generalImageQualityCoverage(quality), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}) } } : {}), ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), browserMeasurement: request.browserMeasurement ?? null, browserRegionMeasurement: request.shareEvidence ? request.browserRegionMeasurement ?? null : null, ...(geometrySummary ? { geometrySummary } : {}), ...(targetChange ? { targetChangeSummary: targetChange } : {}), browserCompositionEvidence, journal: [], observations: [], previousProgram: null } : {
     ...common, ...(request.shareEvidence && request.verifiedFacts ? { verifiedFacts: request.verifiedFacts } : {}), ...(pythonTools ? { pythonTools: describeGeneralImagePythonTools(pythonTools) } : {}), ...(nativeAdjustment ? { nativeAdjustmentStep: nativeAdjustment, milestonePlanning: { goal: 'visible outcome', inputs: 'admitted existing inputs', result: 'checked candidate then explicit Keep', recipes: 'optional guidance', toolCalls: 'ordered and individually admitted' } } : {}), experimentContract: { context: { sourceAssetId: 'source' }, targetRegionMaskAssetId: 'mask', targetRegionMaskChannel: 3 }, journal: request.journal, feedback: request.feedback, remainingExperiments: request.remainingExperiments,
     ...(currentRegions !== null ? { currentRegionInput: { ...parseGeneralImageCurrentRegionInputCapability(request.currentRegionInput)!, sourceAssetId: GENERAL_IMAGE_CURRENT_ASSET_ID, pythonSource: 'accepted CURRENT with a CURRENT-bound target region', originalProtectionPreserved: true } } : {}),
     ...(localRepair ? { localRepairInput: { ...localRepair, accepted: false, incumbent: false } } : {}),
@@ -1831,6 +1957,24 @@ function projectSourceComparison(value: unknown, request: GeneralImageModelReque
       return fail(`fine-detail accept (${fineDetail.category}) requires at least one 100% native source/candidate view before accepting`);
     }
     return { ...value, proposal: { ...canonical, verdict: 'uncertain', uncertainReason: 'insufficient-evidence', summary: `Fine-detail acceptance (${fineDetail.category}) requires at least one 100% native source and candidate view.`, issues: parsed.issues, metRequirementIds: [], unmetRequirementIds: unmet } };
+  }
+  // Cross-grid and framing drafts are checked against explicit requested output dimensions instead of same-grid pixel deltas.
+  const geometryReview = evaluateGeneralImageGeometryReview(request);
+  if (geometryReview?.requestedSizeMatch === false && geometryReview.requestedSize !== null && geometryReview.outputWidth !== null && geometryReview.outputHeight !== null && parsed.verdict === 'accept') {
+    const mismatchIssue = `Output dimensions are ${geometryReview.outputWidth} × ${geometryReview.outputHeight} px, which does not match the requested ${geometryReview.requestedSize.width} × ${geometryReview.requestedSize.height} px.`;
+    const mergedIssues = [...parsed.issues, mismatchIssue].filter((item, idx, arr) => arr.indexOf(item) === idx).slice(0, 12);
+    return {
+      ...value,
+      proposal: {
+        ...canonical,
+        verdict: 'revise',
+        uncertainReason: null,
+        summary: mismatchIssue,
+        issues: mergedIssues,
+        metRequirementIds: [],
+        unmetRequirementIds: visualRequirements.map(req => req.id),
+      },
+    };
   }
   // An edit whose visible change inside the target is below the named minimum for its intent cannot be accepted as done ("barely changed").
   const minimumChange = evaluateGeneralImageMinimumVisibleChange(request);
@@ -2219,6 +2363,40 @@ function isPostCandidateRepairRequest(request: GeneralImageModelRequest): boolea
 /** Preview bytes remain separate so each transport can encode its own image parts. */
 export function prepareGeneralImageModelContract(request: GeneralImageModelRequest): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
+  if (request.verification && request.role === 'critic' && request.shareEvidence) {
+    return {
+      instructions: 'Independently review the photo edit against the supplied checks. Compare the whole source and result, then the matched native crops. Read each crop in its full-frame context. Distinguish existing flaws from introduced damage. Return exactly one result per check, with a short concrete observation. Use unclear when the views do not establish a result. For a visible failure, give its bounding box in normalized result-image coordinates when a location is supported, and name an offered alternate operation only if it could fix the defect. Otherwise put null in those fields. Return the verification JSON in one turn.',
+      metadata: JSON.stringify({ goal: request.goal, directions: request.userDirections, scope: request.verification.scope,
+        checks: generalImageVerificationRubric(request), alternateOperations: request.verification.alternateOperations }),
+      previews: request.previews.map(({ assetId, role, width, height, crop, dataUrl }) => ({
+        metadata: JSON.stringify({ assetId, role, width, height, crop: crop ?? null }), dataUrl, detail: 'high',
+      })),
+      turnMetadata: '', turnGuidance: '', schema: boundedVerificationSchema(request),
+    };
+  }
+  if (request.operationScene) {
+    const scene = request.operationScene;
+    const tools = getGeneralImagePythonToolContext(request);
+    const families = requestContract(request.goal).families;
+    const operations = Object.fromEntries((Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[])
+      .filter(kind => generalImageOperationAllowedForGoal(kind, scene, request.goal))
+      .map(kind => [kind, GENERAL_IMAGE_OPERATIONS[kind].description]));
+    const skillCards = generalImageSkillCards(request.goal, { scene, semanticMaskAvailable: scene.localSkillSegmentation === true })
+      .filter(card => Object.hasOwn(operations, card.operationKind))
+      .map(({ operationKind, version, guidance }) => ({ operationKind, version, guidance }));
+    return {
+      instructions: 'Translate the entire request into the offered photo operations, in execution order. If any requested edit or protection cannot be satisfied, return operation-cannot. Never deliver a subset. Ask a question only if the request would be covered once answered. Corner operations go before geometry, tone after geometry, and upscale runs alone. Respect measured scene facts and do not invent regions or reference assets. For remove-mark, locate the actual mark using the source preview and keep the box tight. The supplied helper manual describes executor capabilities. Return registry operations only, with no programs or helper calls.',
+      metadata: JSON.stringify({ goal: request.goal, scene, operations,
+        ...(tools && skillCards.length === 0 ? { helperManual: describeGeneralImagePlannerPythonTools(tools, families) } : {}),
+        ...(skillCards.length ? { skillCards, variantGuidance: 'For a skill, give 2–3 distinct numeric variants. Put your preferred variant first. Keep the target and support fixed. A skill runs alone. If the request needs other edits or a protected part lies inside the target, return operation-cannot.' } : {}),
+      }),
+      previews: request.shareEvidence ? request.previews.map(preview => ({
+        metadata: JSON.stringify({ role: 'source', width: preview.width, height: preview.height }),
+        dataUrl: preview.dataUrl,
+      })) : [],
+      turnMetadata: '', turnGuidance: '', schema: generalImageOperationPlanSchema(scene, request.goal),
+    };
+  }
   const pythonTools = getGeneralImagePythonToolContext(request);
   const hasMaskCoverage = Object.keys(maskCoverageMetadata(request)).length > 0;
   const diagnostic = diagnosticRasterPlanning(request);
@@ -2253,7 +2431,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
   const attachedReferenceForImageEdit = hasAttachedReferenceForImageEdit(request);
   const glassContents = isGeneralImageGlassContentsIntent(activeIntentText(request.goal, request.userDirections));
   // Every conditional sentence, in its former instructions order; static role text stays in instructions so it caches.
-  const localOverlayFirst = overlayLocalFirst(request, pythonTools);
+  const localOverlayFirst = overlayLocalFirst(request, pythonTools) || localInpaintPlanning(request, pythonTools);
   const chainSteps = generalImageRegionChainCapacity(request);
   const chainExperiment = request.regionChainExperiment === true && chainSteps > 0 && request.remainingExperiments > 1;
   const actionAdmission = generalImageActionAdmissionOf(request);
@@ -2339,9 +2517,20 @@ const notAllowed = (proposal: GeneralImageProposal) => new GeneralImageModelTurn
 
 /** Semantic admission remains identical across model transports. Receipts belong to adapters. */
 export function validateGeneralImageModelProposal(value: unknown, request: GeneralImageModelRequest): GeneralImageProposal {
+  if (request.verification) {
+    const proposal = isRecord(value) && Object.keys(value).length === 1 && Object.hasOwn(value, 'proposal')
+      ? parseGeneralImageProposalForRole(value.proposal, request.role) : null;
+    if (!proposal || !generalImageVerificationProposalAllowed(proposal, request)) {
+      throw new GeneralImageModelTurnError('invalid-proposal', null, 'verification does not match the admitted checks or alternatives');
+    }
+    return proposal;
+  }
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
   const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
+  if (!generalImageVerificationProposalAllowed(proposal, request)) throw notAllowed(proposal);
+  if (!generalImageOperationReplyAllowed(proposal, request.operationScene, request.goal)) throw notAllowed(proposal);
+  if (request.operationScene) return proposal;
   if (proposal.kind === 'round-forecast') {
     const context = request.roundForecast;
     if (!context || request.role !== 'planner') throw notAllowed(proposal);
@@ -2349,7 +2538,7 @@ export function validateGeneralImageModelProposal(value: unknown, request: Gener
     if (proposal.additionalRounds > context.maxAdditionalRounds || proposal.findingIds.some(id => !context.openFindingIds.includes(id))) throw notAllowed(proposal);
     if (!isRecord(value) || !isRecord(value.proposal)) throw notAllowed(proposal);
     const action = validateGeneralImageModelProposal({ proposal: value.proposal.action }, { ...request, roundForecast: undefined });
-    if (action.kind === 'round-forecast' || action.kind === 'finish' || action.kind === 'critique' || action.kind === 'batch-critique') throw notAllowed(proposal);
+    if (action.kind === 'round-forecast' || action.kind === 'finish' || action.kind === 'critique' || action.kind === 'batch-critique' || action.kind === 'verification') throw notAllowed(proposal);
     const error = generalImageNamedContinuationError(request, { ...proposal, action });
     if (error) throw new GeneralImageModelTurnError('invalid-proposal', null, error);
     return { ...proposal, action };

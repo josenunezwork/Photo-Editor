@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,7 @@ import {
   mergeEngineSettings, parseEngineSettings, readEngineSettings, writeEngineSettings, type EngineDoctorPorts,
 } from './engineSettings';
 import { launcherCredentialErrors } from './launcherCredentials';
-import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson } from './pythonToolContext';
+import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_INPAINT_IMAGE_LABEL, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson } from './pythonToolContext';
 
 const readySessionClient = (credentials: Record<string, string>) => async () => ({
   SESSION_CACHE_ONLY_PROTOCOL: 'ready-only-v1',
@@ -540,12 +540,30 @@ describe('named helpers', () => {
     const args = ['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS, '--origin', 'http://127.0.0.1:5173'];
     const tools = await installedPythonTools(args, { command: port.command, temporaryDirectory });
     expect(tools).not.toBeNull();
-    expect(port.calls).toEqual([['--host', 'unix:///run/d.sock', 'image', 'inspect', '--format', '{{.Id}}', 'toolkit:1']]);
+    expect(port.calls).toEqual([['--host', 'unix:///run/d.sock', 'image', 'inspect', '--format', `{{.Id}} {{with index .Config "Labels"}}{{index . "${GENERAL_IMAGE_INPAINT_IMAGE_LABEL}"}}{{end}}`, 'toolkit:1']]);
     expect(tools!.imageId).toBe(IMAGE_ID);
     expect(tools!.path.startsWith(temporaryDirectory)).toBe(true);
     expect(tools!.args).toEqual(['--docker-socket', '/run/d.sock', '--docker-image', 'toolkit:1', '--qualified-python-tools', tools!.path, '--origin', 'http://127.0.0.1:5173']);
     expect((await stat(tools!.path)).mode & 0o777).toBe(0o600);
     expect(parseGeneralImagePythonToolQualificationJson(await readFile(tools!.path, 'utf8'))).toEqual({ imageId: IMAGE_ID, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
+  });
+
+  it('qualifies local inpainting only for an image with the supported label', async () => {
+    const temporaryDirectory = await mkdtemp(join(tmpdir(), 'engine-tools-'));
+    try {
+      const args = ['--docker-image', 'toolkit:lama', '--qualified-python-tools', INSTALLED_PYTHON_TOOLS];
+      for (const label of ['lama-experimental', GENERAL_IMAGE_INPAINT_HELPER_REVISION]) {
+        const { command } = runtime(`${IMAGE_ID} ${label}`);
+        const tools = await installedPythonTools(args, { command, temporaryDirectory });
+        const qualification = parseGeneralImagePythonToolQualificationJson(await readFile(tools!.path, 'utf8'));
+        expect(qualification).toEqual({
+          imageId: IMAGE_ID, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+          ...(label === GENERAL_IMAGE_INPAINT_HELPER_REVISION ? { inpaintRegion: label } : {}),
+        });
+      }
+    } finally {
+      await rm(temporaryDirectory, { recursive: true, force: true });
+    }
   });
 
   it('leaves a qualification path or no setting untouched, and refuses installed without an image or a usable id', async () => {

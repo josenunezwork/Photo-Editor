@@ -3,7 +3,7 @@ import type { EvalQueueItem } from './evalPlan';
 import {
   DETECTABLE_DIFFERENCE_MULTIPLIER, pairedPhotoDifferences, photoDifferenceStats, type PhotoDifference, type RubricObservation,
 } from './score';
-import type { AssumedCanaryScore } from './taskTiers';
+import { isSupplementalScoreTask, type AssumedCanaryScore } from './taskTiers';
 
 export const PRACTICAL_RUBRIC_GAIN = 0.05;
 const CENTRAL_90_CRITICAL = 1.644853627;
@@ -55,8 +55,9 @@ export function planScoreStages<T extends TrialGroup>(
   const stages: ScoreStage<T>[] = [];
   let count = 0;
   let nextLook = 0;
-  for (const repeat of mode === 'screen' ? ['r1'] : repeats) {
-    const round = groups.filter(group => group.photos[0]!.runTag === repeat);
+  for (const repeat of repeats) {
+    const round = groups.filter(group => group.photos[0]!.runTag === repeat
+      && (mode !== 'screen' || repeat === 'r1' || isSupplementalScoreTask(group.photos[0]!.task)));
     let batch: T[] = [];
     for (const group of mode === 'heldout' ? round : shuffled(round, random)) {
       batch.push(group);
@@ -105,6 +106,19 @@ interface PooledBaseline {
   readonly trials: number;
   readonly assumedCanaries: readonly AssumedCanaryScore[];
   readonly weightScale: number;
+}
+
+export function singleMainBaseline(
+  items: readonly EvalQueueItem[], observations: ReadonlyMap<string, RubricObservation>, assumedCanaries: readonly AssumedCanaryScore[],
+): PooledBaseline {
+  // The historical Sol Main A/B table used 174 development trials with detectable difference 0.0384.
+  // Main A2 supplies paired baseline scores; the earlier pair supplies the noise floor without the sqrt(0.75) pooling factor.
+  const detectableDifference = 0.0384 * Math.sqrt(174 / items.length);
+  const clusters = [...pairedPhotoDifferences(items, observations, observations, false).values()];
+  return {
+    observations, detectableDifference, standardError: detectableDifference / DETECTABLE_DIFFERENCE_MULTIPLIER,
+    trials: items.length, assumedCanaries, weightScale: canaryWeightScale(items, clusters, assumedCanaries),
+  };
 }
 
 export type DevDecision = 'continue' | 'futility' | 'efficacy' | 'inconclusive' | 'promote';
@@ -178,4 +192,15 @@ export function heldoutScoreOutcome(fresh: {
   if (!fresh || fresh.matched !== fresh.planned || !bounds) return 'heldout-inconclusive';
   if (bounds[0] > 0) return 'qualified';
   return bounds[1] < 0 ? 'heldout-regression' : 'heldout-inconclusive';
+}
+
+export const MATCHED_DRAFT_MARGIN = -0.02;
+
+export function singleMainHeldoutOutcome(
+  fresh: Parameters<typeof heldoutScoreOutcome>[0], matchedDraftDifference: number | null,
+) {
+  const outcome = heldoutScoreOutcome(fresh, true);
+  if (outcome !== 'qualified') return outcome;
+  if (matchedDraftDifference === null) return 'heldout-inconclusive';
+  return matchedDraftDifference < MATCHED_DRAFT_MARGIN ? 'matched-draft-regression' : outcome;
 }

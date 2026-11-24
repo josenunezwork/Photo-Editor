@@ -24,6 +24,8 @@ import {
   parseCompareCliArgs,
 } from './compare';
 import { readImageRgba, writePngRgba } from './imageIo';
+import { buildEvalReport } from './report';
+import { FRAMING_ROUTE_TASKS } from './taskSets';
 import {
   DEFAULT_MATRIX_CONFIGS,
   aggregateConfigMetrics,
@@ -43,18 +45,52 @@ import {
   createLoopbackPortRouter,
   createEvalQuotaStop,
   detectAgyQuotaBlock,
+  expectedEvalRouteModel,
   extractImageEditUpstreamFailure,
   formatModelTurnError,
   loopbackHttpFetch,
   parseCliArgs,
   planEvalQueueItems,
   requireExactEvalRoutes,
+  requireReadyEvalWorkerRoutes,
   runTaskQueue,
 } from './run';
+import { createAgyCliRoutingPolicy } from '../generalImageWorker/agyCliProvider';
 import { classifyEvalCliProcess } from './processObservation';
 import { buildAllSheetsAndSummary, oneRoundForecastCalibration } from './sheet';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
+
+it('requires a paired score and an immutable baseline image pin for a sandbox candidate', () => {
+  const id = 'sha256:' + 'b'.repeat(64);
+  const paired = ['--out', '/tmp/eval', '--screen', '--baseline', 'a/score.json', '--baseline-noise', 'b/score.json',
+    '--docker-image', 'worker:candidate', '--budget-micros', '6000000'];
+  expect(parseCliArgs(paired).baselineDockerImageId).toBeNull();
+  expect(parseCliArgs([...paired, '--baseline-docker-image-id', id])).toMatchObject({
+    baselineDockerImageId: id, dockerImage: 'worker:candidate',
+  });
+  expect(() => parseCliArgs([...paired, '--baseline-docker-image-id', 'worker:old'])).toThrow('immutable sha256 image ID');
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--baseline-docker-image-id', id])).toThrow('paired candidate score');
+});
+
+it('allows a frozen main comparison revision for a registered paired screen', () => {
+  const main = 'a'.repeat(40);
+  const paired = ['--out', '/tmp/eval', '--screen', '--baseline', 'a/score.json', '--baseline-noise', 'b/score.json',
+    '--docker-image', 'worker:candidate', '--budget-micros', '2500000'];
+  expect(parseCliArgs([...paired, '--comparison-main', main]).comparisonMain).toBe(main);
+  expect(() => parseCliArgs([...paired, '--comparison-main', 'main'])).toThrow('requires a full main revision');
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--comparison-main', main])).toThrow('registered paired score');
+});
+
+it('only enables local skills for a paired registered score and accepts embedded fresh judge evidence', () => {
+  const paired = ['--out', '/tmp/eval/heldout', '--baseline', 'a/score.json', '--baseline-noise', 'b/score.json',
+    '--agy-judge', '--docker-image', 'worker:candidate', '--budget-micros', '10000000'];
+  expect(parseCliArgs([...paired, '--screen']).evaluateLocalSkills).toBe(false);
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--evaluate-local-skills'])).toThrow('registered paired candidate score');
+  expect(() => parseCliArgs([...paired, '--qualify-heldout', '--evaluate-local-skills'])).toThrow('heldout-gemini-replay');
+  expect(parseCliArgs([...paired, '--qualify-heldout', '--evaluate-local-skills', '--extended-cohorts', '--removal-dev', 'marked']))
+    .toMatchObject({ evaluateLocalSkills: true, extendedCohorts: true, qualifyHeldout: true, heldoutGeminiReplay: null });
+});
 
 it('rejects a worker that silently lowers the requested critic model effort', () => {
   const options = parseCliArgs([
@@ -72,6 +108,56 @@ it('rejects a worker that silently lowers the requested critic model effort', ()
   expect(() => requireExactEvalRoutes(status, {
     ...options, plannerModel: policy.routine.model, criticModel: policy.critic.model,
   })).toThrow('Bench requires image service openai');
+});
+
+it('matches agy-cli suffixed --planner-model against per-route resolved family and effort while rejecting wrong family or effort', () => {
+  expect(expectedEvalRouteModel('routine', 'agy-cli', 'gemini-4-neon-high', null)).toBe('gemini-4-neon-low');
+  expect(expectedEvalRouteModel('expert-critic', 'agy-cli', 'gemini-4-neon-high', null)).toBe('gemini-4-neon-medium');
+  expect(expectedEvalRouteModel('expert-critic', 'agy-cli', 'gemini-4-neon-high', 'agy-cli')).toBe('gemini-4-neon-low');
+  expect(expectedEvalRouteModel('routine', 'agy-cli', 'gemini-4-argon-high', null)).toBe('gemini-4-argon-medium');
+  expect(expectedEvalRouteModel('routine', 'codex-cli', 'gpt-6.2-sol', null)).toBe('gpt-6.2-sol');
+
+  const agyPolicy = createAgyCliRoutingPolicy({
+    routes: {
+      routine: { model: 'gemini-4-neon-high' },
+      repair: { model: 'gemini-4-neon-high' },
+      critic: { model: 'gemini-4-neon-high' },
+      'expert-critic': { model: 'gemini-4-neon-high' },
+    },
+  });
+  const imageService = { provider: 'openai', model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 500_000, executionRevision: 'rev-1' } as const;
+  const agyStatus = {
+    version: GENERAL_IMAGE_PROTOCOL, workerId: 'bench', runtime: 'ready', provider: 'agy-cli',
+    model: agyPolicy.routine.model, providerReady: true, modelRouting: agyPolicy, imageService,
+  } as const;
+  const options = parseCliArgs([
+    '--out', '/tmp/eval', '--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high',
+    '--image-provider', 'openai', '--require-ready-workers',
+  ]);
+  expect(() => requireReadyEvalWorkerRoutes(agyStatus, options, 0)).not.toThrow();
+  expect(() => requireExactEvalRoutes(agyStatus, options)).not.toThrow();
+
+  // Explicit --critic-provider agy-cli caps expert-critic to low effort, matching launcherBackend.
+  const criticCappedPolicy = createAgyCliRoutingPolicy({
+    routes: {
+      routine: { model: 'gemini-4-neon-high' },
+      repair: { model: 'gemini-4-neon-high' },
+      critic: { model: 'gemini-4-neon-high' },
+      'expert-critic': { model: 'gemini-4-neon-high', effort: 'low' },
+    },
+  });
+  const criticCappedStatus = { ...agyStatus, modelRouting: criticCappedPolicy };
+  const explicitCriticOptions = parseCliArgs([
+    '--out', '/tmp/eval', '--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-high',
+    '--critic-provider', 'agy-cli', '--critic-model', 'gemini-4-neon-high',
+    '--image-provider', 'openai', '--require-ready-workers',
+  ]);
+  expect(() => requireReadyEvalWorkerRoutes(criticCappedStatus, explicitCriticOptions, 0)).not.toThrow();
+  expect(() => requireExactEvalRoutes(criticCappedStatus, explicitCriticOptions)).not.toThrow();
+
+  // Wrong family or wrong resolved effort is still refused.
+  expect(() => requireReadyEvalWorkerRoutes({ ...agyStatus, model: 'gemini-4-carbon-low' }, options, 0)).toThrow('different provider or model route');
+  expect(() => requireExactEvalRoutes(criticCappedStatus, options)).toThrow('Bench route expert-critic');
 });
 
 it('distinguishes long-lived CLI servers and fallback exec from version probes', () => {
@@ -100,6 +186,7 @@ describe('EvalBudgetTracker', () => {
     const crossing = await reserve('crossing', 7_500_000);
     const pending = await reserve('pending', 500_000);
     await tracker.settleAtomic(crossing, 7_500_000);
+    expect(tracker.canReserve(500_000)).toBe(false);
     await expect(reserve('blocked', 500_000)).rejects.toThrow('reached the stop threshold');
     expect(tracker.heldMicros()).toBe(500_000);
     await tracker.settleAtomic(pending, 50_000);
@@ -193,6 +280,30 @@ describe('EvalBudgetTracker', () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('writes development evidence for a case registered without crop coordinates', async () => {
+  const outRoot = await mkdtemp(join(tmpdir(), 'engine-eval-uncropped-'));
+  try {
+    const task = FRAMING_ROUTE_TASKS[0]!;
+    const runKey = task.id;
+    const dir = `runs/${runKey}`;
+    const sourceFile = `${dir}/source.png`, resultFile = `${dir}/result.png`;
+    const image = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) };
+    await mkdir(join(outRoot, dir), { recursive: true });
+    await Promise.all([
+      writePngRgba(join(outRoot, sourceFile), image),
+      writePngRgba(join(outRoot, resultFile), image),
+      writeFile(join(outRoot, `${dir}.json`), JSON.stringify({ sourceFile, resultFile, judge: null,
+        measures: [{ id: 'size', kind: 'size', value: 0, unit: 'px', score: 1 }] })),
+    ]);
+    await buildEvalReport({ outRoot, items: [{ task, runKey, runTag: null, photoIndex: 0 }],
+      budget: new EvalBudgetTracker().snapshot(), dryRun: false, stopReason: null });
+    expect((await readFile(join(outRoot, 'report.md'), 'utf8'))).toContain('Source crop · Center of source');
+    expect(await readImageRgba(join(outRoot, `crops/${runKey}-source.png`))).toMatchObject({ width: 4, height: 4 });
+  } finally {
+    await rm(outRoot, { force: true, recursive: true });
+  }
 });
 
 describe('parseEvalTaskFile', () => {
@@ -737,6 +848,32 @@ describe('eval runner flags and planner matrix comparison', () => {
       expect(() => parseCliArgs(['--out', '/tmp/bad-review', flag])).toThrow(`Invalid ${flag}`);
       expect(() => parseCliArgs(['--out', '/tmp/bad-review', flag, 'unknown'])).toThrow(`Invalid ${flag}`);
     }
+  });
+
+  it('supports standalone Gemini-only --agy-judge and --removal-dev on --split dev without invoking codex-cli', () => {
+    const parsed = parseCliArgs([
+      '--out', '/tmp/agy-dev',
+      '--set', 'all',
+      '--split', 'dev',
+      '--planner-provider', 'agy-cli',
+      '--planner-model', 'gemini-4-neon-high',
+      '--critic-provider', 'agy-cli',
+      '--critic-model', 'gemini-4-neon-high',
+      '--agy-judge',
+      '--removal-dev', '/tmp/removal-dev',
+      '--only', 'T6-badge-55,D-frame-square,R01-grey-grille-price-tag',
+    ]);
+    expect(parsed).toMatchObject({
+      agyJudgeOnly: true,
+      split: 'dev',
+      plannerProvider: 'agy-cli',
+      criticProvider: 'agy-cli',
+      removalDev: '/tmp/removal-dev',
+    });
+    expect(parsed.candidateJudgeCache).toBeTruthy();
+    expect(() => parseCliArgs(['--out', '/tmp/heldout', '--split', 'heldout', '--agy-judge'])).toThrow('Standalone --agy-judge is allowed only on --split dev.');
+    expect(() => parseCliArgs(['--out', '/tmp/agy-dev', '--split', 'dev', '--agy-judge', '--judge-provider', 'codex-cli'])).toThrow('never invokes codex-cli');
+    expect(() => parseCliArgs(['--out', '/tmp/heldout', '--split', 'heldout', '--removal-dev', '/tmp/removal-dev'])).toThrow('--removal-dev requires a directory and --split dev.');
   });
 
   it('passes a standalone in-flight limit and host slot limit to a managed offline worker', () => {
@@ -2149,4 +2286,12 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
     expect(fullQueued).toHaveLength(frontierCount * 3);
     expect(new Set(fullQueued.map(item => item.runKey)).size).toBe(frontierCount * 3);
   });
+});
+
+
+it('restricts the legacy planner diagnostic to named development cases under a cap', () => {
+  const args = ['--out', '/tmp/legacy-alarm', '--legacy-planner', '--agy-judge', '--split', 'dev', '--budget-micros', '1000000'];
+  expect(() => parseCliArgs(args)).toThrow('development diagnostic with named tasks');
+  expect(parseCliArgs([...args, '--only', 'E02-gray-corner-logo'])).toMatchObject({ legacyPlanner: true, requireReadyWorkers: true });
+  expect(() => parseCliArgs([...args, '--only', 'E02-gray-corner-logo', '--score'])).toThrow('development diagnostic');
 });

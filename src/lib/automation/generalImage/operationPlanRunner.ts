@@ -1,0 +1,254 @@
+import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
+import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
+import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
+import type { LocalFrameRequest } from './localFrameRequest';
+import { executeLocalPhotoFrame, readLocalPhotoFrameFacts, renderRetainedLocalPhotoFrame, type LocalPhotoFrameDraft } from './localFrameRunner';
+import { applyOperationsPreviewRgba } from './methodLocalOperations';
+import { localMethodWorkingSource } from './methodLocalSubject';
+import { measureGeneralImageTilt, type GeneralImageOperationFacts } from './operationSceneFacts';
+import { GENERAL_IMAGE_OPERATIONS, generalImageOperationPlanAllowed, type GeneralImageOperation, type GeneralImageOperationPlanReply } from './operationRegistry';
+import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
+import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type GeneralImageRemovalReceipt } from './operationRemoval';
+import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
+import { encodeGeneralImagePixels } from './pixels';
+
+type RasterStep =
+  | Readonly<{ kind: 'corner'; repair: GeneralImageCornerRepair }>
+  | Readonly<{ kind: 'mark'; patch: GeneralImageRemovalPatch }>
+  | Readonly<{ kind: 'local-skill'; patch: GeneralImageNativeSkillPatch }>
+  | Readonly<{ kind: 'frame'; frame: GeneralImageRetainedFrame }>;
+
+type Tone = Extract<CreativeAssignmentOperationValueV1, { kind: 'exposure' | 'temperature' | 'vibrance' }>;
+export interface GeneralImageRetainedOperationRaster {
+  readonly steps: readonly RasterStep[];
+  readonly tone: readonly Tone[];
+  readonly maskedTone?: Readonly<{ mask: Uint8Array; size: Size; exposureMilliEv: number }>;
+}
+
+const BACKGROUND_MATCH_TOLERANCE = 8;
+const RESIDUAL_TILT_DEGREES = 1;
+
+function renderFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame) {
+  const data = frame.localRaster
+    ? renderRetainedLocalPhotoFrame(source, output, frame)
+    : renderGeneralImageFrame(source, output, frame.transform, null);
+  return { width: output.width, height: output.height, data };
+}
+
+/** Keep replays host-issued raster steps at native size. Its editable tone nodes are applied by the canvas. */
+export function renderRetainedOperationRaster(source: RgbaImage, raster: GeneralImageRetainedOperationRaster): RgbaImage {
+  let current = source;
+  for (const step of raster.steps) {
+    if (step.kind === 'frame') {
+      current = renderFrame(current, step.frame.requestedSize ?? step.frame.transform.output, step.frame);
+    } else if (step.kind === 'mark' || step.kind === 'local-skill') {
+      if (!sameFrameSize(current, step.patch.native)) throw new Error('The native patch grid changed.');
+      current = applyGeneralImageRemovalPatch(current, step.patch);
+    } else {
+      const repaired = repairGeneralImageCorner(current, step.repair);
+      if (!repaired) throw new Error('The native corner no longer matches its measured backdrop.');
+      current = repaired;
+    }
+  }
+  return current;
+}
+
+export function renderRetainedOperationPreviewTone(image: RgbaImage, tone: readonly Tone[]): RgbaImage {
+  return { width: image.width, height: image.height, data: applyOperationsPreviewRgba(image.data, image.width, image.height, tone) };
+}
+
+function toneNodes(parameters: Extract<GeneralImageOperation, { kind: 'adjust-tone-colour' }>['parameters']): Tone[] {
+  const { exposureMilliEv, temperaturePermille, tintPermille, saturationPermille } = parameters;
+  const tone: Tone[] = [];
+  if (exposureMilliEv) tone.push({ kind: 'exposure', exposureMilliEv });
+  if (temperaturePermille || tintPermille) tone.push({ kind: 'temperature', temperaturePermille, tintPermille });
+  if (saturationPermille) tone.push({ kind: 'vibrance', saturationPermille, vibrancePermille: 0 });
+  return tone;
+}
+
+function checkedTone(source: RgbaImage, tone: readonly Tone[]): RgbaImage | null {
+  let image = source;
+  for (const effect of tone) {
+    const next = renderRetainedOperationPreviewTone(image, [effect]);
+    let brightness = 0, warmth = 0, tint = 0, saturation = 0;
+    for (let i = 0; i < next.data.length; i += 4) {
+      if (image.data[i + 3] !== next.data[i + 3]) return null;
+      if (next.data[i + 3] === 0) continue;
+      const r = next.data[i]! - image.data[i]!, g = next.data[i + 1]! - image.data[i + 1]!,
+        b = next.data[i + 2]! - image.data[i + 2]!;
+      brightness += r + g + b;
+      warmth += r - b;
+      tint += r + b - 2 * g;
+      saturation += Math.max(next.data[i]!, next.data[i + 1]!, next.data[i + 2]!) - Math.min(next.data[i]!, next.data[i + 1]!, next.data[i + 2]!)
+        - Math.max(image.data[i]!, image.data[i + 1]!, image.data[i + 2]!) + Math.min(image.data[i]!, image.data[i + 1]!, image.data[i + 2]!);
+    }
+    if (effect.kind === 'exposure' && brightness * effect.exposureMilliEv <= 0
+      || effect.kind === 'temperature' && (effect.temperaturePermille !== 0 && warmth * effect.temperaturePermille <= 0
+        || effect.tintPermille !== 0 && tint * effect.tintPermille <= 0)
+      || effect.kind === 'vibrance' && saturation * effect.saturationPermille <= 0) return null;
+    image = next;
+  }
+  return image;
+}
+
+function backgroundMatches(image: RgbaImage, mask: Uint8Array, color: readonly [number, number, number] | 'transparent') {
+  let samples = 0, matches = 0;
+  const stride = Math.max(1, Math.floor(Math.min(image.width, image.height) / 128));
+  for (let y = 0; y < image.height; y += stride) {
+    for (let x = 0; x < image.width; x += stride) {
+      const index = y * image.width + x;
+      if (mask[index] !== 0) continue;
+      samples++;
+      const p = index * 4;
+      if (color === 'transparent' ? image.data[p + 3] === 0
+        : image.data[p + 3] === 255 && color.every((value, channel) => Math.abs(image.data[p + channel]! - value) <= BACKGROUND_MATCH_TOLERANCE)) matches++;
+    }
+  }
+  return samples > 0 && matches / samples >= 0.95;
+}
+
+function frameRequest(frame: Extract<GeneralImageOperation, { kind: 'frame' }> | undefined,
+  background: Extract<GeneralImageOperation, { kind: 'replace-background' }> | undefined): LocalFrameRequest {
+  const { width, height, square, margin, marginPixels } = frame?.parameters ?? { width: 0, height: 0, square: false, margin: 0, marginPixels: 0 };
+  const color = background?.parameters;
+  return { frame: !!frame, square, ratio: null, size: width ? { width, height } : null,
+    margin: marginPixels ? null : margin, marginPixels: marginPixels || null,
+    background: color?.mode === 'transparent' ? resolveBackgroundColourName('transparent')
+      : color ? { kind: 'solid', rgb: [color.red, color.green, color.blue], label: '', isWhiteStudio: false } : null };
+}
+
+export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOperationPlanReply, { kind: 'operation-plan' }>,
+  facts: GeneralImageOperationFacts, mark: GeneralImageRemovalPatch | null = null): LocalPhotoFrameDraft | null {
+  if (!generalImageOperationPlanAllowed(plan, facts.scene)) return null;
+  const { operations } = plan;
+  // The planner's scene sees through recognized marks. The output still uses
+  // the full matte whenever the request leaves any of those marks in place.
+  const retainedMarks = [...facts.corners].filter(([corner]) => !operations.some(operation =>
+    operation.kind === 'remove-corner-mark' && operation.parameters.corner === corner)).map(([, mark]) => mark);
+  let retainOriginalMarks = retainedMarks.length > 0;
+  let image = facts.source;
+  let native = facts.scene.native;
+  let framing = facts.frame;
+  let tone: Tone[] = [];
+  const steps: RasterStep[] = [];
+  const measured = new Set<string>();
+  let removal: GeneralImageRemovalReceipt | undefined;
+  for (let index = 0; index < operations.length; index++) {
+    const operation = operations[index]!;
+    switch (operation.kind) {
+      case 'remove-corner-mark':
+      case 'replace-logo': {
+        const mark = facts.corners.get(operation.parameters.corner);
+        if (!mark) return null;
+        const repair = { ...mark, replacement: operation.kind === 'replace-logo' ? facts.replacement : null };
+        if (operation.kind === 'replace-logo' && !repair.replacement) return null;
+        const result = repairGeneralImageCorner(image, repair);
+        if (!result) return null;
+        steps.push({ kind: 'corner', repair });
+        image = result;
+        if (operation.kind === 'remove-corner-mark') removal = { method: 'clean-sample-fill', reason: 'uniform-surround' };
+        break;
+      }
+      case 'remove-mark': {
+        if (!mark) return null;
+        image = applyGeneralImageRemovalPatch(image, mark);
+        steps.push({ kind: 'mark', patch: mark });
+        removal = mark.receipt;
+        break;
+      }
+      case 'frame':
+      case 'replace-background': {
+        if (retainOriginalMarks) {
+          framing = readLocalPhotoFrameFacts(image);
+          retainOriginalMarks = false;
+        }
+        if (!framing) return null;
+        let frame = operation.kind === 'frame' ? operation : undefined;
+        let background = operation.kind === 'replace-background' ? operation : undefined;
+        const following = operations[index + 1];
+        // A solid or transparent backdrop and subject placement share a single resample.
+        if (frame && following?.kind === 'replace-background') { background = following; index++; }
+        else if (background && following?.kind === 'frame') { frame = following; index++; }
+        const result = executeLocalPhotoFrame(frameRequest(frame, background), image, native, framing);
+        if (!result) return null;
+        const transform = result.frame.transform;
+        const left = transform.centerX - transform.output.width / (2 * transform.scale);
+        const top = transform.centerY - transform.output.height / (2 * transform.scale);
+        if (retainedMarks.some(({ box }) => box.x < left || box.y < top
+          || box.x + box.width > left + transform.output.width / transform.scale
+          || box.y + box.height > top + transform.output.height / transform.scale)) return null;
+        const warped = warpGeneralImageFrameMask(result.productMatte, transform);
+        const output = { ...transform.output, data: result.rgba };
+        const color = result.frame.localRaster?.background;
+        const renderedMatte = background && generalImageRetainedFrameMatte(result.frame);
+        if (warped.retained < 0.99 || background && (!color || !renderedMatte
+          || !backgroundMatches(output, warpGeneralImageFrameMask(renderedMatte.alpha, transform).mask, color))) return null;
+        steps.push({ kind: 'frame', frame: result.frame });
+        native = result.frame.requestedSize!;
+        image = output;
+        framing = { matte: warped.mask, working: localMethodWorkingSource({ ...transform.output, rgba: image.data }),
+          sourceAlphaCutout: color === 'transparent' || !color && framing.sourceAlphaCutout, refractiveTrimap: false };
+        if (frame) result.measured.forEach(check => measured.add(check));
+        if (background) GENERAL_IMAGE_OPERATIONS['replace-background'].measurements.forEach(check => measured.add(check));
+        break;
+      }
+      case 'straighten': {
+        const rotation = facts.scene.tilt;
+        if (rotation === null) return null;
+        const { width, height } = operation.parameters;
+        const requestedSize = width ? { width, height } : native;
+        const size = { width: image.width, height: image.height };
+        const preview = width ? generalImageFramePreviewSize(requestedSize) : size;
+        const transform = preview && planGeneralImageFrame(size, preview, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation }, null);
+        if (!transform) return null;
+        const frame = { transform, requestedSize, subjectMask: null };
+        const output = renderFrame(image, transform.output, frame);
+        const residual = measureGeneralImageTilt(output);
+        if (residual === null || Math.abs(residual) > Math.min(RESIDUAL_TILT_DEGREES, Math.abs(rotation) / 2)) return null;
+        steps.push({ kind: 'frame', frame });
+        native = requestedSize;
+        image = output;
+        if (framing) {
+          const warped = warpGeneralImageFrameMask(framing.matte, transform);
+          framing = warped.retained < 0.99 ? null : { ...framing, matte: warped.mask,
+            working: localMethodWorkingSource({ ...transform.output, rgba: image.data }), workingAlpha: null };
+        }
+        break;
+      }
+      case 'adjust-tone-colour': {
+        tone = toneNodes(operation.parameters);
+        const output = checkedTone(image, tone);
+        if (!output) return null;
+        image = output;
+        break;
+      }
+      case 'recolor-surface':
+      case 'ground-composite':
+      case 'cutout-background':
+      case 'masked-tone':
+      case 'upscale':
+        return null; // The controller uses the existing asynchronous on-device enlargement.
+    }
+    GENERAL_IMAGE_OPERATIONS[operation.kind].measurements.forEach(check => measured.add(check));
+  }
+  const pixels = encodeGeneralImagePixels(image.width, image.height, image.data);
+  if (!pixels || sameFrameSize(image, facts.source) && image.data.every((value, index) => value === facts.source.data[index])
+    && sameFrameSize(native, facts.scene.native)) return null;
+  const rasterFrames = steps.flatMap(step => step.kind === 'frame' ? [step.frame] : []);
+  const transform = (rasterFrames.length ? rasterFrames.map(frame => frame.transform).reduce((first, second) => {
+    const angle = first.rotation * Math.PI / 180;
+    const dx = second.centerX - first.output.width / 2, dy = second.centerY - first.output.height / 2;
+    return { ...first, output: second.output, scale: first.scale * second.scale, rotation: first.rotation + second.rotation,
+      centerX: first.centerX + (Math.cos(angle) * dx + Math.sin(angle) * dy) / first.scale,
+      centerY: first.centerY + (-Math.sin(angle) * dx + Math.cos(angle) * dy) / first.scale };
+  }) : null) ?? parseGeneralImageFrameTransform({ source: facts.scene.working, output: { width: image.width, height: image.height },
+    centerX: facts.source.width / 2, centerY: facts.source.height / 2, scale: Math.min(image.width / facts.source.width, image.height / facts.source.height), rotation: 0 });
+  if (!transform) return null;
+  const frame: GeneralImageRetainedFrame = Object.freeze({ transform, requestedSize: native, subjectMask: null,
+    operationRaster: Object.freeze({ steps: Object.freeze(steps), tone: Object.freeze(tone) }) });
+  let opaquePixels = 0;
+  for (let i = 3; i < image.data.length; i += 4) if (image.data[i] === 255) opaquePixels++;
+  return { pixels: Object.freeze(pixels), frame, measured: Object.freeze([...measured]), opaquePixels, ...(removal ? { removal } : {}) };
+}

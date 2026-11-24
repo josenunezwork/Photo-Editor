@@ -1,4 +1,5 @@
 import { isRecord } from '@/lib/guards';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -183,12 +184,24 @@ export async function loadEvalTasks(filePath: string): Promise<EvalTaskFile> {
   return parseEvalTaskFile(raw);
 }
 
-export function resolveEvalPhotoPath(photoPath: string, defaultPhotoRoot: string): string {
-  // A worktree owns its private fixtures even when the older photo library lives in the main checkout.
-  const photoRoot = photoPath.startsWith(HOLDOUT_FIXTURE_PREFIX)
-    ? fileURLToPath(new URL('../../tests/fixtures/photos/smb/', import.meta.url))
-    : defaultPhotoRoot;
-  return isAbsolute(photoPath) ? photoPath : resolve(photoRoot, photoPath);
+const WORKTREE_PHOTO_ROOT = fileURLToPath(new URL('../../tests/fixtures/photos/smb/', import.meta.url));
+
+export function resolveEvalPhotoPath(
+  photoPath: string,
+  defaultPhotoRoot: string,
+  worktreePhotoRoot = WORKTREE_PHOTO_ROOT,
+): string {
+  if (isAbsolute(photoPath)) return photoPath;
+  if (photoPath.startsWith(HOLDOUT_FIXTURE_PREFIX)) {
+    // Prefer a worktree-local private fixture copy when present, then fall back to defaultPhotoRoot
+    // so fresh git worktrees without duplicated gitignored holdout fixtures still resolve them.
+    const worktreePath = resolve(worktreePhotoRoot, photoPath);
+    if (existsSync(worktreePath)) return worktreePath;
+    const defaultPath = resolve(defaultPhotoRoot, photoPath);
+    if (existsSync(defaultPath)) return defaultPath;
+    return worktreePath;
+  }
+  return resolve(defaultPhotoRoot, photoPath);
 }
 
 export function parseEvalTaskSets(values: readonly string[]): readonly EvalTaskSet[] {

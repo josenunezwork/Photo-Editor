@@ -1,4 +1,6 @@
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
+import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import type { GeneralImageCapture } from '@/lib/automation/generalImage/types';
 import { requestProjectVersionInspection } from '@/ui/projects/projectVersionInspectionRequest';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { createId } from '@/model/Layer';
@@ -136,7 +138,7 @@ const UNDO_ADMISSION_DELAY_MS = 250;
 const generalImageTasksAvailable = __AGENTIC_PROVIDERS__;
 const subscribeNoEngine = () => () => undefined;
 const absentEngineConnection = { phase: 'absent' as const, worker: null, working: false };
-const getAbsentEngineConnection = () => absentEngineConnection;
+const getAbsentEngineConnection = (): ReturnType<typeof generalImageConnection.get> => absentEngineConnection;
 const getNullEngineValue = () => null;
 const emptyEngineEstimate = { minutes: null, costMicros: null };
 
@@ -491,7 +493,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId, onEnginePanelOpenChange]);
   const [engineRequest, setEngineRequest] = useState<Readonly<{ id: number; goal: string }> | null>(null);
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
-  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; localUpscale?: true }> | null>(null);
+  const [engineOpenRequest, setEngineOpenRequest] = useState<Readonly<{ id: number; goal: string; localUpscale?: true; localFrameCapture?: GeneralImageCapture }> | null>(null);
+  const localFrameAttempt = useRef<AbortController | null>(null);
+  useEffect(() => () => localFrameAttempt.current?.abort(), []);
   const [seriesRuntime, setSeriesRuntime] = useState<CreativePartnerSeriesRuntimeV1 | null>(null);
   const [savedSeries, setSavedSeries] = useState<readonly SavedSeriesReviewView[]>([]);
   const [savedSeriesStatus, setSavedSeriesStatus] = useState<'idle' | 'loading' | 'ready' | 'partial' | 'unavailable'>('idle');
@@ -1593,6 +1597,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     ?? (currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId : null)
     ?? useLibraryStore.getState().hubProjectId;
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
+    localFrameAttempt.current?.abort();
     if (input.type === 'submit' || input.type === 'steer') {
       const triage = parsePhotoTriageRequest(input.text);
       if (triage) {
@@ -1724,17 +1729,51 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       changeDraft({ text: '', context: null });
       return { code: 'accepted' as const };
     }
-    if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
-      // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
-      && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
-      // Retouch starts on the device. The optional engine gets its own explicit send review.
-      && !readRetouchRemoveTarget(input.text)) {
-      if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
-      else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
-      changeDraft({ text: '', context: null });
-      return;
+    const dispatchUsualRequest = () => {
+      if (generalImageTasksAvailable && input.type === 'submit' && view?.brief === null && !generalImageOpen && (generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
+        // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
+        && !onDeviceServes(input.text) && imageEngineFallbackKind(input.text) !== 'extension'
+        // Retouch starts on the device. The optional engine gets its own explicit send review.
+        && !readRetouchRemoveTarget(input.text)) {
+        if (generalImageSessionSetup.get()) setEngineRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+        else setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text }));
+        changeDraft({ text: '', context: null });
+        return;
+      }
+      return onInput(input, scopeSettled, expectedSession);
+    };
+    const canvas = actions?.generalImage;
+    if (input.type === 'submit' && upscaleSource?.id === currentDocumentId && canvas && readLocalFrameRequest(input.text)
+      && !resolveActiveAskArea(upscaleSource).hasArea) {
+      const attempt = new AbortController();
+      localFrameAttempt.current = attempt;
+      const current = () => !attempt.signal.aborted && mounted.current && useEditorStore.getState().document === upscaleSource
+        && (!expectedSession || sessionRef.current === expectedSession) && (!scopeSettled || scopeSettled());
+      void (async () => {
+        try {
+          const { prepareLocalPhotoFrame } = await import('@/lib/automation/generalImage/localFrameRunner');
+          if (!current()) return;
+          const capture = await canvas.capture(attempt.signal, { selection: 'ignore', providerTarget: null });
+          if (!current()) return;
+          if (capture && !capture.canonicalRegionKey && !capture.selectionMask && !resolveActiveAskArea(upscaleSource).hasArea
+            && prepareLocalPhotoFrame(input.text, capture.asset, upscaleSource)) {
+            retireInitialRequest();
+            setInstantUnserved(null);
+            setFailure(null);
+            setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: input.text, localFrameCapture: capture }));
+            changeDraft({ text: '', context: null });
+            return;
+          }
+        } catch {
+          if (!current()) return;
+        } finally {
+          if (localFrameAttempt.current === attempt) localFrameAttempt.current = null;
+        }
+        if (current()) dispatchUsualRequest();
+      })();
+      return { code: 'accepted' as const };
     }
-    return onInput(input, scopeSettled, expectedSession);
+    return dispatchUsualRequest();
   };
   const preparePhotoRequests = async (
     requests: readonly string[],
@@ -1881,7 +1920,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setEngineOpenRequest(previous => ({ id: (previous?.id ?? 0) + 1, goal: text }));
   };
   const changeGeneralImageOpen = (open: boolean, localUpscale = false) => {
-    if (!open) setConnectionGoal(null);
+    if (!open) {
+      setConnectionGoal(null);
+      setEngineOpenRequest(previous => previous?.localFrameCapture ? { id: previous.id, goal: previous.goal } : previous);
+    }
     else setEngineSetupRequest(0);
     setGeneralImageOpen(open);
     setLocalUpscaleOpen(open && localUpscale);

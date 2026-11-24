@@ -49,7 +49,7 @@ export interface EvalTaskDefinition {
   readonly status: 'frontier' | 'quarantined';
   readonly quarantineReason?: string;
   readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
-    | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue';
+    | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue' | 'mark-removal';
   readonly set?: EvalTaskSet;
   readonly split?: EvalTaskSplit;
   readonly difficulty?: 'easy' | 'medium' | 'hard';
@@ -118,11 +118,15 @@ export interface RecordedPlannerTurn {
   readonly model: string | null;
   readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
+  readonly typedPlan?: true;
+  readonly boundedVerification?: true;
+  readonly operations?: readonly string[];
   readonly explanation: string | null;
   readonly summary: string | null;
   readonly prompt: string | null;
   readonly program: string | null;
   readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
+  readonly verificationChecks?: readonly import('@/lib/automation/generalImage/boundedVerification').GeneralImageVerificationCheck[];
   readonly reviewedCandidateIds?: readonly string[];
   readonly criticCropViews?: readonly Readonly<{
     assetId: string;
@@ -228,6 +232,7 @@ export interface RecordedCandidate {
   readonly height: number;
   readonly hardChecks: string;
   readonly review: string;
+  readonly measuredRoute?: 'typed' | 'device-framing';
   readonly reviewSummary: string | null;
   readonly deliveryGateNotes: readonly string[];
   readonly measurement: unknown;
@@ -320,7 +325,13 @@ export interface EvalTaskRunRecord {
     readonly scores: EvalFollowupDelta | null;
   }>;
   readonly firstDraftMs?: number | null;
+  readonly operationRoute?: {
+    readonly route: 'measured' | 'fall-through' | 'cannot' | 'device';
+    readonly operations: readonly string[];
+    readonly removal?: string;
+  };
   readonly firstDraftKind?: 'progressive' | 'selected' | null;
+  readonly onDeviceFrame?: true;
   readonly finalMs?: number | null;
   readonly dryRun: boolean;
   readonly startedAt: string;

@@ -60,6 +60,14 @@ export interface GeneralImageRetainedFrame {
   readonly transform: GeneralImageFrameTransform;
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
+  readonly operationRaster?: import('./operationPlanRunner').GeneralImageRetainedOperationRaster;
+  readonly localRaster?: Readonly<{
+    background: readonly [number, number, number] | 'transparent' | null;
+    padding: readonly [number, number, number] | null;
+    sourceAlphaCutout: boolean;
+    refractiveTrimap: boolean;
+    castShadow?: Size & { readonly alpha8Base64: string; readonly backdrop: readonly [number, number, number] };
+  }>;
 }
 
 export interface GeneralImageFrameKeep extends GeneralImageRetainedFrame {
@@ -82,12 +90,22 @@ export function issueGeneralImageFrameKeep(keep: GeneralImageFrameKeep): General
 export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding: GeneralImageSourceBinding, source: GeneralImagePixels, pixels: GeneralImagePixels): boolean {
   return issuedKeeps.has(keep) && keep.binding === binding && keep.pixels === pixels && keep.source.rgbaBase64 === source.rgbaBase64
     && sameFrameSize(source, keep.transform.source) && sameFrameSize(pixels, keep.transform.output)
-    && (!keep.requestedSize || sameFrameSize(pixels, generalImageFramePreviewSize(keep.requestedSize) ?? { width: 0, height: 0 }))
+    && (!keep.requestedSize || sameFrameSize(pixels, generalImageFramePreviewSize(keep.requestedSize) ?? { width: 0, height: 0 })
+      || keep.operationRaster !== undefined && sameFrameSize(keep.transform.source, keep.transform.output))
     && (!keep.subjectMask || sameFrameSize(source, keep.subjectMask));
 }
 
 export function sameFrameSize(a: Size, b: Size): boolean {
   return a.width === b.width && a.height === b.height;
+}
+
+/** True when the framing transform leaves coordinates on the same source pixel grid without scaling, rotation, or shift. */
+export function isIdentityGeneralImageFrameTransform(transform: GeneralImageFrameTransform): boolean {
+  return sameFrameSize(transform.source, transform.output)
+    && Math.abs(transform.scale - 1) < 1e-6
+    && Math.abs(transform.rotation) < 1e-6
+    && Math.abs(transform.centerX - transform.source.width / 2) < 0.5
+    && Math.abs(transform.centerY - transform.source.height / 2) < 0.5;
 }
 
 export function generalImageFrameAllowed(contract: GeneralImageRequestContract, operation: GeneralImageFrameOperation, instructions: readonly string[]): boolean {

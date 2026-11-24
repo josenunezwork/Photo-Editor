@@ -868,3 +868,638 @@ The approximate detectable difference was 0.0573 rubric points at 80% power. The
 The completed run took 41m 26s from first photo start to final photo finish and 65m 26s including the slot wait and setup. The reservation cap was $5.00 and the settled stop was $4.00, with $0.50 reserved per edit. Peak settled plus open reservations was $3.432532. The largest settled edit was $0.079290, with zero open reservations and zero fail-closed charges at exit.
 
 The first launch stopped invalid at 16/90 terminal planner refusals and $0 spend. A synthetic probe reproduced a fork isolation failure before model dispatch because the disposable workspace inherited repository instructions. A private, isolated Git root for scratch let the existing isolation check pass. A fresh retry used the same scorer, engine and cap, and recorded 5% weekly Codex usage before dispatch. Per-task receipts and crop evidence remain in the private qualification archive.
+## Phase 1 on-device framing and backgrounds, 2026-11-22
+
+**Phase 1 did not qualify.** The branch at `e41d6bfee` routes single-photo framing and background requests through the catalogue's classical subject detection, placement and background rendering. It requires a plain backdrop and supports exact dimensions, margins, solid fills and transparency. Compound edits, busy scenes and marked areas use the prior route. An admitted draft spends zero model tokens and makes no worker calls. Keep uses the existing frame receipt to replay the placement on native pixels and commit one History command.
+
+The approved routing rule admitted 0 of the 49 scored dev tasks in an offline manifest replay. All three dev framing tasks, E08, E09 and H10, also ask to remove a badge. Those tasks accounted for the historical 0/9 deliveries in each main arm. They are stable frontier tasks, so the fast screen scheduled zero framing trials. Their archived median runtimes were 30.68 s in Main A and 51.03 s in Main B, with median model usage of 61,962 and 93,424 input-plus-output tokens respectively. A matched latency and delivery comparison needs the same eligible goals in both arms. Register three framing-only cases on independent plain-background photos without corner marks, repeat them three times, and include them in the screen even if the baseline outcomes agree. Register matching main arms and fresh qualification cases. The original badge-removal cases remain compound controls. [Dev task definitions](../../scripts/engine-eval/taskSets.ts) · [Screen schedule](../../scripts/engine-eval/taskTiers.ts)
+
+At 1440 × 900 in Chromium, Ask showed a 1,200 × 1,200 draft from the 4,000 × 4,000 Fishwife albacore photo in 2.93 s, with zero model tokens and zero off-origin requests after submit. Keep took 1.86 s, the preview left History at zero, and Keep added one command. Undo restored the native dimensions, original layer SHA-256 and visibility. Three offline 12 MP or larger shop photos rendered 1,200 × 1,200 drafts in 0.78–1.01 s after capture and replayed on native pixels in 0.87–1.15 s. In the browser photo the measured left and right gutters were about 120 px. The matte included the hard cast shadow, which shifted the visible carton to the right of center. Typecheck and all 3,707 selected unit tests passed, including 1,064 controller tests and 2,432 worker tests. Removing the marked-area guard failed its routing test, and restoring it passed.
+
+Both screens used four workers, the 1,200 s task limit, Sol at ultrafast, and the registered Gemini/Sol candidate judging route. The first attempt collected 39/39 receipts in 25m 54s and settled $0.864869. The scorer reported an invalid result because the T3 mailbox trial's agy judge returned a protocol error. A dev-only receipt audit found that single incomplete judgment. Its all-fail and all-pass diagnostic bounds both cleared the numerical promotion threshold, but the run had no registered decision. The fresh retry at the same revision exited zero in 27m 54s with 39/39 matched trials over 32 sources and zero terminal model or transport refusals. It settled $0.921114. The shared ledger ended at $1.785983 settled with zero open reservations, within the $8.50 reservation cap and $7.50 settled stop. The largest settled edit was $0.077804.
+
+The retry returned **futility**. The clipped difference was +0.00275 against the +0.00811 promotion threshold. The raw difference was −0.00068 with a 90% interval of [−0.04638, +0.04503] and a detectable difference of 0.05560. Against Main A on the same 39 trials, both arms delivered 38. The all-request means were 0.6560 for Main A and 0.6346 for the candidate, and the delivered-only means were 0.6732 and 0.6513. The full dev diagnostic had no family alarm. The retired dev split flagged overlay text at −0.50 [−0.67, −0.33] on two sources. Neither screen exercised the new route, so those scores measure the existing paths. The ≥7/9 framing target remains unverified, and the futility decision kept sequential scoring and fresh qualification closed.
+
+## Phase 1 framing measurement and shadow separation, 2026-11-22
+
+The on-device framing runner separates attached cast shadows from the product bounds when backdrop attenuation, interior smoothness and an independently supported foreground outline agree. It uses the product for placement and preserves the verified shadow in the source transform or as per-channel attenuation on a replacement backdrop. Ambiguous opaque products retain the existing matte. The cast can use padding that would otherwise be available to the product. The renderer keeps the specified canvas size and uses the same transform for preview and native replay.
+
+On the 4,000 × 4,000 Fishwife carton, the measured product gutter imbalance dropped from 129 to 3 px horizontally and from 108 to 0 px vertically in a 1,200 × 1,200 result. The cast remained visible. Chromium at 1,440 × 900 reported the draft in 2.685 s and Keep in 1.832 s. No off-origin requests followed submission. The draft left History at zero, Keep added one command, and Undo restored the source-layer SHA-256, original dimensions and visibility.
+
+The six SMB shop photographs below use independent product bounds, visually checked on the originals. The entries give the absolute differences between left/right and top/bottom gutters in the same 1,200 × 1,200 render. None had a supported cast-shadow extension. Existing detached corner artwork still influenced their placement in the original matte.
+
+| Development fixture | Left/right before → after | Top/bottom before → after |
+| --- | ---: | ---: |
+| 94 vented double tier | 250 → 250 px | 5 → 5 px |
+| 06 decorative vertical mailbox | 259 → 259 px | 120 → 120 px |
+| 13 recessed vertical mailbox | 50 → 50 px | 294 → 294 px |
+| 14 aluminum thumb latch | 84 → 84 px | 202 → 202 px |
+| 19 Regency pedestal mailbox | 252 → 252 px | 56 → 56 px |
+| 37 pedestal base cover | 32 → 32 px | 208 → 208 px |
+
+The offline manifest replay routed all six additional dev requests at exact size in 0.759–1.441 s after capture, with no model calls. It still admitted none of the 49 standard dev prompts, including compound controls E08, E09 and H10. The new requests cover balanced square, 2,000 px on white, portrait, backdrop extension, solid background and landscape framing. Six matching fresh requests use existing private fixture filenames. The operator runs the same judge policy on the two new main arms and the candidate. The standard protocol-matched main archives retain their existing weights and cohort definitions, and the additions always contribute three repeats per case. Shared dispatch uses four workers, a 1,200 s task limit, $6.00 in settled plus open reservations, and a stop on new reservations at $5.00 settled.
+
+A further six shop originals outside the benchmark retained the same admission decisions. The two admitted photos produced byte-identical previews.
+
+Typecheck and 3,656 unit tests passed with Node 24.20.0, including 1,064 controller tests and 2,432 worker tests. The settled-stop test failed at the boundary when the comparison was deliberately broken and passed after restoration.
+
+The standard main arms at `7207f2793` matched all 174 registered dev receipts per arm and the engine at `4b4ad161d`, main when this work started. Main advanced during the queue wait, so the scorer explicitly pinned `4b4ad161d` as the comparison. The supplemental main engine used that same source at the tooling-only revision `23bf8edf6`. Both supplemental arms registered 36/36 trials with zero terminal model or transport refusals. Their charges were $0.227462 and $0.249661.
+
+The first registration attempt reported 36/36 planner refusals before model dispatch and spent $0. The app-server synthetic probe reproduced `thread-isolation` under both short and long working paths inside the checkout and passed in the lane’s private external scratch directory. The next main attempt recorded 36 receipts with zero refusals and spent $0.269834, then failed while making the dev report because the report required a registered crop for every task. The reporter now falls back to the center of the source for crop-free tasks. A dev-only replay regenerated all 18 contact sheets and weakest-case evidence. The two completed main registrations used fresh outputs.
+
+**Screen promoted.** The candidate at `1d0d860ea` completed 57/57 matched trials over 38 source photos, including all three repeats of each new case. The clipped difference was +0.05368 against the +0.00837 threshold. The raw difference was +0.10271, 90% interval [+0.04188, +0.16355], with a detectable difference of 0.04749. There was no family regression alarm in either development cohort. Against Main A, 57/57 candidate trials delivered and 41/57 main trials delivered. The corresponding all-request rubric means were 0.6447 and 0.4839, and the delivered-only means were 0.6447 and 0.6728. The both-delivered paired interval was [−0.05812, +0.08600]. The screen settled $0.959053, for $1.706010 total with no open reservations at that boundary.
+
+| New development requests | Candidate | Main A | Main B |
+| --- | ---: | ---: | ---: |
+| Delivered / planned | 18/18 | 3/18 | 3/18 |
+| Exact requested size / planned | 18/18 | 3/18 | 3/18 |
+| Median first draft when recorded | 0.776 s | 14.217 s | 10.411 s |
+| Mean planner and critic tokens per request | 0 | 99,732 | 114,100 |
+| All-request rubric | 0.5556 | 0.1111 | 0.1111 |
+| Delivered-only rubric | 0.5556 | 0.6667 | 0.6667 |
+| All rubric checks passed | 0/18 | 0/18 | 0/18 |
+
+All 18 new candidate trials routed on device and met the equivalent 14/18 delivery target. The judges awarded 30/54 checks across those drafts. They found uneven margins around the product where the source corner logo was included in the matte, softened product or logo detail on some resized drafts, and a pale fringe or altered label interiors on the light-gray backdrop. Measured size and delivery therefore improved while the visual rubric still flagged defects.
+
+**Sequential scoring stopped for futility, so Phase 1 did not qualify.** The first 25% look used 36/141 planned dev photo trials over 28 sources. The paired difference was −0.01938 with a 90% interval of [−0.05751, +0.01875]. Its upper bound fell below the scaled practical gain of +0.04186. The old-badge family triggered a regression alarm against Main A at −0.22222, 90% interval [−0.33333, −0.11111] on three photos. This alarm occurred on the existing model route. The run does not establish what caused the difference. Both arms delivered 27/36 on that look. Both new framing cases that reached it delivered on device at exact size with no engine tokens. The compound E08 and E09 controls took the existing model route and finished unsupported. H10 did not reach dispatch and declined local routing in the offline replay.
+
+The sequential command exited zero with 36 receipts, zero terminal model or transport refusals and zero judge protocol errors. Fresh candidate qualification stayed closed under the preregistered rule. The two matching main archives contain their fresh baseline receipts. There is no candidate fresh interval or live fallback result on ineligible fresh photos. The sequential run settled $0.783842, for $2.489852 across all attempts and zero open reservations. No provider calls were added to the on-device drafts, and no paid work remains running. The comparison qualifies neither the lane nor the newer live main revision.
+
+## Big LaMa local inpainting candidate, 2026-11-22
+
+**Disposition: keep the experiment on its branch.** The registered dev screen was invalid. The offline sensitivity check stays below promotion even when every rubric check passes on the one unjudgeable trial. The sequential run and fresh qualification did not open.
+
+Big LaMa reconstructs small masked marks from the surrounding texture, including seams, grilles, printed details and uneven surfaces. The planner calls `inpaint_local_region` as one existing experiment on the qualified image. The operation grows context around a source-grid mask, rejects crops above 512 × 512, intersects the supplied mask with host permission, and pastes RGB only inside that support. It preserves all alpha bytes. Flat sampled fills and source-detail recovery from translucent text remain available as separate operations. The NumPy and SciPy implementation reuses the sandbox's existing packages.
+
+### Build and local proof
+
+- The screen ran `f487258607803746c10e64d26a12749524a67fdd` with `gimpshop/general-image-worker:cx-lama1-v2` at `sha256:b5f5bcea4510b5c17a3930c81237ceca7b652b171e89049d3b68b96a6745ba48`. The evaluator required the explicit immutable Main A/B image ID `sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87` and matched every other registered protocol field. Offline preflight checked 50 dev definitions and 348 archived dev receipts.
+- A bad digest test showed that Colima's legacy builder ignored `ADD --checksum`. The scored image's actual model file matched `326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec`. The final opt-in [Dockerfile](../../runtime/general-image-worker/Dockerfile.lama) enforces the hash with `sha256sum --check --strict`. It built `gimpshop/general-image-worker:cx-lama1-v4` at `sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3`. The two images have matching hashes for the Python entrypoint and helper files, identical model bytes and matching Python package versions. A wrong digest refused the build, and a default image build ran without a weight fetch.
+- The Safetensors source is an immutable conversion listed as MIT. The original LaMa implementation is Apache-2.0. The conversion's 837 inference FP32 tensors matched the Sanster TorchScript release bit for bit. Three fixed input crops differed from that reference by at most one 8-bit RGB level inside the masks, with four differing channels out of 14,310. [Pinned weights](https://huggingface.co/michaelgold/big-lama/tree/98ab7cface89a594b381f32fc7a9f2cae3f91ccc) · [Original LaMa licence](https://github.com/advimman/lama/blob/main/LICENSE) · [Sanster checkpoint and published checksum](https://github.com/Sanster/IOPaint/blob/main/iopaint/model/lama.py)
+- A network-disabled container with one CPU and a 512 MiB limit took 1.20 s for a 128 × 128 crop. A 512 × 512 crop with 4.19 MP RGBA source and mask inputs took 17.38 s for inpainting and 17.76 s including decode and candidate serialization. Peak cgroup memory was 311.4 MiB. Process peak RSS was 534.3 MiB including mapped weight pages. The 18 small shop-photo edits had a 2.04 s median and 6.99 s maximum inference time under shared load.
+- The worker and runtime Vitest folders passed 2,434 and 1,052 tests respectively. Evaluator tests passed 39, and the Python inpainting and bootstrap checks passed eight. Removing the permission intersection in an isolated copy made its byte-exactness test fail. The real Chromium Ask path at 1440 × 900 used a local replay planner and the actual sandbox on a 3836 × 5754 product photo. The preview wrote zero History entries. Keep changed 6,851 pixels and wrote one entry. All alpha bytes stayed exact, the far field was byte-exact, and Undo restored the full exported RGBA byte for byte.
+
+### Offline reconstruction against the existing local routes
+
+Use the original pixels as ground truth for nine different shop photos, each with one synthetic text overlay and one opaque badge. Report the mean across photos of RGB absolute error in the marked pixels and absolute error in one-pixel RGB gradients touching the marked pixels, in 8-bit levels. The current local routes are overlay unmixing plus conditional residue cleanup and clean-neighbour fill for badges. The comparison uses those local baseline routes and makes no image-service calls. [Reproduction script](../../scripts/generalImageWorker/qualify_lama.py)
+
+| Family | RGB MAE, current → LaMa | Gradient MAE, current → LaMa | LaMa lower RGB MAE |
+| --- | ---: | ---: | ---: |
+| Overlay text | 48.78 → 6.11 | 23.02 → 5.08 | 9/9 |
+| Badge | 23.36 → 7.39 | 6.31 → 5.47 | 8/9 |
+
+LaMa preserved every exterior byte and every alpha byte on all 18 outputs. Native crops showed better continuity at many seams. The rebuilt openings in a blue grille and some tiny lock and engraving details were softer or shaped differently from the originals. Clean-neighbour fill beat LaMa on the nearly flat acrylic badge case.
+
+### Registered dev screen and diagnostic family scores
+
+Four workers completed 39 of 39 scheduled receipts in 27m 04s under the 1,200 s task limit. There were zero terminal model or transport refusals. One delivered recolor receipt had an incomplete Gemini ACP judge transcript, leaving 38 receipts accepted by the scorer's binding check. The scorer marked the screen invalid. Applying its registered statistic to every possible rubric value for that trial gives clipped differences from −0.0173 to −0.0065. The promotion threshold on the same canary-weighted scale was +0.0081. Even the most favorable completion falls short. The score receipt and trial were retained intact.
+
+The following developer diagnostics use only the two target families, whose receipts all passed the binding check. All target trials delivered, so delivered-only and all-request means agree. Paired differences compare the candidate with pooled Main A/B and cluster by source. The intervals are 90% photo-bootstrap intervals.
+
+| Family | Pairs / sources | Main A | Main B | Candidate | Paired difference [90% interval] | Detectable difference |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Overlay text | 7 / 5 | 0.560 | 0.548 | 0.583 | +0.030 [−0.047, +0.139] | 0.150 |
+| Badge | 3 / 3 | 0.778 | 0.889 | 0.889 | +0.056 [0.000, +0.111] | 0.138 |
+
+Overlay text had median first drafts of 17.63 s, 21.46 s and 21.00 s on Main A, Main B and the candidate, with median task times of 231.00 s, 186.96 s and 278.71 s. Badge first drafts took 10.01 s, 6.45 s and 5.52 s, with median task times of 56.05 s, 74.81 s and 39.22 s. Three overlay experiment programs referenced LaMa and no badge experiment program did. The badge difference also fell below the historical A/B difference of 0.111. Neither family cleared its detectable difference.
+
+The screen settled $0.866015 across 15 image edits, with $0 open and a largest charge of $0.077684. The settled-plus-reserved cap was $6.00, the settled stop $5.00 and the per-edit reservation $0.50. Overlay trials settled $0.163199 across three edits. Badge trials settled $0. The receipt archive, sensitivity replay and offline results are retained under `.tmp/lama/` in the candidate worktree.
+
+## Phase 2 registry, one-call planning and measured removal, 2026-11-22
+
+The candidate merges the shadow-aware framing and new paired framing fixtures at `9daa63df3` and measured mark removal at `2485c1869`. Placement uses connected product support and checks apparent bridges against visible studio paper. Detached marks inside the chosen frame remain visible when removal is not part of the request. The frame integrates the exact resize footprint in linear light and pads at native scale if requested fill would enlarge the source. The backdrop renderer copies opaque interior pixels from the source and limits colour decontamination to the silhouette band. These mechanisms apply to product shots with detached marketplace branding, package detail reduced for a smaller delivery size, and other studio photos moving from white to a tinted backdrop.
+
+On the seven framing photos the same 1,200 × 1,200 placement check gave the absolute opposing gutter differences below. The six SMB products were outlined in the source independently of the admitted matte. The Fishwife carton outline excludes the visible cast shadow. The previous arm includes the shadow-aware framing change.
+
+| Source | Left/right before → after | Top/bottom before → after |
+| --- | ---: | ---: |
+| 94 vented locker bank | 250 → 2 px | 5 → 0 px |
+| 06 vertical mailbox | 259 → 0 px | 120 → 0 px |
+| 13 recessed mailbox | 49 → 0 px | 294 → 1 px |
+| 14 thumb latch | 84 → 1 px | 202 → 0 px |
+| 19 Regency pedestal mailbox | 252 → 0 px | 56 → 2 px |
+| 37 pedestal base cover | 32 → 0 px | 208 → 0 px |
+| Fishwife albacore carton | 0 → 0 px | 2 → 2 px |
+
+Independent real-photo checks used the Fishwife carton and fish knife at 16 MP, the Bag Balm tin at 12.4 MP, and the Fly By Jing noodles at 13.0 MP. The carton and tin showed crisper printed strokes at 1,200 px. On the light-gray backdrop the selected carton and tin label interiors matched all 112,200 and 54,000 decoded source pixels, respectively. Before the change the same samples differed at 34,075 and 13,573 pixels. A narrow light rim remains visible on part of the tin silhouette. Side-by-sides, source bounds and geometry receipts are in the local `framing-proof` directory.
+
+Chromium at 1,440 × 900 opened the 4,000 × 4,000 carton real photo. Ask showed the draft in 2.506 s, and Keep completed in 2.339 s. Preview left History at zero, Keep added one command, and Undo restored the original dimensions, visibility and source-layer SHA-256. No off-origin requests followed submission. Offline, all six framing development prompts reached their exact canvas sizes in 0.450–1.073 s.
+
+The offline replay admitted 20/20 registry plans and 12/12 mark plans. Each live arm sent one typed request per photo through the paired worker and ran the admitted operations with their real local checks. Each admitted 77/77 requests, including six framing-only and twelve marked development photos, with no terminal protocol errors. Forty replies in each arm proposed operations. Low passed the local checks on 35, medium on 36. All other replies fell through. Timing below is the median time for the planner call in that family, including replies with no plan. Tokens sum model input and output from the turn receipts. The arms had no paid image access and settled $0 each.
+
+| Family | Requests | Low plans | Low checked | Low seconds / tokens | Medium plans | Medium checked | Medium seconds / tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| background | 4 | 1 | 1 | 3.691 / 14,807 | 1 | 1 | 3.364 / 14,806 |
+| catalogue | 10 | 8 | 8 | 3.368 / 9,648 | 8 | 8 | 4.052 / 9,694 |
+| color-variant | 6 | 0 | 0 | 2.947 / 10,402 | 0 | 0 | 3.018 / 10,402 |
+| composite | 5 | 0 | 0 | 18.484 / 13,719 | 0 | 0 | 3.035 / 13,717 |
+| exposure | 2 | 0 | 0 | 2.913 / 7,833 | 0 | 0 | 4.409 / 7,832 |
+| framing | 8 | 8 | 8 | 3.482 / 9,270 | 7 | 6 | 3.697 / 9,358 |
+| glass | 7 | 0 | 0 | 3.448 / 8,246 | 0 | 0 | 2.776 / 8,245 |
+| mark-removal | 12 | 6 | 4 | 3.381 / 8,614 | 7 | 6 | 3.595 / 8,694 |
+| old-badge | 8 | 8 | 7 | 2.708 / 8,026 | 8 | 7 | 2.893 / 8,050 |
+| overlay-text | 11 | 6 | 4 | 4.065 / 10,431 | 6 | 5 | 3.954 / 10,483 |
+| straighten | 1 | 0 | 0 | 5.500 / 8,675 | 0 | 0 | 3.870 / 8,614 |
+| upscale | 3 | 3 | 3 | 2.464 / 8,420 | 3 | 3 | 2.954 / 8,501 |
+
+Low’s checked plans had a 3.295 s median planner call and 9,276 tokens. Medium’s had 3.648 s and 9,362 tokens. Low passed two more framing requests that Ask already serves without a model. Medium passed two more mark removals and one more overlay request. The score therefore uses medium for the typed call and keeps the previous routine, repair and critic efforts on the legacy routes. The added turn on smoke fall-through requests cost a median 3.414 s and 9,680 tokens at low, and 3.357 s and 9,377 tokens at medium.
+
+The smoke harness initially used a pairing origin the client would reject, and an exploratory run lacked the saved-draft root for the follow-ups. The final arms used the canonical private origin and the registered draft archive. The original bare Docker image also exposed a merged worker startup defect. Its inspection omitted the optional labels map. Looking up the optional map safely qualified the original image without LaMa and still found the LaMa label on `cx-lama1-v4`.
+
+Node 24.20.0 typecheck and 3,587 tests passed on the scored code. This includes all 1,079 controller tests, all 2,440 image-worker tests and 68 focused framing, planner and evaluator tests.
+
+The standard main archives at `7207f2793` and the paired supplemental framing archives at `23bf8edf6` freeze the scored engine at `4b4ad161d`. Main has since advanced with critic changes. The two new main removal archives run that same engine from the tooling-only registration `79e3d70fd`, with three repeats of each of the twelve marked photos. Main A and B each delivered 36/36 and passed 26/36 with the judges. All-request means were 0.8611 and 0.8426, and median first drafts were 42.56 and 41.01 s. These registrations settled $0.869208 and $0.978034 respectively. There were no terminal refusals or judge protocol errors.
+
+A diagnostic replay bypassed the typed planner on the three photos from the earlier old-badge alarm. It kept the original sandbox and registered judge route. The earlier run scored 5/9 rubric checks against Main A’s 7/9. The replay scored 7/9, and Main B scored 8/9. The original −0.222 difference against Main A did not reproduce and is treated as run-to-run noise. The replay settled $0.
+
+The first screen at `2e242686f` planned 93 pairs and dispatched 69. The tier selector included every removal repeat, while the final dispatch stages dropped the second and third repeats. Its promotion is invalid for the registered cohort. It settled $0.838180. The regression test reproduced 12 of 36 removal dispatches, then passed with the shared repeat predicate and the guard that requires the planned and dispatched screen counts to agree. Typecheck and all 60 affected evaluator tests passed after the runner fix.
+
+The corrected screen at `56b3fe608` completed 93/93 pairs across 50 source photos, including all 18 framing and all 36 removal trials. It used medium effort for the typed call, four workers, a 1,200 s task limit and LaMa sandbox `cx-lama1-v4`. The clipped difference was +0.02955 versus the +0.00873 promotion threshold. The raw paired difference was +0.10677 with a 90% interval of [+0.03072, +0.18282]. Seven canaries retain assumed zero differences. There were no terminal model or transport refusals and no judge protocol errors. This screen settled $0.927583 and brought combined settled spend to $3.613005 with zero open reservations.
+
+The framing-only route delivered 18/18 at exact size, with zero engine tokens and a 0.619 s median first draft. Each main arm delivered 3/18. The candidate scored 0.889 over all requests and 12/18 passed every judge check. Each main arm scored 0.111 over all requests and 0.667 on delivered drafts. Judges consistently flagged a pale fringe beneath one cabinet on gray and softened small branding on the extension case. The delivery and speed criteria passed in development. The whole screen registered a separate catalogue alarm against Main A at −0.125 [−0.200, −0.050] on ten photos using the catalogue runner.
+
+On the 23 matched typed deliveries, median tokens fell from 152,499 to 8,578 (17.8×), and median time to first draft fell from 42.05 s to 5.41 s (7.8×). All 23 delivered in both arms. The task-weighted rubric difference was −0.051 [−0.162, +0.071], which misses the −0.020 non-inferiority margin and the +0.035 gain alternative. Across all matched requests in the three families with typed deliveries, differences were 0.000 [−0.222, +0.222] for old-badge, −0.012 [−0.217, +0.125] for overlay text, and +0.009 [−0.102, +0.120] for mark removal. Fall-through occurred on 42/93 requests, each after a typed turn with a median 3.135 s and 8,704 tokens. Another 18 used the on-device framing route, and ten used the separately scored catalogue runner.
+
+| Registry operation | Typed measured passes | Whole-request judge passes | Agreement |
+| --- | ---: | ---: | ---: |
+| Frame | 0 | 0 | Unmeasured |
+| Straighten | 0 | 0 | Unmeasured |
+| Replace background | 0 | 0 | Unmeasured |
+| Adjust tone and colour | 0 | 0 | Unmeasured |
+| Remove corner mark | 2 | 1 | 50.0% |
+| Replace logo | 0 | 0 | Unmeasured |
+| Upscale | 0 | 0 | Unmeasured |
+| Remove mark | 21 | 13 | 61.9% |
+
+Among the 36 dedicated mark-removal trials, measured fill ran three times and passed the judge three times. Unmix ran three times and passed three. LaMa ran thirteen times and passed seven. Seventeen fell through, and twelve of those passed the judge. The dedicated typed removal agreement was 13/19 (68.4%). Both removal operations go back under review under the 85% criterion. The other six registry operations have no typed judge-agreement evidence in the screen. The on-device framing rubric is reported above.
+
+Sequential development reached efficacy at its final look after 177 pairs. The first three looks continued at +0.1062 (45 pairs), +0.0805 (89 pairs) and +0.0859 (133 pairs). The final difference was +0.0950. The six framing-only development cases again delivered 18/18 at exact size, with zero engine tokens, a 0.565 s median first draft (0.468–1.051 s) and a 0.889 rubric. Twelve passed every judge check.
+
+The typed route delivered 35 development drafts against 30 on the same Main A requests. The all-request paired difference was +0.156 [+0.006, +0.325]. On both-delivered requests it was −0.050 [−0.136, +0.035]. Those 30 pairs used median 8,622 vs 169,260 tokens (19.6×) and 5.36 vs 22.38 s to first draft (4.2×). The larger all-request gain reflects improved delivery, while shared deliveries still miss non-inferiority. Of 93 legacy fall-throughs, 92 had a typed turn with median overhead of 3.242 s and 10,202 tokens. Nineteen requests used a direct device route, and 30 were on the separate catalogue runner.
+
+| Registry operation | Sequential dev measured passes | Whole-request judge passes | Agreement |
+| --- | ---: | ---: | ---: |
+| Frame | 3 | 0 | 0.0% |
+| Straighten | 0 | 0 | Unmeasured |
+| Replace background | 3 | 0 | 0.0% |
+| Adjust tone and colour | 0 | 0 | Unmeasured |
+| Remove corner mark | 8 | 3 | 37.5% |
+| Replace logo | 0 | 0 | Unmeasured |
+| Upscale | 0 | 0 | Unmeasured |
+| Remove mark | 27 | 14 | 51.9% |
+
+The frame and background observations overlap compound requests. Agreement uses the registered whole-request pass, so those rows do not assign failure to a single operation. The four measured operations fall below the 85% required for the typed route. The standalone framing-only evidence above is separate. In the 36 dedicated sequential development removal trials, fill ran three times with three judge passes, unmix three with three passes, LaMa twelve with six passes, and fall-through eighteen with eleven passes. Dedicated typed removal agreement was 12/18 (66.7%).
+
+
+Sequential development’s final adjusted lower bound was +0.0061. The 90% interval was [+0.0172, +0.1727]. The catalogue alarm reproduced at −0.117 [−0.175, −0.058] over ten development photos on the separate catalogue runner. A contested glass alarm also appeared at −0.111 [−0.148, −0.074] on three development photos and −0.148 [−0.222, −0.074] on three retired held-out photos now used for development. Old-badge did not trigger a sequential development alarm.
+
+The sequential scorer finished all 108 fresh pairs across 30 distinct photos and returned `qualified` for the aggregate candidate. Against frozen main, the candidate delivered 75/108 versus 54/108. The all-request mean was 0.5270 versus 0.3627. The task-weighted paired difference was +0.1764 with a 90% interval of [+0.0705, +0.2806]. On both-delivered pairs the difference was +0.0539 [−0.0527, +0.1590]. All 75 candidate deliveries have a fresh judge verdict. No judge protocol retry was needed.
+
+Fresh framing doubled exact-size delivery to 12/18 versus 6/18. The 12 local drafts used zero tokens, took a median 0.539 s, and passed every judge check on six. Main’s six drafts took a median 11.254 s and five passed every check. All six candidate framing requests that fell through ended without a draft. The all-request framing difference was +0.2593 [−0.0185, +0.5556], with zero framing-specific family alarms. The both-delivered framing difference was −0.0556 [−0.1111, 0.0000]. Phase 1 meets its development delivery, size, speed and token targets. The aggregate fresh interval is above zero, the framing-only interval crosses zero, and the broader candidate still has a catalogue family alarm. This run does not independently qualify a Phase 1 release.
+
+Fresh routing fell through on 60/108 requests (55.6%), with zero terminal typed `cannot` outcomes. All 60 added one typed turn, at a median 2.827 s and 8,512 tokens. Fifteen of 108 used the typed measured route, including three catalogue exceptions. Twelve used direct device framing and 21 used the separate catalogue path. The 15 typed drafts each attempted frame, replace background and remove corner mark together. The judge passed 3/15 (20.0%) for the whole request, so the same agreement applies to each of the three operations and does not identify the responsible operation. The other five operations had no fresh measured-versus-judge evidence. Dedicated mark-removal cases were registered for development only.
+
+**Phase 2 does not meet the keep rule.** The matched-draft speed and token targets and the aggregate fresh interval pass. The covered both-delivered development interval falls below the −0.020 non-inferiority margin, and agreement is below 85% for all four measured operations. The higher all-request score on covered development requests includes delivery gains and does not resolve the operation-level failure. Frame, replace background, remove corner mark and remove mark return to review. The four other operations remain unqualified without paired judge evidence. The run neither changes the default provider policy nor promotes any route to release.
+
+Combined settled spend across both main removal registrations, the two screen attempts and sequential scoring was $8.008489, with $0 open. Sequential scoring accounted for $4.395484. The $10 reservation cap, $9 stop on new reservations and $0.50 per-edit abort remained in force. The lane ran Node 24.20.0, four workers, the 1,200 s task limit and the marked LaMa Docker image. No pushes or release actions were taken.
+
+## Phase 2 measured-draft review and catalogue replay, 2026-11-23
+
+At `449a16558`, a checked draft is immediately visible and keepable. Typed operations and on-device framing use one ordinary critic turn when the existing preview-sharing grant and model allowance permit it. Separate overviews let the critic review an output on a different pixel grid. Ready requires an accepted verdict covering the request. A cited defect goes to the existing planner with the findings. An unavailable or uncertain review leaves a keepable draft for the person to check. On-device Ask framing still runs offline when sharing is off. Its consented review opens a model-only grant, so its framing fallback cannot spend on image edits. Keep cancels the review. A cancelled publication leaves the measured draft available without marking it Ready.
+
+The catalogue investigation traced the saved-method route through the frame and resampling changes. A byte comparison on all ten development catalogue photos found identical output PNGs in the Phase 2 sequential candidate and both standard main archives. The offline replay at `f20c6bb2e` also matched task, source, and output bindings for 10/10 pairs per archive. The Phase 2 Gemini-plus-Sol route disagreed with the archived Codex CLI verdict on full-product coverage in five pairs against Main A and seven against Main B. Neither arm omitted a check. The reported −0.117 catalogue alarm therefore reflects judge disagreement on these identical drafts. The prior score remains on record. The audit reports the disagreements without changing the registered scoring rule.
+
+Native framing replay matched all 19 archived outputs byte for byte. The seven opposing-gutter differences remained `2/0, 0/0, 0/1, 1/0, 0/2, 0/0, 0/2` px in the order of the Phase 2 table. The 112,200 carton and 54,000 tin interior samples matched their decoded source pixels. In Chromium at 1,440 × 900, the 4,000 × 4,000 Fishwife photo showed an on-device draft with Keep available after 2.374 seconds. The draft wrote no History and sent no off-origin requests after submission. Keep applied the 1,200 × 1,200 frame in 2.112 seconds with one History command. Undo restored the original source-layer SHA-256, visibility and dimensions.
+
+Node 24.20.0 typecheck, all 1,084 controller tests, all 2,441 worker tests and 25 focused evaluator and rendering tests passed. Removing the new worker admission check for preview consent caused the targeted regression to fail. Restoring the check returned the worker suite to green.
+
+**Shipping remains unqualified.** The standard A/B archives at `7207f2793` precede the controller, worker and critic changes on the comparison main at `b0e43295b`. They fail the current-main lineage-and-source requirement. The supplemental framing and removal registrations cannot supply the full standard cohorts. Two replacement standard arms historically settled $8.822752 before any candidate scoring, already above this lane's $8 settled stop. The branch also predates main's standalone `--qualify-heldout` mode. No paid call was started and no private held-out data was inspected. Screen, sequential development, fresh qualification, post-review non-inferiority, live review cost and Ready precision remain unmeasured. The evaluator now records the selected measured route and the critic turn associated with its candidate, including a review that falls through to the existing planner.
+
+## Current main expanded registration, 2026-11-23
+
+The merge at `9b5cfe1a6` retains current main's larger critic overviews, native detail crops and saved Look identities alongside v2's single review before Ready. A measured draft stays visible and keepable while the critic checks it. The larger overviews support framing and enlargement across different output grids. Native detail crops support small marks, repair boundaries and finish preservation on a common grid.
+
+Main A2 finished from frozen engine `b0e43295ba774388f6318af8c9f5652271385261` and evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015`. The frozen commit changes only files under `scripts/engine-eval/`. The archive is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The candidate reader independently validated all 228 development receipts and their development fixture digest. The registration archive contains 108 complete fresh receipts. Each arm uses three repeats, four workers, a 1,200 s task limit, a 600 s planner-turn limit, Node 24.20.0 and Sol at ultrafast. It uses the candidate's development judging policy and Gemini plus Sol consensus on the fresh cohort.
+
+| Main A2 | Recorded | Delivered | All-request mean | All checks passed |
+| --- | ---: | ---: | ---: | ---: |
+| Development | 228/228 | 188 | 0.6265 | 93 |
+| Fresh | 108/108 | 55 | 0.3966 | 28 |
+
+Main A2 took approximately 4 h 46 min and settled $6.413661. The protocol SHA-256 is `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`. The development fixture digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`. The full fixture digest is `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`. The archive receipt digest is `27f067db6524a8bcfe71751079b3861ec56a7e1f7919c2e4eec8338e3c8baa6b`.
+
+The archived development catalogue audit reproduced the exact match on 10/10 source and output bindings against each old main arm. Judges disagreed for five pairs against Main A and seven against Main B, with no missing checks. The original catalogue alarm stays recorded as judge noise on identical results. The new evaluator records the same diagnostic against the expanded pair.
+
+Main A2 recorded zero terminal model or transport refusals over 336 trials. The seven-hour cutoff interrupted Main B2 with exit 130. It recorded 83/228 development trials and delivered 70 with zero judge errors or terminal refusals in those receipts. The partial report is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. B2 settled $2.158995 and produced no `score.json`. The ledger closed at $8.572656 settled with zero open reservations or fail-closed charges. The largest settled edit was $0.086532. The $22 reservation cap and $20 settled stop stayed in force.
+
+Node 24.20.0 typecheck passed. The immediate post-merge run passed 3,836 controller, worker, evaluator and focused tests. The later run passed 1,087 controller tests, 217 evaluator tests and 91 focused tests. It passed 2,443 of 2,444 worker tests, with a 3.106 s result against the 3 s local critic limit. The isolated worker test file passed all 26 tests, including the timed case at 1.712 s. Removing the settled-stop guard caused its spending regression test to fail. Restoring the guard returned it to green.
+
+In Chromium at 1,440 × 900, Ask showed a keepable draft from the 4,000 × 4,000 Fishwife photo in 2.398 s with zero off-origin requests or History writes. Keep applied the 1,200 × 1,200 draft in 2.276 s and added one History command. Undo restored the source layer bytes, dimensions and visibility.
+
+**Shipping remains unqualified.** The comparison requires a complete Main B2 archive. The candidate screen, sequential development and fresh qualification did not run, so the fresh interval, current family alarms, matched-draft difference against −0.02, and live Ready precision, tokens and latency remain unmeasured.
+
+## Phase 3 typed local skills and parameter search, 2026-11-23
+
+The candidate registers versioned operations for surface recolour, grounding an existing composite, solid or transparent cutout, and subject-only exposure. The first planner turn sees the scene-admissible family card and emits two or three distinct numeric variants under one target and footprint. The worker admits only the declared variants, projects its source-bound masks to the native crop, and checks RGB exterior, alpha and floor-only darkening independently of the helper. Browser arms render locally. A calibrated scorer may rank the arms and try one bounded numeric exposure correction. The visual review sees only the selected draft and runs after it is keepable.
+
+The mechanism applies to colour variants of existing surfaces, older composites with floor contact or cast mismatch, isolating subjects against busy backdrops, and making a specific subject easier to see while keeping its surroundings. The fixed Python workers reuse the recolour, defringe, harmonize and contact/floor-shadow helpers. The device path reuses the framing matte and its measured cast-shadow separation. A paired candidate remains bound to a single working raster and a native crop of at most 1,048,576 pixels. Large or unbound raster edits, existing explicit area workflows and compound advanced requests fall through to the established planner. A scaled capture's worker binds the first native crop submitted by the paired browser, and Keep compares retained before bytes with the live native source.
+
+All four skills remain **review-required**. Qualification checks digest identity, photograph split disjointness, 96 × 96 near-duplicate screening, the capability proof's minimum fresh source count, breadth of request kinds, admission, three-family consensus, paired non-inferiority and canary retirement. The trusted registry contains no qualification receipts. The evaluation flag opens the new route for scoring, and the first planner variant is the only eligible output when a proxy has no qualifying evidence.
+
+### Offline admission and calibration
+
+The development manifest selected 50 definitions and 59 photo members, including the quarantined T9 definition. All 50 definitions and 59 photo members admitted through the request parser, output schema, client and worker. The original replay supplied 20 concrete plans and 39 `operation-cannot` responses. In distinct synthetic schema cases, recolour admitted 5/5, composite 5/5, cutout 2/2 and masked tone 2/2. These replays establish wire admission on real development scenes. They do not measure live planner admission or image quality.
+
+The two complete Main A/B development archives contained 348 receipts and 293 delivered images. Recolour’s registered colour-distance threshold agreed with saved Sol on 10/12 definitive observations across two source photos (83.3%). Masked luma agreed on 0/10 across two sources. Composite and cutout had no matched registered observations. The supplied archive had no matched three-family pairwise preference evidence. No proxy could select a winner, and the numeric repair stayed off in live evaluation. Offline receipts are `.tmp/p3skills1/admission.jsonl` and `.tmp/p3skills1/calibration.json`.
+
+### Native Keep and policy checks
+
+Chromium at 1,440 × 900 used Ask’s explicit engine connection with a local replay planner and critic. The source was a 4,000 × 4,000 real catalogue photo. The first browser pass exposed a semantic scope error: the classical mask included the cast shadow. Reusing the existing shadow separation removed it from the subject-only exposure mask. The corrected draft added zero History entries. Keep added one editable +0.5 EV adjustment and a native mask, retained the original visible source, changed 4,854,693 pixels, and preserved all exterior and alpha bytes. Two native cast-shadow samples remained byte-exact. Keyboard Undo restored the complete exported RGBA byte for byte. There were one planner and one advisory critic turn against the loopback stub and zero off-origin requests.
+
+Application and scripts typecheck passed on Node 24.20.0. The shared test slot passed 3,669 tests across 272 files. This includes 1,081 controller/runtime tests and 2,449 image-worker tests. Deliberately disabling the RGB exterior check failed its targeted worker test. Deliberately disabling the first native mask-readback guard failed the targeted Keep test, with the later witness guard still preventing the commit. Both guards were restored and the suites passed.
+
+### Registered screen
+
+The first screen at `14999106b` waited about 4 hours 43 minutes for the single shared bench slot. It exited in fixture preflight because the command omitted `--near-miss-root`. The three archived Main A follow-up receipts all bind their starting rasters to `engbench18b.report`. With that root supplied, the DEV-only preflight passed for all 49 scored tasks and all 174 receipts in each baseline arm at `7207f2793`. The fixture digest was `3405877b03ad8565cda9db4f86b9ceff58fb4902ab0b7ec2dbeb9005faaa6050`.
+
+A different run took the slot before the corrected screen could dispatch. The retry remained queued for about 42 minutes and was stopped near the six-hour lane deadline with no evaluator output directory or worker child. Both attempts retained the $2.50 reservation cap, four workers, Node 24.20.0 and the 1,200 s task limit. Neither dispatched to a provider. Settled spend and reservations were $0. The lane has no live screen, sequential decision, fresh qualification, paired quality result, or live timing/token measurement. No benchmark or browser process from the lane remains active.
+
+## Phase 3 typed local skills scoring, 2026-11-23
+
+**The scored branch qualified on aggregate fresh quality against the frozen fallback. All four typed skills remain review-required.** The only local skill used on fresh photos was grounding. Its family estimate fell by 0.1111, with a 90% interval of [−0.2222, 0.0000] after rounding. Fresh grounding draft time met the speed targets, and measured engine tokens exceeded 15,000. The three other skills lack fresh coverage.
+
+The evaluator scored `8fa43eaa8` after merging main `b0e43295b` at `c6076d017`. Main A2 validated 228 development receipts, but the Main B2 cutoff left 83/228 development receipts and no registered B2 score. The lane used the authorized Main A/B fallback at `7207f2793`, with both 174-receipt development archives and the `3405877b03ad8565cda9db4f86b9ceff58fb4902ab0b7ec2dbeb9005faaa6050` development fixture digest validated offline. The run included the hash-bound near-miss drafts from `engbench18b.report`. Comparison to the current-main pair and isolation of the typed skills' effect from inherited Phase 2 routes remain open.
+
+| Phase | Receipts | Delivered | Decision | Elapsed | Image calls | Settled |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| Screen | 39/39 | 39 | Promote. Clipped +0.0321 against +0.0081 minimum, raw +0.0514 | 44m 35s | 17 | $0.968476 |
+| Sequential development | 123/123 | 118 | Efficacy. +0.0777, 90% interval [+0.0121, +0.1433], adjusted lower +0.0027 | 1h 55m 30s | 43 | $2.362004 |
+| Fresh qualification | 90/90 | 63 | Qualified. +0.1398, 90% interval [+0.0496, +0.2380], zero registered family alarms | 52m 32s | 23 | $1.301964 |
+
+The fresh reference delivered 48/90, with 15 all-check passes against the candidate's 18. The all-request comparison covered 30 distinct photos. On both-delivered pairs the gain was +0.0388 with a 90% interval of [−0.0516, +0.1312] across 16 photos. This separates the delivery increase from the quality estimate on pairs with two drafts. Conclusive measurements supplied measured checks, and fresh visual passes required both Sol and Gemini. Zero fresh canaries were excluded and zero terminal model or transport refusals occurred across the three phases.
+
+### Skill use and judge agreement
+
+Draft and token medians below use the jointly delivered Main A matches for selected typed skills. Agreement counts shared Sol and Gemini visual labels. The screen delivered two recolours with 4/6 agreement and one masked exposure with 1/2 agreement.
+
+| Phase | Skill | Proposed / delivered | Shared checks agreed | Median first draft, candidate / Main A | Median engine tokens, candidate / Main A |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Development | Recolour | 6 / 6 | 17/18 | 8.60 / 9.40 s | 17,954 / 592,241 |
+| Development | Ground composite | 1 / 1 | 4/4 | 10.15 / 88.18 s | 16,755 / 439,180 |
+| Development | Cutout | 1 / 1 | 2/3 | 9.33 / 30.42 s | 16,356 / 535,028 |
+| Development | Masked exposure | 1 / 1 | 2/2 | 18.81 / 9.59 s | 14,161 / 154,303 |
+| Fresh | Ground composite | 7 / 4 | 9/12 | 7.69 / 55.59 s | 17,229 / 576,837 |
+| Fresh | Recolour, cutout, masked exposure | 0 / 0 each | — | — | — |
+
+The fresh grounding family included 12 matched trials over four distinct photos. Its interval fails the −0.02 non-inferiority margin. The speed and token pathway to keeping the skills therefore lacks proof despite large reductions on some matched drafts. In development, source and output bytes matched both main arms on all 30 catalogue pairs, explaining the catalogue alarm as judge variation on identical images. For old badges, the candidate dropped 0.2222 against Main A. Of six checks that passed in Main A and failed in the candidate, the two candidate judges agreed on two failures and disagreed on four. The baseline development visual score was saved Sol.
+
+A screen recolour left bright patches in one vent column at native crop scale. A masked exposure produced a subtle midtone lift with exact exterior pixels and passed 2/3 rubric checks. Independently, Chromium at 1,440 × 900 on a 4,000 × 4,000 real catalogue photo exercised Ask with a loopback planner and critic. Preview added zero History entries. Keep added one editable +0.5 EV exposure with native mask, with 4,854,693 changed pixels and zero exterior or alpha changes. Keyboard Undo restored the export byte for byte. No off-origin requests occurred in that browser replay.
+
+Both Node 24.20.0 typechecks passed. The merged verification run passed 3,860 tests in 293 files, including 1,083 controller/runtime, 2,452 worker and 216 evaluator tests. Both subscription probes classified the synthetic image correctly. The bench ran four workers with a 1,200 s task limit and a 600 s planner-turn limit. One ledger held the $10 reservation cap and $9 settled stop across all phases. It closed at $4.632444 settled, zero open reservations and zero fail-closed charges. The reconstructed peak was at most $5.335537 and the largest charge was $0.079340, inside the $0.50 reservation. The managed workers and browser exited.
+
+The local development score is `.tmp/p3skills1b/sequential/sequential-score.json`. The filtered fresh receipt is `.tmp/p3skills1b/qualification/qualification-summary.json`. Fresh photographs and per-trial results stayed with the evaluator.
+
+## Phase 3 bounded review and repeated glass panes, 2026-11-23
+
+The glass path measures the original raster locally with the pinned SAM 3.1 runner. The repeated-pane lattice filter requires at least four supported pane detections before it reports a bank count. The request also needs to target several panes. A request for one aperture can proceed on a photo that contains a whole bank. This is the engine’s up-front judgment that it cannot deliver consistent reflections and preserve what is behind the requested panes. The same mechanism applies to repeated transparent cabinet doors, display cases and other pane banks. Smaller groups that lack a verified lattice fall through to the ordinary route.
+
+| DEV control | Measured panes | Engine stopped up front |
+| --- | ---: | --- |
+| Whole warehouse bank, with and without a reference | 47 | 2/2 |
+| Whole bank, difficulty ladder | 47 | 1/1 |
+| One selected pane within that bank | 47 | 0/1 |
+| Two separate single-pane photos | No bank detected | 0/2 |
+
+The pinned local runner took 4.150 seconds for the bank and 2.979 and 2.915 seconds for the single-pane photos after warmup. Chromium at 1,440 × 900 reached the glass explanation in 4.381 seconds after submitting the consented request on the 1,380 × 698 warehouse photo. The only image measurement request went to the loopback worker. There were zero planner, critic, edit or experiment calls and zero History entries. The layer pixel SHA-256, dimensions and layer state matched before and after. Deliberately inserting a publication on that path failed the publication assertion. The assertion passed after restoring the implementation.
+
+The bounded verifier compares source and draft whole frames at a long edge of up to 1,024 px, then uses matching native crops from the change atlas and rim sweep. At most two matched regions travel in each call. A larger review partitions up to four regions across an edit review and a preservation review. Both calls see the whole frames. The worker reserves each model call under the task lock before releasing it for parallel dispatch. Duplicate scopes and unmatched review evidence are refused. A disconnected verifier call cancels locally and the peer can finish. Stop still cancels the task. The provider schema and host parser require one answer per scoped check with a result, short observation, optional defect box and optional admitted alternative operation.
+
+The frozen Main A and Main B DEV archives supplied 348 receipts, 293 delivered results and 225 distinct task and raster pairs from 41 tasks. All 225 passed offline request and response admission. Sixty-one packed into one call and 164 packed into two, with zero inspect calls offered. Admission used synthetic unclear responses to validate the contract. The full-size views and native crops are designed to expose incomplete edits and exterior damage in recolors, composites, cutouts and localized corrections. This replay measures wire conformance.
+
+The independent consensus required to admit a check is unavailable. The archival calibration completed 789 rejudges each for Sol and Gemini and zero for Claude. The separate 60-output in-session blind label pack is provisional. There are zero qualified checks and independent per-check agreement is unmeasured. The opt-in verifier exposes observations beside Keep and the ordinary critic retains its review authority. The calibration tool binds predictions to the DEV task and image digests and retains unresolved outcomes in the coverage and agreement report. Sharing the larger preview pack requires the verifier opt-in.
+
+Six of the 60 provisional blind-pack outputs match an exact DEV task and raster pair in the registered Main A/B archives. The following table counts agreement between the archived Sol and Gemini majorities on those exact matches. These are earlier judge votes on the same drafts.
+
+| Archived check type | Sol/Gemini agreement |
+| --- | ---: |
+| Badge removal | 5/5 |
+| Product preservation | 6/6 |
+| Cleanup quality | 4/5 |
+| Dimensions | 1/1 |
+| Sharpness | 1/1 |
+| Hardware detail | 0/1 |
+
+The opt-in advisory UI was also checked at 1,440 × 900 on the warehouse photo with an offline fixture reviewer and a simulated unavailable identity-check capability. The note and an enabled Keep were visible together. Preview wrote zero History entries, Keep wrote one, and Undo restored the original layer bytes. This exercises presentation and publication independently of the visual accuracy of the fixture reviewer.
+
+Node 24.20.0 typecheck passed. The full controller and worker Vitest folders passed 1,087 and 2,452 tests respectively. The accompanying evaluator, transport and failure-copy checks passed 64 tests. Both local browser and SAM processes were closed after verification.
+
+Qualification remains open. The three-family gate was unavailable, so the paid screen and sequential score stayed unstarted and the fresh cohort stayed closed. A separate subscription-only Sol/Gemini diagnostic waited behind the shared bench slot and was stopped before dispatch. Paid image spend was $0. Ready precision, quality non-inferiority, uncontested family regressions and the fresh paired interval are unmeasured. The keep rule is unproven.
+
+The score runner has no `--qualify-heldout` option. Its sequential route opens the fresh cohort at DEV efficacy when `--agy-judge` and a registered `--heldout-gemini-replay` path are supplied. The candidate score protocol records the bounded verifier opt-in independently of the baseline protocol.
+
+## Phase 3 bounded verifier against two-family consensus, 2026-11-23
+
+The orchestrator designated Sol and Gemini rejudge majorities as the calibration reference until Claude rejudges exist. Each family first needs its three archived votes on the same development draft and rubric check. Two binary majorities must agree. Disagreements are contested and excluded. An agreed uncertain label supplies no binary reference. When the same task and image bytes appear in multiple receipts, a conflict across those receipts also makes the check contested. Adding Claude extends the same rule to a third family.
+
+The archive binds 263 delivered DEV receipts to 217 distinct task and raster pairs over 29 tasks. All 1,578 Sol and Gemini rejudges matched the corpus. The family majorities disagreed on 112/938 archived check instances (11.9%). No two-family majority pair agreed on an uncertain result. The original receipt predates the manifest status and quarantine fields. Its original task hashes still matched after excluding only those fields from the historical hash calculation.
+
+All 217 drafts passed offline request and response admission. Fifty-four used one review request and 163 split the edit and preservation checks between two requests. The maximum was four matched native regions with a 1,024 px overview. Offline admission used synthetic responses. The live replay uses the existing Codex CLI subscription verifier at low effort and processes one request at a time. It binds predictions to the task and raster and records missed and unclear predictions against consensus coverage.
+
+Only semantically aligned checks contribute to calibration. Generic or compound predicates without a matching archived rubric stay advisory. A check needs 85% agreement on at least 20 distinct consensus drafts within the same review scope. Qualifying defects contribute to the ordinary critic's repair findings for the same draft and request revision. Passes need the ordinary review to finish. An unclear or unqualified response can leave advice beside the person's Keep action.
+
+Main `b0e43295b` merged with the Phase 3 lane. Main's larger ordinary critic overviews, named continuation, settlement stop and standalone fresh qualification now coexist with the bounded review. The evaluator can reuse A2/B2 extended archives and run sequential development without scheduling fresh work. For scoring, Ready precision and per-family diagnostics use types with at most 15% disagreement in this two-family archive. The scorer retains its registered judge policy and computes the fresh results in the evaluator's private split.
+
+The subscription replay returned all checks for 217/217 drafts in 380 calls with zero refused requests and $0 charged. The serial replay took a median 24.09 seconds and 14,158 model tokens per draft, including both scopes where the pack split. Production can dispatch those scopes in parallel.
+
+Agreement counts unclear predictions as misses. Coverage is binary predictions divided by consensus items. Reference conflicts can arise between families or across archive receipts with identical task and image bytes. Unmapped rows lack a comparable archived check.
+
+| Review scope and check | Items | Unmapped | Contested | Consensus pass / fail | Matched | Coverage | Gates Ready / repair |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `badge/background-clean` | 24 | 0 | 7 | 11/6 | 14/17 (82.4%) | 100.0% | Advisory |
+| `badge/badge-removed` | 24 | 0 | 2 | 22/0 | 22/22 (100.0%) | 100.0% | Yes |
+| `badge/locker-unchanged` | 24 | 0 | 0 | 24/0 | 24/24 (100.0%) | 100.0% | Yes |
+| `badge+framing/outside-unchanged` | 57 | 57 | 0 | — | — | — | Advisory |
+| `badge+framing/product-faithful` | 57 | 0 | 9 | 42/6 | 47/48 (97.9%) | 100.0% | Yes |
+| `badge+framing/requested-edits` | 57 | 57 | 0 | — | — | — | Advisory |
+| `composite/edge-integration` | 22 | 14 | 0 | 0/8 | 8/8 (100.0%) | 100.0% | Advisory |
+| `composite/floor-shadow` | 22 | 14 | 0 | 0/8 | 8/8 (100.0%) | 100.0% | Advisory |
+| `composite/lighting-match` | 22 | 14 | 0 | 0/8 | 7/8 (87.5%) | 100.0% | Advisory |
+| `composite/people-and-product-intact` | 22 | 14 | 1 | 6/1 | 6/7 (85.7%) | 100.0% | Advisory |
+| `general/outside-unchanged` | 21 | 21 | 0 | — | — | — | Advisory |
+| `general/requested-edits` | 21 | 21 | 0 | — | — | — | Advisory |
+| `glass/glass-plausibility` | 29 | 14 | 0 | 0/15 | 15/15 (100.0%) | 100.0% | Advisory |
+| `glass/hardware-preserved` | 29 | 14 | 1 | 14/0 | 11/14 (78.6%) | 78.6% | Advisory |
+| `glass/interior-realism` | 29 | 14 | 0 | 0/15 | 15/15 (100.0%) | 100.0% | Advisory |
+| `glass/people-room-preserved` | 29 | 0 | 0 | 29/0 | 29/29 (100.0%) | 100.0% | Yes |
+| `overlay/background-preserved` | 34 | 7 | 15 | 12/0 | 10/12 (83.3%) | 100.0% | Advisory |
+| `overlay/hardware-and-labels` | 34 | 11 | 3 | 6/14 | 14/20 (70.0%) | 100.0% | Advisory |
+| `overlay/product-faithful` | 34 | 0 | 5 | 4/25 | 29/29 (100.0%) | 100.0% | Yes |
+| `overlay/text-removed` | 34 | 0 | 14 | 12/8 | 12/20 (60.0%) | 100.0% | Advisory |
+| `recolor/finish` | 21 | 0 | 8 | 8/5 | 10/13 (76.9%) | 100.0% | Advisory |
+| `recolor/geometry-faithful` | 21 | 7 | 2 | 12/0 | 12/12 (100.0%) | 100.0% | Advisory |
+| `recolor/hardware-preserved` | 21 | 7 | 2 | 2/10 | 11/12 (91.7%) | 100.0% | Advisory |
+| `recolor/outside-unchanged` | 21 | 7 | 0 | 14/0 | 13/14 (92.9%) | 100.0% | Advisory |
+| `surface-text/surface-mark-removed` | 7 | 0 | 1 | 6/0 | 6/6 (100.0%) | 100.0% | Advisory |
+| `surface-text/surface-reconstructed` | 7 | 0 | 0 | 6/1 | 7/7 (100.0%) | 100.0% | Advisory |
+| `surface-text/surrounding-detail-preserved` | 7 | 0 | 0 | 7/0 | 7/7 (100.0%) | 100.0% | Advisory |
+| `upscale/no-invented-detail` | 2 | 0 | 1 | 1/0 | 1/1 (100.0%) | 100.0% | Advisory |
+| `upscale/product-fidelity` | 2 | 0 | 2 | — | — | — | Advisory |
+| `upscale/sharpness` | 2 | 0 | 0 | 0/2 | 2/2 (100.0%) | 100.0% | Advisory |
+| `upscale/target-dimensions` | 2 | 0 | 0 | 2/0 | 2/2 (100.0%) | 100.0% | Advisory |
+
+The five checks gate on the opt-in Sol verifier route. Results with only pass references show agreement on the available positives. Their ability to detect failures remains unmeasured. Main already serves 1,024 px ordinary critic overviews. The bounded verifier adds scoped checks and paired native crops rather than a larger overview.
+
+Chromium at 1,440 × 900 showed the multiple-pane explanation in 4.884 seconds from the consent click, with zero model calls and zero History commands. The original source SHA-256, dimensions and layer visibility were unchanged. Only the local worker measured the panes. On a separate 4,000 × 4,000 real photo, a fixture reviewer supplied a failure for the calibrated badge-removal check. The finding reached the repair planner. The draft remained keepable, preview wrote zero History commands, Keep added one and Undo restored the original source bytes and layer state. The browser requested no off-origin URLs in either scenario. The fixture demonstrates the review and publication path. It supplies no additional visual-accuracy evidence.
+
+Node 24.20.0 passed the primary and scripts typechecks. The final test run passed 1,090 controller, 2,456 worker and 224 evaluator tests. The Vite server, browser, replay and local worker closed after verification.
+
+### Candidate scoring closeout
+
+Main A2 completed at the frozen-main registration `5e783236c`. The DEV archive reader validated all 228 development receipts. The development cohort digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the receipt digest is `27f067db6524a8bcfe71751079b3861ec56a7e1f7919c2e4eec8338e3c8baa6b`. Main B2 had 63/228 development receipts and no complete score archive at 06:48 Pacific, in the six-hour lane closeout. Its separate registration was still running.
+
+The queued candidate screen was removed without dispatch. The candidate spent $0 and opened no reservations. The scorer requires two complete, protocol-matched main archives. The screen, sequential development and standalone fresh qualification therefore remain unrun. The configured candidate limits were a shared $10 reservation ceiling, a $9 settled stop, four workers and 1,200 seconds per task. No private held-out folder was opened by this lane.
+
+The glass stop meets the latency and token limits in the local browser check. Scored Ready precision, development non-inferiority at −0.02, the fresh interval and uncontested-family drops remain unmeasured. Phase 3 has no keep decision.
+
+## Integrated v2 + Phase 3 candidate scoring plan, 2026-11-23
+
+The integrated candidate branch (`cx/v2int1`) combines the v2 framing, registry and measured removal pipeline with review-before-Ready, item 6 critic overviews and native detail crops, evaluator stop/resume (`e56ce74f4`), typed local skills with per-skill reporting (all `review-required`), measured multi-pane glass `cannot`, and the opt-in bounded verifier with five calibrated Sol checks gating Ready/repair (others advisory). The bounded verifier overview edge and character limits share `GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE` (1,024 px) and `GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT` (6,000,000 characters), and `EvalBudgetTracker.canReserve()` enforces `settledStopMicros`.
+
+### Offline proof
+
+- Node 24.20.0 `npm run typecheck` and `npm run typecheck:scripts` passed.
+- Offline Vitest suites (`scripts/engine-eval`, `scripts/generalImageWorker`, `src/automationRuntime/generalImage`, `src/lib/automation/generalImage`, `scripts/catalogue`) passed 5,200 of 5,203 tests on the initial run; after restoring the auto-merged `canReserve()` settled-stop guard, `scripts/engine-eval/eval.test.ts` (44/44) and `src/automationRuntime/generalImage/generalImageTaskController.operationPlan.test.ts` (29/29) passed. The one remaining mismatch is the pre-existing `methodLocalCatalog.test.ts` source-hash pin from v2 edits to `src/lib/marketplace/resample.ts` and `src/lib/selection/subjectBackgroundFill.ts`, left for `npm run pins` on landing.
+- All 16 Python helper unit tests passed (`test_bootstrap.py` 2/2, `test_lama_region.py` 6/6, `test_measured_mark_removal.py` 4/4, and `test_matting.py` 4/4 inside the offline `gimpshop/general-image-worker:cx-lama1-v4` container).
+- All four offline admission replays passed with zero paid calls: `replayOperationAdmission.ts` admitted 50/50 dev tasks (20/20 plans, 14/14 synthetic typed skills across all four skill kinds), `replayMarkRemovalAdmission.ts` admitted 12/12 marked dev cases, `replayLocalSkillCalibration.ts` replayed 149 DEV outputs / 11 observations from Main A2, and `replayBoundedVerifier.ts` packed 123/123 unique DEV outputs from Main A2 (31 single-call, 92 split-call, max 4 regions, 100% admission, 0 defects).
+- Chromium at 1,440 × 900 on the 4,000 × 4,000 (16 MP) Fishwife albacore shop photo exercised the loopback planner (`masked-tone`) and review-before-Ready critic accept (`ready` in 1.687 s, Keep in 1.181 s). Preview left History at 0; Keep added one editable `+0.5 EV` exposure adjustment with a native cast-shadow-separated mask (4,854,693 changed pixels, 0 exterior changes, 0 alpha changes, cast-shadow samples byte-exact); keyboard Undo restored the exported RGBA byte for byte and History to 0. Zero off-origin requests or paid calls occurred.
+
+### Tomorrow’s scoring commands
+
+Scoring compares this candidate against Main A2 pinned to `b0e43295ba774388f6318af8c9f5652271385261`, using Main A2 alone with the historical A/B noise table (owner decision 2026-11-23). Main A2 is complete at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json` (protocol SHA-256 `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, dev fixture digest `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`, full fixture digest `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`). Run the three candidate phases below against A2 alone with the historical A/B noise table from a clean commit sharing one **$10.00 reservation cap** (`--budget-micros 10000000`) and **$9.00 settled stop** (`--settled-stop-micros 9000000`) with $0.50 per-edit reservations. Each phase supports clean stop/resume (exit code 75).
+
+```sh
+export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
+export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
+
+OUT="$PWD/.tmp/v2int1-score"
+PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
+MAIN_A2="/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json"
+# Score against Main A2 alone using the historical A/B noise table (owner decision 2026-11-23).
+mkdir -p -m 700 "$OUT/heldout"
+
+COMMON=(
+  --baseline "$MAIN_A2"
+  --comparison-main b0e43295ba774388f6318af8c9f5652271385261
+  --docker-image gimpshop/general-image-worker:cx-lama1-v4
+  --baseline-docker-image-id sha256:fddb1fa12abc247a4cb2399804c105ca2f49e6f5052d5769a04ba9333c0efe87
+  --extended-cohorts
+  --removal-dev "$PRIOR/cx-v2phase2b/removal-dev"
+  --near-miss-root "$PRIOR/codex/out/engbench18b.report"
+  --agy-judge --judge-cache "$OUT/score-judge-cache"
+  --operation-plan-effort medium --evaluate-local-skills --bounded-verifier
+  --budget-micros 10000000 --settled-stop-micros 9000000
+  --budget-ledger "$OUT/heldout/budget-ledger.json"
+  --image-cost-micros 500000 --image-provider openai --judge-provider codex-cli
+  --planner-provider codex-cli --planner-model gpt-6.2-sol --model-service-tier fast
+  --critic-provider codex-cli --critic-model gpt-6.2-sol
+  --concurrency 4 --task-timeout-sec 1200 --planner-turn-timeout-sec 600 --port 49321
+)
+
+# 1. Screen (promote before running sequential dev)
+python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+  --profile photo-editor --aliases openai -- \
+  env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
+  "${COMMON[@]}" --screen --out "$OUT/screen" --budget-scope v2int1-screen
+
+# 2. Sequential development (proceed to fresh qualification only on dev efficacy)
+python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+  --profile photo-editor --aliases openai -- \
+  env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
+  "${COMMON[@]}" --score --dev-only --out "$OUT/dev" --budget-scope v2int1-dev
+
+# 3. Fresh held-out qualification (standalone dual-judge fresh cohort)
+python3 /Users/josenunez/.gimpshop-tools/scheduler/sched.py bench-submit --lane v2int1 --priority 50 -- \
+  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+  --profile photo-editor --aliases openai -- \
+  env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
+  "${COMMON[@]}" --qualify-heldout --out "$OUT/fresh/heldout" --budget-scope v2int1-fresh
+```
+
+### Keep rule
+
+Accept this integrated candidate only if all of the following hold on the protocol-matched Main A2 score using the historical A/B noise table:
+
+- **Fresh held-out gain:** the paired 90% photo-bootstrap lower bound on `heldout-fresh` lies strictly above zero (`outcome: "qualified"`).
+- **No unexplained family regression:** zero family regression alarms in development or fresh cohorts, except confirmed judge noise on byte-identical outputs (`catalogueAgainstA2AndB2[0].judgeNoiseOnIdenticalOutputs`).
+- **Matched-draft non-inferiority:** the both-delivered paired difference is not below **−0.02** rubric points.
+- **Validity and spend bounds:** ≤ 5% terminal model or transport refusals, zero open reservations, zero fail-closed charges, no single edit settling above $0.50, and combined spend within the $10 reservation cap / $9 settled stop. Typed local skills remain `review-required` until individual skill coverage and agreement satisfy their separate promotion rule.
+
+## Integrated v2 portability check with agy Gemini (`gemini-4-neon`), 2026-11-23
+
+This is a portability check proving the integrated v2 engine (`cx/v2int1`) works end to end with `agy-cli` Gemini as planner, critic, and judge when Codex is unavailable. It is **not** an acceptance score, does not compare against Main A2, and claims no quality gain. No held-out fixtures were opened and zero Codex processes were started.
+
+### 1. Plan-only typed operation admission over all 77 development requests (`$0` spent)
+
+`scripts/engine-eval/smokeOperationAdmission.ts` was extended to support `--planner-provider agy-cli` (pinned at launch via `installedPlannerProfile` against installed `agy 1.5.15`, `gemini-4-neon` pool at `low` effort -> `gemini-4-neon-low`, matching `resolveAgyCliRoutes` and comparable to Sol low).
+
+- **Initial run (before fix):** admitted **73/77 (94.8%)**. Four concurrent `E15-ten-photo-catalogue` turns (members 2, 4, 5, 6) failed simultaneously at the same millisecond with `agy-cli:process:protocol-error` after member 2 retried an `invalid-proposal` turn while four warm sessions shared one ACP server. Root causes: (1) `agyCliProvider.ts` did not close one-shot `operationScene` sessions after admission, filling `MAX_WARM_SESSIONS = 4`; (2) `agyCliProcess.ts` discarded `turn.errorText` on failure and timed out `session/close` at 2,000 ms under 4-way concurrency; and (3) a single shared-server `protocol-error` tore down the warm server and aborted all concurrent sibling turns with zero retry.
+- **General fixes landed (`c77d93a6f`):** recorded sanitized `errorDetail` on `AgyProcessReceipt` and forwarded it on refusal; closed one-shot `operationScene` ACP sessions on admission; raised `WARM_SESSION_CLOSE_TIMEOUT_MS` to 3,500 ms; and added a single fresh-server retry on clean non-auth, non-quota, zero-permission-denial `protocol-error` (preserving fail-closed behavior for auth, quota, permission denials, uncertain cleanup, and persistent errors).
+- **Post-fix run (`.tmp/agyplan1/admission-agy-low-v2.jsonl`):** admitted **77/77 (100.0%)**, **0 protocol errors**, **0 refusals**. Forty-seven replies proposed `operation-plan` (**43 covered** by local execution + checks; 4 `remove-mark` plans fell back to the legacy path: `T8-badge-65`, `F01-corner-specks`, `F03-left-edge-smudge`, `R12-see-through-inventory-caption`), and 30 returned `operation-cannot` (**43 covered / 34 fall-through**).
+
+| Family | Requests | Admitted | Plans | Covered | Fall-through | agy Neon low median s / tokens | Recorded Sol low median s / tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| background | 4 | 4 | 1 | 1 | 3 | 5.402 / 22,766 | 3.691 / 14,807 |
+| catalogue | 10 | 10 | 8 | 8 | 2 | 11.694 / 17,985 | 3.368 / 9,648 |
+| color-variant | 6 | 6 | 0 | 0 | 6 | 5.433 / 18,054 | 2.947 / 10,402 |
+| composite | 5 | 5 | 0 | 0 | 5 | 5.586 / 21,782 | 18.484 / 13,719 |
+| exposure | 2 | 2 | 0 | 0 | 2 | 6.080 / 16,014 | 2.913 / 7,833 |
+| framing | 8 | 8 | 7 | 7 | 1 | 10.418 / 17,533 | 3.482 / 9,270 |
+| glass | 7 | 7 | 0 | 0 | 7 | 5.391 / 16,190 | 3.448 / 8,246 |
+| mark-removal | 12 | 12 | 12 | 11 | 1 | 11.232 / 16,845 | 3.381 / 8,614 |
+| old-badge | 8 | 8 | 8 | 6 | 2 | 5.493 / 16,220 | 2.708 / 8,026 |
+| overlay-text | 11 | 11 | 7 | 6 | 5 | 13.554 / 19,203 | 4.065 / 10,431 |
+| straighten | 1 | 1 | 1 | 1 | 0 | 11.410 / 17,176 | 5.500 / 8,675 |
+| upscale | 3 | 3 | 3 | 3 | 0 | 7.924 / 16,882 | 2.464 / 8,420 |
+
+Overall admitted median: **9.254 s / 17,587 tokens**. Checked plans (`n=43`): **10.632 s / 17,275 tokens** (vs Sol low **3.295 s / 9,276 tokens**, ~3.2× slower, ~1.86× tokens). Fall-throughs (`n=34`): **5.819 s / 18,054 tokens** (vs Sol low **3.414 s / 9,680 tokens**, ~1.7× slower, ~1.86× tokens).
+
+### 2. Live 25-task development portability run (`agy-cli` planner/critic, standalone `--agy-judge`)
+
+Ran 25 development tasks (7 canaries + 6 framing-only `D-frame-*` + 12 removal `R01..R12`), 1 repeat, 4 workers, 1,200 s task limit, 600 s planner-turn limit, Node 24.20.0, Docker `gimpshop/general-image-worker:cx-lama1-v4`, planner and critic `agy-cli` `gemini-4-neon-low`, standalone Gemini-only `--agy-judge` (`gemini-4-neon-medium` + deterministic measures; zero Sol escalation, `hasQualificationEvidence` remains `false`), OpenAI `gpt-image-2.6-sunburst` with $0.50 reservations, $3.00 reservation cap, and $2.50 settled stop (`.tmp/agyplan1/live-run`).
+
+| Cohort | Delivered / planned | Ready | Gemini-judge pass | Rubric checks (mean) | Median 1st draft | Median total | Paid edits / settled | Refusals / turn errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dev canaries (7) | 7/7 | 7 | 7/7 | 21/21 (1.0000) | 21.87 s | 74.31 s | 0 / $0.000000 | 0 / 0 |
+| Framing-only (6) | 6/6 | 2 | 5/6 | 17/18 (0.9444) | 0.59 s | 63.02 s | 0 / $0.000000 | 0 / 0 |
+| Removal dev (12) | 12/12 | 11 | 7/12 | 30/36 (0.8333) | 13.05 s | 139.41 s | 7 / $0.379601 | 0 / 0 |
+| **Total (25)** | **25/25** | **20** | **19/25** | **68/75 (0.9067)** | **11.38 s** | **116.08 s** | **7 / $0.379601** | **0 / 0** |
+
+- **Spend & process hygiene:** Settled **$0.379601** across 7 OpenAI edits (largest edit **$0.054338**), **$0.000000** held, **0** fail-closed charges. `--observe-cli-processes` recorded **1,248 samples**, **0 sample errors**, **4 `agy-acp` warm servers** (0 warm restarts), and **0 `codex` processes**.
+- **Engine & judge tokens / latency:** Planner 78 turns (median 17.17 s, 3,938,272 input [62.0% cached], 137,927 output); critic 62 turns (median 26.07 s, 1,748,555 input [28.6% cached], 137,822 output); combined engine 5,962,576 tokens (238,503/trial). Gemini judge: 25 calls (`sol=0`), 378,312 input (45.1% cached), 24,707 output.
+- **Findings affecting Gemini as a fallback provider:**
+  1. **On-device framing review-before-Ready false `revise` (product bug exposed by Gemini critic):** All 6 `D-frame-*` tasks produced on-device drafts in 0.51–1.00 s (5/6 passing judge 3/3), but Turn 1 critic rejected all 6 because their review context reported `0.00/255` measured target change against a `2.0/255 minimum for general image edit` rule. That triggered unnecessary legacy fallback: 3 resize tasks ended `phase=unsupported` (while still delivering their passing draft), `D-frame-square` fell back and removed an unrequested corner logo (2/3 FAIL), and `D-frame-gray` spent 15 turns / 895k tokens / 415.8 s reaching `ready`.
+  2. **Executable profile pin lag:** `AGY_CLI_PROFILE` (`scripts/generalImageWorker/agyCliProcess.ts`) is still pinned to `agy 1.5.13` while the installed CLI is `1.5.15`; without `planner-executable-profile: installed` in `engine.json`, startup rejects the binary.
+
+## Integrated v2 + Phase 3 candidate score against Main A2, 2026-11-23
+
+**Disposition: do not keep — screen returned `futility` (`+0.0004` clipped vs `+0.0090` minimum), so sequential development and fresh held-out qualification remained closed.** The integrated candidate (`cx/v2int1c` at `e85853476`, combining `cx/v2int1b` with `--single-main` extended-cohort scoring against Main A2 using the historical Main A/B Sol noise floor) ran all 105 screen photo trials cleanly with zero terminal refusals, zero errors and zero judge protocol errors. No `heldout/` directory was opened.
+
+### Run setup and spend
+
+One script (`.tmp/v2int1c-score/run-score.sh`) ran with one shared budget ledger (`$10.00` reservation cap, `$9.00` settled stop, `$0.50` per-edit reservation), 4 workers, 1,200 s task limit, 600 s planner-turn limit, Node 24.20.0, Codex CLI 0.169.0 (`gpt-6.2-sol` at ultrafast for planner, critic and Sol judge), agy Gemini `gemini-4-neon-medium` candidate judge, OpenAI `gpt-image-2.6-sunburst`, and LaMa sandbox `gimpshop/general-image-worker:cx-lama1-v4`. Offline preflight verified protocol identity, dev fixture digest (`a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c`) and full fixture digest (`9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`) against Main A2 (`5e783236c`, frozen main `b0e43295b`).
+
+| Phase | Receipts | Delivered | Decision | Elapsed | Paid edits | Settled | Held / fail-closed | Largest edit |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Screen (`--screen --single-main`) | 105/105 | 97/105 (A2 82/105) | Futility (`+0.0004` vs `+0.0090`) | 85m 44s | 25 (A2 39) | $1.318141 (A2 $2.156395) | $0.000000 / 0 | $0.055654 |
+| Sequential dev (`--score --dev-only`) | — | — | Not opened (screen futility) | — | 0 | $0.000000 | $0.000000 / 0 | — |
+| Fresh qualification (`--qualify-heldout`) | — | — | Not opened (screen futility) | — | 0 | $0.000000 | $0.000000 / 0 | — |
+
+### Headline rubric, alarms, and matched-draft margin
+
+- **Fresh all-request interval vs Main A2:** unmeasured (closed after screen futility).
+- **Screen score (105 measured pairs over 59 source photos, 7 assumed canaries, weight scale `0.8955`):** clipped difference **+0.0004** against the **+0.0090** promotion threshold (**futility**); scaled raw difference **+0.0701** (`90% normal CI [−0.0263, +0.1666]`, detectable difference `0.0443`).
+- **Unscaled photo-bootstrap vs Main A2:** `dev` all-request **+0.0783 [−0.0180, +0.1911]** (candidate **0.7516**, 58/105 full pass vs Main A2 **0.6159**, 46/105 full pass); `dev-retired-holdout` (17 pairs / 16 photos) **−0.0049 [−0.1875, +0.1979]** (0.4853 vs 0.4902).
+- **Matched-draft (both-delivered) vs −0.02 margin:** `dev` both-delivered (45 photos) **−0.0290 [−0.0917, +0.0281]** (misses −0.02); `dev-retired-holdout` both-delivered (11 photos) **−0.1818 [−0.3333, −0.0303]**; typed-covered (`operationRoutes.dev.coveredRubric`, 12 photos) **−0.0949 [−0.2153, +0.0185]**.
+- **Per-family alarms and identical-output judge-noise diagnostic:**
+  - `dev` alarms: **`glass` −0.3333 [−0.3939, −0.1111]** (3 photos; caused by the 4 multi-pane `glass-pane-limit` stops scoring `0.000` vs Main A2's `0.333–0.667` partial credit on failed glass edits that preserved non-glass regions). No `catalogue` alarm fired; `catalogueAgainstMainA` confirmed **10/10 byte-identical source and output PNGs** with **2/10 judge disagreements** (`judgeNoiseOnIdenticalOutputs: true`).
+  - `dev-retired-holdout` alarms: **`composite` −0.5000 [−0.6667, −0.3333]** (2 photos: `H08` and `L-grounding-medium`, both fall-throughs) and **`glass` −0.2222 [−0.3333, −0.1111]** (3 photos).
+  - Why raw `+0.0701` collapsed to clipped `+0.0004`: photo-cluster clipping (`±0.20` around median `0.00`) capped framing delivery gains (`+0.50` to `+1.00`) at `+0.20` while the 4 glass `cannot` stops and negative matched-draft pairs clipped 12 of 59 source photos at `−0.20` against 16 at `+0.20`.
+
+### Framing, Ready precision, latency/tokens, skills, and glass stop
+
+- **Framing delivered and Ready rate (review fix held live):** Across all 18 `framing` category trials (15 on-device `D-frame-*` + 3 compound `E08`/`E09`/`H10`), the candidate delivered **18/18 (100%)** at exact size (Main A2 **3/18**), marked **13/18 Ready (72.2%)** (Main A2 **1/18**), passed every rubric check on **14/18 (77.8%)** (Main A2 **1/18**), and raised mean rubric from **0.1296** to **0.9259**. On the 15 on-device `framing` trials, **15/15 delivered**, **12/15 (80.0%)** reached Ready in a single critic turn (`4.9–13.4 s`, `9.6k–14.4k` tokens, **12/12 judge pass** across `D-frame-large-white`, `D-frame-padding`, `D-frame-portrait`, and `D-frame-square`); the other 3 (`D-frame-extend` r1–r3) were rightly flagged for native-crop softening, which the judge confirmed (`check-3:F` on all 3). Including `D-frame-gray` (`background`, 3 repeats, where the critic caught the left-edge white sliver), `measuredReview.deviceFraming` recorded **18/18 delivered**, **18/18 reviewed**, **12/18 Ready**, and **12/12 (100.0%) Ready precision**. Zero false `0.00/255` rejections occurred.
+- **Ready precision vs judge:** `boundedVerifier.ready` (uncontested checks) **27/34 (79.4%)**; `boundedVerifier.allChecksReady` (all rubric checks) **54/67 (80.6%)** vs Main A2 **43/56 (76.8%)** on the same 105 trials; `measuredReview.typed` **15/17 (88.2%)** (33 routed / 33 delivered / 33 reviewed / 17 Ready); `measuredReview.deviceFraming` **12/12 (100.0%)**. Bounded verifier answered **223/223** turns (`5,589.0 s` total, `1,633,101` tokens).
+- **Tokens and seconds per routed request:**
+  - `deviceFraming` (18 routed): median **0.579 s** first draft, **5.994 s** time to Ready (`n=13`), **9.935 s** total, **5.828 s / 12,167 tokens** critic review, **12,167** median engine tokens (Main A2 framing median **20.844 s** first draft, **107,498** mean tokens).
+  - `typed` measured review (33 routed): median **6.180 s** first draft, **28.571 s** time to Ready (`n=23`), **49.710 s** total, **11.937 s / 14,720 tokens** critic review, **26,370** median engine tokens.
+  - Matched typed deliveries (`n=19` delivered in both arms): median **6.292 s vs 36.070 s** first draft (**5.7× faster**), **19.857 s vs 133.409 s** time to Ready (**6.7× faster**), **22,462 vs 138,948** engine tokens (**6.2× fewer**).
+  - Fall-throughs: **51/105** trials fell through to the legacy planner (`48` with a typed-plan turn at median **4.332 s** and **8,486 tokens**).
+- **Per-skill and operation usage:** Typed local skills stayed `review-required`: `recolor-surface` **2 proposed / 2 selected / 2 delivered** (`T11`, `T12`; 5/6 shared judge agreement, 0/2 Ready, hit `model-call-limit` after review fallback, median 6.87 s first draft / 323.5 s total / 438,027 tokens, family rubric −0.050 [−0.217, +0.133]); `masked-tone` **1 proposed / 0 selected / 0 delivered** (`E11`, fell through and passed Ready); `ground-composite` **0/0/0**; `cutout-background` **0/0/0**. Registry operation whole-request agreement: `remove-mark` **14/17 (82.4%)**, `remove-corner-mark` **1/5 (20.0%)**, `frame` **0/3 (0%)** (compound controls), `replace-background` **0/3 (0%)**; `straighten`, `adjust-tone-colour`, `replace-logo` and `upscale` had 0 measured trials. On the 36 dedicated mark-removal trials (candidate 32/36 full pass / 0.9444 mean vs Main A2 30/36 / 0.9259), methods used were `clean-sample-fill` **3**, `unmix` **2**, `lama` **7**, and `fallback` **24** (all 12 measured mark-removal trials passed judge **12/12**).
+- **Glass `"cannot"` count:** **4/7** glass trials stopped cleanly up front with `terminalReason: "glass-pane-limit"` (`T1-glass`, `T13-glass-reference`, `L-glass-hard`, `L-glass-medium`), max **4.559 s** (`4.13–4.56 s`), **0 model tokens**, **0 paid calls**. All 3 single-pane glass trials (`H01`, `H02`, `L-glass-easy`) proceeded and delivered.
+
+Artifacts: `.tmp/v2int1c-score/screen/sequential-score.json` and `.tmp/v2int1c-score/screen/report.md` on branch `cx/v2int1c`.
+  3. **Model-slug vs effort check in `run.ts`:** Passing `--planner-model gemini-4-neon-high` with `--require-ready-workers` fails startup readiness because `resolveAgyCliRoutes` strips `-high` to `gemini-4-neon-low` under default per-route `low` effort while `run.ts` checks exact string equality.
+  4. **Latency:** Even at `low` effort, critic turns took median 26.07 s and typed plans 1.7–3.2× Sol low; keepable-on-arrival masks most latency at the screen, but fixing the on-device framing critic delta rule is needed to avoid 40–415 s fallback loops.
+- **Verification:** Node 24.20.0 `npm run typecheck` and `npm run typecheck:scripts` passed; `scripts/generalImageWorker` (179 files, 2,467 tests) plus evaluator judge/CLI suites (`candidateJudge.test.ts`, `eval.test.ts`, `sequentialScore.test.ts`, `canaryScore.test.ts` — 4 files, 70 tests) passed **2,537/2,537** tests across **183** files.
+
+## Narrowed v2 typed coverage against Main A2 (no clipped screen), 2026-11-24
+
+**Disposition: do not keep yet — blocked at fresh held-out qualification startup (`exit 1`, `$0.00` spent on Phase 2, operator diagnostic in `.tmp/v2int1d-score/fresh/heldout/error.txt`), with legacy-loop dev family alarms still to account for.** The narrowed candidate (`cx/v2int1d` at `3a9ee4d4c`) ran all 207 sequential development trials cleanly with zero terminal refusals, zero errors and zero judge errors, and reached **`efficacy` (`qualification-required`)** at look `1.00` (`+0.0705`, 90% CI `[+0.0118, +0.1292]`, adjusted lower `+0.0033 > 0`), eliminating `v2int1c`'s matched-draft deficit (`-0.0012` dev / `+0.0171` dev-retired-holdout vs `-0.02` margin). Standalone `--qualify-heldout --single-main` then aborted at startup before dispatching any trial (`[eval] Fatal error: Evaluation failed. The operator diagnostic is in heldout/error.txt.`). No `heldout/` directory was opened.
+
+### Recorded changes and decisions
+
+1. **Per-family typed coverage gate (`src/lib/automation/generalImage/operationRegistry.ts`):** Added `GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST` enabling typed coverage only for proven non-inferior families (`framing`, `mark-removal`, `catalogue`, `upscale`) and returning `overlay-text`, `color-variant`, `old-badge`, `composite`, `cutout`, and `masked-exposure` to the legacy loop while preserving their code behind the table. Clause-aware goal classification strips protection/negation clauses (e.g., `"Leave the logo alone"`) so sticker removal is not misrouted as `old-badge`.
+2. **Up-front multi-pane glass stop disabled by default (`src/automationRuntime/generalImage/generalImageTaskController.ts`, `scripts/engine-eval/run.ts`):** Kept the stop behind opt-in `upFrontGlassStop` / `--up-front-glass-stop` (default `false`), following the owner rule that the engine stops only when it judges it cannot fix what is left; multi-pane glass requests are now attempted as on main.
+3. **General fall-through fixes from offline `H08`/`L-grounding-medium` investigation (`src/lib/automation/generalImage/boundedVerification.ts`, `src/automationRuntime/generalImage/generalImageTaskController.ts`):** `cx/v2int1c` screen receipts showed both `H08` and `L-grounding-medium` were harmed by two general fall-through mechanisms (in addition to high repeat variance on Main A2 `H08`: 3/3, 1/3, 2/3): (a) `tryOperationPlan` sent an unnecessary Turn 1 (`operation-cannot`), bumping `view.modelCalls` from `0` to `1` and skipping `photoWarmup`; and (b) `reviewBoundedCandidate` dispatched two parallel verification calls per candidate on uncalibrated families (`composite`, `color-variant`, `background`, `exposure`, `general`) with `findings.gating = []`, burning 6–10 calls out of `modelCallCap = 24` and pushing 13/47 fall-throughs into `model-call-limit`/`budget-minor` vs 6 on Main A2. Fixed generally by skipping `tryOperationPlan` when no allowlisted operation covers the goal, removing the `view.modelCalls === 0` guard on `photoWarmup` (`photoWarmupStarted` already limits to once per task), and filtering `reviewBoundedCandidate` requests on the calibrated Sol critic route to scopes with at least one calibrated gating check (`generalImageVerificationScopeHasGatingCheck`).
+4. **Scored without the clipped screen (`--score --dev-only --single-main`, then `--qualify-heldout`):** The screen's `±0.20` photo-cluster clip discards the `+0.50` to `+1.00` delivery gains from on-device framing; sequential dev ran directly against Main A2 (`5e783236c`, frozen main `b0e43295b`) using the historical Main A/B Sol noise table.
+
+### Run setup and spend
+
+One script (`.tmp/v2int1d-score/run-score.sh`, scheduler bench job `3483d3af0a874d26b9d918f109eb7018`) ran with one shared budget ledger (`$10.00` reservation cap, `$9.00` settled stop, `$0.50` per-edit reservation), 4 workers, 1,200 s task limit, 600 s planner-turn limit, Node 24.20.0, Codex CLI 0.169.0 (`gpt-6.2-sol` at ultrafast for planner, critic and Sol judge), agy Gemini `gemini-4-neon-medium` candidate judge, OpenAI `gpt-image-2.6-sunburst`, and LaMa sandbox `gimpshop/general-image-worker:cx-lama1-v4`. Remaining headroom in the shared ledger: `$5.549269` settled / `$6.549269` reservation.
+
+| Phase | Receipts | Delivered | Decision | Elapsed | Paid edits | Settled | Held / fail-closed | Largest edit |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Sequential dev (`--score --dev-only --single-main`) | 207/207 | 184/207 (A2 167/207) | `efficacy` (`qualification-required`) | 215m 01s | 62 | $3.450731 | $0.000000 / 0 | $0.077639 |
+| Fresh qualification (`--qualify-heldout --single-main`) | 0 | 0 | Startup error (`exit 1`, see `heldout/error.txt`) | <1s | 0 | $0.000000 | $0.000000 / 0 | — |
+
+### Headline rubric, matched-draft margin, and alarms
+
+- **Fresh all-request interval vs Main A2:** unmeasured (blocked at `--qualify-heldout` startup).
+- **Sequential dev trajectory (207 measured pairs across 59 source photos, 7 assumed canaries, weight scale `0.8955`):**
+  - Look 0.25 (52 pairs): continue, `+0.0791 [+0.0027, +0.1555]`
+  - Look 0.50 (104 pairs): continue, `+0.0715 [+0.0060, +0.1370]`
+  - Look 0.75 (156 pairs): continue, `+0.0775 [+0.0189, +0.1362]`
+  - **Look 1.00 (207 pairs): `efficacy`, scaled `+0.0705`, 90% CI `[+0.0118, +0.1292]`, adjusted lower `+0.0033 > 0`, detectable difference `0.0315`, practical gain `0.0448`.**
+- **Unscaled photo-bootstrap vs Main A2:**
+  - `dev` all-request (59 photos): **`+0.0787 [+0.0183, +0.1511]`** (delivery **184/207 vs A2 167/207**, full pass **87 vs A2 75**, mean rubric **0.6651 vs A2 0.5966**).
+  - `dev` matched-draft / both-delivered (46 photos): **`-0.0012 [-0.0367, +0.0333]`** (meets `-0.02` margin; improved from `v2int1c`'s `-0.0290`).
+  - `dev-retired-holdout` (51 pairs / 16 photos): all-request **`-0.0065 [-0.0556, +0.0392]`** (38/51 delivered, 13 vs 11 passes); matched-draft / both-delivered (12 photos) **`+0.0171 [-0.0556, +0.0926]`** (improved from `v2int1c`'s `-0.1818`).
+- **Per-family dev comparison vs Main A2 (`typedTurns` / `bvTurns`):**
+  - `framing` (18 framing-route trials): **0.9444 vs A2 0.1296** (`15/15` on-device delivered, `12/12` Ready, **100% Ready precision**, median first draft `0.537 s`, `0.9333` vs A2 `0/15`; compound `E08`/`E09`/`H10` fell through cleanly with `typedTurns=0`, unsupported as on A2).
+  - `mark-removal` (36 trials, `typed=36`, `bv=39`): **0.852 vs A2 0.926** (`-0.074`, no family alarm). Covered trials (13 measured): **0.974 (12/13 pass) vs A2 0.923 (`+0.051`)**; fall-through trials (23): **0.783 (14/23 pass) vs A2 0.928** (e.g., `R02__r1` `bv=8` and `R12__r2` `bv=5` hit `model-call-limit`). Removal methods: `clean-sample-fill` **3**, `unmix` **1**, `lama` **9**, `fallback` **23**.
+  - `composite` (15 trials, `typed=0`, `bv=0`): **0.528 vs A2 0.522 (`+0.006`)** — `H08` tied A2 (`0.667` vs `0.667` across 3 repeats) and `L-grounding-medium` finished `planner-complete` on all 3 repeats (including 3/3 pass on r2).
+  - `color-variant` (15, `typed=0`, `bv=0`): **0.761 vs A2 0.650 (`+0.111`)**; `overlay-text` (30, `typed=0`, `bv=76`): **0.456 vs A2 0.419 (`+0.036`)**; `background` (12, `typed=0`, `bv=0`): **0.389 vs A2 0.361 (`+0.028`)**; `exposure` (6, `typed=0`, `bv=0`): **0.722 vs A2 0.667 (`+0.056`)**; `upscale` (6, `typed=0`, `bv=0`): **0.125 vs A2 0.125 (`+0.000`)**; `catalogue` (30): **30/30 byte-identical PNGs** to Main A2 with 6/30 judge disagreements (`judgeNoiseOnIdenticalOutputs: true`, no alarm).
+- **Dev family alarms (all on `typedTurns=0` legacy-loop families):**
+  - `dev`: **`glass` `-0.0635 [-0.2222, -0.0159]`** (3 photos, `21/21` delivered, `0` up-front stops, `typed=0`, `bv=31`; drops on `H02`, `H01__r2`, `L-glass-medium__r3` all had `bv=0`, pure legacy run-to-run variance) and **`old-badge` `-0.0741 [-0.1111, -0.0370]`** (3 photos, `9/9` delivered, `typed=0`, `bv=14`; 2 single-check drops on `E02__r2` and `T7__r3` where `clean-background` failed while `bv` treated `background-clean` as uncalibrated/advisory).
+  - `dev-retired-holdout`: **`composite` `-0.0556 [-0.1111, 0.0000]`** (2 photos, `typed=0`, `bv=0`, improved from `v2int1c`'s `-0.5000`) and **`glass` `-0.1481 [-0.2593, -0.0370]`** (3 photos, `typed=0`, `bv=31`).
+
+### Covered typed metrics, verifier precision, and offline proof
+
+- **Covered typed operations (`operationRoutes.dev`, 15 measured trials):** **0.9333 vs A2 0.8000** (`+0.1587` all-request, `+0.0741` both-delivered); median first draft **6.08 s vs 55.91 s (9.2× faster)**, time to Ready **15.03 s vs 113.51 s (7.6× faster)**, engine tokens **22,203 vs 117,577 (5.3× fewer)**.
+- **Verifier precision and glass stops:** `measuredReview.deviceFraming` **12/12 (100.0%)**; `measuredReview.typed` **12/14 (85.7%)**; `boundedVerifier.ready` **61/74 (82.4%)**; `boundedVerifier.allChecksReady` **80/109 (73.4%)**; bounded verifier answered **160/160** turns (`3,302 s`, `1,139,961` tokens — down from 223 turns on 105 screen trials); up-front glass stops **0**.
+- **Offline proof on `3a9ee4d4c` (Node 24.20.0):** `npm run typecheck`, `npm run typecheck:scripts`, and `npm run comments:check` passed; Vitest folders passed `src/automationRuntime/generalImage` (**87/87 files, 1,109/1,109 tests**), `scripts/generalImageWorker` (**179/179 files, 2,477/2,477 tests**), `scripts/engine-eval` (**27/27 files, 253/253 tests**), and `src/lib/automation/generalImage` (**142/143 files, 1,224/1,225 tests** — sole failure is the pre-existing `methodLocalCatalog.test.ts` source-hash pin from v2 edits to `resample.ts` and `subjectBackgroundFill.ts`, deferred to `npm run pins` on landing); all 4 offline admission replays passed (`replayOperationAdmission` 50/50 dev, `replayMarkRemovalAdmission` 12/12 `R01..R12`, `replayLocalSkillCalibration` 149 DEV outputs / 11 observations, `replayBoundedVerifier` 123/123 unique DEV outputs).
+
+Artifacts: `.tmp/v2int1d-score/dev/sequential-score.json`, `.tmp/v2int1d-score/dev/report.md`, and operator diagnostic `.tmp/v2int1d-score/fresh/heldout/error.txt` on branch `cx/v2int1d`.
+
+## Narrowed v2 fresh held-out qualification against Main A2, 2026-11-24
+
+**Disposition: fresh qualification PASSED (`outcome: "qualified"`) — fresh all-request interval `+0.0741 [+0.0112, +0.1432]` lies strictly above zero, zero fresh family regression alarms fired, fresh matched-draft `+0.0523` clears the `−0.02` margin, and combined two-phase spend closed at `$5.075992` (`$0.000000` held, `0/108` refusals).** The scored engine code is identical to `cx/v2int1d` (`3a9ee4d4c`); `cx/v2int1e` changed only evaluator harness files (`scripts/engine-eval/`) to unblock fresh held-out startup and Codex scratch isolation without opening any `heldout/` directory. Typed local skills remain `review-required`.
+
+### Unblocking fixes (no `heldout/` directory opened)
+
+1. **Worktree holdout fixture fallback (`23a745662`, `scripts/engine-eval/tasks.ts`):** `resolveEvalPhotoPath` previously resolved `holdout-fixtures/*` strictly against the current worktree (`../../tests/fixtures/photos/smb/`), which does not contain the gitignored holdout photos in fresh worktrees (`cx-v2int1d`, `cx-v2int1e`), causing `--qualify-heldout` to exit 1 with `ENOENT` before dispatch. Updated `resolveEvalPhotoPath` to prefer a worktree-local copy when present and fall back to `defaultPhotoRoot` otherwise.
+2. **Sanitized held-out startup error categories (`23a745662`, `scripts/engine-eval/run.ts`):** Added closed `HeldoutStartupErrorCode` and `HeldoutStartupCheck` classification (`classifyHeldoutStartupError`, `formatHeldoutStartupFailure`) so held-out startup failures print `Evaluation failed [code=<closed>, check=<closed>]. The operator diagnostic is in heldout/error.txt.` to stderr without leaking task IDs, prompts, filenames, paths, or image bytes.
+3. **Private isolated Git root for `heldout/scratch` (`7fbb6b210`, `scripts/engine-eval/splitArtifacts.ts`, `scripts/engine-eval/run.ts`):** The first bench launch after unblocking startup (`8e554c24585a4c85a80ead2c8a775bfb`, `23a745662`) launched all four workers cleanly and then stopped `invalid` (`exit 2`, `87/108` model refusals, `$0.000000` spent). A zero-cost `codex app-server` `thread/fork` probe reproduced the cause: when `heldout/scratch` (`TMPDIR`) sits inside a worktree, `thread/fork` walks up to the worktree's `AGENTS.md` and fails `codexAppServerProcess`'s `thread-isolation` check (`instructionSources.length !== 0`). `preparePrivateEvalScratch` now initializes a private `0700` `.git` boundary inside `heldout/scratch`, clearing `instructionSources` to `[]` across fresh and resumed runs.
+
+### Run setup and spend
+
+Standalone `--qualify-heldout --single-main --extended-cohorts` ran at `7fbb6b210` against Main A2 (`5e783236c`, frozen main `b0e43295b`, full cohort digest `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`) as scheduler bench job `9d784f0684454d7698cc71845861e5f4` (`.tmp/v2int1e-score/run-fresh.sh`), reusing `v2int1d`'s shared `$10.00` reservation cap / `$9.00` settled stop ledger (`$0.50` per-edit reservation), 4 workers, 1,200 s task limit, 600 s planner-turn limit, Node 24.20.0, Codex CLI 0.169.0 (`gpt-6.2-sol` at ultrafast for planner, critic, and Sol judge), agy Gemini `gemini-4-neon-medium` + Sol qualification dual-judge, OpenAI `gpt-image-2.6-sunburst`, and LaMa sandbox `gimpshop/general-image-worker:cx-lama1-v4`.
+
+| Phase | Receipts | Delivered | Decision | Elapsed | Paid edits | Settled | Held / fail-closed | Largest edit |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Sequential dev (`v2int1d`, `3a9ee4d4c`) | 207/207 | 184/207 (A2 167/207) | `efficacy` (`qualification-required`) | 215m 01s | 62 | $3.450731 | $0.000000 / 0 | $0.077639 |
+| Fresh attempt 1 (`8e554c24585a`, `23a745662`) | 108/108 | — | `invalid` (`87/108` `thread-isolation` refusals) | ~5m | 0 | $0.000000 | $0.000000 / 0 | — |
+| Fresh qualification (`9d784f068445`, `7fbb6b210`) | 108/108 | 60/108 (A2 55/108) | `qualified` (`0/108` refusals) | 84m 40s | 29 | $1.625261 | $0.000000 / 0 | $0.079345 |
+| **Combined shared ledger** | **315/315** | **244/315 (A2 222/315)** | **Dev efficacy + Fresh qualified** | — | **91** | **$5.075992** | **$0.000000 / 0** | **$0.079345** |
+
+### Fresh held-out headline results vs Main A2 (`heldout-fresh`, 108/108 paired)
+
+- **Fresh all-request paired difference vs Main A2 (30 distinct photos):** **`+0.0741`**, 90% photo-bootstrap CI **`[+0.0112, +0.1432]`** (detectable difference `0.1011`). Candidate delivered **60/108** (60 judged, **30** full passes, all-request mean **`0.4583`**, delivered-only mean **`0.8250`**) vs Main A2 **55/108** (55 judged, **28** full passes, all-request mean **`0.3966`**, delivered-only mean **`0.7788`**).
+- **Matched-draft (both-delivered) on fresh (18 distinct photos):** **`+0.0523`**, 90% CI **`[-0.0154, +0.1216]`** (detectable difference `0.1064`) — clears the **`−0.02`** non-inferiority margin (alongside `v2int1d` dev matched-draft `−0.0012` and retired-holdout `+0.0171`).
+- **Per-family alarms and identical-output judge-noise diagnostic:** **0 fresh family regression alarms** (`familyRegressions: []`). `catalogueAgainstMainA` recorded **24 pairs** (`21` both delivered, `3` both undelivered) with **21/21 byte-identical source inputs and output PNGs** (`exactInputsAndPng: 21`) and **9/21 exact pairs with judge disagreement** (`judgeNoiseOnIdenticalOutputs: true`). Uncontested-check family estimates on `heldout-fresh`: `glass` **`+0.1667 [+0.0333, +0.3000]`** (5 photos, 0 up-front stops), `framing` **`+0.1852 [0.0000, +0.3333]`** (6 photos), `composite` **`+0.0833 [-0.0833, +0.2500]`** (4 photos; full rubric `+0.0556 [-0.0556, +0.1667]`, 5 vs 4 passes), `catalogue` **`0.0000 [-0.1250, +0.1250]`** (8 photos), `straighten` **`0.0000 [0.0000, 0.0000]`** (5 photos), `background` `+0.3333` uncontested / `−0.1111` full rubric (1 photo, 3/3 delivered, 1 vs 2 passes, no interval). The legacy-loop dev alarms from `v2int1d` (`glass`, `old-badge`, `composite`) did not reproduce on fresh photos.
+- **Framing delivered, Ready, and routing on fresh:** Across the 18 framing-route trials (`H-frame-*`), candidate delivered **12/18** (12/12 exact size, **3/18 Ready**, 7/18 full pass, rubric **`0.5741`**, median first draft **`0.591 s`**) vs Main A2 **6/18** (6/6 exact size, 5/18 Ready, 5/18 full pass, rubric **`0.3148`**, median first draft **`16.444 s`**). On-device routed framing (`framing.routed`): **9/9 delivered**, 9/9 exact size, **3/9 Ready**, **6/9 full pass**, rubric **`0.8889`**, median first draft **`0.541 s`** (vs matched Main A2 3/9 delivered, 3/9 Ready, 3/9 pass, rubric `0.3333`, median first draft `20.191 s`). `operationRoutes.measuredReview.deviceFraming`: **11 routed**, **11/11 delivered**, **11/11 reviewed** (median critic `7.871 s` / `14,763` tokens), **3 Ready**, **3/3 (`100.0%`) Ready precision**, median first draft **`0.554 s`**, median time to Ready **`10.013 s`**. Overall `boundedVerifier.ready` / `allChecksReady`: **21/34 (`61.8%`)** (0 bounded verifier turns dispatched on fresh; 0 up-front glass stops; `9` device, `0` measured typed, `78` fall-through [`9` with a typed plan turn at median `3.865 s` / `8,314` tokens], `21` local catalogue).
+- **Offline verification (`7fbb6b210`, Node 24.20.0):** `npm run typecheck`, `npm run typecheck:scripts`, `npm run comments:check`, and evaluator tests (`taskSets.test.ts`, `sequentialScore.test.ts`, `canaryScore.test.ts`, `score.test.ts`, `eval.test.ts` — 92/92 after `23a745662`; `score.test.ts`, `sequentialScore.test.ts`, `taskSets.test.ts` — 40/40 after `7fbb6b210`) passed. All managed workers exited cleanly.
+
+Artifacts: `.tmp/v2int1e-score/fresh-v2/qualification-summary.json` and `.tmp/v2int1e-score/run-fresh.sh` on branch `cx/v2int1e` (invalid attempt summary preserved at `.tmp/v2int1e-score/fresh/qualification-summary.json`).

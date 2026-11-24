@@ -48,6 +48,18 @@ Keep the output directory and budget ledger together. A changed revision, protoc
 
 To register a new main pair after the scored engine changes, omit `--baseline-noise`, `--heldout-gemini-replay` and `--agy-judge`. Run `--score` twice in separate output directories with a **single** shared ledger. Omit `--baseline` for Main A and pass A’s `score.json` as `--baseline` for Main B. Create a private `heldout/` directory with mode 0700 and pass `--budget-ledger /absolute/path/heldout/noise-budget.json` to both invocations. Use `--budget-scope main-a` and `--budget-scope main-b` respectively. The authorized cap applies to combined settled and in-flight reservations across both runs. An OpenAI provider charge above a reservation invalidates the run and prevents further dispatch. See the ledger for the upstream cost-limit constraint.
 
+## Extended main pair
+
+Use `--extended-cohorts --removal-dev "$MARKED_DEV" --agy-judge` to include the six development framing requests, twelve marked development photos and six operator-owned fresh framing requests. Both arms run every eligible case three times. The frozen main registration commit changes only the evaluator and its task definitions. It uses the same development judge policy as the candidate and saves both judge verdicts for fresh results. Exact judge inputs may reuse verdicts through the shared cache.
+
+Use the same extended cohort arguments, both score archives and the pinned `--comparison-main` for the candidate. Run `--screen`, then `--score` for sequential development. After efficacy, `--qualify-heldout` starts a standalone run from the same candidate commit. It verifies the frozen main arms and uses the embedded fresh verdicts. The operator can share `qualification-summary.json` from the run parent. It contains cohort and family statistics, measured route costs and the catalogue identity audit.
+
+Main A2 is registered for engine `b0e43295ba774388f6318af8c9f5652271385261` using evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015` at local ref `refs/engine-eval/baselines/v2fix1b`. Its archive is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The protocol SHA-256 is `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, the development fixture digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the full fixture digest is `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`. Wait for a valid Main B2 `score.json` with the same identities before using the comparison pair. See [the registration receipt](ledger.md#current-main-expanded-registration-2026-11-23).
+
+The registered `MARKED_DEV` is `cx-v2phase2b/removal-dev` and the registered `NEAR_MISS_ROOT` is `codex/out/engbench18b.report`, both relative to `/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad`. Use those paths when reproducing the fixture digest.
+
+Main B2's partial report is at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. The seven-hour cutoff stopped it at 83 of 228 development receipts, and it produced no `score.json`. A complete Main B2 registration on the same protocol is still required.
+
 ## Weekly canary regression check
 
 Run on the revision under test from a clean worktree. Set `BASELINE4_REPORT` and `BASELINE5_REPORT` to the saved report roots, `WEEKLY_OUT` to a fresh local path and `WEEKLY_CAP_MICROS` to the authorized cap. Use the original near-miss drafts and fixtures. The command uses the frozen comparison pair so it can detect a regression after the engine on main changes.

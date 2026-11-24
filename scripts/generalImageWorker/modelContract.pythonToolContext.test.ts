@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
-import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_MATTING_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
+import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_MATTING_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import { prepareGeneralImageModelContract } from './modelContract';
 import { describeGeneralImagePythonToolOverview, describeGeneralImagePythonTools } from './pythonToolCatalog';
 import { GENERAL_IMAGE_CONTACT_SHADOW_HELPER_REVISION, GENERAL_IMAGE_DEFRINGE_HELPER_REVISION, GENERAL_IMAGE_HARMONIZE_HELPER_REVISION } from './pythonPreludes';
@@ -13,6 +13,27 @@ function request(): GeneralImageModelRequest {
 }
 
 describe('qualified Python helper model discovery', () => {
+  it('offers bounded inpainting for small textured removals on the qualified image only', () => {
+    const goal = 'Remove the red promotional text printed across the metal photo.';
+    const base = { imageId: tools.imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION };
+    const ordinary = { ...request(), goal };
+    bindGeneralImagePythonToolContext(ordinary, qualifiedGeneralImagePythonTools(base), () => true);
+    expect(modelMetadata(prepareGeneralImageModelContract(ordinary)).pythonTools)
+      .not.toHaveProperty('inpaintLocalRegion');
+
+    const candidate = { ...ordinary };
+    const inpaint = qualifiedGeneralImagePythonTools({ ...base, inpaintRegion: GENERAL_IMAGE_INPAINT_HELPER_REVISION });
+    bindGeneralImagePythonToolContext(candidate, inpaint, () => true);
+    const contract = prepareGeneralImageModelContract(candidate);
+    expect(modelMetadata(contract).pythonTools.inpaintLocalRegion.revision).toBe(GENERAL_IMAGE_INPAINT_HELPER_REVISION);
+    expect(modelText(contract)).toContain('use inpaint_local_region on the verified removal mask');
+    expect(contract.schema).toEqual(prepareGeneralImageModelContract(ordinary).schema);
+
+    const spent = { ...candidate, remainingExperiments: 0 };
+    bindGeneralImagePythonToolContext(spent, inpaint, () => true);
+    expect(modelText(prepareGeneralImageModelContract(spent))).not.toContain('use inpaint_local_region on the verified removal mask');
+  });
+
   it('keeps the default contract unchanged for absent context, forged JSON claims and cloned planner objects', () => {
     const input = request(), baseline = prepareGeneralImageModelContract(input);
     expect(modelMetadata(baseline)).not.toHaveProperty('pythonTools');

@@ -38,7 +38,7 @@ function inverse(transform: GeneralImageFrameTransform, source: Size, output: Si
 }
 
 /** The same placement renders the draft, its comparison reference, and the native Keep. */
-export function renderGeneralImageFrame(source: RgbaImage, output: Size, transform: GeneralImageFrameTransform, matte: { size: Size; alpha: Uint8Array } | null, strip = { y: 0, height: output.height }): Uint8Array {
+export function renderGeneralImageFrame(source: RgbaImage, output: Size, transform: GeneralImageFrameTransform, matte: { size: Size; alpha: Uint8Array } | null, strip = { y: 0, height: output.height }, padding?: readonly [number, number, number]): Uint8Array {
   const result = new Uint8Array(output.width * strip.height * 4);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
   const taps = Math.max(1, Math.min(4, Math.ceil(Math.max(Math.hypot(a, c), Math.hypot(b, d)) - 1e-9)));
@@ -79,9 +79,9 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
       const alpha = totals[3]! / (taps * taps);
       for (let channel = 0; channel < 3; channel++) {
         const linear = totals[channel]! / (taps * taps);
-        result[dst + channel] = encodeLinear(matte ? linear + 1 - alpha : alpha > 0 ? linear / alpha : 0);
+        result[dst + channel] = encodeLinear(padding ? linear + SRGB8_TO_LINEAR[padding[channel]!]! * (1 - alpha) : matte ? linear + 1 - alpha : alpha > 0 ? linear / alpha : 0);
       }
-      result[dst + 3] = matte ? 255 : Math.round(alpha * 255);
+      result[dst + 3] = matte || padding ? 255 : Math.round(alpha * 255);
     }
   }
   return result;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { GENERAL_IMAGE_FAILURE_HELP_COPY, generalImageAttentionSentence, generalImageFailureHelp } from './generalImageFailureHelp';
 import { GENERAL_IMAGE_FAILURE_CAUSE_COPY, GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN, GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
@@ -51,6 +52,12 @@ function makeView(overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTa
 }
 
 describe('generalImageFailureHelp', () => {
+  it('shows the measured glass limit and offers to change the request', () => {
+    const view = makeView({ phase: 'unsupported', terminalReason: 'glass-pane-limit' });
+    expect(generalImageAttentionSentence(view, null)).toBe(GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes);
+    expect(generalImageFailureHelp(view, { selected: null, canRetry: true, canRetryExpired: false, canTryOnDevice: true }))
+      .toMatchObject({ sentence: GENERAL_IMAGE_OPERATION_COPY.multipleGlassPanes, action: 'change-request' });
+  });
   it('maps refused or unsupported requests to one plain sentence and Change the Request without raw provider text', () => {
     const unsupported = generalImageFailureHelp(
       makeView({ phase: 'unsupported', error: 'RAW_OPENAI_SAFETY_SYSTEM_REJECT' }),

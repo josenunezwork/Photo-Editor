@@ -1,4 +1,6 @@
+import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
+import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { GENERAL_IMAGE_UPSCALE_COPY, verifyGeneralImageUpscaleKeep, type GeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
@@ -48,7 +50,7 @@ import {
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import {
   isGeneralImageWholePhotoFlag,
-  isWholePhotoEngineRegionCoverage,
+  isWholePhotoEngineRegionCoverage, measureMaskEditableFraction,
   resolveGeneralImageAreaOrigin,
   verifyGeneralImageLocalProgramKeepScope,
   type GeneralImageAreaOrigin,
@@ -85,7 +87,7 @@ import { renderTextToPixels } from '@/lib/text/text';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
 import type { PreparedNativeStage } from './generalImageNativeStage';
-import { stageGeneralImageNativeAdjustment, nativeAdjustmentRetainedLayerBytes, prepareGeneralImageNativeAdjustmentResources, type GeneralImageNativeAdjustmentLayer, type NativeAdjustmentMaskResource } from './generalImageNativeAdjustmentStage';
+import { captureNativeStageAddedState, stageGeneralImageNativeAdjustment, nativeAdjustmentRetainedLayerBytes, prepareGeneralImageNativeAdjustmentResources, type GeneralImageNativeAdjustmentLayer, type NativeAdjustmentMaskResource } from './generalImageNativeAdjustmentStage';
 import type { GeneralImageNativeAdjustmentStageInput } from '@/lib/automation/generalImage/nativeAdjustmentStepTypes';
 import { generalImageBindingMatches, generalImageDimensionsAreAdmissible, generalImageOverlayPixelsAreSparseAsync, generalImagePixelsAreAdmissible, generalImageSignalIsLive } from './generalImageCanvasSafety';
 
@@ -1133,6 +1135,20 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     }
   };
   return Object.freeze({
+    readOperationCrop: async (binding: GeneralImageSourceBinding, crop: AreaEditRect, signal: AbortSignal) => {
+      const source = liveCapture(binding);
+      if (!source || !generalImageSignalIsLive(signal) || areaCaptures.has(binding) || bindingCanonicalRegionKeys.has(binding)
+        || ![crop.x, crop.y, crop.width, crop.height].every(Number.isSafeInteger)
+        || crop.x < 0 || crop.y < 0 || crop.width < 1 || crop.height < 1
+        || crop.width > GENERAL_IMAGE_REMOVAL_MAX_CROP || crop.height > GENERAL_IMAGE_REMOVAL_MAX_CROP
+        || crop.x + crop.width > source.target.width || crop.y + crop.height > source.target.height) return null;
+      try {
+        const pixels = await createDocumentRectReaderAsync(source.compositor, source.target, signal)(crop);
+        return generalImageSignalIsLive(signal) && liveCapture(binding) ? pixels : null;
+      } catch {
+        return null;
+      }
+    },
     // ── 4. Source Capture ─────────────────────────────────────────────────────
     capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {
       if (!generalImageSignalIsLive(signal)) return null;
@@ -1669,6 +1685,14 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let verifiedWholePhotoFlag: GeneralImageWholePhotoFlag | null = null;
         let verifiedLocalProgramScope: GeneralImageLocalProgramKeepScope | null = null;
         const frameSize = frameKeep?.requestedSize ?? { width: target.width, height: target.height };
+        const maskedTone = frameKeep?.operationRaster?.maskedTone;
+        if (maskedTone && (!sameFrameSize(frameSize, target) || !sameFrameSize(maskedTone.size, frameKeep!.transform.source)
+          || maskedTone.mask.length !== maskedTone.size.width * maskedTone.size.height || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(maskedTone.mask, maskedTone.mask.length))
+          || !maskedTone.mask.some(value => value !== 0)
+          || !Number.isSafeInteger(maskedTone.exposureMilliEv) || maskedTone.exposureMilliEv === 0
+          || frameKeep!.operationRaster!.steps.length !== 0 || frameKeep!.operationRaster!.tone.length !== 0)) {
+          return Object.freeze({ status: 'invalid' as const });
+        }
         if (frameKeep !== undefined) {
           const source = capturePixels.get(binding);
           if (requiresCanonicalRegion || upscaleKeep || form !== 'replacement' || !source || wholePhotoScope || localProgramKeep
@@ -1750,7 +1774,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let layerOffset: { x: number; y: number } = { x: 0, y: 0 };
         let publishedForm: GeneralImagePublicationForm = form;
 
-        if (frameKeep !== undefined) {
+        if (frameKeep !== undefined && maskedTone) {
+          candidate = new Uint8Array(0);
+          publishedForm = 'overlay';
+          layerWidth = target.width;
+          layerHeight = target.height;
+        } else if (frameKeep !== undefined) {
           const fullWidth = target.width, fullHeight = target.height;
           try {
             const native = new Uint8Array(checkedRgba8BufferByteLength(fullWidth, fullHeight));
@@ -1763,14 +1792,26 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
               native.set(strip, y * fullWidth * 4);
             }
             const source = { width: fullWidth, height: fullHeight, data: native };
-            const matte = generalImageRetainedFrameMatte(frameKeep);
-            candidate = new Uint8Array(checkedRgba8BufferByteLength(frameSize.width, frameSize.height));
-            const renderRows = Math.max(1, Math.floor(65_536 / frameSize.width));
-            for (let y = 0; y < frameSize.height; y += renderRows) {
-              const strip = { y, height: Math.min(renderRows, frameSize.height - y) };
-              candidate.set(renderGeneralImageFrame(source, frameSize, frameKeep.transform, matte, strip), y * frameSize.width * 4);
-              await yieldCanvasHostSlice();
+            if (frameKeep.operationRaster) {
+              const { renderRetainedOperationRaster } = await import('@/lib/automation/generalImage/operationPlanRunner');
               if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              const rendered = renderRetainedOperationRaster(source, frameKeep.operationRaster);
+              if (!sameFrameSize(rendered, frameSize)) return Object.freeze({ status: 'invalid' as const });
+              candidate = rendered.data;
+            } else if (frameKeep.localRaster) {
+              const { renderRetainedLocalPhotoFrame } = await import('@/lib/automation/generalImage/localFrameRunner');
+              if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              candidate = renderRetainedLocalPhotoFrame(source, frameSize, frameKeep);
+            } else {
+              const matte = generalImageRetainedFrameMatte(frameKeep);
+              candidate = new Uint8Array(checkedRgba8BufferByteLength(frameSize.width, frameSize.height));
+              const renderRows = Math.max(1, Math.floor(65_536 / frameSize.width));
+              for (let y = 0; y < frameSize.height; y += renderRows) {
+                const strip = { y, height: Math.min(renderRows, frameSize.height - y) };
+                candidate.set(renderGeneralImageFrame(source, frameSize, frameKeep.transform, matte, strip), y * frameSize.width * 4);
+                await yieldCanvasHostSlice();
+                if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
+              }
             }
           } catch {
             return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });
@@ -2083,14 +2124,46 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
 
         if (!generalImageSignalIsLive(signal)) return Object.freeze({ status: 'cancelled' as const });
         if (!generalImageBindingMatches(binding, useEditorStore.getState().document, environment.generation())) return Object.freeze({ status: 'stale' as const });
-        const layer = createRasterLayer({
+        const rasterLayer = createRasterLayer({
           name: sanitizeFileName(name.trim() || 'General image candidate'),
           width: layerWidth,
           height: layerHeight,
           offset: layerOffset,
         });
+        const maskedToneNode = maskedTone && mapCreativeAssignmentTreatmentV1(
+          { kind: 'exposure', exposureMilliEv: maskedTone.exposureMilliEv }, `${rasterLayer.id}-exposure`,
+        );
+        if (maskedTone && !maskedToneNode) return Object.freeze({ status: 'invalid' as const });
+        const layer = maskedToneNode ? {
+          ...createAdjustmentLayer({ name: rasterLayer.name, width: layerWidth, height: layerHeight,
+            adjustmentSelection: 'ignore', effects: [maskedToneNode] }),
+          hasMask: true,
+        } : rasterLayer;
+        const retainedMask = maskedTone ? maskedTone.mask.slice() : null;
+        const maskedLayers: readonly CompositionLayer[] = maskedTone && retainedMask ? [{
+          layer, pixels: null, mask: null,
+          maskResource: {
+            retained: [{ key: retainedMask, bytes: retainedMask.byteLength }],
+            readCoverage: () => {
+              const coverage = new Float32Array(layerWidth * layerHeight);
+              for (let y = 0; y < layerHeight; y++) {
+                const sourceY = Math.min(maskedTone.size.height - 1, Math.floor((y + 0.5) * maskedTone.size.height / layerHeight));
+                for (let x = 0; x < layerWidth; x++) {
+                  const sourceX = Math.min(maskedTone.size.width - 1, Math.floor((x + 0.5) * maskedTone.size.width / layerWidth));
+                  coverage[(layerHeight - y - 1) * layerWidth + x] = retainedMask[sourceY * maskedTone.size.width + sourceX]! / 255;
+                }
+              }
+              return coverage;
+            },
+          },
+        }] : [];
+        for (const tone of frameKeep?.operationRaster?.tone ?? []) {
+          const node = mapCreativeAssignmentTreatmentV1(tone, `${layer.id}-${tone.kind}`);
+          if (!node) return Object.freeze({ status: 'invalid' as const });
+          layer.effects.push(node);
+        }
         // A full replacement hides source roots so transparent output pixels are not refilled; an area overlay keeps roots visible.
-        const hiddenSource = publishedForm === 'replacement' ? { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) } : target;
+        const hiddenSource = publishedForm === 'replacement' && !maskedTone ? { ...target, layers: target.layers.map(sourceLayer => sourceLayer.parentId === null ? { ...sourceLayer, visible: false } : sourceLayer) } : target;
         // Scale canvas metadata with the regular geometry plan. The hidden source layers retain their native resources.
         const metadataSource = upscaleKeep || frameKeep && !sameFrameSize(target, frameSize)
           ? { ...target, layers: [], activeLayerId: null } : null;
@@ -2107,7 +2180,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           beforeDocument: target,
           predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft) + selectionGrowth,
           historyBytes: historyBefore.estimatedMemoryBytes,
-          additionalCommandHistoryBytes: candidate.byteLength,
+          additionalCommandHistoryBytes: candidate.byteLength + (retainedMask?.byteLength ?? 0),
         });
         if (!admission.admitted) return Object.freeze({ status: 'failed' as const });
         if (geometry && metadataSource) {
@@ -2127,13 +2200,15 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           if (
             !generalImageSignalIsLive(signal)
             || bridge !== initialBridge
-            || (!installPixelsAsync && !installPixelsSync)
+            || (!maskedTone && !installPixelsAsync && !installPixelsSync)
             || !sourceIsCurrent(capture, live, compositor, environment.generation())
             || !generalImageBindingMatches(binding, live.document, environment.generation())
           ) {
             throw new Error('General image candidate lost its checked publication boundary.');
           }
-          const installed = installPixelsAsync
+          const installed = maskedTone
+            ? installCompositionResources(bridge, maskedLayers)
+            : installPixelsAsync
             ? await installPixelsAsync.call(bridge, layer, layerWidth, layerHeight, candidate, {
                 signal,
                 onProgress: (fraction) => emitKeepProgress(0.8 + 0.2 * fraction),
@@ -2146,6 +2221,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         };
         const redo = () => {
           const bridge = useEditorStore.getState().resourceBridge;
+          if (maskedTone) {
+            if (!bridge || !installCompositionResources(bridge, maskedLayers)) throw new Error('Masked adjustment could not restore its checked resource.');
+            installedBridgeRef.current = bridge;
+            return;
+          }
           const installPixels = bridge?.installLayerPixelsChecked;
           if (!installPixels || installPixels.call(bridge, layer, layerWidth, layerHeight, candidate) !== true) {
             throw new Error('General image candidate could not restore its checked resource.');
@@ -2157,6 +2237,10 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           dispose();
           return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'failed' as const });
         }
+        const maskVerified = maskedTone
+          ? captureNativeStageAddedState(compositor, initialBridge, maskedLayers.map(item => ({ ...item, kind: 'added' as const })))
+          : null;
+        if (maskedTone && !maskVerified) { dispose(); return Object.freeze({ status: 'failed' as const }); }
         const installedResources = compositor.captureLayerResourceWitness(layer.id, layerWidth, layerHeight);
         if (!installedResources) { dispose(); return Object.freeze({ status: 'failed' as const }); }
         const beforeCommit = useEditorStore.getState();
@@ -2165,6 +2249,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || !sourceIsCurrent(capture, beforeCommit, compositor, environment.generation())
           || environment.compositor() !== compositor || environment.generation() !== capture.generation
           || !compositor.layerResourceWitnessMatches(installedResources)
+          || maskedTone && !maskVerified?.()
           || !generalImageBindingMatches(binding, beforeCommit.document, environment.generation())) { dispose(); return Object.freeze({ status: 'stale' as const }); }
         const label = upscaleKeep ? GENERAL_IMAGE_UPSCALE_COPY.keepHistory : 'Keep general image candidate';
         let commitAttempted = false;
@@ -2176,7 +2261,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             draft,
             redo,
             undo: () => useEditorStore.getState().resourceBridge?.disposeLayer(layer.id),
-            bytes: candidate.byteLength,
+            bytes: candidate.byteLength + (retainedMask?.byteLength ?? 0),
             options: mutation,
             scope: keepScope,
           });
@@ -2188,7 +2273,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             && published.history.undoStack.includes(command) && !historyBefore.undoStack.includes(command)
             && published.document.layers.some(publishedLayer => publishedLayer.id === layer.id)
             && published.resourceBridge === initialBridge && published.documentReplacementEpoch === initial.documentReplacementEpoch
-            && environment.compositor() === compositor && environment.generation() === capture.generation
+            && environment.compositor() === compositor && environment.generation() === capture.generation && (!maskedTone || maskVerified?.())
             && sourceResourcesMatch(capture, target) && compositor.layerResourceWitnessMatches(installedResources)) {
             const sourceKey = sourceKeyFor(published, compositor, environment.generation());
             if (!sourceKey) return Object.freeze({ status: 'uncertain' as const });

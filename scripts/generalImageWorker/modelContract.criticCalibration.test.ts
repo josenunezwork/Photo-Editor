@@ -3,6 +3,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImag
 import { bindGeneralImagePythonToolContext, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 import {
   GENERAL_IMAGE_MINIMUM_VISIBLE_CHANGE,
+  evaluateGeneralImageGeometryReview,
   evaluateGeneralImageMinimumVisibleChange,
   prepareGeneralImageModelContract,
   validateGeneralImageModelProposal,
@@ -455,5 +456,353 @@ describe('intent-calibrated critic instructions and per-crop checklists', () => 
       expect(guidance.toLowerCase()).not.toContain('never write "watermark"');
       expect(guidance.toLowerCase()).not.toContain('avoid the word');
     }
+  });
+});
+
+describe('framing, geometry, and cross-grid review-before-Ready', () => {
+  const framingSource = { id: 'source', name: 'product.jpg', role: 'source' as const, width: 1000, height: 1000 };
+  const full1000Source = { assetId: 'source', role: 'source' as const, width: 1000, height: 1000, dataUrl: 'data:image/png;base64,c291cmNl' };
+
+  const recordedFramingCases = [
+    {
+      id: 'D-frame-padding',
+      goal: 'Give it a 1200 × 900 landscape crop.',
+      outputWidth: 1200,
+      outputHeight: 900,
+      candPreview: { assetId: 'candidate-1', role: 'candidate' as const, width: 1024, height: 768, dataUrl: 'data:image/png;base64,Y2FuZA==' },
+      gridChanged: true,
+      geometricTransform: true,
+      backdropReplaced: false,
+      checks: ['framing', 'framed-detail-preserved'] as const,
+      summary: 'Framed the base cover to a 1200 × 900 landscape layout with balanced white side padding.',
+    },
+    {
+      id: 'D-frame-large-white',
+      goal: 'Make it 2000 × 2000 on white.',
+      outputWidth: 2000,
+      outputHeight: 2000,
+      candPreview: { assetId: 'candidate-1', role: 'candidate' as const, width: 1024, height: 1024, dataUrl: 'data:image/png;base64,Y2FuZA==' },
+      gridChanged: true,
+      geometricTransform: true,
+      backdropReplaced: true,
+      checks: ['framing', 'framed-detail-preserved'] as const,
+      summary: 'Centered the mailbox on a 2000 × 2000 pure white canvas with original details intact.',
+    },
+    {
+      id: 'D-frame-portrait',
+      goal: 'Make it a 4:5 portrait. Center the product. Resize to 800 × 1000.',
+      outputWidth: 800,
+      outputHeight: 1000,
+      candPreview: { assetId: 'candidate-1', role: 'candidate' as const, width: 800, height: 1000, dataUrl: 'data:image/png;base64,Y2FuZA==' },
+      gridChanged: true,
+      geometricTransform: true,
+      backdropReplaced: false,
+      checks: ['framing', 'framed-detail-preserved'] as const,
+      summary: 'Resized the photo to an 800 × 1000 4:5 portrait with the mailbox centered.',
+    },
+    {
+      id: 'D-frame-extend',
+      goal: 'Extend the background to fill a square. Make it 1000 × 1000.',
+      outputWidth: 1000,
+      outputHeight: 1000,
+      candPreview: { assetId: 'candidate-1', role: 'candidate' as const, width: 1000, height: 1000, dataUrl: 'data:image/png;base64,Y2FuZA==' },
+      gridChanged: false,
+      geometricTransform: true,
+      backdropReplaced: false,
+      checks: ['framing', 'framed-detail-preserved'] as const,
+      summary: 'Extended the plain backdrop to a balanced 1000 × 1000 square frame.',
+    },
+    {
+      id: 'D-frame-square',
+      goal: 'Make it square. Center the product with even margins.',
+      outputWidth: 1000,
+      outputHeight: 1000,
+      candPreview: { assetId: 'candidate-1', role: 'candidate' as const, width: 1000, height: 1000, dataUrl: 'data:image/png;base64,Y2FuZA==' },
+      gridChanged: false,
+      geometricTransform: true,
+      backdropReplaced: false,
+      checks: ['framing', 'framed-detail-preserved'] as const,
+      summary: 'Centered the locker in a square frame with balanced margins and intact logo.',
+    },
+    {
+      id: 'D-frame-gray',
+      goal: 'Change the background to light gray.',
+      outputWidth: 1000,
+      outputHeight: 1000,
+      candPreview: { assetId: 'candidate-1', role: 'candidate' as const, width: 1000, height: 1000, dataUrl: 'data:image/png;base64,Y2FuZA==' },
+      gridChanged: false,
+      geometricTransform: false,
+      backdropReplaced: true,
+      checks: ['background-replaced', 'subject-preserved', 'subject-edge'] as const,
+      summary: 'Changed the white studio background to a uniform light gray while keeping the mailbox crisp.',
+    },
+  ] as const;
+
+  function makePreservationAccept(
+    checkIds: readonly string[],
+    summary: string,
+    shape: 'sol' | 'gemini',
+  ) {
+    const preservationChecks = Object.fromEntries(checkIds.map(id => [
+      id,
+      {
+        result: 'pass' as const,
+        observation: shape === 'sol'
+          ? `Verified ${id} cleanly on the candidate preview.`
+          : `Compared BEFORE and AFTER: ${id} matches the requested output with crisp product geometry and margins.`,
+      },
+    ]));
+    return {
+      proposal: {
+        kind: 'critique',
+        verdict: 'accept',
+        uncertainReason: null,
+        summary,
+        issues: [],
+        metRequirementIds: ['req-1'],
+        unmetRequirementIds: [],
+        sourceComparison: {
+          revision: 'source-comparison-v2',
+          reviewScope: 'individual-item',
+          edgeEvidence: 'sufficient',
+          requirements: [{
+            requirementId: 'req-1',
+            sourceObservation: shape === 'sol'
+              ? 'Original product photo on plain studio background at 1000 × 1000.'
+              : 'Source shows the full product on a plain studio backdrop at 1000 × 1000 px.',
+            candidateObservation: summary,
+            result: 'met',
+          }],
+          preservation: {
+            sourceLandmarks: ['Product body, hardware, surface finish, and existing corner mark'],
+            candidateDifferences: [summary],
+            result: 'preserved',
+          },
+          preservationChecks,
+        },
+      },
+    };
+  }
+
+  it.each(recordedFramingCases)(
+    'admits correct $id framing draft without a 0.00/255 general-edit floor for both Sol-shaped and Gemini-shaped critic replies',
+    scenario => {
+      const totalPixels = scenario.outputWidth * scenario.outputHeight;
+      // 1) Recorded legacy framing review shape (unmeasured meanAbsoluteDelta: 0 + Host framing feedback, no browserGeometry).
+      const recordedReq = makeCriticRequest(scenario.goal, {
+        assets: [framingSource],
+        previews: [full1000Source, scenario.candPreview],
+        remainingInspections: 0,
+        preservationReview: true,
+        feedback: `Host framing places the original on a ${scenario.outputWidth} × ${scenario.outputHeight} px canvas. BEFORE and AFTER show different coordinates. Compare matching visual features rather than matching pixel positions.`,
+        browserMeasurement: {
+          changedPixels: totalPixels,
+          totalPixels,
+          meanAbsoluteDelta: 0,
+          maxOutsideMaskDelta: null,
+          opaquePixels: totalPixels,
+        },
+      });
+      // 2) Current host shape (browserGeometry + null browserMeasurement when cross-grid, real diff when same-grid).
+      const modernReq = makeCriticRequest(scenario.goal, {
+        assets: [framingSource],
+        previews: [full1000Source, scenario.candPreview],
+        remainingInspections: 0,
+        preservationReview: true,
+        feedback: scenario.gridChanged || scenario.geometricTransform
+          ? `Host framing places the original on a ${scenario.outputWidth} × ${scenario.outputHeight} px canvas. BEFORE and AFTER show different coordinates. Compare matching visual features rather than matching pixel positions.`
+          : 'Browser-created candidate measurements: The browser measured 703375 changed pixels.',
+        browserMeasurement: scenario.gridChanged
+          ? null
+          : { changedPixels: 418_710, totalPixels: 1_000_000, meanAbsoluteDelta: 13.95, maxOutsideMaskDelta: null, opaquePixels: 1_000_000 },
+        browserGeometry: {
+          sourceWidth: 1000,
+          sourceHeight: 1000,
+          candidateWidth: scenario.outputWidth,
+          candidateHeight: scenario.outputHeight,
+          outputWidth: scenario.outputWidth,
+          outputHeight: scenario.outputHeight,
+          gridChanged: scenario.gridChanged,
+          geometricTransform: scenario.geometricTransform,
+          backdropReplaced: scenario.backdropReplaced,
+          scale: 0.9,
+          rotation: 0,
+          measuredChecks: ['output-size', 'subject-position'],
+        },
+      });
+
+      for (const req of [recordedReq, modernReq]) {
+        expect(evaluateGeneralImageMinimumVisibleChange(req)).toBeNull();
+        const geometry = evaluateGeneralImageGeometryReview(req);
+        expect(geometry).not.toBeNull();
+        expect(geometry!.outputWidth).toBe(scenario.outputWidth);
+        expect(geometry!.outputHeight).toBe(scenario.outputHeight);
+        if (geometry!.requestedSize !== null) expect(geometry!.requestedSizeMatch).toBe(true);
+
+        const contract = prepareGeneralImageModelContract(req);
+        const turnMeta = JSON.parse(contract.turnMetadata) as Record<string, unknown>;
+        const stableMeta = JSON.parse(contract.metadata) as Record<string, unknown>;
+        expect(stableMeta).not.toHaveProperty('geometrySummary');
+        expect(turnMeta).toHaveProperty('geometrySummary');
+        expect(turnMeta).not.toHaveProperty('targetChangeSummary');
+        expect(contract.turnGuidance).not.toContain('below the minimum for general image edit');
+        expect(contract.turnGuidance).not.toContain('barely changed');
+
+        for (const shape of ['sol', 'gemini'] as const) {
+          const reply = makePreservationAccept(scenario.checks, scenario.summary, shape);
+          const admitted = critique(validateGeneralImageModelProposal(reply, req));
+          expect(admitted.verdict).toBe('accept');
+          expect(admitted.issues).toEqual([]);
+          expect(admitted.metRequirementIds).toEqual(['req-1']);
+        }
+      }
+    },
+  );
+
+  it('blocks accept and reports a dimension defect when a framing draft output size disagrees with the requested size', () => {
+    const req = makeCriticRequest('Give it a 1200 × 900 landscape crop.', {
+      assets: [framingSource],
+      previews: [full1000Source, { assetId: 'candidate-1', role: 'candidate', width: 1000, height: 1000, dataUrl: 'data:image/png;base64,Y2FuZA==' }],
+      remainingInspections: 0,
+      preservationReview: true,
+      browserMeasurement: null,
+      browserGeometry: {
+        sourceWidth: 1000,
+        sourceHeight: 1000,
+        candidateWidth: 1000,
+        candidateHeight: 1000,
+        outputWidth: 1000,
+        outputHeight: 1000,
+        gridChanged: false,
+        geometricTransform: true,
+        backdropReplaced: false,
+        scale: 1,
+        rotation: 0,
+        measuredChecks: [],
+      },
+    });
+    const geometry = evaluateGeneralImageGeometryReview(req);
+    expect(geometry?.requestedSizeMatch).toBe(false);
+    const contract = prepareGeneralImageModelContract(req);
+    expect(contract.turnGuidance).toContain('1000 × 1000 px');
+    expect(contract.turnGuidance).toContain('1200 × 900 px');
+
+    const reply = makePreservationAccept(['framing', 'framed-detail-preserved'], 'Cropped to landscape.', 'sol');
+    const admitted = critique(validateGeneralImageModelProposal(reply, req));
+    expect(admitted.verdict).toBe('revise');
+    expect(admitted.issues[0]).toContain('1000 × 1000 px');
+    expect(admitted.issues[0]).toContain('1200 × 900 px');
+    expect(admitted.unmetRequirementIds).toEqual(['req-1']);
+  });
+
+  it('keeps a visual framing defect as revise when the critic flags clipped or uneven margins', () => {
+    const req = makeCriticRequest('Make it square. Center the product with even margins.', {
+      assets: [framingSource],
+      previews: [full1000Source, { assetId: 'candidate-1', role: 'candidate', width: 1000, height: 1000, dataUrl: 'data:image/png;base64,Y2FuZA==' }],
+      remainingInspections: 0,
+      preservationReview: true,
+      browserMeasurement: { changedPixels: 300_000, totalPixels: 1_000_000, meanAbsoluteDelta: 9.2, maxOutsideMaskDelta: null, opaquePixels: 1_000_000 },
+      browserGeometry: {
+        sourceWidth: 1000,
+        sourceHeight: 1000,
+        candidateWidth: 1000,
+        candidateHeight: 1000,
+        outputWidth: 1000,
+        outputHeight: 1000,
+        gridChanged: false,
+        geometricTransform: true,
+        backdropReplaced: false,
+        scale: 0.9,
+        rotation: 0,
+        measuredChecks: ['output-size'],
+      },
+    });
+    const badReply = {
+      proposal: {
+        kind: 'critique',
+        verdict: 'revise',
+        uncertainReason: null,
+        summary: 'The product sits too far right and its top edge is clipped.',
+        issues: ['Left margin is much wider than right margin and the top lip is clipped.'],
+        metRequirementIds: [],
+        unmetRequirementIds: ['req-1'],
+        sourceComparison: {
+          revision: 'source-comparison-v2',
+          reviewScope: 'individual-item',
+          edgeEvidence: 'sufficient',
+          requirements: [{
+            requirementId: 'req-1',
+            sourceObservation: 'Full locker visible inside 1000 × 1000.',
+            candidateObservation: 'Locker shifted right and clipped along the top edge.',
+            result: 'unmet',
+          }],
+          preservation: {
+            sourceLandmarks: ['Top edge and side uprights of locker'],
+            candidateDifferences: ['Top lip clipped by frame boundary'],
+            result: 'regressed',
+          },
+          preservationChecks: {
+            framing: { result: 'fail', observation: 'Margins are uneven and top edge is clipped.' },
+            'framed-detail-preserved': { result: 'fail', observation: 'Top lip of the locker was cut off.' },
+          },
+        },
+      },
+    };
+    const admitted = critique(validateGeneralImageModelProposal(badReply, req));
+    expect(admitted.verdict).toBe('revise');
+    expect(admitted.issues.some(issue => issue.includes('Margins are uneven'))).toBe(true);
+  });
+
+  it('still catches a zero-change no-op on same-grid backdrop replacement and skips fine-detail native-crop gate on cross-grid drafts', () => {
+    const noopBackdrop = makeCriticRequest('Change the background to light gray.', {
+      assets: [framingSource],
+      previews: [full1000Source, { assetId: 'candidate-1', role: 'candidate', width: 1000, height: 1000, dataUrl: 'data:image/png;base64,Y2FuZA==' }],
+      remainingInspections: 0,
+      preservationReview: true,
+      browserMeasurement: { changedPixels: 0, totalPixels: 1_000_000, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels: 1_000_000 },
+      browserGeometry: {
+        sourceWidth: 1000,
+        sourceHeight: 1000,
+        candidateWidth: 1000,
+        candidateHeight: 1000,
+        outputWidth: 1000,
+        outputHeight: 1000,
+        gridChanged: false,
+        geometricTransform: false,
+        backdropReplaced: true,
+        scale: 1,
+        rotation: 0,
+        measuredChecks: [],
+      },
+    });
+    expect(evaluateGeneralImageMinimumVisibleChange(noopBackdrop)?.belowMinimum).toBe(true);
+
+    // Cross-grid framing with edge wording must not force uncertain for missing paired same-coordinate native crops.
+    const crossGridEdges = makeCriticRequest('Make it 2000 × 2000 on white with clean edges.', {
+      assets: [{ ...framingSource, width: 2000, height: 2000 }],
+      previews: [
+        { assetId: 'source', role: 'source', width: 1024, height: 1024, dataUrl: 'data:image/png;base64,c291cmNl' },
+        { assetId: 'candidate-1', role: 'candidate', width: 1024, height: 768, dataUrl: 'data:image/png;base64,Y2FuZA==' },
+      ],
+      remainingInspections: 0,
+      preservationReview: true,
+      browserMeasurement: null,
+      browserGeometry: {
+        sourceWidth: 2000,
+        sourceHeight: 2000,
+        candidateWidth: 2000,
+        candidateHeight: 1500,
+        outputWidth: 2000,
+        outputHeight: 2000,
+        gridChanged: true,
+        geometricTransform: true,
+        backdropReplaced: true,
+        scale: 1,
+        rotation: 0,
+        measuredChecks: ['output-size'],
+      },
+    });
+    const reply = makePreservationAccept(['framing', 'framed-detail-preserved'], 'Centered on 2000 × 2000 white with clean edges.', 'gemini');
+    expect(critique(validateGeneralImageModelProposal(reply, crossGridEdges)).verdict).toBe('accept');
   });
 });

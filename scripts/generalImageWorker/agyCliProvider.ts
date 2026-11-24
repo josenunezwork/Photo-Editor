@@ -356,6 +356,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
         let invalidJsonRetries = 0;
         let invalidProposalRetries = 0;
         let inactivityRetries = 0;
+        let protocolErrorRetries = 0;
         for (;;) {
           stage = 'process';
           const prior = sessionKey !== null ? sessionStates.get(sessionKey) : undefined;
@@ -409,6 +410,20 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
               inactivityRetries += 1;
               continue;
             }
+            // A clean warm-server reset or transient ACP protocol error (not auth, quota, or permission denial) retries once on a fresh server so sibling concurrent turns recover.
+            if (
+              processReceipt.failure === 'protocol-error'
+              && !result.notSignedIn
+              && !result.usageLimited
+              && processReceipt.permissionDenials === 0
+              && protocolErrorRetries < 1
+              && !halted
+              && !signal.aborted
+              && performance.now() < deadline - 5000
+            ) {
+              protocolErrorRetries += 1;
+              continue;
+            }
             if (result.notSignedIn && reported !== AGY_CLI_NOT_SIGNED_IN) {
               reported = AGY_CLI_NOT_SIGNED_IN;
               options.onUnavailable?.(AGY_CLI_NOT_SIGNED_IN);
@@ -423,7 +438,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
                 : processReceipt.failure === 'deadline'
                   ? 'turn-deadline'
                   : null;
-            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, `agy-cli:process:${processReceipt.failure ?? 'exit'}`, refusalCause);
+            const baseDetail = `agy-cli:process:${processReceipt.failure ?? 'exit'}`;
+            const detail = processReceipt.errorDetail ? `${baseDetail} (${processReceipt.errorDetail})` : baseDetail;
+            throw new GeneralImageModelTurnError('provider-refused', processReceipt.pid === null ? null : hold, detail, refusalCause);
           }
           stage = 'admission';
           const admission = admitAgyStream(result.stdout, request, policy.maxInputTokens, policy.maxOutputTokens, result.expectedIds);
@@ -506,10 +523,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             if (sessionKey !== null) await dropSession(sessionKey);
             throw new GeneralImageModelTurnError('provider-refused', receipt, 'agy-cli:deadline', 'turn-deadline');
           }
-          // Close the session immediately once a critic emits a final verdict (preserving strict cross-candidate independence)
-          // or once the planner finishes the task; otherwise keep it warm for the next turn.
+          // Close the session immediately once a critic emits a final verdict (preserving strict cross-candidate independence),
+          // once the planner finishes the task, or after a one-shot typed operation plan; otherwise keep it warm for the next turn.
           const shouldCloseSession = (request.role === 'critic' && admission.proposal.kind !== 'inspect')
-            || (request.role === 'planner' && admission.proposal.kind === 'finish');
+            || (request.role === 'planner' && (admission.proposal.kind === 'finish' || request.operationScene !== undefined));
           if (sessionKey !== null) {
             if (shouldCloseSession) {
               await dropSession(sessionKey);

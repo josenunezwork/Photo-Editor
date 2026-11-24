@@ -79,3 +79,19 @@ it('makes no judge call when every check has deterministic evidence', async () =
   expect(sol).not.toHaveBeenCalled();
   expect(result).toMatchObject({ overallPass: true, inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 });
 });
+
+it('skips Sol escalation in Gemini-only mode and treats uncertain votes as non-passing without qualifying', async () => {
+  const input = await badge();
+  const measured = [{ id: 'check-3', pass: true, reason: 'exact pixel preservation' }];
+  const gemini = call(CALIBRATION_MODELS['agy-cli'], { 'check-1': 'pass', 'check-2': 'uncertain' });
+  const sol = vi.fn(async () => { throw new Error('must not invoke Sol'); });
+  const result = await judgeCandidateResult(input, measured, 'development', { gemini, sol }, true);
+  expect(gemini).toHaveBeenCalledOnce();
+  expect(sol).not.toHaveBeenCalled();
+  expect(result.model).toBe(CALIBRATION_MODELS['agy-cli']);
+  expect(result.overallPass).toBe(false);
+  expect(result.checks.map(check => check.pass)).toEqual([true, false, true]);
+  expect(result.candidateEvidence?.sol).toBeNull();
+  const item = { task: input.task, runKey: 'badge', photoIndex: 0, runTag: 'r1' };
+  expect(hasQualificationEvidence({ item, record: { resultFile: 'result.png', judge: result } as EvalTaskRunRecord })).toBe(false);
+});

@@ -2,7 +2,7 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { alphaBoundingBox, planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
 import { labelComponents, nearestSiteIndex, squaredDistanceTransform } from '@/lib/marketplace/morphology';
 import { sampleStudioSweepAt, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
-import { resampleSourceOpaque } from '@/lib/marketplace/resample';
+import { resampleAxisWeights, resampleSourceOpaque } from '@/lib/marketplace/resample';
 import type { Rect, Size } from '@/lib/marketplace/types';
 import { measureRefractiveRimProfiles, withinRefractiveRim } from './subjectMattePreparation';
 
@@ -64,6 +64,10 @@ export interface FramedSubjectInput extends SubjectBackgroundFillOptions {
   readonly targetFill?: number;
   /** Saved methods render the same placement that their editable layers use. */
   readonly transform?: LayoutTransform;
+  /** Attached cast-shadow pixels independently separated from the placement matte. */
+  readonly castShadow?: Size & { readonly alpha: Uint8Array; readonly backdrop: readonly [number, number, number] };
+  /** Preserve the opaque source interior and integrate the exact resize footprint. */
+  readonly preserveFramingDetail?: boolean;
 }
 
 export interface FramedSubjectResult {
@@ -120,6 +124,7 @@ export function decontaminateSubjectForeground(input: {
   readonly refractiveTrimap?: boolean;
   readonly toneLuts?: readonly [Uint8Array, Uint8Array, Uint8Array] | null;
   readonly sourceHasStraightAlpha?: boolean;
+  readonly preserveOpaqueInterior?: boolean;
 }): { foreground: Uint8Array; alpha: Float32Array; glassModified?: Uint8Array | null } {
   const { width, height, rgba, subjectAlpha, sweep = null, toneLuts = null, refractiveTrimap = false } = input;
   const bg = input.background ?? [255, 255, 255];
@@ -142,8 +147,9 @@ export function decontaminateSubjectForeground(input: {
   const targetLin = [SRGB8_TO_LINEAR[bg[0]]!, SRGB8_TO_LINEAR[bg[1]]!, SRGB8_TO_LINEAR[bg[2]]!] as const;
   const foreground = rgba.slice();
   const alpha = new Float32Array(n);
-  const glassFactor = sweep ? new Float32Array(n) : null;
-  const glassModified = sweep ? new Uint8Array(n) : null;
+  const normalizeGlass = sweep && !input.preserveOpaqueInterior;
+  const glassFactor = normalizeGlass ? new Float32Array(n) : null;
+  const glassModified = normalizeGlass ? new Uint8Array(n) : null;
   for (let i = 0; i < n; i += 1) {
     const sa = subjectAlpha[i]!;
     if (sa === 0) {
@@ -157,6 +163,12 @@ export function decontaminateSubjectForeground(input: {
 
   const search = Math.max(3, Math.min(10, Math.round(Math.min(width, height) / 450)));
   const bPix = new Float64Array(3);
+  const interiorMatte = input.preserveOpaqueInterior
+    ? squaredDistanceTransform(Uint8Array.from(subjectAlpha, a => Number(a < 128)), width, height) : null;
+  const edgeWidth = Math.max(2, Math.min(10, Math.round(Math.min(width, height) / 400)));
+  if (interiorMatte) {
+    for (let i = 0; i < n; i++) if (interiorMatte[i]! > edgeWidth * edgeWidth) alpha[i] = 1;
+  }
 
   // Normalize neutral backdrop transmission inside clear-glass containers when a verified sweep exists,
   // while leaving opaque labels, caps, dark refractive rims and coloured surfaces untouched.
@@ -220,11 +232,11 @@ export function decontaminateSubjectForeground(input: {
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
       const saCenter = subjectAlpha[i]!;
-      if (saCenter === 0 || saCenter === 255) continue;
+      if (saCenter === 0 || (interiorMatte ? interiorMatte[i]! > edgeWidth * edgeWidth : saCenter === 255)) continue;
       if (input.sourceHasStraightAlpha && rgba[i * 4 + 3]! < 255) continue;
       if (refractiveTrimap && glassFactor?.[i] === 1) continue;
-      const a = alpha[i]!;
-      if (a <= 0 || a >= 1) continue;
+      let a = alpha[i]!;
+      if (a <= 0) continue;
       let nearestCore = -1, bestCoreDist = Infinity;
       let nearestBg = -1, bestBgDist = Infinity;
       for (let dIdx = 0; dIdx < COMPASS_DIRS.length; dIdx += 1) {
@@ -236,7 +248,7 @@ export function decontaminateSubjectForeground(input: {
           const nx = x + ux * step, ny = y + uy * step;
           if (nx < 0 || nx >= width || ny < 0 || ny >= height) break;
           const j = ny * width + nx, sa = subjectAlpha[j]!;
-          if (sa === 255 && d < bestCoreDist) { bestCoreDist = d; nearestCore = j; }
+          if ((interiorMatte ? interiorMatte[j]! > edgeWidth * edgeWidth : sa === 255) && d < bestCoreDist) { bestCoreDist = d; nearestCore = j; }
           else if (sa === 0 && d < bestBgDist) { bestBgDist = d; nearestBg = j; }
         }
       }
@@ -256,6 +268,24 @@ export function decontaminateSubjectForeground(input: {
       }
       const p = i * 4;
       const bgArr = [bgLin0, bgLin1, bgLin2];
+      if (interiorMatte && nearestCore >= 0 && nearestBg >= 0) {
+        let projection = 0, contrast = 0, residual = 0;
+        for (let c = 0; c < 3; c++) {
+          const direction = SRGB8_TO_LINEAR[rgba[nearestCore * 4 + c]!]! - bgArr[c]!;
+          const observed = SRGB8_TO_LINEAR[rgba[p + c]!]! - bgArr[c]!;
+          contrast += direction * direction;
+          projection += observed * direction;
+          residual += observed * observed;
+        }
+        const coverage = Math.max(0, Math.min(1, projection / contrast));
+        // Infer coverage only when the observed edge resembles a mix of the
+        // local foreground and backdrop. Leave independent rim colours alone.
+        if (contrast > 0.025 && residual - projection * projection / contrast < 0.004 && coverage < a) {
+          a = coverage;
+          alpha[i] = a;
+        }
+      }
+      if (a === 0 || a >= 1) continue;
       const denom = Math.max(a, 0.08);
       const lowAlphaWeight = Math.max(0, Math.min(1, a / 0.28));
       for (let c = 0; c < 3; c += 1) {
@@ -568,6 +598,7 @@ function applyShadowToBackground(
   width: number,
   height: number,
   allowNearBottom = false,
+  castDarkening?: Uint8Array,
 ): Uint8Array {
   const n = width * height;
   const footprint = new Uint8Array(n);
@@ -581,15 +612,17 @@ function applyShadowToBackground(
     for (let x = 0; x < width; x += 1) {
       const i = y * width + x;
       const rawDark = darkening[i]!;
-      if (rawDark <= 0 || alpha[i]! >= 0.999) continue;
+      const cast = castDarkening ? Math.max(castDarkening[i * 3]!, castDarkening[i * 3 + 1]!, castDarkening[i * 3 + 2]!) / 255 : 0;
+      if (Math.max(rawDark, cast) <= 0 || alpha[i]! >= 0.999) continue;
       const fadeX = Math.min(smoothstep(borderFade * 0.6, borderFade * 1.5, x), smoothstep(borderFade * 0.6, borderFade * 1.5, width - 1 - x));
       const d = rawDark * fadeX * fadeY;
-      if (d <= SHADOW_FOOTPRINT_MIN) continue;
+      if (Math.max(d, cast) <= SHADOW_FOOTPRINT_MIN) continue;
       footprint[i] = 1;
       const a = alpha[i]!, p = i * 4;
       for (let c = 0; c < 3; c += 1) {
         const fgLin = SRGB8_TO_LINEAR[foreground[p + c]!]!;
-        const shadowedBg = bgLin[c]! * (1 - d);
+        const channelDrop = castDarkening?.[i * 3 + c] ?? 0;
+        const shadowedBg = bgLin[c]! * (1 - Math.max(d, channelDrop / 255));
         rgba[p + c] = encodeLinear(a * fgLin + (1 - a) * shadowedBg);
       }
     }
@@ -719,43 +752,6 @@ export function replaceSubjectBackground(options: SubjectBackgroundFillOptions):
   };
 }
 
-interface AxisWeights {
-  readonly offset: Int32Array;
-  readonly start: Int32Array;
-  readonly count: Int32Array;
-  readonly weights: Float64Array;
-  readonly lo: number;
-  readonly hi: number;
-}
-
-function buildAxisWeights(destSize: number, sourceSize: number, scale: number, translate: number): AxisWeights {
-  const radius = Math.max(1, 1 / scale);
-  const span = Math.ceil(2 * radius) + 1;
-  const offset = new Int32Array(destSize), start = new Int32Array(destSize), count = new Int32Array(destSize);
-  const weights = new Float64Array(destSize * span);
-  let lo = sourceSize, hi = -1;
-  for (let d = 0; d < destSize; d += 1) {
-    offset[d] = d * span;
-    const u = (d + 0.5 - translate) / scale - 0.5;
-    if (u < -0.5 || u >= sourceSize - 0.5) continue;
-    const first = Math.max(0, Math.ceil(u - radius)), last = Math.min(sourceSize - 1, Math.floor(u + radius));
-    let n = 0, total = 0, begin = -1;
-    for (let i = first; i <= last; i += 1) {
-      const w = 1 - Math.abs(i - u) / radius;
-      if (w <= 0) { if (begin >= 0) break; continue; }
-      if (begin < 0) begin = i;
-      weights[d * span + n] = w;
-      total += w; n += 1;
-    }
-    if (n === 0) continue;
-    for (let k = 0; k < n; k += 1) weights[d * span + k]! /= total;
-    start[d] = begin; count[d] = n;
-    if (begin < lo) lo = begin;
-    if (begin + n - 1 > hi) hi = begin + n - 1;
-  }
-  return { offset, start, count, weights, lo, hi };
-}
-
 /**
  * Measures full product extent including thin parts (`alpha >= 0.12`, such as laces, straps and glass rims)
  * so centring and scaling at `targetFill` never clips fine extremities.
@@ -804,6 +800,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     sourceHasStraightAlpha: input.sourceHasStraightAlpha,
     sourceAlphaCutout: input.sourceAlphaCutout,
     refractiveTrimap: input.refractiveTrimap,
+    preserveOpaqueInterior: input.preserveFramingDetail,
   });
 
   const { width: dw, height: dh } = targetSize;
@@ -825,8 +822,8 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   }
 
   const bgLin = [SRGB8_TO_LINEAR[background[0]]!, SRGB8_TO_LINEAR[background[1]]!, SRGB8_TO_LINEAR[background[2]]!] as const;
-  const xw = buildAxisWeights(dw, sw, transform.scale, transform.translateX);
-  const yw = buildAxisWeights(dh, sh, transform.scale, transform.translateY);
+  const xw = resampleAxisWeights(dw, sw, transform.scale, transform.translateX, input.preserveFramingDetail);
+  const yw = resampleAxisWeights(dh, sh, transform.scale, transform.translateY, input.preserveFramingDetail);
 
   if (xw.hi >= 0 && yw.hi >= 0) {
     const columns = xw.hi - xw.lo + 1;
@@ -888,8 +885,8 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
   if (shadow === 'rebuild') {
     const darkening = buildRebuiltShadowField(outAlpha, dw, dh, input.shadowStrength, input.allowNearBottomShadow === true);
     shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, input.allowNearBottomShadow);
-  } else if (shadow === 'keep' && sweep) {
-    const filterStrokes = input.filterStudioShadowStrokes === true;
+  } else if (shadow === 'keep' && (sweep || input.castShadow)) {
+    const filterStrokes = !!sweep && input.filterStudioShadowStrokes === true;
     const half = new Uint8Array(dn);
     for (let i = 0; i < dn; i += 1) if (outAlpha[i]! >= 0.25) half[i] = 1;
     const distSq = squaredDistanceTransform(half, dw, dh);
@@ -899,9 +896,12 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
     );
     const maxReach = Math.max(8, Math.round(placedLongest * 0.065));
     const darkening = new Float32Array(dn);
+    const cast = input.castShadow;
+    const castDarkening = cast ? new Uint8Array(dn * 3) : null;
     const srgbDrop = filterStrokes ? new Float32Array(dn) : null;
     const bPix = new Float64Array(3);
-    const deadband = Math.max(0.018, (sweep.noiseSigma * 2.0) / 255);
+    const deadband = Math.max(0.018, ((sweep?.noiseSigma ?? 0) * 2.0) / 255);
+    if (cast) bPix.set(cast.backdrop);
 
     for (let dy = 0; dy < dh; dy += 1) {
       const sy = Math.round((dy + 0.5 - transform.translateY) / transform.scale - 0.5);
@@ -911,18 +911,22 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       const grounding = input.refractiveTrimap
         ? smoothstep(0.92, 1, (sy - sourceBbox.y) / sourceBbox.height) : 1;
       if (grounding === 0) continue;
-      const wy = Math.min(sweep.height - 1, Math.floor((sy + 0.5) * sweep.height / sh));
+      const wy = sweep ? Math.min(sweep.height - 1, Math.floor((sy + 0.5) * sweep.height / sh)) : 0;
       for (let dx = 0; dx < dw; dx += 1) {
         const di = dy * dw + dx;
-        if (outAlpha[di]! >= 0.5) continue;
+        if (outAlpha[di]! >= (cast ? 0.999 : 0.5)) continue;
         const d = Math.sqrt(distSq[di]!);
-        if (d > maxReach) continue;
+        if (d > maxReach && !cast) continue;
         const sx = Math.round((dx + 0.5 - transform.translateX) / transform.scale - 0.5);
         if (sx < 0 || sx >= sw) continue;
-        const wx = Math.min(sweep.width - 1, Math.floor((sx + 0.5) * sweep.width / sw));
-        const wi = wy * sweep.width + wx;
-        if (!filterStrokes && !sweep.sweepShadow[wi]) continue;
-        sampleStudioSweepAt(sweep, wx, wy, bPix);
+        const wx = sweep ? Math.min(sweep.width - 1, Math.floor((sx + 0.5) * sweep.width / sw)) : 0;
+        const isSweepShadow = sweep?.sweepShadow[wy * sweep.width + wx];
+        const castX = cast ? Math.floor((sx + 0.5) * cast.width / sw) : 0;
+        const castY = cast ? Math.floor((sy + 0.5) * cast.height / sh) : 0;
+        const castCoverage = cast ? cast.alpha[castY * cast.width + castX]! / 255 : 0;
+        if (d > maxReach && !castCoverage) continue;
+        if (!filterStrokes && !isSweepShadow && !castCoverage) continue;
+        if (sweep) sampleStudioSweepAt(sweep, wx, wy, bPix);
         const sp = (sy * sw + sx) * 4;
         let ratioSum = 0, rMin = Infinity, rMax = -Infinity;
         for (let c = 0; c < 3; c += 1) {
@@ -936,11 +940,17 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
           const pLum = 0.299 * rgba[sp]! + 0.587 * rgba[sp + 1]! + 0.114 * rgba[sp + 2]!;
           if (bLum > pLum) srgbDrop[di] = bLum - pLum;
         }
-        if (!sweep.sweepShadow[wi]) continue;
-        if (rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
         const rawDrop = Math.max(0, 1 - ratioSum / 3);
-        const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
         const cleanFade = smoothstep(deadband, deadband * 2.8, rawDrop);
+        if (castDarkening && castCoverage) {
+          for (let c = 0; c < 3; c += 1) {
+            const bClamped = Math.max(1, Math.min(255, Math.round(bPix[c]!)));
+            const transmission = SRGB8_TO_LINEAR[rgba[sp + c]!]! / Math.max(0.05, SRGB8_TO_LINEAR[bClamped]!);
+            castDarkening[di * 3 + c] = Math.round(255 * Math.max(0, 1 - transmission) * cleanFade * castCoverage);
+          }
+        }
+        if (outAlpha[di]! >= 0.5 || !isSweepShadow || rMax > 1.02 || rMin < 0.45 || rMax - rMin > 0.055) continue;
+        const reachFade = 1 - smoothstep(maxReach * 0.45, maxReach, d);
         darkening[di] = rawDrop * reachFade * cleanFade * grounding * (1 - outAlpha[di]!);
       }
     }
@@ -959,7 +969,7 @@ export function frameSubjectOnBackground(input: FramedSubjectInput, includeResam
       });
       shadowStrokeDetected = filtered.shadowStrokeDetected;
     }
-    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh);
+    shadowFootprint = applyShadowToBackground(outRgba, outAlpha, outFg, darkening, background, dw, dh, false, castDarkening ?? undefined);
   }
 
   const result = {

@@ -34,7 +34,7 @@ import {
   type GeneralImagePlannerProvider,
 } from './launcherBackend';
 import { generalImageLauncherCredentials, generalImageLauncherCredentialSource, launcherCredentialErrors, type GeneralImageCredentialSource } from './launcherCredentials';
-import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
+import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_INPAINT_IMAGE_LABEL, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, parseGeneralImagePythonToolQualificationJson, type GeneralImagePythonToolQualification } from './pythonToolContext';
 
 const run = promisify(execFile);
 
@@ -614,7 +614,10 @@ async function namedHelpersCheck(tools: string | null, image: string | null, run
   return { name, ok: true, detail: `Offered for ${image} (${imageId}). ${HOST_HELPERS_NOTE}` };
 }
 
-const qualificationFor = (imageId: string): GeneralImagePythonToolQualification | null => parseGeneralImagePythonToolQualificationJson(JSON.stringify({ imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION }));
+const qualificationFor = (imageId: string, inpaintLabel?: string): GeneralImagePythonToolQualification | null => parseGeneralImagePythonToolQualificationJson(JSON.stringify({
+  imageId, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+  ...(inpaintLabel === GENERAL_IMAGE_INPAINT_HELPER_REVISION ? { inpaintRegion: inpaintLabel } : {}),
+}));
 
 export interface InstalledPythonTools { readonly args: string[]; readonly path: string; readonly imageId: string }
 /**
@@ -628,12 +631,16 @@ export async function installedPythonTools(args: readonly string[], ports: Pick<
   const image = flag(args, 'docker-image');
   if (image === null) throw new Error(`qualified-python-tools ${INSTALLED_PYTHON_TOOLS} needs docker-image.`);
   const socket = flag(args, 'docker-socket') ?? '/var/run/docker.sock';
-  const imageId = (await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', '{{.Id}}', image])).trim();
-  const qualification = qualificationFor(imageId);
+  // Read the label and the image ID in the same inspection so a retag cannot split the evidence.
+  const [imageId, inpaintLabel] = (await ports.command('docker', [
+    '--host', `unix://${socket}`, 'image', 'inspect', '--format',
+    `{{.Id}} {{with index .Config "Labels"}}{{index . "${GENERAL_IMAGE_INPAINT_IMAGE_LABEL}"}}{{end}}`, image,
+  ])).trim().split(/\s+/);
+  const qualification = qualificationFor(imageId ?? '', inpaintLabel);
   if (!qualification) throw new Error(`The container runtime gave no usable image id for ${image}.`);
   const path = join(await mkdtemp(join(ports.temporaryDirectory, 'gimpshop-engine-')), 'python-tools.json');
   await writeFile(path, JSON.stringify(qualification) + '\n', { mode: 0o600, flag: 'wx' });
-  return { args: [...args.slice(0, at + 1), path, ...args.slice(at + 2)], path, imageId };
+  return { args: [...args.slice(0, at + 1), path, ...args.slice(at + 2)], path, imageId: qualification.imageId };
 }
 
 export function engineDoctorReport(checks: readonly EngineCheck[]): string {

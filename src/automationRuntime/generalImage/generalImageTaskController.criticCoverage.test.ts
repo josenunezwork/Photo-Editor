@@ -7,6 +7,7 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { withSimulatedWholePhotoClick } from '@/test/generalImageWholePhotoTestHelper';
+import * as boundedVerification from '@/lib/automation/generalImage/boundedVerification';
 import { createGeneralImageTaskController, type GeneralImageTaskControllerOptions } from './generalImageTaskController';
 
 // Unreadable coverage pixels are simulated by the atlas returning no result, which the controller's coverage reader passes through.
@@ -32,6 +33,11 @@ async function run(summary: string, options: GeneralImageTaskControllerOptions =
     propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
       if (request.role === 'planner') return generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Clean the halo', sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' });
       critics.push(request);
+      if (request.verification) return generalImageTestTurn(request, {
+        kind: 'verification', checks: boundedVerification.generalImageVerificationRubric(request).map(({ id }) => ({
+          id, result: 'fail', observation: 'A pale edge remains near the edit.', defect: null, alternateOperation: null,
+        })),
+      });
       if (extra.criticAt !== undefined) clock = extra.criticAt;
       return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked', issues: [], ...(request.qualityEvidence ? { qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, viewSetDigest: request.qualityEvidence.viewSetDigest, findings: [] } } : {}) });
     }),
@@ -44,6 +50,90 @@ async function run(summary: string, options: GeneralImageTaskControllerOptions =
 const crops = (request: GeneralImageModelRequest) => request.previews.filter(preview => preview.crop).map(preview => [preview.role, preview.crop!.x, preview.crop!.y, preview.crop!.width, preview.crop!.height]);
 
 describe('critic coverage for generative candidates', () => {
+  it('retains unqualified verifier findings as advice without changing the legacy verdict', async () => {
+    const f = await run('External image-edit candidate received.', { boundedVerifier: true });
+    expect(f.critics.map(turn => turn.verification?.scope)).toEqual(['all', undefined]);
+    expect(f.critics[0]).toMatchObject({ remainingInspections: 0, imageServicesAllowed: false });
+    expect(f.controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted', candidates: [
+      { review: 'accepted', verificationNotes: ['A pale edge remains near the edit.'] },
+    ] });
+    expect(f.worker.imageEdit).toHaveBeenCalledOnce();
+    f.controller.dispose();
+  });
+  it('keeps a draft selectable while a qualified defect blocks the ordinary accept', async () => {
+    const gate = vi.spyOn(boundedVerification, 'generalImageVerificationFindings')
+      .mockImplementation(checks => ({ gating: checks.slice(0, 1), advisory: checks.slice(1) }));
+    try {
+      const f = await run('External image-edit candidate received.', { boundedVerifier: true });
+      expect(f.controller.getSnapshot()).toMatchObject({
+        phase: 'partial', selectedCandidateId: 'candidate-1',
+        candidates: [{ review: 'revise', reviewSummary: 'A pale edge remains near the edit.' }],
+      });
+      expect(f.worker.imageEdit).toHaveBeenCalledOnce();
+      f.controller.dispose();
+    } finally {
+      gate.mockRestore();
+    }
+  });
+  it('skips uncalibrated bounded-verifier scopes on the calibrated Sol critic route so fall-throughs keep their full call budget', async () => {
+    const calibratedPolicy = {
+      ...GENERAL_IMAGE_TEST_POLICY,
+      plannerProvider: 'codex-cli' as const,
+      plannerAdapterRevision: 'codex-cli-exec-json-v1' as const,
+      routine: { model: boundedVerification.GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, maxCostMicrosPerCall: 1_000 },
+      repair: { model: boundedVerification.GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, maxCostMicrosPerCall: 1_000 },
+      critic: { model: boundedVerification.GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, maxCostMicrosPerCall: 1_000 },
+      'expert-critic': { model: boundedVerification.GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, maxCostMicrosPerCall: 1_000 },
+    };
+    const replyTurn = (request: GeneralImageModelRequest, proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => ({
+      proposal,
+      receipt: {
+        taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: request.routingPolicyId,
+        provider: 'codex-cli' as const, route: request.routing.route,
+        model: calibratedPolicy[request.routing.route].model, reservedMicros: 1_000,
+        usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+      },
+    });
+    const runGoal = async (goal: string) => {
+      const critics: GeneralImageModelRequest[] = [];
+      let calls = 0;
+      const worker: GeneralImageWorkerPort = {
+        status: vi.fn(async () => ({
+          version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'codex-cli',
+          model: calibratedPolicy.routine.model, providerReady: true, modelRouting: calibratedPolicy,
+          imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' },
+          generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        })),
+        propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+          if (request.role === 'planner') return replyTurn(request, { kind: 'image-edit', prompt: goal, sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' });
+          critics.push(request);
+          if (request.verification) return replyTurn(request, {
+            kind: 'verification', checks: boundedVerification.generalImageVerificationRubric(request).map(({ id }) => ({
+              id, result: 'pass', observation: 'Verified.', defect: null, alternateOperation: null,
+            })),
+          });
+          return replyTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked', issues: [] });
+        }),
+        experiment: vi.fn(),
+        imageEdit: vi.fn(async () => ({ pixels: blob(calls++), summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })),
+        cancel: vi.fn(async () => undefined),
+      };
+      const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+        now: () => 1_000, createTaskId: () => 'task-cal', boundedVerifier: true,
+      }));
+      await controller.start({ goal, assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
+      const snap = controller.getSnapshot();
+      controller.dispose();
+      return { critics, snap };
+    };
+    const composite = await runGoal('Ground the locker base with a subtle contact shadow on the concrete.');
+    expect(composite.critics.map(turn => turn.verification?.scope)).toEqual([undefined]);
+    expect(composite.snap.modelCalls).toBe(2);
+
+    const glass = await runGoal('Make what you see through the locker glass look real. Keep the people and room unchanged.');
+    expect(glass.critics.map(turn => turn.verification?.scope)).toEqual(['all', undefined]);
+    expect(glass.snap.modelCalls).toBe(3);
+  });
   it("attaches change-atlas pairs and forwards the collateral facts only with 'atlas+rim'", async () => {
     const f = await run(`External image-edit candidate received. ${STRONG} ${EVIDENCE}`, { criticCoverage: 'atlas+rim' });
     const first = f.critics[0]!;

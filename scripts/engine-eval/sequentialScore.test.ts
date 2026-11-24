@@ -4,10 +4,15 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
 import { buildEvalReport } from './report';
-import { parseCliArgs, runTaskQueue } from './run';
+import {
+  classifyHeldoutStartupError, formatHeldoutStartupFailure, parseCliArgs, runEval, runTaskQueue,
+  type HeldoutStartupCheck,
+} from './run';
+import { EvalResumeMismatchError } from './resume';
+import { prepareEvalArtifactRoots } from './splitArtifacts';
 import { matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
 import { compareRubricScores, rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
-import { evaluateDevLook, heldoutScoreOutcome, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom } from './sequentialScore';
+import { evaluateDevLook, heldoutScoreOutcome, MATCHED_DRAFT_MARGIN, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom, singleMainBaseline, singleMainHeldoutOutcome } from './sequentialScore';
 import { ASSUMED_CANARY_EVIDENCE, devTierRegistry, tieredCandidateItems } from './taskTiers';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskRunRecord } from './types';
@@ -26,7 +31,14 @@ it('reuses the registered three-repeat pair and restricts a screen to one dev re
   const args = ['--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local',
     '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json'];
   expect(parseCliArgs(['--score', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'all' });
+  expect(parseCliArgs(['--score', '--dev-only', ...args])).toMatchObject({ score: true, screen: false, repeats: 3, split: 'dev' });
+  expect(() => parseCliArgs(['--score', '--dev-only', ...args, '--split', 'all'])).toThrow('registered cohorts');
+  expect(() => parseCliArgs(['--screen', '--dev-only', ...args])).toThrow('paired sequential development');
   expect(parseCliArgs(['--screen', ...args])).toMatchObject({ score: true, screen: true, repeats: 1, split: 'dev' });
+  expect(parseCliArgs(['--screen', ...args]).boundedVerifier).toBe(false);
+  expect(parseCliArgs(['--screen', ...args, '--bounded-verifier']).boundedVerifier).toBe(true);
+  expect(parseCliArgs(['--screen', ...args]).upFrontGlassStop).toBe(false);
+  expect(parseCliArgs(['--screen', ...args, '--up-front-glass-stop']).upFrontGlassStop).toBe(true);
   expect(parseCliArgs(['--screen', ...args]).candidateJudgeCache).toBeNull();
   expect(parseCliArgs(['--screen', ...args, '--agy-judge', '--judge-cache', '/tmp/local-judges']).candidateJudgeCache).toBe('/tmp/local-judges');
   expect(() => parseCliArgs(['--score', ...args.slice(0, -2), '--agy-judge'])).toThrow('two archived baselines');
@@ -35,6 +47,81 @@ it('reuses the registered three-repeat pair and restricts a screen to one dev re
   expect(() => parseCliArgs(['--screen', ...args, '--split', 'all'])).toThrow('registered cohorts');
   expect(() => parseCliArgs(['--screen', ...args, '--repeats', '3'])).toThrow('repeat schedule');
   expect(() => parseCliArgs(['--screen', ...args, '--only', 'T2-composite'])).toThrow('registered cohorts');
+});
+
+it('registers matched framing arms without accepting an unpaired candidate screen', () => {
+  const args = ['--out', '/tmp/framing', '--budget-micros', '6000000', '--settled-stop-micros', '5000000', '--docker-image', 'toolkit', '--agy-judge'];
+  expect(parseCliArgs(['--score', '--register-framing-main', ...args])).toMatchObject({ framingMain: true, framingBaselines: null, settledStopMicros: 5_000_000 });
+  const paired = ['--screen', ...args, '--baseline', '/tmp/standard-a', '--baseline-noise', '/tmp/standard-b'];
+  expect(() => parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a'])).toThrow('both registered framing');
+  expect(parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a', '--framing-baseline-noise', '/tmp/framing-b']).framingBaselines)
+    .toEqual(['/tmp/framing-a', '/tmp/framing-b']);
+  expect(() => parseCliArgs([...paired, '--comparison-main', 'main'])).toThrow('a full main revision');
+  const revision = 'a'.repeat(40);
+  expect(parseCliArgs([...paired, '--framing-baseline', '/tmp/framing-a', '--framing-baseline-noise', '/tmp/framing-b', '--comparison-main', revision]).comparisonMain)
+    .toBe(revision);
+});
+
+it('matches each phase to the same expanded main arms and keeps the fresh schedule standalone', () => {
+  const comparisonMain = 'a'.repeat(40);
+  const args = [
+    '--agy-judge', '--extended-cohorts', '--removal-dev', '/tmp/marked', '--bounded-verifier',
+    '--budget-micros', '10000000', '--settled-stop-micros', '9000000', '--docker-image', 'worker:local',
+    '--baseline', '/tmp/a/score.json', '--baseline-noise', '/tmp/b/score.json', '--comparison-main', comparisonMain,
+  ];
+  expect(parseCliArgs([...args, '--out', '/tmp/screen', '--screen']))
+    .toMatchObject({ split: 'dev', screen: true, extendedCohorts: true, boundedVerifier: true });
+  expect(parseCliArgs([...args, '--out', '/tmp/dev', '--score', '--dev-only']))
+    .toMatchObject({ split: 'dev', screen: false, qualifyHeldout: false, extendedCohorts: true, comparisonMain });
+  expect(parseCliArgs([...args, '--out', '/tmp/fresh/heldout', '--qualify-heldout']))
+    .toMatchObject({ split: 'heldout', qualifyHeldout: true, extendedCohorts: true, heldoutGeminiReplay: null, comparisonMain });
+});
+
+it('limits a single-main comparison to screen, sequential dev-only and standalone fresh qualification', () => {
+  const comparison = [
+    '--single-main', '--extended-cohorts', '--agy-judge', '--removal-dev', '/tmp/marked',
+    '--baseline', '/tmp/a/score.json', '--comparison-main', 'a'.repeat(40), '--docker-image', 'toolkit',
+    '--baseline-docker-image-id', `sha256:${'b'.repeat(64)}`, '--operation-plan-effort', 'medium',
+    '--evaluate-local-skills', '--bounded-verifier', '--budget-micros', '10000000', '--settled-stop-micros', '9000000',
+  ];
+  const dev = ['--out', '/tmp/lane/dev', ...comparison];
+  expect(parseCliArgs(['--screen', ...dev])).toMatchObject({
+    singleMain: true, screen: true, split: 'dev', repeats: 1, evaluateLocalSkills: true, boundedVerifier: true,
+  });
+  expect(parseCliArgs(['--score', '--dev-only', ...dev])).toMatchObject({
+    singleMain: true, screen: false, split: 'dev', repeats: 3, evaluateLocalSkills: true, boundedVerifier: true,
+  });
+  expect(parseCliArgs(['--qualify-heldout', '--out', '/tmp/lane/fresh/heldout', ...comparison])).toMatchObject({
+    singleMain: true, qualifyHeldout: true, split: 'heldout', repeats: 3, evaluateLocalSkills: true, boundedVerifier: true,
+  });
+  expect(() => parseCliArgs(['--score', ...dev])).toThrow('--single-main requires');
+  expect(() => parseCliArgs(['--screen', ...dev, '--baseline-noise', '/tmp/b/score.json'])).toThrow('one --baseline');
+  expect(() => parseCliArgs(['--screen', ...dev.filter(arg => arg !== '--extended-cohorts')])).toThrow('registered extended candidate');
+});
+
+it('uses one main archive for scores and the historical A/B noise floor for single-main screen and sequential looks', async () => {
+  const { tasks } = await devTasks();
+  const items = planEvalQueueItems(tasks, plan).slice(0, 12);
+  const scores = (value: number) => new Map(items.map(item => [item.runKey, observation(value)]));
+  const a = scores(0.5);
+  const baseline = singleMainBaseline(items, a, []);
+  expect(baseline.observations).toBe(a);
+  expect(baseline.detectableDifference).toBeCloseTo(0.0384 * Math.sqrt(174 / items.length));
+  const screenLook = evaluateDevLook(items, baseline, scores(0.54), 'screen');
+  expect(screenLook.decision).toBe('promote');
+  expect(screenLook.standardError).toBe(baseline.standardError);
+  expect(screenLook.difference).toBeCloseTo(0.04);
+  const seqLook = evaluateDevLook(items, baseline, scores(0.70), SCORE_LOOKS[3]);
+  expect(seqLook.decision).toBe('efficacy');
+});
+
+it('requires the fresh matched-draft estimate to meet the -0.02 margin as well as a positive all-request interval', () => {
+  expect(MATCHED_DRAFT_MARGIN).toBe(-0.02);
+  const fresh = { matched: 108, planned: 108, allRequests: { interval: [0.001, 0.1] as const } };
+  expect(singleMainHeldoutOutcome(fresh, -0.02)).toBe('qualified');
+  expect(singleMainHeldoutOutcome(fresh, -0.021)).toBe('matched-draft-regression');
+  expect(singleMainHeldoutOutcome(fresh, null)).toBe('heldout-inconclusive');
+  expect(singleMainHeldoutOutcome({ ...fresh, allRequests: { interval: [0, 0.1] } }, 0.05)).toBe('heldout-inconclusive');
 });
 
 it('locks look boundaries to drained repeat groups and keeps catalogue photos together', async () => {
@@ -301,4 +388,56 @@ it('keeps the next stage closed when its registered prefix has an unrecoverable 
   expect(queue.itemErrors.size).toBe(1);
   expect(complete).not.toHaveBeenCalled();
   expect(ran).toEqual(['first', 'missing-receipt']);
+});
+
+it('reports a closed sanitized error code and check name on held-out startup failures without leaking held-out identifiers', () => {
+  const enoent = Object.assign(
+    new Error("ENOENT: no such file or directory, open '/worktree/tests/fixtures/photos/smb/holdout-fixtures/H11-1.jpg' for task H11 Make a square listing photo data:image/png;base64,AAAA"),
+    { code: 'ENOENT' },
+  );
+  const formatted = formatHeldoutStartupFailure(enoent, 'heldout-fixture-verify');
+  expect(formatted).toBe('Evaluation failed [code=enoent, check=heldout-fixture-verify]. The operator diagnostic is in heldout/error.txt.');
+  for (const forbidden of ['H11', 'H11-1.jpg', 'holdout-fixtures', 'square listing', 'data:image', '/worktree']) {
+    expect(formatted).not.toContain(forbidden);
+  }
+  expect(classifyHeldoutStartupError(new EvalResumeMismatchError('Cannot resume: H12 protocol changed'))).toBe('resume-mismatch');
+  expect(classifyHeldoutStartupError(new Error('--budget-ledger must be inside a private heldout directory (mode 0700).'))).toBe('private-path-violation');
+  expect(classifyHeldoutStartupError(new Error('This scoring run already has reservations.'))).toBe('budget-scope-conflict');
+  expect(classifyHeldoutStartupError(new Error('Commit tracked worktree changes before scoring a revision.'))).toBe('dirty-worktree');
+  expect(classifyHeldoutStartupError(new Error('The archived engine differs from the comparison main revision.'))).toBe('baseline-lineage-mismatch');
+  expect(classifyHeldoutStartupError(new Error('The single main archive differs from the registered protocol or development fixtures.'))).toBe('protocol-mismatch');
+  expect(classifyHeldoutStartupError(new Error('The full fixture digest differs from the archived main cohort.'))).toBe('fixture-digest-mismatch');
+  expect(classifyHeldoutStartupError(new Error('Registered main receipts need both qualification judges.'))).toBe('missing-qualification-judge');
+  expect(classifyHeldoutStartupError(new Error('Held-out baseline receipts are incomplete or differ from score.json.'))).toBe('baseline-receipt-mismatch');
+  expect(classifyHeldoutStartupError(new Error('Task H22: a crop or edit region falls outside the 100 × 100 source holdout-fixtures/H22-1.png.'))).toBe('fixture-validation-failed');
+  const unknown = formatHeldoutStartupFailure(new Error('Unexpected crash on H-frame-square with secret prompt text'), 'heldout-baseline-archive');
+  expect(unknown).toBe('Evaluation failed [code=startup-error, check=heldout-baseline-archive]. The operator diagnostic is in heldout/error.txt.');
+  expect(unknown).not.toContain('H-frame-square');
+  expect(unknown).not.toContain('secret prompt');
+});
+
+it('tracks the exact startup check when a held-out run fails before worker dispatch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'engine-eval-heldout-startup-'));
+  try {
+    const out = join(root, 'fresh', 'heldout');
+    const badLedger = join(root, 'public-ledger.json');
+    const options = parseCliArgs([
+      '--split', 'heldout', '--dry-run', '--out', out, '--budget-ledger', badLedger, '--budget-scope', 'test-scope',
+    ]);
+    const roots = await prepareEvalArtifactRoots(options.outRoot, options.split, false, true);
+    let check: HeldoutStartupCheck = 'private-artifact-roots';
+    let caught: unknown;
+    try {
+      await runEval(options, roots, next => { check = next; });
+    } catch (error) {
+      caught = error;
+    }
+    expect(check).toBe('budget-ledger-access');
+    const sanitized = formatHeldoutStartupFailure(caught, check);
+    expect(sanitized).toBe('Evaluation failed [code=private-path-violation, check=budget-ledger-access]. The operator diagnostic is in heldout/error.txt.');
+    expect(sanitized).not.toContain(root);
+    expect(sanitized).not.toContain('public-ledger');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

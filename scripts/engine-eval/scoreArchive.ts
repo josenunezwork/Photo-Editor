@@ -1,4 +1,5 @@
 import { readFile, realpath } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { assertDevPath } from './calibrationData';
@@ -28,6 +29,12 @@ export function matchesScoreTrialIdentity({ item, record }: EvalReportTrial, dry
   const observed = normalize(record.sourcePhoto);
   // Historical receipts used an absolute path in the scoring checkout. The fixture digest checks its bytes.
   return observed === expected || (!isAbsolute(expected) && isAbsolute(observed) && observed.endsWith(sep + expected));
+}
+
+export function scoreDispatchDigest(trials: readonly EvalReportTrial[]): string {
+  const keys = trials.map(({ item, record }) => [item.runKey, record?.startedAt, record?.finishedAt] as const);
+  keys.sort((a, b) => a[0].localeCompare(b[0]));
+  return createHash('sha256').update(JSON.stringify(keys)).digest('hex');
 }
 
 export async function readScoreTrials(items: readonly EvalQueueItem[], root: (item: EvalQueueItem) => string, devOnly = false) {
@@ -73,7 +80,7 @@ export async function readDevScoreArchive(scorePath: string, items: readonly Eva
     || (raw.devCohortDigest !== undefined && (typeof raw.devCohortDigest !== 'string' || !/^[a-f0-9]{64}$/.test(raw.devCohortDigest)))) {
     throw new Error('Development baseline needs a complete score.json archive.');
   }
-  const { revision, protocol, cohortDigest, receiptDigest, devCohortDigest, cohorts } = raw;
+  const { revision, protocol, cohortDigest, receiptDigest, devCohortDigest, devDispatchDigest, cohorts } = raw;
   const trials = await readScoreTrials(items, () => dirname(scoreFile), true);
   const rubric = scoreRubricReceipts(trials);
   const totals = summarizeCohortScores(items, rubric);
@@ -83,18 +90,21 @@ export async function readDevScoreArchive(scorePath: string, items: readonly Eva
     ? Math.abs(actual - expected) < 1e-12 : actual === expected;
   if (rubric.size !== items.length || scoreRefusalSummary(trials).invalid
     || (raw.devReceiptDigest !== undefined && rubricReceiptDigest(rubric) !== raw.devReceiptDigest)
+    || (devDispatchDigest !== undefined && scoreDispatchDigest(trials) !== devDispatchDigest)
     || totals.some(total => {
       const matches = cohorts.filter(row => isRecord(row) && row.cohort === total.cohort);
       return matches.length !== 1 || Object.entries(total).some(([field, value]) => !sameValue(matches[0]?.[field], value));
     })) throw new Error('Development baseline receipts are incomplete or differ from score.json.');
-  return { scoreFile, revision, protocol, cohortDigest, receiptDigest, devCohortDigest, rubric, trials };
+  return { scoreFile, revision, protocol, cohortDigest, receiptDigest, devCohortDigest,
+    ...(typeof devDispatchDigest === 'string' ? { devDispatchDigest } : {}), rubric, trials };
 }
 
 export function requireScoreBaselinePair(
   a: Awaited<ReturnType<typeof readDevScoreArchive>>, b: Awaited<ReturnType<typeof readDevScoreArchive>>,
   protocol: string, devCohortDigest?: string,
 ): void {
-  if (a.revision !== b.revision || a.cohortDigest !== b.cohortDigest || a.receiptDigest === b.receiptDigest
+  const sameRun = a.devDispatchDigest && b.devDispatchDigest ? a.devDispatchDigest === b.devDispatchDigest : a.receiptDigest === b.receiptDigest;
+  if (a.revision !== b.revision || a.cohortDigest !== b.cohortDigest || sameRun
     || (a.devCohortDigest !== undefined && b.devCohortDigest !== undefined && a.devCohortDigest !== b.devCohortDigest)
     || [a, b].some(arm => arm.protocol !== protocol
       || (devCohortDigest !== undefined && arm.devCohortDigest !== undefined && arm.devCohortDigest !== devCohortDigest))) {

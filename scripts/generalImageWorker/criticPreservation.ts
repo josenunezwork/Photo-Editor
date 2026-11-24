@@ -2,6 +2,7 @@ import { formatGeneralImagePreservationRubric, generalImagePreservationRubric, t
 import { requestContract, type GeneralImageRequestContract } from '@/lib/automation/generalImage/requestContract';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
+import { generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
 
 export function criticPreservationChecks(request: GeneralImageModelRequest, contract?: GeneralImageRequestContract): readonly GeneralImagePreservationCheck[] {
   if (request.role !== 'critic' || !request.preservationReview || !request.shareEvidence || request.batchReview) return [];
@@ -39,4 +40,24 @@ export function readCriticPreservationChecks(value: unknown, checks: readonly Ge
     rows.push({ id, result: row.result, observation: row.observation.trim() });
     return rows;
   }, []);
+}
+
+const closed = (properties: Readonly<Record<string, unknown>>) => ({
+  type: 'object', additionalProperties: false, properties, required: Object.keys(properties),
+});
+
+export function boundedVerificationSchema(request: GeneralImageModelRequest) {
+  const ids = generalImageVerificationRubric(request).map(({ id }) => id);
+  const normalized = { type: 'number', minimum: 0, maximum: 1 };
+  const alternates = request.verification?.alternateOperations ?? [];
+  return closed({ proposal: closed({
+    kind: { type: 'string', enum: ['verification'] },
+    checks: { type: 'array', minItems: ids.length, maxItems: ids.length, items: closed({
+      id: { type: 'string', enum: ids },
+      result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
+      observation: { type: 'string', minLength: 1, maxLength: 400 },
+      defect: { anyOf: [{ type: 'null' }, closed({ x: normalized, y: normalized, width: normalized, height: normalized })] },
+      alternateOperation: { type: ['string', 'null'], enum: [...alternates, null] },
+    }) },
+  }) });
 }
