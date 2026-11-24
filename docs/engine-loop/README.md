@@ -53,9 +53,9 @@ Use a successful, response-bearing subscription probe on the requested Codex mod
 
 Send `kill -INT <pid>` or `kill -TERM <pid>` to the evaluator PID printed beside its trial count. The first signal stops new trial dispatch and lets active trials finish, including judging and settlement. A second signal asks active trials to cancel at the next safe point. An active catalogue authoring call can finish so the evaluator can save its method. A reservation is released when dispatch is known to have been prevented. If the upstream charge is still unknown, the ledger accounts for the full reservation.
 
-Exit code **75** means the evaluator saved `run-checkpoint.json` and stopped. With `--split all` or `--split heldout`, the checkpoint lives inside the private held-out output. Wait for the evaluator to exit, then run the same command with the same `--out`, revision, fixtures, comparison files, and budget ledger and scope. The evaluator keeps the original cap across attempts. It verifies the saved trial receipts, judge verdicts, and source and result evidence before reuse. It preserves evidence from retried trials under `interrupted/`. The original schedule seed and completed receipts reproduce the development looks and the decision to open fresh qualification.
+Exit code **75** means the evaluator saved `run-checkpoint.json` and stopped. With `--split all` or `--split heldout`, the checkpoint lives inside the private held-out output. Wait for the evaluator to exit, then run the same command with the same `--out`, revision, fixtures, comparison files, and budget ledger and scope. The evaluator keeps the original cap across attempts. It verifies the saved trial receipts, judge verdicts, and source and result evidence before reuse. Under Protocol 5 deferred judging (`--shared-baseline`), a verified delivered receipt whose judge is still missing counts as edit-complete: the resumed run skips re-editing it, includes it in the deferred judge batch (skipping trials that already have a verified complete verdict), and reproduces the exact sequential looks and fresh qualification decision. It preserves evidence from retried trials under `interrupted/`.
 
-Keep the output directory and budget ledger together. A changed revision, protocol, fixture set, or comparison pin requires a fresh output and budget scope. Outputs from earlier versions without a checkpoint need a fresh output for scoring. The ledger and score family totals include charges for earlier attempts. Each individual receipt describes the attempt that produced it. The evaluator writes the final score after reaching a complete decision.
+Keep the output directory and budget ledger together. A changed revision, protocol, fixture set, or comparison pin requires a fresh output and budget scope. If an evaluator-only fix is committed on top of the checkpoint's revision without changing engine, task, rubric, or judge-math files, pass `--resume-engine-revision <40-char-sha>` from a clean worktree at that evaluator-only commit (keeping the original `--out`, worktree path, fixtures, and budget ledger/scope); the evaluator verifies clean git ancestry and an evaluator-only diff before preserving the original engine revision and protocol digest. Outputs from earlier versions without a checkpoint need a fresh output for scoring. The ledger and score family totals include charges for earlier attempts. Each individual receipt describes the attempt that produced it. The evaluator writes the final score after reaching a complete decision.
 
 ### Register the main pair once
 
@@ -76,6 +76,49 @@ Main A2 is registered for engine `b0e43295ba774388f6318af8c9f5652271385261` usin
 The registered `MARKED_DEV` is `cx-v2phase2b/removal-dev` and the registered `NEAR_MISS_ROOT` is `codex/out/engbench18b.report`, both relative to `/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad`. Use those paths when reproducing the fixture digest.
 
 Main B2's partial report is at `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-b2/`. The seven-hour cutoff stopped it at 83 of 228 development receipts, and it produced no `score.json`. A complete Main B2 registration on the same protocol is still required.
+
+### Resume Main A3 at `887f3f166` without changing the engine revision
+
+Main A3 at engine revision `887f3f166863bbf077116b1aee4c04f5323876ed` stopped on Codex weekly quota exhaustion at 177/336 recorded trials (144 delivered, 0 judged) under `/Users/josenunez/.gimpshop-tools/engine-baselines/887f3f166863bbf077116b1aee4c04f5323876ed/attempts/main-a3`.
+
+To finish Main A3 once Codex quota resets without discarding those 144 delivered edits and without changing the registered engine revision:
+
+1. Use an evaluator-only commit on top of `887f3f166863bbf077116b1aee4c04f5323876ed` (either `main` after landing only this evaluator fix and its pins, or a dedicated evaluator-only commit/ref on top of `887f3f166863bbf077116b1aee4c04f5323876ed` if `main` has already taken engine changes).
+2. Check out that clean commit in `/Users/josenunez/.gimpshop-worktrees/cx-mainarm3` (the original worktree path is bound in `attempts/main-a3`'s checkpoint protocol digest through the default `tasks.json` path, and already carries `tests/fixtures/photos/smb/holdout-fixtures/`).
+3. Run the exact resume command below with `--resume-engine-revision 887f3f166863bbf077116b1aee4c04f5323876ed`. It verifies the evaluator-only diff from `887f3f166863bbf077116b1aee4c04f5323876ed`, reuses all 177 verified receipts without re-editing the 144 delivered trials, finishes the remaining 159 edits, runs the deferred judge batch on every delivered trial, and publishes `~/.gimpshop-tools/engine-baselines/887f3f166863bbf077116b1aee4c04f5323876ed/main-a.json` with `revision: "887f3f166863bbf077116b1aee4c04f5323876ed"`. If `main` has moved past `887f3f166`, subsequent `--shared-baseline --single-main --extended-cohorts` candidates pin `--comparison-main 887f3f166863bbf077116b1aee4c04f5323876ed`.
+
+```sh
+cd /Users/josenunez/.gimpshop-worktrees/cx-mainarm3
+export PATH="$HOME/.npm/_npx/387698761821791d/node_modules/node/bin:$PATH"
+export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
+
+MAIN_REV="887f3f166863bbf077116b1aee4c04f5323876ed"
+BASE_ROOT="$HOME/.gimpshop-tools/engine-baselines/$MAIN_REV"
+PRIOR="/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad"
+
+~/.gimpshop-tools/scheduler/slot run --class bench -- \
+  "$HOME/.config/ai-keys/session-node" "$HOME/.config/ai-keys/session/cli.mjs" run \
+  --profile photo-editor --aliases openai -- \
+  env VITE_AGENTIC_BUILD=true node node_modules/vite-node/vite-node.mjs --script scripts/engine-eval/run.ts \
+  --score --shared-baseline --register-main a \
+  --resume-engine-revision "$MAIN_REV" \
+  --extended-cohorts \
+  --removal-dev "$PRIOR/cx-v2phase2b/removal-dev" \
+  --near-miss-root "$PRIOR/codex/out/engbench18b.report" \
+  --agy-judge \
+  --out "$BASE_ROOT/attempts/main-a3" \
+  --budget-micros 10000000 \
+  --settled-stop-micros 9000000 \
+  --budget-ledger "$BASE_ROOT/heldout/noise-budget.json" \
+  --budget-scope main-a3 \
+  --image-cost-micros 500000 \
+  --planner-provider codex-cli --planner-model gpt-6.2-sol --model-service-tier fast \
+  --critic-provider codex-cli --critic-model gpt-6.2-sol \
+  --image-provider openai --judge-provider codex-cli \
+  --docker-image gimpshop/general-image-worker:cx-lama1-v4 \
+  --concurrency 4 --task-timeout-sec 900 --planner-turn-timeout-sec 600 \
+  --port 49341
+```
 
 ## Weekly canary regression check
 

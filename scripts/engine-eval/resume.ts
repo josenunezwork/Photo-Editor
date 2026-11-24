@@ -144,9 +144,24 @@ export async function writeEvalTrialReceipt(path: string, record: EvalTaskRunRec
   await writeEvalJsonAtomic(path, { ...record, resume: { protocolDigest, receiptDigest: evalDigest(record), evidenceDigest } });
 }
 
+export function hasReusableJudgeVerdict(
+  item: EvalQueueItem,
+  record: EvalTaskRunRecord,
+  dualJudge: boolean,
+): boolean {
+  const checks = record.judge?.checks;
+  return Boolean(
+    checks
+    && record.judge?.error === null
+    && checks.length === item.task.rubric.length
+    && item.task.rubric.every(({ id }) => checks.some(check => check.id === id && typeof check.pass === 'boolean'))
+    && (!dualJudge || hasQualificationEvidence({ item, record })),
+  );
+}
+
 export async function reusableEvalTrial(
   root: string, item: EvalQueueItem, protocolDigest: string,
-  options: { readonly dryRun: boolean; readonly skipJudge: boolean; readonly dualJudge: boolean },
+  options: { readonly dryRun: boolean; readonly skipJudge: boolean; readonly dualJudge: boolean; readonly deferJudge?: boolean },
 ): Promise<EvalTaskRunRecord | null> {
   const path = join(root, 'runs', `${item.runKey}.json`);
   if (!await evalPathExists(path) || !(await lstat(path)).isFile()) return null;
@@ -161,11 +176,9 @@ export async function reusableEvalTrial(
   if (record.schemaVersion !== 1 || record.finalPhase === 'stopped'
     || (!record.modelRefusal && record.error !== null)
     || !matchesScoreTrialIdentity({ item, record }, options.dryRun)) return null;
-  if (record.resultFile && !record.modelRefusal && !options.dryRun && !options.skipJudge) {
-    const checks = record.judge?.checks;
-    if (!checks || record.judge?.error !== null || checks.length !== item.task.rubric.length
-      || !item.task.rubric.every(({ id }) => checks.some(check => check.id === id && typeof check.pass === 'boolean'))
-      || (options.dualJudge && !hasQualificationEvidence({ item, record }))) return null;
+  if (record.resultFile && !record.modelRefusal && !options.dryRun && !options.skipJudge
+    && !options.deferJudge && !hasReusableJudgeVerdict(item, record, options.dualJudge)) {
+    return null;
   }
   return await trialEvidenceDigest(root, record) === resume.evidenceDigest ? record : null;
 }
