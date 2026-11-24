@@ -122,6 +122,21 @@ export function hasQualificationEvidence({ item, record }: EvalReportTrial): boo
   });
 }
 
+/** Verifies single-judge Gemini evidence for protocol 5-neon runs without weakening dual-judge qualification. */
+export function hasSingleJudgeGeminiEvidence({ item, record }: EvalReportTrial): boolean {
+  if (!record?.resultFile || record.modelRefusal) return true;
+  const evidence = record.judge?.candidateEvidence;
+  if (!evidence || record.judge?.error !== null || evidence.sol !== null) return false;
+  const measured = new Map(evidence.measures.map(check => [check.id, check.pass]));
+  const checks = new Map(record.judge.checks.map(check => [check.id, check.pass]));
+  return item.task.rubric.every(({ id }) => {
+    if (measured.has(id)) return checks.get(id) === measured.get(id);
+    if (evidence.gemini?.model !== CALIBRATION_MODELS['agy-cli']) return false;
+    const first = evidence.gemini.checks.find(check => check.id === id);
+    return Boolean(first) && checks.get(id) === (first!.label === 'pass');
+  });
+}
+
 function createCachedJudgeCalls(root: string) {
   const caches = { dev: createJudgeCache(root, 'dev'), heldout: createJudgeCache(root, 'heldout') };
 

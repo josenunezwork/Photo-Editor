@@ -2,7 +2,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { parseCliArgs, resolveSharedBaselineOptions, runEval } from './run';
+import { NEON_SHARED_PROTOCOL_KEY, parseCliArgs, resolveSharedBaselineOptions, runEval } from './run';
 import { sharedBaselineRegistry } from './sharedBaseline';
 
 const main = 'a'.repeat(40);
@@ -144,4 +144,70 @@ it('supports single-main scoring with the shared-baseline registry using only Ma
   // Digest tampering still fails closed in single-main mode.
   await writeFile(scores[0]!, (await readFile(scores[0]!, 'utf8')) + '\n');
   await expect(registry.single()).rejects.toThrow('score digest differs');
+});
+
+it('isolates protocol 5-neon shared baselines from Sol arms and rejects non-Neon or Codex routes', async () => {
+  const evalHead = 'f'.repeat(40);
+  const neonScorePath = join(root, 'n1.json');
+  await writeFile(neonScorePath, JSON.stringify({
+    version: 2, revision: evalHead, protocol: '5-neon protocol', cohortDigest: 'c'.repeat(64),
+    receiptDigest: '9'.repeat(64), devCohortDigest: 'd'.repeat(64), devReceiptDigest: 'e'.repeat(64),
+  }));
+  const solRegistry = sharedBaselineRegistry(root, main);
+  const neonRegistry = sharedBaselineRegistry(root, main, NEON_SHARED_PROTOCOL_KEY);
+  expect(neonRegistry.directory).toBe(join(root, `${main}--${NEON_SHARED_PROTOCOL_KEY}`));
+
+  // Register Sol Main A and Neon N1 under the same main revision without colliding on ledger or arm manifests.
+  const solLedger = join(root, 'sol-budget.json');
+  const neonLedger = join(root, 'neon-budget.json');
+  await writeFile(solLedger, '{}');
+  await writeFile(neonLedger, '{}');
+  const solArm = await solRegistry.begin('a', main, solLedger);
+  await solArm.publish(scores[0]!);
+  await solArm.release();
+
+  const neonArm = await neonRegistry.begin('a', evalHead, neonLedger, { allowEvaluatorOnlyHead: true });
+  await neonArm.publish(neonScorePath);
+  await neonArm.release();
+
+  await expect(solRegistry.single()).resolves.toEqual({ baseline: scores[0] });
+  await expect(neonRegistry.single()).resolves.toEqual({ baseline: neonScorePath });
+  await expect(neonRegistry.begin('a', evalHead, neonLedger, { allowEvaluatorOnlyHead: true })).rejects.toThrow('already registered');
+
+  const neonCommon = [
+    '--shared-baseline', '--extended-cohorts', '--removal-dev', '/tmp/marked', '--agy-judge',
+    '--planner-provider', 'agy-cli', '--critic-provider', 'agy-cli',
+    '--budget-micros', '10000000', '--settled-stop-micros', '9000000',
+    '--docker-image', 'worker-image',
+  ];
+  const regOptions = parseCliArgs([
+    '--out', '/tmp/neon/n1', '--score', '--register-main', 'a',
+    '--budget-ledger', neonLedger, '--budget-scope', 'neon-n1', ...neonCommon,
+  ]);
+  expect(regOptions).toMatchObject({
+    neonProtocol: true, agyJudgeOnly: true, judgeProvider: 'agy-cli',
+    plannerProvider: 'agy-cli', criticProvider: 'agy-cli',
+    plannerModel: 'gemini-4-neon-low', criticModel: 'gemini-4-neon-low',
+    modelServiceTier: null, concurrency: 4, taskTimeoutSec: 900, plannerTurnTimeoutSec: 600,
+  });
+  expect(parseCliArgs([
+    '--out', '/tmp/neon/dev', '--score', '--dev-only', '--single-main', '--concurrency', '3', ...neonCommon,
+  ])).toMatchObject({ neonProtocol: true, concurrency: 3, singleMain: true, split: 'dev' });
+  const qualOptions = parseCliArgs([
+    '--out', '/tmp/neon/fresh/heldout', '--qualify-heldout', '--single-main', ...neonCommon,
+  ]);
+  expect(qualOptions).toMatchObject({ neonProtocol: true, agyJudgeOnly: true, qualifyHeldout: true, split: 'heldout' });
+  await expect(resolveSharedBaselineOptions(qualOptions, root, main)).resolves.toMatchObject({
+    baseline: neonScorePath, baselineNoise: null, comparisonMain: main,
+  });
+
+  // Never allow Claude/GPT models or codex-cli judge in protocol 5-neon.
+  expect(() => parseCliArgs(['--out', '/tmp/neon/dev', '--score', '--dev-only', '--single-main', '--planner-model', 'claude-opus-5-5-low', ...neonCommon]))
+    .toThrow('Protocol 5-neon');
+  expect(() => parseCliArgs(['--out', '/tmp/neon/dev', '--score', '--dev-only', '--single-main', '--critic-model', 'gpt-oss-120b-medium', ...neonCommon]))
+    .toThrow('Protocol 5-neon');
+  expect(() => parseCliArgs(['--out', '/tmp/neon/dev', '--score', '--dev-only', '--single-main', '--judge-provider', 'codex-cli', ...neonCommon]))
+    .toThrow('never invokes codex-cli');
+  expect(() => parseCliArgs(['--out', '/tmp/neon/dev', '--score', '--dev-only', '--single-main', '--model-service-tier', 'fast', ...neonCommon]))
+    .toThrow('Protocol 5-neon');
 });

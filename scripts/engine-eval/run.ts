@@ -54,6 +54,8 @@ import {
   GENERAL_IMAGE_PLANNER_PROVIDERS,
   type GeneralImagePlannerProvider,
 } from '../generalImageWorker/launcherBackend';
+import { AGY_CLI_DEFAULT_EXECUTABLE } from '../generalImageWorker/agyCliProcess';
+import { AGY_CLI_DEFAULT_MODEL } from '../generalImageWorker/agyCliProtocol';
 import { AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT, resolveAgyCliRoutes } from '../generalImageWorker/agyCliProvider';
 import { createQualificationCanvasStub } from '../generalImageWorker/qualification/harness';
 import {
@@ -81,7 +83,7 @@ import {
   CANARY_CONFIRM_TAG, canaryTaskIds, readEmbeddedHeldoutBaseline, readHeldoutBaselineEvidence, readHeldoutTaskPassCounts,
   scoreHeldoutBaselineConsensus, summarizeCanaryAttempts,
 } from './canaryScore';
-import { AGY_JUDGE_ONLY_POLICY, CANDIDATE_JUDGE_POLICY, createCandidateJudge, hasQualificationEvidence } from './candidateJudge';
+import { AGY_JUDGE_ONLY_POLICY, CANDIDATE_JUDGE_POLICY, createCandidateJudge, hasQualificationEvidence, hasSingleJudgeGeminiEvidence } from './candidateJudge';
 import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } from './codexQuota';
 import { createGeminiWarmup } from './deferredJudging';
 import { CODEX_JUDGE_MODEL, failedJudgeVerdict, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
@@ -154,6 +156,10 @@ const DEFAULT_TASK_TIMEOUT_SEC = 300;
 const REGISTERED_TASK_TIMEOUT_SEC = 900;
 const REGISTERED_PLANNER_TIMEOUT_SEC = 600;
 const REGISTERED_WORKERS = 4;
+const NEON_REGISTERED_MIN_WORKERS = 3;
+export const NEON_SHARED_PROTOCOL_KEY = '5-neon' as const;
+const isNeonGeminiModel = (model: string | null): boolean =>
+  model !== null && (model === 'gemini-4-neon' || /^gemini-4-neon-(low|medium|high|xhigh)$/.test(model));
 const evalTaskTimeoutMs = (seconds: number) => Math.min(seconds * 1000, GENERAL_IMAGE_LIMITS.taskTimeoutMs);
 const DEFAULT_MAX_MODEL_COST_MICROS = 5_000_000;
 export const DEFAULT_EVAL_CONCURRENCY = 1;
@@ -363,6 +369,7 @@ export interface CliOptions {
   readonly baselineNoise: string | null;
   readonly singleMain: boolean;
   readonly sharedBaseline: boolean;
+  readonly neonProtocol: boolean;
   readonly registerMain: MainArm | null;
   readonly framingMain: boolean;
   readonly removalMain: boolean;
@@ -514,7 +521,16 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (args.includes('--operation-plan-effort') && (!usesCandidateBaseline || !score || operationPlanEffort === null)) {
     throw new Error('--operation-plan-effort requires a paired candidate score and low or medium.');
   }
+  const rawPlannerProvider = val('--planner-provider') ?? (registered ? 'codex-cli' : null);
+  if (rawPlannerProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawPlannerProvider)) {
+    throw new Error(`Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
+  }
+  const rawCriticProvider = val('--critic-provider') ?? (registered ? 'codex-cli' : null);
+  if (rawCriticProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawCriticProvider)) {
+    throw new Error(`Invalid --critic-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
+  }
   const agyJudge = args.includes('--agy-judge');
+  const neonProtocol = registered && sharedBaseline && rawPlannerProvider === 'agy-cli' && rawCriticProvider === 'agy-cli' && agyJudge;
   const legacyPlanner = args.includes('--legacy-planner');
   const boundedVerifier = args.includes('--bounded-verifier');
   const upFrontGlassStop = args.includes('--up-front-glass-stop');
@@ -531,7 +547,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('--heldout-gemini-replay requires an archived Gemini replay directory and a held-out dual-judge run.');
   }
   const judgeCachePath = val('--judge-cache');
-  const agyJudgeOnly = agyJudge && !registered && !legacyPlanner;
+  const agyJudgeOnly = (agyJudge && !registered && !legacyPlanner) || neonProtocol;
   if (agyJudge && registered && !usesCandidateBaseline && !extendedCohorts && !framingMain && !removalMain && !legacyPlanner) {
     throw new Error('--agy-judge requires the two archived baselines for candidate scoring.');
   }
@@ -563,7 +579,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const registeredSplit = qualifyHeldout ? 'heldout' : screen || removalMain || devOnlyScore ? 'dev' : 'all';
   const split = args.includes('--split') ? val('--split') : registered ? registeredSplit : 'dev';
   if (split !== 'dev' && split !== 'heldout' && split !== 'all') throw new Error('Invalid --split; choose dev, heldout, or all.');
-  if (agyJudgeOnly && split !== 'dev') {
+  if (agyJudgeOnly && !neonProtocol && split !== 'dev') {
     throw new Error('Standalone --agy-judge is allowed only on --split dev.');
   }
   if (!registered && args.includes('--removal-dev') && (!removalDev || split !== 'dev')) {
@@ -617,9 +633,15 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (args.includes('--budget-ledger') && !rawBudgetLedger) throw new Error('--budget-ledger requires a path.');
   const budgetLedgerPath = rawBudgetLedger ? resolve(rawBudgetLedger) : null;
   const budgetScope = val('--budget-scope');
-  const judgeProvider = args.includes('--judge-provider') ? val('--judge-provider') : registered ? 'codex-cli' : 'gemini';
-  if (judgeProvider !== 'gemini' && judgeProvider !== 'codex-cli') throw new Error('Invalid --judge-provider value; select gemini or codex-cli.');
-  if (agyJudgeOnly && args.includes('--judge-provider') && judgeProvider === 'codex-cli') {
+  const judgeProvider = args.includes('--judge-provider') ? val('--judge-provider')
+    : neonProtocol ? 'agy-cli' : registered ? 'codex-cli' : 'gemini';
+  if (judgeProvider !== 'gemini' && judgeProvider !== 'codex-cli' && judgeProvider !== 'agy-cli') {
+    throw new Error('Invalid --judge-provider value; select gemini, codex-cli, or agy-cli.');
+  }
+  if (judgeProvider === 'agy-cli' && !agyJudge) {
+    throw new Error('--judge-provider agy-cli requires --agy-judge.');
+  }
+  if (agyJudgeOnly && judgeProvider === 'codex-cli') {
     throw new Error('Standalone --agy-judge never invokes codex-cli.');
   }
   const imageProvider = args.includes('--image-provider') ? val('--image-provider') : registered ? 'openai' : 'gemini';
@@ -630,25 +652,17 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const rawPlannerTurnTimeoutSec = val('--planner-turn-timeout-sec');
   const plannerTurnTimeoutSec = rawPlannerTurnTimeoutSec === null
     ? sharedBaseline ? REGISTERED_PLANNER_TIMEOUT_SEC : null : Number(rawPlannerTurnTimeoutSec);
-  const rawPlannerProvider = val('--planner-provider') ?? (registered ? 'codex-cli' : null);
-  if (rawPlannerProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawPlannerProvider)) {
-    throw new Error(`Invalid --planner-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
-  }
-  const plannerModel = val('--planner-model') ?? (registered ? CODEX_JUDGE_MODEL : null);
+  const plannerModel = val('--planner-model') ?? (neonProtocol ? AGY_CLI_DEFAULT_MODEL : registered ? CODEX_JUDGE_MODEL : null);
   const plannerExecutable = val('--planner-executable');
   if (plannerExecutable !== null && !isAbsolute(plannerExecutable)) {
     throw new Error('Invalid --planner-executable value; path must be absolute.');
   }
-  const rawCriticProvider = val('--critic-provider') ?? (registered ? 'codex-cli' : null);
-  if (rawCriticProvider !== null && !(GENERAL_IMAGE_PLANNER_PROVIDERS as readonly string[]).includes(rawCriticProvider)) {
-    throw new Error(`Invalid --critic-provider value; select ${GENERAL_IMAGE_PLANNER_PROVIDERS.join(', ')}.`);
-  }
-  const criticModel = val('--critic-model') ?? (registered ? CODEX_JUDGE_MODEL : null);
+  const criticModel = val('--critic-model') ?? (neonProtocol ? AGY_CLI_DEFAULT_MODEL : registered ? CODEX_JUDGE_MODEL : null);
   const criticExecutable = val('--critic-executable');
   if (criticExecutable !== null && !isAbsolute(criticExecutable)) {
     throw new Error('Invalid --critic-executable value; path must be absolute.');
   }
-  const rawServiceTier = val('--model-service-tier') ?? (registered ? 'fast' : null);
+  const rawServiceTier = val('--model-service-tier') ?? (registered && !neonProtocol ? 'fast' : null);
   if (rawServiceTier !== null && rawServiceTier !== 'default' && rawServiceTier !== 'fast') {
     throw new Error('Invalid --model-service-tier value; select default or fast.');
   }
@@ -661,7 +675,17 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (requireReadyWorkers && (dryRun || attachUri !== null || inFlight !== null)) {
     throw new Error('--require-ready-workers requires a live managed worker pool.');
   }
-  if (registered && (split !== registeredSplit || (!canary && requestedSets.length > 0)
+  if (neonProtocol) {
+    if (split !== registeredSplit || canary || requestedSets.length > 0
+      || repeats !== (screen ? 1 : 3) || args.includes('--skip-judge')
+      || ['--tasks', '--only', '--repeat-only'].some(flag => args.includes(flag))
+      || args.includes('--force') || !val('--budget-micros') || !dockerImage
+      || plannerExecutable !== null || criticExecutable !== null
+      || !isNeonGeminiModel(plannerModel) || !isNeonGeminiModel(criticModel)
+      || rawServiceTier === 'fast' || judgeProvider !== 'agy-cli' || imageProvider !== 'openai') {
+      throw new Error('Protocol 5-neon requires the registered cohorts and repeat schedule, agy Gemini gemini-4-neon for planner/critic, --agy-judge only, an OpenAI image service, a Docker image and an explicit budget cap.');
+    }
+  } else if (registered && (split !== registeredSplit || (!canary && requestedSets.length > 0)
     || repeats !== (screen || canary ? 1 : 3) || args.includes('--skip-judge')
     || ['--tasks', '--only', '--repeat-only'].some(flag => args.includes(flag))
     || args.includes('--force') || !val('--budget-micros') || !dockerImage
@@ -673,9 +697,14 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   }
   if (registered && budgetLedgerPath && !budgetScope) throw new Error('A registered evaluation with a shared budget ledger requires a unique --budget-scope.');
   if (registerMain && !budgetLedgerPath) throw new Error('Shared baseline registration requires --budget-ledger and --budget-scope.');
-  if (sharedBaseline && (concurrency !== REGISTERED_WORKERS || taskTimeoutSec !== REGISTERED_TASK_TIMEOUT_SEC
+  const validSharedWorkers = neonProtocol
+    ? concurrency >= NEON_REGISTERED_MIN_WORKERS && concurrency <= REGISTERED_WORKERS
+    : concurrency === REGISTERED_WORKERS;
+  if (sharedBaseline && (!validSharedWorkers || taskTimeoutSec !== REGISTERED_TASK_TIMEOUT_SEC
     || plannerTurnTimeoutSec !== REGISTERED_PLANNER_TIMEOUT_SEC)) {
-    throw new Error(`The shared baseline protocol uses ${REGISTERED_WORKERS} workers, a ${REGISTERED_TASK_TIMEOUT_SEC} s task deadline, and a ${REGISTERED_PLANNER_TIMEOUT_SEC} s planner deadline.`);
+    throw new Error(neonProtocol
+      ? `Protocol 5-neon uses ${NEON_REGISTERED_MIN_WORKERS}..${REGISTERED_WORKERS} workers, a ${REGISTERED_TASK_TIMEOUT_SEC} s task deadline, and a ${REGISTERED_PLANNER_TIMEOUT_SEC} s planner deadline.`
+      : `The shared baseline protocol uses ${REGISTERED_WORKERS} workers, a ${REGISTERED_TASK_TIMEOUT_SEC} s task deadline, and a ${REGISTERED_PLANNER_TIMEOUT_SEC} s planner deadline.`);
   }
   if ([runTag, repeatTag, ...runTagsRaw, budgetScope].some(value => value !== null && !/^[A-Za-z0-9_-]{1,64}$/.test(value))) {
     throw new Error('Run tags and budget scope must be 1 to 64 letters, numbers, underscores or hyphens.');
@@ -714,6 +743,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
     singleMain,
     sharedBaseline,
+    neonProtocol,
     registerMain: registerMain === 'a' || registerMain === 'b' ? registerMain : null,
     extendedCohorts, framingMain, removalMain, operationPlanEffort, legacyPlanner, evaluateLocalSkills, enabledTypedFamilies, boundedVerifier, upFrontGlassStop,
     removalDev: removalDev ? resolve(removalDev) : null,
@@ -813,9 +843,11 @@ export function buildManagedEngineArgs(options: {
     ...(options.dockerImage ? ['--docker-image', options.dockerImage] : []),
     ...(options.dockerSocket ? ['--docker-socket', options.dockerSocket] : []),
     ...(options.plannerProvider ? ['--planner-provider', options.plannerProvider] : []),
+    ...(options.plannerProvider === 'agy-cli' ? ['--planner-executable-profile', 'installed'] : []),
     ...(options.plannerModel ? ['--planner-model', options.plannerModel] : []),
     ...(options.plannerExecutable ? ['--planner-executable', options.plannerExecutable] : []),
     ...(options.criticProvider ? ['--critic-provider', options.criticProvider] : []),
+    ...(options.criticProvider === 'agy-cli' ? ['--critic-executable-profile', 'installed'] : []),
     ...(options.criticModel ? ['--critic-model', options.criticModel] : []),
     ...(options.criticExecutable ? ['--critic-executable', options.criticExecutable] : []),
     ...(options.modelServiceTier ? ['--model-service-tier', options.modelServiceTier] : []),
@@ -3267,16 +3299,29 @@ async function executeEval(
     }
     onStartupCheck?.('runtime-tool-check');
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
-    const { stdout: codex } = await runExecFile('codex', ['--version']);
-    const protocolFields = {
+    const resolvedProtocolFields = options.neonProtocol ? {
+      scoring: NEON_SHARED_PROTOCOL_KEY, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
+      judgeScheduling: 'staged', judgeFamilyCount: 1,
+      node: process.versions.node, repeats: 3,
+      plannerProvider: 'agy-cli', criticProvider: 'agy-cli',
+      planner: expectedEvalRouteModel('routine', 'agy-cli', options.plannerModel, options.criticProvider),
+      critic: expectedEvalRouteModel('critic', 'agy-cli', options.criticModel, options.criticProvider),
+      judge: AGY_JUDGE_ONLY_POLICY,
+      agy: (await runExecFile(AGY_CLI_DEFAULT_EXECUTABLE, ['--version'])).stdout.trim(),
+      imageProvider: options.imageProvider, dockerImage: image.trim(),
+      imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
+      taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
+    } : {
       scoring: options.sharedBaseline ? 5 : 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
       ...(options.sharedBaseline ? { judgeScheduling: 'staged' } : {}),
       node: process.versions.node, repeats: 3, planner: options.plannerModel, critic: options.criticModel,
-      judge: options.extendedCohorts ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL, tier: 'ultrafast', codex: codex.trim(), imageProvider: options.imageProvider, dockerImage: image.trim(),
+      judge: options.extendedCohorts ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL, tier: 'ultrafast',
+      codex: (await runExecFile('codex', ['--version'])).stdout.trim(),
+      imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
     };
-    const protocol = JSON.stringify({ ...protocolFields,
+    const protocol = JSON.stringify({ ...resolvedProtocolFields,
       ...(options.operationPlanEffort ? { operationPlanEffort: options.operationPlanEffort } : {}),
       ...(options.evaluateLocalSkills ? { localSkills: 'evaluation' } : {}),
       ...(options.enabledTypedFamilies.length ? { enabledTypedFamilies: options.enabledTypedFamilies } : {}),
@@ -3286,7 +3331,7 @@ async function executeEval(
     devCohortDigest = await digestTasks(devTasks);
     if (options.singleMain) {
       baselineA = await readDevScoreArchive(options.baseline!, baselineDev);
-      const baselineProtocol = JSON.stringify({ ...protocolFields, dockerImage: options.baselineDockerImageId ?? protocolFields.dockerImage });
+      const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
       if (baselineA.protocol !== baselineProtocol || baselineA.devCohortDigest !== devCohortDigest) {
         throw new Error('The single main archive differs from the registered protocol or development fixtures.');
       }
@@ -3294,7 +3339,7 @@ async function executeEval(
       await requireMainBaseline(baselineA.revision, comparisonMain, true);
       if (options.qualifyHeldout) {
         onStartupCheck?.('heldout-baseline-archive');
-        const evidence = await readEmbeddedHeldoutBaseline(baselineA, heldoutItems);
+        const evidence = await readEmbeddedHeldoutBaseline(baselineA, heldoutItems, options.neonProtocol);
         freshMainTrials = evidence.trials;
         onStartupCheck?.('heldout-fixture-verify');
         await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
@@ -3318,7 +3363,7 @@ async function executeEval(
       ]);
       // A changed sandbox is recorded for the candidate. Each main arm must
       // still match the archived image and every other protocol field.
-      const baselineProtocol = JSON.stringify({ ...protocolFields, dockerImage: options.baselineDockerImageId ?? protocolFields.dockerImage });
+      const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
       requireScoreBaselinePair(baselineA, baselineB, baselineProtocol, !options.extendedCohorts && (framingDev.length || removalDev.length)
         ? await digestTasks(devTasks.filter(task => !isSupplementalScoreTask(task))) : devCohortDigest);
       if (options.framingBaselines) {
@@ -3477,7 +3522,9 @@ async function executeEval(
     ? createCandidateJudge(options.candidateJudgeCache! + '-confirm', signals.cancel, true) : undefined;
   const reusable = (item: EvalQueueItem) => reusableEvalTrial(outputFor(item), item, checkpoint.protocolDigest, {
     dryRun: options.dryRun, skipJudge: options.skipJudge,
-    dualJudge: options.canary || (registered && evalTaskSplit(item.task) === 'heldout' && !!candidateJudge),
+    deferJudge: options.sharedBaseline,
+    dualJudge: !options.neonProtocol && (options.canary || (registered && evalTaskSplit(item.task) === 'heldout' && !!candidateJudge)),
+    singleJudgeGemini: options.neonProtocol && evalTaskSplit(item.task) === 'heldout',
   });
   const canaryRows = (items: readonly EvalQueueItem[]): Promise<readonly EvalReportTrial[]> => Promise.all(items.map(async item => ({
     item, record: await fileExists(recordPath(item)) ? JSON.parse(await readFile(recordPath(item), 'utf8')) as EvalTaskRunRecord : null,
@@ -3511,7 +3558,8 @@ async function executeEval(
   const judgeBatch = async (items: readonly EvalQueueItem[]) => {
     const rows = await readScoreTrials(items, outputFor);
     if (!rows.every(matchesEditedScoreTrial)) throw new Error('A judge batch has a missing or mismatched edit receipt.');
-    const delivered = rows.filter(({ item, record }) => record.resultFile && !record.modelRefusal && !reused.has(item.runKey));
+    const delivered = rows.filter(({ item, record }) => record.resultFile && !record.modelRefusal
+      && !(reused.has(item.runKey) && record.judge !== null && record.judge.error === null));
     if (!delivered.length) return;
     process.stdout.write(`[eval] Judging ${delivered.length} delivered trial(s) after edit dispatch.\n`);
     const result = await runTaskQueue({
@@ -3825,8 +3873,8 @@ async function executeEval(
           if (setKey === null) return recover(photos, async () => [await runSingleTask(photoInput(item))]);
           const runCatalogue = async () => {
             const status = worker.status;
-            if (!options.dryRun && status.provider !== 'codex-cli') {
-              throw new Error('Live catalogue authoring requires the Codex CLI planner route.');
+            if (!options.dryRun && status.provider !== 'codex-cli' && status.provider !== 'agy-cli') {
+              throw new Error('Live catalogue authoring requires the Codex CLI or Antigravity CLI planner route.');
             }
             const out = join(outputFor(item), 'catalogue', setKey);
             const setSignal = AbortSignal.any([signal, quotaStop.signal]);
@@ -3847,9 +3895,10 @@ async function executeEval(
               expectedMethodDigest: previousDigests.values().next().value,
               paths: item.task.photoPaths.map(path => resolveEvalPhotoPath(path, taskFile.defaultPhotoRoot)),
               route: options.dryRun ? null : {
+                provider: status.provider as 'codex-cli' | 'agy-cli',
                 model: status.model,
                 ...(options.plannerExecutable ? { executable: options.plannerExecutable } : {}),
-                serviceTier: options.modelServiceTier ?? 'fast',
+                ...(status.provider === 'codex-cli' ? { serviceTier: options.modelServiceTier ?? 'fast' } : {}),
                 timeoutMs: evalTaskTimeoutMs(Math.min(options.taskTimeoutSec, options.plannerTurnTimeoutSec ?? options.taskTimeoutSec)),
               },
             }).catch(error => {
@@ -4018,6 +4067,7 @@ async function executeEval(
     process.stdout.write(`[eval] Shared budget: $${(snapshot.settledMicros / 1_000_000).toFixed(6)} settled, $${(snapshot.heldMicros / 1_000_000).toFixed(6)} held.\n`);
   }
   if (!scoped(snapshot).some(entry => entry.status === 'held')) await saveProgress(snapshot);
+  const hasHeldoutJudge = (row: EvalReportTrial) => options.neonProtocol ? hasSingleJudgeGeminiEvidence(row) : hasQualificationEvidence(row);
   let completeScore: EvalScore | null = null;
   let sequentialResult: object | null = null;
   if (sequential) {
@@ -4035,7 +4085,7 @@ async function executeEval(
         operationQualification = summarizeOperationRouteScore(heldout.filter(row => isFreshHoldout(row.item.task)), [], undefined);
       }
       if (heldout.length !== heldoutItems.length
-        || !heldout.every(row => matchesScoreTrial(row) && hasQualificationEvidence(row))) {
+        || !heldout.every(row => matchesScoreTrial(row) && hasHeldoutJudge(row))) {
         stopReason = 'A held-out receipt or judge verdict is missing or mismatched.';
         process.exitCode = 1;
       } else if (refusals.invalid) {
@@ -4091,7 +4141,8 @@ async function executeEval(
       devTiers: Object.fromEntries([...devTierCounts!].map(([id, counts]) => [id, classifyTaskTier(counts)])),
       assumedCanaries: pooledBaseline!.assumedCanaries,
       singleRepeatDevTasks,
-      judgePolicy: candidateJudge ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL,
+      judgePolicy: options.neonProtocol ? AGY_JUDGE_ONLY_POLICY : candidateJudge ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL,
+      ...(options.neonProtocol ? { judgeFamilyCount: 1 } : {}),
       devDiagnosticsAgainstMainA: devDiagnostics,
       ...(options.boundedVerifier && !stopReason ? { boundedVerifier: summarizeBoundedVerifierScore(devReceipts, baselineA!.trials) } : {}),
       ...(options.boundedVerifier || options.singleMain ? { sharedBudget: summarizeSharedBudget(snapshot, scopePrefix) } : {}),
@@ -4110,7 +4161,7 @@ async function executeEval(
     })));
     const refusals = scoreRefusalSummary(rows);
     const recorded = rows.filter(row => row.record).length;
-    if (!stopReason && (snapshot.heldMicros !== 0 || !rows.every(row => matchesScoreTrial(row) && hasQualificationEvidence(row)))) {
+    if (!stopReason && (snapshot.heldMicros !== 0 || !rows.every(row => matchesScoreTrial(row) && hasHeldoutJudge(row)))) {
       stopReason = 'A held-out receipt, settlement or judge verdict is missing or mismatched.';
     }
     if (!stopReason && refusals.invalid) stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
@@ -4142,7 +4193,9 @@ async function executeEval(
     const result = {
       version: 1, revision: scoreIdentity!.revision, protocol: scoreIdentity!.protocol, cohortDigest: scoreIdentity!.cohortDigest,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, ...(baselineB ? [baselineB.receiptDigest] : [])] },
-      judgePolicy: CANDIDATE_JUDGE_POLICY, excludedCanaries: heldoutCanaries.size, outcome, stopReason, recorded,
+      judgePolicy: options.neonProtocol ? AGY_JUDGE_ONLY_POLICY : CANDIDATE_JUDGE_POLICY,
+      ...(options.neonProtocol ? { judgeFamilyCount: 1 } : {}),
+      excludedCanaries: heldoutCanaries.size, outcome, stopReason, recorded,
       refusals, heldout,
       ...(options.singleMain ? { matchedDraftMargin: MATCHED_DRAFT_MARGIN } : {}),
       ...(options.boundedVerifier && !stopReason ? { boundedVerifier: summarizeBoundedVerifierScore(rows, freshMainTrials) } : {}),
@@ -4201,7 +4254,7 @@ async function executeEval(
         stopReason = `The run exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
         process.exitCode = 2;
       } else if (snapshot.heldMicros !== 0 || !trials.every(row => (options.sharedBaseline ? matchesScoreTrial(row) : isCompleteScoreReceipt(row))
-        && (!options.extendedCohorts || evalTaskSplit(row.item.task) === 'dev' || hasQualificationEvidence(row)))) {
+        && (!options.extendedCohorts || evalTaskSplit(row.item.task) === 'dev' || hasHeldoutJudge(row)))) {
         stopReason = 'A receipt, settlement or judge verdict is missing. The score is incomplete.';
         process.exitCode = 1;
       } else {
@@ -4281,7 +4334,8 @@ export async function resolveSharedBaselineOptions(
 ): Promise<CliOptions> {
   if (!options.sharedBaseline || options.registerMain) return options;
   const revision = options.comparisonMain ?? mainRevision;
-  const registry = sharedBaselineRegistry(registryRoot, revision);
+  const protocolKey = options.neonProtocol ? NEON_SHARED_PROTOCOL_KEY : undefined;
+  const registry = sharedBaselineRegistry(registryRoot, revision, protocolKey);
   const resolved = options.singleMain ? await registry.single() : await registry.pair();
   return {
     ...options,
@@ -4299,9 +4353,12 @@ async function main(): Promise<void> {
     return runWithArtifactRoots(await resolveSharedBaselineOptions(options, registryRoot, mainRevision.trim()));
   }
 
-  const registry = sharedBaselineRegistry(registryRoot, mainRevision.trim());
+  const protocolKey = options.neonProtocol ? NEON_SHARED_PROTOCOL_KEY : undefined;
+  const registry = sharedBaselineRegistry(registryRoot, mainRevision.trim(), protocolKey);
   const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
-  const registration = await registry.begin(options.registerMain, head.trim(), options.budgetLedgerPath!);
+  const allowEvaluatorOnlyHead = options.neonProtocol && head.trim() !== mainRevision.trim();
+  if (allowEvaluatorOnlyHead) await requireMainBaseline(head.trim(), mainRevision.trim(), true);
+  const registration = await registry.begin(options.registerMain, head.trim(), options.budgetLedgerPath!, { allowEvaluatorOnlyHead });
   try {
     await runWithArtifactRoots({ ...options, baseline: registration.baseline });
     if (!process.exitCode) await registration.publish(join(options.outRoot, 'score.json'));

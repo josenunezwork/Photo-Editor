@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, realpath, rename } from 'node:fs/promi
 import { dirname, join, resolve, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { writeEvalJsonAtomic } from './budget';
-import { hasQualificationEvidence } from './candidateJudge';
+import { hasQualificationEvidence, hasSingleJudgeGeminiEvidence } from './candidateJudge';
 import type { EvalQueueItem } from './evalPlan';
 import { matchesScoreTrialIdentity } from './scoreArchive';
 import type { BudgetLedgerEntry, EvalTaskRunRecord } from './types';
@@ -146,7 +146,13 @@ export async function writeEvalTrialReceipt(path: string, record: EvalTaskRunRec
 
 export async function reusableEvalTrial(
   root: string, item: EvalQueueItem, protocolDigest: string,
-  options: { readonly dryRun: boolean; readonly skipJudge: boolean; readonly dualJudge: boolean },
+  options: {
+    readonly dryRun: boolean;
+    readonly skipJudge: boolean;
+    readonly dualJudge: boolean;
+    readonly deferJudge?: boolean;
+    readonly singleJudgeGemini?: boolean;
+  },
 ): Promise<EvalTaskRunRecord | null> {
   const path = join(root, 'runs', `${item.runKey}.json`);
   if (!await evalPathExists(path) || !(await lstat(path)).isFile()) return null;
@@ -162,10 +168,15 @@ export async function reusableEvalTrial(
     || (!record.modelRefusal && record.error !== null)
     || !matchesScoreTrialIdentity({ item, record }, options.dryRun)) return null;
   if (record.resultFile && !record.modelRefusal && !options.dryRun && !options.skipJudge) {
-    const checks = record.judge?.checks;
-    if (!checks || record.judge?.error !== null || checks.length !== item.task.rubric.length
-      || !item.task.rubric.every(({ id }) => checks.some(check => check.id === id && typeof check.pass === 'boolean'))
-      || (options.dualJudge && !hasQualificationEvidence({ item, record }))) return null;
+    // Staged scoring writes edit receipts with judge: null and runs judgeBatch after dispatch, so preserve verified edits on resume.
+    const deferredUnjudged = Boolean(options.deferJudge && record.judge === null);
+    if (!deferredUnjudged) {
+      const checks = record.judge?.checks;
+      if (!checks || record.judge?.error !== null || checks.length !== item.task.rubric.length
+        || !item.task.rubric.every(({ id }) => checks.some(check => check.id === id && typeof check.pass === 'boolean'))
+        || (options.dualJudge && !hasQualificationEvidence({ item, record }))
+        || (options.singleJudgeGemini && !hasSingleJudgeGeminiEvidence({ item, record }))) return null;
+    }
   }
   return await trialEvidenceDigest(root, record) === resume.evidenceDigest ? record : null;
 }

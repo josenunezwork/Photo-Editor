@@ -7,7 +7,7 @@ import { OPENAI_IMAGE_MODELS } from '../generalImageWorker/imagePrices';
 import { CODEX_JUDGE_MODEL } from './judge';
 import { writePngRgba } from './imageIo';
 import { parseCliArgs, runEval, runTaskQueue } from './run';
-import { EVAL_CHECKPOINT, EVAL_INTERRUPTED_EXIT_CODE, readEvalCheckpoint } from './resume';
+import { EVAL_CHECKPOINT, EVAL_INTERRUPTED_EXIT_CODE, readEvalCheckpoint, reusableEvalTrial, writeEvalTrialReceipt } from './resume';
 import type { EvalQueueItem } from './evalPlan';
 import type { BudgetLedgerSnapshot, EvalTaskDefinition, EvalTaskFile, JudgeResult } from './types';
 
@@ -476,5 +476,33 @@ describe('stop and resume evaluation', () => {
     expect(resumed.exitCode).toBe(0);
     expect(stub.photoStarted.mock.calls.flat()).toEqual(expectedOrder);
     expect(await readFile(join(resumed.out, 'sequential-score.json'), 'utf8')).toBe(expected);
+  });
+
+  it('preserves verified unjudged edit receipts when deferJudge is enabled without relaxing inline judging', async () => {
+    const out = join(dir, 'deferred-edit');
+    const item: EvalQueueItem = { task: tasks[0]!, photoIndex: 0, runTag: 'r1', runKey: `${tasks[0]!.id}__r1` };
+    await mkdir(join(out, 'runs', item.runKey), { recursive: true });
+    await writePngRgba(join(out, 'runs', item.runKey, 'source.png'), { width: 4, height: 4, data: new Uint8Array(64).fill(255) });
+    await writePngRgba(join(out, 'runs', item.runKey, 'result.png'), { width: 4, height: 4, data: new Uint8Array(64).fill(128) });
+    const record = {
+      schemaVersion: 1, runKey: item.runKey, taskId: item.task.id, runTag: item.runTag, category: item.task.category,
+      dryRun: false, startedAt: '2026-11-24T00:00:00.000Z', finishedAt: '2026-11-24T00:00:01.000Z',
+      sourcePhoto: item.task.photoPaths[0]!, sourceFile: `runs/${item.runKey}/source.png`,
+      sourceWidth: 4, sourceHeight: 4, workingWidth: 4, workingHeight: 4,
+      prompt: item.task.prompt, approvedArea: item.task.approvedArea, paidCallCap: item.task.paidCallCap,
+      imageHoldMicrosPerCall: 500_000, plannerProvider: 'agy-cli', plannerModel: 'gemini-4-neon-low',
+      imageProvider: 'openai', imageModel: OPENAI_IMAGE_MODELS[0], finalPhase: 'ready',
+      terminalReason: null, finalSummary: null, deliveryBasis: null, selectedCandidateId: 'draft',
+      resultFile: `runs/${item.runKey}/result.png`, resultWidth: 4, resultHeight: 4, effectiveMaskFile: null,
+      firstResultMs: 100, totalMs: 200, paidImageCalls: 1, settledImageMicros: 50_000, heldImageMicros: 0,
+      modelCalls: 1, experimentsCount: 0, regionCallsCount: 0, wholePhotoPauses: [], autonomousAnswers: [],
+      cappedReason: null, plannerTurns: [], regions: [], experiments: [], imageEdits: [], deliveryGateResults: [],
+      candidates: [], outsideChange: null, judge: null, error: null,
+    } as const;
+    await writeEvalTrialReceipt(join(out, 'runs', `${item.runKey}.json`), record, 'proto-digest');
+    expect(await reusableEvalTrial(out, item, 'proto-digest', { dryRun: false, skipJudge: false, dualJudge: false })).toBeNull();
+    expect(await reusableEvalTrial(out, item, 'proto-digest', {
+      dryRun: false, skipJudge: false, dualJudge: false, deferJudge: true,
+    })).toMatchObject({ runKey: item.runKey, judge: null });
   });
 });

@@ -1,13 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
+import { AGY_CLI_DEFAULT_EXECUTABLE, runAgyCliProcess, verifyAgyExecutable } from '../generalImageWorker/agyCliProcess';
+import type { AgyPromptBlock } from '../generalImageWorker/agyCliProtocol';
 import { compactCodexOutputSchema } from '../generalImageWorker/codexCliOutputSchema';
 import {
   CODEX_CLI_DEFAULT_EXECUTABLE, codexProcessRefusalCause, runCodexCliProcess, verifyCodexExecutable,
 } from '../generalImageWorker/codexCliProcess';
 import { installedPlannerProfile } from '../generalImageWorker/engineSettings';
 import {
-  installedMethodAuthoringCatalog, projectMethodAuthoringImages, validateAuthoredMethod,
+  installedMethodAuthoringCatalog, prepareMethodAuthoringContract, projectMethodAuthoringImages, validateAuthoredMethod,
   type MethodAuthoringAdmission,
 } from '../generalImageWorker/methodAuthoring';
 import { runMethodFiles, writeVerified, type MethodRunRow } from '../catalogue/methodRun';
@@ -16,6 +18,7 @@ import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAu
 import { digestGeneralImageMethodDefinition, parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { handBuiltMethodVersion, newProjectMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { readAgyCalibrationAnswer } from './calibrationJudge';
 import { encodePngBytes, readImageRgba, resizeRgbaBilinear } from './imageIo';
 import type { CodexQuotaPause } from './codexQuota';
 import type { EvalTaskDefinition } from './types';
@@ -36,6 +39,7 @@ const fetchSaved = async (path: string): Promise<unknown> => {
 };
 
 export interface CatalogueAuthorRoute {
+  readonly provider?: 'codex-cli' | 'agy-cli';
   readonly model: string;
   readonly executable?: string;
   readonly serviceTier?: 'default' | 'fast';
@@ -43,9 +47,47 @@ export interface CatalogueAuthorRoute {
 }
 
 async function askCataloguePlanner(admission: MethodAuthoringAdmission, route: CatalogueAuthorRoute, signal: AbortSignal) {
+  const deadline = performance.now() + route.timeoutMs;
+  if (route.provider === 'agy-cli') {
+    const contract = prepareMethodAuthoringContract(admission, admission.samples, 'gemini');
+    const path = route.executable ?? AGY_CLI_DEFAULT_EXECUTABLE;
+    const [bytes, sha256, versionLine] = (await installedPlannerProfile('agy-cli', path, { PATH: process.env.PATH })).split(':');
+    if (!bytes || !sha256 || !versionLine || !/^[0-9.]+$/.test(versionLine)) throw new Error('Invalid Antigravity CLI version.');
+    const executable = await verifyAgyExecutable(path, signal, deadline, {
+      bytes: Number(bytes), sha256, versionLine, version: versionLine,
+    });
+    const sampleMetadata = JSON.stringify(contract.images.map(({ dataUrl: _data, ...metadata }) => metadata));
+    const schemaText = JSON.stringify(contract.schema);
+    const promptBlocks: AgyPromptBlock[] = [{
+      type: 'text',
+      text: [
+        contract.instructions,
+        contract.metadata,
+        sampleMetadata,
+        `Return ONLY one raw JSON object matching this JSON Schema (no prose, no markdown fences, no tool calls):\n${schemaText}`,
+      ].join('\n\n'),
+    }];
+    for (const image of contract.images) {
+      const mimeType = image.dataUrl.startsWith('data:image/jpeg') ? 'image/jpeg' : 'image/png';
+      promptBlocks.push(
+        { type: 'text', text: `Sample image ${image.id} (${image.width}x${image.height})` },
+        { type: 'image', mimeType, data: image.dataUrl.split(',')[1]! },
+      );
+    }
+    const response = await runAgyCliProcess({
+      executable, model: route.model, effort: 'low', systemAppend: contract.instructions, promptBlocks, deadline,
+    }, signal);
+    if (response.receipt.exitCode !== 0 || response.receipt.failure || response.receipt.permissionDenials) {
+      const cause = response.usageLimited ? 'allowance-exhausted' : response.notSignedIn ? 'provider-auth' : undefined;
+      const detail = response.usageLimited
+        ? 'agy-cli:catalogue:usage-limit'
+        : `agy-cli:catalogue:${response.receipt.failure ?? 'exit'}${response.receipt.errorDetail ? ` (${response.receipt.errorDetail})` : ''}`;
+      throw new GeneralImageModelTurnError('provider-refused', null, detail, cause);
+    }
+    return JSON.parse(readAgyCalibrationAnswer(response.stdout)) as unknown;
+  }
   const projected = projectMethodAuthoringImages(admission, admission.samples, 'codex-cli');
   const path = route.executable ?? CODEX_CLI_DEFAULT_EXECUTABLE;
-  const deadline = performance.now() + route.timeoutMs;
   const [bytes, sha256, versionLine] = (await installedPlannerProfile('codex-cli', path, { PATH: process.env.PATH })).split(':');
   if (!bytes || !sha256 || !versionLine || !/^codex-cli [0-9.]+$/.test(versionLine)) throw new Error('Invalid Codex CLI version.');
   const executable = await verifyCodexExecutable(path, signal, deadline, {
@@ -105,7 +147,7 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
       'Preserve original tone with a null referenceProfileDigest. Copy the installed full-resolution resource limits exactly.',
       'Include output-size, source-preservation, subject-position, subject-fill, background-evenness and background-residual. Mark all six required and set source-preservation maximum to 0.',
     ].join(' '),
-    samples, catalog: await installedMethodAuthoringCatalog(), recipient: 'codex-cli',
+    samples, catalog: await installedMethodAuthoringCatalog(), recipient: input.route.provider === 'agy-cli' ? 'gemini' : 'codex-cli',
     capMicros: PROJECT_METHOD_AUTHORING.capMicros, expiresAt: Date.now() + input.route.timeoutMs,
   };
   const route = input.route;
@@ -116,7 +158,7 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
     const signal = input.finishLiveAuthoring ? new AbortController().signal : input.signal;
     return (input.askPlanner ?? askCataloguePlanner)(admission, route, signal);
   };
-  const proposal = await (input.codexQuota ? input.codexQuota.run(dispatch, input.signal) : dispatch());
+  const proposal = await (input.codexQuota && route.provider !== 'agy-cli' ? input.codexQuota.run(dispatch, input.signal) : dispatch());
   const method = validateAuthoredMethod(proposal, admission);
   const { artifact } = method;
   const frame = artifact.helpers.find(helper => helper.op === 'frame-subject');
