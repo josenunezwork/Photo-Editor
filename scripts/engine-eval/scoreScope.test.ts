@@ -28,8 +28,8 @@ describe('scoreScope', () => {
 
     const multiToggleDiff = [
       '@@ -182,4 +182,4 @@',
-      "-  cutout: false,",
-      "+  cutout: true,",
+      '-  cutout: false,',
+      '+  cutout: true,',
       "-  'masked-exposure': false,",
       "+  'masked-exposure': true,",
     ].join('\n');
@@ -59,7 +59,7 @@ describe('scoreScope', () => {
         'src/lib/automation/generalImage/operationRegistry.ts',
         'scripts/generalImageWorker/contactShadow.py',
       ],
-      operationRegistryDiff: "@@ -185,1 +185,1 @@\n-  composite: false,\n+  composite: true,\n",
+      operationRegistryDiff: '@@ -185,1 +185,1 @@\n-  composite: false,\n+  composite: true,\n',
     });
     expect(allowlistAndExecutor).toMatchObject({ mode: 'family-scoped', families: ['composite'], engineWideFiles: [] });
 
