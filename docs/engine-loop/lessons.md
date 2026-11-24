@@ -119,3 +119,21 @@ Read this before starting an engine lane. Each entry says what was tried, what h
 **Watch for**
 - A limit change that only moves which limit ends the run.
 - Scoring a change against an older baseline when main has moved.
+
+## 10. Engine v2 — what it took to qualify (2026-11-22 to 11-24)
+
+**Result:** landed (`8f7eebc89`). Fresh held-out vs current main +0.0741 [+0.0112, +0.1432], 0 family alarms, matched-draft +0.0523; dev +0.0705 [+0.0118, +0.1292].
+
+**What blocked earlier attempts, and the general fix**
+- **No eligible cases (v2phase1):** the bench had no framing-only requests, so the route was never measured. Register cases for a new route before scoring it.
+- **Measured passes trusted too early (v2phase2b):** operation checks agreed with the judges only 20–52%. Drafts now pass one review before Ready until a verifier is calibrated.
+- **A review rule built for colour edits rejected geometry edits (v2int1, found by the agy portability run):** framing drafts measured "0.00/255 change". Geometry/grid changes are reviewed by size and position.
+- **The screen's ±0.20 photo clip hides delivery gains (v2int1c):** a route that turns non-deliveries into passes gains +0.5 to +1.0 per photo; the clip cut it to +0.2. Use sequential scoring for delivery-changing work.
+- **An up-front "cannot" scores 0 against partial credit (v2int1c):** the rubric rewards a failed attempt that preserves the scene. Keep such stops off by default unless they win on the rubric.
+- **Per-family quality, not just totals:** overlay text, colour variant and old badge lost quality on the typed route; a per-family allowlist kept only framing, mark removal, catalogue and upscale.
+- **Fall-throughs lost budget:** an extra typed-plan turn and advisory verifier turns ate the model-call cap on uncovered requests; skip both when nothing covers the request.
+- **Evaluator setup in fresh worktrees:** git-ignored held-out photos and repository instructions leaking into the private scratch blocked qualification twice; both fixed generally with sanitized error codes.
+
+**Watch for**
+- Judge disagreement on byte-identical outputs (catalogue, every run): check outputs before believing a family alarm.
+- Families held off the typed route need their own proof before re-entering the allowlist.
