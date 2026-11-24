@@ -92,6 +92,14 @@ it('only enables local skills for a paired registered score and accepts embedded
     .toMatchObject({ evaluateLocalSkills: true, extendedCohorts: true, qualifyHeldout: true, heldoutGeminiReplay: null });
 });
 
+it('parses --enable-typed-families and rejects unknown typed coverage families', () => {
+  expect(parseCliArgs(['--out', '/tmp/eval']).enabledTypedFamilies).toEqual([]);
+  expect(parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'old-badge,overlay-text']).enabledTypedFamilies)
+    .toEqual(['overlay-text', 'old-badge']);
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'not-a-family']))
+    .toThrow('Invalid --enable-typed-families');
+});
+
 it('rejects a worker that silently lowers the requested critic model effort', () => {
   const options = parseCliArgs([
     '--out', '/tmp/eval', '--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--image-provider', 'openai',
