@@ -103,4 +103,48 @@ assert np.array_equal(pixels[~allowed], source[~allowed])
       expect(result.status, result.stderr).toBe(0);
     }
   });
+
+  it('enables full recolor edge growth and unmixing within the bounded scope and supports bounded repair modes', () => {
+    const prepared = prepareGeneralImageWorkerSkillVariant(
+      request([source, subject]),
+      recolor,
+      1,
+      { scope: [1, 1, 10, 10], edgeMarginPx: 6, repairMode: 'edge-reach' },
+    );
+    expect(prepared?.program).toContain('"scope":[1,1,10,10]');
+    expect(prepared?.program).toContain('"edgeMarginPx":6');
+    expect(prepared?.program).toContain('"repairMode":"edge-reach"');
+    expect(prepareGeneralImageWorkerSkillVariant(request([source, subject, floor]), composite, 0, { repairMode: 'edge-reach' })).toBeNull();
+
+    const python = `
+import json, sys, numpy as np
+p = json.load(sys.stdin)
+ns = {}
+exec(p['program'], ns)
+src = np.full((80, 80, 4), 255, dtype=np.uint8)
+src[16:64, 16:64, :3] = [215, 185, 145]
+# SAM mask stops 3 px short on the right edge inside the admitted scope [12, 12, 68, 68].
+sub = np.zeros_like(src)
+sub[16:64, 16:61, 3] = 255
+res = ns['edit']({'source': src, 'subject-mask': sub}, {'sourceAssetId': 'source'})
+px, m = res['pixels'], res['measurements']
+assert m['edgesRefined'] == 1
+assert m['outerEdgeUnmixed'] > 0
+assert m['grownPixels'] > 0
+# Missed 3 px right edge turns blue while outside scope [12:68, 12:68] stays byte-exact.
+assert int(px[40, 62, 2]) > int(px[40, 62, 0]) + 15
+assert np.array_equal(px[:12], src[:12])
+assert np.array_equal(px[68:], src[68:])
+assert np.array_equal(px[..., 3], src[..., 3])
+`;
+    const scoped = prepareGeneralImageWorkerSkillVariant(
+      request([source, subject]),
+      { ...recolor, parameters: { left: 1500, top: 1500, right: 8500, bottom: 8500, red: 24, green: 56, blue: 108 } },
+      1,
+      { scope: [12, 12, 68, 68], edgeMarginPx: 12 },
+    )!;
+    const executable = prepareGeneralImageProgram(scoped.program)!;
+    const run = spawnSync('python3', ['-c', python], { input: JSON.stringify({ program: executable.program }), encoding: 'utf8' });
+    expect(run.status, run.stderr).toBe(0);
+  });
 });

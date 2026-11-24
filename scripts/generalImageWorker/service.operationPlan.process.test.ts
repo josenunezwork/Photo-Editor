@@ -2,7 +2,8 @@ import { GENERAL_IMAGE_LOCAL_SKILL_EVALUATION, GENERAL_IMAGE_LOCAL_SKILL_HEADER,
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
-  GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER } from '@/lib/automation/generalImage/operationRegistry';
+  GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER, GENERAL_IMAGE_TYPED_FAMILIES_HEADER,
+  type GeneralImageTypedCoverageFamily } from '@/lib/automation/generalImage/operationRegistry';
 import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, GENERAL_IMAGE_REMOVAL_SOURCE_NAME, generalImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest, parseGeneralImageModelTurnResult } from '@/lib/automation/generalImage/protocol';
@@ -47,7 +48,8 @@ let service: ReturnType<typeof createGeneralImageWorkerService> | undefined;
 afterEach(async () => { await service?.close(); service = undefined; });
 
 async function setup(reply: GeneralImageProposal, qualified = false,
-  experimentalLocalSkillsOrReview?: boolean | ((turn: GeneralImageModelRequest, signal: AbortSignal) => Promise<GeneralImageProposal>)) {
+  experimentalLocalSkillsOrReview?: boolean | ((turn: GeneralImageModelRequest, signal: AbortSignal) => Promise<GeneralImageProposal>),
+  enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[]) {
   const experimentalLocalSkills = typeof experimentalLocalSkillsOrReview === 'boolean' ? experimentalLocalSkillsOrReview : false;
   const review = typeof experimentalLocalSkillsOrReview === 'function' ? experimentalLocalSkillsOrReview : undefined;
   const port = await new Promise<number>((resolve, reject) => {
@@ -72,7 +74,8 @@ async function setup(reply: GeneralImageProposal, qualified = false,
       report: { summary: 'Removed mark.', measurements: { removalMethod: 3 } } };
   });
   service = createGeneralImageWorkerService({
-    origin, token, port, experimentalLocalSkills, backend: { status: async () => candidateFixtureStatus, propose, imageEdit },
+    origin, token, port, experimentalLocalSkills, ...(enabledTypedFamilies ? { enabledTypedFamilies } : {}),
+    backend: { status: async () => candidateFixtureStatus, propose, imageEdit },
     runner: { available: async () => true, experiment, cancel: async () => {},
       ...(qualified ? { qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
         imageId: 'sha256:' + 'b'.repeat(64), revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, inpaintRegion: GENERAL_IMAGE_INPAINT_HELPER_REVISION,
@@ -132,6 +135,22 @@ describe('operation planner admission', () => {
     })).status).toBe(409);
     expect(run.experiment).not.toHaveBeenCalled();
     expect(run.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('refuses forged enabledTypedFamilies by default and advertises opted-in color-variant on status', async () => {
+    const offRun = await setup(cannot, true, true);
+    expect((await offRun.status()).headers.get(GENERAL_IMAGE_TYPED_FAMILIES_HEADER)).toBeNull();
+    const forged = { ...request, operationScene: { ...request.operationScene!, localSkills: 'evaluation' as const, enabledTypedFamilies: ['color-variant' as const] } };
+    expect((await offRun.turn(forged)).status).toBe(409);
+    expect(offRun.propose).not.toHaveBeenCalled();
+    await service?.close();
+    service = undefined;
+
+    const onRun = await setup(cannot, true, true, ['color-variant']);
+    const status = await onRun.status();
+    expect(status.headers.get(GENERAL_IMAGE_TYPED_FAMILIES_HEADER)).toBe('color-variant');
+    expect(status.headers.get('access-control-expose-headers')).toContain(GENERAL_IMAGE_TYPED_FAMILIES_HEADER);
+    expect((await onRun.turn(forged)).status).toBe(200);
   });
 
   it('sends a family manual and admits exactly one crop into the fixed local removal program', async () => {

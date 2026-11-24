@@ -6,7 +6,8 @@ import {
 import { generalImageActionAdmissionOf, generalImageNamedContinuationError } from '@/lib/automation/generalImage/continuationAdmission';
 import { GeneralImageContinuationAdmissionLedger } from './generalImageContinuationAdmission';
 import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
-import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, generalImageTypedPlanCandidate, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, generalImageTypedPlanCandidate, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageOperationScene, type GeneralImageTypedCoverageFamily } from '@/lib/automation/generalImage/operationRegistry';
+import { classifyGeneralImageRecolorRepairMode } from '@/lib/automation/generalImage/operationSkillSupport';
 import { renderGeneralImagePreviewFromBytes, yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, isIdentityGeneralImageFrameTransform, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
@@ -268,6 +269,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly boundedVerifier?: boolean;
   /** Off by default: the engine stops only when it judges it cannot fix what is left, so multi-pane glass requests are attempted unless explicitly opted in. */
   readonly upFrontGlassStop?: boolean;
+  /** Opt-in typed coverage families beyond the default registry allowlist; requires matching worker opt-in. */
+  readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
   /**
    * Delivery when a task stops without an accepted result. `bestEffort` (default on) hands over the best candidate that passed the hard
    * checks, the verified facts and `gate`, with no introduced critical or major finding, where a stop used to deliver minor-or-nothing.
@@ -2949,8 +2952,9 @@ export function createGeneralImageTaskController(
       const route = policy.critic;
       const calibrated = (route.provider ?? policy.plannerProvider) === 'codex-cli' && route.model === GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL;
       const scope = generalImageVerificationScopeKey(request.goal, request.userDirections);
+      const activeTypedAllowlist = resolveGeneralImageTypedFamilyAllowlist(scene?.enabledTypedFamilies);
       const allRequests = await buildGeneralImageVerificationRequests(request, source, candidate, coverage,
-        scene ? generalImageAdmissibleOperationKinds(scene, request.goal) : [], captured.assets.find(asset => asset.role === 'reference'));
+        scene ? generalImageAdmissibleOperationKinds(scene, request.goal, activeTypedAllowlist) : [], captured.assets.find(asset => asset.role === 'reference'));
       // On the calibrated route, skip scopes with no calibrated check so advisory-only calls never consume the task model-call budget.
       const requests = calibrated
         ? allRequests.filter(review => generalImageVerificationScopeHasGatingCheck(review, scope))
@@ -6814,7 +6818,7 @@ export function createGeneralImageTaskController(
             return deliveryRegions.length > 0 ? unionGeneralImageNativeFootprints(deliveryRegions, mask) : null;
           })()
         : null;
-      const lineageDeliveryTargets = [parentForCandidate, continuationCandidate].flatMap(entry => {
+      const lineageDeliveryTargets = [parentForCandidate, continuationCandidate, ...dispatchedExperimentReferences].flatMap(entry => {
         const target = entry ? candidateTargetMask(entry, mask) : null;
         return target ? [target] : [];
       });
@@ -6954,7 +6958,7 @@ export function createGeneralImageTaskController(
     }
   };
 
-  const stageMeasuredFrame = ({ pixels, frame, measured, opaquePixels, removal }: LocalPhotoFrameDraft, planned: boolean, current: () => boolean, skill = false) => {
+  const stageMeasuredFrame = ({ pixels, frame, measured, opaquePixels, removal, targetMask }: LocalPhotoFrameDraft, planned: boolean, current: () => boolean, skill = false, append = false) => {
     placeholderRequirement = false;
     const size = frame.requestedSize ?? pixels;
     const summary = planned ? OPERATION_COPY.draft(size.width, size.height) : LOCAL_FRAME_COPY.draft(size.width, size.height);
@@ -6962,7 +6966,14 @@ export function createGeneralImageTaskController(
       : planned ? OPERATION_COPY.checked : measured.includes('subject-fill') ? LOCAL_FRAME_COPY.checkedPlacement : LOCAL_FRAME_COPY.checkedSize;
     const totalPixels = pixels.width * pixels.height;
     const source = input ? sourceAsset(input.assets) : null;
-    const measuredDelta = source && sameFrameSize(source, pixels) ? measureGeneralImageCandidate(source, pixels, null) : null;
+    let skillMaskAsset: GeneralImageAsset | null = null;
+    if (targetMask && source && sameFrameSize(source, pixels) && targetMask.length === source.width * source.height) {
+      const rgba = new Uint8Array(targetMask.length * 4);
+      for (let index = 0; index < targetMask.length; index++) rgba[index * 4 + 3] = targetMask[index]!;
+      const encoded = encodeGeneralImagePixels(source.width, source.height, rgba);
+      if (encoded) skillMaskAsset = { ...encoded, id: 'mask', name: 'Typed skill target', role: 'mask' };
+    }
+    const measuredDelta = source && sameFrameSize(source, pixels) ? measureGeneralImageCandidate(source, pixels, skillMaskAsset) : null;
     const candidate: GeneralImageCandidate = Object.freeze({
       id: `candidate-${++candidateSequence}`, pixels, frame: frame.transform, summary, reviewSummary,
       ...(planned ? { operationPlan: true as const } : {}),
@@ -6974,10 +6985,15 @@ export function createGeneralImageTaskController(
     const gate: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured });
     gateResults.set(pixels, gate);
     framedCandidates.set(pixels, frame);
+    if (skillMaskAsset) {
+      candidateEffectiveMasks.set(candidate.id, skillMaskAsset);
+      candidateDeliveryTargets.set(candidate.id, skillMaskAsset);
+    }
+    lastCandidate = candidate;
     options.onRetainedFrame?.(pixels, frame);
     if (!current()) return null;
     set({ phase: 'reviewing', summary, experiments: Math.max(1, view.experiments),
-      candidates: Object.freeze([candidate]), selectedCandidateId: candidate.id });
+      candidates: Object.freeze(append ? [...view.candidates, candidate] : [candidate]), selectedCandidateId: candidate.id });
     return candidate;
   };
 
@@ -6995,10 +7011,12 @@ export function createGeneralImageTaskController(
     if (current()) recordTask(phase);
   };
 
-  const reviewMeasuredDraft = async (runEpoch: number, candidate: GeneralImageCandidate, current: () => boolean): Promise<string | null> => {
-    if (!current()) return '';
+  type MeasuredDraftReviewOutcome = Readonly<{ feedback: string; summary: string; issues: readonly string[] }>;
+
+  const reviewMeasuredDraft = async (runEpoch: number, candidate: GeneralImageCandidate, current: () => boolean): Promise<MeasuredDraftReviewOutcome | null> => {
+    if (!current()) return { feedback: '', summary: '', issues: [] };
     const result = await criticCandidate(runEpoch, candidate, undefined, false, false, current, true);
-    if (!current() || result === 'stale') return '';
+    if (!current() || result === 'stale') return { feedback: '', summary: '', issues: [] };
     if (!running) return null;
     if (!result || result.proposal.kind !== 'critique' || result.reviewBasis !== 'routine') {
       finishMeasuredDraft(candidate, current);
@@ -7018,8 +7036,8 @@ export function createGeneralImageTaskController(
       finishMeasuredDraft(reviewed, current, accepted);
       return null;
     }
-    // The measured operations cannot interpret free-form repair findings. Pass those findings to the ordinary planner.
-    return [verdict.summary, ...verdict.issues].join(' ');
+    recordRunningBest(reviewed);
+    return { feedback: [verdict.summary, ...verdict.issues].join(' '), summary: verdict.summary, issues: verdict.issues };
   };
 
   const prepareLocalFrame = async (goal: string, source: GeneralImageAsset, nativeSize: GeneralImageTaskInput['nativeSourceSize'], signal: AbortSignal) =>
@@ -7096,10 +7114,10 @@ export function createGeneralImageTaskController(
       if (planned && deliveryGateDisposition(candidate, gate) === 'pass') {
         set({ phase: 'reviewing', summary, candidates: Object.freeze([candidate]), selectedCandidateId: candidate.id });
         endRequest(active);
-        const feedback = await reviewMeasuredDraft(run, candidate, current);
-        if (feedback !== null && live(run)) {
+        const review = await reviewMeasuredDraft(run, candidate, current);
+        if (review !== null && live(run)) {
           localUpscaleTaskId = null;
-          await runLegacyAfterMeasuredReview(run, feedback);
+          await runLegacyAfterMeasuredReview(run, review.feedback);
         }
         return;
       }
@@ -7171,11 +7189,15 @@ export function createGeneralImageTaskController(
     const skillMode = status.localSkills;
     const capability = skillMode && worker.region ? status.regionCapabilities?.find(candidate =>
       candidate.scoreModes.some(mode => mode.promptKind === 'geometric' && mode.scoreKind === 'predicted-iou')) : undefined;
+    const workerEnabledFamilies = status.enabledTypedFamilies ?? [];
+    const activeEnabledFamilies = (options.enabledTypedFamilies ?? []).filter(family => workerEnabledFamilies.includes(family));
+    const typedAllowlist = resolveGeneralImageTypedFamilyAllowlist(activeEnabledFamilies);
     const facts = { ...measuredFacts, scene: { ...measuredFacts.scene, ...(markRemoval ? { markRemoval: true as const } : {}),
-      ...(skillMode ? { localSkills: skillMode } : {}), ...(capability ? { localSkillSegmentation: true as const } : {}) } };
+      ...(skillMode ? { localSkills: skillMode } : {}), ...(capability ? { localSkillSegmentation: true as const } : {}),
+      ...(activeEnabledFamilies.length ? { enabledTypedFamilies: Object.freeze([...activeEnabledFamilies]) } : {}) } };
     if (options.boundedVerifier) operationScenes.set(source, facts.scene);
     // Avoid spending a typed-plan turn on families outside the registry allowlist or without an admissible operation.
-    if (!generalImageTypedPlanCandidate(facts.scene, view.goal)) return false;
+    if (!generalImageTypedPlanCandidate(facts.scene, view.goal, typedAllowlist)) return false;
 
     // The ordinary turn owns the model reservation and worker grant, including the original fallback permissions.
     const request: GeneralImageModelRequest = {
@@ -7211,7 +7233,7 @@ export function createGeneralImageTaskController(
       return true;
     }
     const plan = parseGeneralImageOperationPlanReply(reply);
-    if (plan?.kind !== 'operation-plan' || !generalImageOperationReplyAllowed(plan, facts.scene, request.goal)) return false;
+    if (plan?.kind !== 'operation-plan' || !generalImageOperationReplyAllowed(plan, facts.scene, request.goal, typedAllowlist)) return false;
     const upscale = plan.operations[0];
     if (upscale?.kind === 'upscale') {
       localUpscaleTaskId = view.taskId;
@@ -7227,6 +7249,7 @@ export function createGeneralImageTaskController(
     if (!current() || signal.aborted) return false;
     const active = beginRequest('experiment');
     let candidate: GeneralImageCandidate | null;
+    let recolorRepair: import('./generalImageOperationSkills').GeneralImageRecolorRepairSession | undefined;
     try {
       const remove = plan.operations[0];
       let mark = null;
@@ -7241,10 +7264,12 @@ export function createGeneralImageTaskController(
         if (!mark || !current()) return false;
       }
       const skill = remove && 'variants' in remove && isGeneralImageLocalSkill(remove.kind) ? remove : null;
-      const draft = skill
-        ? await (await import('./generalImageOperationSkills')).executeGeneralImageLocalSkill(skill,
+      const skillExecution = skill
+        ? await (await import('./generalImageOperationSkills')).executeGeneralImageLocalSkillSession(skill,
           { facts, worker, capability, source, canvas, binding: captured.binding, taskId: view.taskId!, signal }).catch(() => null)
-        : executeGeneralImageOperationPlan(plan, facts, mark);
+        : null;
+      recolorRepair = skillExecution?.recolorRepair;
+      const draft = skill ? (skillExecution?.draft ?? null) : executeGeneralImageOperationPlan(plan, facts, mark);
       const target = requestedGeneralImageFrameSize(currentRequestContract());
       if (!draft || target && (!draft.frame.requestedSize || !sameFrameSize(target, draft.frame.requestedSize))) return false;
       if (!current()) return false;
@@ -7255,8 +7280,27 @@ export function createGeneralImageTaskController(
       endRequest(active);
     }
     if (!candidate) return false;
-    const feedback = await reviewMeasuredDraft(runEpoch, candidate, current);
-    if (feedback !== null) await runLegacyAfterMeasuredReview(runEpoch, feedback);
+    let review = await reviewMeasuredDraft(runEpoch, candidate, current);
+    if (review !== null && recolorRepair && current()) {
+      const repairMode = classifyGeneralImageRecolorRepairMode(review.summary, review.issues);
+      if (repairMode !== null) {
+        set({ phase: 'experimenting', summary: OPERATION_COPY.preparing });
+        const repairActive = beginRequest('experiment');
+        let repairedCandidate: GeneralImageCandidate | null = null;
+        try {
+          const repairedDraft = await recolorRepair.repair(repairMode, signal).catch(() => null);
+          if (repairedDraft && current()) {
+            repairedCandidate = stageMeasuredFrame(repairedDraft, true, current, true, true);
+          }
+        } finally {
+          endRequest(repairActive);
+        }
+        if (repairedCandidate && current()) {
+          review = await reviewMeasuredDraft(runEpoch, repairedCandidate, current);
+        }
+      }
+    }
+    if (review !== null) await runLegacyAfterMeasuredReview(runEpoch, review.feedback);
     return true;
   };
 
@@ -7320,8 +7364,8 @@ export function createGeneralImageTaskController(
       }
       if (localCandidate) {
         localFrameUsedWorker = true;
-        const reviewFeedback = await reviewMeasuredDraft(runEpoch, localCandidate, localCurrent);
-        if (reviewFeedback !== null) await runLegacyAfterMeasuredReview(runEpoch, reviewFeedback);
+        const reviewOutcome = await reviewMeasuredDraft(runEpoch, localCandidate, localCurrent);
+        if (reviewOutcome !== null) await runLegacyAfterMeasuredReview(runEpoch, reviewOutcome.feedback);
         return;
       }
       workingServiceDigest = status.imageService && (parseGeneralImageWorkingInputCapability(status.workingInput)?.ready === true || parseGeneralImageImageVariantsCapability(status.imageVariants)?.ready === true || isGeneralImageWorkerFeatureReady(status, 'native-adjustment') || isGeneralImageWorkerFeatureReady(status, 'repair-input') || isGeneralImageWorkerFeatureReady(status, 'local-repair-input') || isGeneralImageWorkerFeatureReady(status, 'current-region-input')) ? await digestGeneralImageImageServiceContext(status.imageService) : workingServiceDigest;

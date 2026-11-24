@@ -90,6 +90,13 @@ it('only enables local skills for a paired registered score and accepts embedded
   expect(() => parseCliArgs([...paired, '--qualify-heldout', '--evaluate-local-skills'])).toThrow('heldout-gemini-replay');
   expect(parseCliArgs([...paired, '--qualify-heldout', '--evaluate-local-skills', '--extended-cohorts', '--removal-dev', 'marked']))
     .toMatchObject({ evaluateLocalSkills: true, extendedCohorts: true, qualifyHeldout: true, heldoutGeminiReplay: null });
+  expect(parseCliArgs([...paired, '--screen']).enabledTypedFamilies).toEqual([]);
+  expect(parseCliArgs([...paired, '--screen', '--evaluate-local-skills', '--enable-typed-families', 'color-variant']).enabledTypedFamilies)
+    .toEqual(['color-variant']);
+  expect(() => parseCliArgs([...paired, '--screen', '--enable-typed-families', 'color-variant']))
+    .toThrow('--evaluate-local-skills');
+  expect(() => parseCliArgs([...paired, '--screen', '--evaluate-local-skills', '--enable-typed-families', 'invalid']))
+    .toThrow('--enable-typed-families');
 });
 
 it('rejects a worker that silently lowers the requested critic model effort', () => {

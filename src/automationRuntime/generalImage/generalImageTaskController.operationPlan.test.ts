@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
 import { generalImageAdmissibleOperationKinds } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID, generalImageRecolorRepairProgram } from '@/lib/automation/generalImage/operationSkillSupport';
+import { createHash } from 'node:crypto';
 import { GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS } from '@/lib/automation/generalImage/boundedVerification';
 import { GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE } from '@/lib/automation/generalImage/types';
@@ -436,4 +438,212 @@ it('sends browserGeometry without a fake 0.00/255 delta on cross-grid framing an
   expect(parseGeneralImageModelRequest(JSON.parse(JSON.stringify(sameGridCritic)))?.browserGeometry).toEqual(sameGridCritic.browserGeometry);
   expect(sameGridRun.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
   sameGridRun.controller.dispose();
+});
+
+it('keeps color-variant off by default, and when opted in runs bounded typed repair on a cited edge defect before falling back', async () => {
+  const goal = 'Recolor the entire painted product to #2B4568 while keeping natural lighting and shading. Leave metal hardware and the white backdrop as they are.';
+  const photo = operationTestPhoto(false);
+  const srcBytes = decodeGeneralImagePixels(photo)!;
+  const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+  // Default: color-variant stays off the allowlist even when worker advertises localSkills evaluation.
+  const defaultRun = fixture(() => oldRoute);
+  const baseStatus = await defaultRun.worker.status(new AbortController().signal);
+  vi.mocked(defaultRun.worker.status).mockResolvedValue({ ...baseStatus, localSkills: 'evaluation' });
+  await defaultRun.start(goal, { assets: [photo] });
+  expect(defaultRun.propose).toHaveBeenCalledOnce();
+  expect(defaultRun.propose.mock.calls[0]![0].operationScene).toBeUndefined();
+  defaultRun.controller.dispose();
+
+  // Opt-in: both worker and controller enable color-variant; review cites a thin edge rim and triggers one bounded repair.
+  const recolorPlan: GeneralImageProposal = {
+    kind: 'operation-plan',
+    operations: [{
+      kind: 'recolor-surface',
+      parameters: { left: 2500, top: 2500, right: 7500, bottom: 7500, red: 43, green: 69, blue: 104 },
+      variants: [{ strength: 1, featherPx: 1 }, { strength: 0.85, featherPx: 1.5 }],
+    }],
+  };
+  let criticCalls = 0;
+  const review = (request: GeneralImageModelRequest): GeneralImageProposal => {
+    criticCalls += 1;
+    if (criticCalls === 1) {
+      return {
+        kind: 'critique', verdict: 'revise',
+        summary: 'Thin tan strips remain along the sloping top rim and right outer edge.',
+        issues: ['Thin tan strips remain along the top rim.'],
+        metRequirementIds: [],
+        unmetRequirementIds: request.requirements.map(({ id }) => id),
+      };
+    }
+    return accept(request);
+  };
+  const optedIn = fixture(() => recolorPlan, false, false, review, undefined, { enabledTypedFamilies: ['color-variant'] });
+  const optStatus = await optedIn.worker.status(new AbortController().signal);
+  vi.mocked(optedIn.worker.status).mockResolvedValue({
+    ...optStatus,
+    localSkills: 'evaluation',
+    enabledTypedFamilies: ['color-variant'],
+    regionCapabilities: [{
+      modelId: SAM31_MODEL_ID,
+      checkpointSha256: SAM31_CHECKPOINT_SHA256,
+      scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }],
+    }],
+  });
+  const maskAlpha = new Uint8Array(photo.width * photo.height);
+  for (let y = 90; y < 210; y++) maskAlpha.fill(255, y * photo.width + 90, y * photo.width + 230);
+  optedIn.worker.region = vi.fn(async request => ({
+    outcome: { kind: 'alternatives' as const, matchedCount: 1, returnedCount: 1, hasMore: false },
+    regions: [{
+      id: 'region_1_1', taskId: request.taskId, intentEpoch: 0, sourceAssetId: photo.id,
+      sourceSha256: sha256(srcBytes), maskSha256: sha256(maskAlpha),
+      width: photo.width, height: photo.height, provenance: 'model' as const,
+      modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, version: 1,
+      bounds: { x: 90, y: 90, width: 140, height: 120 }, coverage: 0.175,
+      score: 0.95, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null,
+      alpha8Base64: Buffer.from(maskAlpha).toString('base64'),
+    }],
+  }));
+  const programs: string[] = [];
+  vi.mocked(optedIn.worker.experiment).mockImplementation(async request => {
+    programs.push(request.program);
+    const cropAsset = request.assets[0]!;
+    const out = decodeGeneralImagePixels(cropAsset)!.slice();
+    const isRepair = request.program === generalImageRecolorRepairProgram('edge-reach');
+    // Paint an interior pixel inside the crop's subject region; repair paints a wider strip.
+    const yEnd = isRepair ? 130 : 120;
+    for (let y = 30; y < yEnd; y++) {
+      for (let x = 30; x < 120; x++) {
+        const p = (y * cropAsset.width + x) * 4;
+        out[p] = 43; out[p + 1] = 69; out[p + 2] = 104;
+      }
+    }
+    return {
+      kind: 'candidate',
+      pixels: encodeGeneralImagePixels(cropAsset.width, cropAsset.height, out)!,
+      report: { summary: 'Recoloured surface.', measurements: { deltaE2000After: 0.4, deltaE2000P95: 6.0, skillLoss: 1.9 } },
+    };
+  });
+
+  await optedIn.start(goal, { assets: [photo] });
+  expect(optedIn.propose.mock.calls[0]![0].operationScene?.enabledTypedFamilies).toEqual(['color-variant']);
+  expect(programs).toEqual([
+    `${GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID}:0`,
+    `${GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID}:1`,
+    generalImageRecolorRepairProgram('edge-reach'),
+  ]);
+  expect(criticCalls).toBe(2);
+  expect(optedIn.propose).toHaveBeenCalledTimes(3); // 1 typed plan + 2 single-turn reviews, zero legacy fallback
+  expect(optedIn.controller.getSnapshot()).toMatchObject({
+    phase: 'ready',
+    delivery: { basis: 'accepted' },
+  });
+  expect(optedIn.controller.getSnapshot().candidates).toHaveLength(2);
+  // First critic request received target-scoped measurement with maxOutsideMaskDelta=0 (not null).
+  expect(optedIn.propose.mock.calls[1]![0].browserMeasurement?.maxOutsideMaskDelta).toBe(0);
+  optedIn.controller.dispose();
+});
+
+it('propagates the typed recolor target mask to deliveryGate on previous-candidate fallback repairs', async () => {
+  const goal = 'Make this locker dark blue. Keep everything else the same.';
+  const photo = operationTestPhoto(false);
+  const srcBytes = decodeGeneralImagePixels(photo)!;
+  const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+  const recolorPlan: GeneralImageProposal = {
+    kind: 'operation-plan',
+    operations: [{
+      kind: 'recolor-surface',
+      parameters: { left: 2500, top: 2500, right: 7500, bottom: 7500, red: 20, green: 48, blue: 96 },
+      variants: [{ strength: 1, featherPx: 1 }, { strength: 0.85, featherPx: 1.5 }],
+    }],
+  };
+  const gateTargets: Array<unknown> = [];
+  let legacyTurns = 0;
+  let criticTurns = 0;
+  const propose = vi.fn(generalImageTestImplementation(async request => {
+    if (request.operationScene) return recolorPlan;
+    if (request.role === 'critic') {
+      criticTurns += 1;
+      if (criticTurns === 1) {
+        return {
+          kind: 'critique', verdict: 'revise',
+          summary: 'The locker doors were warped and need manual inspection.',
+          issues: ['The locker doors were warped.'],
+          metRequirementIds: [],
+          unmetRequirementIds: request.requirements.map(({ id }) => id),
+        };
+      }
+      return accept(request);
+    }
+    legacyTurns += 1;
+    if (legacyTurns === 1) {
+      return {
+        kind: 'experiment',
+        program: 'def edit(images, context):\n    return {"pixels": images["previous-candidate"], "summary": "Refined."}',
+        explanation: 'Refine previous-candidate.',
+        requirementIds: request.requirements.map(({ id }) => id),
+      };
+    }
+    return oldRoute;
+  }));
+  const run = fixture(() => recolorPlan, false, false, accept, undefined, {
+    enabledTypedFamilies: ['color-variant'],
+    deliveryPolicy: {
+      gateVetoesAccept: true,
+      gate: (_candidate, context) => {
+        gateTargets.push(context?.target ?? null);
+        return { pass: true, failures: [], measured: ['product-hue'] };
+      },
+    },
+  });
+  run.worker.propose = propose;
+  const baseStatus = await run.worker.status(new AbortController().signal);
+  vi.mocked(run.worker.status).mockResolvedValue({
+    ...baseStatus,
+    localSkills: 'evaluation',
+    enabledTypedFamilies: ['color-variant'],
+    regionCapabilities: [{
+      modelId: SAM31_MODEL_ID,
+      checkpointSha256: SAM31_CHECKPOINT_SHA256,
+      scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }],
+    }],
+  });
+  const maskAlpha = new Uint8Array(photo.width * photo.height);
+  for (let y = 90; y < 210; y++) maskAlpha.fill(255, y * photo.width + 90, y * photo.width + 230);
+  run.worker.region = vi.fn(async request => ({
+    outcome: { kind: 'alternatives' as const, matchedCount: 1, returnedCount: 1, hasMore: false },
+    regions: [{
+      id: 'region_1_1', taskId: request.taskId, intentEpoch: 0, sourceAssetId: photo.id,
+      sourceSha256: sha256(srcBytes), maskSha256: sha256(maskAlpha),
+      width: photo.width, height: photo.height, provenance: 'model' as const,
+      modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, version: 1,
+      bounds: { x: 90, y: 90, width: 140, height: 120 }, coverage: 0.175,
+      score: 0.95, scoreKind: 'predicted-iou' as const, parentIds: [], overlayPreviewId: null,
+      alpha8Base64: Buffer.from(maskAlpha).toString('base64'),
+    }],
+  }));
+  vi.mocked(run.worker.experiment).mockImplementation(async request => {
+    const asset = request.assets[0]!;
+    const out = decodeGeneralImagePixels(asset)!.slice();
+    const isSkill = request.program.startsWith(GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID);
+    const offset = isSkill ? 30 : 100;
+    for (let y = offset; y < offset + 20; y++) {
+      for (let x = offset; x < offset + 20; x++) {
+        const p = (y * asset.width + x) * 4;
+        out[p] = isSkill ? 20 : 24; out[p + 1] = isSkill ? 48 : 52; out[p + 2] = isSkill ? 96 : 100;
+      }
+    }
+    return {
+      kind: 'candidate',
+      pixels: encodeGeneralImagePixels(asset.width, asset.height, out)!,
+      report: { summary: 'Recoloured.', measurements: {} },
+    };
+  });
+
+  await run.start(goal, { assets: [photo] });
+  expect(gateTargets.length).toBeGreaterThan(0);
+  // Fallback previous-candidate repair must inherit the typed recolor target mask instead of passing null.
+  expect(gateTargets.every(target => target !== null)).toBe(true);
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
+  run.controller.dispose();
 });

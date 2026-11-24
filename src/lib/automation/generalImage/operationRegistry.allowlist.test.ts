@@ -9,6 +9,9 @@ import {
   generalImageOperationPlanSchema,
   generalImageOperationReplyAllowed,
   generalImageTypedPlanCandidate,
+  parseGeneralImageOperationScene,
+  parseGeneralImageTypedFamilyList,
+  resolveGeneralImageTypedFamilyAllowlist,
   type GeneralImageOperationKind,
   type GeneralImageOperationScene,
   type GeneralImageTypedFamilyAllowlist,
@@ -100,5 +103,25 @@ describe('per-family typed coverage allowlist', () => {
     expect(generalImageOperationAllowedForGoal('remove-mark', fullScene, overlayGoal)).toBe(false);
     expect(generalImageOperationReplyAllowed(markReply, fullScene, overlayGoal)).toBe(false);
     expect(generalImageOperationReplyAllowed(markReply, fullScene, 'Remove the yellow price tag from the door.')).toBe(true);
+  });
+
+  it('parses opt-in typed family lists and resolves overrides without mutating the default allowlist', () => {
+    expect(parseGeneralImageTypedFamilyList(undefined)).toEqual([]);
+    expect(parseGeneralImageTypedFamilyList('')).toEqual([]);
+    expect(parseGeneralImageTypedFamilyList('color-variant')).toEqual(['color-variant']);
+    expect(parseGeneralImageTypedFamilyList('color-variant,color-variant')).toBeNull();
+    expect(parseGeneralImageTypedFamilyList('unknown-family')).toBeNull();
+
+    const colorEnabled = resolveGeneralImageTypedFamilyAllowlist(['color-variant']);
+    expect(colorEnabled['color-variant']).toBe(true);
+    expect(GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST['color-variant']).toBe(false);
+    const recolorGoal = 'Recolor the entire painted product to #2B4568 while keeping natural lighting and shading. Leave metal hardware, the silhouette, the white backdrop and branding as they are.';
+    expect(generalImageTypedPlanCandidate(fullScene, recolorGoal)).toBe(false);
+    expect(generalImageTypedPlanCandidate(fullScene, recolorGoal, colorEnabled)).toBe(true);
+    expect(generalImageAdmissibleOperationKinds(fullScene, recolorGoal, colorEnabled)).toEqual(['recolor-surface']);
+
+    expect(parseGeneralImageOperationScene({ ...fullScene, enabledTypedFamilies: ['color-variant'] })?.enabledTypedFamilies).toEqual(['color-variant']);
+    expect(parseGeneralImageOperationScene({ ...fullScene, enabledTypedFamilies: [] })).toBeNull();
+    expect(parseGeneralImageOperationScene({ ...fullScene, enabledTypedFamilies: ['invalid'] })).toBeNull();
   });
 });
