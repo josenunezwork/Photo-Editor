@@ -2,7 +2,8 @@ import { GENERAL_IMAGE_LOCAL_SKILL_EVALUATION, GENERAL_IMAGE_LOCAL_SKILL_HEADER,
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
-  GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER } from '@/lib/automation/generalImage/operationRegistry';
+  GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER, GENERAL_IMAGE_TYPED_FAMILIES_HEADER,
+  type GeneralImageTypedCoverageFamily } from '@/lib/automation/generalImage/operationRegistry';
 import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, GENERAL_IMAGE_REMOVAL_SOURCE_NAME, generalImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest, parseGeneralImageModelTurnResult } from '@/lib/automation/generalImage/protocol';
@@ -47,7 +48,8 @@ let service: ReturnType<typeof createGeneralImageWorkerService> | undefined;
 afterEach(async () => { await service?.close(); service = undefined; });
 
 async function setup(reply: GeneralImageProposal, qualified = false,
-  experimentalLocalSkillsOrReview?: boolean | ((turn: GeneralImageModelRequest, signal: AbortSignal) => Promise<GeneralImageProposal>)) {
+  experimentalLocalSkillsOrReview?: boolean | ((turn: GeneralImageModelRequest, signal: AbortSignal) => Promise<GeneralImageProposal>),
+  enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[]) {
   const experimentalLocalSkills = typeof experimentalLocalSkillsOrReview === 'boolean' ? experimentalLocalSkillsOrReview : false;
   const review = typeof experimentalLocalSkillsOrReview === 'function' ? experimentalLocalSkillsOrReview : undefined;
   const port = await new Promise<number>((resolve, reject) => {
@@ -72,7 +74,7 @@ async function setup(reply: GeneralImageProposal, qualified = false,
       report: { summary: 'Removed mark.', measurements: { removalMethod: 3 } } };
   });
   service = createGeneralImageWorkerService({
-    origin, token, port, experimentalLocalSkills, backend: { status: async () => candidateFixtureStatus, propose, imageEdit },
+    origin, token, port, experimentalLocalSkills, enabledTypedFamilies, backend: { status: async () => candidateFixtureStatus, propose, imageEdit },
     runner: { available: async () => true, experiment, cancel: async () => {},
       ...(qualified ? { qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
         imageId: 'sha256:' + 'b'.repeat(64), revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, inpaintRegion: GENERAL_IMAGE_INPAINT_HELPER_REVISION,
@@ -210,6 +212,56 @@ describe('operation planner admission', () => {
     const run = await setup({ kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: 'Reframe it', explanation: goal });
     expect((await run.turn(request)).status).toBe(422);
     expect(run.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('refuses forged allowlistedFamilies before dispatch and admits configured families with multi-mark crop grants', async () => {
+    const forged = await setup(cannot, true);
+    expect((await forged.status()).headers.get(GENERAL_IMAGE_TYPED_FAMILIES_HEADER)).toBeNull();
+    expect((await forged.turn({
+      ...request,
+      goal: 'Remove the red promotional text.',
+      operationScene: { ...request.operationScene!, markRemoval: true as const, allowlistedFamilies: ['overlay-text'] },
+    })).status).toBe(409);
+    expect(forged.propose).not.toHaveBeenCalled();
+    await service?.close();
+    service = undefined;
+
+    const markA = { kind: 'remove-mark' as const, parameters: { left: 500, top: 500, right: 1500, bottom: 1300 } };
+    const markB = { kind: 'remove-mark' as const, parameters: { left: 7800, top: 8000, right: 9200, bottom: 9000 } };
+    const configured = await setup({ kind: 'operation-plan', operations: [markA, markB] }, true, false, ['overlay-text', 'old-badge']);
+    const status = await configured.status();
+    expect(status.headers.get(GENERAL_IMAGE_TYPED_FAMILIES_HEADER)).toBe('overlay-text,old-badge');
+    expect(status.headers.get('access-control-expose-headers')).toContain(GENERAL_IMAGE_TYPED_FAMILIES_HEADER);
+    // A family not in the worker's enabled list is still refused fail-closed.
+    expect((await configured.turn({
+      ...request,
+      goal: 'Make this locker dark blue.',
+      operationScene: { ...request.operationScene!, allowlistedFamilies: ['color-variant'] },
+    })).status).toBe(409);
+    expect(configured.propose).not.toHaveBeenCalled();
+
+    const body: GeneralImageModelRequest = {
+      ...request,
+      goal: 'Remove both margin captions. Keep the locker unchanged.',
+      operationScene: { ...request.operationScene!, markRemoval: true as const, allowlistedFamilies: ['overlay-text', 'old-badge'] },
+    };
+    expect((await configured.turn(body)).status).toBe(200);
+    for (const markOp of [markA, markB]) {
+      const { crop } = generalImageRemovalWindow(markOp.parameters, size)!;
+      const pixels = encodeGeneralImagePixels(crop.width, crop.height, new Uint8Array(crop.width * crop.height * 4).fill(255))!;
+      const dispatch = {
+        version: GENERAL_IMAGE_PROTOCOL, taskId: body.taskId, intentEpoch: 0, program: GENERAL_IMAGE_REMOVAL_PROGRAM_ID,
+        assets: [{ ...pixels, name: GENERAL_IMAGE_REMOVAL_SOURCE_NAME, id: 'source', role: 'source' as const }],
+      };
+      expect((await configured.compute(dispatch)).status).toBe(200);
+    }
+    const { crop: extraCrop } = generalImageRemovalWindow(markA.parameters, size)!;
+    const extraPixels = encodeGeneralImagePixels(extraCrop.width, extraCrop.height, new Uint8Array(extraCrop.width * extraCrop.height * 4).fill(255))!;
+    expect((await configured.compute({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: body.taskId, intentEpoch: 0, program: GENERAL_IMAGE_REMOVAL_PROGRAM_ID,
+      assets: [{ ...extraPixels, name: GENERAL_IMAGE_REMOVAL_SOURCE_NAME, id: 'source', role: 'source' as const }],
+    })).status).toBe(409);
+    expect(configured.experiment).toHaveBeenCalledTimes(2);
   });
 });
 

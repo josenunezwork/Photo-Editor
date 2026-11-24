@@ -437,3 +437,161 @@ it('sends browserGeometry without a fake 0.00/255 delta on cross-grid framing an
   expect(sameGridRun.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
   sameGridRun.controller.dispose();
 });
+
+it('opts overlay-text and old-badge into the typed route only when both worker status and controller enable them', async () => {
+  const overlayGoal = 'Remove the red promotional text. Keep the mailbox unchanged.';
+  const markTwo = { kind: 'remove-mark' as const, parameters: { left: 7800, top: 8200, right: 9200, bottom: 9100 } };
+  const multiPlan = { kind: 'operation-plan' as const, operations: [mark, markTwo] };
+  const native = { width: 640, height: 600 };
+
+  // Controller opt-in alone without worker advertisement stays gated off.
+  const unadvertised = fixture(() => multiPlan, false, true, accept, undefined, { enabledTypedFamilies: ['overlay-text', 'old-badge'] });
+  await unadvertised.start(overlayGoal, { nativeSourceSize: native });
+  expect(unadvertised.propose).toHaveBeenCalledOnce();
+  expect(unadvertised.propose.mock.calls[0]![0].operationScene).toBeUndefined();
+  unadvertised.controller.dispose();
+
+  // When both worker status and controller enable overlay-text, multi-mark remove-mark runs both crops and keeps atomically.
+  const optedIn = fixture(() => multiPlan, false, true, accept, undefined, { enabledTypedFamilies: ['overlay-text', 'old-badge'] });
+  const baseStatus = await optedIn.worker.status(new AbortController().signal);
+  vi.mocked(optedIn.worker.status).mockResolvedValue({ ...baseStatus, typedFamilies: ['overlay-text', 'old-badge'] });
+  const win1 = generalImageRemovalWindow(mark.parameters, native)!;
+  const win2 = generalImageRemovalWindow(markTwo.parameters, native)!;
+  const windows = [win1, win2];
+  let callIndex = 0;
+  vi.mocked(optedIn.worker.experiment).mockImplementation(async ({ assets }) => {
+    const win = windows[callIndex++]!;
+    const crop = assets[0]!, after = decodeGeneralImagePixels(crop)!;
+    const inside = (win.mask.y * crop.width + win.mask.x) * 4;
+    after.fill(210, inside, inside + 3);
+    after[inside + 4] = 210;
+    return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(crop.width, crop.height, after)!,
+      report: { summary: 'Removed overlay.', measurements: { removalMethod: 2, overlayAlpha: 0.55 } } };
+  });
+  await optedIn.start(overlayGoal, { nativeSourceSize: native });
+  expect(optedIn.propose).toHaveBeenCalledTimes(2);
+  expect(optedIn.propose.mock.calls[0]![0].operationScene?.allowlistedFamilies).toEqual(['overlay-text', 'old-badge']);
+  expect(optedIn.worker.experiment).toHaveBeenCalledTimes(2);
+  expect(optedIn.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
+  await optedIn.controller.keep('human');
+  expect(optedIn.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    frameKeep: expect.objectContaining({
+      operationRaster: expect.objectContaining({
+        steps: [expect.objectContaining({ kind: 'mark' }), expect.objectContaining({ kind: 'mark' })],
+      }),
+    }),
+  }));
+  optedIn.controller.dispose();
+});
+
+it('inherits the typed removal target mask when critic revise sends a repair to the legacy loop', async () => {
+  const native = { width: 320, height: 300 };
+  const source = operationTestPhoto(false);
+  const rgba = decodeGeneralImagePixels(source)!;
+  // Paint a bright red overlay inside the mark window so removing it causes a strong localized hue shift.
+  const win = generalImageRemovalWindow(mark.parameters, native)!;
+  for (let y = win.crop.y + win.mask.y; y < win.crop.y + win.mask.y + win.mask.height; y++) {
+    for (let x = win.crop.x + win.mask.x; x < win.crop.x + win.mask.x + win.mask.width; x++) {
+      const i = (y * native.width + x) * 4;
+      rgba[i] = 220; rgba[i + 1] = 25; rgba[i + 2] = 35;
+    }
+  }
+  const markedSource = encodeGeneralImagePixels(native.width, native.height, rgba)!;
+  let criticCount = 0;
+  let legacyTurns = 0;
+  const propose = vi.fn(generalImageTestImplementation(async request => {
+    if (request.operationScene) return markPlan;
+    if (request.role === 'critic') {
+      criticCount += 1;
+      if (criticCount === 1) {
+        return { kind: 'critique', verdict: 'revise', summary: 'Faint shadow left.', issues: ['Faint red shadow remains inside the mark box.'] };
+      }
+      return accept(request);
+    }
+    legacyTurns += 1;
+    if (legacyTurns === 1) {
+      return {
+        kind: 'experiment',
+        explanation: 'Clean remaining red shadow inside the mark area.',
+        program: 'def edit(assets, context):\n    return {"pixels": assets["previous-candidate"], "measurements": {}}',
+      };
+    }
+    return oldRoute;
+  }));
+  const seenDeliveryTargets: Array<boolean> = [];
+  const deliveryGate = vi.fn(async (_candidate: unknown, context?: { readonly target: GeneralImagePixels | null }) => {
+    const hasTarget = context?.target !== null && context?.target !== undefined;
+    seenDeliveryTargets.push(hasTarget);
+    if (!hasTarget) {
+      return { pass: false, failures: ['product-hue: missing inherited target mask'], measured: [] as readonly string[] };
+    }
+    return { pass: true, failures: [], measured: ['product-hue'] as readonly string[] };
+  });
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true, markRemoval: true,
+      typedFamilies: ['overlay-text'], provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model,
+      providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
+    })),
+    propose,
+    imageEdit: vi.fn(),
+    experiment: vi.fn<GeneralImageWorkerPort['experiment']>(async ({ program, assets }) => {
+      if (program === GENERAL_IMAGE_REMOVAL_PROGRAM_ID) {
+        const crop = assets[0]!, after = decodeGeneralImagePixels(crop)!;
+        for (let y = win.mask.y; y < win.mask.y + win.mask.height; y++) {
+          for (let x = win.mask.x; x < win.mask.x + win.mask.width; x++) {
+            const i = (y * crop.width + x) * 4;
+            after[i] = 150; after[i + 1] = 140; after[i + 2] = 140;
+          }
+        }
+        return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(crop.width, crop.height, after)!,
+          report: { summary: 'Unmixed red text.', measurements: { removalMethod: 2, overlayAlpha: 0.55 } } };
+      }
+      // Legacy repair cleans the exact same localized mark area cleanly to neutral gray.
+      const prev = assets.find(asset => asset.id === 'previous-candidate') ?? assets[0]!, after = decodeGeneralImagePixels(prev)!;
+      for (let y = win.crop.y + win.mask.y; y < win.crop.y + win.mask.y + win.mask.height; y++) {
+        for (let x = win.crop.x + win.mask.x; x < win.crop.x + win.mask.x + win.mask.width; x++) {
+          const i = (y * native.width + x) * 4;
+          after[i] = 135; after[i + 1] = 135; after[i + 2] = 135;
+        }
+      }
+      return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(native.width, native.height, after)!,
+        report: { summary: 'Refined mark residue.', measurements: {} as Readonly<Record<string, number>> } };
+    }),
+    cancel: vi.fn(async () => {}),
+  };
+  const canvas = {
+    capture: vi.fn(),
+    publish: vi.fn(async () => ({ status: 'cancelled' as const })),
+    readOperationCrop: vi.fn(async (_binding, crop: { x: number; y: number; width: number; height: number }) => {
+      const out = new Uint8Array(crop.width * crop.height * 4);
+      for (let y = 0; y < crop.height; y++) {
+        const srcOff = ((crop.y + y) * native.width + crop.x) * 4;
+        out.set(rgba.subarray(srcOff, srcOff + crop.width * 4), y * crop.width * 4);
+      }
+      return out;
+    }),
+  };
+  const controller = createGeneralImageTaskController(worker, canvas, {
+    enabledTypedFamilies: ['overlay-text'],
+    deliveryPolicy: { gateVetoesAccept: true, gate: deliveryGate },
+  });
+  await controller.start({
+    goal: 'Remove the red promotional text. Keep the locker unchanged.',
+    assets: [{ ...markedSource, id: 'source', name: 'Locker', role: 'source' }],
+    nativeSourceSize: native,
+    sourceKey: null,
+    binding: { documentId: 'photo', revision: 1, generation: 1 },
+    sharePreviews: true,
+    maxImageCostMicros: 0,
+    maxModelCostMicros: 100_000,
+  });
+  const snap = controller.getSnapshot();
+  // The repaired candidate-2 must pass deliveryGate (inheriting candidate-1's localized mark target mask) and be accepted!
+  expect(seenDeliveryTargets).toEqual([true]);
+  expect(snap.phase).toBe('ready');
+  expect(snap.candidates).toHaveLength(2);
+  expect(snap.candidates[1]).toMatchObject({ hardChecks: 'passed', review: 'accepted' });
+  expect(snap.selectedCandidateId).toBe(snap.candidates[1]!.id);
+  controller.dispose();
+});

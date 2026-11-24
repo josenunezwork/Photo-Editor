@@ -6,12 +6,15 @@ import type { Size } from '@/lib/marketplace/types';
 import { generalImageFramePreviewSize } from './framing';
 import { requestContract } from './requestContract';
 import { generalImageUpscaleDimensions, generalImageUpscaleRefusal, UPSCALE_MODEL_SCALE } from './upscale';
-import { GENERAL_IMAGE_REMOVAL_GRID, generalImageRemovalWindow } from './operationRemoval';
+import {
+  GENERAL_IMAGE_REMOVAL_GRID, GENERAL_IMAGE_REMOVAL_MAX_MARKS, generalImageRemovalBoxesDisjoint, generalImageRemovalWindow,
+} from './operationRemoval';
 
 export const GENERAL_IMAGE_OPERATION_PLAN = 'general-image-operation-plan-v1';
 export const GENERAL_IMAGE_OPERATION_PLAN_HEADER = 'X-General-Image-Operation-Plan';
 export const GENERAL_IMAGE_REMOVAL_PLAN_HEADER = 'X-General-Image-Removal-Plan';
 export const GENERAL_IMAGE_REMOVAL_PLAN = 'general-image-removal-plan-v1';
+export const GENERAL_IMAGE_TYPED_FAMILIES_HEADER = 'X-General-Image-Typed-Families';
 export const GENERAL_IMAGE_OPERATION_PREVIEW_EDGE = 768;
 export const GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS = 3_200_000;
 export const GENERAL_IMAGE_OPERATION_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'] as const;
@@ -46,6 +49,7 @@ export interface GeneralImageOperationScene {
   readonly localSkills?: 'evaluation' | 'qualified';
   readonly localSkillSegmentation?: true;
   readonly glassPaneCount?: number;
+  readonly allowlistedFamilies?: readonly GeneralImageTypedCoverageFamily[];
 }
 
 interface OperationDefinition {
@@ -113,7 +117,7 @@ export const GENERAL_IMAGE_OPERATIONS = {
       right: integer(0, GENERAL_IMAGE_REMOVAL_GRID), bottom: integer(0, GENERAL_IMAGE_REMOVAL_GRID) },
     measurements: ['outside-mark-exact', 'alpha-preserved'], executor: 'local-worker',
     available: scene => scene.markRemoval === true && !scene.logoReference,
-    description: 'Remove one small, clearly visible mark such as a sticker, price tag, or see-through caption anywhere in the photo. Supply a tight box enclosing the whole mark, normalized independently on each axis from 0 to 10000. Do not choose a technique. Use as the only operation.',
+    description: 'Remove a clearly visible mark such as a sticker, price tag, caption, or overlay text anywhere in the photo. Supply a tight box enclosing the whole mark (including any faint outline or shadow), normalized independently on each axis from 0 to 10000. Do not choose a technique. Use one remove-mark per separate mark (up to 4 disjoint marks), with no other operations.',
   },
   'replace-logo': {
     parameters: { corner: choice(...GENERAL_IMAGE_OPERATION_CORNERS) },
@@ -158,17 +162,20 @@ export type GeneralImageOperationKind = keyof typeof GENERAL_IMAGE_OPERATIONS;
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];
 export const GENERAL_IMAGE_MAX_OPERATIONS = kinds.filter(kind => !isGeneralImageLocalSkill(kind)).length;
 
-export type GeneralImageTypedCoverageFamily =
-  | 'framing'
-  | 'mark-removal'
-  | 'catalogue'
-  | 'upscale'
-  | 'overlay-text'
-  | 'color-variant'
-  | 'old-badge'
-  | 'composite'
-  | 'cutout'
-  | 'masked-exposure';
+export const GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES = [
+  'framing',
+  'mark-removal',
+  'catalogue',
+  'upscale',
+  'overlay-text',
+  'color-variant',
+  'old-badge',
+  'composite',
+  'cutout',
+  'masked-exposure',
+] as const;
+
+export type GeneralImageTypedCoverageFamily = typeof GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES[number];
 
 export type GeneralImageTypedFamilyAllowlist = Readonly<Record<GeneralImageTypedCoverageFamily, boolean>>;
 
@@ -186,6 +193,43 @@ export const GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST: GeneralImageTypedFamilyAllowl
   cutout: false,
   'masked-exposure': false,
 });
+
+export function isGeneralImageTypedCoverageFamily(value: unknown): value is GeneralImageTypedCoverageFamily {
+  return typeof value === 'string' && GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.some(family => family === value);
+}
+
+export function parseGeneralImageTypedFamilyList(value: unknown): readonly GeneralImageTypedCoverageFamily[] | null {
+  const raw = readDenseDataArray(value, GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.length);
+  if (!raw || raw.length === 0) return null;
+  const seen = new Set<GeneralImageTypedCoverageFamily>();
+  for (const item of raw) {
+    if (!isGeneralImageTypedCoverageFamily(item) || seen.has(item)) return null;
+    seen.add(item);
+  }
+  return Object.freeze(GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.filter(family => seen.has(family)));
+}
+
+export function parseGeneralImageTypedFamiliesHeader(header: string | null | undefined): readonly GeneralImageTypedCoverageFamily[] | undefined {
+  if (!header) return undefined;
+  const parts = header.split(',').map(part => part.trim()).filter(Boolean);
+  const parsed = parseGeneralImageTypedFamilyList(parts);
+  return parsed ?? undefined;
+}
+
+export function resolveGeneralImageTypedFamilyAllowlist(
+  enabledFamilies?: readonly GeneralImageTypedCoverageFamily[],
+): GeneralImageTypedFamilyAllowlist {
+  if (!enabledFamilies?.length) return GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST;
+  const next: Record<GeneralImageTypedCoverageFamily, boolean> = { ...GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST };
+  for (const family of enabledFamilies) next[family] = true;
+  return Object.freeze(next);
+}
+
+export function generalImageSceneAllowlist(
+  scene?: Pick<GeneralImageOperationScene, 'allowlistedFamilies'>,
+): GeneralImageTypedFamilyAllowlist {
+  return resolveGeneralImageTypedFamilyAllowlist(scene?.allowlistedFamilies);
+}
 
 export const GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY: Readonly<Record<GeneralImageOperationKind, GeneralImageTypedCoverageFamily>> = Object.freeze({
   frame: 'framing',
@@ -276,17 +320,27 @@ export function generalImageOperationAvailable(kind: GeneralImageOperationKind, 
     || assessGeneralImageSkillEvidence(GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE[kind] ?? null) === 'admitted');
 }
 
+function operationCoversTypedFamily(
+  kind: GeneralImageOperationKind,
+  family: GeneralImageTypedCoverageFamily,
+): boolean {
+  if (kind === 'remove-mark') {
+    return family === 'mark-removal' || family === 'overlay-text' || family === 'old-badge';
+  }
+  return GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind] === family;
+}
+
 export function generalImageOperationAllowedForGoal(
   kind: GeneralImageOperationKind,
   scene: GeneralImageOperationScene,
   goal: string,
-  allowlist: GeneralImageTypedFamilyAllowlist = GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): boolean {
   if (!generalImageOperationAvailable(kind, scene)) return false;
   if (!allowlist[GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind]]) return false;
   const goalFamilies = generalImageGoalTypedCoverageFamilies(goal);
   if (goalFamilies.some(family => !allowlist[family])) return false;
-  if (kind === 'remove-mark' && !goalFamilies.includes('mark-removal')) return false;
+  if (kind === 'remove-mark' && !goalFamilies.some(family => operationCoversTypedFamily('remove-mark', family))) return false;
   if (isGeneralImageLocalSkill(kind)) return generalImageLocalSkillMatchesGoal(kind, goal);
   return kind !== 'adjust-tone-colour' || !scene.localSkills || !requestsGeneralImageMaskedTone(goal);
 }
@@ -294,19 +348,19 @@ export function generalImageOperationAllowedForGoal(
 export function generalImageTypedPlanCandidate(
   scene: GeneralImageOperationScene,
   goal: string,
-  allowlist: GeneralImageTypedFamilyAllowlist = GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): boolean {
   const goalFamilies = generalImageGoalTypedCoverageFamilies(goal);
   if (goalFamilies.length === 0 || goalFamilies.some(family => !allowlist[family])) return false;
   const allowed = kinds.filter(kind => generalImageOperationAllowedForGoal(kind, scene, goal, allowlist));
   if (allowed.length === 0) return false;
-  return goalFamilies.every(family => allowed.some(kind => GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind] === family));
+  return goalFamilies.every(family => allowed.some(kind => operationCoversTypedFamily(kind, family)));
 }
 
 export function generalImageOperationPlanSchema(
   scene: GeneralImageOperationScene,
   goal?: string,
-  allowlist: GeneralImageTypedFamilyAllowlist = GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ) {
   const choices = kinds.filter(kind => goal === undefined ? generalImageOperationAvailable(kind, scene)
     : generalImageOperationAllowedForGoal(kind, scene, goal, allowlist)).map(kind => exactObject({
@@ -409,7 +463,10 @@ export function parseGeneralImageOperationPlanReply(value: unknown): GeneralImag
   const operations = raw?.kind === 'operation-plan' ? readDenseDataArray(raw.operations, GENERAL_IMAGE_MAX_OPERATIONS)?.map(parseOperation) : null;
   if (!operations?.length || operations.some(operation => operation === null)) return null;
   const plan = operations.filter(operation => operation !== null);
-  if (new Set(plan.map(operation => operation.kind)).size !== plan.length) return null;
+  const allRemoveMarks = plan.every(operation => operation.kind === 'remove-mark');
+  if (allRemoveMarks) {
+    if (plan.length > GENERAL_IMAGE_REMOVAL_MAX_MARKS) return null;
+  } else if (new Set(plan.map(operation => operation.kind)).size !== plan.length) return null;
   return Object.freeze({ kind: 'operation-plan', operations: Object.freeze(plan) });
 }
 
@@ -428,7 +485,11 @@ export function generalImageOperationPlanAllowed(reply: GeneralImageOperationPla
       case 'masked-tone':
         return reply.operations.length === 1;
       case 'remove-mark':
-        return reply.operations.length === 1 && generalImageRemovalWindow(operation.parameters, scene.native) !== null;
+        return reply.operations.length <= GENERAL_IMAGE_REMOVAL_MAX_MARKS
+          && reply.operations.every(entry => entry.kind === 'remove-mark')
+          && generalImageRemovalWindow(operation.parameters, scene.native) !== null
+          && reply.operations.slice(0, index).every(previous =>
+            previous.kind === 'remove-mark' && generalImageRemovalBoxesDisjoint(previous.parameters, operation.parameters));
       case 'remove-corner-mark':
       case 'replace-logo':
         return scene.corners.includes(operation.parameters.corner) && reply.operations.slice(0, index)
@@ -463,17 +524,19 @@ function sceneSize(value: unknown): Size | null {
 
 export function parseGeneralImageOperationScene(value: unknown): GeneralImageOperationScene | null {
   const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'],
-    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'glassPaneCount'] });
+    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'glassPaneCount', 'allowlistedFamilies'] });
   if (!raw) return null;
   const native = sceneSize(raw.native), working = sceneSize(raw.working);
   const { backdrop, tilt, logoReference, upscale, glassPaneCount } = raw;
+  const allowlistedFamilies = 'allowlistedFamilies' in raw ? parseGeneralImageTypedFamilyList(raw.allowlistedFamilies) : undefined;
   if (!native || !working || (backdrop !== 'plain' && backdrop !== 'transparent' && backdrop !== 'uncertain')
     || (tilt !== null && (typeof tilt !== 'number' || !matchesParameter(tilt, number(-GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES))))
     || typeof logoReference !== 'boolean' || typeof upscale !== 'boolean'
     || 'markRemoval' in raw && raw.markRemoval !== true
     || 'localSkills' in raw && raw.localSkills !== 'evaluation' && raw.localSkills !== 'qualified'
     || 'localSkillSegmentation' in raw && (raw.localSkillSegmentation !== true || raw.localSkills === undefined)
-    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)) return null;
+    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)
+    || 'allowlistedFamilies' in raw && allowlistedFamilies === null) return null;
   const rawCorners = readDenseDataArray(raw.corners, GENERAL_IMAGE_OPERATION_CORNERS.length);
   const corners = GENERAL_IMAGE_OPERATION_CORNERS.filter(corner => rawCorners?.includes(corner));
   if (!rawCorners || corners.length !== rawCorners.length) return null;
@@ -489,7 +552,8 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
   return { native, working, backdrop, subject, tilt, corners, logoReference, upscale, ...(raw.markRemoval ? { markRemoval: true } : {}),
     ...(raw.localSkills === 'evaluation' || raw.localSkills === 'qualified' ? { localSkills: raw.localSkills } : {}),
     ...(raw.localSkillSegmentation ? { localSkillSegmentation: true } : {}),
-    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}) };
+    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}),
+    ...(allowlistedFamilies ? { allowlistedFamilies } : {}) };
 }
 
 export function generalImageLocalSkillMatchesGoal(kind: GeneralImageLocalSkillKind, goal: string): boolean {
@@ -514,14 +578,14 @@ export function isGeneralImageOperationKind(value: unknown): value is GeneralIma
 export function generalImageAdmissibleOperationKinds(
   scene: GeneralImageOperationScene,
   goal: string,
-  allowlist: GeneralImageTypedFamilyAllowlist = GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): readonly GeneralImageOperationKind[] {
   const { families } = requestContract(goal);
   const goalFamilies = generalImageGoalTypedCoverageFamilies(goal);
   return kinds.filter(kind => {
     if (!generalImageOperationAllowedForGoal(kind, scene, goal, allowlist)) return false;
     if (isGeneralImageLocalSkill(kind)) return true;
-    if (kind === 'remove-mark' && goalFamilies.includes('mark-removal')) return true;
+    if (kind === 'remove-mark' && goalFamilies.some(family => operationCoversTypedFamily('remove-mark', family))) return true;
     return families.some(family => {
       switch (kind) {
         case 'frame':
@@ -542,7 +606,7 @@ export function generalImageOperationReplyAllowed(
   reply: { readonly kind: string },
   scene: GeneralImageOperationScene | undefined,
   goal: string,
-  allowlist: GeneralImageTypedFamilyAllowlist = GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): boolean {
   if (reply.kind === 'operation-plan' || reply.kind === 'operation-cannot') {
     const parsed = parseGeneralImageOperationPlanReply(reply);

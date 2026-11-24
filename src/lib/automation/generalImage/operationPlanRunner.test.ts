@@ -4,6 +4,7 @@ import { allDevOperationTestScene, operationTestPhoto } from './operationTestFix
 import { generalImageOperationPlanSchema, generalImageOperationPlanAllowed, GENERAL_IMAGE_MAX_OPERATIONS,
   GENERAL_IMAGE_OPERATIONS, parseGeneralImageOperationPlanReply, type GeneralImageOperation } from './operationRegistry';
 import { executeGeneralImageOperationPlan, renderRetainedOperationRaster } from './operationPlanRunner';
+import { checkedGeneralImageRemovalPatch, generalImageRemovalWindow, refineGeneralImageRemovalMask } from './operationRemoval';
 import { measureGeneralImageOperationScene } from './operationSceneFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
@@ -115,5 +116,134 @@ describe('measured image operations', () => {
     expect(renderRetainedOperationRaster(facts.source, raster).data).toBe(facts.source.data);
     const offset = (120 * source.width + 120) * 4;
     expect(decodeGeneralImagePixels(result.pixels)![offset]).toBeGreaterThan(facts.source.data[offset]!);
+  });
+
+  it('expands a detached corner badge box across JPEG halo ringing and blends perimeter-matched studio backdrop', () => {
+    const width = 320, height = 300;
+    const base = decodeGeneralImagePixels(operationTestPhoto(true))!;
+    // Replace the pure white studio background with a gentle vertical gradient (242..254) and add faint ringing (diff ~10)
+    // right outside the badge footprint while keeping the product untouched.
+    const gradient = (x: number, y: number) => Math.round(244 + 8 * (y / height) + 2 * (x / width));
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (base[i] === 255 && base[i + 1] === 255 && base[i + 2] === 255) {
+        const g = gradient(x, y);
+        base[i] = g;
+        base[i + 1] = g;
+        base[i + 2] = g;
+      }
+    }
+    // Add 5px of JPEG ringing (value - 10) directly above the bottom-right badge (rows 262..266, cols 238..288).
+    for (let y = 262; y <= 266; y++) for (let x = 238; x <= 288; x++) {
+      const i = (y * width + x) * 4;
+      base[i] = Math.max(0, base[i]! - 10);
+      base[i + 1] = Math.max(0, base[i + 1]! - 10);
+      base[i + 2] = Math.max(0, base[i + 2]! - 10);
+    }
+    const encoded = encodeGeneralImagePixels(width, height, base)!;
+    const facts = measureGeneralImageOperationScene(encoded, encoded)!;
+    const corner = facts.corners.get('bottom-right')!;
+    expect(corner).toBeDefined();
+    expect(corner.box.y).toBeLessThanOrEqual(262);
+    const result = executeGeneralImageOperationPlan(plan(remove), facts)!;
+    const output = decodeGeneralImagePixels(result.pixels)!;
+    // Check repaired patch smoothly matches the local gradient instead of stamping a mismatched constant color.
+    const sampleY = corner.box.y + Math.floor(corner.box.height / 2);
+    const sampleX = corner.box.x + Math.floor(corner.box.width / 2);
+    const expectedG = gradient(sampleX, sampleY);
+    const outIdx = (sampleY * width + sampleX) * 4;
+    expect(Math.abs(output[outIdx]! - expectedG)).toBeLessThanOrEqual(3);
+    expect(renderRetainedOperationRaster(facts.source, result.frame.operationRaster!).data).toEqual(output);
+  });
+
+  it('refines a tight removal mask across uniform JPEG ringing and clipped colored strokes without crossing clean gaps', () => {
+    const width = 240, height = 200;
+    const uniform = new Uint8Array(width * height * 4).fill(255);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      uniform[i] = 60; uniform[i + 1] = 100; uniform[i + 2] = 74;
+    }
+    const window = generalImageRemovalWindow({ left: 3000, top: 3500, right: 6500, bottom: 6000 }, { width, height })!;
+    // Place faint JPEG ringing (diff 9) 4px above and below the tight mask on the uniform green panel.
+    for (let y = window.mask.y - 4; y < window.mask.y; y++) {
+      for (let x = window.mask.x + 8; x < window.mask.x + window.mask.width - 8; x++) {
+        const i = (y * window.crop.width + x) * 4;
+        uniform[i] = 51; uniform[i + 1] = 91; uniform[i + 2] = 65;
+      }
+    }
+    const cropUniform = { width: window.crop.width, height: window.crop.height, data: uniform.subarray(0, window.crop.width * window.crop.height * 4) };
+    const expandedUniform = refineGeneralImageRemovalMask(cropUniform, window);
+    expect(expandedUniform.y).toBeLessThanOrEqual(window.mask.y - 4);
+    expect(expandedUniform.x).toBe(window.mask.x);
+
+    // Place a clipped high-chroma red stroke crossing 6px past the right edge of the mask on a gray door,
+    // plus an unrelated red object separated by a clean 20px gap that must NOT be absorbed.
+    const door = new Uint8Array(window.crop.width * window.crop.height * 4).fill(255);
+    for (let i = 0; i < door.length; i += 4) { door[i] = 180; door[i + 1] = 180; door[i + 2] = 180; }
+    for (let y = window.mask.y + 8; y < window.mask.y + 22; y++) {
+      for (let x = window.mask.x + window.mask.width - 10; x < window.mask.x + window.mask.width + 6; x++) {
+        const i = (y * window.crop.width + x) * 4;
+        door[i] = 210; door[i + 1] = 45; door[i + 2] = 55;
+      }
+      const farX = window.mask.x + window.mask.width + 26;
+      if (farX < window.crop.width) {
+        const j = (y * window.crop.width + farX) * 4;
+        door[j] = 210; door[j + 1] = 45; door[j + 2] = 55;
+      }
+    }
+    const expandedStroke = refineGeneralImageRemovalMask({ width: window.crop.width, height: window.crop.height, data: door }, window);
+    expect(expandedStroke.x + expandedStroke.width).toBeGreaterThanOrEqual(window.mask.x + window.mask.width + 6);
+    expect(expandedStroke.x + expandedStroke.width).toBeLessThan(window.mask.x + window.mask.width + 26);
+
+    // A box flush against the right/bottom image edge must never shrink even when high-chroma pixels touch the edge.
+    const edgeWindow = generalImageRemovalWindow({ left: 7800, top: 8200, right: 10_000, bottom: 10_000 }, { width, height })!;
+    const edgeCrop = new Uint8Array(edgeWindow.crop.width * edgeWindow.crop.height * 4).fill(255);
+    for (let y = edgeWindow.mask.y; y < edgeWindow.mask.y + edgeWindow.mask.height; y++) {
+      for (let x = edgeWindow.mask.x; x < edgeWindow.mask.x + edgeWindow.mask.width; x++) {
+        const i = (y * edgeWindow.crop.width + x) * 4;
+        edgeCrop[i] = 200; edgeCrop[i + 1] = 30; edgeCrop[i + 2] = 40;
+      }
+    }
+    const edgeRefined = refineGeneralImageRemovalMask({ width: edgeWindow.crop.width, height: edgeWindow.crop.height, data: edgeCrop }, edgeWindow);
+    expect(edgeRefined.x).toBeLessThanOrEqual(edgeWindow.mask.x);
+    expect(edgeRefined.y).toBeLessThanOrEqual(edgeWindow.mask.y);
+    expect(edgeRefined.x + edgeRefined.width).toBeGreaterThanOrEqual(edgeWindow.mask.x + edgeWindow.mask.width);
+    expect(edgeRefined.y + edgeRefined.height).toBeGreaterThanOrEqual(edgeWindow.mask.y + edgeWindow.mask.height);
+  });
+
+  it('applies multiple disjoint remove-mark patches in one atomic operation plan', () => {
+    const source = operationTestPhoto(false);
+    const facts = measureGeneralImageOperationScene(source, source)!;
+    const native = { width: source.width, height: source.height };
+    const op1 = { kind: 'remove-mark' as const, parameters: { left: 200, top: 200, right: 1600, bottom: 1200 } };
+    const op2 = { kind: 'remove-mark' as const, parameters: { left: 7800, top: 8200, right: 9400, bottom: 9200 } };
+    const makePatch = (parameters: typeof op1.parameters, fill: number) => {
+      const win = generalImageRemovalWindow(parameters, native)!;
+      const before = new Uint8Array(win.crop.width * win.crop.height * 4);
+      for (let y = 0; y < win.crop.height; y++) {
+        const srcOff = ((win.crop.y + y) * native.width + win.crop.x) * 4;
+        before.set(facts.source.data.subarray(srcOff, srcOff + win.crop.width * 4), y * win.crop.width * 4);
+      }
+      const after = before.slice();
+      for (let y = win.mask.y; y < win.mask.y + win.mask.height; y++) {
+        for (let x = win.mask.x; x < win.mask.x + win.mask.width; x++) {
+          const i = (y * win.crop.width + x) * 4;
+          after[i] = fill; after[i + 1] = fill; after[i + 2] = fill;
+        }
+      }
+      return checkedGeneralImageRemovalPatch(
+        { width: win.crop.width, height: win.crop.height, data: before },
+        { width: win.crop.width, height: win.crop.height, data: after },
+        native,
+        win,
+        { method: 'clean-sample-fill', reason: 'uniform-surround' },
+      )!;
+    };
+    const p1 = makePatch(op1.parameters, 240);
+    const p2 = makePatch(op2.parameters, 232);
+    const result = executeGeneralImageOperationPlan(plan(op1, op2), { ...facts, scene: { ...facts.scene, markRemoval: true } }, [p1, p2])!;
+    expect(result.frame.operationRaster?.steps).toHaveLength(2);
+    expect(result.frame.operationRaster?.steps.every(step => step.kind === 'mark')).toBe(true);
+    expect(renderRetainedOperationRaster(facts.source, result.frame.operationRaster!).data).toEqual(decodeGeneralImagePixels(result.pixels));
   });
 });

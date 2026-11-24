@@ -80,6 +80,7 @@ import { createCodexQuotaPause, readCodexWeeklyUsage, type CodexQuotaPause } fro
 import { createGeminiWarmup } from './deferredJudging';
 import { CODEX_JUDGE_MODEL, failedJudgeVerdict, runCodexCliJudge, runMultimodalJudge, type EvalJudgeProvider } from './judge';
 import { summarizeOperationRouteScore } from './operationRouteScore';
+import { GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES, isGeneralImageTypedCoverageFamily, type GeneralImageTypedCoverageFamily } from '@/lib/automation/generalImage/operationRegistry';
 import { measuredRubricVerdicts, scoreArchiveMeasurements } from './measuredRubric';
 import { classifyEvalModelRefusal, EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn, type EvalModelRefusal } from './modelRefusals';
 import { buildAllSheetsAndSummary } from './sheet';
@@ -362,6 +363,7 @@ export interface CliOptions {
   readonly legacyPlanner: boolean;
   readonly boundedVerifier: boolean;
   readonly upFrontGlassStop: boolean;
+  readonly enabledTypedFamilies: readonly GeneralImageTypedCoverageFamily[];
   readonly operationPlanEffort: 'low' | 'medium' | null;
   readonly removalDev: string | null;
   readonly removalBaselines: readonly [string, string] | null;
@@ -496,6 +498,27 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const legacyPlanner = args.includes('--legacy-planner');
   const boundedVerifier = args.includes('--bounded-verifier');
   const upFrontGlassStop = args.includes('--up-front-glass-stop');
+  const rawTypedFamilies = val('--enable-typed-families');
+  const enabledTypedFamilies: GeneralImageTypedCoverageFamily[] = [];
+  if (args.includes('--enable-typed-families')) {
+    if (!rawTypedFamilies) {
+      throw new Error(`--enable-typed-families requires a comma-separated list from: ${GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.join(', ')}.`);
+    }
+    const seen = new Set<GeneralImageTypedCoverageFamily>();
+    for (const raw of rawTypedFamilies.split(',').map(part => part.trim()).filter(Boolean)) {
+      if (!isGeneralImageTypedCoverageFamily(raw)) {
+        throw new Error(`Invalid --enable-typed-families entry "${raw}". Choose from: ${GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.join(', ')}.`);
+      }
+      if (!seen.has(raw)) {
+        seen.add(raw);
+        enabledTypedFamilies.push(raw);
+      }
+    }
+    if (enabledTypedFamilies.length === 0) {
+      throw new Error(`--enable-typed-families requires at least one family from: ${GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.join(', ')}.`);
+    }
+    enabledTypedFamilies.sort((a, b) => GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.indexOf(a) - GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.indexOf(b));
+  }
   if (framingMain && (!score || screen || baselineNoise || !agyJudge || framingA || framingB)
     || (args.includes('--framing-baseline') || args.includes('--framing-baseline-noise'))
       && (!score || !baselineNoise || !framingA || !framingB || !agyJudge)) {
@@ -693,7 +716,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     singleMain,
     sharedBaseline,
     registerMain: registerMain === 'a' || registerMain === 'b' ? registerMain : null,
-    extendedCohorts, framingMain, removalMain, operationPlanEffort, legacyPlanner, evaluateLocalSkills, boundedVerifier, upFrontGlassStop,
+    extendedCohorts, framingMain, removalMain, operationPlanEffort, legacyPlanner, evaluateLocalSkills, boundedVerifier, upFrontGlassStop, enabledTypedFamilies,
     removalDev: removalDev ? resolve(removalDev) : null,
     removalBaselines: removalA && removalB ? [resolve(removalA), resolve(removalB)] as const : null,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
@@ -875,6 +898,7 @@ async function startManagedEngine(options: {
   readonly plannerTurnTimeoutSec: number | null;
   readonly signal?: AbortSignal;
   readonly evaluateLocalSkills?: boolean;
+  readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
   readonly operationPlanEffort?: 'low' | 'medium' | null;
 }): Promise<ManagedEngine> {
   if (options.signal?.aborted) {
@@ -911,7 +935,8 @@ async function startManagedEngine(options: {
     env: options.dryRun
       ? { PATH: process.env.PATH, TMPDIR: tempDir, VITE_AGENTIC_BUILD: 'true' }
       : { ...process.env, PATH: workerPath, TMPDIR: tempDir,
-        ...(options.evaluateLocalSkills ? { GENERAL_IMAGE_EVALUATE_LOCAL_SKILLS: '1' } : {}) },
+        ...(options.evaluateLocalSkills ? { GENERAL_IMAGE_EVALUATE_LOCAL_SKILLS: '1' } : {}),
+        ...(options.enabledTypedFamilies?.length ? { GENERAL_IMAGE_TYPED_FAMILIES: options.enabledTypedFamilies.join(',') } : {}) },
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -1303,6 +1328,7 @@ interface EvalPhotoRunInput {
   readonly deliveryGateReady: boolean;
   readonly boundedVerifier?: boolean;
   readonly upFrontGlassStop?: boolean;
+  readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
   readonly budget: EvalBudgetTracker;
   readonly dryRun: boolean;
   readonly skipJudge: boolean;
@@ -2109,6 +2135,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     taskTimeoutMs: controllerTaskTimeoutMs,
     boundedVerifier: input.boundedVerifier,
     upFrontGlassStop: input.upFrontGlassStop,
+    ...(input.enabledTypedFamilies?.length ? { enabledTypedFamilies: input.enabledTypedFamilies } : {}),
     onRetainedFrame: (pixels, frame) => { framed.set(pixels, frame); },
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
@@ -3253,6 +3280,7 @@ async function executeEval(
     const protocol = JSON.stringify({ ...protocolFields,
       ...(options.operationPlanEffort ? { operationPlanEffort: options.operationPlanEffort } : {}),
       ...(options.evaluateLocalSkills ? { localSkills: 'evaluation' } : {}),
+      ...(options.enabledTypedFamilies.length ? { enabledTypedFamilies: options.enabledTypedFamilies } : {}),
       ...(options.boundedVerifier ? { boundedVerifier: true } : {}) });
     const digestTasks = (rows: readonly EvalTaskDefinition[]) => scoreCohortDigest(rows, taskFile.defaultPhotoRoot, options.nearMissRoot);
     onStartupCheck?.('dev-baseline-archive');
@@ -3550,6 +3578,7 @@ async function executeEval(
             plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
             operationPlanEffort: options.operationPlanEffort,
             evaluateLocalSkills: options.evaluateLocalSkills,
+            enabledTypedFamilies: options.enabledTypedFamilies,
             signal,
           });
           activeWorkers.add(managed);
@@ -3566,6 +3595,10 @@ async function executeEval(
           }
           if (options.evaluateLocalSkills && (!status.operationPlan || status.localSkills !== 'evaluation')) {
             throw new Error('The candidate worker has not advertised typed local skill evaluation.');
+          }
+          if (options.enabledTypedFamilies.length > 0 && (!status.operationPlan
+            || options.enabledTypedFamilies.some(family => !status.typedFamilies?.includes(family)))) {
+            throw new Error('The candidate worker has not advertised the requested typed families.');
           }
           if ((options.removalBaselines || options.extendedCohorts && options.operationPlanEffort) && (!status.operationPlan || !status.markRemoval)) {
             throw new Error('The candidate worker has not qualified the typed removal executor.');
@@ -3761,6 +3794,7 @@ async function executeEval(
             deliveryGateReady: worker.deliveryGateReady,
             boundedVerifier: options.boundedVerifier,
             upFrontGlassStop: options.upFrontGlassStop,
+            enabledTypedFamilies: options.enabledTypedFamilies,
             budget,
             dryRun: options.dryRun,
             skipJudge: options.skipJudge,

@@ -8,7 +8,12 @@ import {
   generalImageOperationAllowedForGoal,
   generalImageOperationPlanSchema,
   generalImageOperationReplyAllowed,
+  generalImageSceneAllowlist,
   generalImageTypedPlanCandidate,
+  parseGeneralImageOperationScene,
+  parseGeneralImageTypedFamiliesHeader,
+  parseGeneralImageTypedFamilyList,
+  resolveGeneralImageTypedFamilyAllowlist,
   type GeneralImageOperationKind,
   type GeneralImageOperationScene,
   type GeneralImageTypedFamilyAllowlist,
@@ -100,5 +105,56 @@ describe('per-family typed coverage allowlist', () => {
     expect(generalImageOperationAllowedForGoal('remove-mark', fullScene, overlayGoal)).toBe(false);
     expect(generalImageOperationReplyAllowed(markReply, fullScene, overlayGoal)).toBe(false);
     expect(generalImageOperationReplyAllowed(markReply, fullScene, 'Remove the yellow price tag from the door.')).toBe(true);
+  });
+
+  it('opts overlay-text and old-badge in through scene allowlistedFamilies without altering the default table', () => {
+    expect(parseGeneralImageTypedFamilyList(['old-badge', 'overlay-text'])).toEqual(['overlay-text', 'old-badge']);
+    expect(parseGeneralImageTypedFamilyList(['old-badge', 'old-badge'])).toBeNull();
+    expect(parseGeneralImageTypedFamilyList(['not-a-family'])).toBeNull();
+    expect(parseGeneralImageTypedFamiliesHeader('old-badge, overlay-text')).toEqual(['overlay-text', 'old-badge']);
+    expect(parseGeneralImageTypedFamiliesHeader('invalid')).toBeUndefined();
+
+    const optedInScene: GeneralImageOperationScene = { ...fullScene, allowlistedFamilies: ['overlay-text', 'old-badge'] };
+    expect(parseGeneralImageOperationScene(optedInScene)).toEqual(optedInScene);
+    expect(parseGeneralImageOperationScene({ ...fullScene, allowlistedFamilies: ['bogus'] })).toBeNull();
+    expect(resolveGeneralImageTypedFamilyAllowlist(['overlay-text', 'old-badge'])).toEqual({
+      ...GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
+      'overlay-text': true,
+      'old-badge': true,
+    });
+    expect(generalImageSceneAllowlist(optedInScene)).toEqual(resolveGeneralImageTypedFamilyAllowlist(['overlay-text', 'old-badge']));
+
+    const overlayGoal = 'Remove the red promotional text. Keep the mailbox unchanged.';
+    const badgeGoal = 'Remove the old logo badge. Keep the locker as it is.';
+    expect(generalImageTypedPlanCandidate(optedInScene, overlayGoal)).toBe(true);
+    expect(generalImageAdmissibleOperationKinds(optedInScene, overlayGoal)).toEqual(['remove-mark']);
+    expect(generalImageTypedPlanCandidate(optedInScene, badgeGoal)).toBe(true);
+    expect(generalImageAdmissibleOperationKinds(optedInScene, badgeGoal)).toEqual(['remove-corner-mark', 'remove-mark']);
+    expect(generalImageTypedPlanCandidate(optedInScene, 'Make this locker dark blue.')).toBe(false);
+
+    const twoDisjointMarks = {
+      kind: 'operation-plan' as const,
+      operations: [
+        { kind: 'remove-mark' as const, parameters: { left: 200, top: 200, right: 1600, bottom: 900 } },
+        { kind: 'remove-mark' as const, parameters: { left: 7800, top: 8200, right: 9500, bottom: 9200 } },
+      ],
+    };
+    const overlappingMarks = {
+      kind: 'operation-plan' as const,
+      operations: [
+        { kind: 'remove-mark' as const, parameters: { left: 1000, top: 1000, right: 2600, bottom: 2600 } },
+        { kind: 'remove-mark' as const, parameters: { left: 2000, top: 2000, right: 3400, bottom: 3400 } },
+      ],
+    };
+    expect(generalImageOperationReplyAllowed(twoDisjointMarks, optedInScene, overlayGoal)).toBe(true);
+    expect(generalImageOperationReplyAllowed(overlappingMarks, optedInScene, overlayGoal)).toBe(false);
+    const mixedReply = {
+      kind: 'operation-plan' as const,
+      operations: [
+        { kind: 'remove-mark' as const, parameters: { left: 200, top: 200, right: 1600, bottom: 900 } },
+        { kind: 'frame' as const, parameters: { width: 1000, height: 1000, square: true, margin: 0.1, marginPixels: 0 } },
+      ],
+    };
+    expect(generalImageOperationReplyAllowed(mixedReply, optedInScene, overlayGoal)).toBe(false);
   });
 });

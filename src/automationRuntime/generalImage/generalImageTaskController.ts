@@ -6,7 +6,8 @@ import {
 import { generalImageActionAdmissionOf, generalImageNamedContinuationError } from '@/lib/automation/generalImage/continuationAdmission';
 import { GeneralImageContinuationAdmissionLedger } from './generalImageContinuationAdmission';
 import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
-import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, generalImageTypedPlanCandidate, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, generalImageTypedPlanCandidate, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, type GeneralImageOperationScene, type GeneralImageTypedCoverageFamily } from '@/lib/automation/generalImage/operationRegistry';
+import type { GeneralImageRemovalPatch } from '@/lib/automation/generalImage/operationRemoval';
 import { renderGeneralImagePreviewFromBytes, yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, isIdentityGeneralImageFrameTransform, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
@@ -268,6 +269,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly boundedVerifier?: boolean;
   /** Off by default: the engine stops only when it judges it cannot fix what is left, so multi-pane glass requests are attempted unless explicitly opted in. */
   readonly upFrontGlassStop?: boolean;
+  /** Optional opt-in typed families to enable on top of the registry default allowlist when the paired worker advertises them. */
+  readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
   /**
    * Delivery when a task stops without an accepted result. `bestEffort` (default on) hands over the best candidate that passed the hard
    * checks, the verified facts and `gate`, with no introduced critical or major finding, where a stop used to deliver minor-or-nothing.
@@ -6814,7 +6817,7 @@ export function createGeneralImageTaskController(
             return deliveryRegions.length > 0 ? unionGeneralImageNativeFootprints(deliveryRegions, mask) : null;
           })()
         : null;
-      const lineageDeliveryTargets = [parentForCandidate, continuationCandidate].flatMap(entry => {
+      const lineageDeliveryTargets = [parentForCandidate, continuationCandidate, ...dispatchedExperimentReferences].flatMap(entry => {
         const target = entry ? candidateTargetMask(entry, mask) : null;
         return target ? [target] : [];
       });
@@ -6974,6 +6977,37 @@ export function createGeneralImageTaskController(
     const gate: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured });
     gateResults.set(pixels, gate);
     framedCandidates.set(pixels, frame);
+    if (source && sameFrameSize(source, pixels) && frame.operationRaster?.steps.length
+      && frame.operationRaster.steps.every(step => step.kind === 'mark' || step.kind === 'corner')) {
+      const rects: GeneralImageInspectionRect[] = [];
+      for (const step of frame.operationRaster.steps) {
+        const box = step.kind === 'mark' ? step.patch.box : step.repair.box;
+        const grid = step.kind === 'mark' ? step.patch.native : step.repair.grid;
+        const x = Math.max(0, Math.floor(box.x * source.width / grid.width));
+        const y = Math.max(0, Math.floor(box.y * source.height / grid.height));
+        const x1 = Math.min(source.width, Math.ceil((box.x + box.width) * source.width / grid.width));
+        const y1 = Math.min(source.height, Math.ceil((box.y + box.height) * source.height / grid.height));
+        if (x1 > x && y1 > y) rects.push(Object.freeze({ x, y, width: x1 - x, height: y1 - y }));
+      }
+      if (rects.length > 0) {
+        candidateTargetRects.set(candidate.id, Object.freeze(rects));
+        const targetRgba = new Uint8Array(source.width * source.height * 4);
+        for (const rect of rects) {
+          for (let y = rect.y; y < rect.y + rect.height; y++) {
+            for (let x = rect.x; x < rect.x + rect.width; x++) {
+              targetRgba[(y * source.width + x) * 4 + 3] = 255;
+            }
+          }
+        }
+        const encoded = encodeGeneralImagePixels(source.width, source.height, targetRgba);
+        if (encoded) {
+          candidateDeliveryTargets.set(candidate.id, Object.freeze({
+            ...encoded, id: `${candidate.id}-target`, name: 'Measured operation target', role: 'mask' as const,
+          }));
+        }
+      }
+    }
+    lastCandidate = candidate;
     options.onRetainedFrame?.(pixels, frame);
     if (!current()) return null;
     set({ phase: 'reviewing', summary, experiments: Math.max(1, view.experiments),
@@ -7171,8 +7205,15 @@ export function createGeneralImageTaskController(
     const skillMode = status.localSkills;
     const capability = skillMode && worker.region ? status.regionCapabilities?.find(candidate =>
       candidate.scoreModes.some(mode => mode.promptKind === 'geometric' && mode.scoreKind === 'predicted-iou')) : undefined;
+    const advertisedFamilies = status.typedFamilies ?? [];
+    const allowlistedFamilies = advertisedFamilies.length > 0
+      ? (options.enabledTypedFamilies
+        ? advertisedFamilies.filter(family => options.enabledTypedFamilies!.includes(family))
+        : advertisedFamilies)
+      : [];
     const facts = { ...measuredFacts, scene: { ...measuredFacts.scene, ...(markRemoval ? { markRemoval: true as const } : {}),
-      ...(skillMode ? { localSkills: skillMode } : {}), ...(capability ? { localSkillSegmentation: true as const } : {}) } };
+      ...(skillMode ? { localSkills: skillMode } : {}), ...(capability ? { localSkillSegmentation: true as const } : {}),
+      ...(allowlistedFamilies.length > 0 ? { allowlistedFamilies: Object.freeze([...allowlistedFamilies]) } : {}) } };
     if (options.boundedVerifier) operationScenes.set(source, facts.scene);
     // Avoid spending a typed-plan turn on families outside the registry allowlist or without an admissible operation.
     if (!generalImageTypedPlanCandidate(facts.scene, view.goal)) return false;
@@ -7229,22 +7270,26 @@ export function createGeneralImageTaskController(
     let candidate: GeneralImageCandidate | null;
     try {
       const remove = plan.operations[0];
-      let mark = null;
-      if (remove?.kind === 'remove-mark') {
+      const markOps = plan.operations.filter(operation => operation.kind === 'remove-mark');
+      const marks: GeneralImageRemovalPatch[] = [];
+      if (markOps.length > 0) {
         const { prepareGeneralImageMarkRemoval } = await import('./generalImageOperationRemoval');
-        mark = await prepareGeneralImageMarkRemoval({ location: remove.parameters, facts, canvas, binding: captured.binding,
-          taskId: view.taskId!, signal, current, experiment: (request, signal) => {
-            set({ experiments: view.experiments + 1 });
-            return worker.experiment(request, signal);
-          },
-        });
-        if (!mark || !current()) return false;
+        for (const operation of markOps) {
+          const patch = await prepareGeneralImageMarkRemoval({ location: operation.parameters, facts, canvas, binding: captured.binding,
+            taskId: view.taskId!, signal, current, experiment: (request, signal) => {
+              set({ experiments: view.experiments + 1 });
+              return worker.experiment(request, signal);
+            },
+          });
+          if (!patch || !current()) return false;
+          marks.push(patch);
+        }
       }
       const skill = remove && 'variants' in remove && isGeneralImageLocalSkill(remove.kind) ? remove : null;
       const draft = skill
         ? await (await import('./generalImageOperationSkills')).executeGeneralImageLocalSkill(skill,
           { facts, worker, capability, source, canvas, binding: captured.binding, taskId: view.taskId!, signal }).catch(() => null)
-        : executeGeneralImageOperationPlan(plan, facts, mark);
+        : executeGeneralImageOperationPlan(plan, facts, marks.length > 0 ? marks : null);
       const target = requestedGeneralImageFrameSize(currentRequestContract());
       if (!draft || target && (!draft.frame.requestedSize || !sameFrameSize(target, draft.frame.requestedSize))) return false;
       if (!current()) return false;

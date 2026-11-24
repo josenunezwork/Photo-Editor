@@ -13,6 +13,36 @@ export interface GeneralImageCornerRepair {
 }
 
 const BACKDROP_EDGE_TOLERANCE = 18;
+const PERIMETER_SMOOTH_RADIUS = 2;
+
+function medianChannel(values: number[], fallback: number): number {
+  if (values.length === 0) return fallback;
+  values.sort((a, b) => a - b);
+  return values[values.length >> 1]!;
+}
+
+function smoothedEdgeRgb(
+  source: RgbaImage,
+  coords: readonly (readonly [number, number])[],
+  fallback: readonly [number, number, number],
+): Uint8Array {
+  const n = coords.length;
+  const out = new Uint8Array(n * 3);
+  if (n === 0) return out;
+  for (let i = 0; i < n; i++) {
+    const start = Math.max(0, i - PERIMETER_SMOOTH_RADIUS);
+    const end = Math.min(n - 1, i + PERIMETER_SMOOTH_RADIUS);
+    for (let channel = 0; channel < 3; channel++) {
+      const sample: number[] = [];
+      for (let j = start; j <= end; j++) {
+        const [x, y] = coords[j]!;
+        sample.push(source.data[(y * source.width + x) * 4 + channel]!);
+      }
+      out[i * 3 + channel] = medianChannel(sample, fallback[channel]!);
+    }
+  }
+  return out;
+}
 
 export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImageCornerRepair): RgbaImage | null {
   const { box, grid, background, replacement } = repair;
@@ -20,6 +50,7 @@ export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImage
   const y0 = Math.max(0, Math.floor(box.y * source.height / grid.height));
   const x1 = Math.min(source.width, Math.ceil((box.x + box.width) * source.width / grid.width));
   const y1 = Math.min(source.height, Math.ceil((box.y + box.height) * source.height / grid.height));
+  if (x1 <= x0 || y1 <= y0) return null;
   const matchesBackdrop = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= source.width || y >= source.height) return true;
     const i = (y * source.width + x) * 4;
@@ -30,6 +61,33 @@ export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImage
   for (let y = y0; y < y1; y++) if (!matchesBackdrop(x0 - 1, y) || !matchesBackdrop(x1, y)) return null;
 
   const width = x1 - x0, height = y1 - y0;
+  // Sample the clean exterior perimeter right outside the repair box so studio gradients and
+  // outer-frame JPEG ringing near a badge tagline never leave a flat tinted patch border.
+  const topCoords: [number, number][] = y0 > 0 ? Array.from({ length: width }, (_, dx) => [x0 + dx, y0 - 1]) : [];
+  const bottomCoords: [number, number][] = y1 < source.height ? Array.from({ length: width }, (_, dx) => [x0 + dx, y1]) : [];
+  const leftCoords: [number, number][] = x0 > 0 ? Array.from({ length: height }, (_, dy) => [x0 - 1, y0 + dy]) : [];
+  const rightCoords: [number, number][] = x1 < source.width ? Array.from({ length: height }, (_, dy) => [x1, y0 + dy]) : [];
+  const perimeterChannels: [number[], number[], number[]] = [[], [], []];
+  for (const edge of [topCoords, bottomCoords, leftCoords, rightCoords]) {
+    for (const [x, y] of edge) {
+      const i = (y * source.width + x) * 4;
+      perimeterChannels[0].push(source.data[i]!);
+      perimeterChannels[1].push(source.data[i + 1]!);
+      perimeterChannels[2].push(source.data[i + 2]!);
+    }
+  }
+  const perimeterBg: [number, number, number] = [
+    medianChannel(perimeterChannels[0], background[0]),
+    medianChannel(perimeterChannels[1], background[1]),
+    medianChannel(perimeterChannels[2], background[2]),
+  ];
+  const topEdge = smoothedEdgeRgb(source, topCoords, perimeterBg);
+  const bottomEdge = smoothedEdgeRgb(source, bottomCoords, perimeterBg);
+  const leftEdge = smoothedEdgeRgb(source, leftCoords, perimeterBg);
+  const rightEdge = smoothedEdgeRgb(source, rightCoords, perimeterBg);
+  const clampToPerimeter = (value: number, channel: number) =>
+    Math.max(0, Math.min(255, Math.max(perimeterBg[channel]! - 6, Math.min(perimeterBg[channel]! + 6, Math.round(value)))));
+
   const data = source.data.slice();
   let logo: Uint8Array | null = null, logoWidth = 0, logoHeight = 0;
   if (replacement) {
@@ -52,8 +110,14 @@ export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImage
       const logoOffset = ((y - logoY) * logoWidth + x - logoX) * 4;
       const alpha = insideLogo ? logo![logoOffset + 3]! / 255 : 0;
       for (let channel = 0; channel < 3; channel++) {
-        data[output + channel] = alpha === 0 ? background[channel]!
-          : encodeLinear(SRGB8_TO_LINEAR[logo![logoOffset + channel]!]! * alpha + SRGB8_TO_LINEAR[background[channel]!]! * (1 - alpha));
+        let weighted = 0, weightSum = 0;
+        if (topEdge.length > 0) { const w = 1 / (y + 1); weighted += topEdge[x * 3 + channel]! * w; weightSum += w; }
+        if (bottomEdge.length > 0) { const w = 1 / (height - y); weighted += bottomEdge[x * 3 + channel]! * w; weightSum += w; }
+        if (leftEdge.length > 0) { const w = 1 / (x + 1); weighted += leftEdge[y * 3 + channel]! * w; weightSum += w; }
+        if (rightEdge.length > 0) { const w = 1 / (width - x); weighted += rightEdge[y * 3 + channel]! * w; weightSum += w; }
+        const fill = weightSum > 0 ? clampToPerimeter(weighted / weightSum, channel) : perimeterBg[channel]!;
+        data[output + channel] = alpha === 0 ? fill
+          : encodeLinear(SRGB8_TO_LINEAR[logo![logoOffset + channel]!]! * alpha + SRGB8_TO_LINEAR[fill]! * (1 - alpha));
       }
       data[output + 3] = 255;
     }
