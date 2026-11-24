@@ -542,7 +542,15 @@ it('keeps color-variant off by default, and when opted in runs bounded typed rep
   // First critic request received target-scoped measurement with maxOutsideMaskDelta=0 (not null).
   expect(optedIn.propose.mock.calls[1]![0].browserMeasurement?.maxOutsideMaskDelta).toBe(0);
   // Keep publishes via verified frameKeep without requesting a canonical-region areaEdit key.
-  const kept = await optedIn.controller.keep('model');
+  optedIn.publish.mockResolvedValueOnce({
+    status: 'published',
+    binding: { documentId: 'photo', revision: 2, generation: 2 },
+    sourceKey: 'src-2',
+    layerId: 'layer-2',
+    historyEntryId: 'hist-1',
+    form: 'replacement',
+  });
+  const kept = await optedIn.controller.keep();
   expect(kept.status).toBe('published');
   expect(optedIn.publish).toHaveBeenCalledWith(expect.objectContaining({ frameKeep: expect.anything(), form: 'replacement' }));
   expect(optedIn.publish.mock.calls[0]![0]).not.toHaveProperty('areaEdit');
