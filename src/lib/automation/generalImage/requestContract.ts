@@ -26,7 +26,11 @@ const UPSCALE = /\b(?:upscale|upscaling|enlarge|enlarging|super[- ]?res(?:olve|o
 const SIZE = /\b(\d{1,9})\s*[×x]\s*(\d{1,9})\b/iu;
 const SIZE_DIRECTIVE = /\b(?:make|output|export|deliver|use|resize|render)\b/iu;
 const COMPOSITE = /\b(?:sit\s+in\s+the\s+room|pasted\s+onto\s+the\s+floor|touch\s+the\s+floor|on\s+the\s+floor|floor\s+(?:contact\s+)?shadows?|contact\s+shadows?|ground(?:ed|ing)?\s+(?:in|on|to)\s+the\s+(?:room|floor|scene)|badly\s+photoshopped|look\s+like\s+one\s+real\s+photo|cut[- ]?out\s+edges?)\b/iu;
-const RECOLOR = /\b(?:recolou?r|change\s+(?:the\s+)?colou?r|repaint)\b|\bmake\s+(?:this|the)\s+(?:(?!(?:on|against|in)\b)[\w-]+\s+){1,4}(?:dark\s+|light\s+|deep\s+|bright\s+|matte\s+|glossy\s+|navy\s+|royal\s+|forest\s+|hunter\s+|slate\s+|charcoal\s+)?(?:red|blue|green|yellow|orange|purple|violet|pink|black|white|grey|gray|tan|beige|brown|bronze|silver|gold|navy|teal|maroon|burgundy|olive|cream|ivory)\b/iu;
+const RECOLOR_COLOR = '(?:dark\\s+|light\\s+|deep\\s+|bright\\s+|matte\\s+|glossy\\s+|satin\\s+|navy\\s+|royal\\s+|forest\\s+|hunter\\s+|slate\\s+|charcoal\\s+)?(?:(?:red|blue|green|yellow|orange|purple|violet|pink|black|white|grey|gray|tan|beige|brown|bronze|silver|gold|navy|teal|maroon|burgundy|olive|cream|ivory)\\b|#[0-9a-f]{6}\\b)';
+const RECOLOR = new RegExp(
+  `\\b(?:recolou?r|change\\s+(?:the\\s+)?colou?r|repaint)\\b|\\b(?:make|turn)\\s+(?:this|the)\\s+(?:(?!(?:on|against|in|background|backdrop)\\b)[\\w-]+\\s+){1,6}(?:(?:read\\s+as|into|to)\\s+)?${RECOLOR_COLOR}(?=\\s*(?:$|[,.;!?]|#[0-9a-f]{6}\\b|(?:with|without|while|instead|and|but|please)\\b))`,
+  'iu',
+);
 const PROTECTION = /^(?:(?:keep|keeping|leave|leaving|preserve|preserving|retain|retaining|protect)\s+|(?:without|avoid)\s+(?:changing|altering|touching|affecting|inventing)\s+|(?:do not|don['’]t|never)\s+(?:change|modify|alter|touch|affect|invent)\s+)(.+)/iu;
 const NEGATED = /^(?:(?:do not|don['’]t|never)\s+|no\s+(?:need\s+to\s+)?|without\s+|avoid\s+)/iu;
 const CLAUSE_SEPARATOR = /[.!?;]+(?=\s|$)\s*|\n+|(?:,\s*|\s+(?:and|but|then|while)\s+|\s+)(?=(?:without|while)\s)|(?:,\s*(?:(?:and|but|then)\s+)?|\s+(?:and|but|then)\s+)(?=(?:remove|erase|delete|strip|wipe|clear|crop|recrop|reframe|frame|fit|straighten|center|centre|upscale|enlarge|resize|isolate|replace|swap|recolou?r|repaint|make|keep|keeping|leave|leaving|preserve|preserving|retain|retaining|protect|avoid|do not|don['’]t|never)\s)/iu;

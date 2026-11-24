@@ -3,8 +3,8 @@ import { assessGeneralImageSkillEvidence, GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE }
 import { createLocalSkillGrant, prepareLocalSkillDispatch, verifyLocalSkillDispatch, type LocalSkillGrant } from './operationLocalSkillGrant';
 import {
   GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER,
-  GENERAL_IMAGE_TYPED_FAMILIES_HEADER, generalImageOperationReplyAllowed, parseGeneralImageTypedFamiliesHeader,
-  parseGeneralImageTypedFamilyList, type GeneralImageTypedCoverageFamily,
+  GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES, GENERAL_IMAGE_TYPED_FAMILIES_HEADER, generalImageOperationReplyAllowed,
+  parseGeneralImageTypedFamilyList, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageTypedCoverageFamily,
 } from '@/lib/automation/generalImage/operationRegistry';
 import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, generalImageRemovalWindow, type GeneralImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
 import { prepareMeasuredMarkRemoval, verifyMeasuredMarkRemoval } from './measuredMarkRemoval';
@@ -222,8 +222,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
   if (response.headersSent) { response.end(); return; }
   const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...[
     GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_OPERATION_PLAN_HEADER,
-    GENERAL_IMAGE_REMOVAL_PLAN_HEADER, GENERAL_IMAGE_LOCAL_SKILL_HEADER, GENERAL_IMAGE_TYPED_FAMILIES_HEADER,
-    GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
+    GENERAL_IMAGE_REMOVAL_PLAN_HEADER, GENERAL_IMAGE_LOCAL_SKILL_HEADER, GENERAL_IMAGE_TYPED_FAMILIES_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
   ].filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
   response.end(JSON.stringify(value));
@@ -769,9 +768,15 @@ function assembleLocalRepairExperimentAssets(
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const experimentalLocalSkills = rawOptions.experimentalLocalSkills ?? process.env.GENERAL_IMAGE_EVALUATE_LOCAL_SKILLS === '1';
-  const enabledTypedFamilies = rawOptions.enabledTypedFamilies
-    ? parseGeneralImageTypedFamilyList(rawOptions.enabledTypedFamilies) ?? undefined
-    : parseGeneralImageTypedFamiliesHeader(process.env.GENERAL_IMAGE_TYPED_FAMILIES);
+  const rawEnabledTypedFamilies = rawOptions.enabledTypedFamilies
+    ?? parseGeneralImageTypedFamilyList(process.env.GENERAL_IMAGE_ENABLED_TYPED_FAMILIES ?? process.env.GENERAL_IMAGE_TYPED_FAMILIES);
+  if (rawEnabledTypedFamilies === null) {
+    throw new RangeError('Invalid GENERAL_IMAGE_ENABLED_TYPED_FAMILIES value.');
+  }
+  const enabledTypedFamilies = Object.freeze(
+    GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.filter(family => rawEnabledTypedFamilies.includes(family)),
+  );
+  const enabledTypedFamiliesSet = new Set(enabledTypedFamilies);
   const localSkillMode = experimentalLocalSkills ? 'evaluation' : Object.values(GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE)
     .some(evidence => assessGeneralImageSkillEvidence(evidence) === 'admitted') ? 'qualified' : undefined;
   const localSkillAvailable = () => localSkillMode && rawOptions.runner.qualifiedPythonTools?.()?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION;
@@ -1760,7 +1765,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           response.setHeader(GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_OPERATION_PLAN);
           if (ready && localSkillAvailable()) response.setHeader(GENERAL_IMAGE_LOCAL_SKILL_HEADER,
             localSkillMode === 'evaluation' ? GENERAL_IMAGE_LOCAL_SKILL_EVALUATION : GENERAL_IMAGE_LOCAL_SKILL_VERSION);
-          if (enabledTypedFamilies?.length) response.setHeader(GENERAL_IMAGE_TYPED_FAMILIES_HEADER, enabledTypedFamilies.join(','));
+          if (ready && enabledTypedFamilies.length > 0) response.setHeader(GENERAL_IMAGE_TYPED_FAMILIES_HEADER, enabledTypedFamilies.join(','));
           const requestsComputeStatus = validFeatures && requestedFeatures.includes(WORKER_COMPUTE_STATUS);
           send(response, 200, { ...visibleBackendStatus, ...(requestsComputeStatus ? { computePool: { ...pool.status(), activeTasks: grants.size, maxActiveTasks } } : {}), ...(requestsLocalCriticStatus?{localCritic:{version:GENERAL_IMAGE_LOCAL_CRITIC_FEATURE,ready:true}}:{}), ...(requestsVariantsStatus?{imageVariants:variantsCapability(backendStatus)}:{}), ...(requestsModelCallCapacityStatus?{modelCallCapacity:{version:GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA,ready:true}}:{}), ...(requestsOriginalReferenceStatus&&originalReferenceCapability(backendStatus)?{originalReference:originalReferenceCapability(backendStatus)!}:{}), ...(requestsCandidateDiagnosticStatus?{diagnosticCandidate:diagnosticCandidateCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsDiagnosticStatus?{diagnosticRaster:diagnosticRasterCapability(ready&&typeof options.runner.experiment==='function')}:{}), ...(requestsCurrentRegionStatus?{currentRegionInput:{version:GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA,ready:currentRegionInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready&&sam31Status?.state==='ready'&&sam31Status.modelId===SAM31_MODEL_ID&&sam31Status.checkpointSha256===SAM31_CHECKPOINT_SHA256&&typeof options.sam31?.segment==='function'}}:{}), ...(requestsLocalRepairStatus?{localRepairInput:{version:GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA,ready:localRepairInputAvailable()&&ready&&generativeReviewCapability(backendStatus).ready}}:{}), ...(requestsContinuationStatus?{continuationReview:{version:GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA,ready:continuationReviewAvailable()&&backendStatus.providerReady}}:{}), runtime: ready ? 'ready' : 'unavailable', generativeReview:generativeReviewCapability(backendStatus),...(requestsQualityStatus?{qualityEvidence:{version:GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,ready:qualityEvidenceAvailable()&&backendStatus.providerReady}}:{}),...(requestsRepairStatus?{repairInput:{version:GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,ready:repairInputAvailable()&&ready&&backendStatus.providerReady&&backendStatus.imageService!==null}}:{}),nativeAdjustmentStep:{version:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_SCHEMA,executionRevision:GENERAL_IMAGE_NATIVE_ADJUSTMENT_STEP_REVISION,ready:nativeAdjustmentAvailable()}, workingInput:{version:GENERAL_IMAGE_WORKING_INPUT_SCHEMA,ready:ready&&backendStatus.providerReady&&backendStatus.imageService!==null}, ...(collection?{collection:{version:GENERAL_IMAGE_COLLECTION_SCHEMA,ready:collection.ready},collectionRepair:{version:GENERAL_IMAGE_COLLECTION_REPAIR_SCHEMA,ready:collection.ready&&backendStatus.providerReady&&typeof options.backend.proposeCollectionRepair==='function'}}:{}),collectionSelection:{version:GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA,ready:sampleSelectionReady(backendStatus)},collectionReference:referenceCapability(),collectionExecution:collectionExecutionCapability(ready),regionCapabilities: sam31Capabilities(sam31Status), methodRegionPreparation:preparationCapability(sam31Status),methodPreparedReference:preparedReferenceCapability(sam31Status),methodSupportSet:supportSetCapability(sam31Status) }, origin);
         } else {
@@ -2572,8 +2577,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         || turn.operationScene.localSkillSegmentation && options.sam31?.snapshot?.()?.state !== 'ready')) {
         send(response, 409, { code: 'task-unavailable' }, origin); return;
       }
-      if (turn?.operationScene?.allowlistedFamilies && (child || !enabledTypedFamilies
-        || turn.operationScene.allowlistedFamilies.some(family => !enabledTypedFamilies.includes(family)))) {
+      if (turn?.operationScene?.enabledTypedFamilies && (child || turn.operationScene.enabledTypedFamilies.some(family => !enabledTypedFamiliesSet.has(family)))) {
         send(response, 409, { code: 'task-unavailable' }, origin); return;
       }
       if(turn?.continuationReview&&!continuationReviewAvailable()){send(response,426,{code:'worker-update-required'},origin);return;}
@@ -2882,7 +2886,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
           if (parsed.verification && grant.intentEpoch !== parsed.intentEpoch) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
           if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
-          if (!generalImageOperationReplyAllowed(proposal, parsed.operationScene, parsed.goal)) {
+          if (!generalImageOperationReplyAllowed(proposal, parsed.operationScene, parsed.goal,
+            resolveGeneralImageTypedFamilyAllowlist(parsed.operationScene?.enabledTypedFamilies))) {
             throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'operation plan exceeds the admitted scene or request');
           }
           if (!generalImageVerificationProposalAllowed(proposal, parsed)) {

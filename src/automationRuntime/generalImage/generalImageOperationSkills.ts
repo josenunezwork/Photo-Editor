@@ -9,8 +9,10 @@ import { applyGeneralImageRemovalPatch, GENERAL_IMAGE_REMOVAL_GRID, GENERAL_IMAG
 import type { GeneralImageLocalSkillOperation } from '@/lib/automation/generalImage/operationRegistry';
 import type { GeneralImageOperationFacts } from '@/lib/automation/generalImage/operationSceneFacts';
 import {
-  checkedGeneralImageSkillPatch, GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID,
-  generalImageSkillCrop, generalImageSkillLocations, projectGeneralImageSkillMask, type WorkerLocalSkillOperation,
+  checkedGeneralImageSkillPatch, GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID, GENERAL_IMAGE_RECOLOR_EDGE_MARGIN_PX,
+  generalImageRecolorRepairProgram, generalImageRecolorSupportMask,
+  generalImageSkillCrop, generalImageSkillLocations, projectGeneralImageSkillMask,
+  type GeneralImageRecolorRepairMode, type WorkerLocalSkillOperation,
 } from '@/lib/automation/generalImage/operationSkillSupport';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort,
@@ -106,15 +108,33 @@ async function readSkillCrop(box: AreaEditRect, context: SkillContext): Promise<
   return data;
 }
 
-function skillDraft(image: RgbaImage, frame: GeneralImageRetainedFrame, measured: readonly string[]): LocalPhotoFrameDraft | null {
+function skillDraft(
+  image: RgbaImage,
+  frame: GeneralImageRetainedFrame,
+  measured: readonly string[],
+  targetMask?: Uint8Array,
+): LocalPhotoFrameDraft | null {
   const pixels = encodeGeneralImagePixels(image.width, image.height, image.data);
   if (!pixels) return null;
   let opaquePixels = 0;
   for (let p = 3; p < image.data.length; p += 4) opaquePixels += Number(image.data[p] === 255);
-  return { pixels, frame, measured, opaquePixels };
+  return { pixels, frame, measured, opaquePixels, ...(targetMask ? { targetMask } : {}) };
 }
 
-async function runWorkerSkill(operation: WorkerLocalSkillOperation, context: SkillContext, masks: Awaited<ReturnType<typeof segmentSkillMasks>>) {
+export interface GeneralImageRecolorRepairSession {
+  readonly repair: (mode: GeneralImageRecolorRepairMode, signal: AbortSignal) => Promise<LocalPhotoFrameDraft | null>;
+}
+
+export interface GeneralImageLocalSkillExecution {
+  readonly draft: LocalPhotoFrameDraft;
+  readonly recolorRepair?: GeneralImageRecolorRepairSession;
+}
+
+async function runWorkerSkill(
+  operation: WorkerLocalSkillOperation,
+  context: SkillContext,
+  masks: Awaited<ReturnType<typeof segmentSkillMasks>>,
+): Promise<GeneralImageLocalSkillExecution | null> {
   const { facts, source, signal, taskId, worker } = context;
   const { native } = facts.scene;
   const box = generalImageSkillCrop(operation, native);
@@ -124,28 +144,62 @@ async function runWorkerSkill(operation: WorkerLocalSkillOperation, context: Ski
   if (!ids.every(id => id !== null)) return null;
   const alpha = masks.map((mask, index) => projectGeneralImageSkillMask(mask.alpha, source, native, box, locations[index]!));
   if (!alpha.every(mask => mask !== null)) return null;
+  const supportMasks = operation.kind === 'recolor-surface'
+    ? [generalImageRecolorSupportMask(alpha[0]!, box, native, locations[0]!, GENERAL_IMAGE_RECOLOR_EDGE_MARGIN_PX)]
+    : alpha;
+  const workingBox = { x: 0, y: 0, width: source.width, height: source.height };
+  const workingMaskRaw = projectGeneralImageSkillMask(masks[0]!.alpha, source, source, workingBox, locations[0]!);
+  const targetMask = workingMaskRaw
+    ? (operation.kind === 'recolor-surface'
+      ? generalImageRecolorSupportMask(workingMaskRaw, workingBox, source, locations[0]!, GENERAL_IMAGE_RECOLOR_EDGE_MARGIN_PX)
+      : workingMaskRaw)
+    : undefined;
   const data = await readSkillCrop(box, context);
   const pixels = data && encodeGeneralImagePixels(box.width, box.height, data);
   if (!pixels || !data || signal.aborted) return null;
+  const dispatchProgram = async (program: string, activeSignal: AbortSignal) => {
+    const result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0,
+      program, maskRegionIds: ids,
+      assets: [{ ...pixels, id: 'source', role: 'source', name: 'Native skill detail' }] }, activeSignal);
+    if (result.kind !== 'candidate' || result.frame) return null;
+    const after = decodeGeneralImagePixels(result.pixels);
+    const draft = after && checkedGeneralImageSkillPatch({ ...box, data }, { ...result.pixels, data: after }, native, box, supportMasks);
+    if (!draft) return null;
+    const loss = result.report.measurements.skillLoss;
+    return { draft, loss: loss === undefined || !Number.isFinite(loss) ? null : loss };
+  };
   const patch = await runGeneralImageLocalSearch({ kind: operation.kind, variants: operation.variants.map((_, i) => i), signal,
-    async render(_variant, index) {
-      const result = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0,
-        program: `${GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID}:${index}`, maskRegionIds: ids,
-        assets: [{ ...pixels, id: 'source', role: 'source', name: 'Native skill detail' }] }, signal);
-      if (result.kind !== 'candidate' || result.frame) return null;
-      const after = decodeGeneralImagePixels(result.pixels);
-      const draft = after && checkedGeneralImageSkillPatch({ ...box, data }, { ...result.pixels, data: after }, native, box, alpha);
-      if (!draft) return null;
-      const loss = result.report.measurements.skillLoss;
-      return { draft, loss: loss === undefined || !Number.isFinite(loss) ? null : loss };
-    },
+    render: (_variant, index) => dispatchProgram(`${GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID}:${index}`, signal),
   });
-  const frame = patch && localSkillIdentityFrame(facts.source, native);
-  return patch && frame ? skillDraft(applyGeneralImageRemovalPatch(facts.source, patch.draft),
-    { ...frame, operationRaster: { steps: [{ kind: 'local-skill', patch: patch.draft }], tone: [] } }, ['outside-support-exact', 'alpha-preserved']) : null;
+  const toDraft = (nativePatch: NonNullable<typeof patch>['draft']) => {
+    const frame = localSkillIdentityFrame(facts.source, native);
+    return frame ? skillDraft(applyGeneralImageRemovalPatch(facts.source, nativePatch),
+      { ...frame, operationRaster: { steps: [{ kind: 'local-skill', patch: nativePatch }], tone: [] } },
+      ['outside-support-exact', 'alpha-preserved'], targetMask) : null;
+  };
+  const initialDraft = patch ? toDraft(patch.draft) : null;
+  if (!initialDraft) return null;
+  const recolorRepair: GeneralImageRecolorRepairSession | undefined = operation.kind === 'recolor-surface'
+    ? {
+        async repair(mode, repairSignal) {
+          if (repairSignal.aborted) return null;
+          const repaired = await dispatchProgram(generalImageRecolorRepairProgram(mode), repairSignal).catch(() => null);
+          return repaired && !repairSignal.aborted ? toDraft(repaired.draft) : null;
+        },
+      }
+    : undefined;
+  return { draft: initialDraft, ...(recolorRepair ? { recolorRepair } : {}) };
 }
 
 export async function executeGeneralImageLocalSkill(operation: GeneralImageLocalSkillOperation, context: SkillContext): Promise<LocalPhotoFrameDraft | null> {
+  const executed = await executeGeneralImageLocalSkillSession(operation, context);
+  return executed?.draft ?? null;
+}
+
+export async function executeGeneralImageLocalSkillSession(
+  operation: GeneralImageLocalSkillOperation,
+  context: SkillContext,
+): Promise<GeneralImageLocalSkillExecution | null> {
   const { facts, signal } = context;
   const { source } = facts;
   const { native } = facts.scene;
@@ -167,7 +221,8 @@ export async function executeGeneralImageLocalSkill(operation: GeneralImageLocal
         return draft?.frame ? { draft, loss: draft.measure } : null;
       },
     });
-    return chosen?.draft.frame ? skillDraft(chosen.draft.image, chosen.draft.frame, ['output-size']) : null;
+    const draft = chosen?.draft.frame ? skillDraft(chosen.draft.image, chosen.draft.frame, ['output-size'], mask) : null;
+    return draft ? { draft } : null;
   }
   const beforeLuma = measureLocalTone(source, mask);
   const { targetLuma, direction } = operation.parameters;
@@ -188,7 +243,8 @@ export async function executeGeneralImageLocalSkill(operation: GeneralImageLocal
     },
   });
   const frame = chosen && localSkillIdentityFrame(source, native);
-  return chosen && frame ? skillDraft(chosen.draft.image, { ...frame, operationRaster: {
+  const draft = chosen && frame ? skillDraft(chosen.draft.image, { ...frame, operationRaster: {
     steps: [], tone: [], maskedTone: { mask, size: { width: source.width, height: source.height }, exposureMilliEv: chosen.draft.exposureMilliEv },
-  } }, ['outside-support-exact', 'alpha-preserved']) : null;
+  } }, ['outside-support-exact', 'alpha-preserved'], mask) : null;
+  return draft ? { draft } : null;
 }

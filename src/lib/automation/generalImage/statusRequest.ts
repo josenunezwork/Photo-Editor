@@ -1,8 +1,5 @@
 import { GENERAL_IMAGE_LOCAL_SKILL_EVALUATION, GENERAL_IMAGE_LOCAL_SKILL_HEADER, GENERAL_IMAGE_LOCAL_SKILL_VERSION } from './operationSkillSupport';
-import {
-  GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER,
-  GENERAL_IMAGE_TYPED_FAMILIES_HEADER, parseGeneralImageTypedFamiliesHeader, type GeneralImageTypedCoverageFamily,
-} from './operationRegistry';
+import { GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER, GENERAL_IMAGE_TYPED_FAMILIES_HEADER, parseGeneralImageTypedFamilyList, type GeneralImageTypedCoverageFamily } from './operationRegistry';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from './types';
 import { isRecord } from '@/lib/guards';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -77,7 +74,7 @@ function retryAfter(response: Response): number {
 
 /** Feature fallbacks share one 90-second deadline and two extra transport attempts; only paired status GETs enter this session. */
 export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: string; token: string }>, callerSignal: AbortSignal, onTransportFailure?: () => void, onHeaders?: (response: Response) => void): Readonly<{
-  read: (features: string) => Promise<Readonly<{ value: unknown; glassRelight: boolean; preservationReview: boolean; namedContinuation: boolean; operationPlan: boolean; markRemoval: boolean; localSkills?: 'evaluation' | 'qualified'; typedFamilies?: readonly GeneralImageTypedCoverageFamily[] }>>;
+  read: (features: string) => Promise<Readonly<{ value: unknown; glassRelight: boolean; preservationReview: boolean; namedContinuation: boolean; operationPlan: boolean; markRemoval: boolean; localSkills?: 'evaluation' | 'qualified'; enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[] }>>;
   assertActive: () => void;
   close: () => void;
 }> {
@@ -118,8 +115,9 @@ export function createGeneralImageStatusRequest(pairing: Readonly<{ origin: stri
             const skillHeader = response.headers.get(GENERAL_IMAGE_LOCAL_SKILL_HEADER);
             const localSkills = skillHeader === GENERAL_IMAGE_LOCAL_SKILL_EVALUATION ? 'evaluation' as const
               : skillHeader === GENERAL_IMAGE_LOCAL_SKILL_VERSION ? 'qualified' as const : undefined;
-            const typedFamilies = parseGeneralImageTypedFamiliesHeader(response.headers.get(GENERAL_IMAGE_TYPED_FAMILIES_HEADER));
-            return { value, ...(localSkills ? { localSkills } : {}), ...(typedFamilies ? { typedFamilies } : {}), markRemoval: response.headers.get(GENERAL_IMAGE_REMOVAL_PLAN_HEADER) === GENERAL_IMAGE_REMOVAL_PLAN,
+            const parsedTypedFamilies = parseGeneralImageTypedFamilyList(response.headers.get(GENERAL_IMAGE_TYPED_FAMILIES_HEADER));
+            const enabledTypedFamilies = parsedTypedFamilies?.length ? parsedTypedFamilies : undefined;
+            return { value, ...(localSkills ? { localSkills } : {}), ...(enabledTypedFamilies ? { enabledTypedFamilies } : {}), markRemoval: response.headers.get(GENERAL_IMAGE_REMOVAL_PLAN_HEADER) === GENERAL_IMAGE_REMOVAL_PLAN,
               operationPlan: response.headers.get(GENERAL_IMAGE_OPERATION_PLAN_HEADER) === GENERAL_IMAGE_OPERATION_PLAN, glassRelight: response.headers.get(GENERAL_IMAGE_GLASS_RELIGHT_HEADER) === GENERAL_IMAGE_GLASS_RELIGHT_FEATURE,
               namedContinuation: response.headers.get(GENERAL_IMAGE_NAMED_CONTINUATION_HEADER) === GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE,
               preservationReview: response.headers.get(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER) === GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE };

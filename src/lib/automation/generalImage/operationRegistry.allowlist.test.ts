@@ -11,7 +11,6 @@ import {
   generalImageSceneAllowlist,
   generalImageTypedPlanCandidate,
   parseGeneralImageOperationScene,
-  parseGeneralImageTypedFamiliesHeader,
   parseGeneralImageTypedFamilyList,
   resolveGeneralImageTypedFamilyAllowlist,
   type GeneralImageOperationKind,
@@ -81,6 +80,9 @@ describe('per-family typed coverage allowlist', () => {
     ['Remove the example engraving “234” from the green door panel.', ['overlay-text'], false, []],
     ['Remove only the upper-left caption “displayed with optional side panel”.', ['overlay-text'], false, []],
     ['Make this locker dark blue. Keep everything else the same.', ['color-variant'], false, []],
+    ['Make the tan locker paint read as slate blue #52677B with the original shading. Leave the recessed silver handles, white background and logo alone.', ['color-variant'], false, []],
+    ['Turn the gray metal cover into matte charcoal #3A424A.', ['color-variant'], false, []],
+    ['Make the dark blue locker brighter. Leave the background unchanged.', [], false, []],
     ['Ground the locker base with a subtle contact shadow on the concrete.', ['composite'], false, []],
     ['Isolate the locker bank on pure white.', ['cutout'], false, []],
     ['Brighten only the product. Leave the background unchanged.', ['masked-exposure'], false, []],
@@ -107,16 +109,19 @@ describe('per-family typed coverage allowlist', () => {
     expect(generalImageOperationReplyAllowed(markReply, fullScene, 'Remove the yellow price tag from the door.')).toBe(true);
   });
 
-  it('opts overlay-text and old-badge in through scene allowlistedFamilies without altering the default table', () => {
-    expect(parseGeneralImageTypedFamilyList(['old-badge', 'overlay-text'])).toEqual(['overlay-text', 'old-badge']);
-    expect(parseGeneralImageTypedFamilyList(['old-badge', 'old-badge'])).toBeNull();
-    expect(parseGeneralImageTypedFamilyList(['not-a-family'])).toBeNull();
-    expect(parseGeneralImageTypedFamiliesHeader('old-badge, overlay-text')).toEqual(['overlay-text', 'old-badge']);
-    expect(parseGeneralImageTypedFamiliesHeader('invalid')).toBeUndefined();
+  it('opts overlay-text, old-badge, and color-variant in through scene enabledTypedFamilies without altering the default table', () => {
+    expect(parseGeneralImageTypedFamilyList(undefined)).toEqual([]);
+    expect(parseGeneralImageTypedFamilyList('')).toEqual([]);
+    expect(parseGeneralImageTypedFamilyList('old-badge, overlay-text')).toEqual(['overlay-text', 'old-badge']);
+    expect(parseGeneralImageTypedFamilyList('color-variant')).toEqual(['color-variant']);
+    expect(parseGeneralImageTypedFamilyList('old-badge,old-badge')).toBeNull();
+    expect(parseGeneralImageTypedFamilyList('color-variant,color-variant')).toBeNull();
+    expect(parseGeneralImageTypedFamilyList('not-a-family')).toBeNull();
 
-    const optedInScene: GeneralImageOperationScene = { ...fullScene, allowlistedFamilies: ['overlay-text', 'old-badge'] };
+    const optedInScene: GeneralImageOperationScene = { ...fullScene, enabledTypedFamilies: ['overlay-text', 'old-badge'] };
     expect(parseGeneralImageOperationScene(optedInScene)).toEqual(optedInScene);
-    expect(parseGeneralImageOperationScene({ ...fullScene, allowlistedFamilies: ['bogus'] })).toBeNull();
+    expect(parseGeneralImageOperationScene({ ...fullScene, enabledTypedFamilies: [] })).toBeNull();
+    expect(parseGeneralImageOperationScene({ ...fullScene, enabledTypedFamilies: ['bogus'] })).toBeNull();
     expect(resolveGeneralImageTypedFamilyAllowlist(['overlay-text', 'old-badge'])).toEqual({
       ...GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
       'overlay-text': true,
@@ -131,6 +136,15 @@ describe('per-family typed coverage allowlist', () => {
     expect(generalImageTypedPlanCandidate(optedInScene, badgeGoal)).toBe(true);
     expect(generalImageAdmissibleOperationKinds(optedInScene, badgeGoal)).toEqual(['remove-corner-mark', 'remove-mark']);
     expect(generalImageTypedPlanCandidate(optedInScene, 'Make this locker dark blue.')).toBe(false);
+
+    const colorEnabled = resolveGeneralImageTypedFamilyAllowlist(['color-variant']);
+    expect(colorEnabled['color-variant']).toBe(true);
+    expect(GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST['color-variant']).toBe(false);
+    const recolorGoal = 'Recolor the entire painted product to #2B4568 while keeping natural lighting and shading. Leave metal hardware, the silhouette, the white backdrop and branding as they are.';
+    expect(generalImageTypedPlanCandidate(fullScene, recolorGoal)).toBe(false);
+    expect(generalImageTypedPlanCandidate(fullScene, recolorGoal, colorEnabled)).toBe(true);
+    expect(generalImageAdmissibleOperationKinds(fullScene, recolorGoal, colorEnabled)).toEqual(['recolor-surface']);
+    expect(parseGeneralImageOperationScene({ ...fullScene, enabledTypedFamilies: ['color-variant'] })?.enabledTypedFamilies).toEqual(['color-variant']);
 
     const twoDisjointMarks = {
       kind: 'operation-plan' as const,

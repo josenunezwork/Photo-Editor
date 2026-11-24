@@ -909,6 +909,29 @@ class RecolorToTarget(unittest.TestCase):
             opted_out = recolor(img, locker, (35, 62, 105), protect_hardware=False)
             self.assertEqual(opted_out["measurements"]["protectedPixels"], 0, label)
 
+    def test_specular_seam_streak_is_not_locked_as_white_hole_while_compact_holes_stay_excluded(self):
+        image = np.full((H, W, 4), 255, np.uint8)
+        panel = np.zeros((H, W), bool)
+        panel[12:110, 20:140] = True
+        image[panel, :3] = (218, 198, 165)  # light tan paint on studio-white backdrop
+        # Compact 6x6 studio-white cutout hole inside the panel must stay white.
+        hole = np.zeros((H, W), bool)
+        hole[30:36, 50:56] = True
+        image[hole, :3] = (255, 255, 255)
+        # Razor-thin 1 px horizontal specular highlight streak (1x80) along a painted door lip.
+        seam = np.zeros((H, W), bool)
+        seam[80, 30:110] = True
+        image[seam, :3] = (248, 245, 238)  # L* ~ 96, C* ~ 3.5 (within _rct_WHITE_L/_rct_WHITE_C)
+        # Suppose SAM excluded both the real hole and the 1 px bright seam.
+        sam = panel & ~hole & ~seam
+        wb = NS["_rct_studio_white_mask"](image, sam, image[..., 3] > 0, None, 16)
+        self.assertIsNotNone(wb)
+        self.assertTrue(wb[hole].all(), "compact studio-white cutout hole must stay in white_bg")
+        self.assertFalse(wb[seam].any(), "1 px elongated specular seam streak must not be locked into white_bg")
+        res = recolor(image, panel, (43, 69, 104))
+        self.assertTrue((res["pixels"][hole] == image[hole]).all(), "real white hole must stay untouched")
+        self.assertEqual(res["measurements"]["whiteHolesExcluded"], int(hole.sum()))
+
     def test_strength_zero_is_the_identity_and_bad_inputs_are_refused(self):
         image, mask = surface()
         self.assertTrue((recolor(image, mask, (30, 70, 160), strength=0.0)["pixels"] == image).all())

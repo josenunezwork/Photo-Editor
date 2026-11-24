@@ -48,8 +48,8 @@ export interface GeneralImageOperationScene {
   readonly markRemoval?: true;
   readonly localSkills?: 'evaluation' | 'qualified';
   readonly localSkillSegmentation?: true;
+  readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
   readonly glassPaneCount?: number;
-  readonly allowlistedFamilies?: readonly GeneralImageTypedCoverageFamily[];
 }
 
 interface OperationDefinition {
@@ -135,7 +135,7 @@ export const GENERAL_IMAGE_OPERATIONS = {
     parameters: { ...regionBox, ...rgb },
     measurements: ['colour-distance', 'uniformity', 'rim-preserved', 'outside-support-exact'],
     executor: 'local-worker', available: scene => hasLocalMatte(scene) && scene.localSkillSegmentation === true,
-    description: 'Recolour one clearly identifiable surface to the requested RGB. Enclose the surface in a tight source box on the 0–10000 grid. Use the same box and RGB for all variants.',
+    description: 'Recolour one clearly identifiable painted surface to the requested RGB while automatically preserving neutral metal hardware, white holes, and shading. Enclose the surface in a tight source box on the 0–10000 grid. Use the same box and RGB for all variants.',
   },
   'ground-composite': {
     parameters: { ...regionBox, floorLeft: regionCoordinate, floorTop: regionCoordinate,
@@ -162,7 +162,7 @@ export type GeneralImageOperationKind = keyof typeof GENERAL_IMAGE_OPERATIONS;
 const kinds = Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[];
 export const GENERAL_IMAGE_MAX_OPERATIONS = kinds.filter(kind => !isGeneralImageLocalSkill(kind)).length;
 
-export const GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES = [
+export const GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES = Object.freeze([
   'framing',
   'mark-removal',
   'catalogue',
@@ -173,7 +173,7 @@ export const GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES = [
   'composite',
   'cutout',
   'masked-exposure',
-] as const;
+] as const);
 
 export type GeneralImageTypedCoverageFamily = typeof GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES[number];
 
@@ -195,40 +195,34 @@ export const GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST: GeneralImageTypedFamilyAllowl
 });
 
 export function isGeneralImageTypedCoverageFamily(value: unknown): value is GeneralImageTypedCoverageFamily {
-  return typeof value === 'string' && GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.some(family => family === value);
+  return typeof value === 'string' && (GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES as readonly string[]).includes(value);
 }
 
-export function parseGeneralImageTypedFamilyList(value: unknown): readonly GeneralImageTypedCoverageFamily[] | null {
-  const raw = readDenseDataArray(value, GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.length);
-  if (!raw || raw.length === 0) return null;
-  const seen = new Set<GeneralImageTypedCoverageFamily>();
-  for (const item of raw) {
-    if (!isGeneralImageTypedCoverageFamily(item) || seen.has(item)) return null;
-    seen.add(item);
-  }
-  return Object.freeze(GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.filter(family => seen.has(family)));
+/** Parses a comma-separated list of opt-in typed coverage families into canonical registry order; null if invalid. */
+export function parseGeneralImageTypedFamilyList(raw: string | null | undefined): readonly GeneralImageTypedCoverageFamily[] | null {
+  if (raw === null || raw === undefined) return [];
+  const trimmed = raw.trim();
+  if (!trimmed) return [];
+  const parts = trimmed.split(',').map(part => part.trim());
+  if (parts.some(part => !isGeneralImageTypedCoverageFamily(part))) return null;
+  const selected = new Set(parts as GeneralImageTypedCoverageFamily[]);
+  if (selected.size !== parts.length) return null;
+  return Object.freeze(GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.filter(family => selected.has(family)));
 }
 
-export function parseGeneralImageTypedFamiliesHeader(header: string | null | undefined): readonly GeneralImageTypedCoverageFamily[] | undefined {
-  if (!header) return undefined;
-  const parts = header.split(',').map(part => part.trim()).filter(Boolean);
-  const parsed = parseGeneralImageTypedFamilyList(parts);
-  return parsed ?? undefined;
-}
-
+/** Merges opt-in evaluation families onto the default registry allowlist without mutating the default table. */
 export function resolveGeneralImageTypedFamilyAllowlist(
-  enabledFamilies?: readonly GeneralImageTypedCoverageFamily[],
+  enabled?: readonly GeneralImageTypedCoverageFamily[],
 ): GeneralImageTypedFamilyAllowlist {
-  if (!enabledFamilies?.length) return GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST;
-  const next: Record<GeneralImageTypedCoverageFamily, boolean> = { ...GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST };
-  for (const family of enabledFamilies) next[family] = true;
-  return Object.freeze(next);
+  if (!enabled || enabled.length === 0) return GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST;
+  const overrides = Object.fromEntries(enabled.map(family => [family, true]));
+  return Object.freeze({ ...GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST, ...overrides });
 }
 
 export function generalImageSceneAllowlist(
-  scene?: Pick<GeneralImageOperationScene, 'allowlistedFamilies'>,
+  scene?: Pick<GeneralImageOperationScene, 'enabledTypedFamilies'>,
 ): GeneralImageTypedFamilyAllowlist {
-  return resolveGeneralImageTypedFamilyAllowlist(scene?.allowlistedFamilies);
+  return resolveGeneralImageTypedFamilyAllowlist(scene?.enabledTypedFamilies);
 }
 
 export const GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY: Readonly<Record<GeneralImageOperationKind, GeneralImageTypedCoverageFamily>> = Object.freeze({
@@ -524,19 +518,25 @@ function sceneSize(value: unknown): Size | null {
 
 export function parseGeneralImageOperationScene(value: unknown): GeneralImageOperationScene | null {
   const raw = readExactDataRecord(value, { required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale'],
-    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'glassPaneCount', 'allowlistedFamilies'] });
+    optional: ['markRemoval', 'localSkills', 'localSkillSegmentation', 'enabledTypedFamilies', 'glassPaneCount'] });
   if (!raw) return null;
   const native = sceneSize(raw.native), working = sceneSize(raw.working);
   const { backdrop, tilt, logoReference, upscale, glassPaneCount } = raw;
-  const allowlistedFamilies = 'allowlistedFamilies' in raw ? parseGeneralImageTypedFamilyList(raw.allowlistedFamilies) : undefined;
   if (!native || !working || (backdrop !== 'plain' && backdrop !== 'transparent' && backdrop !== 'uncertain')
     || (tilt !== null && (typeof tilt !== 'number' || !matchesParameter(tilt, number(-GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES))))
     || typeof logoReference !== 'boolean' || typeof upscale !== 'boolean'
     || 'markRemoval' in raw && raw.markRemoval !== true
     || 'localSkills' in raw && raw.localSkills !== 'evaluation' && raw.localSkills !== 'qualified'
     || 'localSkillSegmentation' in raw && (raw.localSkillSegmentation !== true || raw.localSkills === undefined)
-    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)
-    || 'allowlistedFamilies' in raw && allowlistedFamilies === null) return null;
+    || 'glassPaneCount' in raw && !isMeasuredGlassPaneCount(glassPaneCount)) return null;
+  let enabledTypedFamilies: readonly GeneralImageTypedCoverageFamily[] | undefined;
+  if ('enabledTypedFamilies' in raw) {
+    const rawFamilies = readDenseDataArray(raw.enabledTypedFamilies, GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.length);
+    if (!rawFamilies?.length || rawFamilies.some(entry => !isGeneralImageTypedCoverageFamily(entry))) return null;
+    const unique = GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.filter(family => rawFamilies.includes(family));
+    if (unique.length !== rawFamilies.length) return null;
+    enabledTypedFamilies = Object.freeze(unique);
+  }
   const rawCorners = readDenseDataArray(raw.corners, GENERAL_IMAGE_OPERATION_CORNERS.length);
   const corners = GENERAL_IMAGE_OPERATION_CORNERS.filter(corner => rawCorners?.includes(corner));
   if (!rawCorners || corners.length !== rawCorners.length) return null;
@@ -552,8 +552,8 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
   return { native, working, backdrop, subject, tilt, corners, logoReference, upscale, ...(raw.markRemoval ? { markRemoval: true } : {}),
     ...(raw.localSkills === 'evaluation' || raw.localSkills === 'qualified' ? { localSkills: raw.localSkills } : {}),
     ...(raw.localSkillSegmentation ? { localSkillSegmentation: true } : {}),
-    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}),
-    ...(allowlistedFamilies ? { allowlistedFamilies } : {}) };
+    ...(enabledTypedFamilies ? { enabledTypedFamilies } : {}),
+    ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}) };
 }
 
 export function generalImageLocalSkillMatchesGoal(kind: GeneralImageLocalSkillKind, goal: string): boolean {
