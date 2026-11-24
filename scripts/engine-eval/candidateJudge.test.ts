@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { CALIBRATION_MODELS, readAgyCalibrationAnswer } from './calibrationJudge';
-import { hasQualificationEvidence, judgeCandidateResult } from './candidateJudge';
+import { createCandidateJudge, hasQualificationEvidence, judgeCandidateResult } from './candidateJudge';
 import { CODEX_JUDGE_MODEL, type JudgeInput } from './judge';
+import { judgeCacheIdentity } from './judgeCache';
 import { loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type CandidateJudgeCall, type EvalTaskRunRecord } from './types';
 
@@ -94,4 +95,20 @@ it('skips Sol escalation in Gemini-only mode and treats uncertain votes as non-p
   expect(result.candidateEvidence?.sol).toBeNull();
   const item = { task: input.task, runKey: 'badge', photoIndex: 0, runTag: 'r1' };
   expect(hasQualificationEvidence({ item, record: { resultFile: 'result.png', judge: result } as EvalTaskRunRecord })).toBe(false);
+});
+
+it('uses the prepared Gemini vote only for identical visual score evidence', async () => {
+  const input = await badge();
+  const [visual, ...other] = input.task.rubric;
+  const visualInput = { ...input, task: { ...input.task, rubric: [visual!] } };
+  const measured = other.map(({ id }) => ({ id, pass: true, reason: 'measured' }));
+  const judge = createCandidateJudge('/unused-cache', new AbortController().signal);
+  const prepared = Promise.resolve({
+    evidenceKey: judgeCacheIdentity(visualInput, '').key,
+    verdict: await call(CALIBRATION_MODELS['agy-cli'], {})(visualInput),
+  });
+  const evaluation = await judge(input, measured, 'dev', vi.fn(), prepared);
+  expect(evaluation).toMatchObject({ overallPass: true, inputTokens: 120, candidateEvidence: { sol: null } });
+  const differentResult = { ...input, result: { ...input.result, data: new Uint8Array([0, 0, 0, 255]) } };
+  await expect(judge(differentResult, measured, 'dev', vi.fn(), prepared)).rejects.toThrow('differs from the score evidence');
 });

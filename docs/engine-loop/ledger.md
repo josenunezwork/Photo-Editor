@@ -868,6 +868,7 @@ The approximate detectable difference was 0.0573 rubric points at 80% power. The
 The completed run took 41m 26s from first photo start to final photo finish and 65m 26s including the slot wait and setup. The reservation cap was $5.00 and the settled stop was $4.00, with $0.50 reserved per edit. Peak settled plus open reservations was $3.432532. The largest settled edit was $0.079290, with zero open reservations and zero fail-closed charges at exit.
 
 The first launch stopped invalid at 16/90 terminal planner refusals and $0 spend. A synthetic probe reproduced a fork isolation failure before model dispatch because the disposable workspace inherited repository instructions. A private, isolated Git root for scratch let the existing isolation check pass. A fresh retry used the same scorer, engine and cap, and recorded 5% weekly Codex usage before dispatch. Per-task receipts and crop evidence remain in the private qualification archive.
+
 ## Phase 1 on-device framing and backgrounds, 2026-11-22
 
 **Phase 1 did not qualify.** The branch at `e41d6bfee` routes single-photo framing and background requests through the catalogue's classical subject detection, placement and background rendering. It requires a plain backdrop and supports exact dimensions, margins, solid fills and transparency. Compound edits, busy scenes and marked areas use the prior route. An admitted draft spends zero model tokens and makes no worker calls. Keep uses the existing frame receipt to replay the placement on native pixels and commit one History command.
@@ -1503,3 +1504,28 @@ Standalone `--qualify-heldout --single-main --extended-cohorts` ran at `7fbb6b21
 - **Offline verification (`7fbb6b210`, Node 24.20.0):** `npm run typecheck`, `npm run typecheck:scripts`, `npm run comments:check`, and evaluator tests (`taskSets.test.ts`, `sequentialScore.test.ts`, `canaryScore.test.ts`, `score.test.ts`, `eval.test.ts` — 92/92 after `23a745662`; `score.test.ts`, `sequentialScore.test.ts`, `taskSets.test.ts` — 40/40 after `7fbb6b210`) passed. All managed workers exited cleanly.
 
 Artifacts: `.tmp/v2int1e-score/fresh-v2/qualification-summary.json` and `.tmp/v2int1e-score/run-fresh.sh` on branch `cx/v2int1e` (invalid attempt summary preserved at `.tmp/v2int1e-score/fresh/qualification-summary.json`).
+
+## Shared main archives and staged scoring for the next registration
+
+Select protocol 5 with `--shared-baseline` from the next registered round. It looks up the two complete main arms by the exact local main revision, checks the SHA-256 of each score file, and keeps retries and both arms bound to the same budget ledger. Existing protocol 4 commands and the frozen weekly canary keep their settings.
+
+Protocol 5 uses a 900 s task deadline for both arms, a 600 s planner-turn deadline and the controller's existing 250 s review reserve. No saved development receipt in the timing study crossed the 650 s opening before that reserve. The deadline can still affect planning before it expires. No changes were made to the rubric, pair weights, repeat rule, sequential looks or confidence thresholds.
+
+Gemini can prepare candidate votes in parallel with edits and cache them by image, rubric, crops and executable binding. A separate DEV archive command can prepare the same Gemini votes outside the bench slot. Sol finishes each batch under the single bench slot before any result is used for a score or qualification.
+
+On archived dev receipts, four-worker staged judging projected 40.7 minutes for a 44.3-minute inline screen and 97.6 minutes for 107.8 minutes of inline sequential dev. The archived baseline arms projected effectively the same execution time with either judge schedule. At the supplied 4h 46m planning rate for a 336-trial arm, reusing the complete pair avoids about 9h 32m of duplicate registration per later lane. The manifest on the implementation branch schedules 174 dev and 90 fresh trials at three repeats. The 228-dev and 108-fresh count is the planning workload supplied for the expanded runs.
+
+Replaying 10,000 draws on the saved main arms reproduced a 3.417 percentage-point detectable difference with assumed canaries (3.987 points on measured tasks only). This result holds for a scheduling replay with the original verdicts. The new deadline and fresh variance still require a new matched pair before asserting unchanged live sensitivity. [Receipt timings and assumptions](score-wall-time.md) · [Operator commands](README.md)
+
+### Serial worker-count canary
+
+Scheduler job `4ecfbe9a70114ef8a1f1fd50c0ae156c` ran on `dc42167ff` on November 23 after the Sol ultrafast subscription probe passed. Both stages used the same eight dev requests across glass, compositing, text, badge removal and recolor. Each retained the 1,200 s task and 600 s planner deadlines, the same worker image, Codex 0.169.0, Node 24.20.0 and inline Sol judging. The serial slot stayed at one bench. Wall time starts with each evaluator invocation and includes worker readiness, teardown and reporting.
+
+| Workers | Recorded / judged | Provider or transport refusals | Trials with model errors | Median edit | Wall time | Settled image spend |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 8 / 8 | 0 / 8 | 0 / 8 | 553.5 s | 12m 07s | $0.218673 |
+| 8 | 8 / 8 | 0 / 8 | 1 / 8 | 740.5 s | 15m 39s | $0.108881 |
+
+At eight workers, the evaluator logged one planner error under `invalid-proposal` because a chain proposal did not parse. It recorded and judged the partial composite. There was no quota, billing or transport refusal on that trial. Both evaluator invocations exited zero. The canary wrapper exited 2 because its predeclared check also counts model errors, and 1/8 (12.5%) exceeded the 2% stop threshold. Eight workers took 29% longer in this run and had two deadline exits. The sequential order and small sample leave the cause of the slowdown and the underlying refusal rate uncertain.
+
+Keep four workers for the next registered protocol. The six-worker run completed cleanly, but eight trials cannot establish a refusal rate below 2% or predict full-score throughput. Six paid edits settled $0.327554. The reservation ledger peaked at $1.00 against its $2.00 cap, the largest edit settled $0.055479, and zero reservations remained open.

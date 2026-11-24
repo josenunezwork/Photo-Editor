@@ -15,6 +15,10 @@ export function isCompleteScoreReceipt({ item, record }: EvalReportTrial): boole
     && (record.modelRefusal || !record.resultFile || (!record.error && record.judge && !record.judge.error)));
 }
 
+export function matchesEditedScoreTrial(row: EvalReportTrial): boolean {
+  return matchesScoreTrialIdentity(row, false);
+}
+
 export function matchesScoreTrial(row: EvalReportTrial): boolean {
   return isCompleteScoreReceipt(row) && matchesScoreTrialIdentity(row, false);
 }
@@ -52,7 +56,7 @@ async function resolveDevPath(path: string) {
   return resolved;
 }
 
-export async function readScoreTrialImages(root: string, { item, record }: EvalReportTrial, devOnly: boolean) {
+export async function readScoreTrialImages(root: string, { item, record }: EvalReportTrial, devOnly: boolean, includeOriginal = false) {
   const base = `runs/${item.runKey}`;
   if (record?.sourceFile !== `${base}/source.png` || record.resultFile !== `${base}/result.png`) {
     throw new Error('Saved score images do not match their trial receipt.');
@@ -64,8 +68,14 @@ export async function readScoreTrialImages(root: string, { item, record }: EvalR
     if (actual !== path) throw new Error('Expected an ordinary score image inside its report directory.');
     return readImageRgba(actual);
   };
-  const [source, result] = await Promise.all([load(record.sourceFile), load(record.resultFile)]);
-  return { source, result };
+  const originalFile = includeOriginal && item.task.followup ? record.followup?.originalFile : undefined;
+  if (includeOriginal && item.task.followup && originalFile !== `${base}/original.png`) {
+    throw new Error('Saved original image does not match its follow-up receipt.');
+  }
+  const [source, result, original] = await Promise.all([
+    load(record.sourceFile), load(record.resultFile), originalFile ? load(originalFile) : undefined,
+  ]);
+  return { source, result, ...(original ? { original } : {}) };
 }
 
 export async function readDevScoreArchive(scorePath: string, items: readonly EvalQueueItem[]) {
