@@ -2,7 +2,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { parseCliArgs, resolveSharedBaselineOptions, runEval } from './run';
+import { parseCliArgs, resolveSharedBaselineOptions, resolveSharedRegistrationTarget, runEval } from './run';
 import { sharedBaselineRegistry } from './sharedBaseline';
 
 const main = 'a'.repeat(40);
@@ -144,4 +144,17 @@ it('supports single-main scoring with the shared-baseline registry using only Ma
   // Digest tampering still fails closed in single-main mode.
   await writeFile(scores[0]!, (await readFile(scores[0]!, 'utf8')) + '\n');
   await expect(registry.single()).rejects.toThrow('score digest differs');
+});
+
+it('parses and guards --resume-engine-revision without altering default registration targets', async () => {
+  const args = [
+    '--out', '/tmp/main-a', '--score', '--shared-baseline', '--register-main', 'a',
+    '--extended-cohorts', '--removal-dev', '/tmp/marked', '--agy-judge',
+    '--budget-micros', '10000000', '--budget-ledger', ledger, '--budget-scope', 'main-a3', '--docker-image', 'worker-image',
+  ];
+  expect(parseCliArgs([...args, '--resume-engine-revision', main]).resumeEngineRevision).toBe(main);
+  expect(() => parseCliArgs([...args, '--resume-engine-revision', 'short'])).toThrow('full 40-character git revision');
+  expect(() => parseCliArgs(['--out', '/tmp/dev', '--force', '--resume-engine-revision', main])).toThrow('cannot be combined with --force');
+  await expect(resolveSharedRegistrationTarget({ registerMain: 'a', resumeEngineRevision: null }, main, nextMain))
+    .resolves.toEqual({ registryRevision: main, registrationHead: nextMain });
 });

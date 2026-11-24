@@ -6,14 +6,17 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorker
 import { OPENAI_IMAGE_MODELS } from '../generalImageWorker/imagePrices';
 import { CODEX_JUDGE_MODEL } from './judge';
 import { writePngRgba } from './imageIo';
-import { parseCliArgs, runEval, runTaskQueue } from './run';
-import { EVAL_CHECKPOINT, EVAL_INTERRUPTED_EXIT_CODE, readEvalCheckpoint } from './resume';
+import { parseCliArgs, resolveSharedRegistrationTarget, runEval, runTaskQueue } from './run';
+import { EVAL_CHECKPOINT, EVAL_INTERRUPTED_EXIT_CODE, evalDigest, readEvalCheckpoint } from './resume';
 import type { EvalQueueItem } from './evalPlan';
 import type { BudgetLedgerSnapshot, EvalTaskDefinition, EvalTaskFile, JudgeResult } from './types';
 
 const stub = vi.hoisted(() => ({
   revision: 'a'.repeat(40),
   dockerImage: 'sha256:' + 'b'.repeat(64),
+  gitStatus: '',
+  gitAncestor: true,
+  gitDiffFiles: [] as string[],
   seed: 123456,
   fixture: null as EvalTaskFile | null,
   image: vi.fn<() => Promise<{ chargedMicros: number; costStatus: string }>>(),
@@ -23,16 +26,26 @@ const stub = vi.hoisted(() => ({
   photoStarted: vi.fn<(key: string) => void>(),
   pay: false,
   useVariants: false,
+  distinctOutputs: false,
+  distinctCounter: 1,
 }));
 
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>();
   return {
     ...actual,
-    execFile: (_file: string, argv: string[], reply: (error: null, output: { stdout: string }) => void) => {
+    execFile: (_file: string, argv: string[], reply: (error: Error | null, output: { stdout: string }) => void) => {
       const [command] = argv;
+      if (command === 'merge-base' && !stub.gitAncestor) {
+        reply(new Error('not an ancestor'), { stdout: '' });
+        return;
+      }
       const stdout = command === 'rev-parse' ? stub.revision
-        : command === 'image' ? stub.dockerImage : command === '--version' ? 'codex-test' : '';
+        : command === 'status' ? stub.gitStatus
+        : command === 'diff' ? stub.gitDiffFiles.join('\0')
+        : command === 'image' ? stub.dockerImage
+        : command === '--version' ? 'codex-test'
+        : '';
       reply(null, { stdout });
     },
   };
@@ -88,7 +101,13 @@ vi.mock('@/automationRuntime/generalImage/generalImageTaskController', () => ({
         } else if (stub.pay) {
           await worker.imageEdit({ ...common, maxCostMicros: 500_000, prompt: 'Stub edit' }, cancellation.signal);
         }
-        source = assets[0];
+        if (stub.distinctOutputs) {
+          const raw = Buffer.from(assets[0]!.rgbaBase64, 'base64');
+          raw[0] = (stub.distinctCounter++) & 0xff;
+          source = { ...assets[0]!, rgbaBase64: raw.toString('base64') };
+        } else {
+          source = assets[0];
+        }
       },
       getSnapshot: () => ({
         phase: 'ready', modelCalls: 0, selectedCandidateId: source ? 'draft' : null,
@@ -108,16 +127,19 @@ vi.mock('./judge', async importOriginal => ({
 
 vi.mock('./candidateJudge', async importOriginal => ({
   ...await importOriginal<typeof import('./candidateJudge')>(),
-  createCandidateJudge: () => async ({ task, runKey }: { task: EvalTaskDefinition; runKey: string }, _measures: unknown, split: string) => {
-    stub.judgeStarted(runKey, split);
-    const result = await stub.judge(task, runKey);
-    return split === 'dev' ? result : {
-      ...result,
-      candidateEvidence: {
-        mode: 'qualification', measures: [], gemini: judgeCall(result, 'gemini-4-neon-medium'), sol: judgeCall(result, CODEX_JUDGE_MODEL),
-      },
-    };
-  },
+  createCandidateJudge: () => Object.assign(
+    async ({ task, runKey }: { task: EvalTaskDefinition; runKey: string }, _measures: unknown, split: string) => {
+      stub.judgeStarted(runKey, split);
+      const result = await stub.judge(task, runKey);
+      return split === 'dev' ? result : {
+        ...result,
+        candidateEvidence: {
+          mode: 'qualification', measures: [], gemini: judgeCall(result, 'gemini-4-neon-medium'), sol: judgeCall(result, CODEX_JUDGE_MODEL),
+        },
+      };
+    },
+    { primeGemini: async () => null },
+  ),
 }));
 
 function judgeCall(result: JudgeResult, model: string) {
@@ -216,9 +238,14 @@ describe('stop and resume evaluation', () => {
     dir = await mkdtemp(join(process.cwd(), '.eval-resume-test-'));
     stub.revision = 'a'.repeat(40);
     stub.dockerImage = 'sha256:' + 'b'.repeat(64);
+    stub.gitStatus = '';
+    stub.gitAncestor = true;
+    stub.gitDiffFiles = [];
     stub.seed = 123456;
     stub.pay = false;
     stub.useVariants = false;
+    stub.distinctOutputs = false;
+    stub.distinctCounter = 1;
     stub.photoStarted.mockReset();
     stub.judgeStarted.mockReset();
     stub.image.mockReset().mockResolvedValue({ chargedMicros: 60_000, costStatus: 'actual' });
@@ -476,5 +503,324 @@ describe('stop and resume evaluation', () => {
     expect(resumed.exitCode).toBe(0);
     expect(stub.photoStarted.mock.calls.flat()).toEqual(expectedOrder);
     expect(await readFile(join(resumed.out, 'sequential-score.json'), 'utf8')).toBe(expected);
+  });
+
+  it('reuses delivered-but-unjudged trials on resume under protocol 5 deferred judging and judges all of them', async () => {
+    const cases: EvalTaskDefinition[] = [
+      { ...tasks[0]!, id: 'dev-one', photoPaths: ['dev-one.png'], split: 'dev' },
+      { ...tasks[1]!, id: 'H-one', photoPaths: ['h-one.png'], split: 'heldout' },
+    ];
+    stub.fixture = { ...stub.fixture!, tasks: cases };
+    await Promise.all(cases.map(task => writePngRgba(join(dir, task.photoPaths[0]!), {
+      width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255),
+    })));
+    const out = join(dir, 'reg-a');
+    const fresh = join(out, 'heldout');
+    await mkdir(fresh, { mode: 0o700, recursive: true });
+    const ledger = join(fresh, 'noise-budget.json');
+    const args = [
+      ...registryArgs, '--shared-baseline', '--register-main', 'a',
+      '--budget-ledger', ledger, '--budget-scope', 'main-a3',
+      '--concurrency', '4', '--task-timeout-sec', '900', '--planner-turn-timeout-sec', '600',
+    ];
+    const runAttempt = async (extra: readonly string[] = []) => {
+      process.exitCode = undefined;
+      const parsed = {
+        ...parseCliArgs(['--out', out, ...args, ...extra, '--budget-micros', '5000000', '--image-cost-micros', '500000']),
+        concurrency: 1,
+        attachUri: `http://127.0.0.1:48894#${'f'.repeat(64)}`,
+        requireReadyWorkers: false, requireExactModelRoutes: false,
+      };
+      await runEval(parsed, { dev: out, heldout: fresh });
+      return process.exitCode ?? 0;
+    };
+
+    stub.pay = true;
+    stub.distinctOutputs = true;
+    let edits = 0;
+    stub.image.mockImplementation(async () => {
+      edits += 1;
+      if (edits === 2) signal('SIGINT');
+      return { chargedMicros: 60_000, costStatus: 'actual' };
+    });
+    expect(await runAttempt()).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    expect(stub.photoStarted.mock.calls.flat()).toHaveLength(2);
+    expect(stub.judgeStarted).not.toHaveBeenCalled();
+    const firstEdited = stub.photoStarted.mock.calls.flat();
+    for (const key of firstEdited) {
+      const root = key.startsWith('H-') ? fresh : out;
+      const saved = JSON.parse(await readFile(receipt(root, key), 'utf8'));
+      expect(saved.resultFile).toBe(`runs/${key}/result.png`);
+      expect(saved.judge).toBeNull();
+    }
+    expect(JSON.parse(await readFile(ledger, 'utf8'))).toMatchObject({ settledMicros: 120_000, heldMicros: 0 });
+
+    // Resume mid-edit -> finish remaining 4 edits, then stop mid-judgeBatch after 2 verdicts.
+    stub.photoStarted.mockClear();
+    stub.image.mockReset().mockResolvedValue({ chargedMicros: 60_000, costStatus: 'actual' });
+    let judgedInRun2 = 0;
+    stub.judgeStarted.mockImplementation(() => {
+      judgedInRun2 += 1;
+      if (judgedInRun2 === 2) signal('SIGINT');
+    });
+    expect(await runAttempt()).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    const secondEdited = stub.photoStarted.mock.calls.flat();
+    expect(secondEdited).toHaveLength(4);
+    for (const key of firstEdited) expect(secondEdited).not.toContain(key);
+    expect(stub.image).toHaveBeenCalledTimes(4);
+    const judgedFirstBatch = stub.judgeStarted.mock.calls.map(([key]) => key);
+    expect(judgedFirstBatch).toHaveLength(2);
+    expect(JSON.parse(await readFile(ledger, 'utf8'))).toMatchObject({ settledMicros: 360_000, heldMicros: 0 });
+
+    // Final resume -> zero edits, zero image charges, judges only the remaining 4 verdicts.
+    stub.photoStarted.mockClear();
+    stub.image.mockClear();
+    stub.judgeStarted.mockReset();
+    expect(await runAttempt()).toBe(0);
+    expect(stub.photoStarted).not.toHaveBeenCalled();
+    expect(stub.image).not.toHaveBeenCalled();
+    const judgedSecondBatch = stub.judgeStarted.mock.calls.map(([key]) => key);
+    expect(judgedSecondBatch).toHaveLength(4);
+    expect(new Set([...judgedFirstBatch, ...judgedSecondBatch]).size).toBe(6);
+    expect(JSON.parse(await readFile(join(out, 'score.json'), 'utf8'))).toMatchObject({
+      version: 2, revision: stub.revision,
+    });
+    expect(JSON.parse(await readFile(ledger, 'utf8'))).toMatchObject({ settledMicros: 360_000, heldMicros: 0 });
+  });
+
+  it('matches an uninterrupted sequential decision when interrupted mid-edit under protocol 5 deferred judging', async () => {
+    stub.judge.mockImplementation(async (task, key) => verdict(task, !/^case-[234]__r1$/.test(key)));
+    const cases: EvalTaskDefinition[] = Array.from({ length: 10 }, (_, index) => ({
+      ...tasks[0]!, id: index < 8 ? `case-${index}` : `H${index}`, photoPaths: [`case-${index}.png`],
+      split: index < 8 ? 'dev' : 'heldout',
+    }));
+    stub.fixture = { ...stub.fixture!, tasks: cases };
+    await Promise.all(cases.map(task => writePngRgba(join(dir, task.photoPaths[0]!), {
+      width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255),
+    })));
+    for (const file of ['a.json', 'b.json', 'gemini-transport.json', 'gemini-main-a.jsonl', 'gemini-main-b.jsonl']) {
+      await writeFile(join(dir, file), 'offline comparison pin');
+    }
+    const args = [
+      ...registryArgs, '--shared-baseline', '--agy-judge', '--heldout-gemini-replay', dir,
+      '--concurrency', '4', '--task-timeout-sec', '900', '--planner-turn-timeout-sec', '600',
+    ];
+    const run = async (label: string) => {
+      const out = join(dir, label);
+      const fresh = join(out, 'fresh-results');
+      await mkdir(fresh, { mode: 0o700, recursive: true });
+      process.exitCode = undefined;
+      const parsed = {
+        ...parseCliArgs(['--out', out, ...args, '--budget-micros', '5000000', '--image-cost-micros', '500000']),
+        baseline: join(dir, 'a.json'),
+        baselineNoise: join(dir, 'b.json'),
+        concurrency: 1,
+        attachUri: `http://127.0.0.1:48894#${'f'.repeat(64)}`,
+        requireReadyWorkers: false, requireExactModelRoutes: false,
+      };
+      await runEval(parsed, { dev: out, heldout: fresh });
+      return { out, fresh, exitCode: process.exitCode ?? 0 };
+    };
+
+    const uninterrupted = await run('straight-p5');
+    expect(uninterrupted.exitCode).toBe(0);
+    const expectedOrder = stub.photoStarted.mock.calls.flat();
+    const expectedJudged = new Set(stub.judgeStarted.mock.calls.map(([key]) => key));
+    const expected = await readFile(join(uninterrupted.out, 'sequential-score.json'), 'utf8');
+    expect(JSON.parse(expected)).toMatchObject({
+      outcome: 'qualified', looks: [{ decision: 'continue' }, { decision: 'efficacy' }], heldout: expect.any(Array),
+    });
+
+    // Interrupt after 2 dev edits (before stage 0 deferred judgeBatch runs).
+    stub.photoStarted.mockClear();
+    stub.judgeStarted.mockClear();
+    let devEdits = 0;
+    stub.photoStarted.mockImplementation(() => {
+      devEdits += 1;
+      if (devEdits === 2) signal('SIGINT');
+    });
+    const stoppedDev = await run('resumed-p5');
+    expect(stoppedDev.exitCode).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    expect(stub.photoStarted.mock.calls).toHaveLength(2);
+    expect(stub.judgeStarted).not.toHaveBeenCalled();
+    for (const key of stub.photoStarted.mock.calls.flat()) {
+      expect(JSON.parse(await readFile(receipt(stoppedDev.out, key), 'utf8')).judge).toBeNull();
+    }
+    stub.seed = 5678;
+
+    await writeFile(join(dir, 'a.json'), 'different comparison pin');
+    await expect(run('resumed-p5')).rejects.toThrow('comparison changed');
+    await writeFile(join(dir, 'a.json'), 'offline comparison pin');
+
+    // Resume through dev efficacy and interrupt after 1 held-out edit (before held-out judgeBatch runs).
+    stub.photoStarted.mockImplementation((key: string) => {
+      if (key.startsWith('H')) {
+        stub.photoStarted.mockImplementation(() => undefined);
+        signal('SIGTERM');
+      }
+    });
+    const stoppedFresh = await run('resumed-p5');
+    expect(stoppedFresh.exitCode).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    expect(stub.judgeStarted.mock.calls.some(([, split]) => split === 'heldout')).toBe(false);
+    const startedBeforePinChange = stub.photoStarted.mock.calls.length;
+    await writeFile(join(dir, 'gemini-main-b.jsonl'), 'different fresh comparison pin');
+    await expect(run('resumed-p5')).rejects.toThrow('fresh comparison pin changed');
+    expect(stub.photoStarted.mock.calls).toHaveLength(startedBeforePinChange);
+    await writeFile(join(dir, 'gemini-main-b.jsonl'), 'offline comparison pin');
+
+    const resumed = await run('resumed-p5');
+    expect(resumed.exitCode).toBe(0);
+    expect(stub.photoStarted.mock.calls.flat()).toEqual(expectedOrder);
+    expect(stub.judgeStarted.mock.calls).toHaveLength(expectedJudged.size);
+    expect(new Set(stub.judgeStarted.mock.calls.map(([key]) => key))).toEqual(expectedJudged);
+    expect(await readFile(join(resumed.out, 'sequential-score.json'), 'utf8')).toBe(expected);
+  });
+
+  it('still rejects tampered image evidence when judging is deferred', async () => {
+    const cases: EvalTaskDefinition[] = [{ ...tasks[0]!, id: 'dev-only', photoPaths: ['dev-only.png'], split: 'dev' }];
+    stub.fixture = { ...stub.fixture!, tasks: cases };
+    await writePngRgba(join(dir, 'dev-only.png'), { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) });
+    const out = join(dir, 'tampered-p5');
+    const fresh = join(out, 'heldout');
+    await mkdir(fresh, { mode: 0o700, recursive: true });
+    const ledger = join(fresh, 'noise-budget.json');
+    const args = [
+      ...registryArgs, '--shared-baseline', '--register-main', 'a',
+      '--budget-ledger', ledger, '--budget-scope', 'tampered',
+      '--concurrency', '4', '--task-timeout-sec', '900', '--planner-turn-timeout-sec', '600',
+    ];
+    const runAttempt = async () => {
+      process.exitCode = undefined;
+      const parsed = {
+        ...parseCliArgs(['--out', out, ...args, '--budget-micros', '5000000', '--image-cost-micros', '500000']),
+        concurrency: 1,
+        attachUri: `http://127.0.0.1:48894#${'f'.repeat(64)}`,
+        requireReadyWorkers: false, requireExactModelRoutes: false,
+      };
+      await runEval(parsed, { dev: out, heldout: fresh });
+      return process.exitCode ?? 0;
+    };
+    stub.photoStarted.mockImplementationOnce(() => signal('SIGINT'));
+    expect(await runAttempt()).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    const editedKey = stub.photoStarted.mock.calls.flat()[0]!;
+    await writeFile(join(out, 'runs', editedKey, 'result.png'), 'corrupted bytes');
+    stub.photoStarted.mockClear();
+    expect(await runAttempt()).toBe(0);
+    expect(stub.photoStarted.mock.calls.flat()).toContain(editedKey);
+    expect(await readdir(join(out, 'interrupted'))).toHaveLength(1);
+  });
+
+  it('supports evaluator-only resume via --resume-engine-revision and fails closed on non-evaluator changes', async () => {
+    const engineRevision = 'a'.repeat(40);
+    const evalCommit = 'd'.repeat(40);
+    const cases: EvalTaskDefinition[] = [{ ...tasks[0]!, id: 'dev-only', photoPaths: ['dev-only.png'], split: 'dev' }];
+    stub.fixture = { ...stub.fixture!, tasks: cases };
+    await writePngRgba(join(dir, 'dev-only.png'), { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).fill(255) });
+    const out = join(dir, 'eval-only-resume');
+    const fresh = join(out, 'heldout');
+    await mkdir(fresh, { mode: 0o700, recursive: true });
+    const ledger = join(fresh, 'noise-budget.json');
+    const baseArgs = [
+      ...registryArgs, '--shared-baseline', '--register-main', 'a',
+      '--budget-ledger', ledger, '--budget-scope', 'eval-only',
+      '--concurrency', '4', '--task-timeout-sec', '900', '--planner-turn-timeout-sec', '600',
+    ];
+    const runAttempt = async (targetOut: string, targetFresh: string, extra: readonly string[] = []) => {
+      process.exitCode = undefined;
+      const parsed = {
+        ...parseCliArgs(['--out', targetOut, ...baseArgs, ...extra, '--budget-micros', '5000000', '--image-cost-micros', '500000']),
+        concurrency: 1,
+        attachUri: `http://127.0.0.1:48894#${'f'.repeat(64)}`,
+        requireReadyWorkers: false, requireExactModelRoutes: false,
+      };
+      await runEval(parsed, { dev: targetOut, heldout: targetFresh });
+      return process.exitCode ?? 0;
+    };
+
+    // Start at engineRevision and stop after 1 delivered-but-unjudged edit.
+    stub.revision = engineRevision;
+    stub.pay = true;
+    stub.distinctOutputs = true;
+    stub.photoStarted.mockImplementationOnce(() => signal('SIGINT'));
+    expect(await runAttempt(out, fresh)).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    const firstKey = stub.photoStarted.mock.calls.flat()[0]!;
+    expect(JSON.parse(await readFile(receipt(out, firstKey), 'utf8')).judge).toBeNull();
+
+    // Advance HEAD to evalCommit. Default resume without --resume-engine-revision must still refuse.
+    stub.revision = evalCommit;
+    stub.photoStarted.mockClear();
+    await expect(runAttempt(out, fresh)).rejects.toThrow('scoring revision changed');
+
+    // Non-evaluator diff, dirty worktree, non-ancestor, and fresh output without checkpoint all fail closed.
+    stub.gitDiffFiles = ['src/engine/compositor.ts'];
+    await expect(runAttempt(out, fresh, ['--resume-engine-revision', engineRevision])).rejects.toThrow('non-evaluator files changed');
+    stub.gitDiffFiles = [
+      'CHANGELOG.md',
+      'PLAN.md',
+      'docs/engine-loop/README.md',
+      'scripts/bundle-baseline.json',
+      'scripts/featureProjects/workingSet/editor-source.json',
+      'scripts/engine-eval/resume.ts',
+      'scripts/engine-eval/resume.test.ts',
+      'scripts/engine-eval/run.ts',
+      'scripts/engine-eval/scoreScope.ts',
+      'scripts/engine-eval/scoreScope.test.ts',
+      'scripts/engine-eval/types.ts',
+      'scripts/engine-eval/verdictReuse.ts',
+      'scripts/engine-eval/verdictReuse.test.ts',
+    ];
+    stub.gitStatus = ' M scripts/engine-eval/run.ts\n';
+    await expect(runAttempt(out, fresh, ['--resume-engine-revision', engineRevision])).rejects.toThrow('commit tracked worktree changes');
+    stub.gitStatus = '';
+    stub.gitAncestor = false;
+    await expect(runAttempt(out, fresh, ['--resume-engine-revision', engineRevision])).rejects.toThrow('not a descendant');
+    await expect(resolveSharedRegistrationTarget({ registerMain: 'a', resumeEngineRevision: engineRevision }, evalCommit, evalCommit))
+      .rejects.toThrow('ancestor of local main');
+    stub.gitAncestor = true;
+    const brandNewOut = join(dir, 'no-checkpoint');
+    const brandNewFresh = join(brandNewOut, 'heldout');
+    await mkdir(brandNewFresh, { mode: 0o700, recursive: true });
+    await expect(runAttempt(brandNewOut, brandNewFresh, ['--resume-engine-revision', engineRevision]))
+      .rejects.toThrow('requires an existing evaluation checkpoint');
+
+    // Registration target resolves to the unchanged engineRevision on an evaluator-only descendant.
+    await expect(resolveSharedRegistrationTarget({ registerMain: 'a', resumeEngineRevision: engineRevision }, evalCommit, evalCommit))
+      .resolves.toEqual({ registryRevision: engineRevision, registrationHead: engineRevision });
+
+    // Clean evaluator-only descendant resumes without re-editing firstKey and records engineRevision in score.json.
+    stub.image.mockClear();
+    stub.judgeStarted.mockClear();
+    expect(await runAttempt(out, fresh, ['--resume-engine-revision', engineRevision])).toBe(0);
+    expect(stub.photoStarted.mock.calls.flat()).not.toContain(firstKey);
+    expect(stub.photoStarted.mock.calls.flat()).toHaveLength(2);
+    expect(stub.image).toHaveBeenCalledTimes(2);
+    expect(stub.judgeStarted).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(await readFile(join(out, 'score.json'), 'utf8'))).toMatchObject({
+      version: 2, revision: engineRevision,
+    });
+  });
+
+  it('preserves pre-scope checkpoint protocol digests on unscoped runs while binding active --scope-families', async () => {
+    const out = join(dir, 'pre-scope-digest');
+    const parsed = options(out);
+    const {
+      attachUri,
+      force: _force,
+      resumeEngineRevision: _resumeEngineRevision,
+      scopeFamilies: _scopeFamilies,
+      scopeFromDiff: _scopeFromDiff,
+      ...legacyResumeOptions
+    } = parsed;
+    stub.photoStarted.mockImplementationOnce(() => signal('SIGINT'));
+    expect(await runDev(out)).toBe(EVAL_INTERRUPTED_EXIT_CODE);
+    const checkpoint = await readEvalCheckpoint(join(out, EVAL_CHECKPOINT));
+    const expectedProtocol = evalDigest({
+      ...legacyResumeOptions,
+      attachOrigin: new URL(attachUri).origin,
+      node: process.versions.node,
+      protocol: undefined,
+      budgetLedgerPath: join(out, 'budget-ledger.json'),
+    });
+    expect(checkpoint?.binding.protocol).toBe(expectedProtocol);
   });
 });

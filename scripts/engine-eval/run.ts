@@ -97,7 +97,7 @@ import {
 import { isRemovalRouteTask, loadRemovalRouteTasks } from './removalTasks';
 import {
   archiveEvalTrial, bindEvalCheckpoint, checkpointEvalProgress, EVAL_CHECKPOINT, EVAL_INTERRUPTED_EXIT_CODE, EvalResumeMismatchError,
-  evalDigest, evalFileDigest, evalPathExists, readEvalCheckpoint, reusableEvalTrial, verifyCheckpointLedger,
+  evalDigest, evalFileDigest, evalPathExists, hasReusableJudgeVerdict, readEvalCheckpoint, reusableEvalTrial, verifyCheckpointLedger,
   watchEvalSignals, writeEvalTrialReceipt, type EvalSignals,
 } from './resume';
 import { stableRepeatTasks } from './repeatSchedule';
@@ -374,6 +374,7 @@ export interface CliOptions {
   readonly removalBaselines: readonly [string, string] | null;
   readonly framingBaselines: readonly [string, string] | null;
   readonly comparisonMain: string | null;
+  readonly resumeEngineRevision: string | null;
   readonly baselineDockerImageId: string | null;
   readonly scopeFamilies: readonly EvalFamily[] | null;
   readonly scopeFromDiff: boolean;
@@ -479,6 +480,10 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const framingA = val('--framing-baseline');
   const framingB = val('--framing-baseline-noise');
   const comparisonMain = val('--comparison-main');
+  const resumeEngineRevision = val('--resume-engine-revision');
+  if (args.includes('--resume-engine-revision') && (!resumeEngineRevision || !/^[a-f0-9]{40}$/.test(resumeEngineRevision) || args.includes('--force'))) {
+    throw new Error('--resume-engine-revision requires a full 40-character git revision and cannot be combined with --force.');
+  }
   if (singleMain && (!extendedCohorts || !score || args.includes('--baseline-noise') || canary || (!screen && !qualifyHeldout && !devOnlyScore)
     || (!sharedBaseline && (!baseline || !comparisonMain)))) {
     throw new Error('--single-main requires a registered extended candidate (--screen, --score --dev-only, or --qualify-heldout), one --baseline and a pinned --comparison-main (or --shared-baseline).');
@@ -717,6 +722,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     removalBaselines: removalA && removalB ? [resolve(removalA), resolve(removalB)] as const : null,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
     comparisonMain,
+    resumeEngineRevision,
     baselineDockerImageId,
     scopeFamilies,
     scopeFromDiff,
@@ -3038,6 +3044,8 @@ async function requireMainBaseline(archivedRevision: string, comparisonMain: str
   if (framingRegistration) {
     for (const path of ['budget.ts', 'eval.test.ts', 'taskSets.ts', 'devMarkRemovalCases.json', 'removalTasks.ts', 'operationRouteScore.ts']) scoringPaths.add(`scripts/engine-eval/${path}`);
   }
+  scoringPaths.add('CHANGELOG.md');
+  scoringPaths.add('PLAN.md');
   scoringPaths.add('scripts/bundle-baseline.json');
   scoringPaths.add('scripts/featureProjects/workingSet/editor-source.json');
   try {
@@ -3049,6 +3057,48 @@ async function requireMainBaseline(archivedRevision: string, comparisonMain: str
     }
   } catch {
     throw new Error('The archived engine differs from the comparison main revision. Register a new main baseline pair.');
+  }
+}
+
+// Keep resume-safe evaluator-only paths narrow so engine, task, rubric, or judge-math changes fail closed.
+const EVALUATOR_ONLY_RESUME_PATHS = new Set([
+  'CHANGELOG.md',
+  'PLAN.md',
+  'scripts/bundle-baseline.json',
+  'scripts/featureProjects/workingSet/editor-source.json',
+  'scripts/engine-eval/deferredJudging.ts',
+  'scripts/engine-eval/deferredJudging.test.ts',
+  'scripts/engine-eval/eval.test.ts',
+  'scripts/engine-eval/resume.ts',
+  'scripts/engine-eval/resume.test.ts',
+  'scripts/engine-eval/run.ts',
+  'scripts/engine-eval/scoreArchive.ts',
+  'scripts/engine-eval/scoreScope.ts',
+  'scripts/engine-eval/scoreScope.test.ts',
+  'scripts/engine-eval/sharedBaseline.ts',
+  'scripts/engine-eval/sharedBaseline.test.ts',
+  'scripts/engine-eval/types.ts',
+  'scripts/engine-eval/verdictReuse.ts',
+  'scripts/engine-eval/verdictReuse.test.ts',
+]);
+
+export async function requireEvaluatorOnlyResume(engineRevision: string, headRevision: string): Promise<void> {
+  if (!/^[a-f0-9]{40}$/.test(engineRevision) || !/^[a-f0-9]{40}$/.test(headRevision)) {
+    throw new EvalResumeMismatchError('Cannot resume: invalid git revision for evaluator-only resume.');
+  }
+  const { stdout: worktreeChanges } = await runExecFile('git', ['status', '--porcelain', '--untracked-files=no']);
+  if (worktreeChanges.trim()) {
+    throw new EvalResumeMismatchError('Cannot resume: commit tracked worktree changes before resuming an evaluation.');
+  }
+  if (engineRevision === headRevision) return;
+  try {
+    await runExecFile('git', ['merge-base', '--is-ancestor', engineRevision, headRevision]);
+  } catch {
+    throw new EvalResumeMismatchError('Cannot resume: HEAD is not a descendant of the checkpoint engine revision.');
+  }
+  const { stdout } = await runExecFile('git', ['diff', '--name-only', '-z', '--no-renames', engineRevision, headRevision, '--']);
+  if (stdout.split('\0').some(path => path && !path.startsWith('docs/') && !EVALUATOR_ONLY_RESUME_PATHS.has(path))) {
+    throw new EvalResumeMismatchError('Cannot resume: non-evaluator files changed since the checkpoint engine revision. Preserve this output and its budget ledger.');
   }
 }
 
@@ -3240,6 +3290,9 @@ async function executeEval(
   const recordPath = (item: EvalQueueItem) => join(outputFor(item), 'runs', `${item.runKey}.json`);
   onStartupCheck?.('resume-checkpoint-read');
   const previousCheckpoint = await readEvalCheckpoint(checkpointPath);
+  if (options.resumeEngineRevision && !previousCheckpoint) {
+    throw new EvalResumeMismatchError('Cannot resume: --resume-engine-revision requires an existing evaluation checkpoint.');
+  }
   onStartupCheck?.('budget-scope-check');
   if (previousCheckpoint && !await evalPathExists(budgetLedgerPath)) {
     throw new Error('Cannot resume: the checkpoint budget ledger is missing.');
@@ -3258,6 +3311,15 @@ async function executeEval(
   }
   onStartupCheck?.('git-worktree-check');
   const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
+  const headRevision = head.trim();
+  let effectiveRevision = headRevision;
+  if (options.resumeEngineRevision) {
+    if (previousCheckpoint!.binding.revision !== options.resumeEngineRevision) {
+      throw new EvalResumeMismatchError('Cannot resume: the scoring revision changed. Preserve this output and its budget ledger.');
+    }
+    await requireEvaluatorOnlyResume(options.resumeEngineRevision, headRevision);
+    effectiveRevision = options.resumeEngineRevision;
+  }
   let scoreIdentity: Pick<EvalScore, 'version' | 'revision' | 'protocol' | 'cohortDigest'> | null = null;
   let baseline: EvalScore | undefined;
   let baselineRubric: ReadonlyMap<string, RubricObservation> | undefined;
@@ -3277,13 +3339,13 @@ async function executeEval(
   if (registered) {
     const { stdout: worktreeChanges } = await runExecFile('git', ['status', '--porcelain', '--untracked-files=no']);
     if (worktreeChanges) throw new Error('Commit tracked worktree changes before scoring a revision.');
-    const comparisonMain = options.comparisonMain ?? 'main';
-    if (options.comparisonMain) {
+    const comparisonMain = options.comparisonMain ?? options.resumeEngineRevision ?? 'main';
+    if (options.comparisonMain || options.resumeEngineRevision) {
       await runExecFile('git', ['merge-base', '--is-ancestor', comparisonMain, 'main']);
-      await runExecFile('git', ['merge-base', '--is-ancestor', comparisonMain, head.trim()]);
+      await runExecFile('git', ['merge-base', '--is-ancestor', comparisonMain, headRevision]);
     }
     if (options.framingMain || options.removalMain || (options.extendedCohorts && !options.baselineNoise && !options.singleMain)) {
-      await requireMainBaseline(head.trim(), comparisonMain, true);
+      await requireMainBaseline(headRevision, comparisonMain, true);
     }
     onStartupCheck?.('runtime-tool-check');
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
@@ -3448,21 +3510,34 @@ async function executeEval(
       }
     }
     const cohortDigest = baselineA?.cohortDigest ?? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
-    scoreIdentity = { version: 2, revision: head.trim(), protocol, cohortDigest };
+    scoreIdentity = { version: 2, revision: effectiveRevision, protocol, cohortDigest };
     if (options.baseline && !options.singleMain && !options.canary && !sequential && !options.qualifyHeldout) {
       baseline = parseScoreBaseline(JSON.parse(await readFile(options.baseline, 'utf8')) as unknown, protocol,
         scoreIdentity.cohortDigest, summarizeFamilyScores(plannedItems.map(item => ({ item, record: null }))));
       baselineRubric = await readBaselineRubric(options.baseline, baseline, plannedItems);
     }
   }
-  const { attachUri, force: _force, ...resumeOptions } = options;
+  const {
+    attachUri,
+    force: _force,
+    resumeEngineRevision: _resumeEngineRevision,
+    scopeFamilies,
+    scopeFromDiff,
+    ...resumeOptions
+  } = options;
   onStartupCheck?.('resume-checkpoint-bind');
   const devFixtureDigest = devCohortDigest ?? await scoreCohortDigest(devTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
   const files = [options.baseline, options.baselineNoise, ...(options.framingBaselines ?? []), ...(options.removalBaselines ?? [])];
   let checkpoint = bindEvalCheckpoint(previousCheckpoint, {
-    revision: head.trim(),
-    protocol: evalDigest({ ...resumeOptions, attachOrigin: attachUri ? new URL(attachUri).origin : null,
-      node: process.versions.node, protocol: scoreIdentity?.protocol, budgetLedgerPath }),
+    revision: effectiveRevision,
+    // Keep unscoped protocol digests identical to checkpoints recorded before --scope-* existed.
+    protocol: evalDigest({
+      ...resumeOptions,
+      ...(scopeFamilies ? { scopeFamilies } : {}),
+      ...(scopeFromDiff ? { scopeFromDiff } : {}),
+      attachOrigin: attachUri ? new URL(attachUri).origin : null,
+      node: process.versions.node, protocol: scoreIdentity?.protocol, budgetLedgerPath,
+    }),
     fixtures: evalDigest([devFixtureDigest, scoreIdentity?.cohortDigest ?? (roots.heldout
       ? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) : null)]),
     comparison: evalDigest({
@@ -3569,9 +3644,12 @@ async function executeEval(
         ? toBaselineEntries(freshComparisonTrials, () => join(dirname(baselineB!.scoreFile), 'heldout'), false) : []),
     ],
   }) : undefined;
+  const dualJudgeFor = (item: EvalQueueItem) =>
+    options.canary || (registered && evalTaskSplit(item.task) === 'heldout' && !!candidateJudge);
   const reusable = (item: EvalQueueItem) => reusableEvalTrial(outputFor(item), item, checkpoint.protocolDigest, {
     dryRun: options.dryRun, skipJudge: options.skipJudge,
-    dualJudge: options.canary || (registered && evalTaskSplit(item.task) === 'heldout' && !!candidateJudge),
+    dualJudge: dualJudgeFor(item),
+    deferJudge: options.sharedBaseline,
   });
   const canaryRows = (items: readonly EvalQueueItem[]): Promise<readonly EvalReportTrial[]> => Promise.all(items.map(async item => ({
     item, record: await fileExists(recordPath(item)) ? JSON.parse(await readFile(recordPath(item), 'utf8')) as EvalTaskRunRecord : null,
@@ -3602,14 +3680,39 @@ async function executeEval(
   let stopReason: string | null = null;
   const reused = new Map<string, EvalTaskRunRecord>();
 
+  const enqueueGeminiWarmup = (item: EvalQueueItem, record: EvalTaskRunRecord) => {
+    if (!geminiWarmup || typeof candidateJudge?.primeGemini !== 'function'
+      || !record.resultFile || record.modelRefusal || hasReusableJudgeVerdict(item, record, dualJudgeFor(item))
+      || signals.dispatch.aborted || judgeSignal.aborted || geminiWarmup.get(item.runKey)) {
+      return;
+    }
+    geminiWarmup.enqueue(item.runKey, async () => {
+      judgeSignal.throwIfAborted();
+      const split = evalTaskSplit(item.task);
+      const evidence = await readScoreTrialImages(outputFor(item), { item, record }, split === 'dev', true);
+      const measured = measuredRubricVerdicts(item.task, record.measures, record.outsideChange, evidence);
+      if (verdictReuse && await verdictReuse.hasReusable({
+        task: item.task, runKey: item.runKey, photoIndex: item.photoIndex,
+        source: evidence.source, result: evidence.result, original: evidence.original ?? null,
+        policy: options.agyJudgeOnly ? 'candidate-gemini-only' : 'candidate-dual',
+        mode: !options.agyJudgeOnly && split === 'heldout' ? 'qualification' : 'development',
+        measured,
+      })) return null;
+      return candidateJudge.primeGemini({ ...evidence, task: item.task, runKey: item.runKey, signal: judgeSignal },
+        measured, split, () => quotaStop.observeJudge(item.runKey, 'agy-cli', null));
+    });
+  };
+
   const judgeBatch = async (items: readonly EvalQueueItem[]) => {
     const rows = await readScoreTrials(items, outputFor);
     if (!rows.every(matchesEditedScoreTrial)) throw new Error('A judge batch has a missing or mismatched edit receipt.');
-    const delivered = rows.filter(({ item, record }) => record.resultFile && !record.modelRefusal && !reused.has(item.runKey));
+    const delivered = rows.filter(({ item, record }) =>
+      record.resultFile && !record.modelRefusal && !hasReusableJudgeVerdict(item, record, dualJudgeFor(item)));
     if (!delivered.length) return;
     process.stdout.write(`[eval] Judging ${delivered.length} delivered trial(s) after edit dispatch.\n`);
+    const batchSignal = AbortSignal.any([signals.dispatch, judgeSignal]);
     const result = await runTaskQueue({
-      items: delivered, concurrency, signal: judgeSignal, maxRetriesOnWorkerFailure: 0,
+      items: delivered, concurrency, signal: batchSignal, cancelSignal: judgeSignal, maxRetriesOnWorkerFailure: 0,
       startWorker: async slot => slot, closeWorker: async () => {},
       runItem: async (_worker, row, _slot, signal) => {
         const { item, record } = row;
@@ -3636,7 +3739,7 @@ async function executeEval(
         await writeEvalTrialReceipt(join(out, 'runs', `${item.runKey}.json`), updated, checkpoint.protocolDigest);
       },
     });
-    if (!judgeSignal.aborted && (result.itemErrors.size || result.completedCount !== delivered.length)) {
+    if (!batchSignal.aborted && (result.itemErrors.size || result.completedCount !== delivered.length)) {
       throw new Error('A judge batch did not produce every required verdict.');
     }
   };
@@ -3745,7 +3848,7 @@ async function executeEval(
         ...(pooledBaseline && baselineA ? { stages: {
           ends: stageEnds,
           complete: async (index: number) => {
-            if (judgeSignal.aborted) return 'stop';
+            if (signals.dispatch.aborted || judgeSignal.aborted) return 'stop';
             const items = stages[index]!.groups.flatMap(group => group.photos)
               .filter(item => !heldoutCanaries.has(item.task.id));
             if (options.sharedBaseline) await judgeBatch(items);
@@ -3812,8 +3915,10 @@ async function executeEval(
           },
         } } : options.qualifyHeldout ? { stages: {
           ends: stageEnds, complete: async index => {
-            if (options.sharedBaseline && !judgeSignal.aborted) await judgeBatch(stages[index]!.groups.flatMap(group => group.photos));
-            return judgeSignal.aborted ? 'stop' : 'continue';
+            if (options.sharedBaseline && !signals.dispatch.aborted && !judgeSignal.aborted) {
+              await judgeBatch(stages[index]!.groups.flatMap(group => group.photos));
+            }
+            return signals.dispatch.aborted || judgeSignal.aborted ? 'stop' : 'continue';
           },
         } } : weeklyCanaryCounts ? { stages: {
           ends: [grouped.length, dispatches.length],
@@ -3841,7 +3946,7 @@ async function executeEval(
               const record = await reusable(photo);
               if (!record) continue;
               reused.set(photo.runKey, record);
-              if (verdictReuse && record.resultFile && record.judge && record.judge.error === null && !record.modelRefusal) {
+              if (verdictReuse && record.resultFile && !record.modelRefusal && hasReusableJudgeVerdict(photo, record, dualJudgeFor(photo))) {
                 const split = evalTaskSplit(photo.task);
                 const images = await readScoreTrialImages(outputFor(photo), { item: photo, record }, split === 'dev', true).catch(() => null);
                 if (images) {
@@ -3850,9 +3955,10 @@ async function executeEval(
                     source: images.source, result: images.result, original: images.original ?? null,
                     policy: candidateJudge ? (options.agyJudgeOnly ? 'candidate-gemini-only' : 'candidate-dual') : options.judgeProvider,
                     mode: !options.agyJudgeOnly && Boolean(candidateJudge) && split === 'heldout' ? 'qualification' : 'development',
-                  }, record.judge);
+                  }, record.judge!);
                 }
               }
+              if (options.sharedBaseline) enqueueGeminiWarmup(photo, record);
               if (evalTaskSplit(photo.task) === 'dev') process.stdout.write(`[eval] Reusing verified receipt for ${photo.runKey}.\n`);
             }
             if (photos.every(photo => reused.has(photo.runKey))) return 'skip';
@@ -4001,24 +4107,8 @@ async function executeEval(
         },
         onItemComplete: (records, { photos }, _index, slot) => {
           for (const record of records) {
-            if (geminiWarmup && record.resultFile && !record.modelRefusal && !signals.dispatch.aborted && !judgeSignal.aborted) {
-              const item = photos.find(photo => photo.runKey === record.runKey)!;
-              geminiWarmup.enqueue(record.runKey, async () => {
-                judgeSignal.throwIfAborted();
-                const split = evalTaskSplit(item.task);
-                const evidence = await readScoreTrialImages(outputFor(item), { item, record }, split === 'dev', true);
-                const measured = measuredRubricVerdicts(item.task, record.measures, record.outsideChange, evidence);
-                if (verdictReuse && await verdictReuse.hasReusable({
-                  task: item.task, runKey: item.runKey, photoIndex: item.photoIndex,
-                  source: evidence.source, result: evidence.result, original: evidence.original ?? null,
-                  policy: options.agyJudgeOnly ? 'candidate-gemini-only' : 'candidate-dual',
-                  mode: !options.agyJudgeOnly && split === 'heldout' ? 'qualification' : 'development',
-                  measured,
-                })) return null;
-                return candidateJudge!.primeGemini({ ...evidence, task: item.task, runKey: item.runKey, signal: judgeSignal },
-                  measured, split, () => quotaStop.observeJudge(item.runKey, 'agy-cli', null));
-              });
-            }
+            const item = photos.find(photo => photo.runKey === record.runKey);
+            if (item) enqueueGeminiWarmup(item, record);
             if (evalTaskSplit(photos[0]!.task) === 'dev') {
               const imgUsd = (record.settledImageMicros / 1_000_000).toFixed(4);
               const judgeUsd = ((record.judge?.settledMicros ?? 0) / 1_000_000).toFixed(4);
@@ -4441,6 +4531,23 @@ export async function resolveSharedBaselineOptions(
   };
 }
 
+export async function resolveSharedRegistrationTarget(
+  options: Pick<CliOptions, 'registerMain' | 'resumeEngineRevision'>,
+  mainRevision: string,
+  headRevision: string,
+): Promise<{ readonly registryRevision: string; readonly registrationHead: string }> {
+  if (!options.resumeEngineRevision) {
+    return { registryRevision: mainRevision, registrationHead: headRevision };
+  }
+  try {
+    await runExecFile('git', ['merge-base', '--is-ancestor', options.resumeEngineRevision, mainRevision]);
+  } catch {
+    throw new EvalResumeMismatchError('Cannot resume: --resume-engine-revision must be an ancestor of local main.');
+  }
+  await requireEvaluatorOnlyResume(options.resumeEngineRevision, headRevision);
+  return { registryRevision: options.resumeEngineRevision, registrationHead: options.resumeEngineRevision };
+}
+
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
   if (!options.sharedBaseline) return runWithArtifactRoots(options);
@@ -4450,9 +4557,10 @@ async function main(): Promise<void> {
     return runWithArtifactRoots(await resolveSharedBaselineOptions(options, registryRoot, mainRevision.trim()));
   }
 
-  const registry = sharedBaselineRegistry(registryRoot, mainRevision.trim());
   const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
-  const registration = await registry.begin(options.registerMain, head.trim(), options.budgetLedgerPath!);
+  const { registryRevision, registrationHead } = await resolveSharedRegistrationTarget(options, mainRevision.trim(), head.trim());
+  const registry = sharedBaselineRegistry(registryRoot, registryRevision);
+  const registration = await registry.begin(options.registerMain, registrationHead, options.budgetLedgerPath!);
   try {
     await runWithArtifactRoots({ ...options, baseline: registration.baseline });
     if (!process.exitCode) await registration.publish(join(options.outRoot, 'score.json'));
