@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { groupEvalDispatch, planEvalQueueItems } from './evalPlan';
 import { buildEvalReport } from './report';
-import { parseCliArgs, runTaskQueue } from './run';
+import {
+  classifyHeldoutStartupError, formatHeldoutStartupFailure, parseCliArgs, runEval, runTaskQueue,
+  type HeldoutStartupCheck,
+} from './run';
+import { EvalResumeMismatchError } from './resume';
+import { prepareEvalArtifactRoots } from './splitArtifacts';
 import { matchesScoreTrial, readDevScoreArchive } from './scoreArchive';
 import { compareRubricScores, rubricReceiptDigest, summarizeCohortScores, type RubricObservation } from './score';
 import { evaluateDevLook, heldoutScoreOutcome, MATCHED_DRAFT_MARGIN, planScoreStages, poolScoreBaselines, SCORE_LOOKS, scoreRandom, singleMainBaseline, singleMainHeldoutOutcome } from './sequentialScore';
@@ -383,4 +388,56 @@ it('keeps the next stage closed when its registered prefix has an unrecoverable 
   expect(queue.itemErrors.size).toBe(1);
   expect(complete).not.toHaveBeenCalled();
   expect(ran).toEqual(['first', 'missing-receipt']);
+});
+
+it('reports a closed sanitized error code and check name on held-out startup failures without leaking held-out identifiers', () => {
+  const enoent = Object.assign(
+    new Error("ENOENT: no such file or directory, open '/worktree/tests/fixtures/photos/smb/holdout-fixtures/H11-1.jpg' for task H11 Make a square listing photo data:image/png;base64,AAAA"),
+    { code: 'ENOENT' },
+  );
+  const formatted = formatHeldoutStartupFailure(enoent, 'heldout-fixture-verify');
+  expect(formatted).toBe('Evaluation failed [code=enoent, check=heldout-fixture-verify]. The operator diagnostic is in heldout/error.txt.');
+  for (const forbidden of ['H11', 'H11-1.jpg', 'holdout-fixtures', 'square listing', 'data:image', '/worktree']) {
+    expect(formatted).not.toContain(forbidden);
+  }
+  expect(classifyHeldoutStartupError(new EvalResumeMismatchError('Cannot resume: H12 protocol changed'))).toBe('resume-mismatch');
+  expect(classifyHeldoutStartupError(new Error('--budget-ledger must be inside a private heldout directory (mode 0700).'))).toBe('private-path-violation');
+  expect(classifyHeldoutStartupError(new Error('This scoring run already has reservations.'))).toBe('budget-scope-conflict');
+  expect(classifyHeldoutStartupError(new Error('Commit tracked worktree changes before scoring a revision.'))).toBe('dirty-worktree');
+  expect(classifyHeldoutStartupError(new Error('The archived engine differs from the comparison main revision.'))).toBe('baseline-lineage-mismatch');
+  expect(classifyHeldoutStartupError(new Error('The single main archive differs from the registered protocol or development fixtures.'))).toBe('protocol-mismatch');
+  expect(classifyHeldoutStartupError(new Error('The full fixture digest differs from the archived main cohort.'))).toBe('fixture-digest-mismatch');
+  expect(classifyHeldoutStartupError(new Error('Registered main receipts need both qualification judges.'))).toBe('missing-qualification-judge');
+  expect(classifyHeldoutStartupError(new Error('Held-out baseline receipts are incomplete or differ from score.json.'))).toBe('baseline-receipt-mismatch');
+  expect(classifyHeldoutStartupError(new Error('Task H22: a crop or edit region falls outside the 100 × 100 source holdout-fixtures/H22-1.png.'))).toBe('fixture-validation-failed');
+  const unknown = formatHeldoutStartupFailure(new Error('Unexpected crash on H-frame-square with secret prompt text'), 'heldout-baseline-archive');
+  expect(unknown).toBe('Evaluation failed [code=startup-error, check=heldout-baseline-archive]. The operator diagnostic is in heldout/error.txt.');
+  expect(unknown).not.toContain('H-frame-square');
+  expect(unknown).not.toContain('secret prompt');
+});
+
+it('tracks the exact startup check when a held-out run fails before worker dispatch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'engine-eval-heldout-startup-'));
+  try {
+    const out = join(root, 'fresh', 'heldout');
+    const badLedger = join(root, 'public-ledger.json');
+    const options = parseCliArgs([
+      '--split', 'heldout', '--dry-run', '--out', out, '--budget-ledger', badLedger, '--budget-scope', 'test-scope',
+    ]);
+    const roots = await prepareEvalArtifactRoots(options.outRoot, options.split, false, true);
+    let check: HeldoutStartupCheck = 'private-artifact-roots';
+    let caught: unknown;
+    try {
+      await runEval(options, roots, next => { check = next; });
+    } catch (error) {
+      caught = error;
+    }
+    expect(check).toBe('budget-ledger-access');
+    const sanitized = formatHeldoutStartupFailure(caught, check);
+    expect(sanitized).toBe('Evaluation failed [code=private-path-violation, check=budget-ledger-access]. The operator diagnostic is in heldout/error.txt.');
+    expect(sanitized).not.toContain(root);
+    expect(sanitized).not.toContain('public-ledger');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

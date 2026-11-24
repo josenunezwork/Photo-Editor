@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
@@ -66,7 +67,11 @@ it('selects the fresh fixtures only for held-out runs and resolves them inside t
     photoCounts[task.category] = (photoCounts[task.category] ?? 0) + task.photoPaths.length;
     for (const file of task.photoPaths) {
       expect(file.startsWith(HOLDOUT_FIXTURE_PREFIX)).toBe(true);
-      expect(resolveEvalPhotoPath(file, defaultPhotoRoot)).toBe(resolve('tests/fixtures/photos/smb', file));
+      const localPath = resolve('tests/fixtures/photos/smb', file);
+      const fallbackPath = resolve(defaultPhotoRoot, file);
+      expect(resolveEvalPhotoPath(file, defaultPhotoRoot)).toBe(
+        !existsSync(localPath) && existsSync(fallbackPath) ? fallbackPath : localPath,
+      );
       expect(used.has(basename(file))).toBe(false);
       used.add(basename(file));
     }
@@ -107,5 +112,29 @@ it('rejects the wrong bytes for a saved near miss before worker dispatch', async
     }], dir, dir)).rejects.toThrow('checksum mismatch');
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('prefers worktree holdout fixtures when present and falls back to defaultPhotoRoot in fresh worktrees', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'engine-eval-photo-root-'));
+  try {
+    const worktreeRoot = join(root, 'worktree');
+    const mainRoot = join(root, 'main');
+    const fixture = `${HOLDOUT_FIXTURE_PREFIX}sample-1.jpg`;
+    await mkdir(join(mainRoot, HOLDOUT_FIXTURE_PREFIX), { recursive: true });
+    await writeFile(join(mainRoot, fixture), 'main-bytes');
+    // Fresh worktree has no local holdout copy: fall back to defaultPhotoRoot.
+    expect(resolveEvalPhotoPath(fixture, mainRoot, worktreeRoot)).toBe(resolve(mainRoot, fixture));
+    // Worktree with its own private holdout copy takes precedence over defaultPhotoRoot.
+    await mkdir(join(worktreeRoot, HOLDOUT_FIXTURE_PREFIX), { recursive: true });
+    await writeFile(join(worktreeRoot, fixture), 'worktree-bytes');
+    expect(resolveEvalPhotoPath(fixture, mainRoot, worktreeRoot)).toBe(resolve(worktreeRoot, fixture));
+    // Missing in both roots returns the worktree path for consistent error reporting.
+    const missing = `${HOLDOUT_FIXTURE_PREFIX}missing-1.jpg`;
+    expect(resolveEvalPhotoPath(missing, mainRoot, worktreeRoot)).toBe(resolve(worktreeRoot, missing));
+    // Non-holdout paths always resolve against defaultPhotoRoot.
+    expect(resolveEvalPhotoPath('lockers/example.jpg', mainRoot, worktreeRoot)).toBe(resolve(mainRoot, 'lockers/example.jpg'));
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

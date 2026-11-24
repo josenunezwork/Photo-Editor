@@ -3016,22 +3016,101 @@ function summarizeSharedBudget(snapshot: BudgetLedgerSnapshot, scopePrefix: stri
   };
 }
 
-export async function runEval(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>): Promise<void> {
+export type HeldoutStartupCheck =
+  | 'private-artifact-roots'
+  | 'budget-ledger-access'
+  | 'task-manifest-load'
+  | 'dev-fixture-verify'
+  | 'resume-checkpoint-read'
+  | 'budget-scope-check'
+  | 'git-worktree-check'
+  | 'runtime-tool-check'
+  | 'dev-baseline-archive'
+  | 'heldout-baseline-archive'
+  | 'heldout-fixture-verify'
+  | 'cohort-digest-verify'
+  | 'resume-checkpoint-bind'
+  | 'fresh-comparison-bind'
+  | 'stage-plan'
+  | 'execution';
+
+export type HeldoutStartupErrorCode =
+  | 'enoent'
+  | 'eacces'
+  | 'eexist'
+  | 'private-path-violation'
+  | 'budget-scope-conflict'
+  | 'dirty-worktree'
+  | 'baseline-lineage-mismatch'
+  | 'protocol-mismatch'
+  | 'fixture-digest-mismatch'
+  | 'baseline-receipt-mismatch'
+  | 'missing-qualification-judge'
+  | 'fixture-validation-failed'
+  | 'resume-mismatch'
+  | 'startup-error';
+
+/** Maps a held-out startup failure to a closed error code without exposing paths, task text, or image data. */
+export function classifyHeldoutStartupError(error: unknown): HeldoutStartupErrorCode {
+  if (error instanceof EvalResumeMismatchError) return 'resume-mismatch';
+  const errnoCode = typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined;
+  if (errnoCode === 'ENOENT') return 'enoent';
+  if (errnoCode === 'EACCES' || errnoCode === 'EPERM') return 'eacces';
+  if (errnoCode === 'EEXIST') return 'eexist';
+  const message = error instanceof Error ? error.message : String(error);
+  if (/private heldout|private regular file|private evaluation directory|private baseline directory|outside heldout/i.test(message)) {
+    return 'private-path-violation';
+  }
+  if (/already has reservations|exceeded its reservation|budget ledger is missing|unsettled reservations/i.test(message)) {
+    return 'budget-scope-conflict';
+  }
+  if (/Commit tracked worktree changes/i.test(message)) return 'dirty-worktree';
+  if (/archived engine differs from the comparison main|merge-base/i.test(message)) return 'baseline-lineage-mismatch';
+  if (/full fixture digest differs|fixture digest differs|cohortDigest/i.test(message)) return 'fixture-digest-mismatch';
+  if (/registered protocol|protocol-matched main archives/i.test(message)) return 'protocol-mismatch';
+  if (/need both qualification judges/i.test(message)) return 'missing-qualification-judge';
+  if (/receipts are incomplete|does not match its planned trial|does not match its saved images|replay evidence is missing|replay binding|complete score\.json archive/i.test(message)) {
+    return 'baseline-receipt-mismatch';
+  }
+  if (/checksum mismatch|different dimensions|falls outside|invalid measurement thresholds|primary follow-up measure|needs --near-miss-root/i.test(message)) {
+    return 'fixture-validation-failed';
+  }
+  if (/Cannot resume:|Existing trial receipts have no protocol checkpoint/i.test(message)) return 'resume-mismatch';
+  return 'startup-error';
+}
+
+/** Formats a closed stderr diagnostic for held-out failures so operators can diagnose without opening heldout/. */
+export function formatHeldoutStartupFailure(error: unknown, check: HeldoutStartupCheck): string {
+  const code = classifyHeldoutStartupError(error);
+  return `Evaluation failed [code=${code}, check=${check}]. The operator diagnostic is in heldout/error.txt.`;
+}
+
+export async function runEval(
+  options: CliOptions,
+  roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>,
+  onStartupCheck?: (check: HeldoutStartupCheck) => void,
+): Promise<void> {
   const signals = watchEvalSignals();
   try {
-    await runEvalWithSignals(options, roots, signals);
+    await runEvalWithSignals(options, roots, signals, onStartupCheck);
   } finally {
     signals.close();
   }
 }
 
-async function runEvalWithSignals(options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>, signals: EvalSignals) {
+async function runEvalWithSignals(
+  options: CliOptions,
+  roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>,
+  signals: EvalSignals,
+  onStartupCheck?: (check: HeldoutStartupCheck) => void,
+) {
   const ledgerRoot = roots.heldout ?? roots.dev;
   const checkpointPath = join(ledgerRoot, EVAL_CHECKPOINT);
   await withCrossProcessFileLock(checkpointPath, async () => {
+    onStartupCheck?.('budget-ledger-access');
     const budgetLedgerPath = !options.budgetLedgerPath ? join(ledgerRoot, 'budget-ledger.json')
       : roots.heldout ? await assertPrivateEvalLedger(options.budgetLedgerPath) : options.budgetLedgerPath;
-    const run = () => executeEval(options, roots, signals, checkpointPath, budgetLedgerPath);
+    const run = () => executeEval(options, roots, signals, checkpointPath, budgetLedgerPath, onStartupCheck);
     if (options.budgetLedgerPath) {
       await withCrossProcessFileLock(`${budgetLedgerPath}.scope-${options.budgetScope ?? 'unscoped'}`, run);
     } else {
@@ -3042,9 +3121,10 @@ async function runEvalWithSignals(options: CliOptions, roots: Awaited<ReturnType
 
 async function executeEval(
   options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>, signals: EvalSignals,
-  checkpointPath: string, budgetLedgerPath: string,
+  checkpointPath: string, budgetLedgerPath: string, onStartupCheck?: (check: HeldoutStartupCheck) => void,
 ): Promise<void> {
   // Qualification reads the full manifest to validate the saved baseline, then schedules only fresh trials.
+  onStartupCheck?.('task-manifest-load');
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.qualifyHeldout ? 'all' : options.split);
   const registered = options.score || options.canary;
   const sequential = !options.canary && !options.qualifyHeldout && (options.baselineNoise !== null || options.singleMain);
@@ -3071,11 +3151,14 @@ async function executeEval(
   const privateScratch = roots.heldout ? join(roots.heldout, 'scratch') : undefined;
   const plannedTasks = [...new Set(plannedItems.map(item => item.task))];
   const devTasks = [...new Set(devArchiveItems.map(item => item.task))];
+  onStartupCheck?.(sequential || options.canary || options.qualifyHeldout ? 'dev-fixture-verify' : 'heldout-fixture-verify');
   await verifyEvalTaskFixtures(sequential || options.canary || options.qualifyHeldout ? devTasks : plannedTasks,
     taskFile.defaultPhotoRoot, options.nearMissRoot);
 
   const recordPath = (item: EvalQueueItem) => join(outputFor(item), 'runs', `${item.runKey}.json`);
+  onStartupCheck?.('resume-checkpoint-read');
   const previousCheckpoint = await readEvalCheckpoint(checkpointPath);
+  onStartupCheck?.('budget-scope-check');
   if (previousCheckpoint && !await evalPathExists(budgetLedgerPath)) {
     throw new Error('Cannot resume: the checkpoint budget ledger is missing.');
   }
@@ -3091,6 +3174,7 @@ async function executeEval(
   if (previousCheckpoint?.providerOverage || initialEntries.some(entry => entry.kind !== 'judge' && (entry.settledMicros ?? 0) > entry.holdMicros)) {
     throw new Error('An image charge exceeded its reservation. This budget scope cannot dispatch further trials.');
   }
+  onStartupCheck?.('git-worktree-check');
   const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
   let scoreIdentity: Pick<EvalScore, 'version' | 'revision' | 'protocol' | 'cohortDigest'> | null = null;
   let baseline: EvalScore | undefined;
@@ -3117,6 +3201,7 @@ async function executeEval(
     if (options.framingMain || options.removalMain || (options.extendedCohorts && !options.baselineNoise && !options.singleMain)) {
       await requireMainBaseline(head.trim(), comparisonMain, true);
     }
+    onStartupCheck?.('runtime-tool-check');
     const { stdout: image } = await runExecFile('docker', ['image', 'inspect', '--format', '{{.Id}}', options.dockerImage!]);
     const { stdout: codex } = await runExecFile('codex', ['--version']);
     const protocolFields = {
@@ -3131,6 +3216,7 @@ async function executeEval(
       ...(options.evaluateLocalSkills ? { localSkills: 'evaluation' } : {}),
       ...(options.boundedVerifier ? { boundedVerifier: true } : {}) });
     const digestTasks = (rows: readonly EvalTaskDefinition[]) => scoreCohortDigest(rows, taskFile.defaultPhotoRoot, options.nearMissRoot);
+    onStartupCheck?.('dev-baseline-archive');
     devCohortDigest = await digestTasks(devTasks);
     if (options.singleMain) {
       baselineA = await readDevScoreArchive(options.baseline!, baselineDev);
@@ -3138,14 +3224,19 @@ async function executeEval(
       if (baselineA.protocol !== baselineProtocol || baselineA.devCohortDigest !== devCohortDigest) {
         throw new Error('The single main archive differs from the registered protocol or development fixtures.');
       }
+      onStartupCheck?.('git-worktree-check');
       await requireMainBaseline(baselineA.revision, comparisonMain, true);
       if (options.qualifyHeldout) {
+        onStartupCheck?.('heldout-baseline-archive');
         const evidence = await readEmbeddedHeldoutBaseline(baselineA, heldoutItems);
         freshMainTrials = evidence.trials;
+        onStartupCheck?.('heldout-fixture-verify');
         await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
+        onStartupCheck?.('cohort-digest-verify');
         if (await digestTasks(plannedTasks) !== baselineA.cohortDigest) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
         }
+        onStartupCheck?.('heldout-baseline-archive');
         baselineRubric = await scoreHeldoutBaselineConsensus(evidence, heldoutItems);
         plannedItems = heldoutItems;
       } else {
@@ -3183,28 +3274,36 @@ async function executeEval(
       if (!options.qualifyHeldout) devTierCounts = devTierRegistry(standardDev);
       if (options.canary) {
         if (baselineA.revision !== DEV_TIER_BASELINE_REVISION) throw new Error('Use the frozen baseline pair for the weekly canary check.');
+        onStartupCheck?.('heldout-baseline-archive');
         weeklyCanaryCounts = new Map([...devTierCounts!, ...await readHeldoutTaskPassCounts(
           options.heldoutGeminiReplay!, heldoutItems, baselineA, baselineB)]);
         const ids = canaryTaskIds(weeklyCanaryCounts);
         const tasks = plannedTasks.filter(task => ids.has(task.id));
+        onStartupCheck?.('heldout-fixture-verify');
         await verifyEvalTaskFixtures(tasks.filter(task => evalTaskSplit(task) === 'heldout'), taskFile.defaultPhotoRoot, options.nearMissRoot);
+        onStartupCheck?.('cohort-digest-verify');
         if (await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) !== baselineA.cohortDigest) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
         }
         plannedItems = archiveItems.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
         confirmationItems = planEvalQueueItems(tasks, { ...options, repeats: null, runTag: CANARY_CONFIRM_TAG });
       } else if (options.qualifyHeldout) {
+        onStartupCheck?.('git-worktree-check');
         await requireMainBaseline(baselineA.revision, comparisonMain, options.extendedCohorts);
+        onStartupCheck?.('heldout-baseline-archive');
         const evidence = await readHeldoutBaselineEvidence(options.heldoutGeminiReplay, heldoutItems, baselineA, baselineB);
         heldoutCanaries = canaryTaskIds(evidence.counts);
         freshMainTrials = evidence.main.trials;
         freshComparisonTrials = evidence.comparison.trials;
         heldoutItems = heldoutItems.filter(item => !heldoutCanaries.has(item.task.id));
         if (!heldoutItems.length) throw new Error('No fresh trials remain after excluding canaries.');
+        onStartupCheck?.('heldout-fixture-verify');
         await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
+        onStartupCheck?.('cohort-digest-verify');
         if (await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) !== baselineA.cohortDigest) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
         }
+        onStartupCheck?.('heldout-baseline-archive');
         baselineRubric = await scoreHeldoutBaselineConsensus(evidence.main, heldoutItems);
         plannedItems = heldoutItems;
       } else {
@@ -3232,6 +3331,7 @@ async function executeEval(
     }
   }
   const { attachUri, force: _force, ...resumeOptions } = options;
+  onStartupCheck?.('resume-checkpoint-bind');
   const devFixtureDigest = devCohortDigest ?? await scoreCohortDigest(devTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
   const files = [options.baseline, options.baselineNoise, ...(options.framingBaselines ?? []), ...(options.removalBaselines ?? [])];
   let checkpoint = bindEvalCheckpoint(previousCheckpoint, {
@@ -3276,11 +3376,9 @@ async function executeEval(
   const initialSnapshot = await budget.closeAttempt(orphaned);
   checkpoint = checkpointEvalProgress(checkpoint, new Set(checkpoint.completedTrialIds), scoped(initialSnapshot), initialSnapshot.settledMicros);
   await saveCheckpoint();
+  onStartupCheck?.('fresh-comparison-bind');
   if (options.qualifyHeldout || options.canary) await bindFreshComparison();
-  process.stdout.write(
-    `[eval] PID ${process.pid}. Planned ${plannedItems.length} photo trial(s) (${options.inFlight === null ? `concurrency=${options.concurrency}` : `in-flight=${options.inFlight}, one worker`}). Mode: ${options.dryRun ? 'offline' : 'live'}. Budget: $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
-  );
-
+  onStartupCheck?.('stage-plan');
   const devItems = plannedItems.filter(item => evalTaskSplit(item.task) === 'dev');
   const makeRuns = (root: string) => root === roots.heldout ? privateEvalDirectory(join(root, 'runs'))
     : mkdir(join(root, 'runs'), { recursive: true });
@@ -3298,6 +3396,10 @@ async function executeEval(
     : devStages;
   const dispatches = sequential || options.qualifyHeldout ? stages.flatMap(stage => stage.groups)
     : [...grouped, ...groupEvalDispatch(confirmationItems)];
+  onStartupCheck?.('execution');
+  process.stdout.write(
+    `[eval] PID ${process.pid}. Planned ${plannedItems.length} photo trial(s) (${options.inFlight === null ? `concurrency=${options.concurrency}` : `in-flight=${options.inFlight}, one worker`}). Mode: ${options.dryRun ? 'offline' : 'live'}. Budget: $${(budget.capMicros / 1_000_000).toFixed(2)} cap.\n`,
+  );
   let stageEnd = 0;
   const stageEnds = stages.map(stage => stageEnd += stage.groups.length);
   const looks: ReturnType<typeof evaluateDevLook>[] = [];
@@ -4011,6 +4113,7 @@ async function main(): Promise<void> {
   const signals = watchEvalSignals();
   const previousTmpDir = process.env.TMPDIR;
   let roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>> | undefined;
+  let startupCheck: HeldoutStartupCheck = 'private-artifact-roots';
   try {
     roots = await prepareEvalArtifactRoots(options.outRoot, options.split, options.score || options.canary, true);
     if (roots.heldout) {
@@ -4018,12 +4121,12 @@ async function main(): Promise<void> {
       await privateEvalDirectory(scratch);
       process.env.TMPDIR = scratch;
     }
-    await runEvalWithSignals(options, roots, signals);
+    await runEvalWithSignals(options, roots, signals, check => { startupCheck = check; });
   } catch (error) {
     if (!roots?.heldout) throw error;
     const message = error instanceof Error ? error.message : String(error);
     await writeFile(join(roots.heldout, 'error.txt'), message + '\n', { mode: 0o600 });
-    throw new Error('Evaluation failed. The operator diagnostic is in heldout/error.txt.');
+    throw new Error(formatHeldoutStartupFailure(error, startupCheck));
   } finally {
     signals.close();
     if (roots?.heldout) {
