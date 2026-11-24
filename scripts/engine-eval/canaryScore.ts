@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CALIBRATION_MODELS, parseCalibrationChecks, type CalibrationCheck } from './calibrationJudge';
-import { hasQualificationEvidence } from './candidateJudge';
+import { hasQualificationEvidence, hasSingleJudgeGeminiEvidence } from './candidateJudge';
 import type { EvalQueueItem } from './evalPlan';
 import { applyArchiveMeasurements } from './measuredRubric';
 import type { EvalReportTrial } from './report';
@@ -21,7 +21,7 @@ async function readPrivateJson(path: string): Promise<unknown> {
   return JSON.parse(await readFile(await resolvePrivateEvalFile(path, 'Held-out baseline evidence'), 'utf8')) as unknown;
 }
 
-async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiPath: string | null) {
+async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiPath: string | null, singleJudgeGemini = false) {
   const root = await realpath(join(dirname(arm.scoreFile), 'heldout'));
   if (root !== join(dirname(arm.scoreFile), 'heldout') || ((await stat(root)).mode & 0o077) !== 0
     || await realpath(join(root, 'runs')) !== join(root, 'runs')) {
@@ -36,14 +36,18 @@ async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiP
   const gemini = new Set<string>();
   const geminiChecks = new Map<string, readonly CalibrationCheck[]>();
   if (geminiPath === null) {
-    if (!trials.every(hasQualificationEvidence)) throw new Error('Registered main receipts need both qualification judges.');
+    if (!trials.every(singleJudgeGemini ? hasSingleJudgeGeminiEvidence : hasQualificationEvidence)) {
+      throw new Error(singleJudgeGemini
+        ? 'Registered Neon main receipts need single-judge Gemini verdicts.'
+        : 'Registered main receipts need both qualification judges.');
+    }
     const solPass = new Set<string>();
     for (const { item, record } of trials) {
       const evidence = record.judge?.candidateEvidence;
       if (!record.resultFile || record.modelRefusal || !evidence) continue;
       const passes = (call: typeof evidence.sol) => evidence.measures.every(check => check.pass)
         && (call?.checks.every(check => check.label === 'pass') ?? true);
-      if (passes(evidence.sol)) solPass.add(item.runKey);
+      if (!singleJudgeGemini && passes(evidence.sol)) solPass.add(item.runKey);
       if (passes(evidence.gemini)) gemini.add(item.runKey);
     }
     return { solPass, gemini, geminiChecks, trials, root, embeddedConsensus: true };
@@ -122,11 +126,11 @@ export async function readHeldoutBaselineEvidence(
   return { counts, main: arms[0], comparison: arms[1] };
 }
 
-export async function readEmbeddedHeldoutBaseline(arm: Arm, items: readonly EvalQueueItem[]) {
+export async function readEmbeddedHeldoutBaseline(arm: Arm, items: readonly EvalQueueItem[], singleJudgeGemini = false) {
   if (!items.length || items.some(item => evalTaskSplit(item.task) !== 'heldout')) {
     throw new Error('Private qualification requires the complete held-out trial keys.');
   }
-  return readHeldoutArm(arm, items, null);
+  return readHeldoutArm(arm, items, null, singleJudgeGemini);
 }
 
 export async function scoreHeldoutBaselineConsensus(

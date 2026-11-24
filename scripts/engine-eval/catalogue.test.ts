@@ -101,6 +101,54 @@ if (args[0] === '--version') {
   expect(result.receipt).toMatchObject({ count: 10, written: 9, needsCheck: 1, providerRequests: 0 });
 });
 
+it('authors a catalogue method over agy-cli ACP with inline PNG samples and zero Codex calls', async () => {
+  const input = await sampleSet();
+  const { definition } = await handBuiltMethodVersion({
+    name: 'Studio', request: input.task.prompt, size: { width: 160, height: 160 },
+    margin: 0.1, background: '#ffffff', shadow: 'remove',
+  });
+  const executable = join(input.out, '..', 'agy-fixture');
+  await writeFile(executable, `#!${process.execPath}
+const assert = require('node:assert/strict');
+const readline = require('node:readline');
+const args = process.argv.slice(2);
+if (args[0] === '--version') {
+  console.log('1.5.16');
+  process.exit(0);
+}
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', line => {
+  if (!line.trim()) return;
+  const req = JSON.parse(line);
+  if (req.method === 'initialize') {
+    console.log(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { protocolVersion: 1 } }));
+  } else if (req.method === 'session/new') {
+    console.log(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { sessionId: 'sess-cat' } }));
+  } else if (req.method === 'session/set_model' || req.method === 'session/set_config_option') {
+    console.log(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: {} }));
+  } else if (req.method === 'session/prompt') {
+    const images = req.params.prompt.filter(block => block.type === 'image');
+    assert.equal(images.length, 3);
+    for (const image of images) assert.equal(image.mimeType, 'image/png');
+    console.log(JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'session/update',
+      params: { sessionId: 'sess-cat', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(JSON.stringify(definition))} } } },
+    }));
+    console.log(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: { stopReason: 'end_turn' } }));
+    rl.close();
+  }
+});
+`, { mode: 0o700 });
+  const result = await runEvalCatalogueSet({
+    ...input,
+    route: { provider: 'agy-cli', model: 'gemini-4-neon-low', executable, timeoutMs: 60_000 },
+    signal: new AbortController().signal,
+  });
+  expect(result.authorCalls).toBe(1);
+  expect(result.receipt).toMatchObject({ count: 10, written: 9, needsCheck: 1, providerRequests: 0 });
+});
+
 it('authors one look and resumes mixed-aspect photos after a partial run, sending only the segmentation refusal to the exception runner', async () => {
   const input = await sampleSet();
   const { definition } = await handBuiltMethodVersion({

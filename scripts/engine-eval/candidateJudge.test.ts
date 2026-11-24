@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { CALIBRATION_MODELS, readAgyCalibrationAnswer } from './calibrationJudge';
-import { createCandidateJudge, hasQualificationEvidence, judgeCandidateResult } from './candidateJudge';
+import { createCandidateJudge, hasQualificationEvidence, hasSingleJudgeGeminiEvidence, judgeCandidateResult } from './candidateJudge';
 import { CODEX_JUDGE_MODEL, type JudgeInput } from './judge';
 import { judgeCacheIdentity } from './judgeCache';
 import { loadEvalTaskSelection } from './tasks';
@@ -111,4 +111,27 @@ it('uses the prepared Gemini vote only for identical visual score evidence', asy
   expect(evaluation).toMatchObject({ overallPass: true, inputTokens: 120, candidateEvidence: { sol: null } });
   const differentResult = { ...input, result: { ...input.result, data: new Uint8Array([0, 0, 0, 255]) } };
   await expect(judge(differentResult, measured, 'dev', vi.fn(), prepared)).rejects.toThrow('differs from the score evidence');
+});
+
+it('validates single-judge Gemini verdicts without weakening dual-judge qualification', async () => {
+  const input = await badge();
+  const measured = [{ id: input.task.rubric[0]!.id, pass: true, reason: 'measured' }];
+  const single = await judgeCandidateResult(input, measured, 'development', {
+    gemini: call(CALIBRATION_MODELS['agy-cli'], {}),
+    sol: vi.fn(),
+  }, true);
+  const baseRecord = { resultFile: 'runs/T6__r1/result.png', judge: single } as unknown as EvalTaskRunRecord;
+  const trial = {
+    item: { task: input.task, photoIndex: 0, runTag: 'r1', runKey: 'T6__r1' },
+    record: baseRecord,
+  };
+  expect(hasSingleJudgeGeminiEvidence(trial)).toBe(true);
+  expect(hasQualificationEvidence(trial)).toBe(false);
+  expect(hasSingleJudgeGeminiEvidence({
+    ...trial,
+    record: {
+      ...baseRecord,
+      judge: { ...single, candidateEvidence: { ...single.candidateEvidence!, sol: single.candidateEvidence!.gemini } },
+    },
+  })).toBe(false);
 });
