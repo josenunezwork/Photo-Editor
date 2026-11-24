@@ -20,12 +20,12 @@ import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 
 const origin = 'http://127.0.0.1:6242';
 const token = 'a'.repeat(64);
-const goal = 'Remove the bottom-right badge and frame the product square.';
+const goal = 'Center the locker cleanly inside a balanced square frame for the storefront.';
 const operations = [
-  { kind: 'remove-corner-mark', parameters: { corner: 'bottom-right' } },
   { kind: 'frame', parameters: { width: 900, height: 900, square: true, margin: 0.1, marginPixels: 0 } },
 ] as const;
 const compound = { kind: 'operation-plan', operations } as const;
+const partialGoal = 'Remove the red sticker and center the locker cleanly inside a square frame.';
 const cannot = { kind: 'operation-cannot' } as const;
 const question = { kind: 'question', question: 'Which color?', options: [] } as const;
 const size = { width: 800, height: 600 };
@@ -166,14 +166,19 @@ describe('operation planner admission', () => {
     expect(run.imageEdit).not.toHaveBeenCalled();
   });
 
-  it('keeps the consented overview at planner resolution and excludes unavailable operations', () => {
+  it('keeps the consented overview at planner resolution and excludes unavailable or gated-off operations', () => {
     const parsed = parseGeneralImageModelRequest(request)!;
     const contract = prepareGeneralImageModelContract(parsed);
     expect(contract.previews[0]?.metadata).toContain(`"width":${GENERAL_IMAGE_OPERATION_PREVIEW_EDGE}`);
     expect(JSON.stringify(contract.schema)).not.toContain('replace-logo');
     expect(JSON.stringify(contract.schema)).not.toContain('straighten');
+    expect(JSON.stringify(contract.schema)).not.toContain('remove-corner-mark');
     expect(validateGeneralImageModelProposal({ proposal: compound }, parsed)).toEqual(compound);
-    expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'operation-plan', operations: [operations[1]] } }, parsed)).toThrow();
+    const partialRequest = parseGeneralImageModelRequest({ ...request, goal: partialGoal,
+      operationScene: { ...request.operationScene!, markRemoval: true as const } })!;
+    expect(() => validateGeneralImageModelProposal({ proposal: compound }, partialRequest)).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: { kind: 'operation-plan',
+      operations: [{ kind: 'remove-corner-mark', parameters: { corner: 'bottom-right' } }] } }, { ...parsed, goal: 'Remove the old logo badge.' })).toThrow();
     expect(() => validateGeneralImageModelProposal({ proposal: compound }, { ...parsed, operationScene: undefined })).toThrow();
     expect(parseGeneralImageModelRequest({ ...request, shareEvidence: false })).toBeNull();
     expect(parseGeneralImageModelRequest({ ...request, previews: [{ ...request.previews[0], width: GENERAL_IMAGE_OPERATION_PREVIEW_EDGE + 1 }] })).toBeNull();
@@ -192,10 +197,10 @@ describe('operation planner admission', () => {
   });
 
   it('refuses an unconsented scene before dispatch and a partial reply after dispatch', async () => {
-    const run = await setup({ kind: 'operation-plan', operations: [operations[1]] });
+    const run = await setup(compound);
     expect((await run.turn({ ...request, shareEvidence: false })).ok).toBe(false);
     expect(run.propose).not.toHaveBeenCalled();
-    const partial = await run.turn(request);
+    const partial = await run.turn({ ...request, goal: partialGoal, operationScene: { ...request.operationScene!, markRemoval: true as const } });
     expect(partial.status).toBe(422);
     expect(await partial.json()).toMatchObject({ reason: 'invalid-proposal', receipt: { taskId: request.taskId } });
     expect(run.imageEdit).not.toHaveBeenCalled();

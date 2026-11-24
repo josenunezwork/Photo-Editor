@@ -151,6 +151,20 @@ export function generalImageVerificationFindings(
   return { gating, advisory };
 }
 
+/** True when at least one check in this verification request is calibrated to gate Ready or repair. */
+export function generalImageVerificationScopeHasGatingCheck(
+  request: Pick<GeneralImageModelRequest, 'goal' | 'userDirections' | 'verification'>,
+  scope: string,
+  calibration = GENERAL_IMAGE_VERIFIER_CALIBRATION,
+): boolean {
+  return generalImageVerificationRubric(request).some(({ id }) => {
+    const key = `${scope}/${id}`;
+    const proof = Object.hasOwn(calibration, key) ? calibration[key] : undefined;
+    return proof !== undefined && proof.consensus >= GENERAL_IMAGE_VERIFIER_MIN_CONSENSUS
+      && proof.matched <= proof.consensus && proof.matched / proof.consensus >= GENERAL_IMAGE_VERIFIER_AGREEMENT;
+  });
+}
+
 export function reconcileBoundedVerification(
   verdict: Extract<GeneralImageProposal, { kind: 'critique' }>, issues: readonly string[],
 ): Extract<GeneralImageProposal, { kind: 'critique' }> {

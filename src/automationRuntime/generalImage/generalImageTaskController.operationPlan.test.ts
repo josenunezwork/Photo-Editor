@@ -15,12 +15,12 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam3
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
-const compoundGoal = 'Remove the bottom-right badge and frame the product square.';
+const framingGoal = 'Center the locker cleanly inside a balanced square frame for the storefront.';
 const operations = [
-  { kind: 'remove-corner-mark', parameters: { corner: 'bottom-right' } },
   { kind: 'frame', parameters: { width: 0, height: 0, square: true, margin: 0.1, marginPixels: 0 } },
 ] as const;
-const compound = { kind: 'operation-plan', operations } as const;
+const framingPlan = { kind: 'operation-plan', operations } as const;
+const partialGoal = 'Remove the red sticker and center the locker cleanly inside a square frame for the storefront.';
 const oldRoute = { kind: 'finish', outcome: 'unsupported', summary: 'Legacy route.', unmet: [] } as const;
 const mark = { kind: 'remove-mark', parameters: { left: 3850, top: 3900, right: 4850, bottom: 4900 } } as const;
 const markPlan = { kind: 'operation-plan', operations: [mark] } as const;
@@ -31,7 +31,8 @@ const accept = (request: GeneralImageModelRequest): GeneralImageProposal =>
 
 function fixture(reply: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal>, followup = false, removal = false,
   review: (request: GeneralImageModelRequest) => GeneralImageProposal | Promise<GeneralImageProposal> = accept,
-  glassPaneCount?: NonNullable<GeneralImageWorkerPort['glassPaneCount']>) {
+  glassPaneCount?: NonNullable<GeneralImageWorkerPort['glassPaneCount']>,
+  extraOptions: Partial<import('./generalImageTaskController').GeneralImageTaskControllerOptions> = {}) {
   const propose = vi.fn(generalImageTestImplementation(async request => request.operationScene ? reply(request) : request.role === 'critic' ? review(request) : oldRoute));
   const worker: GeneralImageWorkerPort = {
     status: vi.fn<GeneralImageWorkerPort['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', operationPlan: true,
@@ -54,9 +55,9 @@ function fixture(reply: (request: GeneralImageModelRequest) => GeneralImagePropo
     }
     return encodeGeneralImagePixels(target.width, target.height, output)!;
   });
-  const create = () => createGeneralImageTaskController(worker, canvas, { onRetainedFrame, upscale });
+  const create = () => createGeneralImageTaskController(worker, canvas, { onRetainedFrame, upscale, ...extraOptions });
   const controller = followup ? createGeneralImageFollowupController(create, canvas) : create();
-  const start = (goal: string, restrictions = {}) => controller.start({ goal, assets: [operationTestPhoto(true)], sourceKey: null,
+  const start = (goal: string, restrictions = {}) => controller.start({ goal, assets: [operationTestPhoto(false)], sourceKey: null,
     binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews: true, maxImageCostMicros: 0,
     maxModelCostMicros: 100_000, ...restrictions });
   return { controller, worker, propose, publish, onRetainedFrame, upscale, start, readOperationCrop };
@@ -64,9 +65,20 @@ function fixture(reply: (request: GeneralImageModelRequest) => GeneralImagePropo
 
 const glassBankGoal = 'Make the objects in all the display case windows look like they are behind real glass.';
 
-it('stops on a measured multi-pane glass request and leaves nothing for Keep to publish', async () => {
+it('keeps up-front glass stop disabled by default so multi-pane glass requests proceed to the ordinary route', async () => {
   const measure = vi.fn(async () => 8);
-  const run = fixture(() => compound, false, false, accept, measure);
+  const run = fixture(() => framingPlan, false, false, accept, measure);
+  await run.start(glassBankGoal);
+  expect(measure).not.toHaveBeenCalled();
+  expect(run.propose).toHaveBeenCalledOnce();
+  expect(run.propose.mock.calls[0]![0].operationScene).toBeUndefined();
+  expect(run.controller.getSnapshot().summary).toBe(oldRoute.summary);
+  run.controller.dispose();
+});
+
+it('stops on a measured multi-pane glass request when upFrontGlassStop is opted in and leaves nothing for Keep to publish', async () => {
+  const measure = vi.fn(async () => 8);
+  const run = fixture(() => framingPlan, false, false, accept, measure, { upFrontGlassStop: true });
   await run.start(glassBankGoal);
   expect(measure).toHaveBeenCalledOnce();
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', modelCalls: 0, candidates: [],
@@ -86,9 +98,9 @@ it.each([
   [glassBankGoal, 1, true, true],
   [glassBankGoal, null, true, true],
   [glassBankGoal, 8, false, false],
-] as const)('keeps the ordinary route for %s with count %s and sharing %s', async (goal, count, sharePreviews, measures) => {
+] as const)('keeps the ordinary route for %s with count %s and sharing %s when upFrontGlassStop is opted in', async (goal, count, sharePreviews, measures) => {
   const measure = vi.fn(async () => count);
-  const run = fixture(() => ({ kind: 'operation-cannot' }), false, false, accept, measure);
+  const run = fixture(() => ({ kind: 'operation-cannot' }), false, false, accept, measure, { upFrontGlassStop: true });
   await run.start(goal, { sharePreviews });
   expect(measure).toHaveBeenCalledTimes(Number(measures));
   expect(run.propose).toHaveBeenCalled();
@@ -96,10 +108,10 @@ it.each([
   run.controller.dispose();
 });
 
-it('discards a pane count that returns after Stop', async () => {
+it('discards a pane count that returns after Stop when upFrontGlassStop is opted in', async () => {
   let finish!: (count: number) => void;
   const measure = vi.fn(() => new Promise<number>(resolve => { finish = resolve; }));
-  const run = fixture(() => compound, false, false, accept, measure);
+  const run = fixture(() => framingPlan, false, false, accept, measure, { upFrontGlassStop: true });
   const started = run.start(glassBankGoal);
   await vi.waitFor(() => expect(measure).toHaveBeenCalledOnce());
   run.controller.stop();
@@ -111,15 +123,33 @@ it('discards a pane count that returns after Stop', async () => {
   run.controller.dispose();
 });
 
+it.each([
+  'Remove the old logo badge. Keep the locker as it is.',
+  'Remove the red promotional text. Keep the mailbox unchanged.',
+  'Make this locker dark blue. Keep everything else the same.',
+  'Ground the full locker base with a subtle contact shadow and blend the cutout seam into the concrete.',
+  'Isolate the blue locker bank on pure white.',
+  'Brighten only the product. Leave the background unchanged.',
+  'Remove the bottom-right badge and frame the product square.',
+])('skips the typed-plan turn for gated-off family request: %s', async goal => {
+  const run = fixture(() => framingPlan, false, true);
+  await run.start(goal, { assets: [operationTestPhoto(true)] });
+  expect(run.propose).toHaveBeenCalledOnce();
+  expect(run.propose.mock.calls[0]![0].operationScene).toBeUndefined();
+  expect(run.controller.getSnapshot().summary).toBe(oldRoute.summary);
+  expect(run.onRetainedFrame).not.toHaveBeenCalled();
+  run.controller.dispose();
+});
+
 it('shows a keepable draft before one routine critic decides whether it is ready', async () => {
   let complete!: (proposal: GeneralImageProposal) => void;
-  const run = fixture(() => compound, false, false, () => new Promise(resolve => { complete = resolve; }));
+  const run = fixture(() => framingPlan, false, false, () => new Promise(resolve => { complete = resolve; }));
   const status = await run.worker.status(new AbortController().signal);
   vi.mocked(run.worker.status).mockResolvedValue({ ...status, qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } });
-  const started = run.start(compoundGoal);
+  const started = run.start(framingGoal);
   await vi.waitFor(() => expect(run.propose).toHaveBeenCalledTimes(2));
   expect(run.propose).toHaveBeenNthCalledWith(1, expect.objectContaining({
-    operationScene: expect.objectContaining({ corners: ['bottom-right'] }), role: 'planner', shareEvidence: true,
+    operationScene: expect.objectContaining({ backdrop: 'plain' }), role: 'planner', shareEvidence: true,
     previews: [expect.objectContaining({ role: 'source' })],
   }), expect.any(AbortSignal));
   const [request] = run.propose.mock.calls[0]!;
@@ -144,13 +174,13 @@ it('shows a keepable draft before one routine critic decides whether it is ready
 });
 
 it('uses the negotiated larger critic overviews for a measured draft on a different grid', async () => {
-  const run = fixture(() => compound);
-  const base = operationTestPhoto(true);
+  const run = fixture(() => framingPlan);
+  const base = operationTestPhoto(false);
   const pixels = await run.upscale(base, { width: 640, height: 600 });
   const status = await run.worker.status(new AbortController().signal);
   vi.mocked(run.worker.status).mockResolvedValue({ ...status, namedContinuation: true,
     qualityEvidence: { version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, ready: true } });
-  await run.start(compoundGoal, { assets: [{ ...base, ...pixels }] });
+  await run.start(framingGoal, { assets: [{ ...base, ...pixels }] });
   const [planner, critic] = run.propose.mock.calls.map(([request]) => request);
   expect(planner?.operationScene?.working).toEqual({ width: 640, height: 600 });
   expect(critic?.previews).toEqual([
@@ -166,8 +196,8 @@ it('uses the negotiated larger critic overviews for a measured draft on a differ
 
 it('passes a cited defect to the existing planner without marking the draft ready', async () => {
   const issue = 'The replacement has a visible rim.';
-  const run = fixture(() => compound, false, false, () => ({ kind: 'critique', verdict: 'revise', summary: 'One defect remains.', issues: [issue] }));
-  await run.start(compoundGoal);
+  const run = fixture(() => framingPlan, false, false, () => ({ kind: 'critique', verdict: 'revise', summary: 'One defect remains.', issues: [issue] }));
+  await run.start(framingGoal);
   expect(run.propose.mock.calls.map(([request]) => request.routing.route)).toEqual(['routine', 'critic', 'routine']);
   expect(run.propose.mock.calls[2]![0].feedback).toContain(issue);
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', candidates: [{ review: 'revise' }] });
@@ -176,8 +206,8 @@ it('passes a cited defect to the existing planner without marking the draft read
 });
 
 it('leaves a keepable draft when the single review is unavailable', async () => {
-  const run = fixture(() => compound, false, false, () => { throw new Error('Review unavailable.'); });
-  await run.start(compoundGoal);
+  const run = fixture(() => framingPlan, false, false, () => { throw new Error('Review unavailable.'); });
+  await run.start(framingGoal);
   expect(run.propose).toHaveBeenCalledTimes(2);
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'partial', candidates: [{ review: 'unreviewed' }], delivery: { basis: 'best-effort' } });
   expect(run.publish).not.toHaveBeenCalled();
@@ -187,10 +217,10 @@ it('leaves a keepable draft when the single review is unavailable', async () => 
 });
 
 it('keeps an uncertain verdict advisory without asking another critic', async () => {
-  const run = fixture(() => compound, false, false, () => ({
+  const run = fixture(() => framingPlan, false, false, () => ({
     kind: 'critique', verdict: 'uncertain', uncertainReason: 'ambiguous-result', summary: 'The edge is hard to see.', issues: [],
   }));
-  await run.start(compoundGoal);
+  await run.start(framingGoal);
   expect(run.propose.mock.calls.map(([request]) => request.routing.route)).toEqual(['routine', 'critic']);
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'partial', candidates: [{ review: 'unreviewed' }] });
   run.controller.dispose();
@@ -198,8 +228,8 @@ it('keeps an uncertain verdict advisory without asking another critic', async ()
 
 it('ignores a critic reply after Keep takes ownership of the draft', async () => {
   let complete!: (proposal: GeneralImageProposal) => void;
-  const run = fixture(() => compound, false, false, () => new Promise(resolve => { complete = resolve; }));
-  const started = run.start(compoundGoal);
+  const run = fixture(() => framingPlan, false, false, () => new Promise(resolve => { complete = resolve; }));
+  const started = run.start(framingGoal);
   await vi.waitFor(() => expect(run.propose).toHaveBeenCalledTimes(2));
   await run.controller.keep('human');
   complete(accept(run.propose.mock.calls[1]![0]));
@@ -266,12 +296,12 @@ it('ignores a late removal result after Stop', async () => {
   run.controller.dispose();
 });
 
-it.each([{ kind: 'operation-cannot' } as const, { kind: 'operation-plan', operations: [operations[1]] } as const])(
+it.each([{ kind: 'operation-cannot' } as const, framingPlan])(
   'falls back whole when the plan cannot cover the request or omits a recognized edit', async reply => {
-    const run = fixture(() => reply);
-    await run.start(compoundGoal);
+    const run = fixture(() => reply, false, true);
+    await run.start(partialGoal);
     expect(run.propose.mock.calls.map(([request]) => [!!request.operationScene, request.goal, request.shareEvidence])).toEqual([
-      [true, compoundGoal, true], [false, compoundGoal, true],
+      [true, partialGoal, true], [false, partialGoal, true],
     ]);
     expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: oldRoute.summary });
     expect(run.onRetainedFrame).not.toHaveBeenCalled();
@@ -280,8 +310,8 @@ it.each([{ kind: 'operation-cannot' } as const, { kind: 'operation-plan', operat
 
 it.each([{ sharePreviews: false }, { areaEdit: true }, { maxModelCostMicros: 0 }])(
   'honors the original sharing, area and model allowance limits with %j', async restriction => {
-    const run = fixture(() => compound);
-    await run.start(compoundGoal, restriction);
+    const run = fixture(() => framingPlan);
+    await run.start(framingGoal, restriction);
     expect(run.propose.mock.calls.every(([request]) => request.operationScene === undefined)).toBe(true);
     expect(run.onRetainedFrame).not.toHaveBeenCalled();
     run.controller.dispose();
@@ -290,10 +320,10 @@ it.each([{ sharePreviews: false }, { areaEdit: true }, { maxModelCostMicros: 0 }
 it('does not retain a draft if Stop wins a race against the typed planner reply', async () => {
   let complete!: (proposal: GeneralImageProposal) => void;
   const run = fixture(() => new Promise(resolve => { complete = resolve; }));
-  const started = run.start(compoundGoal);
+  const started = run.start(framingGoal);
   await vi.waitFor(() => expect(run.propose).toHaveBeenCalled());
   run.controller.stop();
-  complete(compound);
+  complete(framingPlan);
   await started;
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [] });
   expect(run.publish).not.toHaveBeenCalled();
@@ -302,8 +332,8 @@ it('does not retain a draft if Stop wins a race against the typed planner reply'
 });
 
 it('keeps a different-grid draft through the Ask wrapper and replans a direction against the bound original', async () => {
-  const run = fixture(() => compound, true);
-  await run.start(compoundGoal);
+  const run = fixture(() => framingPlan, true);
+  await run.start(framingGoal);
   const first = run.controller.getSnapshot();
   expect(first.candidates[0]?.measurement.changedPixels).toBeGreaterThan(0);
   expect(first.selectedKeepCheck).toBeUndefined();
@@ -325,94 +355,27 @@ it('keeps a different-grid draft through the Ask wrapper and replans a direction
 
 it('uses the existing source-grid fidelity gate for an enlargement returned by the planner', async () => {
   const run = fixture(() => ({ kind: 'operation-plan', operations: [{ kind: 'upscale', parameters: { scale: 2, width: 0, height: 0 } }] }));
-  await run.start('Give me twice as many pixels while preserving the aspect ratio.');
+  await run.start('Enlarge this photo to twice as many pixels while preserving the aspect ratio.');
   expect(run.propose).toHaveBeenCalledTimes(2);
   expect(run.upscale).toHaveBeenCalledOnce();
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ upscale: true, pixels: { width: 640, height: 600 } }] });
   run.controller.dispose();
 });
 
-it('shows the primary masked exposure before its one advisory review and retains editable native Keep', async () => {
+it('routes gated-off local skills directly to the legacy planner even when localSkills evaluation is advertised', async () => {
   const goal = 'Brighten only the product. Leave the background unchanged.';
-  const nativeSourceSize = { width: 4000, height: 3000 };
-  let finishReview!: () => void;
-  const reviewed = new Promise<void>(resolve => { finishReview = resolve; });
   const run = fixture(() => oldRoute);
   const originalStatus = await run.worker.status(new AbortController().signal);
   vi.mocked(run.worker.status).mockResolvedValue({ ...originalStatus, localSkills: 'evaluation' });
-  run.propose.mockImplementation(generalImageTestImplementation(async request => {
-    if (request.role === 'critic') {
-      await reviewed;
-      return { kind: 'critique', verdict: 'accept', summary: 'The product is brighter.', issues: [], metRequirementIds: request.requirements.map(({ id }) => id) };
-    }
-    const scene = request.operationScene;
-    if (!scene?.subject) return oldRoute;
-    const subject = scene.subject;
-    const { width, height } = scene.working;
-    const parameters = {
-      left: Math.max(0, Math.floor((subject.x - 2) / width * 10000)),
-      top: Math.max(0, Math.floor((subject.y - 2) / height * 10000)),
-      right: Math.min(10000, Math.ceil((subject.x + subject.width + 2) / width * 10000)),
-      bottom: Math.min(10000, Math.ceil((subject.y + subject.height + 2) / height * 10000)),
-      direction: 'brighter' as const, targetLuma: 205,
-    };
-    return { kind: 'operation-plan', operations: [{ kind: 'masked-tone', parameters,
-      variants: [{ exposureMilliEv: 500 }, { exposureMilliEv: 1200 }] }] };
-  }));
-  const pending = run.start(goal, { assets: [operationTestPhoto(false)], nativeSourceSize });
-  try {
-    await vi.waitFor(() => {
-      const view = run.controller.getSnapshot();
-      expect(view.phase, view.summary).toBe('reviewing');
-    });
-    expect(run.controller.getSnapshot()).toMatchObject({ candidates: [{ hardChecks: 'passed', review: 'unreviewed' }] });
-    expect(run.publish).not.toHaveBeenCalled();
-    finishReview();
-    await pending;
-    expect(run.propose.mock.calls.map(([request]) => request.role)).toEqual(['planner', 'critic']);
-    expect(run.worker.imageEdit).not.toHaveBeenCalled();
-    expect(run.worker.experiment).not.toHaveBeenCalled();
-    expect(run.onRetainedFrame).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
-      requestedSize: nativeSourceSize, operationRaster: expect.objectContaining({ maskedTone: expect.objectContaining({ exposureMilliEv: 500 }) }),
-    }));
-    await run.controller.keep();
-    expect(run.publish).toHaveBeenCalledTimes(1);
-  } finally {
-    finishReview();
-    run.controller.dispose();
-  }
-});
-
-it('passes a cited local-skill defect to the ordinary planner instead of marking the draft ready', async () => {
-  const goal = 'Brighten only the product. Leave the background unchanged.';
-  const issue = 'The top lid is still underexposed.';
-  const run = fixture(() => oldRoute, false, false, () => ({ kind: 'critique', verdict: 'revise', summary: 'Needs more lift.', issues: [issue] }));
-  const originalStatus = await run.worker.status(new AbortController().signal);
-  vi.mocked(run.worker.status).mockResolvedValue({ ...originalStatus, localSkills: 'evaluation' });
-  run.propose.mockImplementation(generalImageTestImplementation(async request => {
-    if (request.role === 'critic') return { kind: 'critique', verdict: 'revise', summary: 'Needs more lift.', issues: [issue] };
-    const scene = request.operationScene;
-    if (!scene?.subject) return oldRoute;
-    const { x, y, width, height } = scene.subject;
-    const parameters = {
-      left: Math.max(0, Math.floor((x - 2) / scene.working.width * 10000)),
-      top: Math.max(0, Math.floor((y - 2) / scene.working.height * 10000)),
-      right: Math.min(10000, Math.ceil((x + width + 2) / scene.working.width * 10000)),
-      bottom: Math.min(10000, Math.ceil((y + height + 2) / scene.working.height * 10000)),
-      direction: 'brighter' as const, targetLuma: 205,
-    };
-    return { kind: 'operation-plan', operations: [{ kind: 'masked-tone', parameters,
-      variants: [{ exposureMilliEv: 500 }, { exposureMilliEv: 1200 }] }] };
-  }));
   await run.start(goal, { assets: [operationTestPhoto(false)], nativeSourceSize: { width: 4000, height: 3000 } });
-  expect(run.propose.mock.calls.map(([request]) => request.routing.route)).toEqual(['routine', 'critic', 'routine']);
-  expect(run.propose.mock.calls[2]![0].feedback).toContain(issue);
-  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', candidates: [{ review: 'revise' }] });
+  expect(run.propose).toHaveBeenCalledOnce();
+  expect(run.propose.mock.calls[0]![0].operationScene).toBeUndefined();
+  expect(run.controller.getSnapshot()).toMatchObject({ phase: 'unsupported', summary: oldRoute.summary });
   expect(run.publish).not.toHaveBeenCalled();
   run.controller.dispose();
 });
 
-it('shares critic overview limits with bounded verification and admits evaluated local skills as alternates', () => {
+it('shares critic overview limits with bounded verification and gates local skills behind the allowlist', () => {
   expect(GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE).toBe(GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE);
   expect(GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS).toBe(GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT);
   const scene = {
@@ -420,12 +383,17 @@ it('shares critic overview limits with bounded verification and admits evaluated
     backdrop: 'plain' as const, subject: { x: 100, y: 100, width: 800, height: 800 },
     tilt: null, corners: [] as const, logoReference: false, upscale: false,
   };
-  expect(generalImageAdmissibleOperationKinds(scene, 'Brighten only the product. Leave the background unchanged.')).toEqual([]);
-  expect(generalImageAdmissibleOperationKinds({ ...scene, localSkills: 'evaluation' }, 'Brighten only the product. Leave the background unchanged.')).toEqual(['masked-tone']);
+  const goal = 'Brighten only the product. Leave the background unchanged.';
+  expect(generalImageAdmissibleOperationKinds(scene, goal)).toEqual([]);
+  expect(generalImageAdmissibleOperationKinds({ ...scene, localSkills: 'evaluation' }, goal)).toEqual([]);
+  expect(generalImageAdmissibleOperationKinds({ ...scene, localSkills: 'evaluation' }, goal, {
+    framing: true, 'mark-removal': true, catalogue: true, upscale: true,
+    'overlay-text': false, 'color-variant': false, 'old-badge': false, composite: false, cutout: false, 'masked-exposure': true,
+  })).toEqual(['masked-tone']);
 });
 
 it('sends browserGeometry without a fake 0.00/255 delta on cross-grid framing and real pixel delta on same-grid drafts', async () => {
-  const run = fixture(() => compound);
+  const run = fixture(() => framingPlan);
   const status = await run.worker.status(new AbortController().signal);
   vi.mocked(run.worker.status).mockResolvedValue({ ...status, preservationReview: true });
   await run.start('Give it a 1200 × 900 landscape crop.');
@@ -448,7 +416,7 @@ it('sends browserGeometry without a fake 0.00/255 delta on cross-grid framing an
   expect(run.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
   run.controller.dispose();
 
-  const sameGridRun = fixture(() => compound);
+  const sameGridRun = fixture(() => framingPlan);
   const sameStatus = await sameGridRun.worker.status(new AbortController().signal);
   vi.mocked(sameGridRun.worker.status).mockResolvedValue({ ...sameStatus, preservationReview: true });
   await sameGridRun.start('Change the background to light gray.');

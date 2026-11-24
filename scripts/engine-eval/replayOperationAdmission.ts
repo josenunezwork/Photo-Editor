@@ -4,7 +4,7 @@ import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
 import { loadEvalTaskSelection, resolveEvalPhotoPath } from './tasks';
 import { readImageRgba } from './imageIo';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from '../generalImageWorker/modelContract';
-import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageOperationReplyAllowed, generalImageLocalSkillMatchesGoal, generalImageOperationAvailable, type GeneralImageLocalSkillKind, type GeneralImageOperation,
+import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageOperationAllowedForGoal, generalImageOperationReplyAllowed, type GeneralImageLocalSkillKind, type GeneralImageOperation,
   type GeneralImageOperationPlanReply } from '@/lib/automation/generalImage/operationRegistry';
 import { executeGeneralImageOperationPlan } from '@/lib/automation/generalImage/operationPlanRunner';
 import { measureGeneralImageOperationScene, type GeneralImageOperationFacts } from '@/lib/automation/generalImage/operationSceneFacts';
@@ -47,7 +47,9 @@ function stub(task: EvalTaskDefinition, facts: GeneralImageOperationFacts): Gene
     default:
       return cannot;
   }
-  return { kind: 'operation-plan', operations };
+  const reply: GeneralImageOperationPlanReply = { kind: 'operation-plan', operations };
+  return operations.every(operation => generalImageOperationAllowedForGoal(operation.kind, scene, task.prompt))
+    ? reply : cannot;
 }
 
 
@@ -168,7 +170,7 @@ async function replay() {
       cannotCount += Number(reply.kind === 'operation-cannot');
       family.covered += Number(covered);
       const skillChecks = (Object.keys(localSkillExamples) as GeneralImageLocalSkillKind[])
-        .filter(kind => generalImageLocalSkillMatchesGoal(kind, goal) && generalImageOperationAvailable(kind, operationScene))
+        .filter(kind => generalImageOperationAllowedForGoal(kind, operationScene, goal))
         .map(kind => {
           const synthetic: GeneralImageOperationPlanReply = { kind: 'operation-plan', operations: [localSkillExamples[kind]] };
           const result = checkReply(synthetic, request);

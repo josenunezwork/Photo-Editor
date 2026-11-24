@@ -1,12 +1,12 @@
 import { GENERAL_IMAGE_VERIFICATION_MAX_REGIONS } from '@/lib/automation/generalImage/criticCoverageKernel';
 import {
   GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, generalImageVerificationFindings, generalImageVerificationProposalAllowed,
-  generalImageVerificationScopeKey, reconcileBoundedVerification,
+  generalImageVerificationScopeHasGatingCheck, generalImageVerificationScopeKey, reconcileBoundedVerification,
 } from '@/lib/automation/generalImage/boundedVerification';
 import { generalImageActionAdmissionOf, generalImageNamedContinuationError } from '@/lib/automation/generalImage/continuationAdmission';
 import { GeneralImageContinuationAdmissionLedger } from './generalImageContinuationAdmission';
 import { GENERAL_IMAGE_OPERATION_COPY as OPERATION_COPY } from '@/lib/automation/generalImage/operationPlanCopy';
-import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
+import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, generalImageTypedPlanCandidate, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes, yieldPixelSlice } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, isIdentityGeneralImageFrameTransform, issueGeneralImageFrameKeep, parseGeneralImageFrameOperation, parseGeneralImageFrameTransform, requestedGeneralImageFrameSize, sameFrameSize, sameGeneralImageFrameTransform, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { planGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
@@ -266,6 +266,8 @@ export interface GeneralImageTaskControllerOptions {
   readonly criticCoverage?: 'atlas+rim' | 'off';
   /** Development replay can collect advisory results while the independent calibration is pending. */
   readonly boundedVerifier?: boolean;
+  /** Off by default: the engine stops only when it judges it cannot fix what is left, so multi-pane glass requests are attempted unless explicitly opted in. */
+  readonly upFrontGlassStop?: boolean;
   /**
    * Delivery when a task stops without an accepted result. `bestEffort` (default on) hands over the best candidate that passed the hard
    * checks, the verified facts and `gate`, with no introduced critical or major finding, where a stop used to deliver minor-or-nothing.
@@ -2944,16 +2946,20 @@ export function createGeneralImageTaskController(
       const coverage = await criticCoverageFor(source, candidate, [], GENERAL_IMAGE_VERIFICATION_MAX_REGIONS);
       if (!current()) return;
       const scene = operationScenes.get(source);
-      const requests = await buildGeneralImageVerificationRequests(request, source, candidate, coverage,
+      const route = policy.critic;
+      const calibrated = (route.provider ?? policy.plannerProvider) === 'codex-cli' && route.model === GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL;
+      const scope = generalImageVerificationScopeKey(request.goal, request.userDirections);
+      const allRequests = await buildGeneralImageVerificationRequests(request, source, candidate, coverage,
         scene ? generalImageAdmissibleOperationKinds(scene, request.goal) : [], captured.assets.find(asset => asset.role === 'reference'));
+      // On the calibrated route, skip scopes with no calibrated check so advisory-only calls never consume the task model-call budget.
+      const requests = calibrated
+        ? allRequests.filter(review => generalImageVerificationScopeHasGatingCheck(review, scope))
+        : allRequests;
       if (!current() || !requests.length || !capacity(requests.length)) return;
       const result = await Promise.allSettled(requests.map(review => proposeWithOneRepair(run, review, null, 0, current, false)));
       if (!current() || modelReceiptInvalid) return;
       const checks = result.flatMap((entry, index) => entry.status === 'fulfilled' && entry.value?.kind === 'verification'
         && generalImageVerificationProposalAllowed(entry.value, requests[index]!) ? entry.value.checks : []);
-      const route = policy.critic;
-      const calibrated = (route.provider ?? policy.plannerProvider) === 'codex-cli' && route.model === GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL;
-      const scope = generalImageVerificationScopeKey(request.goal, request.userDirections);
       const findings = generalImageVerificationFindings(checks, scope, calibrated ? undefined : {});
       const notes = [...findings.advisory, ...findings.gating.filter(check => check.result === 'unclear')]
         .filter(check => check.result !== 'pass').map(check => check.observation);
@@ -4552,7 +4558,7 @@ export function createGeneralImageTaskController(
       set({ phase: 'planning', question: null });
       cycleStartedAt = now();
       const direction = pendingDirection === null ? null : { revision: pendingDirection.revision, role: 'planner' as const };
-      if (!photoWarmupStarted && view.modelCalls === 0 && !replay && input?.sharePreviews && worker.prewarmPhoto && worker.regionChain && status?.regionCapabilities?.length) {
+      if (!photoWarmupStarted && !replay && input?.sharePreviews && worker.prewarmPhoto && worker.regionChain && status?.regionCapabilities?.length) {
         const source = sourceAsset(input.assets);
         if (source) {
           photoWarmupStarted = true;
@@ -7128,7 +7134,7 @@ export function createGeneralImageTaskController(
 
   const tryGlassPaneLimit = async (runEpoch: number): Promise<boolean> => {
     const captured = input;
-    if (!captured?.sharePreviews || !worker.glassPaneCount || !status?.operationPlan
+    if (!options.upFrontGlassStop || !captured?.sharePreviews || !worker.glassPaneCount || !status?.operationPlan
       || !status.regionCapabilities?.some(capability => capability.scoreModes.some(mode => mode.promptKind === 'text'))
       || view.modelCalls !== 0 || view.intentRevision !== 0 || view.step !== 1 || captured.areaEdit
       || captured.canonicalRegionKey || captured.canonicalRegion || captured.requireInitialPlan
@@ -7168,6 +7174,8 @@ export function createGeneralImageTaskController(
     const facts = { ...measuredFacts, scene: { ...measuredFacts.scene, ...(markRemoval ? { markRemoval: true as const } : {}),
       ...(skillMode ? { localSkills: skillMode } : {}), ...(capability ? { localSkillSegmentation: true as const } : {}) } };
     if (options.boundedVerifier) operationScenes.set(source, facts.scene);
+    // Avoid spending a typed-plan turn on families outside the registry allowlist or without an admissible operation.
+    if (!generalImageTypedPlanCandidate(facts.scene, view.goal)) return false;
 
     // The ordinary turn owns the model reservation and worker grant, including the original fallback permissions.
     const request: GeneralImageModelRequest = {

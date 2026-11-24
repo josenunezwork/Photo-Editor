@@ -75,6 +75,65 @@ describe('critic coverage for generative candidates', () => {
       gate.mockRestore();
     }
   });
+  it('skips uncalibrated bounded-verifier scopes on the calibrated Sol critic route so fall-throughs keep their full call budget', async () => {
+    const calibratedPolicy = {
+      ...GENERAL_IMAGE_TEST_POLICY,
+      plannerProvider: 'codex-cli' as const,
+      plannerAdapterRevision: 'codex-cli-exec-json-v1' as const,
+      routine: { model: boundedVerification.GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, maxCostMicrosPerCall: 1_000 },
+      repair: { model: boundedVerification.GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, maxCostMicrosPerCall: 1_000 },
+      critic: { model: boundedVerification.GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, maxCostMicrosPerCall: 1_000 },
+      'expert-critic': { model: boundedVerification.GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, maxCostMicrosPerCall: 1_000 },
+    };
+    const replyTurn = (request: GeneralImageModelRequest, proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => ({
+      proposal,
+      receipt: {
+        taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: request.routingPolicyId,
+        provider: 'codex-cli' as const, route: request.routing.route,
+        model: calibratedPolicy[request.routing.route].model, reservedMicros: 1_000,
+        usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+      },
+    });
+    const runGoal = async (goal: string) => {
+      const critics: GeneralImageModelRequest[] = [];
+      let calls = 0;
+      const worker: GeneralImageWorkerPort = {
+        status: vi.fn(async () => ({
+          version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'codex-cli',
+          model: calibratedPolicy.routine.model, providerReady: true, modelRouting: calibratedPolicy,
+          imageService: { provider: 'image', model: 'generation', maxCostMicrosPerCall: 10, executionRevision: 'fixed' },
+          generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+        })),
+        propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+          if (request.role === 'planner') return replyTurn(request, { kind: 'image-edit', prompt: goal, sourceAssetId: 'source', maskAssetId: null, explanation: 'One image result' });
+          critics.push(request);
+          if (request.verification) return replyTurn(request, {
+            kind: 'verification', checks: boundedVerification.generalImageVerificationRubric(request).map(({ id }) => ({
+              id, result: 'pass', observation: 'Verified.', defect: null, alternateOperation: null,
+            })),
+          });
+          return replyTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked', issues: [] });
+        }),
+        experiment: vi.fn(),
+        imageEdit: vi.fn(async () => ({ pixels: blob(calls++), summary: 'External image-edit candidate received.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })),
+        cancel: vi.fn(async () => undefined),
+      };
+      const controller = withSimulatedWholePhotoClick(createGeneralImageTaskController(worker, { capture: vi.fn(), publish: vi.fn() }, {
+        now: () => 1_000, createTaskId: () => 'task-cal', boundedVerifier: true,
+      }));
+      await controller.start({ goal, assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null, sharePreviews: true, maxImageCostMicros: 100, maxModelCostMicros: 10_000_000 });
+      const snap = controller.getSnapshot();
+      controller.dispose();
+      return { critics, snap };
+    };
+    const composite = await runGoal('Ground the locker base with a subtle contact shadow on the concrete.');
+    expect(composite.critics.map(turn => turn.verification?.scope)).toEqual([undefined]);
+    expect(composite.snap.modelCalls).toBe(2);
+
+    const glass = await runGoal('Make what you see through the locker glass look real. Keep the people and room unchanged.');
+    expect(glass.critics.map(turn => turn.verification?.scope)).toEqual(['all', undefined]);
+    expect(glass.snap.modelCalls).toBe(3);
+  });
   it("attaches change-atlas pairs and forwards the collateral facts only with 'atlas+rim'", async () => {
     const f = await run(`External image-edit candidate received. ${STRONG} ${EVIDENCE}`, { criticCoverage: 'atlas+rim' });
     const first = f.critics[0]!;

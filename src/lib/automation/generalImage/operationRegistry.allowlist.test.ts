@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import {
+  GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY,
+  GENERAL_IMAGE_OPERATIONS,
+  GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
+  generalImageAdmissibleOperationKinds,
+  generalImageGoalTypedCoverageFamilies,
+  generalImageOperationAllowedForGoal,
+  generalImageOperationPlanSchema,
+  generalImageOperationReplyAllowed,
+  generalImageTypedPlanCandidate,
+  type GeneralImageOperationKind,
+  type GeneralImageOperationScene,
+  type GeneralImageTypedFamilyAllowlist,
+} from './operationRegistry';
+
+const fullScene: GeneralImageOperationScene = {
+  native: { width: 1000, height: 1000 },
+  working: { width: 1000, height: 1000 },
+  backdrop: 'plain',
+  subject: { x: 100, y: 100, width: 800, height: 800 },
+  tilt: 3,
+  corners: ['bottom-right'],
+  logoReference: false,
+  upscale: true,
+  markRemoval: true,
+  localSkills: 'evaluation',
+  localSkillSegmentation: true,
+};
+
+const allEnabled: GeneralImageTypedFamilyAllowlist = Object.freeze({
+  framing: true,
+  'mark-removal': true,
+  catalogue: true,
+  upscale: true,
+  'overlay-text': true,
+  'color-variant': true,
+  'old-badge': true,
+  composite: true,
+  cutout: true,
+  'masked-exposure': true,
+});
+
+describe('per-family typed coverage allowlist', () => {
+  it('enables only proven non-inferior families by default and covers every registered operation', () => {
+    expect(GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST).toEqual({
+      framing: true,
+      'mark-removal': true,
+      catalogue: true,
+      upscale: true,
+      'overlay-text': false,
+      'color-variant': false,
+      'old-badge': false,
+      composite: false,
+      cutout: false,
+      'masked-exposure': false,
+    });
+    for (const kind of Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[]) {
+      expect(Object.hasOwn(GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST, GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind])).toBe(true);
+    }
+  });
+
+  it.each([
+    ['Frame the product square with 10% margins.', ['framing'], true, ['frame', 'straighten']],
+    ['Upscale this photo to 2000 × 2000 px.', ['upscale'], true, ['upscale']],
+    ['Remove the yellow price tag from the door.', ['mark-removal'], true, ['remove-mark']],
+    ['Remove the red sticker from the margin. Leave the sample and the logo alone.', ['mark-removal'], true, ['remove-mark']],
+    ['Take the orange stock sticker off the locker doors.', ['mark-removal'], true, ['remove-mark']],
+    ['Get rid of the orange parts sticker on the cylinder.', ['mark-removal'], true, ['remove-mark']],
+    ['Remove the see-through red SALE text from the lockers.', ['mark-removal'], true, ['remove-mark']],
+    ['Please remove the blue translucent SALE lettering across the mailboxes.', ['mark-removal'], true, ['remove-mark']],
+    ['Remove the old logo badge. Keep the locker as it is.', ['old-badge'], false, []],
+    ['Remove the logo printed in the bottom-right corner.', ['old-badge'], false, []],
+    ['Remove the red promotional text. Keep the mailbox unchanged.', ['overlay-text'], false, []],
+    ['Remove just the top red word “Custom” across the doors.', ['overlay-text'], false, []],
+    ['Remove the example engraving “234” from the green door panel.', ['overlay-text'], false, []],
+    ['Remove only the upper-left caption “displayed with optional side panel”.', ['overlay-text'], false, []],
+    ['Make this locker dark blue. Keep everything else the same.', ['color-variant'], false, []],
+    ['Ground the locker base with a subtle contact shadow on the concrete.', ['composite'], false, []],
+    ['Isolate the locker bank on pure white.', ['cutout'], false, []],
+    ['Brighten only the product. Leave the background unchanged.', ['masked-exposure'], false, []],
+    ['Remove the old corner brand badge and frame the product 1000 × 1000 on pure white.', ['framing', 'old-badge'], false, []],
+    ['Make the objects in all the locker windows look like they are behind real glass.', [], false, []],
+  ] as const)('classifies %s as %j (typedCandidate=%s)', (goal, expectedFamilies, expectedCandidate, expectedKinds) => {
+    expect(generalImageGoalTypedCoverageFamilies(goal)).toEqual(expectedFamilies);
+    expect(generalImageTypedPlanCandidate(fullScene, goal)).toBe(expectedCandidate);
+    expect(generalImageAdmissibleOperationKinds(fullScene, goal)).toEqual(expectedKinds);
+  });
+
+  it('excludes gated-off operations from schema and reply admission while keeping their code intact behind the table', () => {
+    const cornerReply = { kind: 'operation-plan', operations: [{ kind: 'remove-corner-mark', parameters: { corner: 'bottom-right' } }] };
+    const badgeGoal = 'Remove the old logo badge.';
+    expect(generalImageOperationAllowedForGoal('remove-corner-mark', fullScene, badgeGoal)).toBe(false);
+    expect(generalImageOperationReplyAllowed(cornerReply, fullScene, badgeGoal)).toBe(false);
+    expect(JSON.stringify(generalImageOperationPlanSchema(fullScene, badgeGoal))).not.toContain('remove-corner-mark');
+    expect(generalImageOperationReplyAllowed(cornerReply, fullScene, badgeGoal, allEnabled)).toBe(true);
+
+    const markReply = { kind: 'operation-plan', operations: [{ kind: 'remove-mark', parameters: { left: 1000, top: 1000, right: 2000, bottom: 2000 } }] };
+    const overlayGoal = 'Remove the red promotional text.';
+    expect(generalImageOperationAllowedForGoal('remove-mark', fullScene, overlayGoal)).toBe(false);
+    expect(generalImageOperationReplyAllowed(markReply, fullScene, overlayGoal)).toBe(false);
+    expect(generalImageOperationReplyAllowed(markReply, fullScene, 'Remove the yellow price tag from the door.')).toBe(true);
+  });
+});

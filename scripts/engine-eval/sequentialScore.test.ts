@@ -32,6 +32,8 @@ it('reuses the registered three-repeat pair and restricts a screen to one dev re
   expect(parseCliArgs(['--screen', ...args])).toMatchObject({ score: true, screen: true, repeats: 1, split: 'dev' });
   expect(parseCliArgs(['--screen', ...args]).boundedVerifier).toBe(false);
   expect(parseCliArgs(['--screen', ...args, '--bounded-verifier']).boundedVerifier).toBe(true);
+  expect(parseCliArgs(['--screen', ...args]).upFrontGlassStop).toBe(false);
+  expect(parseCliArgs(['--screen', ...args, '--up-front-glass-stop']).upFrontGlassStop).toBe(true);
   expect(parseCliArgs(['--screen', ...args]).candidateJudgeCache).toBeNull();
   expect(parseCliArgs(['--screen', ...args, '--agy-judge', '--judge-cache', '/tmp/local-judges']).candidateJudgeCache).toBe('/tmp/local-judges');
   expect(() => parseCliArgs(['--score', ...args.slice(0, -2), '--agy-judge'])).toThrow('two archived baselines');

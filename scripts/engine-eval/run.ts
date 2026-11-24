@@ -351,6 +351,7 @@ export interface CliOptions {
   readonly removalMain: boolean;
   readonly legacyPlanner: boolean;
   readonly boundedVerifier: boolean;
+  readonly upFrontGlassStop: boolean;
   readonly operationPlanEffort: 'low' | 'medium' | null;
   readonly removalDev: string | null;
   readonly removalBaselines: readonly [string, string] | null;
@@ -474,6 +475,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const agyJudge = args.includes('--agy-judge');
   const legacyPlanner = args.includes('--legacy-planner');
   const boundedVerifier = args.includes('--bounded-verifier');
+  const upFrontGlassStop = args.includes('--up-front-glass-stop');
   if (framingMain && (!score || screen || baselineNoise || !agyJudge || framingA || framingB)
     || (args.includes('--framing-baseline') || args.includes('--framing-baseline-noise'))
       && (!score || !baselineNoise || !framingA || !framingB || !agyJudge)) {
@@ -660,7 +662,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     baseline: baseline ? resolve(baseline) : null,
     baselineNoise: baselineNoise ? resolve(baselineNoise) : null,
     singleMain,
-    extendedCohorts, framingMain, removalMain, operationPlanEffort, legacyPlanner, evaluateLocalSkills, boundedVerifier,
+    extendedCohorts, framingMain, removalMain, operationPlanEffort, legacyPlanner, evaluateLocalSkills, boundedVerifier, upFrontGlassStop,
     removalDev: removalDev ? resolve(removalDev) : null,
     removalBaselines: removalA && removalB ? [resolve(removalA), resolve(removalB)] as const : null,
     framingBaselines: framingA && framingB ? [resolve(framingA), resolve(framingB)] as const : null,
@@ -1269,6 +1271,7 @@ interface EvalPhotoRunInput {
   readonly recordRoundDrafts?: boolean;
   readonly deliveryGateReady: boolean;
   readonly boundedVerifier?: boolean;
+  readonly upFrontGlassStop?: boolean;
   readonly budget: EvalBudgetTracker;
   readonly dryRun: boolean;
   readonly skipJudge: boolean;
@@ -2072,6 +2075,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
     boundedVerifier: input.boundedVerifier,
+    upFrontGlassStop: input.upFrontGlassStop,
     onRetainedFrame: (pixels, frame) => { framed.set(pixels, frame); },
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
@@ -3568,6 +3572,7 @@ async function executeEval(
             recordRoundDrafts: options.recordRoundDrafts,
             deliveryGateReady: worker.deliveryGateReady,
             boundedVerifier: options.boundedVerifier,
+            upFrontGlassStop: options.upFrontGlassStop,
             budget,
             dryRun: options.dryRun,
             skipJudge: options.skipJudge,
