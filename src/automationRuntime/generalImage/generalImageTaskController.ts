@@ -8076,7 +8076,7 @@ export function createGeneralImageTaskController(
         try {
           if (disposed || keepEpoch !== epoch || signal.aborted) return { status: 'cancelled' };
           const composition = candidateCompositions.get(candidate.id);
-          const candidateIsAreaEdit = Boolean(
+          const candidateIsAreaEdit = frameKeep === null && Boolean(
             candidate.areaEdit
             || candidate.canonicalRegionKey
             || input.areaEdit
@@ -8085,7 +8085,7 @@ export function createGeneralImageTaskController(
             || maskAsset(input.assets),
           );
           const activeWholePhoto = currentWholePhotoScope();
-          const keepEffectiveMask = candidateEffectiveMasks.get(candidate.id) ?? null;
+          const keepEffectiveMask = frameKeep === null ? (candidateEffectiveMasks.get(candidate.id) ?? null) : null;
           const keepUserMask = maskAsset(input.assets);
           const keepAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(
             candidate.areaOrigin ?? (keepEffectiveMask !== null && keepEffectiveMask === keepUserMask ? input.areaOrigin : undefined),
