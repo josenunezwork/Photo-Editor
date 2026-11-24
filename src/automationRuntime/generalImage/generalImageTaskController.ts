@@ -7190,7 +7190,9 @@ export function createGeneralImageTaskController(
     const capability = skillMode && worker.region ? status.regionCapabilities?.find(candidate =>
       candidate.scoreModes.some(mode => mode.promptKind === 'geometric' && mode.scoreKind === 'predicted-iou')) : undefined;
     const workerEnabledFamilies = status.enabledTypedFamilies ?? [];
-    const activeEnabledFamilies = (options.enabledTypedFamilies ?? []).filter(family => workerEnabledFamilies.includes(family));
+    const activeEnabledFamilies = options.enabledTypedFamilies
+      ? options.enabledTypedFamilies.filter(family => workerEnabledFamilies.includes(family))
+      : workerEnabledFamilies;
     const typedAllowlist = resolveGeneralImageTypedFamilyAllowlist(activeEnabledFamilies);
     const facts = { ...measuredFacts, scene: { ...measuredFacts.scene, ...(markRemoval ? { markRemoval: true as const } : {}),
       ...(skillMode ? { localSkills: skillMode } : {}), ...(capability ? { localSkillSegmentation: true as const } : {}),

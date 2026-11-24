@@ -2133,7 +2133,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     taskTimeoutMs: controllerTaskTimeoutMs,
     boundedVerifier: input.boundedVerifier,
     upFrontGlassStop: input.upFrontGlassStop,
-    ...(input.enabledTypedFamilies?.length ? { enabledTypedFamilies: input.enabledTypedFamilies } : {}),
+    enabledTypedFamilies: input.enabledTypedFamilies ?? [],
     onRetainedFrame: (pixels, frame) => { framed.set(pixels, frame); },
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
