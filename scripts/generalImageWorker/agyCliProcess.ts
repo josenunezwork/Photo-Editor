@@ -23,6 +23,14 @@ import {
 
 export type { VerifiedClaudeExecutable } from './claudeCliProcess';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Profile and Process Helpers          — Pinned executable profile, process-group collection, and environment filtering.
+//   2. Executable Verification and Types    — Version probing, argument building, ACP turn contracts, and diagnostic helpers.
+//   3. Single-Turn ACP Runner               — Cold one-shot ACP stdio execution with read-only workspace isolation.
+//   4. Warm ACP Server Runner               — Persistent ACP process, session reuse, LRU eviction, and teardown.
+// Search for "── N." to jump.
+
+// ── 1. Profile and Process Helpers ──────────────────────────────────────────
 /** Abort a silent Antigravity CLI turn after this many ms with zero output activity; distinct from the overall turn timeout so slow streaming turns are never cut short. */
 export const AGY_CLI_INACTIVITY_TIMEOUT_MS = CLI_PLANNER_INACTIVITY_TIMEOUT_MS;
 
@@ -113,6 +121,7 @@ function environment(): NodeJS.ProcessEnv {
   return { ...value, NO_COLOR: '1', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' };
 }
 
+// ── 2. Executable Verification and Types ────────────────────────────────────
 export class AgyCliCleanupUncertainError extends Error {
   constructor() {
     super('The planner version process could not be collected.');
@@ -333,6 +342,7 @@ function sanitizeErrorDetail(raw: string): string | undefined {
   return cleaned ? cleaned.slice(0, 240) : undefined;
 }
 
+// ── 3. Single-Turn ACP Runner ───────────────────────────────────────────────
 /** Runs one closed ACP turn against an empty read-only workspace, denying any tool permission request immediately. */
 export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSignal): Promise<AgyProcessResult> {
   active(signal, input.deadline);
@@ -642,6 +652,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
   });
 }
 
+// ── 4. Warm ACP Server Runner ───────────────────────────────────────────────
 interface PendingRpcEntry {
   readonly resolve: (value: Readonly<{ msg: Record<string, unknown>; rawLine: string }>) => void;
   readonly reject: (error: Error) => void;

@@ -16,7 +16,7 @@ import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePi
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort,
   type GeneralImageSourceBinding, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import type { GeneralImageRegionCapability } from '@/lib/automation/generalImage/regionTypes';
-import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import type { RgbaImage } from '@/lib/marketplace/types';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
 interface SkillContext {
