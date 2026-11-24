@@ -40,6 +40,10 @@ Add `--agy-judge` to a candidate command to send its visual judging evidence to 
 
 `--agy-judge` caches complete verdicts under `.engine-eval-judge-cache` beside the output directory. Pass `--judge-cache <directory>` to share a different private local cache across candidate commands. Its development and fresh verdicts stay in separate private directories. Matching source, result, optional original, rubric, crops and judge binding reuse the same verdict. Each receipt records cache hits and any token usage reported by either judge. The ledger carries the archived timing estimates.
 
+Live non-canary runs also reuse verified error-free verdicts when a candidate output is byte-identical (source, result, optional original and rubric hash) to a registered baseline trial or an earlier repeat of the same photo under the same judge policy and mode; qualification mode still requires complete dual-judge evidence (`hasQualificationEvidence`). Weekly `--set canary` runs skip verdict reuse so canaries keep fresh judge evidence.
+
+For family-targeted dev candidate runs (`--screen` or `--score --dev-only`), pass `--scope-families fam1,fam2` or `--scope-from-diff` (mutually exclusive) to run the target families in full alongside one fixed `r1` regression sentinel per other family. Diff-derived scope inspects `operationRegistry.ts` allowlist edits and family-specific executors and fails closed to the full dev cohort whenever shared engine files change. Both flags are rejected on `--register-main`, `--set canary`, and standalone `--qualify-heldout`, so registered baselines and qualification rules stay unchanged.
+
 An operator can prepare agy Gemini votes from saved development edits outside the bench slot. Pass the same private cache directory to the score. This command uses only the agy subscription and requires explicit authorization to send the archived development evidence. The scorer still obtains any required Sol verdict under the slot.
 
 ```sh
