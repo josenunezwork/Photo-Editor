@@ -51,6 +51,11 @@ export function sharedBaselineRegistry(root: string, revision: string) {
   }
 
   return {
+    async single() {
+      const a = await readArm('a');
+      if (!a) throw new Error(`No shared Main A baseline at ${directory}. Register Main A before scoring.`);
+      return { baseline: a.scorePath };
+    },
     async pair() {
       const [a, b] = await Promise.all([readArm('a'), readArm('b')]);
       if (!a || !b) throw new Error(`No complete shared main baseline at ${directory}. Register both arms before scoring.`);

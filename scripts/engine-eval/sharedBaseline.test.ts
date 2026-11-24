@@ -2,7 +2,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { parseCliArgs } from './run';
+import { parseCliArgs, resolveSharedBaselineOptions, runEval } from './run';
 import { sharedBaselineRegistry } from './sharedBaseline';
 
 const main = 'a'.repeat(40);
@@ -75,4 +75,73 @@ it('pins the next round without changing the settings of existing scoring comman
   expect(() => parseCliArgs([...legacy, '--shared-baseline'])).toThrow('no explicit baseline paths');
   expect(() => parseCliArgs([...args, '--score', '--shared-baseline', '--task-timeout-sec', '1200'])).toThrow('900 s task deadline');
   expect(() => parseCliArgs([...args, '--score', '--shared-baseline', '--register-main', 'a'])).toThrow('requires --budget-ledger');
+});
+
+it('supports single-main scoring with the shared-baseline registry using only Main A', async () => {
+  const registry = sharedBaselineRegistry(root, main);
+  await expect(registry.single()).rejects.toThrow('No shared Main A baseline');
+  const a = await registry.begin('a', main, ledger);
+  await a.publish(scores[0]!);
+  await a.release();
+
+  // Single-main resolves Main A without requiring Main B; paired mode still requires both arms.
+  await expect(registry.single()).resolves.toEqual({ baseline: scores[0] });
+  await expect(registry.pair()).rejects.toThrow('No complete shared main baseline');
+
+  const common = [
+    '--shared-baseline', '--single-main', '--extended-cohorts', '--agy-judge', '--removal-dev', '/tmp/marked',
+    '--budget-micros', '10000000', '--settled-stop-micros', '9000000', '--docker-image', 'worker-image',
+    '--baseline-docker-image-id', `sha256:${'b'.repeat(64)}`, '--operation-plan-effort', 'medium',
+    '--evaluate-local-skills', '--bounded-verifier',
+  ];
+  const screenOptions = parseCliArgs(['--out', '/tmp/lane/screen', '--screen', ...common]);
+  expect(screenOptions).toMatchObject({
+    sharedBaseline: true, singleMain: true, extendedCohorts: true, screen: true, split: 'dev', repeats: 1,
+    concurrency: 4, taskTimeoutSec: 900, plannerTurnTimeoutSec: 600, baseline: null, baselineNoise: null,
+  });
+  const devOnlyOptions = parseCliArgs(['--out', '/tmp/lane/dev', '--score', '--dev-only', ...common]);
+  expect(devOnlyOptions).toMatchObject({
+    sharedBaseline: true, singleMain: true, screen: false, qualifyHeldout: false, split: 'dev', repeats: 3,
+  });
+  const qualifyOptions = parseCliArgs(['--out', '/tmp/lane/fresh/heldout', '--qualify-heldout', ...common]);
+  expect(qualifyOptions).toMatchObject({
+    sharedBaseline: true, singleMain: true, qualifyHeldout: true, split: 'heldout', repeats: 3,
+  });
+
+  // Extended Main A registration uses --shared-baseline --register-main a with --extended-cohorts --agy-judge.
+  expect(parseCliArgs([
+    '--out', '/tmp/main-a', '--score', '--shared-baseline', '--register-main', 'a',
+    '--extended-cohorts', '--removal-dev', '/tmp/marked', '--agy-judge',
+    '--budget-micros', '10000000', '--budget-ledger', ledger, '--budget-scope', 'main-a', '--docker-image', 'worker-image',
+  ])).toMatchObject({
+    sharedBaseline: true, registerMain: 'a', extendedCohorts: true, singleMain: false, split: 'all', repeats: 3,
+  });
+
+  // Reject invalid single-main + shared-baseline combinations.
+  expect(() => parseCliArgs(['--out', '/tmp/lane/all', '--score', ...common])).toThrow('--single-main requires');
+  expect(() => parseCliArgs(['--out', '/tmp/lane/reg', '--score', '--register-main', 'a', '--budget-ledger', ledger, '--budget-scope', 'main-a', ...common]))
+    .toThrow('no explicit baseline paths');
+  expect(() => parseCliArgs(['--out', '/tmp/lane/explicit', '--screen', '--baseline', scores[0]!, ...common]))
+    .toThrow('no explicit baseline paths');
+  expect(() => parseCliArgs(['--out', '/tmp/lane/no-ext', '--screen', ...common.filter(arg => arg !== '--extended-cohorts')]))
+    .toThrow('registered extended candidate');
+
+  // Resolve options against the registry: defaults to mainRevision or honours an explicit --comparison-main.
+  const resolved = await resolveSharedBaselineOptions(screenOptions, root, main);
+  expect(resolved).toMatchObject({ baseline: scores[0], baselineNoise: null, comparisonMain: main });
+  const pinnedOptions = parseCliArgs(['--out', '/tmp/lane/screen', '--screen', '--comparison-main', main, ...common]);
+  await expect(resolveSharedBaselineOptions(pinnedOptions, root, nextMain)).resolves.toMatchObject({
+    baseline: scores[0], baselineNoise: null, comparisonMain: main,
+  });
+  await expect(resolveSharedBaselineOptions(
+    parseCliArgs(['--out', '/tmp/lane/pair', '--screen', '--shared-baseline', '--agy-judge', '--budget-micros', '2000000', '--docker-image', 'worker-image']),
+    root, main,
+  )).rejects.toThrow('No complete shared main baseline');
+
+  // runEval fails closed if shared-baseline single-main options were not resolved first.
+  await expect(runEval(screenOptions, { dev: root, heldout: null })).rejects.toThrow('Load the registered Main A archive');
+
+  // Digest tampering still fails closed in single-main mode.
+  await writeFile(scores[0]!, (await readFile(scores[0]!, 'utf8')) + '\n');
+  await expect(registry.single()).rejects.toThrow('score digest differs');
 });

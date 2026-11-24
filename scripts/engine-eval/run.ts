@@ -2987,8 +2987,8 @@ export async function recoverScoreDispatch(input: {
 
 async function requireMainBaseline(archivedRevision: string, comparisonMain: string, framingRegistration = false): Promise<void> {
   // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
-  const scoringPaths = new Set(['budget.ts', 'catalogue.ts', 'catalogue.test.ts', 'evalPlan.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'resume.ts', 'resume.test.ts', 'run.ts', 'score.ts', 'score.test.ts', 'scoreArchive.ts',
-    'sequentialScore.ts', 'sequentialScore.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
+  const scoringPaths = new Set(['agreedCheckScore.ts', 'agreedCheckScore.test.ts', 'budget.ts', 'calibrationData.ts', 'catalogue.ts', 'catalogue.test.ts', 'clarifiedRubric.ts', 'compare.ts', 'deferredJudging.ts', 'deferredJudging.test.ts', 'evalPlan.ts', 'judgeAgreement.ts', 'judgeAgreement.test.ts', 'primeGeminiCache.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'resume.ts', 'resume.test.ts', 'run.ts', 'score.ts', 'score.test.ts', 'scoreArchive.ts',
+    'sequentialScore.ts', 'sequentialScore.test.ts', 'sharedBaseline.ts', 'sharedBaseline.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
     'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
     'taskTiers.ts', 'taskTiers.test.ts', 'devTaskPasses.json', 'canaryScore.ts', 'canaryScore.test.ts'].map(path => `scripts/engine-eval/${path}`));
   if (framingRegistration) {
@@ -4241,13 +4241,32 @@ async function runWithArtifactRoots(options: CliOptions): Promise<void> {
   }
 }
 
+export async function resolveSharedBaselineOptions(
+  options: CliOptions,
+  registryRoot: string,
+  mainRevision: string,
+): Promise<CliOptions> {
+  if (!options.sharedBaseline || options.registerMain) return options;
+  const revision = options.comparisonMain ?? mainRevision;
+  const registry = sharedBaselineRegistry(registryRoot, revision);
+  const resolved = options.singleMain ? await registry.single() : await registry.pair();
+  return {
+    ...options,
+    ...resolved,
+    ...(options.singleMain && !options.comparisonMain ? { comparisonMain: revision } : {}),
+  };
+}
+
 async function main(): Promise<void> {
   const options = parseCliArgs(process.argv.slice(2));
   if (!options.sharedBaseline) return runWithArtifactRoots(options);
-  const { stdout: revision } = await runExecFile('git', ['rev-parse', 'refs/heads/main']);
-  const registry = sharedBaselineRegistry(join(homedir(), '.gimpshop-tools', 'engine-baselines'), revision.trim());
-  if (!options.registerMain) return runWithArtifactRoots({ ...options, ...await registry.pair() });
+  const registryRoot = join(homedir(), '.gimpshop-tools', 'engine-baselines');
+  const { stdout: mainRevision } = await runExecFile('git', ['rev-parse', 'refs/heads/main']);
+  if (!options.registerMain) {
+    return runWithArtifactRoots(await resolveSharedBaselineOptions(options, registryRoot, mainRevision.trim()));
+  }
 
+  const registry = sharedBaselineRegistry(registryRoot, mainRevision.trim());
   const { stdout: head } = await runExecFile('git', ['rev-parse', 'HEAD']);
   const registration = await registry.begin(options.registerMain, head.trim(), options.budgetLedgerPath!);
   try {
