@@ -1,7 +1,11 @@
-import { lstat, mkdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { chmod, lstat, mkdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse } from 'node:path';
+import { promisify } from 'node:util';
 import { EVAL_CHECKPOINT, evalPathExists } from './resume';
 import type { EvalSplitSelection, EvalTaskSplit } from './types';
+
+const runExecFile = promisify(execFile);
 
 export interface EvalArtifactRoots {
   readonly dev: string;
@@ -50,6 +54,21 @@ export async function privateEvalDirectory(path: string): Promise<void> {
   if (!info.isDirectory() || (info.mode & 0o077) !== 0) {
     throw new Error('Expected a private evaluation directory (mode 0700).');
   }
+}
+
+/**
+ * Creates a private held-out scratch directory bounded by its own Git root so disposable CLI
+ * workspaces under TMPDIR never inherit repository instruction files (e.g. AGENTS.md) when
+ * `--out` lies inside a checkout or worktree.
+ */
+export async function preparePrivateEvalScratch(path: string): Promise<void> {
+  await privateEvalDirectory(path);
+  const gitDir = join(path, '.git');
+  if (!await evalPathExists(gitDir)) {
+    await runExecFile('git', ['init', '--quiet', path]);
+  }
+  await chmod(gitDir, 0o700);
+  await privateEvalDirectory(gitDir);
 }
 
 export function artifactRootFor(roots: EvalArtifactRoots, split: EvalTaskSplit): string {

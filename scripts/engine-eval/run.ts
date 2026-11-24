@@ -102,8 +102,8 @@ import {
   singleMainBaseline, singleMainHeldoutOutcome,
 } from './sequentialScore';
 import {
-  artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots, privateEvalDirectory,
-  resolvePrivateEvalFile,
+  artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots, preparePrivateEvalScratch,
+  privateEvalDirectory, resolvePrivateEvalFile,
 } from './splitArtifacts';
 import { evalTaskSplit, FRAMING_ROUTE_TASKS, isFramingRouteTask, isFreshHoldout } from './taskSets';
 import { classifyTaskTier, DEV_TIER_BASELINE_REVISION, devTierRegistry, isSupplementalScoreTask, tieredCandidateItems, type TaskPassCounts } from './taskTiers';
@@ -4118,7 +4118,7 @@ async function main(): Promise<void> {
     roots = await prepareEvalArtifactRoots(options.outRoot, options.split, options.score || options.canary, true);
     if (roots.heldout) {
       const scratch = join(roots.heldout, 'scratch');
-      await privateEvalDirectory(scratch);
+      await preparePrivateEvalScratch(scratch);
       process.env.TMPDIR = scratch;
     }
     await runEvalWithSignals(options, roots, signals, check => { startupCheck = check; });

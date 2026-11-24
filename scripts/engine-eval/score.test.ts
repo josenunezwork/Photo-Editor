@@ -15,7 +15,9 @@ import {
   rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores,
   type RubricObservation,
 } from './score';
-import { artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots } from './splitArtifacts';
+import {
+  artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots, preparePrivateEvalScratch,
+} from './splitArtifacts';
 import { isFreshHoldout } from './taskSets';
 import { loadEvalTaskSelection } from './tasks';
 
@@ -110,6 +112,15 @@ it('keeps held-out writes and shared ledgers in private real directories', async
     await expect(assertPrivateEvalLedger(join(unsafe, 'heldout', 'ledger.json'))).rejects.toThrow('private heldout');
     await symlink(join(dir, 'escape'), join(privateRoot, 'ledger.json'));
     await expect(assertPrivateEvalLedger(join(privateRoot, 'ledger.json'))).rejects.toThrow('private regular file');
+
+    const scratch = join(privateRoot, 'scratch');
+    await preparePrivateEvalScratch(scratch);
+    const child = join(scratch, 'worker-sub');
+    await mkdir(child, { mode: 0o700 });
+    expect((await lstat(join(scratch, '.git'))).mode & 0o777).toBe(0o700);
+    expect(execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: child, encoding: 'utf8' }).trim()).toBe(scratch);
+    // Repeated calls on resume keep the isolated Git root private without failing.
+    await preparePrivateEvalScratch(scratch);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
