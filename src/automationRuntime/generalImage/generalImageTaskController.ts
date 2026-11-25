@@ -3296,7 +3296,7 @@ export function createGeneralImageTaskController(
       let detectedFootprint: Uint8Array | null = null;
       if (colour === null) {
         const isEligibleRegion = (region: GeneralImageRegionResource) =>
-          !region.unreliable
+          !(region.provenance === 'model' && region.unreliable)
           && region.sourceAssetId === source.id && region.intentEpoch === capturedRevision
           && region.width === source.width && region.height === source.height
           && region.coverage > 0 && region.coverage < 0.35 && !regionState.currentInputs.has(region.id);

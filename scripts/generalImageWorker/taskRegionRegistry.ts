@@ -258,7 +258,7 @@ export class GeneralImageTaskRegionRegistry {
   /** Select measured text detections on the original, or an explicitly targeted bounded region on the original. */
   overlayTextFootprint(targetRegionId?: string | null): Uint8Array | null {
     const onOriginal = (reference: GeneralImageRegionReference) =>
-      !reference.unreliable && reference.sourceSha256 === this.sourceSha256
+      !(reference.provenance === 'model' && reference.unreliable) && reference.sourceSha256 === this.sourceSha256
       && reference.coverage > 0 && reference.coverage < 0.35;
     if (targetRegionId) {
       const target = this.regions.get(targetRegionId);
