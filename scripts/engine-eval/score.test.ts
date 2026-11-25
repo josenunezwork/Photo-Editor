@@ -419,23 +419,63 @@ it('supports informational --frontier-lite under protocol 5-neon and rejects inv
   expect(() => parseCliArgs([...base, '--screen'])).toThrow();
   expect(() => parseCliArgs([...base, '--scope-families', 'composite'])).toThrow();
   expect(() => parseCliArgs(base.filter(arg => arg !== '--single-main'))).toThrow();
+
+  const noImage = [
+    ...base.filter(arg => arg !== 'openai' && arg !== '--settled-stop-micros' && arg !== '2000000' && arg !== '--image-cost-micros' && arg !== '500000' && arg !== '2500000'),
+  ];
+  const noImageIdx = noImage.indexOf('--image-provider');
+  noImage.splice(noImageIdx + 1, 0, 'none');
+  const budgetIdx = noImage.indexOf('--budget-micros');
+  noImage.splice(budgetIdx + 1, 0, '0');
+  const parsedNoImage = parseCliArgs(noImage);
+  expect(parsedNoImage).toMatchObject({
+    frontierLite: true, neonProtocol: true, imageProvider: 'none', budgetMicros: 0,
+  });
+  // Official non-frontier-lite registered scores still refuse --image-provider none.
+  expect(() => parseCliArgs(noImage.filter(arg => arg !== '--frontier-lite'))).toThrow();
+  expect(buildManagedEngineArgs({ ...parsedNoImage, computeSlots: undefined })).toEqual(
+    expect.arrayContaining(['--image-provider', 'none']),
+  );
+  expect(buildManagedEngineArgs({ ...parsedNoImage, computeSlots: undefined })).not.toContain('--image-cost-micros');
 });
 
-it('matches archived protocol with agy CLI patch drift only when allowAgyPatchDrift is enabled', () => {
+it('matches archived protocol with agy CLI patch drift or image-service off only when explicitly enabled', () => {
   const archived = JSON.stringify({
-    scoring: '5-neon', planner: 'gemini-4-neon-low', agy: '1.5.16', dockerImage: 'sha256:abc',
+    scoring: '5-neon', planner: 'gemini-4-neon-low', agy: '1.5.16', imageProvider: 'openai',
+    dockerImage: 'sha256:abc', imageModel: 'gpt-image-2.6-sunburst', imageCostMicros: 500_000,
   });
   const current = JSON.stringify({
-    scoring: '5-neon', planner: 'gemini-4-neon-low', agy: '1.5.17', dockerImage: 'sha256:abc',
+    scoring: '5-neon', planner: 'gemini-4-neon-low', agy: '1.5.17', imageProvider: 'openai',
+    dockerImage: 'sha256:abc', imageModel: 'gpt-image-2.6-sunburst', imageCostMicros: 500_000,
     cohortRevision: BENCH_COHORT_REVISION,
   });
   expect(matchesBaselineProtocol(archived, current, true)).toBe(false);
   expect(matchesBaselineProtocol(archived, current, true, { allowAgyPatchDrift: true })).toBe(true);
-  const wrongPlanner = JSON.stringify({
-    scoring: '5-neon', planner: 'gemini-4-neon-high', agy: '1.5.17', dockerImage: 'sha256:abc',
+  const currentNoImage = JSON.stringify({
+    scoring: '5-neon', planner: 'gemini-4-neon-low', agy: '1.5.17', imageProvider: 'none',
+    dockerImage: 'sha256:abc', imageModel: null, imageCostMicros: 0,
     cohortRevision: BENCH_COHORT_REVISION,
   });
-  expect(matchesBaselineProtocol(archived, wrongPlanner, true, { allowAgyPatchDrift: true })).toBe(false);
+  expect(matchesBaselineProtocol(archived, currentNoImage, true, { allowAgyPatchDrift: true })).toBe(false);
+  expect(matchesBaselineProtocol(archived, currentNoImage, true, { allowAgyPatchDrift: true, allowImageServiceOff: true })).toBe(true);
+  const wrongPlanner = JSON.stringify({
+    scoring: '5-neon', planner: 'gemini-4-neon-high', agy: '1.5.17', imageProvider: 'none',
+    dockerImage: 'sha256:abc', imageModel: null, imageCostMicros: 0,
+    cohortRevision: BENCH_COHORT_REVISION,
+  });
+  expect(matchesBaselineProtocol(archived, wrongPlanner, true, { allowAgyPatchDrift: true, allowImageServiceOff: true })).toBe(false);
+});
+
+it('suppresses whole-run image billing abort only when ignoreImageRefusals is enabled', () => {
+  const strictStop = createEvalQuotaStop(true, false, false);
+  strictStop.observeImage('H09__r1', 'openai', { kind: 'billing', dispatch: 'sent' });
+  expect(strictStop.signal.aborted).toBe(true);
+  expect(strictStop.block()?.status).toBe(402);
+
+  const noImageStop = createEvalQuotaStop(true, false, true);
+  noImageStop.observeImage('H09__r1', 'openai', { kind: 'billing', dispatch: 'sent' });
+  expect(noImageStop.signal.aborted).toBe(false);
+  expect(noImageStop.block()).toBeNull();
 });
 
 it('summarizes LayerProgram layers, sources, verdicts, and resizes retained alpha masks', () => {

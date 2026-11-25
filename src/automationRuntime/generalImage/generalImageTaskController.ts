@@ -2565,7 +2565,7 @@ export function createGeneralImageTaskController(
               noun: entry.query.kind === 'find' ? entry.query.noun : entry.id,
               reason: 'Scene model unavailable for query grounding.',
             }));
-    const canUseImageService = status.imageService !== null && imageServiceCapacity();
+    const canUseImageService = () => status !== null && status.imageService !== null && imageServiceCapacity();
 
     // Paid `{ generative }` Sources route through the existing reservation, spending-limit, Stop-settlement, and pixel-lock pipeline.
     class WholePhotoScopeRequiredError extends Error {
@@ -2587,7 +2587,14 @@ export function createGeneralImageTaskController(
       }>,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte } = req;
-      const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
+      const activeImageService = status?.imageService;
+      const serviceCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
+      if (!activeImageService || !imageServiceCapacity() || serviceCeiling <= 0) {
+        throw new SourceUnavailableError(
+          'source:generative',
+          'Generative image service is not allowed within the current consent or spending limit.',
+        );
+      }
       const fullFrameMaskRgba = new Uint8Array(source.width * source.height * 4);
       const fullFrameAlpha = new Uint8Array(source.width * source.height);
       for (let ry = 0; ry < crop.height; ry += 1) {
@@ -2611,10 +2618,6 @@ export function createGeneralImageTaskController(
       const activeWholePhoto = currentWholePhotoScope();
       if (wholePhotoRequested && activeWholePhoto === null) {
         throw new WholePhotoScopeRequiredError();
-      }
-      const activeImageService = status?.imageService;
-      if (!activeImageService || !imageServiceCapacity() || serviceCeiling <= 0) {
-        throw new Error('Generative image service is not allowed within the current consent or spending limit.');
       }
       const maskPixels = encodeGeneralImagePixels(source.width, source.height, fullFrameMaskRgba);
       if (!maskPixels) throw new Error('Could not encode generative layer mask.');
@@ -2833,6 +2836,9 @@ export function createGeneralImageTaskController(
             }
             recomputeAssignmentReserved();
             const refusal = classified?.imageProviderRefusal;
+            if (classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable')) {
+              imageServiceBlocked = classified.kind;
+            }
             if (refusal) {
               imageServiceBlocked = 'billing';
               const text = `${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal)} ${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.newRequest}`;
@@ -2890,12 +2896,30 @@ export function createGeneralImageTaskController(
           && (classified.receipt?.upstreamFailure?.httpStatus === undefined || classified.receipt.upstreamFailure.httpStatus >= 500)
           && budgetAllowsRetry
           && live(runEpoch);
-        if (!canRetryTransient) throw firstError;
+        if (!canRetryTransient) {
+          if (classified !== null) {
+            throw new SourceUnavailableError(
+              'source:generative',
+              classified.message || 'Paid image service refused the request.',
+            );
+          }
+          throw firstError;
+        }
         if (classified.receipt?.usageStatus === 'estimated-failed-no-image') {
           turnPaidImageCalls = Math.max(0, turnPaidImageCalls - 1);
         }
         journal('experiment', 'Retrying once automatically after a transient upstream failure.');
-        return await attemptImageEditOnce();
+        try {
+          return await attemptImageEditOnce();
+        } catch (retryError) {
+          if (retryError instanceof GeneralImageImageServiceError) {
+            throw new SourceUnavailableError(
+              'source:generative',
+              retryError.message || 'Paid image service refused the request.',
+            );
+          }
+          throw retryError;
+        }
       }
     };
 
@@ -3184,7 +3208,7 @@ export function createGeneralImageTaskController(
             routing: { route: 'routine', reason: 'routine' },
             maxModelCostMicros: captured.maxModelCostMicros,
             maxImageCostMicros: captured.maxImageCostMicros,
-            imageServicesAllowed: canUseImageService,
+            imageServicesAllowed: canUseImageService(),
             ...(status!.imageService ? { imageService: status!.imageService } : {}),
             shareEvidence: captured.sharePreviews,
             planAllowed: false,
@@ -3526,7 +3550,7 @@ export function createGeneralImageTaskController(
         cache: activeSession.cache,
         pace: view.pace,
         sharePreviews: captured.sharePreviews,
-        imageServicesAllowed: canUseImageService,
+        imageServicesAllowed: canUseImageService(),
         userPermissionMask,
         personMask: resolveSessionPersonMask(),
         resolvePersonMask: resolveSessionPersonMask,
@@ -3544,8 +3568,8 @@ export function createGeneralImageTaskController(
         rankCrops: options.layerProgramHooks?.rankCrops,
         nextRepair: options.layerProgramHooks?.nextRepair,
         propose: async (lpContext, draftRaster) => {
-          // One paid draft per Start: once the paid image call limit for this turn is spent, stop automatic repair loops.
-          if (lpContext.mode === 'repair' && turnPaidImageCalls >= turnPaidImageCallLimit) {
+          // One paid draft per Start: once the paid image call limit for this turn produced a draft, stop automatic repair loops.
+          if (lpContext.mode === 'repair' && turnPaidImageCalls >= turnPaidImageCallLimit && latestCandidate !== null) {
             const reason = lpContext.repair?.doubt.note ?? 'One paid draft per request was produced; review and refine if needed.';
             return Object.freeze({
               kind: 'layer-program-cannot-meet' as const,
@@ -3608,7 +3632,7 @@ export function createGeneralImageTaskController(
             },
             maxModelCostMicros: captured.maxModelCostMicros,
             maxImageCostMicros: captured.maxImageCostMicros,
-            imageServicesAllowed: canUseImageService,
+            imageServicesAllowed: canUseImageService(),
             ...(status!.imageService ? { imageService: status!.imageService } : {}),
             shareEvidence: captured.sharePreviews,
             planAllowed: false,

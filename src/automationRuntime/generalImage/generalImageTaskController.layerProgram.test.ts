@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
@@ -380,6 +381,124 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(snap.phase).toBe('ready');
     expect(snap.layerProgram?.pre[0]?.id).toBe('l-exp');
     expect(propose).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
+  it('routes a billing-refused generative Source into a monotonic refused attempt and on-device repair instead of failing', async () => {
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const source = makeSourceAsset(64, 64);
+    let firstPick = 1;
+    const propose = vi.fn(async (req: GeneralImageModelRequest) => {
+      const lp = req.layerProgram!;
+      if (lp.mode === 'plan') {
+        expect(req.imageServicesAllowed).toBe(true);
+        firstPick = lp.scene.parts[0]!.pick!;
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Replace background with solid white.', layerId: 'l-bg' }],
+          queries: [],
+          pre: [{ id: 'l-bg', kind: 'patch', where: { pick: firstPick }, source: { generative: { prompt: 'White studio backdrop', refs: [] } }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Try generative backdrop.',
+        });
+      }
+      expect(lp.mode).toBe('repair');
+      expect(req.imageServicesAllowed).toBe(false);
+      expect(lp.refusedRungs).toContain('source:generative');
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-repair',
+        targetLayerId: 'l-bg',
+        queries: [],
+        replacementLayers: [
+          { id: 'l-bg', kind: 'patch', where: { pick: firstPick }, source: { fill: [255, 255, 255] }, detail: 'none' },
+        ],
+        reframe: null,
+        summary: 'Switched to on-device solid white fill.',
+      });
+    });
+    const imageEdit = vi.fn(async () => {
+      throw new GeneralImageImageServiceError('billing', 'sent', undefined, undefined, {
+        chargedMicros: 500_000,
+        costStatus: 'upper-bound',
+        reservedMicros: 500_000,
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        ...candidateFixtureStatus,
+        layerProgram: true as const,
+        imageService: { provider: 'openai', model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 500_000, executionRevision: 'rev-1' },
+      })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit,
+      cancel: vi.fn(async () => {}),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas);
+    await controller.start({
+      goal: 'Replace background with solid white.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: false,
+      maxImageCostMicros: 1_000_000,
+      maxModelCostMicros: 400_000,
+    });
+    // Authorize whole-photo scope so the generative Source reaches worker.imageEdit and hits the billing refusal.
+    if (controller.getSnapshot().phase === 'needs-input') {
+      await controller.authorizeWholePhoto?.();
+    }
+    const snap = controller.getSnapshot();
+    expect(imageEdit).toHaveBeenCalledTimes(1);
+    expect(snap.phase).toBe('ready');
+    expect(snap.layerProgram?.attempts.some(a => a.outcome === 'refused' && a.sourceKind === 'source:generative')).toBe(true);
+    controller.dispose();
+  });
+
+  it('ends as unsupported naming the criterion without calling imageEdit when imageService is off', async () => {
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const source = makeSourceAsset(64, 64);
+    const propose = vi.fn(async (req: GeneralImageModelRequest) => {
+      expect(req.imageServicesAllowed).toBe(false);
+      expect(req.layerProgram?.scene.generativeEditAvailable).toBeUndefined();
+      expect(req.layerProgram?.refusedRungs).toContain('source:generative');
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-cannot-meet',
+        layerId: null,
+        reason: 'Replacing the background with a sunlit coastal scene requires a generative image service.',
+        deliverBestDraft: false,
+        summary: 'Requires a generative image service.',
+      });
+    });
+    const imageEdit = vi.fn();
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({ ...candidateFixtureStatus, layerProgram: true as const, imageService: null })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit,
+      cancel: vi.fn(async () => {}),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas);
+    await controller.start({
+      goal: 'Replace the studio backdrop with a sunlit coastal beach.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    const snap = controller.getSnapshot();
+    expect(imageEdit).not.toHaveBeenCalled();
+    expect(snap.phase).toBe('unsupported');
+    expect(snap.summary).toContain('generative image service');
     controller.dispose();
   });
 });

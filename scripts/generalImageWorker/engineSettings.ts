@@ -94,6 +94,7 @@ export function mergeEngineSettings(args: readonly string[], settings: EngineSet
     const value = settings[flag];
     if (value === undefined || args.includes('--' + flag)) continue;
     if ((flag === 'image-provider' && args.includes('--image-providers')) || (flag === 'image-providers' && args.includes('--image-provider'))) continue;
+    if (imageProviderOverride === 'none' && (flag === 'image-cost-micros' || flag === 'image-best-of' || flag === 'image-providers')) continue;
     if (imageProviderOverride === 'openai' && flag === 'image-best-of') continue;
     if (!cliPlanner && (flag === 'planner-executable' || flag === 'planner-executable-profile')) continue;
     if (!cliCritic && (flag === 'critic-executable' || flag === 'critic-executable-profile')) continue;
@@ -230,6 +231,15 @@ function parseImageServiceConfig(args: readonly string[], planner: string): Imag
     return { kind: 'invalid', check: { name, ok: false, detail: `image-best-of ${rawBestOf} is not valid.`, fix: 'Set image-best-of to 1, 2, or 3, or remove image-best-of.' } };
   }
   const raw = flag(args, 'image-cost-micros');
+  if (singleProvider === 'none') {
+    if (raw !== null) {
+      return { kind: 'invalid', check: { name, ok: false, detail: 'image-cost-micros cannot be combined with image-provider none.', fix: 'Remove image-cost-micros when disabling the image service.' } };
+    }
+    if (bestOf !== null && bestOf >= 2) {
+      return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service with image-cost-micros.', fix: 'Set image-provider to gemini and image-cost-micros to at least 1500000, or remove image-best-of.' } };
+    }
+    return { kind: 'off' };
+  }
   if (raw === null) {
     if (bestOf !== null && bestOf >= 2) {
       return { kind: 'invalid', check: { name, ok: false, detail: 'image-best-of requires the Gemini image service with image-cost-micros.', fix: 'Set image-provider to gemini and image-cost-micros to at least 1500000, or remove image-best-of.' } };

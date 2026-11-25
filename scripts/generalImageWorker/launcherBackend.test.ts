@@ -24,6 +24,8 @@ describe('General Image launcher recipient configuration', () => {
   it('selects Gemini planning independently of image service enablement', () => {
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', '--routine-model', 'gemini-4-argon', '--model-repair-calls', '12', '--model-concurrency', '2'])).toMatchObject({ plannerProvider: 'gemini', imageProvider: 'openai', imageCost: null, model: 'gemini-4-argon', maxRepairCallsPerTask: 12, maxConcurrentModelCalls: 2 });
     expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'gemini', '--image-provider', 'gemini', '--image-cost-micros', '1500000'])).toMatchObject({ plannerProvider: 'gemini', imageProvider: 'gemini', imageCost: 1500000 });
+    expect(generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--image-provider', 'none'])).toMatchObject({ plannerProvider: 'agy-cli', imageCost: null });
+    expect(() => generalImageLauncherBackendConfiguration(['--planner-provider', 'agy-cli', '--image-provider', 'none', '--image-cost-micros', '500000'])).toThrow();
   });
 
   it('parses ordered image providers and validates the ceiling for every recipient', () => {

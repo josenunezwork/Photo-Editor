@@ -299,8 +299,20 @@ describe('engine startup check', () => {
 describe('image service line', () => {
   const imageService = async (args: readonly string[], overrides: Partial<EngineDoctorPorts> = {}) =>
     (await engineDoctor(args, ports(overrides))).find(check => check.name === 'Image service');
-  it('says the image service is off when no per-request ceiling is set', async () => {
+  it('says the image service is off when no per-request ceiling is set or --image-provider none overrides saved settings', async () => {
     expect(await imageService(['--planner-provider', 'codex-cli', '--image-provider', 'gemini'])).toEqual({ name: 'Image service', ok: true, detail: 'Off: tasks never send the photo to an image service.' });
+    const saved = parseEngineSettings('{"image-provider":"openai","image-cost-micros":500000,"sam31-python":"/opt/sam/python"}');
+    const merged = mergeEngineSettings(['--planner-provider', 'agy-cli', '--image-provider', 'none'], saved);
+    expect(engineSettingsFromArgs(merged)).toEqual({
+      'planner-provider': 'agy-cli',
+      'image-provider': 'none',
+      'sam31-python': '/opt/sam/python',
+    });
+    expect(await imageService(merged)).toEqual({ name: 'Image service', ok: true, detail: 'Off: tasks never send the photo to an image service.' });
+    expect(await imageService(['--planner-provider', 'agy-cli', '--image-provider', 'none', '--image-cost-micros', '500000'])).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('image-cost-micros cannot be combined with image-provider none'),
+    });
   });
 
   it('loads the provider order, honors either CLI override, and checks all configured recipients', async () => {

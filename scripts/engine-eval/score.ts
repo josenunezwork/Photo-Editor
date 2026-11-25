@@ -48,7 +48,7 @@ export function isLegacyGlassScore(raw: unknown): boolean {
 
 function normalizeProtocolForCompare(
   protocol: string,
-  options: { readonly stripCohortRevision?: boolean; readonly stripAgyVersion?: boolean },
+  options: { readonly stripCohortRevision?: boolean; readonly stripAgyVersion?: boolean; readonly stripImageService?: boolean },
 ): string | null {
   try {
     const parsed: unknown = JSON.parse(protocol);
@@ -57,6 +57,11 @@ function normalizeProtocolForCompare(
     const copy: Record<string, unknown> = { ...parsed };
     if (options.stripCohortRevision) delete copy.cohortRevision;
     if (options.stripAgyVersion) delete copy.agy;
+    if (options.stripImageService) {
+      delete copy.imageProvider;
+      delete copy.imageModel;
+      delete copy.imageCostMicros;
+    }
     return JSON.stringify(copy);
   } catch {
     return null;
@@ -68,25 +73,31 @@ function normalizeProtocolForCompare(
  * Older glass-inclusive archives (A2, N1, A3) omit `cohortRevision: 'no-glass-v1'`
  * while still matching every other protocol field byte-for-byte.
  * Informational frontier-lite runs may additionally ignore `agy` CLI patch drift
+ * (and image-service fields when explicitly run with `--image-provider none`)
  * when pairing against an older N1 archive.
  */
 export function matchesBaselineProtocol(
   archiveProtocol: string,
   expectedProtocol: string,
   legacyGlassArchive = false,
-  options?: { readonly allowAgyPatchDrift?: boolean },
+  options?: { readonly allowAgyPatchDrift?: boolean; readonly allowImageServiceOff?: boolean },
 ): boolean {
   if (archiveProtocol === expectedProtocol) return true;
   const allowAgyPatchDrift = options?.allowAgyPatchDrift === true;
+  const allowImageServiceOff = options?.allowImageServiceOff === true;
   if (legacyGlassArchive) {
     const legacyExpected = normalizeProtocolForCompare(expectedProtocol, { stripCohortRevision: true });
     if (legacyExpected !== null && archiveProtocol === legacyExpected) return true;
   }
-  if (!allowAgyPatchDrift) return false;
-  const normArchive = normalizeProtocolForCompare(archiveProtocol, { stripAgyVersion: true });
+  if (!allowAgyPatchDrift && !allowImageServiceOff) return false;
+  const normArchive = normalizeProtocolForCompare(archiveProtocol, {
+    stripAgyVersion: allowAgyPatchDrift,
+    stripImageService: allowImageServiceOff,
+  });
   const normExpected = normalizeProtocolForCompare(expectedProtocol, {
     stripCohortRevision: legacyGlassArchive,
-    stripAgyVersion: true,
+    stripAgyVersion: allowAgyPatchDrift,
+    stripImageService: allowImageServiceOff,
   });
   return normArchive !== null && normExpected !== null && normArchive === normExpected;
 }

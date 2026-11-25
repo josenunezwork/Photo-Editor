@@ -220,7 +220,7 @@ export function detectAgyQuotaBlock(record: Pick<EvalTaskRunRecord, 'runKey' | '
 }
 
 /** Stops new work across slots while dispatched calls finish settlement and write their evidence. */
-export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal = false) {
+export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal = false, ignoreImageRefusals = false) {
   const stop = new AbortController();
   let blocked: { readonly runKey: string; readonly status: number | null; readonly reason: string; readonly kind: 'quota' | 'provider-refusal' } | null = null;
   let providerOverage = false;
@@ -244,6 +244,7 @@ export function createEvalQuotaStop(strictScoring = false, stopOnProviderRefusal
         reason === 'billing' ? 'Codex billing refused.' : 'Codex weekly usage exhausted.');
     },
     observeImage(runKey: string, provider: string | undefined, failure: Pick<GeneralImageImageServiceError, 'kind' | 'dispatch'> & { readonly receipt?: GeneralImageImageServiceError['receipt'] }): void {
+      if (ignoreImageRefusals) return;
       if (failure.dispatch !== 'sent') {
         if (strictScoring && (failure.dispatch === 'unknown' || failure.kind === 'auth' || failure.kind === 'model-unavailable')) {
           record(runKey, null, `${provider ?? 'Image service'} could not confirm dispatch (${failure.kind}) on ${runKey}`);
@@ -518,7 +519,7 @@ export interface CliOptions {
   readonly budgetLedgerPath: string | null;
   readonly budgetScope: string | null;
   readonly imageCostMicros: number;
-  readonly imageProvider: 'gemini' | 'openai';
+  readonly imageProvider: 'gemini' | 'openai' | 'none';
   readonly taskTimeoutSec: number;
   readonly plannerTurnTimeoutSec: number | null;
   readonly plannerProvider: GeneralImagePlannerProvider | null;
@@ -774,7 +775,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('Standalone --agy-judge never invokes codex-cli.');
   }
   const imageProvider = args.includes('--image-provider') ? val('--image-provider') : registered ? 'openai' : 'gemini';
-  if (imageProvider !== 'gemini' && imageProvider !== 'openai') throw new Error('Invalid --image-provider value; select gemini or openai.');
+  if (imageProvider !== 'gemini' && imageProvider !== 'openai' && imageProvider !== 'none') throw new Error('Invalid --image-provider value; select gemini, openai, or none.');
   if (attachUri !== null && args.includes('--image-provider')) throw new Error('--image-provider requires a managed engine.');
   const imageCostMicros = Number(val('--image-cost-micros') ?? String(GEMINI_IMAGE_MIN_RESERVATION_MICROS));
   const taskTimeoutSec = Number(val('--task-timeout-sec') ?? String(sharedBaseline ? REGISTERED_TASK_TIMEOUT_SEC : DEFAULT_TASK_TIMEOUT_SEC));
@@ -811,7 +812,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
       || args.includes('--force') || !val('--budget-micros') || !dockerImage
       || plannerExecutable !== null || criticExecutable !== null
       || !isNeonGeminiModel(plannerModel) || !isNeonGeminiModel(criticModel)
-      || rawServiceTier === 'fast' || judgeProvider !== 'agy-cli' || imageProvider !== 'openai') {
+      || rawServiceTier === 'fast' || judgeProvider !== 'agy-cli'
+      || (imageProvider !== 'openai' && !(frontierLite && imageProvider === 'none'))) {
       throw new Error('Protocol 5-neon requires the registered cohorts and repeat schedule, agy Gemini gemini-4-neon for planner/critic, --agy-judge only, an OpenAI image service, a Docker image and an explicit budget cap.');
     }
   } else if (registered && (split !== registeredSplit || (!canary && requestedSets.length > 0)
@@ -952,7 +954,7 @@ export function buildManagedEngineArgs(options: {
   readonly maxActiveTasks?: number;
   readonly computeSlots?: number;
   readonly imageCostMicros: number;
-  readonly imageProvider?: 'gemini' | 'openai';
+  readonly imageProvider?: 'gemini' | 'openai' | 'none';
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
   readonly plannerExecutable: string | null;
@@ -989,7 +991,11 @@ export function buildManagedEngineArgs(options: {
     ...(options.maxActiveTasks ? ['--max-active-tasks', String(options.maxActiveTasks)] : []),
     ...(options.computeSlots ? ['--compute-slots', String(options.computeSlots)] : []),
     ...(options.dryRun ? ['--bench-dry-run'] : []),
-    ...(options.dryRun ? [] : ['--image-provider', options.imageProvider ?? 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
+    ...(options.dryRun
+      ? []
+      : options.imageProvider === 'none'
+        ? ['--image-provider', 'none']
+        : ['--image-provider', options.imageProvider ?? 'gemini', '--image-cost-micros', String(options.imageCostMicros)]),
   ];
 }
 
@@ -1050,7 +1056,7 @@ async function startManagedEngine(options: {
   readonly maxActiveTasks?: number;
   readonly computeSlots?: number;
   readonly imageCostMicros: number;
-  readonly imageProvider: 'gemini' | 'openai';
+  readonly imageProvider: 'gemini' | 'openai' | 'none';
   readonly plannerProvider: GeneralImagePlannerProvider | null;
   readonly plannerModel: string | null;
   readonly plannerExecutable: string | null;
@@ -2486,7 +2492,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     const availableForStart = isParallel
       ? Math.max(0, budget.capMicros - budget.settledMicros())
       : budget.remainingMicros();
-    const allowedImageMicros = dryRun || localUpscale
+    const allowedImageMicros = dryRun || localUpscale || !status.imageService
       ? 0
       : Math.min(task.paidCallCap * input.imageCostMicros, availableForStart);
     if (!dryRun && !localUpscale && status.imageService && allowedImageMicros < input.imageCostMicros) {
@@ -3180,8 +3186,11 @@ export function requireReadyEvalWorkerRoutes(
   const effectiveCriticProvider = options.criticProvider ?? (criticProvider as GeneralImagePlannerProvider);
   const expectedPlannerModel = expectedEvalRouteModel('routine', effectivePlannerProvider, options.plannerModel, options.criticProvider);
   const expectedCriticModel = expectedEvalRouteModel('critic', effectiveCriticProvider, options.criticModel, options.criticProvider);
+  const imageServiceMatches = options.imageProvider === 'none'
+    ? status.imageService === null
+    : status.imageService?.provider === options.imageProvider;
   if (
-    status.imageService?.provider !== options.imageProvider
+    !imageServiceMatches
     || (options.plannerProvider !== null && status.provider !== options.plannerProvider)
     || (expectedPlannerModel !== null && status.model !== expectedPlannerModel)
     || (options.criticProvider !== null && criticProvider !== options.criticProvider)
@@ -3206,7 +3215,7 @@ export function requireExactEvalRoutes(
       throw new Error(`Bench route ${route} resolved to ${observed.provider ?? status.provider}/${observed.model}; expected ${provider ?? '(explicit provider)'}/${expectedModel ?? '(explicit model)'}.`);
     }
   }
-  if (status.imageService?.provider !== options.imageProvider) {
+  if (options.imageProvider === 'none' ? status.imageService !== null : status.imageService?.provider !== options.imageProvider) {
     throw new Error(`Bench requires image service ${options.imageProvider}; observed ${status.imageService?.provider ?? 'none'}.`);
   }
 }
@@ -3600,7 +3609,9 @@ async function executeEval(
       judge: AGY_JUDGE_ONLY_POLICY,
       agy: (await runExecFile(AGY_CLI_DEFAULT_EXECUTABLE, ['--version'])).stdout.trim(),
       imageProvider: options.imageProvider, dockerImage: image.trim(),
-      imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
+      imageModel: options.imageProvider === 'none' ? null : OPENAI_IMAGE_MODELS[0],
+      imageCostMicros: options.imageProvider === 'none' ? 0 : options.imageCostMicros,
+      concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
       cohortRevision: BENCH_COHORT_REVISION,
     } : {
@@ -3610,7 +3621,9 @@ async function executeEval(
       judge: options.extendedCohorts ? CANDIDATE_JUDGE_POLICY : CODEX_JUDGE_MODEL, tier: 'ultrafast',
       codex: (await runExecFile('codex', ['--version'])).stdout.trim(),
       imageProvider: options.imageProvider, dockerImage: image.trim(),
-      imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
+      imageModel: options.imageProvider === 'none' ? null : OPENAI_IMAGE_MODELS[0],
+      imageCostMicros: options.imageProvider === 'none' ? 0 : options.imageCostMicros,
+      concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
       cohortRevision: BENCH_COHORT_REVISION,
     };
@@ -3625,7 +3638,10 @@ async function executeEval(
     if (options.singleMain) {
       baselineA = await readDevScoreArchive(options.baseline!, baselineDev);
       const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
-      if (!matchesBaselineProtocol(baselineA.protocol, baselineProtocol, Boolean(baselineA.legacyGlassArchive), { allowAgyPatchDrift: options.frontierLite })
+      if (!matchesBaselineProtocol(baselineA.protocol, baselineProtocol, Boolean(baselineA.legacyGlassArchive), {
+        allowAgyPatchDrift: options.frontierLite,
+        allowImageServiceOff: options.frontierLite && options.imageProvider === 'none',
+      })
         || !matchesBaselineCohortDigest(baselineA.devCohortDigest, devCohortDigest, Boolean(baselineA.legacyGlassArchive))) {
         throw new Error('The single main archive differs from the registered protocol or development fixtures.');
       }
@@ -3931,7 +3947,7 @@ async function executeEval(
 
   const router = createLoopbackPortRouter();
   const concurrency = options.inFlight ?? options.concurrency;
-  const quotaStop = createEvalQuotaStop(registered, options.stopOnProviderRefusal);
+  const quotaStop = createEvalQuotaStop(registered, options.stopOnProviderRefusal, options.imageProvider === 'none');
   const judgeAbort = new AbortController();
   const judgeSignal = AbortSignal.any([signals.cancel, quotaStop.signal, judgeAbort.signal]);
   const geminiWarmup = options.sharedBaseline && candidateJudge ? createGeminiWarmup() : undefined;
@@ -4058,7 +4074,7 @@ async function executeEval(
           const baseWorker = createGeneralImageWorkerClient(canonical);
           process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)})${options.dryRun ? '' : ' and SAM 3.1'} readiness...\n`);
           const status = await waitForEngineReady(baseWorker, options.dryRun, options.requireReadyWorkers, signal);
-          if (!options.dryRun && managed && status.imageService?.provider !== options.imageProvider) {
+          if (!options.dryRun && managed && (options.imageProvider === 'none' ? status.imageService !== null : status.imageService?.provider !== options.imageProvider)) {
             throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
           }
           if (options.evaluateLocalSkills && (!status.operationPlan || status.localSkills !== 'evaluation')) {
@@ -4074,7 +4090,7 @@ async function executeEval(
           const criticProvider = status.modelRouting.critic.provider ?? status.provider;
           const criticModel = status.modelRouting.critic.model;
           if (options.requireReadyWorkers) requireReadyEvalWorkerRoutes(status, options, slot);
-          if (registered && status.imageService?.model !== OPENAI_IMAGE_MODELS[0]) {
+          if (registered && options.imageProvider !== 'none' && status.imageService?.model !== OPENAI_IMAGE_MODELS[0]) {
             throw new Error(`Worker ${slot} reported an unexpected OpenAI image model.`);
           }
           if (options.requireExactModelRoutes) requireExactEvalRoutes(status, options);
@@ -4255,7 +4271,7 @@ async function executeEval(
             stopReason ??= 'Settled spend reached the registered stop.';
             return 'stop';
           }
-          if (setKey !== null) return 'continue';
+          if (setKey !== null || options.imageProvider === 'none') return 'continue';
           const blocked = concurrency === 1
             ? !budget.canReserve(options.imageCostMicros)
             : budget.settledMicros() + options.imageCostMicros > budget.capMicros;
