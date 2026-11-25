@@ -96,6 +96,34 @@ describe('measured image operations', () => {
     })).toBeNull();
   });
 
+  it('keeps upright perspective scenes level during straighten+crop and validates residual tilt on the same axis', () => {
+    const width = 360, height = 240;
+    const rgba = new Uint8Array(width * height * 4);
+    const slope = Math.tan(2.5 * Math.PI / 180);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const railTop = height * 0.25 + slope * (x - width / 2);
+      const railBot = height * 0.75 + slope * (x - width / 2);
+      let value = Math.floor(x / 45) % 2 ? 195 : 115;
+      if (y < railTop) value = 245;
+      else if (y > railBot) value = 35;
+      const i = (y * width + x) * 4;
+      rgba[i] = rgba[i + 1] = rgba[i + 2] = value; rgba[i + 3] = 255;
+    }
+    const pixels = encodeGeneralImagePixels(width, height, rgba)!;
+    const facts = measureGeneralImageOperationScene(pixels, { width, height })!;
+    expect(facts.scene.tilt).toBe(0);
+    expect(facts.tiltAxis).toBe('vertical');
+    // Same-size 0-degree straighten is refused as a no-op, while cropping to target dimensions succeeds upright.
+    expect(generalImageOperationPlanAllowed(plan({ kind: 'straighten', parameters: { width: 0, height: 0 } }), facts.scene)).toBe(false);
+    const cropped = executeGeneralImageOperationPlan(plan({ kind: 'straighten', parameters: { width: 280, height: 210 } }), facts);
+    expect(cropped?.pixels).toMatchObject({ width: 280, height: 210 });
+    expect(cropped?.measured).toEqual(GENERAL_IMAGE_OPERATIONS.straighten.measurements);
+    // Applying the receding horizontal angle (+2.5 deg) must fail same-axis vertical residual validation.
+    expect(executeGeneralImageOperationPlan(plan({ kind: 'straighten', parameters: { width: 280, height: 210 } }), {
+      ...facts, scene: { ...facts.scene, tilt: 2.5 },
+    })).toBeNull();
+  });
+
   it('keeps model tone endpoints within the editable node ranges', () => {
     const { exposureMilliEv, temperaturePermille, tintPermille, saturationPermille } = GENERAL_IMAGE_OPERATIONS['adjust-tone-colour'].parameters;
     for (const bound of ['minimum', 'maximum'] as const) {

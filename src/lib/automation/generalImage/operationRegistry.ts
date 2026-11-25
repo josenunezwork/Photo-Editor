@@ -354,6 +354,7 @@ export function generalImageOperationAllowedForGoal(
     if (!allowlist['old-badge'] && compoundBadge) return false;
     if (!goalFamilies.some(family => operationCoversTypedFamily('remove-mark', family))) return false;
   }
+  if (kind === 'straighten' && scene.tilt !== null && Math.abs(scene.tilt) < 0.25 && requestContract(goal).targetSize === null) return false;
   if (isGeneralImageLocalSkill(kind)) return generalImageLocalSkillMatchesGoal(kind, goal);
   return kind !== 'adjust-tone-colour' || !scene.localSkills || !requestsGeneralImageMaskedTone(goal);
 }
@@ -516,7 +517,8 @@ export function generalImageOperationPlanAllowed(reply: GeneralImageOperationPla
         return generalImageFramePreviewSize(size) !== null && marginPixels < Math.min(size.width, size.height) / 2;
       }
       case 'straighten':
-        return generalImageFramePreviewSize(operation.parameters.width ? operation.parameters : scene.native) !== null
+        return (operation.parameters.width > 0 || scene.tilt !== null && Math.abs(scene.tilt) >= 0.25)
+          && generalImageFramePreviewSize(operation.parameters.width ? operation.parameters : scene.native) !== null
           && reply.operations.slice(0, index).every(previous =>
             previous.kind === 'remove-corner-mark' || previous.kind === 'replace-logo');
       case 'adjust-tone-colour':

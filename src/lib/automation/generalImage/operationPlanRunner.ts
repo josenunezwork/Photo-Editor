@@ -209,8 +209,11 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
         if (!transform) return null;
         const frame = { transform, requestedSize, subjectMask: null };
         const output = renderFrame(image, transform.output, frame);
-        const residual = measureGeneralImageTilt(output);
-        if (residual === null || Math.abs(residual) > Math.min(RESIDUAL_TILT_DEGREES, Math.abs(rotation) / 2)) return null;
+        const residual = measureGeneralImageTilt(output, facts.tiltAxis ?? undefined);
+        const maxResidual = Math.abs(rotation) < 0.25
+          ? RESIDUAL_TILT_DEGREES
+          : Math.min(RESIDUAL_TILT_DEGREES, Math.abs(rotation) / 2);
+        if (residual === null || Math.abs(residual) > maxResidual) return null;
         steps.push({ kind: 'frame', frame });
         native = requestedSize;
         image = output;

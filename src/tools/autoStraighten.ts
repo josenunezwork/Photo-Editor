@@ -1,8 +1,23 @@
 export interface StraightenSample { width: number; height: number; data: Uint8Array | Uint8ClampedArray }
-export interface StraightenProposal { angle: number; confidence: number }
+export type StraightenAxis = 'vertical' | 'horizontal';
+export interface StraightenProposal { angle: number; confidence: number; axis: StraightenAxis }
+
+function bestAxisPeak(scores: readonly number[]) {
+  let best = 0;
+  let sum = scores[0]!;
+  for (let i = 1; i < scores.length; i++) {
+    const value = scores[i]!;
+    sum += value;
+    if (value > scores[best]!) best = i;
+  }
+  const peak = scores[best]!;
+  const average = sum / scores.length;
+  const confidence = peak > 0 ? Math.max(0, Math.min(1, 1 - average / peak)) : 0;
+  return { best, peak, confidence, angle: -(best - 60) * Math.PI / 720 };
+}
 
 /** Bounded Sobel/Hough voting favours long horizontal and vertical edges over local texture. */
-export function proposeStraighten(sample: StraightenSample): StraightenProposal | null {
+export function proposeStraighten(sample: StraightenSample, axis?: StraightenAxis): StraightenProposal | null {
   const { width, height, data } = sample;
   if (width < 8 || height < 8 || width * height > 512 * 512 || data.length !== width * height * 4) return null;
   const gray = new Float32Array(width * height);
@@ -51,12 +66,18 @@ export function proposeStraighten(sample: StraightenSample): StraightenProposal 
     horizontalScores.push(scoreLines(horizontal) / width * prior);
     verticalScores.push(scoreLines(vertical) / height * prior);
   }
-  // Multiple architectural verticals are more reliable than perspective ceiling and floor edges.
-  const scores = Math.max(...verticalScores) > Math.max(...horizontalScores) * .8 ? verticalScores : horizontalScores;
-  let best = 0;
-  for (let i = 1; i < scores.length; i++) if (scores[i]! > scores[best]!) best = i;
-  const average = scores.reduce((a, b) => a + b, 0) / scores.length;
-  const confidence = Math.max(0, Math.min(1, 1 - average / scores[best]!));
-  if (!Number.isFinite(confidence) || confidence < .18) return null;
-  return { angle: -(best - 60) * Math.PI / 720, confidence };
+  const verticalPeak = bestAxisPeak(verticalScores);
+  const horizontalPeak = bestAxisPeak(horizontalScores);
+  // Architectural verticals stay plumb under horizontal 1-point perspective while receding
+  // ceiling, floor, and cabinet lines slope toward the vanishing point. Prefer verticals
+  // whenever they form a confident architectural peak relative to horizontals.
+  const chosenAxis: StraightenAxis = axis ?? (
+    (verticalPeak.confidence >= .30 && verticalPeak.peak >= horizontalPeak.peak * .45)
+    || (verticalPeak.confidence >= .18 && verticalPeak.peak > horizontalPeak.peak * .8)
+      ? 'vertical'
+      : 'horizontal'
+  );
+  const chosen = chosenAxis === 'vertical' ? verticalPeak : horizontalPeak;
+  if (!Number.isFinite(chosen.confidence) || chosen.confidence < .18) return null;
+  return { angle: chosen.angle, confidence: chosen.confidence, axis: chosenAxis };
 }
