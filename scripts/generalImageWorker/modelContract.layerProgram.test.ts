@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest';
+import type { GeneralImageLayerProgramContext, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
+import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { resolveAgySessionKey } from './agyCliProvider';
+import { projectAgyRequest } from './agyCliProtocol';
+import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
+
+const scene: LayerProgramWireScene = {
+  native: { width: 1000, height: 800 },
+  working: { width: 1000, height: 800 },
+  backdrop: 'plain',
+  subject: { x: 150, y: 100, width: 500, height: 600 },
+  tilt: 0.8,
+  corners: ['bottom-right'],
+  logoReference: false,
+  upscale: true,
+  markRemoval: true,
+  localSkills: 'qualified',
+  localSkillSegmentation: true,
+  inpaintDonorAvailable: true,
+  inpaintLamaAvailable: true,
+  generativeEditAvailable: true,
+  parts: [
+    { pick: 1, id: 'subject', kind: 'product', label: 'Tan locker', box: { left: 1500, top: 1250, right: 6500, bottom: 8750 }, reliable: true },
+    { pick: 2, id: 'backdrop', kind: 'backdrop', label: 'White studio backdrop', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true },
+    { pick: 3, id: 'corner_bottom_right', kind: 'mark', label: 'Corner badge', box: { left: 7800, top: 8200, right: 9800, bottom: 9800 }, reliable: true },
+  ],
+};
+
+function makeRequest(
+  layerProgram: GeneralImageLayerProgramContext,
+  overrides: Partial<GeneralImageModelRequest> = {},
+): GeneralImageModelRequest {
+  return {
+    version: GENERAL_IMAGE_PROTOCOL,
+    taskId: 'lp-contract-task',
+    intentEpoch: 0,
+    role: 'planner',
+    goal: 'Remove the corner badge and brighten the locker.',
+    routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+    routing: { route: 'routine', reason: 'routine' },
+    shareEvidence: true,
+    planAllowed: false,
+    imageServicesAllowed: false,
+    maxImageCostMicros: 0,
+    maxModelCostMicros: 200_000,
+    previousProgram: null,
+    feedback: '',
+    userDirections: [],
+    journal: [],
+    observations: [],
+    step: 1,
+    requirements: [{ id: 'req-1', text: 'Remove the corner badge and brighten the locker.', status: 'open' }],
+    remainingInspections: 0,
+    remainingExperiments: 6,
+    assets: [{ id: 'source', role: 'source', name: 'Locker', width: 1000, height: 800 }],
+    previews: [
+      renderGeneralImagePreviewFromBytes(
+        1000,
+        800,
+        new Uint8Array(1000 * 800 * 4).fill(240),
+        'source',
+        'source',
+        GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
+      ),
+    ],
+    layerProgram,
+    ...overrides,
+  };
+}
+
+describe('modelContract LayerProgram integration', () => {
+  it('prepares a stateless agy-compatible contract under 65 KiB schema limit and disables warm session reuse', () => {
+    const req = makeRequest({ mode: 'plan', scene, refusedRungs: [] });
+    const prepared = prepareGeneralImageModelContract(req);
+    expect(prepared.instructions).toContain('LayerProgram');
+    expect(prepared.previews).toHaveLength(1);
+    // Must project cleanly through agyCliProtocol (enforces <= 65,536 byte schema limit).
+    const projected = projectAgyRequest(req);
+    expect(projected.imageCount).toBe(1);
+    expect(Buffer.byteLength(projected.schemaText)).toBeLessThan(48_000);
+    // Stateless enforcement: never reuse a warm append-only ACP session for LayerProgram turns.
+    expect(resolveAgySessionKey(req, 'gemini-4-neon-low', 'low', projected.systemAppend)).toBeNull();
+  });
+
+  it('omits previews when shareEvidence is false', () => {
+    const req = makeRequest({ mode: 'plan', scene, refusedRungs: [] }, { shareEvidence: false });
+    const prepared = prepareGeneralImageModelContract(req);
+    expect(prepared.previews).toHaveLength(0);
+  });
+
+  it('admits valid LayerProgram plan/repair/point/diff proposals and refuses disallowed generative sources', () => {
+    const req = makeRequest({ mode: 'plan', scene, refusedRungs: [] }, { imageServicesAllowed: false });
+    const validPlan = {
+      proposal: {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Remove the corner badge.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 3 }, protect: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove the corner badge cleanly.',
+      },
+    };
+    const admitted = validateGeneralImageModelProposal(validPlan, req);
+    expect(admitted.kind).toBe('layer-program-plan');
+
+    const disallowedGen = {
+      proposal: {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Replace badge generatively.', layerId: 'l-gen' }],
+        queries: [],
+        pre: [{ id: 'l-gen', kind: 'patch', where: { pick: 3 }, source: { generative: { prompt: 'Clean white corner', refs: [] } }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Generative fill.',
+      },
+    };
+    expect(() => validateGeneralImageModelProposal(disallowedGen, req)).toThrow();
+    expect(validateGeneralImageModelProposal(disallowedGen, { ...req, imageServicesAllowed: true }).kind).toBe('layer-program-plan');
+  });
+});

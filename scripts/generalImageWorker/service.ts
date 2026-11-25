@@ -4,8 +4,13 @@ import { createLocalSkillGrant, prepareLocalSkillDispatch, verifyLocalSkillDispa
 import {
   GENERAL_IMAGE_OPERATION_PLAN, GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_REMOVAL_PLAN, GENERAL_IMAGE_REMOVAL_PLAN_HEADER,
   GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES, GENERAL_IMAGE_TYPED_FAMILIES_HEADER, generalImageOperationReplyAllowed,
-  parseGeneralImageTypedFamilyList, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageTypedCoverageFamily,
+  parseGeneralImageTypedFamilyList, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageOperationPlanReply, type GeneralImageTypedCoverageFamily,
 } from '@/lib/automation/generalImage/operationRegistry';
+import {
+  GENERAL_IMAGE_LAYER_PROGRAM_FEATURE,
+  GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
+  generalImageLayerProgramReplyAllowed,
+} from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_REMOVAL_PROGRAM_ID, generalImageRemovalWindow, type GeneralImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
 import { prepareMeasuredMarkRemoval, verifyMeasuredMarkRemoval } from './measuredMarkRemoval';
 import { GENERAL_IMAGE_FRAME_PROGRAM_PREFIX, generalImageFrameAllowed, generalImageFramePreviewSize, parseGeneralImageFrameOperation, requestedGeneralImageFrameSize, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
@@ -224,6 +229,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
   if (response.headersSent) { response.end(); return; }
   const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...[
     GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_OPERATION_PLAN_HEADER,
+    GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
     GENERAL_IMAGE_REMOVAL_PLAN_HEADER, GENERAL_IMAGE_LOCAL_SKILL_HEADER, GENERAL_IMAGE_TYPED_FAMILIES_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
   ].filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
@@ -1766,6 +1772,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           response.setHeader(GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE);
           response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
           response.setHeader(GENERAL_IMAGE_OPERATION_PLAN_HEADER, GENERAL_IMAGE_OPERATION_PLAN);
+          response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
           if (ready && localSkillAvailable()) response.setHeader(GENERAL_IMAGE_LOCAL_SKILL_HEADER,
             localSkillMode === 'evaluation' ? GENERAL_IMAGE_LOCAL_SKILL_EVALUATION : GENERAL_IMAGE_LOCAL_SKILL_VERSION);
           if (ready && enabledTypedFamilies.length > 0) response.setHeader(GENERAL_IMAGE_TYPED_FAMILIES_HEADER, enabledTypedFamilies.join(','));
@@ -2893,6 +2900,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             resolveGeneralImageTypedFamilyAllowlist(parsed.operationScene?.enabledTypedFamilies))) {
             throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'operation plan exceeds the admitted scene or request');
           }
+          if (!generalImageLayerProgramReplyAllowed(proposal, parsed.layerProgram, parsed.imageServicesAllowed)) {
+            throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'layer program proposal exceeds the admitted scene or request');
+          }
           if (!generalImageVerificationProposalAllowed(proposal, parsed)) {
             throw new GeneralImageModelTurnError('invalid-proposal', receipt, 'verification exceeds the admitted review scope');
           }
@@ -2927,14 +2937,46 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             grant.regionChain = chainProposal ? { proposal: chainProposal, executed: false, targetRegionId: null } : undefined;
             grant.regionChainRetried = undefined;
             const scene = parsed.operationScene;
+            const lpScene = parsed.layerProgram?.scene;
+            const lpLayers = proposal.kind === 'layer-program-plan'
+              ? [...proposal.pre, ...proposal.post]
+              : proposal.kind === 'layer-program-repair'
+                ? [...proposal.replacementLayers]
+                : proposal.kind === 'layer-program-diff'
+                  ? [...proposal.upsertPre, ...proposal.upsertPost]
+                  : [];
             const remove = proposal.kind === 'operation-plan' ? proposal.operations[0] : undefined;
-            grant.localSkill = !child && scene?.localSkillSegmentation && localSkillAvailable()
-              && (remove?.kind === 'recolor-surface' || remove?.kind === 'ground-composite')
-              ? createLocalSkillGrant(remove, scene, parsed.intentEpoch) : undefined;
+            const lpSkillOp = lpLayers
+              .filter((layer): layer is Extract<typeof layer, { kind: 'patch' }> => layer.kind === 'patch' && 'op' in layer.source)
+              .map(layer => layer.source as Extract<typeof layer.source, { op: unknown; params: unknown }>)
+              .find(src => src.op === 'recolor-surface' || src.op === 'ground-composite');
+            const effectiveSkillScene = scene ?? (lpScene ? {
+              native: lpScene.native, working: lpScene.working, backdrop: lpScene.backdrop,
+              subject: lpScene.subject, tilt: lpScene.tilt, corners: lpScene.corners,
+              logoReference: lpScene.logoReference, upscale: lpScene.upscale,
+              ...(lpScene.localSkills ? { localSkills: lpScene.localSkills } : {}),
+              ...(lpScene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
+            } : undefined);
+            const activeSkillOp = remove?.kind === 'recolor-surface' || remove?.kind === 'ground-composite'
+              ? remove
+              : lpSkillOp
+                ? ({ kind: lpSkillOp.op, parameters: lpSkillOp.params } as Extract<GeneralImageOperationPlanReply, { kind: 'operation-plan' }>['operations'][number])
+                : undefined;
+            grant.localSkill = !child && effectiveSkillScene?.localSkillSegmentation && localSkillAvailable()
+              && (activeSkillOp?.kind === 'recolor-surface' || activeSkillOp?.kind === 'ground-composite')
+              ? createLocalSkillGrant(activeSkillOp, effectiveSkillScene, parsed.intentEpoch) : undefined;
             const markWindows = scene && proposal.kind === 'operation-plan'
               && proposal.operations.every(operation => operation.kind === 'remove-mark')
               ? proposal.operations.map(operation => generalImageRemovalWindow(operation.parameters, scene.native))
-              : [];
+              : lpScene
+                ? lpLayers
+                    .filter((layer): layer is Extract<typeof layer, { kind: 'patch' }> =>
+                      layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'remove-mark')
+                    .map(layer => {
+                      const src = layer.source as Readonly<{ op: string; params: unknown }>;
+                      return generalImageRemovalWindow(src.params as Parameters<typeof generalImageRemovalWindow>[0], lpScene.native);
+                    })
+                : [];
             const validWindows = markWindows.filter((window): window is GeneralImageRemovalWindow => window !== null);
             grant.markRemoval = !child && validWindows.length > 0 && validWindows.length === markWindows.length
               && pythonTools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
