@@ -20,6 +20,12 @@ import {
   searchBestMatteExpr,
   verifyZeroOutsideMatteDelta,
 } from './forgeMatteSearch';
+import {
+  evaluateKt0Decision,
+  evaluateKt1Decision,
+  kendallTau,
+  spearmanRankCorrelation,
+} from './forgeKillTests';
 
 /** Builds a realistic studio product fixture: white backdrop, coloured rectangular cabinet with silver handle & interior holes. */
 function makeSyntheticProductPhoto(width = 240, height = 240): Raster {
@@ -203,5 +209,48 @@ describe('MatteExpr evaluator and ≤3-term search (KT1 engine)', () => {
     const change = extractRealChangeMask(forged.source, forged.truth);
     expect(change.changedPixels).toBeGreaterThan(200);
     expect(computeMaskIoU(change.mask, forged.truthMattes.edit)).toBeGreaterThan(0.9);
+  });
+});
+
+describe('Kill-test decision rules and rank correlation', () => {
+  it('computes Spearman rho and Kendall tau accurately', () => {
+    expect(spearmanRankCorrelation([1, 2, 3, 4], [10, 20, 30, 40])).toBe(1);
+    expect(spearmanRankCorrelation([1, 2, 3, 4], [40, 30, 20, 10])).toBe(-1);
+    expect(kendallTau([1, 2, 3, 4], [10, 20, 30, 40])).toBe(1);
+    expect(kendallTau([1, 2, 3, 4], [40, 30, 20, 10])).toBe(-1);
+  });
+
+  it('enforces KT0 and KT1 decision thresholds including D1 and zero outside-matte delta', () => {
+    expect(evaluateKt0Decision({ familySpearman: 0.8, withinExecutorAgreement: 1.0 }).verdict).toBe('pass');
+    expect(evaluateKt0Decision({ familySpearman: 0.1, withinExecutorAgreement: 0.33 }).verdict).toBe('change');
+
+    const kt1PassKeepD1 = evaluateKt1Decision({
+      forgedReachNoBox: 0.72,
+      forgedReachOracleBox: 0.91,
+      realReachNoBox: 0.65,
+      realReachOracleBox: 0.82,
+      maxOutsideMatteDelta: 0,
+    });
+    expect(kt1PassKeepD1.verdict).toBe('pass');
+    expect(kt1PassKeepD1.d1KeepNearField).toBe(true);
+
+    const kt1DropD1 = evaluateKt1Decision({
+      forgedReachNoBox: 0.9,
+      forgedReachOracleBox: 0.94,
+      realReachNoBox: 0.8,
+      realReachOracleBox: 0.84,
+      maxOutsideMatteDelta: 0,
+    });
+    expect(kt1DropD1.verdict).toBe('pass');
+    expect(kt1DropD1.d1KeepNearField).toBe(false);
+
+    const kt1OutsideLeak = evaluateKt1Decision({
+      forgedReachNoBox: 0.95,
+      forgedReachOracleBox: 0.99,
+      realReachNoBox: 0.9,
+      realReachOracleBox: 0.95,
+      maxOutsideMatteDelta: 1,
+    });
+    expect(kt1OutsideLeak.verdict).toBe('abandon');
   });
 });
