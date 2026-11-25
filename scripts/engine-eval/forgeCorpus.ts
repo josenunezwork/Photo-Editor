@@ -134,6 +134,7 @@ export function buildForgeRecipes(inventory: DevPhotoInventory, spec: ForgeCorpu
             color: i % 3 === 0 ? [26, 72, 218] : [226, 26, 42],
             alpha: 150 + (i % 4) * 15,
             angleDeg: i % 3 === 0 ? -16 : 0,
+            dropShadow: i % 2 === 1,
           };
           break;
         case 'margin-caption':

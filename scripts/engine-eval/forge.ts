@@ -810,9 +810,11 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
       const cy = Math.round(centerFrac[1] * height);
       const textScale = Math.max(2, Math.round(Math.min(width, height) / 140));
       const angle = (recipe.params.angleDeg as number | undefined) ?? (rng() < 0.4 ? -18 : 0);
+      const dropShadow = (recipe.params.dropShadow as boolean | undefined) ?? (rng() < 0.5);
       const overlay = makeOverlay();
-      // Optional faint drop shadow, matching real promotional text overlays.
-      drawTextCentered(overlay, width, height, cx + 2, cy + 2, label, textScale, [20, 18, 22], Math.round(alphaVal * 0.55), angle * Math.PI / 180);
+      if (dropShadow) {
+        drawTextCentered(overlay, width, height, cx + 2, cy + 2, label, textScale, [20, 18, 22], Math.round(alphaVal * 0.55), angle * Math.PI / 180);
+      }
       drawTextCentered(overlay, width, height, cx, cy, label, textScale, color, alphaVal, angle * Math.PI / 180);
       const comp = compositeOverlayOver(photo, overlay);
       source = comp.image;
@@ -822,6 +824,7 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
       metadata.text = label;
       metadata.color = color;
       metadata.alpha = alphaVal;
+      metadata.dropShadow = dropShadow;
       break;
     }
 
@@ -847,26 +850,30 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
     case 'corner-specks': {
       const overlay = makeOverlay();
       const count = (recipe.params.count as number | undefined) ?? (2 + Math.floor(rng() * 4));
-      const corners: readonly (readonly [number, number])[] = [
-        [Math.round(width * 0.05), Math.round(height * 0.05)],
-        [Math.round(width * 0.95), Math.round(height * 0.05)],
-        [Math.round(width * 0.05), Math.round(height * 0.95)],
-        [Math.round(width * 0.95), Math.round(height * 0.95)],
+      // Pick a corner with clean backdrop (preferring top corners first to avoid existing bottom-right badges).
+      const cornerDefs = [
+        { name: 'top-left' as const, x: Math.round(width * 0.05), y: Math.round(height * 0.05) },
+        { name: 'top-right' as const, x: Math.round(width * 0.95), y: Math.round(height * 0.05) },
+        { name: 'bottom-left' as const, x: Math.round(width * 0.05), y: Math.round(height * 0.95) },
+        { name: 'bottom-right' as const, x: Math.round(width * 0.95), y: Math.round(height * 0.95) },
       ];
-      const baseCorner = corners[Math.floor(rng() * corners.length)]!;
+      const requestedCorner = recipe.params.corner as 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' | undefined;
+      const chosen = (requestedCorner ? cornerDefs.find(c => c.name === requestedCorner) : null)
+        ?? cornerDefs[Math.floor(rng() * 3)]!;
       for (let k = 0; k < count; k++) {
-        const dx = Math.round((rng() - 0.5) * Math.max(16, width * 0.05));
-        const dy = Math.round((rng() - 0.5) * Math.max(16, height * 0.05));
-        const rx = Math.max(2, Math.round(width * (0.005 + rng() * 0.007)));
-        const ry = Math.max(2, Math.round(height * (0.005 + rng() * 0.007)));
-        fillEllipse(overlay, width, height, baseCorner[0] + dx, baseCorner[1] + dy, rx, ry, [96, 98, 104], 235);
+        const dx = Math.round((rng() - 0.5) * Math.max(12, width * 0.035));
+        const dy = Math.round((rng() - 0.5) * Math.max(12, height * 0.035));
+        const rx = Math.max(2, Math.round(width * (0.005 + rng() * 0.006)));
+        const ry = Math.max(2, Math.round(height * (0.005 + rng() * 0.006)));
+        fillEllipse(overlay, width, height, chosen.x + dx, chosen.y + dy, rx, ry, [96, 98, 104], 235);
       }
       const comp = compositeOverlayOver(photo, overlay);
       source = comp.image;
       truth = photo;
       editMask = comp.mask;
-      request = 'Clean up the leftover gray specks in the corner margin. Leave the product untouched.';
+      request = `Clean up the leftover gray specks in the ${chosen.name.replace('-', ' ')} corner margin. Leave the product untouched.`;
       metadata.speckCount = count;
+      metadata.corner = chosen.name;
       break;
     }
 
@@ -906,9 +913,18 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
         }
       }
       truth = cleanFramed;
-      // Shift source off-centre (and optionally pad asymmetrically) so framing has real work to do.
-      const shiftX = Math.round((rng() < 0.5 ? -1 : 1) * cleanFramed.width * (0.04 + rng() * 0.04));
-      const shiftY = Math.round((rng() < 0.5 ? -1 : 1) * cleanFramed.height * (0.03 + rng() * 0.04));
+      // Shift source off-centre strictly inside the available margin so the product is never clipped off-canvas.
+      const framedFacts = readLocalPhotoFrameFacts(cleanFramed);
+      const framedBox = framedFacts?.matte ? wholeProductBounds(framedFacts.matte, { width: cleanFramed.width, height: cleanFramed.height }) : null;
+      const clearance = 6;
+      const maxLeft = framedBox ? Math.max(0, framedBox.x - clearance) : Math.round(cleanFramed.width * 0.04);
+      const maxRight = framedBox ? Math.max(0, cleanFramed.width - (framedBox.x + framedBox.width) - clearance) : Math.round(cleanFramed.width * 0.04);
+      const maxUp = framedBox ? Math.max(0, framedBox.y - clearance) : Math.round(cleanFramed.height * 0.03);
+      const maxDown = framedBox ? Math.max(0, cleanFramed.height - (framedBox.y + framedBox.height) - clearance) : Math.round(cleanFramed.height * 0.03);
+      const wantX = Math.round(cleanFramed.width * (0.03 + rng() * 0.03));
+      const wantY = Math.round(cleanFramed.height * (0.025 + rng() * 0.025));
+      const shiftX = rng() < 0.5 ? -Math.min(wantX, maxLeft) : Math.min(wantX, maxRight);
+      const shiftY = rng() < 0.5 ? -Math.min(wantY, maxUp) : Math.min(wantY, maxDown);
       source = shiftPadCanvas(cleanFramed, shiftX, shiftY, backdropRgb, cleanFramed.width, cleanFramed.height);
       const srcFacts = readLocalPhotoFrameFacts(source);
       editMask = srcFacts?.matte ? srcFacts.matte.slice() : new Uint8Array(source.width * source.height).fill(255);
@@ -1040,6 +1056,7 @@ export interface ForgedErrorMetrics {
   readonly insideDeltaEMean: number;
   readonly insideDeltaEP95: number;
   readonly insideGradientMae: number;
+  readonly protectDeltaEMean: number;
   readonly outsideRgbMae: number;
   readonly outsideMaxDelta: number;
   readonly outsideChangedPct: number;
@@ -1062,6 +1079,7 @@ export function measureForgedError(
       insideDeltaEMean: 100,
       insideDeltaEP95: 100,
       insideGradientMae: 255,
+      protectDeltaEMean: 100,
       outsideRgbMae: 255,
       outsideMaxDelta: 255,
       outsideChangedPct: 100,
@@ -1078,8 +1096,12 @@ export function measureForgedError(
   let outsideMax = 0;
   let outsideChanged = 0;
   let wholeSum = 0;
+  let protectDeSum = 0;
+  let protectCount = 0;
+  const protect = truthMattes.protect && truthMattes.protect.length === width * height ? truthMattes.protect : null;
   const des: number[] = [];
 
+  const deStride = Math.max(1, Math.floor((width * height) / 65_536));
   for (let i = 0; i < width * height; i++) {
     const o = i * 4;
     const dr = Math.abs(truth.data[o]! - candidate.data[o]!);
@@ -1091,9 +1113,7 @@ export function measureForgedError(
     if (mask[i]! > 0) {
       insideSum += mean;
       insideCount++;
-      // Subsample CIEDE2000 only when the edit region exceeds 64k pixels so 16 MP comparisons stay sub-second.
-      const stride = width * height > 2_000_000 ? 4 : 1;
-      if (i % stride === 0) {
+      if (i % deStride === 0) {
         des.push(ciede2000Rgb(
           truth.data[o]!, truth.data[o + 1]!, truth.data[o + 2]!,
           candidate.data[o]!, candidate.data[o + 1]!, candidate.data[o + 2]!,
@@ -1104,6 +1124,18 @@ export function measureForgedError(
       outsideCount++;
       if (maxC > outsideMax) outsideMax = maxC;
       if (maxC > 2) outsideChanged++;
+      if (protect && protect[i]! >= 128) {
+        // Measure protected detail preservation on non-white-backdrop pixels (e.g. hardware rims inside product).
+        const tr = truth.data[o]!;
+        const tg = truth.data[o + 1]!;
+        const tb = truth.data[o + 2]!;
+        if (!(tr > 242 && tg > 242 && tb > 242)) {
+          protectCount++;
+          if (maxC > 0) {
+            protectDeSum += ciede2000Rgb(tr, tg, tb, candidate.data[o]!, candidate.data[o + 1]!, candidate.data[o + 2]!);
+          }
+        }
+      }
     }
   }
 
@@ -1139,11 +1171,12 @@ export function measureForgedError(
   const insideDeltaEP95 = des.length ? des[Math.min(des.length - 1, Math.floor(des.length * 0.95))]! : 0;
   const insideRgbMae = insideCount ? insideSum / insideCount : 0;
   const insideGradientMae = gradCount ? gradSum / gradCount : 0;
+  const protectDeltaEMean = protectCount ? protectDeSum / protectCount : 0;
   const outsideRgbMae = outsideCount ? outsideSum / outsideCount : 0;
   const outsideChangedPct = outsideCount ? (outsideChanged / outsideCount) * 100 : 0;
   const wholeRgbMae = wholeSum / Math.max(1, width * height);
-  // Weighted scalar combining perceptual target error, structural gradient error, and exterior leak penalty.
-  const compositeError = insideDeltaEMean + 0.35 * insideGradientMae + 2.5 * outsideRgbMae + 0.15 * outsideChangedPct;
+  // Weighted scalar combining perceptual target error, structural gradient error, and exterior/protected leak penalty.
+  const compositeError = insideDeltaEMean + 0.35 * insideGradientMae + 1.5 * protectDeltaEMean + 2.5 * outsideRgbMae + 0.15 * outsideChangedPct;
 
   return {
     sizeMatch: true,
@@ -1151,6 +1184,7 @@ export function measureForgedError(
     insideDeltaEMean: Number(insideDeltaEMean.toFixed(3)),
     insideDeltaEP95: Number(insideDeltaEP95.toFixed(3)),
     insideGradientMae: Number(insideGradientMae.toFixed(3)),
+    protectDeltaEMean: Number(protectDeltaEMean.toFixed(3)),
     outsideRgbMae: Number(outsideRgbMae.toFixed(3)),
     outsideMaxDelta: outsideMax,
     outsideChangedPct: Number(outsideChangedPct.toFixed(3)),
