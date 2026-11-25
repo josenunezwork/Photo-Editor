@@ -301,4 +301,210 @@ describe('delivery gate HTTP capability', () => {
     await expect(ctrl2.keep('human')).resolves.toMatchObject({ status: 'invalid' });
     ctrl2.dispose();
   });
+
+  it('evaluates reframed LayerProgram drafts without 409 unrecorded-frame and notifies onRetainedFrame', async () => {
+    const studioBytes = new Uint8Array(64 * 64 * 4);
+    const productAlpha = new Uint8Array(64 * 64);
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 64; x++) {
+        const inProduct = x >= 16 && x < 48 && y >= 16 && y < 48;
+        const o = (y * 64 + x) * 4;
+        studioBytes[o] = inProduct ? 60 : 255;
+        studioBytes[o + 1] = inProduct ? 110 : 255;
+        studioBytes[o + 2] = inProduct ? 170 : 255;
+        studioBytes[o + 3] = 255;
+        if (inProduct) productAlpha[y * 64 + x] = 255;
+      }
+    }
+    const studioSource = encodeGeneralImagePixels(64, 64, studioBytes)!;
+    const sam31: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+      segment: vi.fn(async input => ({
+        version: SAM31_VERSION,
+        requestId: input.requestId,
+        sourceSha256: input.source.sha256,
+        width: input.source.width,
+        height: input.source.height,
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps' as const,
+        mode: input.mode,
+        masks: [],
+        detectedCount: 0,
+        hasMore: false,
+        elapsedMs: { encode: 1, decode: 1 },
+      })),
+      close: vi.fn(async () => undefined),
+    };
+    const backend: GeneralImageWorkerBackend = {
+      status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'real-lp-frame-gate', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+      propose: async request => generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-frame', say: 'Center product on a 128 x 128 white square.', layerId: 'reframe' }],
+        queries: [],
+        pre: [],
+        reframe: { kind: 'frame', width: 128, height: 128, square: true, margin: 0.1, marginPixels: null, subject: { part: 'product' }, padding: [255, 255, 255] },
+        post: [],
+        summary: 'Centered on 128x128 white square.',
+      }),
+      imageEdit: vi.fn(),
+    };
+    const runner = { available: async () => true, experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+    const port = await freePort();
+    const service = createGeneralImageWorkerService({ backend, runner, port, origin, token, sam31 });
+    services.push(service);
+    await service.listen();
+    const transportFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
+      const url = new URL(String(input));
+      url.port = String(port);
+      return transportFetch(url, { ...init, headers: { ...init?.headers, Origin: origin } });
+    }));
+    const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732/#${token}`);
+    const gate = createGeneralImageWorkerDeliveryGate(worker);
+    const onRetainedFrame = vi.fn();
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(),
+      publish: vi.fn(async pub => ({ status: 'published' as const, historyEntryId: 'h-frame', layerId: 'l-frame', form: pub.form, binding: pub.binding, sourceKey: 'k-frame-2' })),
+    };
+    const ctrl = createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => 'task-lp-reframe',
+      createPreview: async (p, assetId, role) => ({ assetId, role, width: p.width, height: p.height, dataUrl: 'data:image/png;base64,AA==' }),
+      onRetainedFrame,
+      deliveryPolicy: { gate, gateVetoesAccept: true },
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 64, height: 64 },
+            working: { width: 64, height: 64 },
+            backdrop: 'plain',
+            subject: { x: 16, y: 16, width: 32, height: 32 },
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            parts: [{ pick: 1, id: 'product', kind: 'product', label: 'Product', box: { left: 2500, top: 2500, right: 7500, bottom: 7500 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 64, height: 64 },
+            nativeSize: { width: 64, height: 64 },
+            getMask: () => productAlpha,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['product'],
+          },
+        }),
+      },
+    });
+    const srcAsset = { id: 'source', name: 'Photo', role: 'source' as const, ...studioSource };
+    await ctrl.start({
+      goal: 'Reframe the studio photo onto a 128 x 128 white square with balanced margins and clean presentation.',
+      assets: [srcAsset],
+      binding: { documentId: 'doc', revision: 1, generation: 1 },
+      sourceKey: 'k-frame-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+    const snap = ctrl.getSnapshot();
+    expect({ phase: snap.phase, error: snap.error, summary: snap.summary }).toMatchObject({ phase: 'ready', error: null });
+    expect(snap.candidates[0]?.pixels.width).toBe(128);
+    expect(snap.candidates[0]?.pixels.height).toBe(128);
+    expect(onRetainedFrame).toHaveBeenCalledTimes(1);
+    await expect(ctrl.keep('human')).resolves.toMatchObject({ status: 'published' });
+    ctrl.dispose();
+  });
+
+  it('sends matching repair plannerRoute on LayerProgram mode=repair turns instead of 400 invalid-request', async () => {
+    const seenRoutes: string[] = [];
+    const backend: GeneralImageWorkerBackend = {
+      status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'real-lp-repair-route', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+      propose: async request => {
+        seenRoutes.push(`${request.layerProgram?.mode ?? 'none'}:${request.routing.route}:${request.modelCallCapacity?.plannerRoute ?? 'none'}`);
+        if (request.layerProgram?.mode === 'repair') {
+          return generalImageTestTurn(request, {
+            kind: 'layer-program-repair',
+            targetLayerId: 'l-edit',
+            queries: [],
+            replacementLayers: [{ id: 'l-edit', kind: 'patch', where: { part: 'product' }, source: { fill: [20, 180, 40] }, detail: 'none' }],
+            reframe: null,
+            summary: 'Switched to green fill.',
+          });
+        }
+        return generalImageTestTurn(request, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'i-edit', say: 'Recolour the product.', layerId: 'l-edit' }],
+          queries: [],
+          pre: [{ id: 'l-edit', kind: 'patch', where: { part: 'product' }, source: { fill: [200, 40, 30] }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'No-op fill to trigger repair.',
+        });
+      },
+      imageEdit: vi.fn(),
+    };
+    const runner = { available: async () => true, experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+    const port = await freePort();
+    const service = createGeneralImageWorkerService({ backend, runner, port, origin, token });
+    services.push(service);
+    await service.listen();
+    const transportFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
+      const url = new URL(String(input));
+      url.port = String(port);
+      return transportFetch(url, { ...init, headers: { ...init?.headers, Origin: origin } });
+    }));
+    const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732/#${token}`);
+    const productAlpha = new Uint8Array(64 * 64);
+    for (let y = 16; y < 40; y++) productAlpha.fill(255, y * 64 + 16, y * 64 + 40);
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const ctrl = createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => 'task-lp-repair-route',
+      createPreview: async (p, assetId, role) => ({ assetId, role, width: p.width, height: p.height, dataUrl: 'data:image/png;base64,AA==' }),
+      layerProgramHooks: {
+        nextRepair: (_prog, doubt) => ({
+          kind: 'model-prompt',
+          layerId: doubt.layerId,
+          mode: 'repair-layer',
+          doubt,
+          rung: 'model:repair-layer',
+        }),
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 64, height: 64 },
+            working: { width: 64, height: 64 },
+            backdrop: 'plain',
+            subject: { x: 16, y: 16, width: 24, height: 24 },
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            parts: [{ pick: 1, id: 'product', kind: 'product', label: 'Product', box: { left: 2500, top: 2500, right: 6250, bottom: 6250 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 64, height: 64 },
+            nativeSize: { width: 64, height: 64 },
+            getMask: () => productAlpha,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['product'],
+          },
+        }),
+      },
+    });
+    const srcAsset = { id: 'source', name: 'Photo', role: 'source' as const, ...source };
+    await ctrl.start({
+      goal: 'Recolour the product green.',
+      assets: [srcAsset],
+      binding: { documentId: 'doc', revision: 1, generation: 1 },
+      sourceKey: 'k-repair-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+    const snap = ctrl.getSnapshot();
+    expect({ phase: snap.phase, error: snap.error }).toEqual({ phase: 'ready', error: null });
+    expect(seenRoutes).toEqual(['plan:routine:routine', 'repair:repair:repair']);
+    ctrl.dispose();
+  });
 });

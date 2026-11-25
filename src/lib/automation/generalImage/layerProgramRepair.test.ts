@@ -143,4 +143,36 @@ describe('layerProgramRepair', () => {
     expect(diffApplied.reframe).toEqual(baseProgram.reframe);
     expect(diffApplied.post.map(l => l.id)).toEqual(['l-warm']);
   });
+
+  it('cascades from refused remove-mark -> refused inpaint:donor -> host inpaint:lama before model repair', () => {
+    const prog: LayerProgram = {
+      programId: 'prog-cascade',
+      sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-cap', say: 'Remove caption.', layerId: 'l-cap' }],
+      queries: [],
+      pre: [{ id: 'l-cap', kind: 'patch', where: { part: 'caption' }, source: { inpaint: 'donor' }, detail: 'none' }],
+      reframe: null,
+      post: [],
+      attempts: [
+        { attemptId: 'att-1', layerId: 'l-cap', rung: 'source:op:remove-mark', sourceKind: 'source:op:remove-mark', outcome: 'refused', reason: 'Too little context' },
+        { attemptId: 'att-2', layerId: 'l-cap', rung: 'host:retry-source:inpaint:donor', sourceKind: 'source:inpaint:donor', outcome: 'applied' },
+        { attemptId: 'att-3', layerId: 'l-cap', rung: 'source:inpaint:donor', sourceKind: 'source:inpaint:donor', outcome: 'refused', reason: 'No verified donor' },
+      ],
+    };
+    const step = nextRepair(prog, {
+      layerId: 'l-cap',
+      primitive: 'edit-effect',
+      about: 'what',
+      box: null,
+      from: 'measured',
+      gating: true,
+      note: 'No verified donor patch.',
+    });
+    expect(step.kind).toBe('host-step');
+    if (step.kind === 'host-step') {
+      expect(step.rung).toBe('host:retry-source:inpaint:lama');
+      expect((step.patch as { source?: unknown }).source).toEqual({ inpaint: 'lama' });
+    }
+  });
 });

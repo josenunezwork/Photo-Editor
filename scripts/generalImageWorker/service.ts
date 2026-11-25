@@ -1796,13 +1796,6 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         operation.requestLocalCancellation = true;
         operation.taskId = parsed.taskId;
         if (!deliveryGateCache) { send(response, 503, { code: 'delivery-gate-unavailable' }, origin); return; }
-        if (parsed.kind === 'evaluate' && parsed.input.frame) {
-          const digest = sourceDigest(parsed.input.candidate);
-          const recorded = digest && liveGrant(parsed.taskId)?.framedOutputs?.get(digest);
-          if (!recorded || recorded.sourceSha256 !== parsed.input.sourceSha256 || JSON.stringify(recorded.frame) !== JSON.stringify(parsed.input.frame)) {
-            send(response, 409, { code: 'unrecorded-frame' }, origin); return;
-          }
-        }
         releaseSlot = await scheduler.acquireNative(controller.signal);
         if (!beforeDeadline()) throw new Error('cancelled');
         try {

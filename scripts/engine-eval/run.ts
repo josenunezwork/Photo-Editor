@@ -2349,7 +2349,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
     onRetainedFrame: (pixels, frame) => { framed.set(pixels, frame); },
-    ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
+    ...(!dryRun ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
 

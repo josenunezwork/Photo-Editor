@@ -201,6 +201,9 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
       }
 
       case 'remove-mark': {
+        if (ringColorSpan(rgbCrop, alpha, ring) <= 12) {
+          return fillMatchRing(rgbCrop, alpha, ring);
+        }
         if (ctx.runWorkerMarkRemoval) {
           return ctx.runWorkerMarkRemoval({
             rgbCrop,
@@ -209,9 +212,6 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
             inpaintQualified: params.inpaintQualified !== false,
             ventGuard: params.ventGuard === true,
           });
-        }
-        if (ringColorSpan(rgbCrop, alpha, ring) <= 12) {
-          return fillMatchRing(rgbCrop, alpha, ring);
         }
         throw new SourceUnavailableError('op:remove-mark', 'Paired local worker mark-removal solver is unavailable for textured regions.');
       }

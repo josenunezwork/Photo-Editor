@@ -3323,7 +3323,7 @@ export function createGeneralImageTaskController(
       if (effectiveAreaMask) {
         candidateEffectiveMasks.set(candidate.id, effectiveAreaMask);
         candidateDeliveryTargets.set(candidate.id, effectiveAreaMask);
-      } else if (execution.raster.width === source.width && execution.raster.height === source.height) {
+      } else if (execution.reframeFrame === null && execution.raster.width === source.width && execution.raster.height === source.height) {
         // Union all resolved LayerProgram mattes as the delivery-gate target so person surroundings-ring exclusion
         // and target-includes-person notes see the exact edited area on non-generative drafts.
         const unionRgba = new Uint8Array(source.width * source.height * 4);
@@ -3370,12 +3370,14 @@ export function createGeneralImageTaskController(
         }
       }
       if (issuedFrameKeep) {
-        framedCandidates.set(candidate.pixels, {
+        const retainedFrame: GeneralImageRetainedFrame = {
           transform: issuedFrameKeep.frameKeep.transform,
           requestedSize: issuedFrameKeep.frameKeep.requestedSize,
           subjectMask: null,
           operationRaster: issuedFrameKeep.operationRaster,
-        });
+        };
+        framedCandidates.set(candidate.pixels, retainedFrame);
+        options.onRetainedFrame?.(candidate.pixels, retainedFrame);
       }
       const nextCandidates = [...view.candidates.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1)), candidate];
       const nextAttempts =
@@ -3596,7 +3598,7 @@ export function createGeneralImageTaskController(
             ...(captured.assignmentModelAllowanceMicros === undefined ? {} : { assignmentModelAllowanceMicros: captured.assignmentModelAllowanceMicros }),
             ...(captured.assignmentTotalAllowanceMicros === undefined ? {} : { assignmentTotalAllowanceMicros: captured.assignmentTotalAllowanceMicros }),
             ...modelCallCapField,
-            ...plannerCallBudgetFields(false),
+            ...plannerCallBudgetFields(lpContext.mode === 'repair'),
             intentEpoch: revision,
             role: 'planner',
             routingPolicyId: status!.modelRouting.policyId,

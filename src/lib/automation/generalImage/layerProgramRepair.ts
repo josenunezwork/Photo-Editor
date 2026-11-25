@@ -115,11 +115,17 @@ function triedRungsForLayer(program: LayerProgram, layerId: string): ReadonlySet
 }
 
 function hasAppliedDeterministicSwap(program: LayerProgram, layerId: string): boolean {
+  const refusedSources = new Set(
+    program.attempts
+      .filter(attempt => attempt.layerId === layerId && attempt.outcome === 'refused')
+      .map(attempt => attempt.sourceKind),
+  );
   return program.attempts.some(
     attempt =>
       attempt.layerId === layerId
       && attempt.outcome === 'applied'
-      && (attempt.rung === 'host:retry-source:inpaint:donor' || attempt.rung === 'host:retry-source:inpaint:lama'),
+      && (attempt.rung === 'host:retry-source:inpaint:donor' || attempt.rung === 'host:retry-source:inpaint:lama')
+      && !refusedSources.has(attempt.sourceKind),
   );
 }
 
