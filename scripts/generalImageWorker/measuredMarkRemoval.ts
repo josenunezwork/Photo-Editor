@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { sameFrameSize } from '@/lib/automation/generalImage/framing';
 import {
   checkedGeneralImageRemovalPatch, GENERAL_IMAGE_REMOVAL_SOURCE_ID, GENERAL_IMAGE_REMOVAL_SOURCE_NAME,
-  readGeneralImageRemovalReceipt, refineGeneralImageRemovalMask, type GeneralImageRemovalWindow,
+  readGeneralImageRemovalReceipt, resolveGeneralImageRemovalMask, type GeneralImageRemovalWindow,
 } from '@/lib/automation/generalImage/operationRemoval';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
@@ -19,10 +19,10 @@ export function prepareMeasuredMarkRemoval(request: GeneralImageExperimentReques
     || !sameFrameSize(source, crop)) return null;
   const before = decodeGeneralImagePixels(source);
   if (!before) return null;
-  const mask = refineGeneralImageRemovalMask({ ...crop, data: before }, window);
+  const resolved = resolveGeneralImageRemovalMask({ ...crop, data: before }, window);
   const alpha = new Uint8Array(crop.width * crop.height * 4);
-  for (let y = mask.y; y < mask.y + mask.height; y++) {
-    for (let x = mask.x; x < mask.x + mask.width; x++) alpha[(y * crop.width + x) * 4 + 3] = 255;
+  for (let i = 0; i < resolved.pixels.length; i++) {
+    if (resolved.pixels[i]) alpha[i * 4 + 3] = 255;
   }
   const pixels = encodeGeneralImagePixels(crop.width, crop.height, alpha);
   return pixels ? { version, taskId, intentEpoch, program: `${program}\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = ${inpaintQualified ? 'True' : 'False'}`,
@@ -36,8 +36,8 @@ export function verifyMeasuredMarkRemoval(request: GeneralImageExperimentRequest
   const before = decodeGeneralImagePixels(source), after = decodeGeneralImagePixels(result.pixels);
   const receipt = readGeneralImageRemovalReceipt(result.report.measurements);
   if (result.frame || !before || !after || !receipt) return null;
-  const refined = { crop: window.crop, mask: refineGeneralImageRemovalMask({ ...source, data: before }, window) };
+  const resolved = resolveGeneralImageRemovalMask({ ...source, data: before }, window);
   return checkedGeneralImageRemovalPatch(
-    { ...source, data: before }, { ...result.pixels, data: after }, source, refined, receipt,
+    { ...source, data: before }, { ...result.pixels, data: after }, source, { crop: window.crop, mask: resolved.box }, receipt, resolved.pixels,
   ) ? result : null;
 }

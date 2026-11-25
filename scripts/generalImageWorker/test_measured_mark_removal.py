@@ -125,6 +125,43 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertEqual(result["measurements"]["removalMethod"], 0)
         np.testing.assert_array_equal(result["pixels"], self.source)
 
+    def test_vent_guard_skips_lama_on_perforated_grille_lattice(self):
+        self.source[..., :3] = (182, 170, 152)
+        # Stamp a regular 2D lattice of dark 10x10 vent holes across the panel around the mask.
+        for cy in range(28, 160, 22):
+            for cx in range(24, 198, 22):
+                self.source[cy - 5:cy + 5, cx - 5:cx + 5, :3] = (18, 18, 20)
+        marked = self.source.copy()
+        marked[self.mask, :3] = (220, 32, 54)
+        result = self.run_edit(marked, lama=lambda *_: self.fail("Vent guard must skip LaMa on perforated grilles"))
+        self.assertEqual(result["measurements"]["removalMethod"], 0)
+        self.assertEqual(result["measurements"].get("ventGuardTriggered"), 1)
+        np.testing.assert_array_equal(result["pixels"], marked)
+
+    def test_vent_guard_skips_lama_on_stamped_horizontal_louver_bank(self):
+        self.source[..., :3] = (128, 146, 162)
+        # Stamp parallel horizontal louvers (period 10 px) across an adjacent panel at the mark's Y-band.
+        for y0 in (72, 82, 92, 102):
+            self.source[y0:y0 + 2, 10:44, :3] = (152, 170, 186)
+            self.source[y0 + 2:y0 + 4, 10:44, :3] = (86, 102, 118)
+        marked = self.source.copy()
+        marked[self.mask, :3] = (232, 102, 48)
+        result = self.run_edit(marked, lama=lambda *_: self.fail("Vent guard must skip LaMa on horizontal louver banks"))
+        self.assertEqual(result["measurements"]["removalMethod"], 0)
+        self.assertEqual(result["measurements"].get("ventGuardTriggered"), 1)
+        np.testing.assert_array_equal(result["pixels"], marked)
+
+    def test_narrow_uniform_margin_near_product_uses_clean_sample_fill(self):
+        # Pure white studio corner with a dark product only 14 px above the mark (inside far 12..24 px ring,
+        # outside near 1..10 px ring) and faint gray specks inside the mark.
+        self.source[..., :3] = 255
+        self.source[:50, :, :3] = (28, 24, 22)
+        marked = self.source.copy()
+        marked[self.mask, :3] = 241
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["removalMethod"], 1)
+        np.testing.assert_array_equal(result["pixels"], self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,7 @@ import { allDevOperationTestScene, operationTestPhoto } from './operationTestFix
 import { generalImageOperationPlanSchema, generalImageOperationPlanAllowed, GENERAL_IMAGE_MAX_OPERATIONS,
   GENERAL_IMAGE_OPERATIONS, parseGeneralImageOperationPlanReply, type GeneralImageOperation } from './operationRegistry';
 import { executeGeneralImageOperationPlan, renderRetainedOperationRaster } from './operationPlanRunner';
-import { checkedGeneralImageRemovalPatch, generalImageRemovalWindow, refineGeneralImageRemovalMask } from './operationRemoval';
+import { checkedGeneralImageRemovalPatch, generalImageRemovalWindow, refineGeneralImageRemovalMask, resolveGeneralImageRemovalMask } from './operationRemoval';
 import { measureGeneralImageOperationScene } from './operationSceneFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
@@ -273,5 +273,125 @@ describe('measured image operations', () => {
     expect(result.frame.operationRaster?.steps).toHaveLength(2);
     expect(result.frame.operationRaster?.steps.every(step => step.kind === 'mark')).toBe(true);
     expect(renderRetainedOperationRaster(facts.source, result.frame.operationRaster!).data).toEqual(decodeGeneralImagePixels(result.pixels));
+  });
+
+  it('tightens an opaque mark mask to the sticker component without shadow bloat and rejects edits outside the silhouette', () => {
+    const width = 240, height = 200;
+    const data = new Uint8Array(width * height * 4).fill(255);
+    // Textured tan locker panel with a dark hinge on the right inside a loose planner box.
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const shade = 175 + ((x + y) % 5) * 3;
+      data[i] = shade; data[i + 1] = shade - 18; data[i + 2] = shade - 42;
+    }
+    const window = generalImageRemovalWindow({ left: 2500, top: 2500, right: 6500, bottom: 7500 }, { width, height })!;
+    const cw = window.crop.width, ch = window.crop.height;
+    const cropData = new Uint8Array(cw * ch * 4);
+    for (let y = 0; y < ch; y++) {
+      const off = ((window.crop.y + y) * width + window.crop.x) * 4;
+      cropData.set(data.subarray(off, off + cw * 4), y * cw * 4);
+    }
+    // Paint an opaque circular purple sticker inside the loose box, with dark printed text inside it,
+    // plus an uncovered dark vertical hinge inside the right edge of the loose planner box.
+    const cx = window.mask.x + Math.floor(window.mask.width * 0.42);
+    const cy = window.mask.y + Math.floor(window.mask.height * 0.5);
+    const rx = 20, ry = 18;
+    for (let y = window.mask.y; y < window.mask.y + window.mask.height; y++) {
+      for (let x = window.mask.x; x < window.mask.x + window.mask.width; x++) {
+        const i = (y * cw + x) * 4;
+        const norm = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+        if (norm <= 1) {
+          const isText = Math.abs(y - cy) <= 3 && Math.abs(x - cx) <= 8;
+          cropData[i] = isText ? 25 : 140;
+          cropData[i + 1] = isText ? 28 : 35;
+          cropData[i + 2] = isText ? 36 : 170;
+        }
+      }
+    }
+    const hingeX = window.mask.x + window.mask.width - 4;
+    const hingeY = cy;
+    for (let y = hingeY - 12; y <= hingeY + 12; y++) {
+      for (let x = hingeX - 1; x <= hingeX + 1; x++) {
+        const i = (y * cw + x) * 4;
+        cropData[i] = 40; cropData[i + 1] = 35; cropData[i + 2] = 30;
+      }
+    }
+    const crop = { width: cw, height: ch, data: cropData };
+    // Opaque stickers must not trigger the 6-px translucent drop-shadow box bloat.
+    const refined = refineGeneralImageRemovalMask(crop, window);
+    expect(refined).toEqual(window.mask);
+
+    const resolved = resolveGeneralImageRemovalMask(crop, window);
+    expect(resolved.tightened).toBe(true);
+    // Printed text inside the sticker is hole-filled into the mask, while the uncovered hinge stays outside.
+    expect(resolved.pixels[cy * cw + cx]).toBe(255);
+    expect(resolved.pixels[hingeY * cw + hingeX]).toBe(0);
+
+    // Modifying a pixel inside the loose box but outside the tight silhouette must be rejected fail-closed.
+    const badOutput = cropData.slice();
+    const hingeIdx = (hingeY * cw + hingeX) * 4;
+    badOutput[hingeIdx] = 175;
+    expect(checkedGeneralImageRemovalPatch(crop, { width: cw, height: ch, data: badOutput },
+      { width, height }, { crop: window.crop, mask: resolved.box }, { method: 'lama', reason: 'occluded-texture' }, resolved.pixels)).toBeNull();
+
+    // Modifying only pixels inside the tight silhouette succeeds and leaves the hinge byte-identical.
+    const goodOutput = cropData.slice();
+    const centerIdx = (cy * cw + cx) * 4;
+    goodOutput[centerIdx] = 175; goodOutput[centerIdx + 1] = 157; goodOutput[centerIdx + 2] = 133;
+    const patch = checkedGeneralImageRemovalPatch(crop, { width: cw, height: ch, data: goodOutput },
+      { width, height }, { crop: window.crop, mask: resolved.box }, { method: 'lama', reason: 'occluded-texture' }, resolved.pixels);
+    expect(patch).not.toBeNull();
+  });
+
+  it('prevents product-leg perimeter streaks on flat corner backdrops and sweeps outer-edge and detached corner specks', () => {
+    const width = 320, height = 300;
+    const withBadge = decodeGeneralImagePixels(operationTestPhoto(true))!;
+    // Add a localized antialiased dark locker-leg foot dip (diff 14) right above the corner badge top edge
+    // plus faint gray specks (diff 12) at the bottom frame edge 10 px below the badge.
+    for (let x = 248; x <= 254; x++) {
+      const i = (263 * width + x) * 4;
+      withBadge[i] = 241; withBadge[i + 1] = 241; withBadge[i + 2] = 241;
+    }
+    for (let y = height - 3; y < height; y++) {
+      for (let x = 245; x < width; x += 2) {
+        const i = (y * width + x) * 4;
+        withBadge[i] = 243; withBadge[i + 1] = 243; withBadge[i + 2] = 243;
+      }
+    }
+    const badgeFacts = measureGeneralImageOperationScene(encodeGeneralImagePixels(width, height, withBadge)!, { width, height })!;
+    const corner = badgeFacts.corners.get('bottom-right')!;
+    expect(corner).toBeDefined();
+    expect(corner.box.y + corner.box.height).toBe(height);
+    const badgeOut = decodeGeneralImagePixels(executeGeneralImageOperationPlan(plan(remove), badgeFacts)!.pixels)!;
+    // Repaired flat white corner must have zero vertical streak under x=248..254 and zero bottom-edge specks.
+    for (let y = corner.box.y; y < height; y++) {
+      for (let x = corner.box.x; x < width; x++) {
+        const i = (y * width + x) * 4;
+        expect(badgeOut[i]).toBe(255);
+        expect(badgeOut[i + 1]).toBe(255);
+        expect(badgeOut[i + 2]).toBe(255);
+      }
+    }
+
+    // Detached faint bottom-edge specks on a corner without any high-contrast logo are also detected and swept cleanly.
+    const specksOnly = decodeGeneralImagePixels(operationTestPhoto(false))!;
+    for (let y = height - 3; y < height; y++) {
+      for (let x = 248; x < width; x += 2) {
+        const i = (y * width + x) * 4;
+        specksOnly[i] = 242; specksOnly[i + 1] = 242; specksOnly[i + 2] = 242;
+      }
+    }
+    const speckFacts = measureGeneralImageOperationScene(encodeGeneralImagePixels(width, height, specksOnly)!, { width, height })!;
+    expect(speckFacts.scene.corners).toEqual(['bottom-right']);
+    const speckOut = decodeGeneralImagePixels(executeGeneralImageOperationPlan(plan(remove), speckFacts)!.pixels)!;
+    for (let y = height - 3; y < height; y++) {
+      for (let x = 248; x < width; x++) {
+        const i = (y * width + x) * 4;
+        expect(speckOut[i]).toBe(255);
+      }
+    }
+    // Product pixels outside the corner remain byte-identical.
+    const productOffset = (100 * width + 100) * 4;
+    expect(speckOut.slice(productOffset, productOffset + 4)).toEqual(specksOnly.slice(productOffset, productOffset + 4));
   });
 });

@@ -2,7 +2,7 @@ import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
 import { sameFrameSize } from '@/lib/automation/generalImage/framing';
 import {
   checkedGeneralImageRemovalPatch, GENERAL_IMAGE_REMOVAL_PROGRAM_ID, GENERAL_IMAGE_REMOVAL_SOURCE_ID, GENERAL_IMAGE_REMOVAL_SOURCE_NAME,
-  generalImageRemovalWindow, readGeneralImageRemovalReceipt, refineGeneralImageRemovalMask, type GeneralImageRemovalLocation, type GeneralImageRemovalPatch,
+  generalImageRemovalWindow, readGeneralImageRemovalReceipt, resolveGeneralImageRemovalMask, type GeneralImageRemovalLocation, type GeneralImageRemovalPatch,
 } from '@/lib/automation/generalImage/operationRemoval';
 import type { GeneralImageOperationFacts } from '@/lib/automation/generalImage/operationSceneFacts';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -35,8 +35,8 @@ export async function prepareGeneralImageMarkRemoval(input: {
   if (result?.kind !== 'candidate' || result.frame || signal.aborted || !current()) return null;
   const after = decodeGeneralImagePixels(result.pixels), receipt = readGeneralImageRemovalReceipt(result.report.measurements);
   if (!after || !receipt) return null;
-  const refined = { crop, mask: refineGeneralImageRemovalMask({ ...crop, data: before }, window) };
+  const resolved = resolveGeneralImageRemovalMask({ ...crop, data: before }, window);
   return checkedGeneralImageRemovalPatch(
-    { ...crop, data: before }, { ...result.pixels, data: after }, native, refined, receipt,
+    { ...crop, data: before }, { ...result.pixels, data: after }, native, { crop, mask: resolved.box }, receipt, resolved.pixels,
   );
 }
