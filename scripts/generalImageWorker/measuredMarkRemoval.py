@@ -18,6 +18,8 @@ def _removal_surface_faithful_fill(rgb, mask, far, med):
     h, w, _ = rgb_f.shape
     far_samples = rgb_f[far]
     far_span = _removal_rgb_span(far_samples)
+    if far_span <= 2.0 and float(np.std(far_samples)) < 0.5:
+        return np.rint(med).astype(np.uint8), False
     smooth_full = np.stack([ndimage.gaussian_filter(rgb_f[..., c], sigma=2.5) for c in range(3)], axis=-1)
     resid_full = rgb_f - smooth_full
     grain_std = float(np.std(resid_full[far]))
@@ -44,15 +46,19 @@ def _removal_surface_faithful_fill(rgb, mask, far, med):
         y0, y1 = int(ys_m.min()), int(ys_m.max()) + 1
         x0, x1 = int(xs_m.min()), int(xs_m.max()) + 1
         strip = None
-        if y0 >= 22:
-            strip = resid_full[y0 - 20:y0 - 6, max(0, x0 - 4):min(w, x1 + 4)]
-        elif h - y1 >= 22:
-            strip = resid_full[y1 + 6:y1 + 20, max(0, x0 - 4):min(w, x1 + 4)]
-        elif x0 >= 22:
-            strip = resid_full[max(0, y0 - 4):min(h, y1 + 4), x0 - 20:x0 - 6]
-        elif w - x1 >= 22:
-            strip = resid_full[max(0, y0 - 4):min(h, y1 + 4), x1 + 6:x1 + 20]
-        if strip is not None and strip.shape[0] >= 6 and strip.shape[1] >= 6:
+        for sy, sx in (
+            (slice(y0 - 20, y0 - 6), slice(max(0, x0 - 4), min(w, x1 + 4))) if y0 >= 22 else (None, None),
+            (slice(y1 + 6, y1 + 20), slice(max(0, x0 - 4), min(w, x1 + 4))) if h - y1 >= 22 else (None, None),
+            (slice(max(0, y0 - 4), min(h, y1 + 4)), slice(x0 - 20, x0 - 6)) if x0 >= 22 else (None, None),
+            (slice(max(0, y0 - 4), min(h, y1 + 4)), slice(x1 + 6, x1 + 20)) if w - x1 >= 22 else (None, None),
+        ):
+            if sy is None:
+                continue
+            cand_rgb = rgb_f[sy, sx]
+            if cand_rgb.shape[0] >= 6 and cand_rgb.shape[1] >= 6 and _removal_rgb_span(cand_rgb.reshape(-1, 3)) <= 12:
+                strip = resid_full[sy, sx]
+                break
+        if strip is not None:
             mh, mw = y1 - y0, x1 - x0
             tile_y = np.concatenate([strip, strip[::-1]], axis=0)
             tile = np.concatenate([tile_y, tile_y[:, ::-1]], axis=1)
@@ -88,6 +94,120 @@ def _removal_has_occluder(rgb, mask, backdrop):
     return sizes[1:].max() >= max(16, core.sum() * 0.20)
 
 
+def _removal_has_periodic_vent_pattern(rgb, mask):
+    # Skip local LaMa inpainting when the mark sits on a repeating perforated grille/vent lattice
+    # or a stamped horizontal louver bank: within a bounded local crop, LaMa smears or invents
+    # holes/louvers, whereas whole-image donor alignment can copy intact geometry cleanly.
+    ext = ~ndimage.binary_dilation(mask, iterations=2)
+    dist = ndimage.distance_transform_edt(~mask)
+    luma_raw = (0.299 * rgb[..., 0].astype(np.float32)
+                + 0.587 * rgb[..., 1].astype(np.float32)
+                + 0.114 * rgb[..., 2].astype(np.float32))
+    luma = ndimage.median_filter(luma_raw, size=3)
+
+    # 1. Perforated vent / diamond grille / square cutout lattice punched into one uniform panel.
+    panel = ndimage.grey_closing(luma, size=(25, 25))
+    dip = panel - luma
+    cav = ndimage.binary_opening((dip >= 26.0) & ext, structure=ndimage.generate_binary_structure(2, 1))
+    lbl, n = ndimage.label(cav)
+    sizes = np.bincount(lbl.ravel())[1:] if n else np.array([], dtype=np.int64)
+    holes = []
+    for cid in range(1, n + 1):
+        s = int(sizes[cid - 1])
+        if 18 <= s <= 550:
+            comp = lbl == cid
+            hy, hx = np.nonzero(comp)
+            bh, bw = int(hy.max() - hy.min() + 1), int(hx.max() - hx.min() + 1)
+            if s / (bw * bh) < 0.35 or max(bw, bh) > 44 or min(bw, bh) < 3:
+                continue
+            comp_dip = dip[comp]
+            p75_dip = float(np.percentile(comp_dip, 75))
+            if p75_dip < 32.0:
+                continue
+            p90_dip = float(np.percentile(comp_dip, 90))
+            rim = ndimage.binary_dilation(comp, iterations=3) & (~cav) & ext
+            if rim.sum() < 12:
+                continue
+            rim_samples = rgb[rim]
+            rim_spread = float(np.max(np.percentile(rim_samples, 85, axis=0) - np.percentile(rim_samples, 15, axis=0)))
+            if rim_spread <= 45.0:
+                holes.append((s, bw, bh, float(hy.mean()), float(hx.mean()),
+                              float(dist[comp].min()), np.median(rim_samples, axis=0).astype(np.float32), p90_dip))
+
+    if len(holes) >= 4:
+        pts = np.array([(h[3], h[4]) for h in holes], dtype=np.float32)
+        rims = np.array([h[6] for h in holes], dtype=np.float32)
+        for i in range(len(holes)):
+            for j in range(i + 1, len(holes)):
+                dy, dx = float(pts[j, 0] - pts[i, 0]), float(pts[j, 1] - pts[i, 1])
+                d = float(np.hypot(dx, dy))
+                if d < 6.0 or d > 38.0 or float(np.max(np.abs(rims[i] - rims[j]))) > 26.0:
+                    continue
+                if (max(holes[i][0], holes[j][0]) / max(1, min(holes[i][0], holes[j][0])) > 2.2
+                        or max(holes[i][1], holes[j][1]) / max(1, min(holes[i][1], holes[j][1])) > 1.8
+                        or max(holes[i][2], holes[j][2]) / max(1, min(holes[i][2], holes[j][2])) > 1.8):
+                    continue
+                matched = set()
+                for a in range(len(holes)):
+                    for b in range(a + 1, len(holes)):
+                        ddy, ddx = float(pts[b, 0] - pts[a, 0]), float(pts[b, 1] - pts[a, 1])
+                        if ((abs(ddy - dy) <= 2.8 and abs(ddx - dx) <= 2.8)
+                                or (abs(ddy + dy) <= 2.8 and abs(ddx + dx) <= 2.8)):
+                            if (float(np.max(np.abs(rims[a] - rims[b]))) <= 26.0
+                                    and max(holes[a][0], holes[b][0]) / max(1, min(holes[a][0], holes[b][0])) <= 2.2
+                                    and max(holes[a][1], holes[b][1]) / max(1, min(holes[a][1], holes[b][1])) <= 1.8
+                                    and max(holes[a][2], holes[b][2]) / max(1, min(holes[a][2], holes[b][2])) <= 1.8):
+                                matched.add(a)
+                                matched.add(b)
+                if len(matched) >= 4:
+                    m_rims = rims[list(matched)]
+                    if float(np.max(m_rims.max(axis=0) - m_rims.min(axis=0))) > 35.0:
+                        continue
+                    adj = sum(1 for k in matched if holes[k][5] <= 22.0)
+                    deep = sum(1 for k in matched if holes[k][7] >= 80.0)
+                    if adj >= 2 and deep >= 2:
+                        return True
+
+    # 2. Horizontal stamped louver bank (parallel horizontal ridges stacked at a regular pitch).
+    ys_m, _ = np.nonzero(mask)
+    my0, my1 = int(ys_m.min()), int(ys_m.max()) + 1
+    by0, by1 = max(0, my0 - 20), min(luma_raw.shape[0], my1 + 20)
+    if by1 - by0 >= 24:
+        gy = ndimage.sobel(luma_raw, axis=0) / 8.0
+        gx = ndimage.sobel(luma_raw, axis=1) / 8.0
+        gy_h = ndimage.uniform_filter1d(gy, size=9, axis=1)[by0:by1, :]
+        gx_h = ndimage.uniform_filter1d(np.abs(gx), size=9, axis=1)[by0:by1, :]
+        band_ext = ext[by0:by1, :]
+        for lag in range(5, 17):
+            if lag >= (by1 - by0) - 8:
+                break
+            valid = band_ext[:-lag, :] & band_ext[lag:, :]
+            nval = valid.sum(axis=0)
+            g1 = np.where(valid, gy_h[:-lag, :], 0.0)
+            g2 = np.where(valid, gy_h[lag:, :], 0.0)
+            d1 = np.sum(g1 * g1, axis=0)
+            d2 = np.sum(g2 * g2, axis=0)
+            corr = np.where((nval >= 16) & (d1 > 200.0) & (d2 > 200.0),
+                            np.sum(g1 * g2, axis=0) / np.sqrt(np.maximum(1e-6, d1 * d2)), 0.0)
+            hlag = max(2, lag // 2)
+            hvalid = band_ext[:-hlag, :] & band_ext[hlag:, :]
+            hg1 = np.where(hvalid, gy_h[:-hlag, :], 0.0)
+            hg2 = np.where(hvalid, gy_h[hlag:, :], 0.0)
+            hd = np.sqrt(np.maximum(1e-6, np.sum(hg1 * hg1, axis=0) * np.sum(hg2 * hg2, axis=0)))
+            hcorr = np.where(hvalid.sum(axis=0) >= 16, np.sum(hg1 * hg2, axis=0) / hd, 0.0)
+            m_gy = np.sum(np.abs(g1), axis=0) / np.maximum(1, nval)
+            m_gx = np.sum(np.where(valid, gx_h[:-lag, :], 0.0), axis=0) / np.maximum(1, nval)
+            ok = ((corr >= 0.45) & (hcorr <= 0.25) & (corr - hcorr >= 0.45) & (m_gy >= 1.6 * m_gx)
+                  & (np.max(np.abs(g1), axis=0) >= 7.0)
+                  & (np.max(g1, axis=0) >= 5.0) & (np.min(g1, axis=0) <= -5.0))
+            run = 0
+            for flag in ok:
+                run = run + 1 if flag else 0
+                if run >= 14:
+                    return True
+    return False
+
+
 def edit(images, context):
     source = images[context["sourceAssetId"]]
     mask = images["mask"][..., 3] != 0
@@ -108,17 +228,31 @@ def edit(images, context):
     samples = rgb[near | far]
     span = _removal_rgb_span(samples)
     measurements["backdropSpan"] = span
-    if span <= 12:
-        fill_med = np.median(rgb[far], axis=0)
+    uniform_ring = far if span <= 12 else None
+    if uniform_ring is None:
+        # A mark or corner speck sitting 8..20 px from a product has uniform immediate context
+        # even when the outer 12..24 px ring reaches the product. Keep the strict 1-px edge guard.
+        for radius in (12, 8):
+            ring = (distance > 0) & (distance <= radius)
+            if ring.sum() >= 32 and _removal_rgb_span(rgb[ring]) <= 12:
+                uniform_ring = ring
+                break
+    if uniform_ring is not None:
+        fill_med = np.median(rgb[uniform_ring], axis=0)
         fill = np.rint(fill_med).astype(np.uint8)
         # A rectangle that includes a seam or product edge is unsafe even when the larger ring looks plain.
         exterior_edge = rgb[distance == 1].astype(np.int16)
-        if np.max(np.abs(exterior_edge - fill)) > 18:
+        if np.max(np.abs(exterior_edge - fill)) <= 18:
+            # Never flat-fill an opaque sticker sitting beside/over a repeating louver or grille bank.
+            if _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):
+                measurements["ventGuardTriggered"] = 1
+                return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
+            patched, shaded = _removal_surface_faithful_fill(rgb, mask, uniform_ring, fill_med)
+            output[mask, :3] = patched
+            measurements["removalMethod"] = 1
+            return finish("Matched the surrounding shading and grain." if shaded else "Filled the mark from a uniform surrounding sample.")
+        if span <= 12:
             return finish("The mark boundary crosses a different surface.")
-        patched, shaded = _removal_surface_faithful_fill(rgb, mask, far, fill_med)
-        output[mask, :3] = patched
-        measurements["removalMethod"] = 1
-        return finish("Matched the surrounding shading and grain." if shaded else "Filled the mark from a uniform surrounding sample.")
 
     opaque = _removal_has_occluder(rgb, mask, samples)
     if not opaque:
@@ -137,6 +271,9 @@ def edit(images, context):
 
     inpaint = globals().get("inpaint_local_region")
     if opaque and _MEASURED_REMOVAL_INPAINT_QUALIFIED and callable(inpaint):
+        if _removal_has_periodic_vent_pattern(rgb, mask):
+            measurements["ventGuardTriggered"] = 1
+            return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
         result = inpaint(source, mask)
         output[mask, :3] = result["pixels"][mask, :3]
         measurements.update(result["measurements"], removalMethod=3)
