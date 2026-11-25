@@ -61,46 +61,38 @@ describe('layerProgramRepair', () => {
     seenRungs.push(s2.rung);
     prog = applyHostRepairStep(prog, s2, doubt, 'att-2');
 
-    // 3. Next rung -> deterministic LaMa inpaint ($0)
+    // 3. After one deterministic $0 source swap, escalates directly to targeted model repair-layer (KT5 bounds).
     const s3 = nextRepair(prog, doubt);
-    expect(s3.kind).toBe('host-step');
-    if (s3.kind !== 'host-step') return;
-    expect(s3.rung).toBe('host:retry-source:inpaint:lama');
+    expect(s3.kind).toBe('model-prompt');
+    if (s3.kind !== 'model-prompt') return;
+    expect(s3.mode).toBe('repair-layer');
     seenRungs.push(s3.rung);
-    prog = applyHostRepairStep(prog, s3, doubt, 'att-3');
-
-    // 4. Next rung -> targeted model repair-layer
-    const s4 = nextRepair(prog, doubt);
-    expect(s4.kind).toBe('model-prompt');
-    if (s4.kind !== 'model-prompt') return;
-    expect(s4.mode).toBe('repair-layer');
-    seenRungs.push(s4.rung);
     prog = recordLayerProgramAttempt(prog, {
-      attemptId: 'att-4',
+      attemptId: 'att-3',
       layerId: 'l-sticker',
-      rung: s4.rung,
+      rung: s3.rung,
       sourceKind: 'model:repair-layer',
       outcome: 'applied',
     });
 
-    // 5. Next rung -> generative-source
-    const s5 = nextRepair(prog, doubt);
-    expect(s5.kind).toBe('model-prompt');
-    if (s5.kind !== 'model-prompt') return;
-    expect(s5.mode).toBe('generative-source');
-    seenRungs.push(s5.rung);
+    // 4. Next rung -> generative-source
+    const s4 = nextRepair(prog, doubt);
+    expect(s4.kind).toBe('model-prompt');
+    if (s4.kind !== 'model-prompt') return;
+    expect(s4.mode).toBe('generative-source');
+    seenRungs.push(s4.rung);
     // Suppose generative is refused (no consent or budget) -> never returned again.
     prog = recordLayerProgramAttempt(prog, {
-      attemptId: 'att-5',
+      attemptId: 'att-4',
       layerId: 'l-sticker',
-      rung: s5.rung,
+      rung: s4.rung,
       sourceKind: 'source:generative',
       outcome: 'refused',
     });
 
-    // 6. Ladder exhausted -> cannot-meet (zero repeats!)
-    const s6 = nextRepair(prog, doubt);
-    expect(s6.kind).toBe('cannot-meet');
+    // 5. Ladder exhausted -> cannot-meet (zero repeats!)
+    const s5 = nextRepair(prog, doubt);
+    expect(s5.kind).toBe('cannot-meet');
     expect(new Set(seenRungs).size).toBe(seenRungs.length);
   });
 

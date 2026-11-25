@@ -1020,6 +1020,7 @@ function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext
     return imageServicesAllowed && scene.generativeEditAvailable === true && !refusedRungs.includes('source:generative');
   }
   // `{ op, params }` — check scene availability and refusal table.
+  // In a multi-layer LayerProgram, an attached logo reference never blocks unrelated ops like recolor or mark removal.
   if (refusedRungs.includes(`source:op:${source.op}`)) return false;
   const opScene = {
     native: scene.native,
@@ -1028,7 +1029,7 @@ function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext
     subject: scene.subject,
     tilt: scene.tilt,
     corners: scene.corners,
-    logoReference: scene.logoReference,
+    logoReference: source.op === 'replace-logo' ? scene.logoReference : false,
     upscale: scene.upscale,
     ...(scene.markRemoval ? { markRemoval: true as const } : {}),
     ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
@@ -1325,7 +1326,8 @@ function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServic
   };
   for (const op of OPERATION_KINDS) {
     if (refusedRungs.includes(`source:op:${op}`)) continue;
-    if (!GENERAL_IMAGE_OPERATIONS[op].available(opScene)) continue;
+    const perOpScene = op === 'replace-logo' ? opScene : { ...opScene, logoReference: false };
+    if (!GENERAL_IMAGE_OPERATIONS[op].available(perOpScene)) continue;
     const paramDefs = GENERAL_IMAGE_OPERATIONS[op].parameters;
     variants.push({
       type: 'object',

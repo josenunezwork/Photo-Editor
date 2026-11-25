@@ -104,11 +104,16 @@ function triedRungsForLayer(program: LayerProgram, layerId: string): ReadonlySet
 }
 
 function nextDeterministicSource(source: Source, tried: ReadonlySet<string>): Readonly<{ rung: string; source: Source }> | null {
+  // At most one deterministic $0 source swap per layer before escalating to targeted model repair,
+  // preventing redundant full-review cycles over multiple blind inpainters (KT5 <= 5 calls / <= 50k tokens).
+  const alreadySwapped = tried.has('host:retry-source:inpaint:donor') || tried.has('host:retry-source:inpaint:lama');
+  if (alreadySwapped) return null;
+
   if ('fill' in source) {
-    if (!tried.has('host:retry-source:inpaint:donor') && !tried.has('source:inpaint:donor')) {
+    if (!tried.has('source:inpaint:donor')) {
       return { rung: 'host:retry-source:inpaint:donor', source: Object.freeze({ inpaint: 'donor' as const }) };
     }
-    if (!tried.has('host:retry-source:inpaint:lama') && !tried.has('source:inpaint:lama')) {
+    if (!tried.has('source:inpaint:lama')) {
       return { rung: 'host:retry-source:inpaint:lama', source: Object.freeze({ inpaint: 'lama' as const }) };
     }
     return null;
@@ -116,17 +121,17 @@ function nextDeterministicSource(source: Source, tried: ReadonlySet<string>): Re
   if ('inpaint' in source) {
     const alternate = source.inpaint === 'donor' ? 'lama' : 'donor';
     const rung = `host:retry-source:inpaint:${alternate}`;
-    if (!tried.has(rung) && !tried.has(`source:inpaint:${alternate}`)) {
+    if (!tried.has(`source:inpaint:${alternate}`)) {
       return { rung, source: Object.freeze({ inpaint: alternate }) };
     }
     return null;
   }
   if ('op' in source) {
     if (source.op === 'remove-mark' || source.op === 'remove-corner-mark') {
-      if (!tried.has('host:retry-source:inpaint:donor') && !tried.has('source:inpaint:donor')) {
+      if (!tried.has('source:inpaint:donor')) {
         return { rung: 'host:retry-source:inpaint:donor', source: Object.freeze({ inpaint: 'donor' as const }) };
       }
-      if (!tried.has('host:retry-source:inpaint:lama') && !tried.has('source:inpaint:lama')) {
+      if (!tried.has('source:inpaint:lama')) {
         return { rung: 'host:retry-source:inpaint:lama', source: Object.freeze({ inpaint: 'lama' as const }) };
       }
     }
