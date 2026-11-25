@@ -1,0 +1,350 @@
+import { describe, expect, it } from 'vitest';
+import {
+  GENERAL_IMAGE_VERIFIER_CALIBRATION,
+  generalImageVerificationPreviewsAllowed,
+  synthesizeSingleTurnVerificationCritique,
+} from './boundedVerification';
+import {
+  GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
+  dilateSquare,
+  generalImageCrossGridDetailRects,
+  generalImageEditBoundaryRing,
+  generalImagePartVerificationRegions,
+  generalImageVerificationMaxCropPairs,
+  rankCrops,
+} from './criticCoverageKernel';
+import type { Raster, ResolvedMatte, ReviewOverview } from './layerProgramTypes';
+import {
+  ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+  DEFAULT_REVIEW_PROMPT_ARM,
+  buildReviewPromptPayload,
+  createReviewer,
+  isPrimitiveGatingForKind,
+  parseReviewModelResponse,
+  reviewDraft,
+  subtractControlFlaws,
+  synthesizeVerdict,
+  verdictToExternalOutcome,
+  type PrimitiveCalibrationTable,
+} from './reviewContract';
+
+function texturedRaster(width: number, height: number): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const o = (y * width + x) * 4;
+      const v = Math.round(120 + 40 * Math.sin(x * 0.09) * Math.cos(y * 0.07));
+      data[o] = v;
+      data[o + 1] = Math.min(255, v + 10);
+      data[o + 2] = Math.max(0, v - 10);
+      data[o + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+function makeMatte(width: number, height: number, boxes: readonly Readonly<{ x: number; y: number; w: number; h: number }>[]): ResolvedMatte {
+  const alpha = new Uint8Array(width * height);
+  const inside = new Uint8Array(width * height);
+  const outside = new Uint8Array(width * height);
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  for (const b of boxes) {
+    for (let y = b.y; y < b.y + b.h; y += 1) {
+      for (let x = b.x; x < b.x + b.w; x += 1) {
+        alpha[y * width + x] = 255;
+        inside[y * width + x] = 1;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  for (let i = 0; i < outside.length; i += 1) outside[i] = inside[i] ? 0 : 1;
+  const gIn = dilateSquare(inside, width, height, 12);
+  const gOut = dilateSquare(outside, width, height, 12);
+  const band = new Uint8Array(width * height);
+  for (let i = 0; i < band.length; i += 1) band[i] = gIn[i]! && gOut[i]! ? 1 : 0;
+  return {
+    roi: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 },
+    alpha,
+    band,
+    reliable: true,
+  };
+}
+
+describe('rankCrops and single-turn crop packing', () => {
+  it('returns empty crops for untouched photos and 1-LSB noise (0% false flags)', () => {
+    const photo = texturedRaster(640, 480);
+    expect(rankCrops(photo, photo, [], 4)).toEqual([]);
+
+    const jitter = photo.data.slice();
+    for (let i = 0; i < jitter.length; i += 16) jitter[i] = jitter[i]! < 254 ? jitter[i]! + 1 : jitter[i]! - 1;
+    expect(rankCrops(photo, { width: 640, height: 480, data: jitter }, [], 4)).toEqual([]);
+  });
+
+  it('catches faint ghosts, 2 px outside-matte spills, and skipped targets within top 4 pairs + control crop', () => {
+    const w = 800;
+    const h = 600;
+
+    // 1. 2 px outside-matte spill alongside a large interior edit.
+    const beforeSpill = texturedRaster(w, h);
+    const afterSpill: Raster = { width: w, height: h, data: beforeSpill.data.slice() };
+    const matteSpill = makeMatte(w, h, [{ x: 100, y: 100, w: 260, h: 240 }]);
+    for (let y = 100; y < 340; y += 1) {
+      for (let x = 100; x < 360; x += 1) afterSpill.data[(y * w + x) * 4 + 2] = 220;
+    }
+    // 2 px spill on right edge x=360..361, y=150..230
+    for (let y = 150; y < 230; y += 1) {
+      for (let x = 360; x < 362; x += 1) afterSpill.data[(y * w + x) * 4 + 2] = 220;
+    }
+    const spillCrops = rankCrops(beforeSpill, afterSpill, [{ layerId: 'l1', matte: matteSpill }], 4);
+    expect(spillCrops.length).toBeLessThanOrEqual(4);
+    expect(spillCrops.some(c => c.reason === 'seam-ring' && c.roi.x <= 360 && c.roi.x + c.roi.width >= 362)).toBe(true);
+    expect(spillCrops.some(c => c.reason === 'control')).toBe(true);
+
+    // 2. Skipped target component inside a two-component matte.
+    const beforeSkip = texturedRaster(w, h);
+    const afterSkip: Raster = { width: w, height: h, data: beforeSkip.data.slice() };
+    const matteSkip = makeMatte(w, h, [
+      { x: 60, y: 60, w: 120, h: 100 },
+      { x: 520, y: 380, w: 120, h: 100 },
+    ]);
+    // Only edit the first box; leave the second untouched.
+    for (let y = 60; y < 160; y += 1) {
+      for (let x = 60; x < 180; x += 1) afterSkip.data[(y * w + x) * 4] = 240;
+    }
+    const skipCrops = rankCrops(beforeSkip, afterSkip, [{ layerId: 'l1', matte: matteSkip }], 4);
+    expect(skipCrops.some(c => c.reason === 'unchanged-target' && c.roi.x <= 520 && c.roi.x + c.roi.width >= 640)).toBe(true);
+
+    // 3. Faint ghost (low-amplitude delta ~10 over 40x40 block) WITH a strong ΔRGB=160 distractor edit elsewhere and no matte.
+    const beforeGhost = texturedRaster(w, h);
+    const afterGhost: Raster = { width: w, height: h, data: beforeGhost.data.slice() };
+    for (let y = 20; y < 180; y += 1) {
+      for (let x = 20; x < 180; x += 1) {
+        const o = (y * w + x) * 4;
+        afterGhost.data[o] = 255;
+        afterGhost.data[o + 1] = 20;
+      }
+    }
+    for (let y = 460; y < 500; y += 1) {
+      for (let x = 580; x < 620; x += 1) {
+        const o = (y * w + x) * 4;
+        afterGhost.data[o] = Math.min(255, afterGhost.data[o]! + 10);
+      }
+    }
+    const ghostCrops = rankCrops(beforeGhost, afterGhost, [], 4);
+    expect(ghostCrops.length).toBeGreaterThan(0);
+    expect(ghostCrops.some(c => c.roi.x <= 580 && c.roi.x + c.roi.width >= 620 && c.roi.y <= 460 && c.roi.y + c.roi.height >= 500)).toBe(true);
+  });
+
+  it('respects the 10-preview cap and boundary-ring / cross-grid helpers', () => {
+    expect(generalImageVerificationMaxCropPairs(false)).toBe(4);
+    expect(generalImageVerificationMaxCropPairs(true)).toBe(3);
+    expect(2 + generalImageVerificationMaxCropPairs(false) * 2).toBeLessThanOrEqual(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS);
+    expect(3 + generalImageVerificationMaxCropPairs(true) * 2).toBeLessThanOrEqual(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS);
+
+    const w = 1200;
+    const h = 900;
+    const base = texturedRaster(w, h);
+    const cand = base.data.slice();
+    const mask = new Uint8Array(w * h);
+    for (let y = 200; y < 650; y += 1) {
+      for (let x = 200; x < 900; x += 1) {
+        mask[y * w + x] = 1;
+        cand[(y * w + x) * 4] = 220;
+      }
+    }
+    const ring = generalImageEditBoundaryRing(base.data, cand, w, h, mask);
+    expect(ring[400 * w + 200]).toBe(1);
+    expect(ring[425 * w + 550]).toBe(0);
+
+    const rects = generalImagePartVerificationRegions({
+      source: base.data,
+      candidate: cand,
+      width: w,
+      height: h,
+      targetMask: mask,
+      subjectMask: null,
+      targetRects: [{ x: 250, y: 250, width: 200, height: 200 }],
+      maxPairs: 4,
+    });
+    expect(rects.length).toBeGreaterThanOrEqual(2);
+    expect(rects.length).toBeLessThanOrEqual(4);
+
+    const crossRects = generalImageCrossGridDetailRects(texturedRaster(1400, 1400).data, 1400, 1400, 2);
+    expect(crossRects.length).toBeGreaterThan(0);
+    const dummy = 'data:image/png;base64,AA==';
+    const assets = [{ id: 'source', role: 'source' as const, name: 'Photo', width: 600, height: 600 }];
+    expect(generalImageVerificationPreviewsAllowed([
+      { assetId: 'source', role: 'source', width: 600, height: 600, dataUrl: dummy },
+      { assetId: 'cand-1', role: 'candidate', width: 1024, height: 1024, dataUrl: dummy },
+      { assetId: 'cand-1', role: 'candidate', width: crossRects[0]!.width, height: crossRects[0]!.height, dataUrl: dummy, crop: { ...crossRects[0]!, sourceWidth: 1400, sourceHeight: 1400 } },
+    ], assets)).toBe(true);
+  });
+});
+
+describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control subtraction)', () => {
+  it('builds all three D5 prompt arms within the 10-preview cap and strictly parses responses', () => {
+    const before = texturedRaster(400, 300);
+    const after: Raster = { width: 400, height: 300, data: before.data.slice() };
+    for (let y = 20; y < 90; y += 1) {
+      for (let x = 20; x < 90; x += 1) after.data[(y * 400 + x) * 4] = 240;
+    }
+    const crops = rankCrops(before, after, [], 4);
+    const overview: ReviewOverview = { before, after, maxEdge: 1024 };
+    const intent = [{ id: 'i1', say: 'Remove the corner mark.', layerId: 'layer-1' }];
+
+    const defPayload = buildReviewPromptPayload(overview, crops, intent);
+    expect(defPayload.arm).toBe(DEFAULT_REVIEW_PROMPT_ARM);
+    expect(defPayload.previewCount).toBeLessThanOrEqual(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS);
+    expect(defPayload.crops.some(c => c.reason === 'control')).toBe(true);
+
+    const noControl = buildReviewPromptPayload(overview, crops, intent, { arm: 'matched-pairs-only' });
+    expect(noControl.crops.some(c => c.reason === 'control')).toBe(false);
+
+    const strip = buildReviewPromptPayload(overview, crops, intent, { arm: 'four-up-strip' });
+    expect(strip.previewCount).toBeLessThanOrEqual(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS);
+
+    expect(parseReviewModelResponse({
+      findings: [{
+        layerId: 'layer-1', primitive: 'seam', about: 'where', result: 'fail',
+        box: { left: 100, top: 100, right: 900, bottom: 900 },
+        preExisting: false, matchesControl: false, note: 'Halo on right edge.',
+      }],
+    }, ['layer-1'])).toHaveLength(1);
+    // Rejects invalid box ordering and unknown primitive.
+    expect(parseReviewModelResponse({
+      findings: [{
+        layerId: 'layer-1', primitive: 'seam', about: 'where', result: 'fail',
+        box: { left: 900, top: 100, right: 100, bottom: 900 },
+        preExisting: false, matchesControl: false, note: 'Bad box.',
+      }],
+    })).toBeNull();
+    expect(parseReviewModelResponse({ findings: [{ layerId: 'layer-1', primitive: 'bogus' }] })).toBeNull();
+  });
+
+  it('subtracts pre-existing flaws via control crop and pixel delta without dropping edit-effect findings', () => {
+    const before = texturedRaster(200, 200);
+    const after: Raster = { width: 200, height: 200, data: before.data.slice() };
+    // Edit top-left (0..50, 0..50) only; bottom-right (120..180, 120..180) is untouched.
+    for (let y = 0; y < 50; y += 1) {
+      for (let x = 0; x < 50; x += 1) after.data[(y * 200 + x) * 4] = 250;
+    }
+    const crops = rankCrops(before, after, [], 4);
+    const findings = [
+      // Pre-existing surface defect in untouched bottom-right -> dropped by unchanged-box subtraction.
+      { layerId: 'l1', primitive: 'surface' as const, about: 'what' as const, result: 'fail' as const, box: { left: 6500, top: 6500, right: 8500, bottom: 8500 }, preExisting: false, matchesControl: false, note: 'Dust speck.' },
+      // Model-flagged control match -> dropped.
+      { layerId: 'l1', primitive: 'seam' as const, about: 'where' as const, result: 'fail' as const, box: null, preExisting: false, matchesControl: true, note: 'Same grain as control.' },
+      // Unchanged box for edit-effect MUST NOT be dropped (missed edit!).
+      { layerId: 'l1', primitive: 'edit-effect' as const, about: 'what' as const, result: 'fail' as const, box: { left: 6500, top: 6500, right: 8500, bottom: 8500 }, preExisting: false, matchesControl: false, note: 'Second mark untouched.' },
+    ];
+    const result = subtractControlFlaws(findings, { before, after, crops });
+    expect(result.dropped.map(d => d.reason)).toEqual(['unchanged-box', 'matches-control']);
+    expect(result.kept.map(k => k.primitive)).toEqual(['edit-effect']);
+  });
+
+  it('enforces D4 85% overall / 75% kind gating bars, >10 pp real-only fallback, and D3 3-state verdict', async () => {
+    const table: PrimitiveCalibrationTable = {
+      overall: {
+        'protected-detail': { precision: 0.92, recall: 0.88, support: 40 },
+        seam: { precision: 0.90, recall: 0.88, support: 30, realPrecision: 0.90, realRecall: 0.65, realSupport: 15, forgedPrecision: 0.95, forgedRecall: 0.92 },
+        surface: { precision: 0.80, recall: 0.90, support: 40 },
+      },
+      byLayerKind: {
+        'patch-inpaint': {
+          'protected-detail': { precision: 0.85, recall: 0.80, support: 12 },
+          seam: { precision: 0.88, recall: 0.85, support: 12 },
+        },
+        'patch-generative': {
+          'protected-detail': { precision: 0.95, recall: 0.60, support: 12 },
+        },
+      },
+    };
+    expect(isPrimitiveGatingForKind('protected-detail', 'patch-inpaint', table).gating).toBe(true);
+    // Below 75% kind recall -> advisory.
+    expect(isPrimitiveGatingForKind('protected-detail', 'patch-generative', table).gating).toBe(false);
+    // Forged vs real gap > 10 pp -> falls back to realRecall (0.65 < 0.85) -> advisory.
+    const seamDecision = isPrimitiveGatingForKind('seam', 'patch-inpaint', table);
+    expect(seamDecision.usedRealOnly).toBe(true);
+    expect(seamDecision.gating).toBe(false);
+    // Overall precision 0.80 < 0.85 -> advisory.
+    expect(isPrimitiveGatingForKind('surface', 'patch-inpaint', table).gating).toBe(false);
+
+    // Archived two-family calibration gates only `surface x patch-generative` and keeps all other cells advisory.
+    expect(isPrimitiveGatingForKind('surface', 'patch-generative', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(true);
+    expect(isPrimitiveGatingForKind('surface', 'patch-op', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('seam', 'patch-inpaint', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('protected-detail', 'patch-inpaint', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('edit-effect', 'patch-inpaint', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(false);
+
+    // D3 three-state synthesis + external outcome mapping.
+    const clean = synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] });
+    expect(clean.state).toBe('clean');
+    expect(verdictToExternalOutcome(clean)).toEqual({ phase: 'ready', exitCode: 0 });
+
+    const look = synthesizeVerdict({
+      measuredDoubts: [],
+      reviewDoubts: [{ layerId: 'l1', primitive: 'surface', about: 'what', box: null, from: 'review', gating: false, note: 'Check glass sheen.' }],
+    });
+    expect(look.state).toBe('look');
+    expect(verdictToExternalOutcome(look)).toEqual({ phase: 'keepable-with-doubts', exitCode: 2 });
+
+    // Binary fallback when D3 coverage floor is missed (< 50%): advisory-only doubts do not block clean.
+    const binaryClean = synthesizeVerdict({
+      measuredDoubts: [],
+      reviewDoubts: look.doubts,
+      calibration: { ...table, cleanCoverageRate: 0.42 },
+    });
+    expect(binaryClean.state).toBe('clean');
+
+    const partial = synthesizeVerdict({ measuredDoubts: [], reviewDoubts: look.doubts, cannotMeet: true });
+    expect(partial.state).toBe('partial');
+    expect(verdictToExternalOutcome(partial)).toEqual({ phase: 'partial', exitCode: 2 });
+
+    // End-to-end ReviewDraftFn via createReviewer.
+    const before = texturedRaster(200, 200);
+    const after: Raster = { width: 200, height: 200, data: before.data.slice() };
+    for (let y = 10; y < 60; y += 1) for (let x = 10; x < 60; x += 1) after.data[(y * 200 + x) * 4] = 240;
+    const crops = rankCrops(before, after, [], 4);
+    const reviewer = createReviewer(
+      async () => ({
+        findings: [{
+          layerId: 'l1', primitive: 'protected-detail', about: 'where', result: 'fail',
+          box: { left: 500, top: 500, right: 3000, bottom: 3000 },
+          preExisting: false, matchesControl: false, note: 'Latch edge softened.',
+        }],
+      }),
+      { layerKinds: { l1: 'patch-inpaint' }, calibration: table },
+    );
+    const verdict = await reviewer({ before, after, maxEdge: 1024 }, crops, [{ id: 'i1', say: 'Remove badge.', layerId: 'l1' }]);
+    expect(verdict.state).toBe('look');
+    expect(verdict.doubts).toEqual([expect.objectContaining({ layerId: 'l1', primitive: 'protected-detail', gating: true })]);
+
+    // Transport failure fails safe to advisory look (never crashes or silently passes clean).
+    const failedReview = await reviewDraft({ before, after, maxEdge: 1024 }, crops, [{ id: 'i1', say: 'Remove badge.', layerId: 'l1' }], async () => {
+      throw new Error('offline');
+    });
+    expect(failedReview.state).toBe('look');
+    expect(failedReview.doubts[0]?.gating).toBe(false);
+  });
+
+  it('synthesizes legacy single-turn verification critiques compatibly', () => {
+    const gatingFail = synthesizeSingleTurnVerificationCritique({
+      measuredChecks: [],
+      modelChecks: [
+        { id: 'badge-removed', result: 'fail', observation: 'Corner badge residue remains.', defect: { x: 0.8, y: 0.8, width: 0.15, height: 0.15 }, alternateOperation: null },
+        { id: 'locker-unchanged', result: 'pass', observation: 'Locker intact.', defect: null, alternateOperation: null },
+      ],
+      scope: 'badge',
+      visualRequirementIds: ['req-1'],
+      calibration: GENERAL_IMAGE_VERIFIER_CALIBRATION,
+    });
+    expect(gatingFail.critique.verdict).toBe('revise');
+    expect(gatingFail.gatingIssues[0]).toContain('defect box x 80%–95%, y 80%–95%');
+  });
+});
