@@ -14,6 +14,15 @@ export interface GeneralImageCornerRepair {
 
 const BACKDROP_EDGE_TOLERANCE = 18;
 const PERIMETER_SMOOTH_RADIUS = 2;
+const PERIMETER_TREND_RADIUS = 8;
+const PERIMETER_FLAT_SPREAD_LIMIT = 3;
+const PERIMETER_OUTLIER_DIP_LIMIT = 4;
+
+function percentileSorted(sorted: readonly number[], fraction: number, fallback: number): number {
+  if (sorted.length === 0) return fallback;
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * fraction)));
+  return sorted[index]!;
+}
 
 function medianChannel(values: number[], fallback: number): number {
   if (values.length === 0) return fallback;
@@ -32,13 +41,24 @@ function smoothedEdgeRgb(
   for (let i = 0; i < n; i++) {
     const start = Math.max(0, i - PERIMETER_SMOOTH_RADIUS);
     const end = Math.min(n - 1, i + PERIMETER_SMOOTH_RADIUS);
+    const wideStart = Math.max(0, i - PERIMETER_TREND_RADIUS);
+    const wideEnd = Math.min(n - 1, i + PERIMETER_TREND_RADIUS);
     for (let channel = 0; channel < 3; channel++) {
       const sample: number[] = [];
       for (let j = start; j <= end; j++) {
         const [x, y] = coords[j]!;
         sample.push(source.data[(y * source.width + x) * 4 + channel]!);
       }
-      out[i * 3 + channel] = medianChannel(sample, fallback[channel]!);
+      const local = medianChannel(sample, fallback[channel]!);
+      const wideSample: number[] = [];
+      for (let j = wideStart; j <= wideEnd; j++) {
+        const [x, y] = coords[j]!;
+        wideSample.push(source.data[(y * source.width + x) * 4 + channel]!);
+      }
+      const trend = medianChannel(wideSample, fallback[channel]!);
+      // Suppress localized product-leg antialias or shadow dips along a single edge so they
+      // never extrude into a vertical or horizontal streak across the repaired corner.
+      out[i * 3 + channel] = Math.abs(local - trend) > PERIMETER_OUTLIER_DIP_LIMIT ? trend : local;
     }
   }
   return out;
@@ -81,10 +101,19 @@ export function repairGeneralImageCorner(source: RgbaImage, repair: GeneralImage
     medianChannel(perimeterChannels[1], background[1]),
     medianChannel(perimeterChannels[2], background[2]),
   ];
-  const topEdge = smoothedEdgeRgb(source, topCoords, perimeterBg);
-  const bottomEdge = smoothedEdgeRgb(source, bottomCoords, perimeterBg);
-  const leftEdge = smoothedEdgeRgb(source, leftCoords, perimeterBg);
-  const rightEdge = smoothedEdgeRgb(source, rightCoords, perimeterBg);
+  const perimeterSpread = Math.max(
+    percentileSorted(perimeterChannels[0], 0.85, perimeterBg[0]) - percentileSorted(perimeterChannels[0], 0.15, perimeterBg[0]),
+    percentileSorted(perimeterChannels[1], 0.85, perimeterBg[1]) - percentileSorted(perimeterChannels[1], 0.15, perimeterBg[1]),
+    percentileSorted(perimeterChannels[2], 0.85, perimeterBg[2]) - percentileSorted(perimeterChannels[2], 0.15, perimeterBg[2]),
+  );
+  // On a flat studio backdrop, fill directly with the median perimeter colour so a localized
+  // antialiased product leg or faint shadow pixel touching one perimeter edge never extrudes
+  // into a visible vertical or horizontal streak across the repaired corner.
+  const flatBackdrop = perimeterSpread <= PERIMETER_FLAT_SPREAD_LIMIT;
+  const topEdge = flatBackdrop ? new Uint8Array(0) : smoothedEdgeRgb(source, topCoords, perimeterBg);
+  const bottomEdge = flatBackdrop ? new Uint8Array(0) : smoothedEdgeRgb(source, bottomCoords, perimeterBg);
+  const leftEdge = flatBackdrop ? new Uint8Array(0) : smoothedEdgeRgb(source, leftCoords, perimeterBg);
+  const rightEdge = flatBackdrop ? new Uint8Array(0) : smoothedEdgeRgb(source, rightCoords, perimeterBg);
   const clampToPerimeter = (value: number, channel: number) =>
     Math.max(0, Math.min(255, Math.max(perimeterBg[channel]! - 6, Math.min(perimeterBg[channel]! + 6, Math.round(value)))));
 
