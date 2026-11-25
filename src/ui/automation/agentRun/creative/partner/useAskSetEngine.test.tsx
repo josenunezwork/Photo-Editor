@@ -65,124 +65,29 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
   let secondCaptureStarted = false;
   const captureGate = new Promise<void>(resolve => { finishCapture = resolve; });
   const critiqueGate = new Promise<void>(resolve => { finishCritique = resolve; });
-  if (scenario === 'superseded') {
-    const reviewMod = await import('@/lib/automation/generalImage/reviewContract');
-    let reviewCalls = 0;
-    vi.spyOn(reviewMod, 'reviewDraft').mockImplementation(async () => {
-      reviewCalls += 1;
-      if (reviewCalls === 1) {
-        await critiqueGate;
-        return {
-          state: 'look',
-          doubts: [{
-            layerId: 'l-1',
-            primitive: 'intent',
-            about: 'intent',
-            box: null,
-            from: 'review',
-            gating: true,
-            note: 'Needs more warmth.',
-          }],
-        };
-      }
-      return { state: 'clean', doubts: [] };
-    });
-  }
   const experiments = new Map<string, number>();
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => status), deliveryGateStatus: vi.fn(async () => null),
     spendLedger: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, ledgerState: 'ready' as const, assignment: null, unconfirmed: [] })),
     propose: vi.fn(async request => {
       const count = experiments.get(request.taskId) ?? 0;
-      if (request.layerProgram?.mode === 'review') {
+      if (request.role === 'critic') {
         if (scenario === 'superseded' && count === 1) {
           await critiqueGate;
-          return generalImageTestTurn(request, {
-            kind: 'layer-program-review',
-            findings: [{
-              layerId: 'l-1',
-              primitive: 'intent',
-              about: 'intent',
-              result: 'fail',
-              box: null,
-              preExisting: false,
-              matchesControl: false,
-              note: 'Needs more warmth.',
-            }],
-            summary: 'Adjust further.',
-          });
+          return generalImageTestTurn(request, { kind: 'critique', verdict: 'revise', summary: 'Adjust further.', issues: ['Needs more warmth.'] });
         }
-        return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Ready.' });
-      }
-      if (request.layerProgram?.mode === 'repair') {
-        experiments.set(request.taskId, count + 1);
-        return generalImageTestTurn(request, {
-          kind: 'layer-program-repair',
-          targetLayerId: 'l-1',
-          queries: [],
-          replacementLayers: [{
-            id: 'l-1',
-            kind: 'patch',
-            where: { part: 'whole-photo' },
-            source: { fill: [40, 180, 220] },
-            detail: 'none',
-          }],
-          reframe: null,
-          summary: 'Brighter.',
-        });
+        return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] });
       }
       if (wholePhoto) {
-        return generalImageTestTurn(request, {
-          kind: 'layer-program-plan',
-          intent: [{ id: 'int-1', say: 'Replace the background.', layerId: 'l-1' }],
-          queries: [],
-          pre: [{
-            id: 'l-1',
-            kind: 'patch',
-            where: { part: 'whole-photo' },
-            source: { generative: { prompt: 'Replace the background.', refs: [] } },
-            detail: 'none',
-          }],
-          reframe: null,
-          post: [],
-          summary: 'Replace the background.',
-        });
+        return generalImageTestTurn(request, { kind: 'image-edit', prompt: 'Replace the background.',
+          sourceAssetId: 'source', maskAssetId: null, explanation: 'Replace the background.' });
       }
       if (scenario === 'clarified' && !request.userDirections.length) {
         return generalImageTestTurn(request, { kind: 'question', question: 'Which color?', options: ['Blue', 'Green'] });
       }
-      experiments.set(request.taskId, count + 1);
-      return generalImageTestTurn(request, {
-        kind: 'layer-program-plan',
-        intent: [{ id: 'int-1', say: 'Adjust.', layerId: 'l-1' }],
-        queries: [],
-        pre: scenario === 'superseded'
-          ? [
-              {
-                id: 'l-1',
-                kind: 'patch',
-                where: { part: 'whole-photo' },
-                source: { fill: [180, 60, 40] },
-                detail: 'none',
-              },
-              {
-                id: 'l-2',
-                kind: 'patch',
-                where: { part: 'whole-photo' },
-                source: { inpaint: 'donor' },
-                detail: 'none',
-              },
-            ]
-          : [{
-              id: 'l-1',
-              kind: 'adjust',
-              where: { part: 'whole-photo' },
-              node: { type: 'exposure', params: { exposure: 0.4 }, opacity: 1 },
-            }],
-        reframe: null,
-        post: [],
-        summary: 'Adjust.',
-      });
+      const program = scenario === 'superseded' && count > 0 ? 'def edit(images, context): return images["source"].copy()'
+        : 'def edit(images, context): return images["source"]';
+      return generalImageTestTurn(request, { kind: 'experiment', program, explanation: 'Adjust.' });
     }),
     experiment: vi.fn(async request => {
       const count = (experiments.get(request.taskId) ?? 0) + 1;

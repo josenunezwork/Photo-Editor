@@ -1,8 +1,9 @@
 import { CAPABILITY_MIN_HELD_OUT_PHOTOS, CAPABILITY_NEAR_DUPLICATE_CORRELATION,
   CAPABILITY_NEAR_DUPLICATE_THUMB_EDGE } from './capability/capabilityScoring';
+import { requestContract, type GeneralImagePreservationFamily } from './requestContract';
 
 export type GeneralImageLocalSkillId = 'recolor-surface' | 'ground-composite' | 'cutout-background' | 'masked-tone';
-type SkillFamily = 'recolor' | 'composite' | 'background' | 'masked-tone';
+type SkillFamily = GeneralImagePreservationFamily | 'masked-tone';
 
 export interface GeneralImageLocalSkillCard {
   readonly operationKind: GeneralImageLocalSkillId;
@@ -42,9 +43,17 @@ export interface GeneralImageSkillScene {
   readonly semanticMaskAvailable: boolean;
 }
 
-export function generalImageSkillCards(_goal: string, facts: GeneralImageSkillScene): readonly GeneralImageLocalSkillCard[] {
-  return GENERAL_IMAGE_LOCAL_SKILLS.filter(skill =>
-    !skill.needsSubjectMask || facts.semanticMaskAvailable || facts.scene.subject !== null);
+export function requestsGeneralImageMaskedTone(goal: string): boolean {
+  return /\b(?:brighten(?:ing)?|darken(?:ing)?|lighten(?:ing)?|exposure|underexposed|overexposed)\b/iu.test(goal)
+    && (/\b(?:subject|product|object|inside|area|region|mask|only|selective(?:ly)?)\b/iu.test(goal)
+      || requestContract(goal).protected.some(text => /\b(?:background|backdrop)\b/iu.test(text)));
+}
+
+export function generalImageSkillCards(goal: string, facts: GeneralImageSkillScene): readonly GeneralImageLocalSkillCard[] {
+  const families: SkillFamily[] = [...requestContract(goal).families];
+  if (requestsGeneralImageMaskedTone(goal)) families.push('masked-tone');
+  return GENERAL_IMAGE_LOCAL_SKILLS.filter(skill => skill.families.some(family => families.includes(family))
+    && (!skill.needsSubjectMask || facts.semanticMaskAvailable || facts.scene.subject !== null));
 }
 
 export interface GeneralImageSkillEvidence {

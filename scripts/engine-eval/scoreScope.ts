@@ -21,6 +21,7 @@ export const ALL_EVAL_FAMILIES: readonly EvalFamily[] = Object.freeze([
   'composite',
   'exposure',
   'framing',
+  'glass',
   'mark-removal',
   'old-badge',
   'overlay-text',
@@ -42,6 +43,7 @@ export const FAMILY_REGRESSION_SENTINELS: Readonly<Record<EvalFamily, readonly s
   composite: ['L-grounding-easy'],
   exposure: ['E10-brighten-dark-blue'],
   framing: ['D-frame-square', 'E08-square-single-locker'],
+  glass: ['H02'],
   'mark-removal': ['R06-wood-panel-inventory-label'],
   'old-badge': ['E02-gray-corner-logo'],
   'overlay-text': ['L-mailbox-easy'],
@@ -94,6 +96,13 @@ const FAMILY_FILE_RULES: readonly Readonly<{ readonly match: (path: string) => b
     match: path => /^src\/lib\/automation\/generalImage\/upscale[^/]*\.ts$/.test(path),
     families: ['upscale'],
     label: 'upscale executor',
+  },
+  {
+    match: path => path === 'scripts/generalImageWorker/glassPaneCount.ts'
+      || path === 'scripts/generalImageWorker/glassPaneImageEdit.ts'
+      || path === 'scripts/generalImageWorker/glassRecess.py',
+    families: ['glass'],
+    label: 'glass executor',
   },
   {
     match: path => path === 'src/lib/automation/generalImage/recolorResidue.ts',

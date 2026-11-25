@@ -10,8 +10,6 @@ import { deriveClassicalSubject, estimateStudioSweepField, localMethodWorkingSou
 import { bytesToBase64, decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import { readLocalFrameRequest, type LocalFrameRequest } from './localFrameRequest';
 import { framingProductMatte, separateFramingCastShadow } from './localFrameSubject';
-import type { ResolvedMatte } from './layerProgramTypes';
-import type { SceneModel, ScenePartName } from './sceneModelTypes';
 import type { GeneralImagePixels } from './types';
 
 export interface LocalPhotoFrameDraft {
@@ -65,12 +63,7 @@ export function renderRetainedLocalPhotoFrame(source: RgbaImage, output: Size, f
 
 const prepared = new WeakMap<GeneralImagePixels, { goal: string; native: Size; draft: LocalPhotoFrameDraft }>();
 
-export function prepareLocalPhotoFrame(
-  goal: string,
-  source: GeneralImagePixels,
-  native: Size = source,
-  sceneModel?: SceneModel,
-): LocalPhotoFrameDraft | null {
+export function prepareLocalPhotoFrame(goal: string, source: GeneralImagePixels, native: Size = source): LocalPhotoFrameDraft | null {
   const existing = prepared.get(source);
   if (existing?.goal === goal && sameFrameSize(existing.native, native)) return existing.draft;
   const request = readLocalFrameRequest(goal);
@@ -78,7 +71,7 @@ export function prepareLocalPhotoFrame(
   const data = decodeGeneralImagePixels(source);
   if (!data) return null;
   const sourceImage = { width: source.width, height: source.height, data };
-  const facts = sceneModel?.getFrameFacts() ?? readLocalPhotoFrameFacts(sourceImage);
+  const facts = readLocalPhotoFrameFacts(sourceImage);
   if (!facts) return null;
   const result = executeLocalPhotoFrame(request, sourceImage, native, facts);
   if (!result) return null;
@@ -211,80 +204,4 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
     if (Math.abs(scale - idealScale) < 1e-6) measured.push('subject-fill');
   }
   return { frame, rgba, productMatte: matte, measured: Object.freeze(measured) };
-}
-
-/**
- * Executes local framing or background replacement directly from a named `SceneModel` part
- * instead of re-deriving a classical subject matte from raw source pixels.
- */
-export function executeLocalPhotoFrameForPart(
-  request: LocalFrameRequest,
-  sceneModel: SceneModel,
-  partName: ScenePartName = 'product',
-) {
-  const existingFacts = partName === 'product' ? sceneModel.getFrameFacts() : null;
-  if (existingFacts) {
-    return executeLocalPhotoFrame(request, sceneModel.source, sceneModel.geometry.native, existingFacts);
-  }
-  const matte = sceneModel.resolvePartMask(partName, sceneModel.geometry.working);
-  if (!matte) return null;
-  const working = localMethodWorkingSource({
-    width: sceneModel.source.width,
-    height: sceneModel.source.height,
-    rgba: sceneModel.source.data,
-  });
-  const sourceAlphaCutout = sceneModel.geometry.backdrop === 'transparent';
-  return executeLocalPhotoFrame(request, sceneModel.source, sceneModel.geometry.native, {
-    matte,
-    working,
-    workingAlpha: sameFrameSize(working, sceneModel.geometry.working) ? matte : null,
-    sourceAlphaCutout,
-    refractiveTrimap: false,
-  });
-}
-
-/**
- * Executes local framing or background replacement directly from a resolved `MatteExpr` subject matte
- * so `ReframeSpec` can honor an arbitrary grounded subject matte.
- */
-export function executeLocalPhotoFrameForMatte(
-  request: LocalFrameRequest,
-  sourceImage: RgbaImage,
-  native: Size,
-  subjectMatte: ResolvedMatte,
-  options: { readonly sourceAlphaCutout?: boolean; readonly refractiveTrimap?: boolean } = {},
-) {
-  const fullLen = sourceImage.width * sourceImage.height;
-  let matte: Uint8Array;
-  if (subjectMatte.alpha.length === fullLen) {
-    matte = subjectMatte.alpha;
-  } else {
-    matte = new Uint8Array(fullLen);
-    const { roi, alpha } = subjectMatte;
-    for (let y = 0; y < roi.height; y++) {
-      const sy = roi.y + y;
-      if (sy < 0 || sy >= sourceImage.height) continue;
-      const dstRow = sy * sourceImage.width;
-      const srcRow = y * roi.width;
-      for (let x = 0; x < roi.width; x++) {
-        const sx = roi.x + x;
-        if (sx < 0 || sx >= sourceImage.width) continue;
-        matte[dstRow + sx] = alpha[srcRow + x]!;
-      }
-    }
-  }
-  const working = localMethodWorkingSource({
-    width: sourceImage.width,
-    height: sourceImage.height,
-    rgba: sourceImage.data,
-  });
-  const sourceAlphaCutout = options.sourceAlphaCutout
-    ?? sourceImage.data.some((value, index) => index % 4 === 3 && value < 255);
-  return executeLocalPhotoFrame(request, sourceImage, native, {
-    matte,
-    working,
-    workingAlpha: sameFrameSize(working, sourceImage) ? matte : null,
-    sourceAlphaCutout,
-    refractiveTrimap: options.refractiveTrimap ?? false,
-  });
 }

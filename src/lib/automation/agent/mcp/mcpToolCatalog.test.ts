@@ -30,9 +30,9 @@ describe('mcpToolCatalogV1', () => {
     const tools = mcpToolCatalogV1();
     const commandTools = tools.filter((tool) => tool.command !== null);
 
-    expect(visibleFallbackRows).toHaveLength(59);
+    expect(visibleFallbackRows).toHaveLength(57);
     expect(commandTools).toHaveLength(visibleFallbackRows.length);
-    expect(tools).toHaveLength(61);
+    expect(tools).toHaveLength(59);
     expect(tools.filter((tool) => tool.command === null).map((tool) => tool.name))
       .toEqual([...MCP_TRANSPORT_TOOL_NAMES]);
   });
@@ -67,9 +67,9 @@ describe('mcpToolCatalogV1', () => {
   it('covers the closed payload-binding union with a schema each', () => {
     const bindings = mcpPayloadSchemaBindingsV1();
 
-    // 28 members of AutomationCommandPayloadBinding. A new binding fails to
+    // 24 members of AutomationCommandPayloadBinding. A new binding fails to
     // compile in mcpToolCatalog.ts before it can reach this assertion.
-    expect(bindings).toHaveLength(28);
+    expect(bindings).toHaveLength(26);
     for (const row of manifest) {
       expect(bindings).toContain(row.payload);
     }
@@ -97,8 +97,6 @@ describe('mcpToolCatalogV1', () => {
       'list-editor-commands',
       'preview-editor-command',
       'run-local-method',
-      'compile-layer-program',
-      'run-layer-program',
       'get-creative-brief-example',
       'plan-creative-brief',
       'list-task-packs',

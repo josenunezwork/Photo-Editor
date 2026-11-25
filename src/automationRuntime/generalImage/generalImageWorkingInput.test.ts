@@ -1,4 +1,4 @@
-import type { GeneralImageContinuationParent } from './generalImageWorkingInput';
+import type { GeneralImageContinuationParent } from './generalImageContinuationReview';
 import { runGeneralImageNativeAdjustmentStep } from './generalImageNativeAdjustmentRunner';
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';

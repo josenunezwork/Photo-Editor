@@ -1,6 +1,6 @@
 # ADR 0173 — Branch Local Plans and Retain the Best Checked Draft
 
-Status — Superseded by Engine v3 (`LayerProgram` single-program flow). Originally decided by the planning session under the owner's delegation on 2026-11-20.
+Status — Accepted. This was decided by the planning session under the owner's delegation on 2026-11-20.
 
 Glass realism and composite grounding can start a parallel round. An initial hard-check,
 delivery-gate or substantial review failure can also trigger branching. The planner's own
@@ -30,6 +30,6 @@ uses an eligible finding footprint by default when it covers at most 35% of the 
 mask. Read-only helper masks leave the write boundary intact. A typed full-mask request
 can use the inherited mask when the repair needs the whole region.
 
-See the removed branching policy (`src/lib/automation/generalImage/multiPlanPolicy.ts`, deleted when Engine v3 replaced the legacy multi-plan loop),
+See the [branching policy](../../src/lib/automation/generalImage/multiPlanPolicy.ts),
 [task controller](../../src/automationRuntime/generalImage/generalImageTaskController.ts)
 and [finding footprint](../../src/lib/automation/generalImage/findingScopedFootprint.ts).

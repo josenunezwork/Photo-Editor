@@ -1,9 +1,11 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDigest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImageProposal, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import type { GeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantTypes';
+import type { GeneralImageWorkingAcceptedReview, GeneralImageWorkingActivationRequest, GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairActivationRequest, type GeneralImageRepairReviewReceipt } from '@/lib/automation/generalImage/repairInputTypes';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -316,25 +318,125 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
   });
 
-  it('4. repair caller: refuses ordinary /v1/experiment with 410 and fails closed on unmasked image-edit with 0 provider calls', async () => {
+  it('4. repair caller: refuses unmasked REPAIR input with 422 and 0 provider calls', async () => {
     const f = await startFixture({ criticVerdict: 'revise' });
     const ctx = baseContext('task-repair', false, 200);
     expect((await f.call('turn', ctx)).status).toBe(200);
     const produced = await f.call('experiment', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-repair', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [source] });
-    expect(produced.status).toBe(410);
-    expect(await produced.json()).toEqual({ code: 'experiment-path-retired' });
-    expect(f.runner.experiment).not.toHaveBeenCalled();
+    expect(produced.status).toBe(200);
+    const output = (await produced.json()).workingOutput as GeneralImageWorkingOutputProof;
+    expect(output.effectiveMaskSha256).toBeNull();
+
+    const reviewReq: GeneralImageModelRequest = {
+      ...ctx,
+      role: 'critic',
+      routing: { route: 'critic', reason: 'critic' },
+      planAllowed: false,
+      requirements: [{ id: 'req-1', text: 'Adjust the photo' }],
+      previews: [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(parentPixels, 'candidate', 'candidate')],
+      workingReview: { outputId: output.outputId, scopeDigest: output.scopeDigest, candidate: parentPixels },
+      repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,
+    };
+    const reviewed = await f.call('turn', reviewReq);
+    expect(reviewed.status).toBe(200);
+    const receipt = (await reviewed.json()).workingRepairReview as GeneralImageRepairReviewReceipt;
+    const activationReq: GeneralImageRepairActivationRequest = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      purpose: 'reviewed-repair',
+      taskId: 'task-repair',
+      intentEpoch: 0,
+      outputId: output.outputId,
+      reviseReviewId: receipt.reviseReviewId,
+      reviewSequence: receipt.reviewSequence,
+      selectionRevision: 1,
+      scopeDigest: output.scopeDigest,
+      sourceSha256: output.sourceSha256,
+      protectionMaskSha256: output.protectionMaskSha256,
+      serviceContextDigest: output.serviceContextDigest!,
+      effectiveMaskSha256: output.effectiveMaskSha256,
+      width: source.width,
+      height: source.height,
+      goal: ctx.goal,
+      userDirections: [],
+      requirements: [{ id: 'req-1', text: 'Adjust the photo' }],
+    };
+    const activated = await f.call('repair-input/activate', activationReq);
+    expect(activated.status).toBe(200);
+    const { activationId } = await activated.json() as { activationId: string };
+
+    const refused = await f.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-repair',
+      intentEpoch: 0,
+      prompt: 'Repair unmasked',
+      source,
+      mask: null,
+      imageService: descriptor,
+      maxCostMicros: 100,
+      repairInput: { purpose: 'reviewed-repair', activationId, selectionRevision: 1, scopeDigest: output.scopeDigest, pixels: parentPixels, footprint: { kind: 'task-permission' } },
+    } satisfies GeneralImageServiceRequest);
+
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
   });
 
-  it('5. current-photo caller: refuses ordinary /v1/experiment with 410 and fails closed on unmasked image-edit with 0 provider calls', async () => {
+  it('5. current-photo caller: refuses unmasked WORKING/CURRENT input with 422 and 0 provider calls', async () => {
     const f = await startFixture({ criticVerdict: 'accept' });
     const ctx = baseContext('task-current', false, 200);
     expect((await f.call('turn', ctx)).status).toBe(200);
     const produced = await f.call('experiment', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-current', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [source] });
-    expect(produced.status).toBe(410);
-    expect(await produced.json()).toEqual({ code: 'experiment-path-retired' });
-    expect(f.runner.experiment).not.toHaveBeenCalled();
+    expect(produced.status).toBe(200);
+    const output = (await produced.json()).workingOutput as GeneralImageWorkingOutputProof;
+
+    const reviewReq: GeneralImageModelRequest = {
+      ...ctx,
+      role: 'critic',
+      routing: { route: 'critic', reason: 'critic' },
+      planAllowed: false,
+      requirements: [{ id: 'req-1', text: 'Adjust the photo' }],
+      previews: [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(parentPixels, 'candidate', 'candidate')],
+      workingReview: { outputId: output.outputId, scopeDigest: output.scopeDigest, candidate: parentPixels },
+    };
+    const acceptedRes = await f.call('turn', reviewReq);
+    expect(acceptedRes.status).toBe(200);
+    const accepted = (await acceptedRes.json()).workingAcceptedReview as GeneralImageWorkingAcceptedReview;
+
+    const activationReq: GeneralImageWorkingActivationRequest = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-current',
+      intentEpoch: 0,
+      outputId: output.outputId,
+      acceptedReviewId: accepted.acceptedReviewId,
+      selectionRevision: 1,
+      scopeDigest: output.scopeDigest,
+      sourceSha256: output.sourceSha256,
+      protectionMaskSha256: output.protectionMaskSha256,
+      serviceContextDigest: output.serviceContextDigest!,
+      width: source.width,
+      height: source.height,
+      goal: ctx.goal,
+      userDirections: [],
+      requirements: [{ id: 'req-1', text: 'Adjust the photo' }],
+    };
+    const activated = await f.call('working-input/activate', activationReq);
+    expect(activated.status).toBe(200);
+    const { activationId } = await activated.json() as { activationId: string };
+
+    const refused = await f.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-current',
+      intentEpoch: 0,
+      prompt: 'Continue on CURRENT unmasked',
+      source,
+      mask: null,
+      imageService: descriptor,
+      maxCostMicros: 100,
+      workingInput: { activationId, selectionRevision: 1, scopeDigest: output.scopeDigest, pixels: parentPixels },
+    } satisfies GeneralImageServiceRequest);
+
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
   });
 

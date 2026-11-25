@@ -9,7 +9,9 @@ import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalI
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import { GENERAL_IMAGE_METHOD_REGION_PREPARATION_MODEL_REVISION, type GeneralImageMethodRegionPreparationResult } from '@/lib/automation/generalImage/methodRegionPreparationTypes';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, type GeneralImageRepairActivationRequest, type GeneralImageRepairReviewReceipt } from '@/lib/automation/generalImage/repairInputTypes';
+import type { GeneralImageWorkingOutputProof } from '@/lib/automation/generalImage/workingInputTypes';
 import { parseGeneralImageRegionChainResult, parseGeneralImageRegionResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImageModelRequest, type GeneralImageModelTurnResult, type GeneralImageProposal, type GeneralImageRegionChainProposal } from '@/lib/automation/generalImage/types';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
@@ -964,18 +966,208 @@ describe('people in auto-derived vs person-class vs user-pointed/drawn regions',
     }
   });
 
-  it.each(['Adjust the wall colour', 'Add a floor contact shadow'])('refuses retired ordinary /v1/experiment path for %s before any runner or image dispatch', async goal => {
-    const { call, backend, runner } = await startFixture({ goal });
+  it.each(['Adjust the wall colour', 'Add a floor contact shadow'])('keeps finding-scoped repairs off people for %s and fails closed when person detection fails', async goal => {
+    const { call, backend, runner, setPersonQueryThrows } = await startFixture({ goal });
+    // Segment adjacent wall (x=12..24, y=24..34), touching left edge of PERSON_RECT (x=24..34, y=24..34).
+    const segRes = await call('region', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      assets: [source],
+      operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'adjacent wall', exemplarBox: null } },
+    });
+    expect(segRes.status).toBe(200);
+    const adjRegion = parseGeneralImageRegionResult(await segRes.json())!.regions[0]!;
+    const adjAlpha = new Uint8Array(Buffer.from(adjRegion.alpha8Base64, 'base64'));
+    const adjMaskRgba = new Uint8Array(W * H * 4);
+    for (let i = 0; i < adjAlpha.length; i += 1) if (adjAlpha[i]) adjMaskRgba[i * 4 + 3] = 255;
+    const adjMaskPixels = encodeGeneralImagePixels(W, H, adjMaskRgba)!;
+
+    // Produce a Python parent candidate inside adjRegion.
+    const parentBytes = new Uint8Array(sourceBytes);
+    for (let i = 0; i < adjAlpha.length; i += 1) {
+      if (!adjAlpha[i]) continue;
+      parentBytes[i * 4] = Math.min(255, parentBytes[i * 4]! + 15);
+    }
+    const parentPixels = encodeGeneralImagePixels(W, H, parentBytes)!;
+    vi.mocked(runner.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: parentPixels, report: { summary: 'Draft', measurements: {} } });
     const expRes = await call('experiment', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-people-policy',
       intentEpoch: 0,
       program: 'def edit(images, context): pass',
       assets: [source],
+      targetRegionId: adjRegion.id,
     });
-    expect(expRes.status).toBe(410);
-    expect(await expRes.json()).toEqual({ code: 'experiment-path-retired' });
-    expect(runner.experiment).not.toHaveBeenCalled();
-    expect(backend.imageEdit).not.toHaveBeenCalled();
+    expect(expRes.status).toBe(200);
+    const workingOutput = (await expRes.json()).workingOutput as GeneralImageWorkingOutputProof;
+
+    // Critic returns revise so repair-input/activate issues a finding-scoped repair activation.
+    vi.mocked(backend.propose).mockImplementationOnce(async req => ({
+      proposal: { kind: 'critique', verdict: 'revise', summary: 'Seam needs shadow', issues: ['Extend seam'], metRequirementIds: [], unmetRequirementIds: ['req-1'] },
+      receipt: { taskId: req.taskId, intentEpoch: req.intentEpoch, policyId: policy.policyId, route: 'critic', model: 'critic', reservedMicros: 100, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+    }));
+    const revRes = await call('turn', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      role: 'critic',
+      routingPolicyId: policy.policyId,
+      routing: { route: 'critic', reason: 'critic' },
+      maxModelCostMicros: 5_000_000,
+      planAllowed: false,
+      goal,
+      assets: [{ id: source.id, name: source.name, role: source.role, width: W, height: H }],
+      journal: [],
+      previews: [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(parentPixels, 'candidate', 'candidate')],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: true,
+      remainingExperiments: 8,
+      remainingInspections: 4,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: true,
+      imageService,
+      maxImageCostMicros: 500,
+      requirements: [{ id: 'req-1', text: 'Adjust wall' }],
+      step: 2,
+      workingReview: { outputId: workingOutput.outputId, scopeDigest: workingOutput.scopeDigest, candidate: parentPixels },
+      repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,
+    });
+    expect(revRes.status).toBe(200);
+    const receipt = (await revRes.json()).workingRepairReview as GeneralImageRepairReviewReceipt;
+    const actReq: GeneralImageRepairActivationRequest = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      purpose: 'reviewed-repair',
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      outputId: workingOutput.outputId,
+      reviseReviewId: receipt.reviseReviewId,
+      reviewSequence: receipt.reviewSequence,
+      selectionRevision: 1,
+      scopeDigest: workingOutput.scopeDigest,
+      sourceSha256: workingOutput.sourceSha256,
+      protectionMaskSha256: workingOutput.protectionMaskSha256,
+      serviceContextDigest: workingOutput.serviceContextDigest!,
+      effectiveMaskSha256: workingOutput.effectiveMaskSha256,
+      width: W,
+      height: H,
+      goal,
+      userDirections: [],
+      requirements: [{ id: 'req-1', text: 'Adjust wall' }],
+    };
+    const actRes = await call('repair-input/activate', actReq);
+    expect(actRes.status).toBe(200);
+    const { activationId } = await actRes.json() as { activationId: string };
+
+    // Expanded seam box overlaps PERSON_RECT (x=24..34, y=24..34) and outwardPx=10 dilates adjMask right over the person.
+    const overlappingBox = { x: 14, y: 24, width: 16, height: 10 };
+    const repairEditRes = await call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      prompt: 'Extend the wall seam shadow.',
+      source,
+      mask: null,
+      imageService,
+      maxCostMicros: 100,
+      targetRects: [overlappingBox],
+      repairInput: {
+        purpose: 'reviewed-repair',
+        activationId,
+        selectionRevision: 1,
+        scopeDigest: workingOutput.scopeDigest,
+        pixels: parentPixels,
+        footprint: {
+          kind: 'finding-scoped',
+          base: { kind: 'retained-mask', pixels: adjMaskPixels },
+          boxes: [overlappingBox],
+          outwardPx: 10,
+        },
+      },
+    });
+    expect(repairEditRes.status).toBe(200);
+    const repairBody = await repairEditRes.json() as { pixels: { width: number; height: number; rgbaBase64: string } };
+    expect(backend.imageEdit).toHaveBeenCalledTimes(1);
+    const dispatched = vi.mocked(backend.imageEdit).mock.calls[0]![0];
+    // Dispatched mask must exclude PERSON_RECT (x=24..34, y=24..34) plus 4 px margin (x=20..37, y=20..37).
+    const dispatchedMask = decodeGeneralImagePixels(dispatched.mask!)!;
+    for (let y = 20; y < 38; y += 1) {
+      for (let x = 20; x < 38; x += 1) {
+        expect(dispatchedMask[(y * W + x) * 4 + 3], `dispatched repair mask (${x},${y})`).toBe(0);
+      }
+    }
+    // Dispatched targetRects must be trimmed clear of PERSON_RECT + 4 px margin (x < 20).
+    for (const rect of dispatched.targetRects ?? []) {
+      expect(rect.x + rect.width).toBeLessThanOrEqual(20);
+    }
+    // Returned pixels keep every person pixel bit-identical.
+    const repaired = decodeGeneralImagePixels(repairBody.pixels)!;
+    expect(countChangedPersonPixels(repaired)).toBe(0);
+    const outsidePersonMargin = (29 * W + 19) * 4;
+    expect(dispatchedMask[outsidePersonMargin + 3]).toBe(255);
+    const red = repaired[outsidePersonMargin]!;
+    if (goal === 'Add a floor contact shadow') {
+      expect(Math.abs(red - parentBytes[outsidePersonMargin]!)).toBeLessThanOrEqual(3);
+    } else {
+      expect(red).toBe(sourceBytes[outsidePersonMargin]! + 30);
+    }
+
+    // Fail-closed check: if person detection fails during a finding-scoped repair (no cached person mask), return 422 people-check-failed with 0 dispatch.
+    await closeService();
+    const f2 = await startFixture({ goal, personQueryMode: 'throw' });
+    vi.mocked(f2.runner.experiment).mockResolvedValueOnce({ kind: 'candidate', pixels: parentPixels, report: { summary: 'Draft', measurements: {} } });
+    const exp2 = await f2.call('experiment', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-people-policy', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [source] });
+    expect(exp2.status).toBe(200);
+    const out2 = (await exp2.json()).workingOutput as GeneralImageWorkingOutputProof;
+    vi.mocked(f2.backend.propose).mockImplementationOnce(async req => ({
+      proposal: { kind: 'critique', verdict: 'revise', summary: 'Seam needs shadow', issues: ['Extend seam'], metRequirementIds: [], unmetRequirementIds: ['req-1'] },
+      receipt: { taskId: req.taskId, intentEpoch: req.intentEpoch, policyId: policy.policyId, route: 'critic', model: 'critic', reservedMicros: 100, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } },
+    }));
+    const rev2 = await f2.call('turn', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-people-policy', intentEpoch: 0, role: 'critic', routingPolicyId: policy.policyId,
+      routing: { route: 'critic', reason: 'critic' }, maxModelCostMicros: 5_000_000, planAllowed: false, goal,
+      assets: [{ id: source.id, name: source.name, role: source.role, width: W, height: H }], journal: [],
+      previews: [await createGeneralImagePreview(source, 'source', 'source'), await createGeneralImagePreview(parentPixels, 'candidate', 'candidate')],
+      feedback: '', previousProgram: null, shareEvidence: true, remainingExperiments: 8, remainingInspections: 4,
+      observations: [], userDirections: [], imageServicesAllowed: true, imageService, maxImageCostMicros: 500,
+      requirements: [{ id: 'req-1', text: 'Adjust wall' }], step: 2,
+      workingReview: { outputId: out2.outputId, scopeDigest: out2.scopeDigest, candidate: parentPixels },
+      repairReviewVersion: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA,
+    });
+    expect(rev2.status).toBe(200);
+    const receipt2 = (await rev2.json()).workingRepairReview as GeneralImageRepairReviewReceipt;
+    const act2 = await f2.call('repair-input/activate', { ...actReq, outputId: out2.outputId, reviseReviewId: receipt2.reviseReviewId, reviewSequence: receipt2.reviewSequence, scopeDigest: out2.scopeDigest, effectiveMaskSha256: out2.effectiveMaskSha256 });
+    expect(act2.status).toBe(200);
+    const { activationId: activationId2 } = await act2.json() as { activationId: string };
+    const failClosedRes = await f2.call('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-people-policy',
+      intentEpoch: 0,
+      prompt: 'Extend the wall seam shadow.',
+      source,
+      mask: null,
+      imageService,
+      maxCostMicros: 100,
+      targetRects: [overlappingBox],
+      repairInput: {
+        purpose: 'reviewed-repair',
+        activationId: activationId2,
+        selectionRevision: 1,
+        scopeDigest: out2.scopeDigest,
+        pixels: parentPixels,
+        footprint: {
+          kind: 'finding-scoped',
+          base: { kind: 'task-permission' },
+          boxes: [overlappingBox],
+          outwardPx: 6,
+        },
+      },
+    });
+    expect(failClosedRes.status).toBe(422);
+    expect(await failClosedRes.json()).toMatchObject({ reason: 'people-check-failed', dispatch: 'notSent' });
+    expect(f2.backend.imageEdit).not.toHaveBeenCalled();
+    void setPersonQueryThrows;
   });
 });

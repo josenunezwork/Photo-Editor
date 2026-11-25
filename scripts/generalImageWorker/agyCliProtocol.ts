@@ -46,6 +46,7 @@ export interface AgyProjectedPreview {
 export interface AgyCliProjectedRequest {
   readonly systemAppend: string;
   readonly schemaText: string;
+  readonly compactSchemaReminder: string;
   readonly stableMetadata: string;
   readonly previews: readonly AgyProjectedPreview[];
   readonly turnMetadata: string;
@@ -55,12 +56,62 @@ export interface AgyCliProjectedRequest {
   readonly imageCount: number;
 }
 
+export interface AgySessionPromptState {
+  readonly lastStableMetadata: string;
+  readonly lastTurnGuidance: string;
+  readonly lastSchemaText: string;
+  readonly sentPreviewDigests: ReadonlySet<string>;
+  readonly sentImageContentDigests: ReadonlySet<string>;
+}
+
 function previewDigest(metadata: string, mimeType: string, data: string): string {
   return createHash('sha256').update(metadata).update('\0').update(mimeType).update('\0').update(data).digest('hex');
 }
 
 function imageContentDigest(mimeType: string, data: string): string {
   return createHash('sha256').update(mimeType).update('\0').update(data).digest('hex');
+}
+
+const COMPACT_ENUM_FIELDS = new Set(['kind', 'input', 'repairScope', 'outcome', 'verdict', 'sourceAssetId']);
+
+/**
+ * Derives a compact but complete JSON Schema reminder for warm ACP continuation turns directly from the turn's schema.
+ * Keeps every allowed proposal kind, required field list, and key discriminator enum visible without resending the full schema.
+ */
+export function buildCompactAgySchemaReminder(schema: Record<string, unknown>): string {
+  const header = 'Return ONLY one raw JSON object {"proposal": ...} conforming strictly to the exact same JSON Schema from the previous turn in this session. Do not wrap it in prose, do not use markdown fences, and do not call any tool.';
+  const props = isRecord(schema.properties) ? schema.properties : null;
+  const proposal = props && isRecord(props.proposal) ? props.proposal : null;
+  const branches = proposal && Array.isArray(proposal.anyOf) ? proposal.anyOf : null;
+  if (!branches || branches.length === 0) return header;
+
+  const byKind = new Map<string, string[]>();
+  for (const branch of branches) {
+    if (!isRecord(branch) || !isRecord(branch.properties)) continue;
+    const branchProps = branch.properties;
+    const kindProp = isRecord(branchProps.kind) ? branchProps.kind : null;
+    const kindEnum = kindProp && Array.isArray(kindProp.enum) && typeof kindProp.enum[0] === 'string'
+      ? kindProp.enum[0]
+      : 'proposal';
+    const required = Array.isArray(branch.required)
+      ? branch.required.filter((item): item is string => typeof item === 'string')
+      : Object.keys(branchProps);
+    const fields = required.map(field => {
+      const propSchema = isRecord(branchProps[field]) ? branchProps[field] : null;
+      if (COMPACT_ENUM_FIELDS.has(field) && propSchema && Array.isArray(propSchema.enum) && propSchema.enum.length > 0 && propSchema.enum.length <= 4) {
+        const values = propSchema.enum.map(value => JSON.stringify(value)).join('|');
+        return `${field}:${values}`;
+      }
+      return field;
+    });
+    const signature = `{${fields.join(', ')}}`;
+    const list = byKind.get(kindEnum) ?? [];
+    if (!list.includes(signature)) list.push(signature);
+    byKind.set(kindEnum, list);
+  }
+  if (byKind.size === 0) return header;
+  const lines = [...byKind.entries()].map(([kind, signatures]) => `- ${kind}: ${signatures.join(' | ')}`);
+  return `${header}\nAllowed proposal shapes:\n${lines.join('\n')}`;
 }
 
 /**
@@ -78,6 +129,8 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     '- Do NOT call any tool, run any command, read or write any file, browse the web, search, or spawn subagents.',
     '- Return ONLY one raw JSON object matching the required JSON Schema. No prose, no markdown fences, and no text outside the JSON object.',
   ].join('\n');
+  // Place task-stable parts (metadata + ORIGINAL preview) before turn-specific parts and append schemaLead last so
+  // dynamic schema transitions between turns do not invalidate the prompt-cache prefix over stable metadata and images.
   const schemaLead = `Return ONLY one raw JSON object conforming strictly to this JSON Schema. Do not wrap it in prose and do not call any tool:\n${schemaText}`;
   const promptBlocks: AgyPromptBlock[] = [];
   const previews: AgyProjectedPreview[] = [];
@@ -119,6 +172,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   return Object.freeze({
     systemAppend,
     schemaText,
+    compactSchemaReminder: buildCompactAgySchemaReminder(contract.schema),
     stableMetadata: contract.metadata,
     previews: Object.freeze(previews),
     turnMetadata: contract.turnMetadata,
@@ -127,6 +181,107 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     promptBlocks: Object.freeze(promptBlocks),
     imageCount,
   });
+}
+
+/** Captures the sent prompt state after a cold first turn on a fresh ACP session. */
+export function initialAgySessionPromptState(projected: AgyCliProjectedRequest): AgySessionPromptState {
+  return Object.freeze({
+    lastStableMetadata: projected.stableMetadata,
+    lastTurnGuidance: projected.turnGuidance,
+    lastSchemaText: projected.schemaText,
+    sentPreviewDigests: new Set(projected.previews.map(preview => preview.digest)),
+    sentImageContentDigests: new Set(projected.previews.map(preview => preview.contentDigest)),
+  });
+}
+
+/**
+ * Counts distinct images already pinned in an append-only warm ACP session that are no longer referenced
+ * by the current turn's previews (e.g. replaced candidate drafts or retired region overlays).
+ */
+export function countSupersededAgySessionImages(
+  projected: AgyCliProjectedRequest,
+  prior: AgySessionPromptState,
+): number {
+  const active = new Set(projected.previews.map(preview => preview.contentDigest));
+  let superseded = 0;
+  for (const digest of prior.sentImageContentDigests) {
+    if (!active.has(digest)) superseded += 1;
+  }
+  return superseded;
+}
+
+/**
+ * Projects a follow-up turn for an already-warm ACP session whose earlier turns stay in the KV cache.
+ * Byte-identical stable metadata (including pythonTools), already-attached preview images, unchanged turn guidance,
+ * and an unchanged JSON Schema are referenced briefly rather than resent verbatim; any new or modified piece is sent in full.
+ */
+export function projectAgySessionContinuation(
+  projected: AgyCliProjectedRequest,
+  prior: AgySessionPromptState,
+): Readonly<{ promptBlocks: readonly AgyPromptBlock[]; nextState: AgySessionPromptState; omittedImages: number }> {
+  const blocks: AgyPromptBlock[] = [];
+  if (projected.stableMetadata === prior.lastStableMetadata) {
+    blocks.push(Object.freeze({
+      type: 'text' as const,
+      text: 'Task-stable metadata (role, pythonTools, regionCapabilities, experimentContract, taskId, goal, assets) is unchanged from earlier in this session.',
+    }));
+  } else {
+    blocks.push(Object.freeze({ type: 'text' as const, text: projected.stableMetadata }));
+  }
+
+  const sentPreviewDigests = new Set(prior.sentPreviewDigests);
+  const sentImageContentDigests = new Set(prior.sentImageContentDigests);
+  let omittedImages = 0;
+  for (const preview of projected.previews) {
+    if (sentPreviewDigests.has(preview.digest)) {
+      omittedImages += 1;
+      blocks.push(Object.freeze({
+        type: 'text' as const,
+        text: `Previously attached preview (unchanged in this session): ${preview.metadata}`,
+      }));
+    } else {
+      sentPreviewDigests.add(preview.digest);
+      sentImageContentDigests.add(preview.contentDigest);
+      blocks.push(Object.freeze({ type: 'text' as const, text: preview.metadata }));
+      blocks.push(Object.freeze({ type: 'image' as const, mimeType: preview.mimeType, data: preview.data }));
+    }
+  }
+
+  blocks.push(Object.freeze({ type: 'text' as const, text: projected.turnMetadata }));
+
+  if (projected.turnGuidance) {
+    if (projected.turnGuidance === prior.lastTurnGuidance) {
+      blocks.push(Object.freeze({
+        type: 'text' as const,
+        text: 'Additional guidance for this turn is unchanged from the previous turn in this session.',
+      }));
+    } else {
+      blocks.push(Object.freeze({ type: 'text' as const, text: projected.turnGuidance }));
+    }
+  } else if (prior.lastTurnGuidance) {
+    blocks.push(Object.freeze({
+      type: 'text' as const,
+      text: 'No additional conditional guidance applies for this turn.',
+    }));
+  }
+
+  if (projected.schemaText === prior.lastSchemaText) {
+    blocks.push(Object.freeze({
+      type: 'text' as const,
+      text: projected.compactSchemaReminder,
+    }));
+  } else {
+    blocks.push(Object.freeze({ type: 'text' as const, text: projected.schemaLead }));
+  }
+
+  const nextState: AgySessionPromptState = Object.freeze({
+    lastStableMetadata: projected.stableMetadata,
+    lastTurnGuidance: projected.turnGuidance,
+    lastSchemaText: projected.schemaText,
+    sentPreviewDigests,
+    sentImageContentDigests,
+  });
+  return Object.freeze({ promptBlocks: Object.freeze(blocks), nextState, omittedImages });
 }
 
 /**

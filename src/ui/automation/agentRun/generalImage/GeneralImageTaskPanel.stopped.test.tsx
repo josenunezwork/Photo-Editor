@@ -670,20 +670,14 @@ describe('panel after Stop or failure (Rulings 2, 4, 5, 6)', () => {
         if (req.assignmentId) taskAssignments.set(req.taskId, req.assignmentId);
         proposeCount += 1;
         if (proposeCount === 1) {
+          const src = req.assets.find(asset => asset.role === 'source')!;
+          const msk = req.assets.find(asset => asset.role === 'mask');
           return generalImageTestTurn(req, {
-            kind: 'layer-program-plan',
-            intent: [{ id: 'int-1', say: 'Paid image edit attempt.', layerId: 'l-1' }],
-            queries: [],
-            pre: [{
-              id: 'l-1',
-              kind: 'patch',
-              where: { part: 'whole-photo' },
-              source: { generative: { prompt: 'Make the locker glass look real.', refs: [] } },
-              detail: 'none',
-            }],
-            reframe: null,
-            post: [],
-            summary: 'Paid image edit attempt.',
+            kind: 'image-edit',
+            sourceAssetId: src.id,
+            maskAssetId: msk?.id ?? null,
+            prompt: 'Make the locker glass look real.',
+            explanation: 'Paid image edit attempt.',
           });
         }
         throw new GeneralImageModelTurnError('provider-refused', null, null, 'provider-rate-limited');

@@ -150,7 +150,7 @@ export function createCodexCliGeneralImageProviderBackend(options: CodexCliGener
       const route = request.routing.route;
       if (!matchesProviderRoutingPolicy(request, policy.policyId) || (request.role === 'critic' ? !['critic', 'expert-critic'].includes(route) : request.role !== 'planner' || !['routine', 'repair'].includes(route))) throw new UnsentModelTurnError('provider-refused');
       const selected = policy[route], { model } = routes[route];
-      const effort = request.operationScene || request.layerProgram ? options.operationPlanEffort ?? routes[route].effort : routes[route].effort;
+      const effort = request.operationScene ? options.operationPlanEffort ?? routes[route].effort : routes[route].effort;
       const reservedMicros = selected.maxCostMicrosPerCall;
       if (!Number.isSafeInteger(request.maxModelCostMicros) || request.maxModelCostMicros < reservedMicros) throw new UnsentModelTurnError('provider-refused', null, 'codex-cli:allowance', 'allowance-exhausted');
       if (inFlight >= policy.maxConcurrentModelCalls) throw new UnsentModelTurnError('provider-refused');

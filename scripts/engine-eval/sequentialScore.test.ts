@@ -175,16 +175,16 @@ it('scales development gains, uncertainty and thresholds without adding measured
   const b = new Map(items.map((item, index) => [item.runKey, observation(index % 2 ? 0.48 : 0.52)]));
   const measured = poolScoreBaselines(sequential, a, b);
   const imputed = poolScoreBaselines(sequential, a, b, assumedCanaries);
-  expect(imputed.weightScale).toBeCloseTo(35 / 42);
+  expect(imputed.weightScale).toBeCloseTo(42 / 49);
   expect(imputed.observations).toEqual(measured.observations);
   expect(imputed.standardError).toBe(measured.standardError);
   expect(() => poolScoreBaselines(items, a, b, assumedCanaries)).toThrow('cannot have measured pairs');
 
-  const early = sequential.filter(item => ['T3-mailbox-text-02', 'T4-mailbox-text-04'].includes(item.task.id) && item.runTag === 'r1');
+  const early = sequential.filter(item => ['T1-glass', 'T4-mailbox-text-04'].includes(item.task.id) && item.runTag === 'r1');
   for (const { selected, look, scale } of [
     { selected: early, look: SCORE_LOOKS[0], scale: 2 / 9 },
     { selected: early, look: 'screen' as const, scale: 2 / 9 },
-    { selected: sequential, look: SCORE_LOOKS[3], scale: 35 / 42 },
+    { selected: sequential, look: SCORE_LOOKS[3], scale: 42 / 49 },
   ]) {
     for (const gain of [0, 0.012, 0.05, 0.1]) {
       const candidate = new Map(selected.map(item => [item.runKey, observation(measured.observations.get(item.runKey)!.rubric + gain)]));

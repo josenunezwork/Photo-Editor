@@ -8,7 +8,8 @@ import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/pr
 import { imageServiceSupportsApprovedReferences } from '@/lib/automation/generalImage/approvedReferences';
 import { createInMemoryImageReservationLedger } from './imageReservationLedger';
 import * as computePool from './computePool';
-import { createOpenAIImageService } from './openAIImageService';
+import { cropGeminiFocusWindow, prepareGeminiFullFrame } from './geminiFrameMapping';
+import { createOpenAIImageService, planOpenAIFocusWindow } from './openAIImageService';
 import { ImageServiceFailure, isImageQuotaRefusal } from './imageServiceFailure';
 import { createPaidImageCallRunner } from './paidImageCall';
 import recorded from './__fixtures__/openai-images/edits.json';
@@ -128,6 +129,56 @@ describe('standalone OpenAI Images v1 service', () => {
     await expect(service.imageEdit({ ...request, approvedReferences: [{ ...references[0]!, disclosed: false }] } as unknown as GeneralImageServiceRequest, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     await expect(service.imageEdit({ ...request, approvedReference: references[0], approvedReferenceDigests: ['0'.repeat(64)] }, signal)).rejects.toMatchObject({ dispatch: 'notSent' });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('refuses a single-cubby edit before dispatch if its mask cannot be registered as a crop', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(setup(fetcher).imageEdit({ ...request, singlePaneCrop: true }, signal)).rejects.toMatchObject({
+      kind: 'input', dispatch: 'notSent', message: 'A registered single-cubby crop is unavailable.',
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('sends only the registered cubby crop and restores all pixels outside the pane', async () => {
+    const width = 450, height = 320;
+    const rgba = new Uint8Array(width * height * 4);
+    const pane = new Uint8Array(rgba.length);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = (y * width + x) * 4;
+        rgba.set([Math.floor(x / 2), Math.floor(y / 2), 100, 255], offset);
+        if (x >= 191 && x < 259 && y >= 137 && y < 183) pane[offset + 3] = 255;
+      }
+    }
+    const focus = planOpenAIFocusWindow(pane, width, height, { width: 1024, height: 1024 })!;
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init?.body as FormData;
+      expect(form.get('prompt')).toContain('magnified crop of a larger photo');
+      const upload = form.getAll('image[]')[0] as File;
+      const uploaded = await decodePngPixels(new Uint8Array(await upload.arrayBuffer()));
+      expect(Buffer.from(uploaded.data).equals(prepareGeminiFullFrame(cropGeminiFocusWindow(rgba, focus), focus.mapping))).toBe(true);
+      // Change the entire carrier so any failure to enforce the local mask changes source pixels.
+      for (let offset = 0; offset < uploaded.data.length; offset += 4) uploaded.data[offset + 2] = 135;
+      const b64 = Buffer.from(encodeRgba8Png(uploaded)).toString('base64');
+      return Response.json({ data: [{ b64_json: b64 }], usage: recorded.usage });
+    });
+    const result = await setup(fetcher).imageEdit({
+      ...request,
+      source: { ...source, ...encodeGeneralImagePixels(width, height, rgba)! },
+      mask: { ...mask, ...encodeGeneralImagePixels(width, height, pane)! },
+      singlePaneCrop: true,
+    }, signal);
+    expect(result.pixels).toMatchObject({ width, height });
+    const resultPixels = decodeGeneralImagePixels(result.pixels)!;
+    const center = (160 * width + 225) * 4;
+    expect(resultPixels[center + 2]).toBeGreaterThan(rgba[center + 2]!);
+    const outside = resultPixels.slice();
+    for (let y = 137; y < 183; y += 1) {
+      const start = (y * width + 191) * 4;
+      outside.set(rgba.subarray(start, start + 68 * 4), start);
+    }
+    expect(Buffer.from(outside).equals(rgba)).toBe(true);
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it('uses reported usage and published rates to settle the shared reservation', async () => {

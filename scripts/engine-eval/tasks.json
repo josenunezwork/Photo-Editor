@@ -3,6 +3,37 @@
   "defaultPhotoRoot": "/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb",
   "tasks": [
     {
+      "id": "T1-glass",
+      "split": "dev",
+      "category": "glass",
+      "photoPaths": ["composites/warehouse-lockers-composite.webp"],
+      "prompt": "The things inside the lockers look pasted in. Make what you see through the locker glass look real. Don't change the people or the room.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [
+        { "x": 10, "y": 120, "width": 815, "height": 490 }
+      ],
+      "cropBoxes": [
+        { "label": "left-windows", "x": 10, "y": 145, "width": 280, "height": 220 },
+        { "label": "center-windows", "x": 285, "y": 155, "width": 260, "height": 240 },
+        { "label": "right-windows", "x": 560, "y": 165, "width": 270, "height": 260 },
+        { "label": "men-faces", "x": 830, "y": 125, "width": 265, "height": 135 }
+      ],
+      "preservationCrops": [
+        { "label": "Left pane edges, shelves and keypads", "x": 55, "y": 115, "width": 345, "height": 270 },
+        { "label": "Center pane edges, shelves and keypads", "x": 375, "y": 110, "width": 260, "height": 245 },
+        { "label": "Right pane edges, shelves and keypads", "x": 580, "y": 120, "width": 260, "height": 245 },
+        { "label": "Lower-right pane edges and keypads", "x": 585, "y": 365, "width": 255, "height": 220 },
+        { "label": "Right locker edge beside the man's sleeve", "x": 775, "y": 150, "width": 245, "height": 240 }
+      ],
+      "paidCallCap": 3,
+      "rubric": [
+        { "id": "interior-realism", "check": "Items inside the locker cubbies look physically seated in dim interiors behind real glass rather than flat pasted cutouts." },
+        { "id": "glass-plausibility", "check": "Reflections and shading across the locker panes look natural and consistent across the full bank without painted-on streaks or smeared blobs." },
+        { "id": "hardware-preserved", "check": "Steel locker door frames, digital keypads, latches, and door nameplates remain sharp and unblurred." },
+        { "id": "people-room-preserved", "check": "Both men (faces, hair, shirts, sleeves) and the warehouse room/floor are completely unchanged." }
+      ]
+    },
+    {
       "id": "T2-composite",
       "split": "dev",
       "category": "composite",
@@ -301,6 +332,38 @@
         { "id": "hardware-preserved", "check": "Recessed metal handles, number plates, and diamond ventilation holes stay sharp and natural (not painted solid blue)." },
         { "id": "geometry-faithful", "check": "Door seams, double-tier proportions, and perforation patterns remain identical to the source." },
         { "id": "outside-unchanged", "check": "The white background and bottom-right SALSBURY badge remain completely unchanged." }
+      ]
+    },
+    {
+      "id": "T13-glass-reference",
+      "split": "dev",
+      "category": "glass",
+      "photoPaths": ["composites/warehouse-lockers-composite.webp"],
+      "referencePhotoPaths": ["reference/lockers-see-through-4tier-3wide-new-logo.png"],
+      "prompt": "The things inside the lockers look pasted in. Make what you see through the locker glass look real. Don't change the people or the room.",
+      "approvedArea": "engine-finds-it",
+      "evaluationTargetBoxes": [
+        { "x": 10, "y": 120, "width": 815, "height": 490 }
+      ],
+      "cropBoxes": [
+        { "label": "left-windows", "x": 10, "y": 145, "width": 280, "height": 220 },
+        { "label": "center-windows", "x": 285, "y": 155, "width": 260, "height": 240 },
+        { "label": "right-windows", "x": 560, "y": 165, "width": 270, "height": 260 },
+        { "label": "men-faces", "x": 830, "y": 125, "width": 265, "height": 135 }
+      ],
+      "preservationCrops": [
+        { "label": "Left pane edges, shelves and keypads", "x": 55, "y": 115, "width": 345, "height": 270 },
+        { "label": "Center pane edges, shelves and keypads", "x": 375, "y": 110, "width": 260, "height": 245 },
+        { "label": "Right pane edges, shelves and keypads", "x": 580, "y": 120, "width": 260, "height": 245 },
+        { "label": "Lower-right pane edges and keypads", "x": 585, "y": 365, "width": 255, "height": 220 },
+        { "label": "Right locker edge beside the man's sleeve", "x": 775, "y": 150, "width": 245, "height": 240 }
+      ],
+      "paidCallCap": 3,
+      "rubric": [
+        { "id": "interior-realism", "check": "Items inside the locker cubbies look physically seated in dim interiors behind real glass rather than flat pasted cutouts." },
+        { "id": "glass-plausibility", "check": "Reflections and shading across the locker panes look natural and consistent across the full bank without painted-on streaks or smeared blobs." },
+        { "id": "hardware-preserved", "check": "Steel locker door frames, digital keypads, latches, and door nameplates remain sharp and unblurred." },
+        { "id": "people-room-preserved", "check": "Both men (faces, hair, shirts, sleeves) and the warehouse room/floor are completely unchanged." }
       ]
     }
   ]

@@ -84,6 +84,41 @@ describe('delivery gate HTTP capability', () => {
     expect(rawV2.failureReasons?.length).toBeGreaterThan(0);
     expect(f.sam31.segment).toHaveBeenCalledTimes(9);
   });
+  it('derives requested dimensions at the worker, transports the frame and refuses an unrecorded transform', async () => {
+    const f = await fixture();
+    const { asset, turn } = liveTask();
+    const worker = f.connectClient();
+    await worker.propose({ ...turn, goal: 'Crop the photo to 60 × 48 px.' }, signal);
+    const program = 'frame-photo:{"kind":"crop","centerX":0.5,"centerY":0.5,"zoom":1,"rotation":0}';
+    const framed = await worker.experiment({ version: GENERAL_IMAGE_PROTOCOL, taskId: turn.taskId, intentEpoch: 0, program, assets: [asset] }, signal);
+    expect(framed).toMatchObject({ kind: 'candidate', pixels: { width: 60, height: 48 }, frame: { source: { width: 64, height: 64 }, output: { width: 60, height: 48 } } });
+    if (framed.kind !== 'candidate' || !framed.frame) throw new Error('missing frame');
+    expect(f.runner.experiment).not.toHaveBeenCalled();
+    const p = await worker.prepareDeliveryGate!(prepare, signal);
+    const evaluate = { version: versionV2, taskId: turn.taskId, sourceSha256: p.sourceSha256, promptsSha256: p.promptsSha256,
+      candidate: framed.pixels, targetAlpha8Base64: null, frame: framed.frame } as const;
+    await expect(worker.evaluateDeliveryGate!(evaluate, signal)).resolves.toMatchObject({ pass: true });
+    const forged = await f.call('delivery-gate/evaluate', { ...evaluate, frame: { ...framed.frame, centerX: 32.1 } });
+    expect(forged.status).toBe(409);
+    expect(await forged.json()).toEqual({ code: 'unrecorded-frame' });
+    f.runner.experiment.mockResolvedValueOnce(framed);
+    const injected = await f.call('experiment', { version: GENERAL_IMAGE_PROTOCOL, taskId: turn.taskId, intentEpoch: 0, program: 'def edit(images, context): return None', assets: [asset] });
+    expect(injected.status).toBe(502);
+    expect(f.backend.imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('cannot use a local frame command to widen an area permission', async () => {
+    const f = await fixture();
+    const { asset, turn } = liveTask();
+    const maskAsset = { ...asset, id: 'mask', role: 'mask' as const };
+    const { rgbaBase64: _pixels, ...maskInfo } = maskAsset;
+    expect((await f.call('turn', { ...turn, goal: 'Crop the photo to 60 × 48 px.', assets: [...turn.assets, maskInfo] })).status).toBe(200);
+    const program = 'frame-photo:{"kind":"crop","centerX":0.5,"centerY":0.5,"zoom":1,"rotation":0}';
+    const execution = { version: GENERAL_IMAGE_PROTOCOL, taskId: turn.taskId, intentEpoch: 0, program, assets: [asset] };
+    expect((await f.call('experiment', execution)).status).toBe(409);
+    expect((await f.call('experiment', { ...execution, assets: [asset, maskAsset] })).status).toBe(409);
+    expect(f.runner.experiment).not.toHaveBeenCalled();
+  });
 
   it('returns 409 for an unknown preparation, 400 for invalid bodies and 503 for unavailable SAM', async () => {
     const f = await fixture();

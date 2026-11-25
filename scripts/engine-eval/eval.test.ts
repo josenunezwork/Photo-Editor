@@ -102,17 +102,17 @@ it('only enables local skills for a paired registered score and accepts embedded
 it('parses --enable-typed-families and rejects unknown typed coverage families', () => {
   expect(parseCliArgs(['--out', '/tmp/eval']).enabledTypedFamilies).toEqual([]);
   expect(parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'old-badge,overlay-text']).enabledTypedFamilies)
-    .toEqual(['overlay-text', 'old-badge']);
+    .toEqual(['old-badge']);
   expect(parseCliArgs([
     '--out', '/tmp/eval', '--score', '--dev-only', '--single-main', '--shared-baseline',
     '--extended-cohorts', '--removal-dev', 'marked', '--agy-judge', '--docker-image', 'worker:candidate',
     '--budget-micros', '10000000', '--evaluate-local-skills', '--enable-typed-families', 'overlay-text,old-badge,color-variant',
-  ]).enabledTypedFamilies).toEqual(['overlay-text', 'color-variant', 'old-badge']);
+  ]).enabledTypedFamilies).toEqual(['color-variant', 'old-badge']);
   expect(parseCliArgs([
     '--out', '/tmp/eval/heldout', '--qualify-heldout', '--single-main', '--shared-baseline',
     '--extended-cohorts', '--removal-dev', 'marked', '--agy-judge', '--docker-image', 'worker:candidate',
     '--budget-micros', '10000000', '--evaluate-local-skills', '--enable-typed-families', 'overlay-text,old-badge,color-variant',
-  ]).enabledTypedFamilies).toEqual(['overlay-text', 'color-variant', 'old-badge']);
+  ]).enabledTypedFamilies).toEqual(['color-variant', 'old-badge']);
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'not-a-family']))
     .toThrow('Invalid --enable-typed-families');
 });
@@ -332,11 +332,12 @@ it('writes development evidence for a case registered without crop coordinates',
 });
 
 describe('parseEvalTaskFile', () => {
-  it('parses the committed tasks.json with all 11 benchmark tasks', async () => {
+  it('parses the committed tasks.json with all 13 benchmark tasks', async () => {
     const file = await loadEvalTasks(resolve(process.cwd(), 'scripts/engine-eval/tasks.json'));
     expect(file.version).toBe(1);
-    expect(file.tasks).toHaveLength(11);
+    expect(file.tasks).toHaveLength(13);
     expect(file.tasks.map(t => t.id)).toEqual([
+      'T1-glass',
       'T2-composite',
       'T3-mailbox-text-02',
       'T4-mailbox-text-04',
@@ -348,7 +349,14 @@ describe('parseEvalTaskFile', () => {
       'T10-upscale-02',
       'T11-recolor-92',
       'T12-recolor-95',
+      'T13-glass-reference',
     ]);
+    const t1 = file.tasks.find(t => t.id === 'T1-glass')!;
+    const t13 = file.tasks.find(t => t.id === 'T13-glass-reference')!;
+    expect(t13.photoPaths).toEqual(t1.photoPaths);
+    expect(t13.prompt).toBe(t1.prompt);
+    expect(t13.rubric).toEqual(t1.rubric);
+    expect(t13.referencePhotoPaths).toEqual(['reference/lockers-see-through-4tier-3wide-new-logo.png']);
     for (const task of file.tasks) {
       expect(task.paidCallCap).toBe(3);
       expect(task.rubric.length).toBeGreaterThanOrEqual(3);
@@ -356,12 +364,12 @@ describe('parseEvalTaskFile', () => {
     }
   });
 
-  it('rejects duplicate ids, invalid rubrics, retired glass category, and malformed boxes', () => {
+  it('rejects duplicate ids, invalid rubrics, and malformed boxes', () => {
     const validTask = {
       id: 'T1',
-      category: 'composite',
+      category: 'glass',
       photoPaths: ['a.png'],
-      prompt: 'Fix composite',
+      prompt: 'Fix glass',
       approvedArea: 'engine-finds-it',
       cropBoxes: [{ label: 'crop', x: 0, y: 0, width: 10, height: 10 }],
       paidCallCap: 3,
@@ -373,7 +381,6 @@ describe('parseEvalTaskFile', () => {
     };
 
     expect(() => parseEvalTaskFile({ version: 1, defaultPhotoRoot: '/tmp', tasks: [validTask, validTask] })).toThrow(/Duplicate task id/);
-    expect(() => parseEvalTaskFile({ version: 1, defaultPhotoRoot: '/tmp', tasks: [{ ...validTask, category: 'glass' }] })).toThrow(/invalid category/);
     expect(() =>
       parseEvalTaskFile({
         version: 1,
@@ -406,7 +413,7 @@ describe('buildComparisonSheetsAndMetrics', () => {
           tasks: [
             {
               id: 'T1-demo',
-              category: 'composite',
+              category: 'glass',
               photoPaths: ['a.png'],
               prompt: "Don't change 1000 × 1000",
               approvedArea: 'engine-finds-it',
@@ -458,7 +465,7 @@ describe('buildComparisonSheetsAndMetrics', () => {
           runKey: 'T1-demo',
           taskId: 'T1-demo',
           runTag: null,
-          category: 'composite',
+          category: 'glass',
           dryRun: false,
           startedAt: '2026-11-19T00:00:00.000Z',
           finishedAt: '2026-11-19T00:00:10.000Z',
@@ -1266,13 +1273,7 @@ describe('eval runner flags and planner matrix comparison', () => {
           }, { once: true });
         });
         return {
-          proposal: {
-            kind: 'layer-program-cannot-meet',
-            layerId: null,
-            reason: 'Canvas dimensions cannot be changed.',
-            deliverBestDraft: false,
-            summary: 'Cannot resize canvas.',
-          },
+          proposal: { kind: 'finish', outcome: 'unsupported', summary: 'Cannot resize canvas.', unmet: ['Canvas dimensions cannot be changed.'] },
           receipt: {
             taskId: req.taskId,
             intentEpoch: req.intentEpoch,
@@ -1515,10 +1516,10 @@ describe('eval runner flags and planner matrix comparison', () => {
   it('validates optional referencePhotoPaths and builds disclosed approvedImageReferences matching the Send card', () => {
     const baseTask = {
       id: 'T-ref',
-      category: 'composite',
+      category: 'glass',
       photoPaths: ['composites/warehouse-lockers-composite.webp'],
       referencePhotoPaths: ['reference/lockers-see-through-4tier-3wide-new-logo.png'],
-      prompt: 'Ground the lockers',
+      prompt: 'Fix glass',
       approvedArea: 'engine-finds-it',
       cropBoxes: [{ label: 'crop', x: 0, y: 0, width: 10, height: 10 }],
       paidCallCap: 3,
@@ -1874,7 +1875,7 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
     try {
       const tasksPath = join(root, 'tasks.json');
       const fixtureTasks = [
-        { id: 'T1-det', category: 'color-variant', rgb: [120, 130, 140] as const, totalMs: 4_000, calls: 1, pass: true },
+        { id: 'T1-det', category: 'glass', rgb: [120, 130, 140] as const, totalMs: 4_000, calls: 1, pass: true },
         { id: 'T2-det', category: 'composite', rgb: [140, 150, 160] as const, totalMs: 6_500, calls: 2, pass: false },
         { id: 'T3-det', category: 'overlay-text', rgb: [160, 170, 180] as const, totalMs: 3_200, calls: 1, pass: true },
         { id: 'T4-det', category: 'old-badge', rgb: [180, 190, 200] as const, totalMs: 2_100, calls: 0, pass: true },
@@ -1942,7 +1943,7 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
           runKey: 'T1-det__r2',
           taskId: 'T1-det',
           runTag: 'r2',
-          category: 'color-variant',
+          category: 'glass',
           rgb: [122, 132, 142] as const,
           totalMs: 4_200,
           calls: 1,

@@ -305,38 +305,6 @@ describe('AutomationBridge DOM-event gateway', () => {
     expect(submitProjectBatch.current).not.toHaveBeenCalled();
   });
 
-  it('compiles and runs a detached role-bound LayerProgram at zero tokens without an editor document', async () => {
-    render(<Harness />);
-    const pixels = localMethodPixels();
-    const request = {
-      methodJson: JSON.stringify(await localMethodFixture()),
-      tier: 'browser-only' as const,
-      source: {
-        width: pixels.width,
-        height: pixels.height,
-        rgbaBase64: btoa(Array.from(pixels.rgba, byte => String.fromCharCode(byte)).join('')),
-        identity: 'layer-prog-photo',
-        revision: '1',
-        decoder: 'test-srgb',
-        orientation: 1,
-        profile: 'srgb' as const,
-      },
-    };
-    const compiled = await installedApi().compileLayerProgram(request);
-    expect(compiled.tokensUsed).toBe(0);
-    expect(compiled.providerCalls).toBe(0);
-    expect(compiled.program.reframe?.kind).toBe('frame');
-
-    const ran = await installedApi().runLayerProgram({ ...request, target: 'native-keep' });
-    expect(ran.tokensUsed).toBe(0);
-    expect(ran.providerCalls).toBe(0);
-    expect(ran.spendMicros).toBe(0);
-    expect(ran.output.sha256).toMatch(/^[a-f0-9]{64}$/);
-    expect(ran.verdict.state).toBe('clean');
-    expect(canvasActions.current).toBeNull();
-    expect(submitProjectBatch.current).not.toHaveBeenCalled();
-  });
-
   it('routes list-editor-commands through the same catalog the window API serves', () => {
     render(<Harness commands={[sampleCommand('layer:new')]} surfaceScope="editor" />);
 

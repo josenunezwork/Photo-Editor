@@ -1,9 +1,7 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { compositeDetailTransferPatch } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
 import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
-import type { AdjustmentNodeValue, DetailTransferMode, PixelRect } from './layerProgramTypes';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { LocalFrameRequest } from './localFrameRequest';
 import { executeLocalPhotoFrame, readLocalPhotoFrameFacts, renderRetainedLocalPhotoFrame, type LocalPhotoFrameDraft } from './localFrameRunner';
@@ -16,38 +14,17 @@ import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type Gene
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
 
-export interface GeneralImageMaskedPatchStep {
-  readonly sourceSize: Size;
-  readonly roi?: PixelRect;
-  readonly patch: RgbaImage;
-  readonly workingSource?: RgbaImage | null;
-  readonly mask: Uint8Array | null;
-  readonly band?: Uint8Array | null;
-  readonly featherPx: number;
-  readonly detail: DetailTransferMode;
-}
-
-export interface GeneralImageRetainedMaskedAdjustment {
-  readonly id: string;
-  readonly name: string;
-  readonly node: AdjustmentNodeValue;
-  readonly mask: Uint8Array | null;
-  readonly maskSize: Size;
-}
-
 type RasterStep =
   | Readonly<{ kind: 'corner'; repair: GeneralImageCornerRepair }>
   | Readonly<{ kind: 'mark'; patch: GeneralImageRemovalPatch }>
   | Readonly<{ kind: 'local-skill'; patch: GeneralImageNativeSkillPatch }>
-  | Readonly<{ kind: 'frame'; frame: GeneralImageRetainedFrame }>
-  | Readonly<{ kind: 'masked-patch'; patch: GeneralImageMaskedPatchStep }>;
+  | Readonly<{ kind: 'frame'; frame: GeneralImageRetainedFrame }>;
 
 type Tone = Extract<CreativeAssignmentOperationValueV1, { kind: 'exposure' | 'temperature' | 'vibrance' }>;
 export interface GeneralImageRetainedOperationRaster {
   readonly steps: readonly RasterStep[];
   readonly tone: readonly Tone[];
   readonly maskedTone?: Readonly<{ mask: Uint8Array; size: Size; exposureMilliEv: number }>;
-  readonly adjustments?: readonly GeneralImageRetainedMaskedAdjustment[];
 }
 
 const BACKGROUND_MATCH_TOLERANCE = 8;
@@ -60,72 +37,6 @@ function renderFrame(source: RgbaImage, output: Size, frame: GeneralImageRetaine
   return { width: output.width, height: output.height, data };
 }
 
-function resampleAlpha8ToGrid(
-  mask: Uint8Array,
-  srcW: number,
-  srcH: number,
-  dstW: number,
-  dstH: number,
-): Uint8Array {
-  if (srcW === dstW && srcH === dstH) return mask;
-  const out = new Uint8Array(dstW * dstH);
-  const xMap = new Int32Array(dstW);
-  for (let x = 0; x < dstW; x += 1) {
-    xMap[x] = Math.min(srcW - 1, Math.floor(((x + 0.5) * srcW) / dstW));
-  }
-  for (let y = 0; y < dstH; y += 1) {
-    const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) * srcH) / dstH));
-    const srcRow = sy * srcW;
-    const dstRow = y * dstW;
-    for (let x = 0; x < dstW; x += 1) {
-      out[dstRow + x] = mask[srcRow + xMap[x]!]!;
-    }
-  }
-  return out;
-}
-
-/**
- * Composites a retained masked patch step onto `current` at native resolution using linear-light
- * clamped Catmull-Rom resampling and detail transfer. Pixels outside the matte stay byte-exact.
- */
-export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageMaskedPatchStep): RgbaImage {
-  const workingRoi: PixelRect = step.roi ?? { x: 0, y: 0, width: step.sourceSize.width, height: step.sourceSize.height };
-  const sameGrid = sameFrameSize(current, step.sourceSize);
-  let nativeRoi: PixelRect;
-  if (sameGrid) {
-    nativeRoi = workingRoi;
-  } else {
-    const x0 = Math.max(0, Math.floor((workingRoi.x * current.width) / step.sourceSize.width));
-    const y0 = Math.max(0, Math.floor((workingRoi.y * current.height) / step.sourceSize.height));
-    const x1 = Math.min(current.width, Math.ceil(((workingRoi.x + workingRoi.width) * current.width) / step.sourceSize.width));
-    const y1 = Math.min(current.height, Math.ceil(((workingRoi.y + workingRoi.height) * current.height) / step.sourceSize.height));
-    nativeRoi = {
-      x: x0,
-      y: y0,
-      width: Math.max(1, x1 - x0),
-      height: Math.max(1, y1 - y0),
-    };
-  }
-
-  const nativeAlpha = step.mask === null
-    ? null
-    : resampleAlpha8ToGrid(step.mask, workingRoi.width, workingRoi.height, nativeRoi.width, nativeRoi.height);
-  const nativeBand = step.band
-    ? resampleAlpha8ToGrid(step.band, workingRoi.width, workingRoi.height, nativeRoi.width, nativeRoi.height)
-    : null;
-
-  return compositeDetailTransferPatch({
-    destination: current,
-    roi: nativeRoi,
-    alpha: nativeAlpha,
-    band: nativeBand,
-    patch: step.patch,
-    workingSource: step.workingSource ?? null,
-    detail: step.detail,
-    inwardFeatherPx: step.featherPx,
-  }).raster;
-}
-
 /** Keep replays host-issued raster steps at native size. Its editable tone nodes are applied by the canvas. */
 export function renderRetainedOperationRaster(source: RgbaImage, raster: GeneralImageRetainedOperationRaster): RgbaImage {
   let current = source;
@@ -135,8 +46,6 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
     } else if (step.kind === 'mark' || step.kind === 'local-skill') {
       if (!sameFrameSize(current, step.patch.native)) throw new Error('The native patch grid changed.');
       current = applyGeneralImageRemovalPatch(current, step.patch);
-    } else if (step.kind === 'masked-patch') {
-      current = applyRetainedMaskedPatch(current, step.patch);
     } else {
       const repaired = repairGeneralImageCorner(current, step.repair);
       if (!repaired) throw new Error('The native corner no longer matches its measured backdrop.');

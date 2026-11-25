@@ -18,6 +18,6 @@ limit is available, including zero to disable filling. The approved edit mask st
 all writes. Recolouring protects metallic fittings by default when detail preservation is
 enabled, with an explicit option to disable the hardware protection.
 
-See the removed local helper catalog (`scripts/generalImageWorker/pythonToolCatalog.ts`, deleted when Engine v3 retired the `/v1/experiment` helper catalog),
+See the [local helper catalog](../../scripts/generalImageWorker/pythonToolCatalog.ts),
 [glass renderer](../../scripts/generalImageWorker/glassRecess.py) and
 [contact shadow helper](../../scripts/generalImageWorker/contactShadow.py).

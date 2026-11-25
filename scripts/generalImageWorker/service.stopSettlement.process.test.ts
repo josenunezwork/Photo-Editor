@@ -1201,17 +1201,13 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     let notifyDispatched!: () => void;
     const imageDispatched = new Promise<void>(resolve => { notifyDispatched = resolve; });
     vi.mocked(f.backend.propose).mockImplementation(async req => ({
-      proposal: req.layerProgram?.mode === 'review'
-        ? { kind: 'layer-program-review' as const, findings: [], summary: 'Looks good.' }
-        : {
-            kind: 'layer-program-plan' as const,
-            intent: [{ id: 'int-1', say: 'Warm the selected area.', layerId: 'l-warm' }],
-            queries: [],
-            pre: [{ id: 'l-warm', kind: 'patch' as const, where: { pick: 1 }, source: { generative: { prompt: 'Make it warmer', refs: [] } }, detail: 'none' as const }],
-            reframe: null,
-            post: [],
-            summary: 'Warm the selected area.',
-          },
+      proposal: {
+        kind: 'image-edit' as const,
+        sourceAssetId: 'source',
+        maskAssetId: 'mask',
+        prompt: 'Make it warmer',
+        explanation: 'Warm the selected area.',
+      },
       receipt: {
         taskId: req.taskId,
         intentEpoch: req.intentEpoch,

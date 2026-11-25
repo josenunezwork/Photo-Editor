@@ -116,6 +116,7 @@ export function selectLabelPack(
 }
 
 const specificTypes: Readonly<Record<string, string>> = {
+  'interior-realism': 'interior realism', 'glass-plausibility': 'glass appearance',
   'hardware-preserved': 'hardware detail', 'people-room-preserved': 'outside preservation',
   'floor-shadow': 'composite integration', 'lighting-match': 'composite integration', 'edge-integration': 'composite integration',
   'people-and-product-intact': 'product and people preservation', 'red-text-gone': 'text removal', 'red-custom-gone': 'text removal',
@@ -138,6 +139,7 @@ const numberedTypes: Readonly<Record<string, readonly string[]>> = {
   exposure: ['tone change', 'hardware detail', 'outside preservation'],
   'color-variant': ['color change', 'color coverage', 'product preservation'],
   straighten: ['straightening and dimensions', 'product and people preservation', 'framing'],
+  glass: ['glass appearance', 'product preservation', 'outside preservation'],
   composite: ['composite integration', 'product preservation', 'outside preservation'],
   'F01-corner-specks': ['cleanup quality', 'badge removal', 'product preservation'],
   'F02-less-dark-navy': ['tone change', 'color change', 'product preservation'],

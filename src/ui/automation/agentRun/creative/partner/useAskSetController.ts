@@ -1119,6 +1119,7 @@ export function useAskSetController(options: {
               },
             };
             const controller = createGeneralImageTaskController(taskWorker, canvas, {
+              plannerDifficultyTrigger: import.meta.env.VITE_GENERAL_IMAGE_PLANNER_DIFFICULTY_TRIGGER === 'true',
               ...(deliveryPolicy ? { deliveryPolicy } : {}),
             });
             internal.engineController = controller;

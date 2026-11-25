@@ -1,5 +1,4 @@
 import { LOCAL_METHOD_COMMAND_SCHEMA } from './localMethodCommand';
-import { COMPILE_LAYER_PROGRAM_COMMAND_SCHEMA, RUN_LAYER_PROGRAM_COMMAND_SCHEMA } from './layerProgramCommand';
 import { PROJECT_MANAGEMENT_SCHEMAS } from './projectManagement';
 /**
  * The agent command schema and its worked examples.
@@ -16,8 +15,6 @@ export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
   description: 'A bridge-compatible command JSON object for the visible Automation panel Agent Command inbox.',
   oneOf: [
     { type: 'object', required: ['command', 'payload'], additionalProperties: false, properties: { command: { const: 'run-local-method' }, payload: LOCAL_METHOD_COMMAND_SCHEMA } },
-    { type: 'object', required: ['command', 'payload'], additionalProperties: false, properties: { command: { const: 'compile-layer-program' }, payload: COMPILE_LAYER_PROGRAM_COMMAND_SCHEMA } },
-    { type: 'object', required: ['command', 'payload'], additionalProperties: false, properties: { command: { const: 'run-layer-program' }, payload: RUN_LAYER_PROGRAM_COMMAND_SCHEMA } },
     ...Object.entries(PROJECT_MANAGEMENT_SCHEMAS).map(([command, payload]) => ({ type: 'object', required: ['command', 'payload'], additionalProperties: false, properties: { command: { const: command }, payload } })),
     {
       type: 'object',

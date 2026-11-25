@@ -1,6 +1,8 @@
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
+import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
+import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidateTypes';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes';
@@ -13,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, createGeneralImageWorkerClient, createProjectMethodAuthoringClient, parseGeneralImagePairing } from './client';
 import { GENERAL_IMAGE_MODEL_REFUSAL_CAUSES, GeneralImageModelTurnError, GeneralImageWorkerUpdateRequiredError } from './errors';
 import { candidateFixtureOutcomes, candidateFixtureResult, candidateFixtureService } from '@/test/generalImageCandidateFixture';
-import { encodeGeneralImagePixels } from './pixels';
+import { encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES } from './protocol';
 import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 const policy = { policyId: 'a'.repeat(64), plannerProvider: 'gemini' as const, plannerAdapterRevision: 'gemini-generate-content-v1' as const, routine: { model: 'configured', maxCostMicrosPerCall: 21000 }, repair: { model: 'repair', maxCostMicrosPerCall: 210000 }, critic: { model: 'critic', maxCostMicrosPerCall: 21000 }, 'expert-critic': { model: 'expert', maxCostMicrosPerCall: 210000 }, maxRepairCallsPerTask: 8, maxConcurrentModelCalls: 4, maxInputTokens: 64000, maxOutputTokens: 8192 };
@@ -46,7 +48,7 @@ describe('paired image worker transport', () => {
     expect(fetcher).not.toHaveBeenCalled();
     expect(await client.status(new AbortController().signal)).toMatchObject({ runtime: 'unavailable', providerReady: false, originalReference, modelCallCapacity });
     expect(fetcher).toHaveBeenCalledTimes(3);
-    const sharedFeatures = [GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA];
+    const sharedFeatures = [GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA, GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA, GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA, GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA, GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA];
     const expectedFeatures = [
       [...sharedFeatures, GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
       [...sharedFeatures, GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA],
@@ -152,12 +154,12 @@ describe('paired image worker transport', () => {
     const receipt = { taskId: 'task-1', intentEpoch: 0, policyId: policy.policyId, route: 'routine' as const, model: 'configured', reservedMicros: 5000, usage: null };
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith('/v1/spend/ledger')) return new Response(JSON.stringify({ version: GENERAL_IMAGE_PROTOCOL, assignment: null, unconfirmed: [] }));
+      if (url.endsWith('/v1/diagnostic-raster/retire')) return new Response(JSON.stringify({ version: GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA, taskId: 'task-1', intentEpoch: 0, sourceDigest: 'a'.repeat(64), retired: true }));
       if (url.endsWith('/v1/image-variants/revoke')) return new Response(JSON.stringify({ version: GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA, taskId: 'task-1', intentEpoch: 0, requestId: 'req-1', revoked: true, drained: true, generationAdmitted: false, imageReceipts: [], drainedAt: 1 }));
       return new Response(JSON.stringify({ proposal: { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: [] }, receipt }));
     }));
     const client = createGeneralImageWorkerClient(uri);
-    await client.spendLedger!(null, new AbortController().signal);
+    await client.retireDiagnosticRasters!({ version: GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA, taskId: 'task-1', intentEpoch: 0, sourceDigest: 'a'.repeat(64) }, new AbortController().signal);
     expect(timeoutSpy).toHaveBeenLastCalledWith(90_000);
     await client.propose({} as GeneralImageModelRequest, new AbortController().signal);
     expect(timeoutSpy).toHaveBeenLastCalledWith(900_000);
@@ -286,6 +288,45 @@ describe('paired image worker transport', () => {
       headers: { 'Content-Type': 'application/json', 'Content-Length': String(GENERAL_IMAGE_MAX_WIRE_BYTES + 1) },
     })));
     await expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal)).rejects.toThrow('The image worker response exceeds the limit.');
+  });
+  it('admits an opted-in color-variant operation-plan reply and rejects it without enabledTypedFamilies', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const baseScene = {
+      native: { width: 1000, height: 1000 }, working: { width: 1000, height: 1000 }, backdrop: 'plain' as const,
+      subject: { x: 200, y: 100, width: 600, height: 800 }, tilt: null, corners: [] as const,
+      logoReference: false, upscale: false, localSkills: 'evaluation' as const, localSkillSegmentation: true as const,
+    };
+    const baseRequest: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-recolor', intentEpoch: 0, role: 'planner',
+      goal: 'Make this locker dark blue. Keep everything else the same.',
+      routingPolicyId: policy.policyId, routing: { route: 'routine', reason: 'routine' },
+      shareEvidence: true, planAllowed: false, imageServicesAllowed: false, maxImageCostMicros: 0, maxModelCostMicros: 100_000,
+      previousProgram: null, feedback: '', userDirections: [], journal: [], observations: [], step: 1,
+      requirements: [{ id: 'req-1', text: 'Make this locker dark blue.', status: 'open' }], remainingInspections: 0, remainingExperiments: 4,
+      assets: [{ id: 'source', role: 'source', name: 'Locker', width: 1000, height: 1000 }],
+      previews: [renderGeneralImagePreviewFromBytes(2, 2, new Uint8Array(16).fill(255), 'source', 'source', 2)],
+      operationScene: baseScene,
+    };
+    const reply = {
+      proposal: {
+        kind: 'operation-plan',
+        operations: [{
+          kind: 'recolor-surface',
+          parameters: { left: 2000, top: 1000, right: 8000, bottom: 9000, red: 27, green: 52, blue: 93 },
+          variants: [{ strength: 0.85, featherPx: 1 }, { strength: 1, featherPx: 2 }],
+        }],
+      },
+      receipt: {
+        taskId: 'task-recolor', intentEpoch: 0, policyId: policy.policyId, route: 'routine',
+        model: policy.routine.model, reservedMicros: 1000,
+        usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 },
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(reply)));
+    const client = createGeneralImageWorkerClient(uri);
+    await expect(client.propose(baseRequest, new AbortController().signal)).rejects.toMatchObject({ reason: 'invalid-proposal' });
+    const admitted = await client.propose({ ...baseRequest, operationScene: { ...baseScene, enabledTypedFamilies: ['color-variant'] } }, new AbortController().signal);
+    expect(admitted.proposal).toEqual(reply.proposal);
   });
 });
 

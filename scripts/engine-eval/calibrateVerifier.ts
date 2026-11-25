@@ -11,7 +11,7 @@ import type { CalibrationVote } from './rejudge';
 
 const PROVISIONAL_CONTESTED = new Set([
   'cleanup quality', 'color change', 'color coverage', 'composite integration', 'dimensions and background',
-  'hardware detail', 'product and people preservation', 'product preservation', 'text removal', 'tone change',
+  'glass appearance', 'hardware detail', 'product and people preservation', 'product preservation', 'text removal', 'tone change',
 ]);
 
 type PredictionResult = 'pass' | 'fail' | 'unclear';

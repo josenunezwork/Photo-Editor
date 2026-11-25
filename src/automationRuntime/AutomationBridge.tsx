@@ -1,7 +1,5 @@
 import type { AutomationLocalMethodRequest } from '@/lib/automation/recipe/localMethodCommand';
-import type { AutomationCompileLayerProgramRequest, AutomationRunLayerProgramRequest } from '@/lib/automation/recipe/layerProgramCommand';
 import type { runAutomationLocalMethod } from '@/lib/automation/generalImage/methodAutomation';
-import type { compileAutomationLayerProgram, runAutomationLayerProgram } from '@/lib/automation/generalImage/layerProgramAutomation';
 import { parseProjectManagementRequest, type ProjectLookCommandResults, type ProjectManagementRequests } from '@/lib/automation/recipe/projectManagement';
 import type { ProjectManagementResult } from '@/ui/automation/shared/automationProjectManagement';
 import { projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -253,8 +251,6 @@ export interface GimpshopAutomationApi {
   runRecipeById: (id: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
   runRecipeJson: (json: string, variables?: AutomationRecipeVariables) => Promise<AutomationRunResult>;
   runLocalMethod: (request: AutomationLocalMethodRequest) => ReturnType<typeof runAutomationLocalMethod>;
-  compileLayerProgram: (request: AutomationCompileLayerProgramRequest) => ReturnType<typeof compileAutomationLayerProgram>;
-  runLayerProgram: (request: AutomationRunLayerProgramRequest) => ReturnType<typeof runAutomationLayerProgram>;
   runAiTreatmentArtifact: (artifactJson: string) => Promise<AutomationRunResult>;
   runRecipeJsonVariants: (json: string, jobs: AutomationVariantJob[]) => Promise<AutomationVariantRunResult>;
   /** Enqueues durable work; receipt is not a completion or export report. */
@@ -866,14 +862,6 @@ function createAutomationBridgeInstance({
       const { runAutomationLocalMethod } = await import('@/lib/automation/generalImage/methodAutomation');
       return runAutomationLocalMethod(request);
     },
-    compileLayerProgram: async (request) => {
-      const { compileAutomationLayerProgram } = await import('@/lib/automation/generalImage/layerProgramAutomation');
-      return compileAutomationLayerProgram(request);
-    },
-    runLayerProgram: async (request) => {
-      const { runAutomationLayerProgram } = await import('@/lib/automation/generalImage/layerProgramAutomation');
-      return runAutomationLayerProgram(request);
-    },
     runAiTreatmentArtifact: async (artifactJson) => {
       const parsed = parseAutomationCommand({
         command: 'run-ai-treatment-artifact',
@@ -994,8 +982,6 @@ function createAutomationBridgeInstance({
     'preview-editor-command': (command) => api.previewEditorCommand(command.request),
     'run-openai-mock-edit': (command) => runOpenAiMockEdit(command, 'dom-event'),
     'run-local-method': (command) => api.runLocalMethod(command.request),
-    'compile-layer-program': (command) => api.compileLayerProgram(command.request),
-    'run-layer-program': (command) => api.runLayerProgram(command.request),
     'run-project-batch': (command) => api.runProjectBatch(command),
     'validate-recipe': (command) => api.validateRecipe(command.json),
   };
@@ -1138,8 +1124,6 @@ function createAutomationBridgeFacade(
     runRecipeById: (id, variables) => api().runRecipeById(id, variables),
     runRecipeJson: (json, variables) => api().runRecipeJson(json, variables),
     runLocalMethod: (request) => api().runLocalMethod(request),
-    compileLayerProgram: (request) => api().compileLayerProgram(request),
-    runLayerProgram: (request) => api().runLayerProgram(request),
     runAiTreatmentArtifact: (artifactJson) => api().runAiTreatmentArtifact(artifactJson),
     runRecipeJsonVariants: (json, jobs) => api().runRecipeJsonVariants(json, jobs),
     runProjectBatch: (payload) => api().runProjectBatch(payload),

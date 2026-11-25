@@ -70,26 +70,23 @@ it('carries a regional-edit identity-gate note from a mocked worker through the 
       products: null,
       people: { dePixelP95: 0.5, ssim: 0.99 },
     })),
-    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(
-      request,
-      request.layerProgram?.mode === 'review'
-        ? { kind: 'layer-program-review', findings: [], summary: 'Converted the right side to black and white.' }
-        : {
-            kind: 'layer-program-plan',
-            intent: [{ id: 'int-1', say: 'Convert right side to monochrome.', layerId: 'l-1' }],
-            queries: [],
-            pre: [{
-              id: 'l-1',
-              kind: 'patch',
-              where: { part: 'whole-photo' },
-              source: { generative: { prompt: 'Make the right half black and white', refs: [] } },
-              detail: 'none',
-            }],
-            reframe: null,
-            post: [],
-            summary: 'Convert right side to monochrome.',
-          },
-    )),
+    propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+      if (request.role === 'planner') {
+        return generalImageTestTurn(request, {
+          kind: 'image-edit',
+          prompt: 'Make the right half black and white',
+          sourceAssetId: 'source',
+          maskAssetId: null,
+          explanation: 'Convert right side to monochrome.',
+        });
+      }
+      return generalImageTestTurn(request, {
+        kind: 'critique',
+        verdict: 'accept',
+        summary: 'Converted the right side to black and white.',
+        issues: [],
+      });
+    }),
     experiment: vi.fn(),
     imageEdit: vi.fn(async () => ({ pixels: candPixels, summary: 'Converted right half to monochrome.', measurements: {}, chargedMicros: 10, costStatus: 'reported' as const })),
     cancel: vi.fn(async () => undefined),

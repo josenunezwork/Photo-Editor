@@ -14,7 +14,7 @@ import type { CandidateJudgeCall, EvalTaskDefinition, EvalTaskSplit, JudgeCheckV
 // These are the known types below the ledger's provisional contested threshold.
 // Checks absent from the calibration pack also require a second opinion.
 const SINGLE_JUDGE_TYPES = new Set([
-  'badge removal', 'dimensions', 'framing', 'outside preservation', 'sharpness',
+  'badge removal', 'dimensions', 'framing', 'interior realism', 'outside preservation', 'sharpness',
 ]);
 const JUDGE_CACHE_PROTOCOL = 'engine-eval-candidate-v1';
 export const CANDIDATE_JUDGE_POLICY = `${JUDGE_CACHE_PROTOCOL}:${CALIBRATION_MODELS['agy-cli']}+${CODEX_JUDGE_MODEL}`;

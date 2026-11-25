@@ -6,7 +6,7 @@ import type { RecordedPlannerTurn } from './types';
 // Two-family archival disagreement is at most 15% for these rubric types.
 const uncontestedTypes = new Set([
   'badge removal', 'composite integration', 'dimensions', 'dimensions and background', 'framing',
-  'product and people preservation', 'product preservation', 'sharpness',
+  'glass appearance', 'interior realism', 'product and people preservation', 'product preservation', 'sharpness',
 ]);
 
 function tokenCount(turns: readonly RecordedPlannerTurn[]): number | null {
@@ -44,11 +44,18 @@ export function summarizeBoundedVerifierScore(
     cohorts: compareRubricScores(eligible.filter(row => row.item.task.category === family).map(row => row.item), baseline, candidate, false)
       .map(({ cohort, planned, matched, allRequests }) => ({ cohort, planned, matched, allRequests })),
   }));
+  const glass = trials.flatMap(({ record }) => record?.terminalReason === 'glass-pane-limit' ? [record] : []);
+  const glassTokens = glass.flatMap(record => tokenCount(record.plannerTurns) ?? []);
   const turns = trials.flatMap(({ record }) => record?.plannerTurns.filter(turn => turn.boundedVerification) ?? []);
   return {
     ready: { eligible: ready.length, judged: withVerdicts.length, passing, precision: withVerdicts.length ? passing / withVerdicts.length : null },
     allChecksReady: { ready: allReady.length, judged: allReadyJudged.length, passing: allReadyPassing, precision: allReadyJudged.length ? allReadyPassing / allReadyJudged.length : null },
     families,
+    glass: {
+      stopped: glass.length,
+      maximumMs: glass.length ? Math.max(...glass.map(record => record.totalMs)) : null,
+      maximumTokens: glassTokens.length > 0 && glassTokens.length === glass.length ? Math.max(...glassTokens) : null,
+    },
     verifier: {
       attempted: turns.length, answered: turns.filter(turn => turn.proposalKind === 'verification').length,
       totalMs: turns.reduce((sum, turn) => sum + turn.durationMs, 0), tokens: tokenCount(turns),

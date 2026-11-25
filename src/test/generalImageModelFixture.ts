@@ -1,4 +1,5 @@
 import type { GeneralImageModelRequest, GeneralImageModelRoutingPolicy, GeneralImageModelTurnResult, GeneralImageProposal } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCriteriaRevisionProposal } from '@/lib/automation/generalImage/criteriaRevisionTypes';
 
 export const GENERAL_IMAGE_TEST_POLICY: GeneralImageModelRoutingPolicy = Object.freeze({
   policyId: 'a'.repeat(64),
@@ -17,6 +18,12 @@ export const GENERAL_IMAGE_TEST_POLICY: GeneralImageModelRoutingPolicy = Object.
 export function generalImageTestTurn(request: GeneralImageModelRequest, proposal: GeneralImageProposal): GeneralImageModelTurnResult {
   return { proposal, receipt: { taskId: request.taskId, intentEpoch: request.intentEpoch, policyId: request.routingPolicyId,
     route: request.routing.route, model: GENERAL_IMAGE_TEST_POLICY[request.routing.route].model, reservedMicros: 1000, usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 1 } } };
+}
+
+export function generalImageTestReconciliation(request: GeneralImageModelRequest, updates: GeneralImageCriteriaRevisionProposal['updates'] = []): GeneralImageCriteriaRevisionProposal {
+  const context = request.criteriaRevision;
+  if (!context) throw new Error('Expected a criteria reconciliation request.');
+  return { kind: 'reconcile-requirements', intentEpoch: context.intentEpoch, baseCriteriaDigest: context.baseCriteriaDigest, directionDigest: context.directionDigest, updates, summary: 'Reconciled the current direction.' };
 }
 
 export function generalImageTestImplementation(implementation: (request: GeneralImageModelRequest, signal: AbortSignal) => Promise<GeneralImageProposal>): (request: GeneralImageModelRequest, signal: AbortSignal) => Promise<GeneralImageModelTurnResult> {

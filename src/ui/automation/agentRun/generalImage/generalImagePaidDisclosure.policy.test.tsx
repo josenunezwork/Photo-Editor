@@ -10,7 +10,7 @@ import { setGeneralImageCandidateCount } from '@/lib/automation/generalImage/can
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GeneralImageActionBar } from './GeneralImageActionBar';
 import { GeneralImageCandidateFilmstrip } from './GeneralImageCandidateFilmstrip';
@@ -595,7 +595,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       view: { ...makeQuestionView(), phase: 'experimenting', imageVariantsPending: true, humanCandidates: true, pendingPaidTurn: { remainingImages: 0, pausedProposalImages: null } },
     })).toEqual({ images: 1, heldMicros: 1_500_000 });
 
-    // Full panel + real controller reproduction: single-draft paid edit, previews, selected area, slow planner.
+    // Full panel + real controller reproduction: Three Options, previews, selected area, slow planner.
     const sourcePixels = encodeGeneralImagePixels(4, 2, new Uint8Array(4 * 2 * 4).fill(120))!;
     const sourceAsset: GeneralImageAsset = { id: 'source', name: 'photo.png', role: 'source', ...sourcePixels };
     const maskBytes = new Uint8Array(4 * 2 * 4);
@@ -615,33 +615,23 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     let firstPlannerStarted!: () => void;
     const plannerStarted = new Promise<void>(resolve => { firstPlannerStarted = resolve; });
     let plannerCalls = 0;
+    let lastPlannerReq: import('@/lib/automation/generalImage/types').GeneralImageModelRequest | null = null;
     let dispatchedCount = 0;
     let dispatchedHeldMicros = 0;
     let taskSeq = 0;
-    const editedBytes = new Uint8Array(4 * 2 * 4).fill(120);
-    for (let i = 0; i < 4; i += 1) editedBytes[i * 4] = 160;
-    const editedPixels = encodeGeneralImagePixels(4, 2, editedBytes)!;
     const worker: import('@/lib/automation/generalImage/types').GeneralImageWorkerPort = {
       status: vi.fn(async () => workerStatus),
       propose: vi.fn(async (req: import('@/lib/automation/generalImage/types').GeneralImageModelRequest) => {
-        if (req.layerProgram?.mode === 'review') {
-          return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Looks good.' });
-        }
         plannerCalls += 1;
+        lastPlannerReq = req;
+        const src = req.assets.find(asset => asset.role === 'source')!;
+        const msk = req.assets.find(asset => asset.role === 'mask');
         const turn = generalImageTestTurn(req, {
-          kind: 'layer-program-plan',
-          intent: [{ id: 'int-1', say: 'Edit sky.', layerId: 'l-1' }],
-          queries: [],
-          pre: [{
-            id: 'l-1',
-            kind: 'patch',
-            where: { part: 'whole-photo' },
-            source: { generative: { prompt: plannerCalls === 1 ? 'Initial dramatic sky' : 'Make it warmer at sunset', refs: [] } },
-            detail: 'none',
-          }],
-          reframe: null,
-          post: [],
-          summary: 'Edit sky.',
+          kind: 'image-edit',
+          sourceAssetId: src.id,
+          maskAssetId: msk?.id ?? null,
+          prompt: plannerCalls === 1 ? 'Initial dramatic sky' : 'Make it warmer at sunset',
+          explanation: 'Three options.',
         });
         if (plannerCalls === 1) {
           firstPlannerStarted();
@@ -652,11 +642,16 @@ describe('paid hold disclosure registry and rendering coverage', () => {
         return turn;
       }),
       experiment: vi.fn(async () => { throw new Error('unused'); }),
-      imageEdit: vi.fn(async req => {
-        dispatchedCount += 1;
-        dispatchedHeldMicros += req.maxCostMicros;
-        return { pixels: editedPixels, summary: 'Edited sky.', measurements: {}, chargedMicros: 50_000, costStatus: 'actual' as const, reservedMicros: req.maxCostMicros };
+      imageEdit: vi.fn(async () => { throw new Error('unused'); }),
+      imageVariants: vi.fn(async (req, _signal, onOutcome) => {
+        dispatchedCount += req.variants.length;
+        dispatchedHeldMicros += req.variants.length * req.maxCostMicrosPerCall;
+        const outcomes = await streamCandidateFixtureOutcomes(req, lastPlannerReq!, onOutcome);
+        return candidateFixtureResult(req, outcomes);
       }),
+      selectImageVariants: vi.fn(),
+      finishImageVariants: vi.fn(async req => ({ ...req, finished: true as const })),
+      revokeImageVariants: vi.fn(),
       cancel: vi.fn(async () => undefined),
     };
     const canvas: import('@/lib/automation/generalImage/types').GeneralImageCanvasPort = {
@@ -668,7 +663,7 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
     });
 
-    setGeneralImageCandidateCount(1);
+    setGeneralImageCandidateCount(3);
     try {
       const { container } = render(
         <GeneralImageTaskPanel
@@ -691,17 +686,17 @@ describe('paid hold disclosure registry and rendering coverage', () => {
       await plannerStarted;
       await waitFor(() => expect(container.querySelector('[data-general-image-paid-hold="send"]')).toBeTruthy(), { timeout: 1000 });
 
-      // Enter a new direction while the planner is slow -> Send must disclose 1 image · up to $1.50 held.
+      // Enter a new direction while the planner is slow -> Send must disclose 3 images · up to $4.50 held.
       const directionInput = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
       fireEvent.change(directionInput, { target: { value: 'Make it warmer at sunset' } });
       expect(container.querySelector('[data-general-image-paid-hold="send"]')?.textContent)
-        .toBe('1 image · up to $1.50 held');
+        .toBe('3 images · up to $4.50 held');
 
       fireEvent.click(screen.getByRole('button', { name: COPY.sendDirection }));
       resolveSlowPlanner();
 
-      await waitFor(() => expect(dispatchedCount).toBe(1), { timeout: 1000 });
-      expect(dispatchedHeldMicros).toBe(1_500_000);
+      await waitFor(() => expect(dispatchedCount).toBe(3), { timeout: 1000 });
+      expect(dispatchedHeldMicros).toBe(4_500_000);
     } finally {
       controller.dispose();
       setGeneralImageCandidateCount(1);

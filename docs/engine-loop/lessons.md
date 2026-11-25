@@ -137,15 +137,3 @@ Read this before starting an engine lane. Each entry says what was tried, what h
 **Watch for**
 - Judge disagreement on byte-identical outputs (catalogue, every run): check outputs before believing a family alarm.
 - Families held off the typed route need their own proof before re-entering the allowlist.
-
-## 11. Retiring a noisy, contested bench family (glass, 2026-11-25)
-
-**Decision:** removed the `glass` family (7 dev and 5 fresh tasks) from all bench cohorts, tiers, rubrics, verifier calibration tables and family-alarm reporting while leaving engine glass code untouched.
-
-**Why**
-- Three judge families reject every glass result on locker banks and its glass-plausibility checks are contested, so it added scoring noise without separating real improvements.
-- `glass` was the single largest token sink in the bench, slowing every screen, sequential dev run and baseline arm without contributing usable signal.
-
-**Watch for**
-- Bench families where independent judge families unanimously reject plausible outputs or contest the primary check — retire or fix the benchmark task instead of tuning the engine to it.
-- When retiring a bench family, bump the protocol cohort revision (`cohortRevision: "no-glass-v1"`) and add a fail-closed archive compatibility rule that verifies existing saved arms (A2, N1, partial A3) before dropping the retired family's trials, so prior baselines do not have to be re-run.

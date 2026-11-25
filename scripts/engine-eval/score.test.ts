@@ -33,7 +33,7 @@ it('requires complete cohorts, a known provider recipe and a declared score budg
   ]) expect(() => parseCliArgs([...args, ...extras])).toThrow('--score requires');
   expect(() => parseCliArgs([...args, '--budget-ledger', '/tmp/shared'])).toThrow('--budget-scope');
   expect(() => parseCliArgs(['--out', '/tmp/elsewhere', '--split', 'heldout'])).toThrow('named heldout');
-  expect(() => parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--only', 'H03'])).toThrow('no task ID filters');
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--only', 'H01'])).toThrow('no task ID filters');
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--run-tag', 'x/../../../escape'])).toThrow('Run tags');
 });
 
@@ -247,8 +247,8 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
   const path = resolve('scripts/engine-eval/tasks.json');
   const opts = parseCliArgs(['--out', '/tmp/eval', '--split', 'all', '--repeats', '1']);
   const { tasks } = await loadEvalTaskSelection(path, opts.sets, opts.split);
-  const previousHoldout = tasks.find(task => task.id === 'H08')!;
-  const freshHoldout = tasks.find(task => isFreshHoldout(task) && task.category === 'composite')!;
+  const previousHoldout = tasks.find(task => task.id === 'H01')!;
+  const freshHoldout = tasks.find(task => isFreshHoldout(task) && task.category === 'glass')!;
   const selected = [
     ...tasks.filter(task => task.category === 'catalogue' && task.split === 'dev'),
     previousHoldout,
@@ -280,10 +280,10 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
   const scores = summarizeFamilyScores(rows);
   expect(scores).toMatchObject([
     { cohort: 'dev', family: 'catalogue', trials: 10, judged: 10, passes: 9, meanRubric: 0.9, delivered: 10, deliveredMeanRubric: 0.9, drafts: 10, medianDraftMs: 1450, accountedMicros: 1800000 },
-    { cohort: 'dev', family: 'composite', trials: 1, judged: 1, passes: 1 },
-    { cohort: 'dev-retired-holdout', family: 'composite', trials: 1, judged: 1, passes: 1 },
-    { cohort: 'heldout', family: 'composite', trials: 1, judged: 1, passes: 1, measured: { size: { checks: 1, observed: 1, mean: 1 } } },
-    { cohort: 'heldout-fresh', family: 'composite', trials: 1, judged: 1, passes: 1 },
+    { cohort: 'dev', family: 'glass', trials: 1, judged: 1, passes: 1 },
+    { cohort: 'dev-retired-holdout', family: 'glass', trials: 1, judged: 1, passes: 1 },
+    { cohort: 'heldout', family: 'glass', trials: 1, judged: 1, passes: 1, measured: { size: { checks: 1, observed: 1, mean: 1 } } },
+    { cohort: 'heldout-fresh', family: 'glass', trials: 1, judged: 1, passes: 1 },
   ]);
   expect(summarizeFamilyScores(rows, new Map([[rows[0]!.item.runKey, 680_000]]))).toEqual(
     scores.map((score, index) => index === 0 ? { ...score, accountedMicros: 2_300_000 } : score),
@@ -292,7 +292,7 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
     ? { ...row, record: { ...row.record, modelRefusal: { role: 'critic' as const, kind: 'transient' as const } } }
     : row);
   expect(summarizeFamilyScores(oneRefused)).toContainEqual(expect.objectContaining({
-    cohort: 'heldout-fresh', family: 'composite', trials: 1, recorded: 1, judged: 0, passes: 0, meanRubric: 0,
+    cohort: 'heldout-fresh', family: 'glass', trials: 1, recorded: 1, judged: 0, passes: 0, meanRubric: 0,
     measured: expect.objectContaining({ size: { checks: 1, observed: 0, mean: 0 } }), accountedMicros: 180_000,
   }));
   const observations = scoreRubricReceipts(rows);
@@ -320,7 +320,7 @@ it('scores each catalogue photo and prints only aggregates for the holdout', asy
   expect(() => parseScoreBaseline({ ...raw, cohorts: [] }, 'protocol', 'digest', scores)).toThrow('cohort totals');
   expect(() => parseScoreBaseline({ ...raw, families: scores.slice(0, 1) }, 'protocol', 'digest', scores)).toThrow('does not match');
   const report = formatFamilyScores(scores, baseline);
-  expect(report).toContain('| heldout | composite | 1/1 (+0)');
+  expect(report).toContain('| heldout | glass | 1/1 (+0)');
   expect(report).toContain('size 1.000 (+0.000) [1/1]');
   for (const privateText of [freshHoldout.id, 'private.png', 'PRIVATE', freshHoldout.prompt]) {
     expect(report).not.toContain(privateText);

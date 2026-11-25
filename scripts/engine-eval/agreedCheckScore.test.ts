@@ -88,7 +88,7 @@ describe('agreed-check paired comparison', () => {
     try {
       const tasksFile = join(temporary, 'tasks.json');
       const definedTask = {
-        ...task, id: 'remove__caption', category: 'overlay-text', set: 'hard',
+        ...task, id: 'remove__caption', category: 'glass', set: 'hard',
         cropBoxes: [{ x: 0, y: 0, width: 1, height: 1, label: 'Caption' }],
       };
       await writeFile(tasksFile, JSON.stringify({ version: 1, defaultPhotoRoot: temporary, tasks: [definedTask] }));

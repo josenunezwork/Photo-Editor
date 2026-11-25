@@ -179,8 +179,6 @@ const COMMAND_EFFECTS: Readonly<Record<LegacyEffectCommand, McpToolEffectClass>>
   'run-project-selection': 'mutating',
 
   'run-local-method': 'read-only',
-  'compile-layer-program': 'read-only',
-  'run-layer-program': 'read-only',
   'correct-photo-tone': 'mutating',
   'create-and-run-recipe-json': 'mutating',
   'create-and-run-recipe-json-variants': 'mutating',
@@ -307,21 +305,6 @@ const PAYLOAD_SCHEMAS: Readonly<Record<AutomationCommandPayloadBinding, McpJsonS
     methodJson: { type: 'string' }, parameters: { type: 'object', properties: {}, additionalProperties: true, description: 'Bounded scalar parameters declared by the method.' },
     source: objectSchema({ width: { type: 'integer' }, height: { type: 'integer' }, rgbaBase64: { type: 'string' }, identity: { type: 'string' }, revision: { type: 'string' }, decoder: { type: 'string' }, orientation: { type: 'integer' }, profile: { type: 'string' } }, ['width', 'height', 'rgbaBase64', 'identity', 'revision', 'decoder', 'orientation', 'profile']),
   }, ['methodJson', 'source']),
-  'layer-program-compile': objectSchema({
-    roleProgramJson: { type: 'string', description: 'Serialized layer-program-role-template-v1 JSON. Mutually exclusive with methodJson.' },
-    methodJson: { type: 'string', description: 'Serialized general-image-method-v6 JSON. Mutually exclusive with roleProgramJson.' },
-    parameters: { type: 'object', properties: {}, additionalProperties: true, description: 'Bounded scalar parameter overrides.' },
-    tier: { type: 'string', description: 'Runtime tier: browser-only or paired-worker.' },
-    source: objectSchema({ width: { type: 'integer' }, height: { type: 'integer' }, rgbaBase64: { type: 'string' }, identity: { type: 'string' }, revision: { type: 'string' }, decoder: { type: 'string' }, orientation: { type: 'integer' }, profile: { type: 'string' } }, ['width', 'height', 'rgbaBase64', 'identity', 'revision', 'decoder', 'orientation', 'profile']),
-  }, ['source']),
-  'layer-program-run': objectSchema({
-    roleProgramJson: { type: 'string', description: 'Serialized layer-program-role-template-v1 JSON. Mutually exclusive with methodJson.' },
-    methodJson: { type: 'string', description: 'Serialized general-image-method-v6 JSON. Mutually exclusive with roleProgramJson.' },
-    parameters: { type: 'object', properties: {}, additionalProperties: true, description: 'Bounded scalar parameter overrides.' },
-    tier: { type: 'string', description: 'Runtime tier: browser-only or paired-worker.' },
-    target: { type: 'string', description: 'Render target: preview or native-keep.' },
-    source: objectSchema({ width: { type: 'integer' }, height: { type: 'integer' }, rgbaBase64: { type: 'string' }, identity: { type: 'string' }, revision: { type: 'string' }, decoder: { type: 'string' }, orientation: { type: 'integer' }, profile: { type: 'string' } }, ['width', 'height', 'rgbaBase64', 'identity', 'revision', 'decoder', 'orientation', 'profile']),
-  }, ['source']),
   'tone-policy': objectSchema({
     allowed: { type: 'object', properties: {}, additionalProperties: true },
     caps: { type: 'object', properties: {}, additionalProperties: true },

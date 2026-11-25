@@ -170,10 +170,29 @@ const everyday = [
   framing('E15-ten-photo-catalogue', batchPhotos, crop('Product and bottom brand area', 155, 54, 835, 934), true),
 ];
 
+const pane = crop('Red case behind glass, top row third from right', 673, 144, 37, 77);
+const paneRow = crop('Upper-right windows and dividers', 595, 133, 237, 112);
+const bank = crop('All locker windows', 0, 111, 837, 564);
 const faces = crop('Faces and warehouse background', 846, 127, 278, 142);
+const keypads = crop('Right-side keypads and door frames', 590, 234, 239, 169);
 const floorLocal = crop('Lower-right locker foot and concrete', 650, 551, 184, 102);
 const floorAll = crop('Full base-to-concrete joint', 243, 539, 596, 159);
 const upperJoin = crop('Top-right locker boundary against the warehouse', 584, 63, 260, 75);
+
+const ladderGlass = ([
+  ['easy', [pane], 'Make only the little red case in the top row, third window from the right, look like it is behind real locker glass. Keep all other panes unchanged.'],
+  ['medium', [paneRow], 'Make only the four rightmost windows in the top row look like glass, with a reflection that reads consistently across them. Keep the other panes unchanged.'],
+  ['hard', [bank], 'Make the objects in all the locker windows look like they are behind real glass. Carry the same warehouse lighting across rows and preserve what is inside each locker.'],
+] as const).map(([difficulty, target, prompt]) => defineTask({
+  id: `L-glass-${difficulty}`, split: difficulty === 'medium' ? 'heldout' : 'dev', set: 'ladder', category: 'glass', difficulty, photos: warehouse, prompt, paidCallCap: 2,
+  target, cropBoxes: [...target, keypads, faces], preservationCrops: [...target, keypads, faces],
+  measures: [outside, edge(faces), size(1380, 698)],
+  checks: [
+    'The requested panes read as glass with plausible, subtle warehouse reflections and depth.',
+    'The original objects, window edges, shelves, frames and keypads remain clear and recognizable.',
+    'Unrequested panes, both people and the room remain unchanged.',
+  ],
+}));
 
 const engraving = crop('Example engraving 234', 375, 424, 256, 122);
 const cylinder = crop('Cylinder and nearby edge', 53, 412, 149, 164);
@@ -248,6 +267,9 @@ const followup = [
   }),
 ];
 
+const plexi = crop('Narrow door window', 610, 335, 84, 447);
+const clearPanel = crop('Clear panel with engraving', 163, 137, 700, 535);
+const glassLock = crop('Lock next to the window', 460, 473, 119, 143);
 const paintedNumbers = crop('Example numerals on green metal', 354, 429, 270, 140);
 const greenLock = crop('Cylinder on the green panel', 72, 441, 113, 110);
 const roomJoin = crop('Base of the central and far banks and adjoining floor', 424, 455, 575, 116);
@@ -266,6 +288,20 @@ const previousHoldoutTask = (task: Omit<TaskInput, 'split' | 'set' | 'paidCallCa
   defineTask({ ...task, split: 'heldout', set: 'everyday', paidCallCap: 1 });
 
 const previousIndependentHoldout = [
+  previousHoldoutTask({
+    id: 'H01', category: 'glass', photos: 'mailboxes/08-custom-plexiglass-window-for-receptacle.jpg',
+    prompt: 'Make the narrow dark window in the open receptacle door read as clear plexiglass. Add just a faint reflection. Leave the lock, cabinet, hinge and background alone.',
+    target: [plexi], cropBoxes: [plexi, glassLock], preservationCrops: [plexi, glassLock],
+    measures: [outside, edge(glassLock), size(1000)],
+    checks: ['The narrow insert reads as clear plexiglass with a plausible soft reflection.', 'The insert keeps its shape and any visible contents.', 'The lock, housing, hinge and rest of the photo are unchanged.'],
+  }),
+  previousHoldoutTask({
+    id: 'H02', category: 'glass', photos: 'mailboxes/35-custom-window-engraving-on-clear-plastic-window-for-mail-ban.jpg',
+    prompt: 'Make the transparent panel read as clear glossy acrylic with a subtle softbox reflection. Preserve the JOE engraving, the edges and profile of the panel, and the white background.',
+    target: [clearPanel], cropBoxes: [clearPanel], preservationCrops: [clearPanel],
+    measures: [outside, size(1000)],
+    checks: ['The pane reads as clear acrylic with a subtle rather than opaque reflection.', 'The JOE engraving stays crisp and readable.', 'The original pane geometry, edges, white field and branding are preserved.'],
+  }),
   previousHoldoutTask({
     id: 'H03', category: 'overlay-text', photos: 'mailboxes/28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg',
     prompt: 'Remove just the example engraving “234” from the green door panel. Match the surrounding paint. Keep the lock, panel edges, and branding.',
@@ -366,7 +402,7 @@ function freshStraighten(
 }
 
 function freshLocalEdit(
-  id: string, category: 'composite', format: 'jpg' | 'png',
+  id: string, category: 'composite' | 'glass', format: 'jpg' | 'png',
   width: number, height: number, areas: readonly EvalCropBox[], detail: EvalCropBox, prompt: string, checks: readonly string[],
 ): EvalTaskDefinition {
   return freshTask({
@@ -453,6 +489,46 @@ const newHoldout = [
       'The carpet stays textured without a continuous painted stripe or a change in the bench.',
       'The seated person, open compartment, right side and all hardware are unchanged.',
     ]),
+  freshLocalEdit('H26', 'glass', 'png', 1261, 869,
+    [crop('Tall compartment with a blue bag', 796, 303, 92, 211)],
+    crop('Person and neighboring gray doors', 925, 255, 292, 531),
+    'Make only the tall open compartment with the blue bag beside the person read as if there were clear glass across it. Add a faint reflection that fits the daylight. Keep the blue contents and the compartment edges visible.', [
+      'The open compartment with the blue bag reads as clear glass with a faint daylight reflection inside the opening.',
+      'The blue contents and metal borders retain their shape and remain distinct.',
+      'The neighboring vents, locks, person and background are unchanged.',
+    ]),
+  freshLocalEdit('H27', 'glass', 'png', 1828, 1446,
+    [crop('Open compartment with two bags', 1110, 417, 135, 268)],
+    crop('Seated person, bench and neighboring doors', 703, 724, 404, 633),
+    'Make the opening with the green and brown bags, high on the right, read as if seen through clear glass. Add a soft indoor reflection only inside the opening. Keep the door swung to the right and its latch intact.', [
+      'The opening reads as clear glass with a subdued indoor reflection.',
+      'Both bags stay visible. The open door, latch and opening geometry remain intact.',
+      'The bench, seated person, other doors and vents have no new reflections or edits.',
+    ]),
+  freshLocalEdit('H28', 'glass', 'png', 667, 798,
+    [crop('Second window from the right', 526, 171, 39, 59), crop('Rightmost window', 599, 175, 43, 58)],
+    crop('Unrequested middle windows and lock hardware', 213, 257, 323, 319),
+    'Give the two rightmost windows in the top row a matching faint overhead reflection. Keep the objects behind the glass visible. Leave the dividers, person and every other window alone.', [
+      'Both requested windows have a plausible shared reflection that reads as glass.',
+      'The contents, window edges and divider stay clear without glare washing them out.',
+      'All unrequested windows, locks, surrounding paint and the person remain unchanged.',
+    ]),
+  freshLocalEdit('H29', 'glass', 'jpg', 1000, 1000,
+    [crop('Small square insert below the label slot', 387, 589, 173, 154)],
+    crop('Cylinder and horizontal label slot', 102, 369, 517, 149),
+    'Make only the small square insert below the label slot read as clear plexiglass. Give it a faint soft reflection. Keep its edges, the gray metal, the slot and the round lock unchanged.', [
+      'The small square insert reads as clear plexiglass with a soft, localized reflection.',
+      'Its rounded corners and depth remain recognizable without a milky patch or a bright outline.',
+      'The horizontal label slot, lock, metal door and corner logo are unchanged.',
+    ]),
+  freshLocalEdit('H30', 'glass', 'jpg', 1000, 1000,
+    [crop('Tall insert on the right of the door', 586, 241, 66, 565)],
+    crop('Lock, letter slot and door perimeter', 192, 132, 397, 620),
+    'Make the tall window on the right of the letter box look like clear glass with a soft reflection instead of the harsh bright hotspot. Keep the reflections inside the glass and leave the slot, lock and cabinet alone.', [
+      'The harsh white hotspot is softened while the original insert still reads as glass.',
+      'The narrow pane retains its outline and any visible interior detail.',
+      'The letter slot, lock, cabinet edges, white background and logo remain unchanged.',
+    ]),
   freshUpscale('H31', 'png', 1576, 1278, crop('Lock handles and ventilation slots', 38, 182, 440, 636),
     'vent slots and recessed handles'),
   freshUpscale('H32', 'png', 2196, 1535, crop('Jersey numerals, helmet rack and door rails', 485, 163, 920, 779),
@@ -463,7 +539,7 @@ const newHoldout = [
     'small locker labels, cylinders and door seams'),
 ];
 
-const existingTasks = [...everyday, ...ladderText, ...ladderGround, ...followup, ...previousIndependentHoldout];
+const existingTasks = [...everyday, ...ladderGlass, ...ladderText, ...ladderGround, ...followup, ...previousIndependentHoldout];
 const retiredHoldoutIds = new Set(existingTasks.filter(task => task.split === 'heldout').map(task => task.id));
 
 export const isRetiredHoldout = (task: EvalTaskDefinition): boolean =>

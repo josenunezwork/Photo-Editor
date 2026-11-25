@@ -30,6 +30,7 @@ export function generalImageContinuationBase(proposal: GeneralImageProposal): Ge
     if (proposal.input === 'CURRENT') return 'CURRENT';
     if (/\bimages\s*\[\s*["']previous-candidate["']/.test(proposal.program)) return 'previous-candidate';
   }
+  if (proposal.kind === 'multi-plan' && proposal.plans.some(({ action }) => action.program.includes('previous-candidate'))) return 'previous-candidate';
   if (proposal.kind === 'image-edit') {
     const asset = proposal.sourceAssetId;
     if (asset === 'CURRENT' || asset === 'REPAIR') return asset;
@@ -48,6 +49,18 @@ export function generalImageContinuationRefusal(
   return admission.refusals.find(item => item.action === action && item.base === base)?.reason;
 }
 
-export function generalImageActionAdmissionOf(request: Pick<GeneralImageModelRequest, 'actionAdmission'>): GeneralImageContinuationAdmission | undefined {
-  return request.actionAdmission;
+export function generalImageNamedContinuationError(
+  request: Pick<GeneralImageModelRequest, 'roundForecast'>,
+  proposal: Extract<GeneralImageProposal, { kind: 'round-forecast'; decision: 'continue' }>,
+): string | undefined {
+  const admission = request.roundForecast?.admission;
+  if (!admission) return undefined;
+  const base = generalImageContinuationBase(proposal.action);
+  if (!isGeneralImageContinuationAction(proposal.action.kind)) return 'Name an available repair action.';
+  if (proposal.base !== base) return `The named base must match the action's actual input (${base}).`;
+  return generalImageContinuationRefusal(admission, base, proposal.action.kind);
+}
+
+export function generalImageActionAdmissionOf(request: Pick<GeneralImageModelRequest, 'actionAdmission' | 'roundForecast'>): GeneralImageContinuationAdmission | undefined {
+  return request.roundForecast?.admission ?? request.actionAdmission;
 }

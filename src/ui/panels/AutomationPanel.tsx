@@ -91,7 +91,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskEntry } from '@/lib/shell/askEntryRouting';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LAYER_PROGRAM_RUN_FAILURE, LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
+import { AUTOMATION_FAILURE_COPY as FAILURE_COPY, LOCAL_METHOD_RUN_FAILURE, MATCHING_SAVED_PROJECT_AUTOMATION_JOB_TOAST, editorCommandFeedback, matchingSavedProjectAutomationJobResult } from './automationPanelCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Agent and Companion Boundaries — Lazy Agent Run and MCP entry seams keep optional authority outside the dock bundle.
@@ -1401,19 +1401,6 @@ export function AutomationPanel() {
         const { runAutomationLocalMethod } = await import('@/lib/automation/generalImage/methodAutomation');
         setAgentCommandResult(agentCommandResultText(await runAutomationLocalMethod(command.request)));
       } catch { setAgentCommandErrors([LOCAL_METHOD_RUN_FAILURE]); }
-      finally { setRunning(false); }
-      return;
-    }
-
-    if (command.command === 'compile-layer-program' || command.command === 'run-layer-program') {
-      setRunning(true);
-      try {
-        const mod = await import('@/lib/automation/generalImage/layerProgramAutomation');
-        const result = command.command === 'compile-layer-program'
-          ? await mod.compileAutomationLayerProgram(command.request)
-          : await mod.runAutomationLayerProgram(command.request);
-        setAgentCommandResult(agentCommandResultText(result));
-      } catch { setAgentCommandErrors([LAYER_PROGRAM_RUN_FAILURE]); }
       finally { setRunning(false); }
       return;
     }

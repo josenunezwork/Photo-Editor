@@ -6,8 +6,14 @@
  * the cleaned image. Only `mode='plates'` with `base_rgba` set to the edited result is allowed after an image edit.
  */
 
+import type { GeneralImageRequestContract } from './requestContract';
+
 export const POST_EDIT_UNMIX_OVERLAY_TEXT_FEEDBACK =
   'After a successful image edit on an overlay-text removal task, unmix_overlay_text may only be called with mode="plates" and base_rgba set to the edited result (never mode="auto", mode="unmix", or omitted mode). Use unmix_overlay_text(src, mask, mode="plates", base_rgba=images["REPAIR"], clean_white_backdrop=True) for plates, or level_flat_panels(...) for flat-panel tonal shifts.';
+
+export function requiresOverlayTextRestoration(request: GeneralImageRequestContract): boolean {
+  return !request.replacesBackground && request.families.includes('overlay');
+}
 
 export interface DisallowedPostEditUnmixCall {
   readonly line: number;

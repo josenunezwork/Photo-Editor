@@ -1,7 +1,8 @@
+import { generalImageQualityPlannerFeedback } from './generalImageQualityPlannerFeedback';
 import { createGeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceClient';
 import { parseGeneralImageQualityEvidence, parseGeneralImageQualityEvidenceCapability, validateGeneralImageQualityEvidence } from '@/lib/automation/generalImage/qualityEvidenceProtocol';
 import type { GeneralImageQualityEvidence, GeneralImageQualityReviewContext } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import type { GeneralImageAsset, GeneralImagePixels, GeneralImagePreview, GeneralImageProposal, GeneralImageRequirementInfo } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImagePixels, GeneralImagePreview, GeneralImageProposal, GeneralImageRequirementInfo } from '@/lib/automation/generalImage/types';
 import { generalImageWorkingPixelDigest } from './generalImageWorkingScope';
 export interface GeneralImageRetainedQualityReview { readonly qualityEvidence: GeneralImageQualityEvidence; readonly qualityReviewContext: GeneralImageQualityReviewContext }
 /** These reviewers hold one individual result; reference images and support overlays never establish quality coverage. */
@@ -29,4 +30,24 @@ export function retainGeneralImageHostQualityReview(proposal: Extract<GeneralIma
   if (!context) return null;
   const evidence = parseGeneralImageQualityEvidence(proposal.qualityEvidence);
   return evidence && validateGeneralImageQualityEvidence(evidence, context, requirements) ? Object.freeze({ qualityEvidence: evidence, qualityReviewContext: context }) : null;
+}
+
+/** Fresh host pixel hashes bind retained diagnostics to only the candidates offered in this planner turn. */
+export async function createGeneralImageHostQualityPlannerFeedback(input: Readonly<{
+  taskId: string; intentEpoch: number; source: GeneralImageAsset; requirements: readonly GeneralImageRequirementInfo[];
+  candidates: readonly Readonly<{ candidate: Pick<GeneralImageCandidate, 'id' | 'pixels' | 'qualityEvidence' | 'qualityReviewContext'>; role: 'repair' | 'displayed' | 'current' | 'previous' }>[];
+  isCurrent: () => boolean;
+}>): Promise<string> {
+  if (input.candidates.length > 2) return '';
+  const offered = input.candidates.filter(entry => entry.candidate.qualityEvidence?.findings.length && entry.candidate.qualityReviewContext).map(entry => ({ entry, pixels: Object.freeze({ ...entry.candidate.pixels }), evidence: entry.candidate.qualityEvidence, context: entry.candidate.qualityReviewContext }));
+  const source = Object.freeze({ ...input.source });
+  const current = () => input.isCurrent() && input.source.width === source.width && input.source.height === source.height && input.source.rgbaBase64 === source.rgbaBase64 && offered.every(({ entry, pixels, evidence, context }) => entry.candidate.pixels.width === pixels.width && entry.candidate.pixels.height === pixels.height && entry.candidate.pixels.rgbaBase64 === pixels.rgbaBase64 && entry.candidate.qualityEvidence === evidence && entry.candidate.qualityReviewContext === context);
+  if (!offered.length || offered.some(({ pixels }) => pixels.width !== source.width || pixels.height !== source.height) || !current()) return '';
+  const sourceSha256 = await generalImageWorkingPixelDigest(source); if (!sourceSha256 || !current()) return '';
+  const candidates = [];
+  for (const { entry, pixels } of offered) {
+    const candidateSha256 = await generalImageWorkingPixelDigest(pixels); if (!candidateSha256 || !current()) return '';
+    candidates.push({ ...entry, candidateSha256 });
+  }
+  return generalImageQualityPlannerFeedback({ taskId: input.taskId, intentEpoch: input.intentEpoch, sourceSha256, sourceWidth: source.width, sourceHeight: source.height, requirements: input.requirements, candidates });
 }

@@ -14,6 +14,7 @@ import { createGeneralImagePreview, createGeneralImagePreviewCrop, encodeGeneral
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { modelMetadata, modelMetadataText, modelText } from './modelContractTestView';
+import { criticPreservationChecks } from './criticPreservation';
 
 const request: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: 'policy', routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 5_000_000, planAllowed: true, goal: 'replace the old logo',
@@ -24,6 +25,52 @@ const request: GeneralImageModelRequest = {
 const experiment = { proposal: { kind: 'experiment', program: 'def edit(images, context): return {}', explanation: 'Measure.', targetRegionId: null, requirementIds: null } };
 
 describe('provider-neutral admitted model contract', () => {
+  it('requires a forecast for the requested open findings and validates the nested action against ordinary authority', () => {
+    const forecastRequest: GeneralImageModelRequest = {
+      ...request, planAllowed: false, shareEvidence: true, routingPolicyId: 'd'.repeat(64),
+      roundForecast: { openFindingIds: ['req-1'], maxAdditionalRounds: 2, requiresNewStrategy: true },
+    };
+    const response = { kind: 'round-forecast', decision: 'continue', findingIds: ['req-1'], additionalRounds: 1, reason: 'Use a bounded repair.', action: experiment.proposal };
+    expect(parseGeneralImageModelRequest(forecastRequest)).toMatchObject({ roundForecast: forecastRequest.roundForecast });
+    expect(prepareGeneralImageModelContract(forecastRequest).schema).toMatchObject({
+      properties: { proposal: { anyOf: expect.arrayContaining([expect.objectContaining({ properties: expect.objectContaining({ additionalRounds: { type: 'integer', minimum: 1, maximum: 2 } }) })]) } },
+    });
+    expect(validateGeneralImageModelProposal({ proposal: response }, forecastRequest)).toMatchObject({
+      kind: 'round-forecast', action: { kind: 'experiment', program: experiment.proposal.program },
+    });
+    for (const invalid of [
+      experiment,
+      { proposal: { ...response, findingIds: ['unknown'] } },
+      { proposal: { ...response, additionalRounds: 3 } },
+      { proposal: { ...response, action: { ...experiment.proposal, input: 'CURRENT', targetRegionId: 'forged' } } },
+      { proposal: { ...response, action: response } },
+    ]) expect(() => validateGeneralImageModelProposal(invalid, forecastRequest)).toThrow();
+    expect(() => validateGeneralImageModelProposal({ proposal: response }, request)).toThrow();
+  });
+
+  it('uses the same mask-scoped refusal in the named schema, guidance and action validator', () => {
+    const named: GeneralImageModelRequest = {
+      ...request, planAllowed: false, shareEvidence: true, routingPolicyId: 'd'.repeat(64),
+      roundForecast: { openFindingIds: ['req-1'], maxAdditionalRounds: 1, requiresNewStrategy: true,
+        admission: { bases: ['ORIGINAL'], refusals: [] } },
+    };
+    const refused: GeneralImageModelRequest = { ...named, roundForecast: {
+      ...named.roundForecast!, admission: {
+        bases: ['ORIGINAL'], refusals: [{ base: 'ORIGINAL', action: 'experiment', reason: 'This mask does not reach the seam.' }],
+      },
+    } };
+    const proposal = { kind: 'round-forecast', decision: 'continue', base: 'ORIGINAL', findingIds: ['req-1'], additionalRounds: 1, reason: 'Repair the visible seam.', action: experiment.proposal };
+    for (const next of [named, refused]) expect(parseGeneralImageModelRequest(next)?.roundForecast).toEqual(next.roundForecast);
+    const namedContract = prepareGeneralImageModelContract(named);
+    const refusedContract = prepareGeneralImageModelContract(refused);
+    expect(JSON.stringify(namedContract.schema)).toContain('"kind":{"type":"string","enum":["experiment"]}');
+    expect(JSON.stringify(refusedContract.schema)).not.toContain('"kind":{"type":"string","enum":["experiment"]}');
+    expect(refusedContract.turnGuidance).toContain('This mask does not reach the seam.');
+    expect(() => validateGeneralImageModelProposal({ proposal }, refused)).toThrow(expect.objectContaining({ detail: 'This mask does not reach the seam.' }));
+    expect(() => validateGeneralImageModelProposal({ proposal: { ...proposal, base: 'CURRENT' } }, named)).toThrow(expect.objectContaining({ detail: expect.stringContaining('actual input') }));
+    expect(validateGeneralImageModelProposal({ proposal }, named)).toMatchObject({ kind: 'round-forecast', base: 'ORIGINAL' });
+  });
+
   it('admits branch confidence only with paired native crops and a clean individual verdict', async () => {
     const pixels = encodeGeneralImagePixels(2, 1, Uint8Array.from([20, 40, 80, 255, 30, 40, 90, 255]))!;
     const rect = { x: 0, y: 0, width: 1, height: 1 };
@@ -336,7 +383,41 @@ describe('provider-private source comparison', () => {
   });
 });
 
-
+describe('native preservation checklist', () => {
+  it('overrules a recolor accept when even one protected hardware check fails', async () => {
+    const pixels = encodeGeneralImagePixels(2, 1, Uint8Array.from([20, 40, 80, 255, 30, 40, 90, 255]))!;
+    const previews = await Promise.all([
+      createGeneralImagePreview(pixels, 'source', 'source'),
+      createGeneralImagePreview(pixels, 'candidate-1', 'candidate'),
+    ]);
+    const goal = 'Make this locker dark blue. Keep everything else the same.';
+    const critic: GeneralImageModelRequest = {
+      ...request, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false,
+      goal, shareEvidence: true, preservationReview: true, remainingInspections: 0, previews,
+      assets: [{ id: 'source', role: 'source', name: 'Source', width: 2, height: 1 }],
+      requirements: [{ id: 'req-1', text: goal }],
+    };
+    const checklist = criticPreservationChecks(critic);
+    const pass = Object.fromEntries(checklist.map(({ id }) => [id, { result: 'pass', observation: 'The corresponding feature holds in the paired views.' }]));
+    const comparison = {
+      revision: 'source-comparison-v2', reviewScope: 'individual-item', edgeEvidence: 'sufficient',
+      requirements: [{ requirementId: 'req-1', sourceObservation: 'The cabinet is tan.', candidateObservation: 'The cabinet is navy.', result: 'met' }],
+      preservation: { sourceLandmarks: ['Handles and vents'], candidateDifferences: ['Only the finish changed.'], result: 'preserved' },
+    };
+    const review = (preservationChecks: Record<string, unknown> | undefined) => validateGeneralImageModelProposal({ proposal: {
+      kind: 'critique', verdict: 'accept', summary: 'The recolor is ready.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: [],
+      sourceComparison: { ...comparison, ...(preservationChecks ? { preservationChecks } : {}) },
+    } }, critic);
+    expect(modelText(prepareGeneralImageModelContract(critic))).toContain('hardware-preserved');
+    expect(prepareGeneralImageModelContract({ ...critic, shareEvidence: false }).turnGuidance).not.toContain('preservationChecks');
+    expect(review(pass)).toMatchObject({ verdict: 'accept', preservationChecks: expect.arrayContaining([expect.objectContaining({ id: 'hardware-preserved', result: 'pass' })]) });
+    const observation = 'Blue spill cuts into the lower silver handle rim.';
+    expect(review({ ...pass, 'hardware-preserved': { result: 'fail', observation } })).toMatchObject({ verdict: 'revise', summary: observation, issues: [`hardware-preserved: ${observation}`], metRequirementIds: [], unmetRequirementIds: ['req-1'] });
+    expect(review({ ...pass, 'hardware-preserved': { result: 'unclear', observation: 'The upper handle rim is too small.' } })).toMatchObject({ verdict: 'uncertain', uncertainReason: 'insufficient-evidence' });
+    expect(() => review(undefined)).toThrow();
+    expect(() => review({ ...pass, 'hardware-preserved': { result: 'pass', observation: ' ' } })).toThrow();
+  });
+});
 
 const nativeRegion = { id: 'original-region', taskId: request.taskId, intentEpoch: request.intentEpoch, sourceAssetId: 'source', sourceSha256: 'a'.repeat(64), maskSha256: 'b'.repeat(64), width: 1, height: 1, version: 1,
   bounds: { x: 0, y: 0, width: 1, height: 1 }, coverage: 1, parentIds: [], overlayPreviewId: null, provenance: 'model' as const, modelId: 'sam3', checkpointSha256: 'c'.repeat(64), score: 1, scoreKind: 'detector-confidence' as const };

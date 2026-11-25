@@ -1,3 +1,4 @@
+import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import type { GeneralImagePreview, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
@@ -47,7 +48,7 @@ export interface EvalTaskDefinition {
   readonly id: string;
   readonly status: 'frontier' | 'quarantined';
   readonly quarantineReason?: string;
-  readonly category: 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
+  readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
     | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue' | 'mark-removal';
   readonly set?: EvalTaskSet;
   readonly split?: EvalTaskSplit;
@@ -124,6 +125,7 @@ export interface RecordedPlannerTurn {
   readonly summary: string | null;
   readonly prompt: string | null;
   readonly program: string | null;
+  readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
   readonly verificationChecks?: readonly import('@/lib/automation/generalImage/boundedVerification').GeneralImageVerificationCheck[];
   readonly reviewedCandidateIds?: readonly string[];
   readonly criticCropViews?: readonly Readonly<{
@@ -307,8 +309,7 @@ export interface EvalTaskRunRecord {
   readonly modelRefusal?: Readonly<{ role: 'planner' | 'critic' | 'judge'; kind: 'transient' | 'refused' }>;
   readonly taskId: string;
   readonly runTag: string | null;
-  /** Archived pre-no-glass receipts may carry the retired "glass" category until dropped on load. */
-  readonly category: EvalTaskDefinition['category'] | 'glass';
+  readonly category: EvalTaskDefinition['category'];
   readonly set?: EvalTaskSet;
   readonly difficulty?: EvalTaskDefinition['difficulty'];
   readonly batchMember?: number;

@@ -1,9 +1,10 @@
-import { assessGeneralImageSkillEvidence, GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE } from './operationSkillCards';
+import { assessGeneralImageSkillEvidence, GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE, requestsGeneralImageMaskedTone } from './operationSkillCards';
 import { CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageFramePreviewSize } from './framing';
+import { requestContract } from './requestContract';
 import { generalImageUpscaleDimensions, generalImageUpscaleRefusal, UPSCALE_MODEL_SCALE } from './upscale';
 import {
   GENERAL_IMAGE_REMOVAL_GRID, GENERAL_IMAGE_REMOVAL_MAX_MARKS, generalImageRemovalBoxesDisjoint, generalImageRemovalWindow,
@@ -179,19 +180,20 @@ export type GeneralImageTypedCoverageFamily = typeof GENERAL_IMAGE_TYPED_COVERAG
 
 export type GeneralImageTypedFamilyAllowlist = Readonly<Record<GeneralImageTypedCoverageFamily, boolean>>;
 
-// Attribution table for diff-scoped evaluation only (no runtime routing).
+// Registry-level typed coverage gate: only families proven non-inferior stay enabled on the typed route.
+// Disabled families retain their code and return to the legacy loop with review-before-Ready until proven.
 export const GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST: GeneralImageTypedFamilyAllowlist = Object.freeze({
   framing: true,
   'mark-removal': true,
   catalogue: true,
   upscale: true,
   'overlay-text': true,
-  'color-variant': true,
-  'old-badge': true,
-  'compound-corner-framing': true,
-  composite: true,
-  cutout: true,
-  'masked-exposure': true,
+  'color-variant': false,
+  'old-badge': false,
+  'compound-corner-framing': false,
+  composite: false,
+  cutout: false,
+  'masked-exposure': false,
 });
 
 export function isGeneralImageTypedCoverageFamily(value: unknown): value is GeneralImageTypedCoverageFamily {
@@ -240,6 +242,51 @@ export const GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY: Readonly<Record<GeneralIma
   'masked-tone': 'masked-exposure',
 });
 
+const CLAUSE_SPLIT = /[.!?;]+(?=\s|$)\s*|\n+|(?:,\s*|\s+(?:and|but|then|while)\s+|\s+)(?=(?:without|while)\s)|(?:,\s*(?:(?:and|but|then)\s+)?|\s+(?:and|but|then)\s+)(?=(?:remove|erase|delete|strip|wipe|clear|clean|get\s+rid|take|crop|recrop|reframe|frame|fit|straighten|center|centre|upscale|enlarge|resize|isolate|replace|swap|recolou?r|repaint|make|keep|keeping|leave|leaving|preserve|preserving|retain|retaining|protect|avoid|do not|don['’]t|never)\s)/iu;
+const PROTECTED_CLAUSE = /^(?:(?:keep|keeping|leave|leaving|preserve|preserving|retain|retaining|protect)\s+|(?:without|avoid)\s+(?:changing|altering|touching|affecting|inventing)\s+|(?:do not|don['’]t|never)\s+(?:change|modify|alter|touch|affect|invent)\s+|no\s+(?:need\s+to\s+)?)/iu;
+const REMOVE_MARK_ACTION = /\b(?:remove|erase|delete|strip|wipe|clear|clean(?:\s+up)?|get\s+rid\s+of|take\b[^.!?;]{0,60}\boff)\b/iu;
+const CORNER_BRAND_MARK = /\b(?:logos?|badges?|seals?|emblems?|brand\s+marks?)\b/iu;
+const LOCAL_MARK_NOUN = /\b(?:stickers?|tags?|labels?|marks?|specks?|spots?|stains?)\b/iu;
+const TRANSLUCENT_MARK = /\b(?:see[- ]?through|translucent|semi[- ]?transparent|transparent|watermarks?)\b/iu;
+
+/**
+ * Maps a goal's non-protected edit clauses to the typed-coverage families it requests so the registry
+ * allowlist gates whole requests without leaking protected mentions such as "leave the logo alone".
+ */
+export function generalImageGoalTypedCoverageFamilies(goal: string): readonly GeneralImageTypedCoverageFamily[] {
+  const { families } = requestContract(goal);
+  const editClauses = goal.split(CLAUSE_SPLIT)
+    .map(part => part.trim().replace(/^(?:(?:please|actually|while)[, ]+)+/iu, ''))
+    .filter(clause => clause.length > 0 && !PROTECTED_CLAUSE.test(clause));
+  const activeEdits = editClauses.join(' ');
+  const typed = new Set<GeneralImageTypedCoverageFamily>();
+  for (const family of families) {
+    switch (family) {
+      case 'framing': typed.add('framing'); break;
+      case 'upscale': typed.add('upscale'); break;
+      case 'recolor': typed.add('color-variant'); break;
+      case 'composite': typed.add('composite'); break;
+      case 'background': typed.add('cutout'); break;
+      case 'surface-text': typed.add('overlay-text'); break;
+      case 'overlay':
+        typed.add(TRANSLUCENT_MARK.test(activeEdits) ? 'mark-removal' : 'overlay-text');
+        break;
+      case 'badge':
+        if (CORNER_BRAND_MARK.test(activeEdits)) typed.add('old-badge');
+        else if (LOCAL_MARK_NOUN.test(activeEdits)) typed.add('mark-removal');
+        else typed.add('old-badge');
+        break;
+      case 'glass':
+        break;
+    }
+  }
+  if (requestsGeneralImageMaskedTone(goal)) typed.add('masked-exposure');
+  if (typed.size === 0 && !families.includes('glass') && REMOVE_MARK_ACTION.test(activeEdits)
+    && !CORNER_BRAND_MARK.test(activeEdits) && LOCAL_MARK_NOUN.test(activeEdits)) {
+    typed.add('mark-removal');
+  }
+  return [...typed];
+}
 type ParameterValue<P> = P extends { enum: readonly (infer V)[] } ? V
   : P extends { type: 'boolean' } ? boolean : number;
 export type GeneralImageOperation = {
@@ -269,13 +316,63 @@ export function generalImageOperationAvailable(kind: GeneralImageOperationKind, 
     || assessGeneralImageSkillEvidence(GENERAL_IMAGE_TRUSTED_SKILL_EVIDENCE[kind] ?? null) === 'admitted');
 }
 
+function operationCoversTypedFamily(
+  kind: GeneralImageOperationKind,
+  family: GeneralImageTypedCoverageFamily,
+): boolean {
+  if (kind === 'remove-mark') {
+    return family === 'mark-removal' || family === 'overlay-text' || family === 'old-badge';
+  }
+  return GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind] === family;
+}
+
+function compoundCornerMarkFraming(
+  goalFamilies: readonly GeneralImageTypedCoverageFamily[],
+  scene: GeneralImageOperationScene,
+  allowlist: GeneralImageTypedFamilyAllowlist,
+): boolean {
+  return allowlist.framing
+    && allowlist['compound-corner-framing']
+    && goalFamilies.includes('framing')
+    && goalFamilies.includes('old-badge')
+    && scene.corners.length > 0;
+}
+
 export function generalImageOperationAllowedForGoal(
   kind: GeneralImageOperationKind,
   scene: GeneralImageOperationScene,
-  _goal: string,
-  _allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
+  goal: string,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): boolean {
-  return generalImageOperationAvailable(kind, scene);
+  if (!generalImageOperationAvailable(kind, scene)) return false;
+  const goalFamilies = generalImageGoalTypedCoverageFamilies(goal);
+  const compoundBadge = compoundCornerMarkFraming(goalFamilies, scene, allowlist);
+  const familyAllowed = (family: GeneralImageTypedCoverageFamily) =>
+    allowlist[family] || (family === 'old-badge' && compoundBadge);
+  const opFamily = GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind];
+  if (!familyAllowed(opFamily)) return false;
+  if (goalFamilies.some(family => !familyAllowed(family))) return false;
+  if (kind === 'remove-mark') {
+    // remove-mark cannot combine with frame in one operation plan; compound framing uses remove-corner-mark.
+    if (!allowlist['old-badge'] && compoundBadge) return false;
+    if (!goalFamilies.some(family => operationCoversTypedFamily('remove-mark', family))) return false;
+  }
+  if (kind === 'straighten' && scene.tilt !== null && Math.abs(scene.tilt) < 0.25 && requestContract(goal).targetSize === null) return false;
+  if (isGeneralImageLocalSkill(kind)) return generalImageLocalSkillMatchesGoal(kind, goal);
+  return kind !== 'adjust-tone-colour' || !scene.localSkills || !requestsGeneralImageMaskedTone(goal);
+}
+
+export function generalImageTypedPlanCandidate(
+  scene: GeneralImageOperationScene,
+  goal: string,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
+): boolean {
+  const goalFamilies = generalImageGoalTypedCoverageFamilies(goal);
+  const compoundBadge = compoundCornerMarkFraming(goalFamilies, scene, allowlist);
+  if (goalFamilies.length === 0 || goalFamilies.some(family => !allowlist[family] && !(family === 'old-badge' && compoundBadge))) return false;
+  const allowed = kinds.filter(kind => generalImageOperationAllowedForGoal(kind, scene, goal, allowlist));
+  if (allowed.length === 0) return false;
+  return goalFamilies.every(family => allowed.some(kind => operationCoversTypedFamily(kind, family)));
 }
 
 export function generalImageOperationPlanSchema(
@@ -484,6 +581,17 @@ export function parseGeneralImageOperationScene(value: unknown): GeneralImageOpe
     ...(isMeasuredGlassPaneCount(glassPaneCount) ? { glassPaneCount } : {}) };
 }
 
+export function generalImageLocalSkillMatchesGoal(kind: GeneralImageLocalSkillKind, goal: string): boolean {
+  const { families, targetSize } = requestContract(goal);
+  if (targetSize || families.length > 1) return false;
+  switch (kind) {
+    case 'recolor-surface': return families[0] === 'recolor';
+    case 'ground-composite': return families[0] === 'composite';
+    case 'cutout-background': return families[0] === 'background';
+    case 'masked-tone': return families.length === 0 && requestsGeneralImageMaskedTone(goal);
+  }
+}
+
 export function isMeasuredGlassPaneCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
@@ -494,21 +602,63 @@ export function isGeneralImageOperationKind(value: unknown): value is GeneralIma
 
 export function generalImageAdmissibleOperationKinds(
   scene: GeneralImageOperationScene,
-  _goal: string,
-  _allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
+  goal: string,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): readonly GeneralImageOperationKind[] {
-  return kinds.filter(kind => generalImageOperationAvailable(kind, scene));
+  const { families } = requestContract(goal);
+  const goalFamilies = generalImageGoalTypedCoverageFamilies(goal);
+  return kinds.filter(kind => {
+    if (!generalImageOperationAllowedForGoal(kind, scene, goal, allowlist)) return false;
+    if (isGeneralImageLocalSkill(kind)) return true;
+    if (kind === 'remove-mark' && goalFamilies.some(family => operationCoversTypedFamily('remove-mark', family))) return true;
+    return families.some(family => {
+      switch (kind) {
+        case 'frame':
+        case 'straighten': return family === 'framing';
+        case 'replace-background': return family === 'background';
+        case 'remove-corner-mark':
+        case 'replace-logo': return family === 'badge';
+        case 'remove-mark': return family === 'badge' || family === 'overlay' || family === 'surface-text';
+        case 'upscale': return family === 'upscale';
+        default: return false;
+      }
+    });
+  });
 }
 
+/** Ordinary planner turns cannot emit registry actions, even through a custom worker backend. */
 export function generalImageOperationReplyAllowed(
   reply: { readonly kind: string },
   scene: GeneralImageOperationScene | undefined,
-  _goal: string,
-  _allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
+  goal: string,
+  allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): boolean {
   if (reply.kind === 'operation-plan' || reply.kind === 'operation-cannot') {
     const parsed = parseGeneralImageOperationPlanReply(reply);
-    return !!scene && !!parsed && generalImageOperationPlanAllowed(parsed, scene);
+    return !!scene && !!parsed && generalImageOperationPlanAllowed(parsed, scene)
+      && (parsed.kind === 'operation-cannot' || parsed.operations.every(operation => generalImageOperationAllowedForGoal(operation.kind, scene, goal, allowlist))
+        && coversRecognizedEdits(parsed.operations, goal));
   }
   return scene === undefined || reply.kind === 'question';
+}
+
+// The planner interprets the full request. Reject a partial reply when the existing preservation contract detects it.
+function coversRecognizedEdits(operations: readonly GeneralImageOperation[], goal: string): boolean {
+  const { families, protected: protections } = requestContract(goal);
+  const includes = (...kinds: GeneralImageOperationKind[]) => operations.some(operation => kinds.includes(operation.kind));
+  if (protections.some(text => /^(?:the |this |current |original |existing )*(?:background|backdrop)\b/iu.test(text))
+    && includes('replace-background', 'cutout-background', 'adjust-tone-colour')) return false;
+  return families.every(family => {
+    switch (family) {
+      case 'background': return includes('replace-background', 'cutout-background');
+      case 'framing': return includes('frame', 'straighten');
+      case 'badge': return includes('remove-corner-mark', 'remove-mark', 'replace-logo');
+      case 'overlay':
+      case 'surface-text': return includes('remove-mark');
+      case 'upscale': return includes('upscale');
+      case 'recolor': return includes('recolor-surface');
+      case 'composite': return includes('ground-composite');
+      default: return false;
+    }
+  });
 }

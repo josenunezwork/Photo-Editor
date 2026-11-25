@@ -1,4 +1,4 @@
-import { readdir, readFile, realpath } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
@@ -6,13 +6,9 @@ import { assertDevPath } from './calibrationData';
 import type { EvalQueueItem } from './evalPlan';
 import { readImageRgba } from './imageIo';
 import type { EvalReportTrial } from './report';
-import {
-  isLegacyGlassScore, matchesBaselineCohortDigest, matchesBaselineProtocol, projectLegacyCohortTotals,
-  RETIRED_GLASS_DEV_TASK_IDS, RETIRED_GLASS_HELDOUT_TASK_IDS, rubricReceiptDigest, scoreRefusalSummary,
-  scoreRubricReceipts, summarizeCohortScores, type EvalScore, type RubricObservation,
-} from './score';
+import { rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts, summarizeCohortScores, type EvalScore, type RubricObservation } from './score';
 import { evalTaskSplit } from './taskSets';
-import type { EvalTaskRunRecord, EvalTaskSplit } from './types';
+import type { EvalTaskRunRecord } from './types';
 
 export function isCompleteScoreReceipt({ item, record }: EvalReportTrial): boolean {
   return Boolean(record && record.runKey === item.runKey && record.taskId === item.task.id
@@ -39,63 +35,10 @@ export function matchesScoreTrialIdentity({ item, record }: EvalReportTrial, dry
   return observed === expected || (!isAbsolute(expected) && isAbsolute(observed) && observed.endsWith(sep + expected));
 }
 
-type DispatchEntry = readonly [string, string | undefined, string | undefined];
-
-export function scoreDispatchDigest(
-  trials: readonly EvalReportTrial[], extraEntries: readonly DispatchEntry[] = [],
-): string {
-  const keys: DispatchEntry[] = [
-    ...trials.map(({ item, record }): DispatchEntry => [item.runKey, record?.startedAt, record?.finishedAt]),
-    ...extraEntries,
-  ];
+export function scoreDispatchDigest(trials: readonly EvalReportTrial[]): string {
+  const keys = trials.map(({ item, record }) => [item.runKey, record?.startedAt, record?.finishedAt] as const);
   keys.sort((a, b) => a[0].localeCompare(b[0]));
   return createHash('sha256').update(JSON.stringify(keys)).digest('hex');
-}
-
-function archivedGlassObservation(record: EvalTaskRunRecord): RubricObservation {
-  const judge = record.resultFile && !record.modelRefusal && record.judge?.error === null ? record.judge : null;
-  const checks = judge?.checks ?? [];
-  return {
-    rubric: checks.length ? checks.filter(check => check.pass).length / checks.length : 0,
-    delivered: Boolean(record.resultFile),
-    judged: judge !== null,
-    pass: judge?.overallPass ?? false,
-  };
-}
-
-/**
- * Reads archived retired-glass trial receipts solely to verify legacy `score.json` SHA-256 digests
- * before dropping those trials from every comparison and aggregate.
- */
-export async function readRetiredGlassReceipts(
-  root: string, split: EvalTaskSplit, devOnly: boolean,
-): Promise<{ readonly rubric: ReadonlyMap<string, RubricObservation>; readonly dispatchEntries: readonly DispatchEntry[] }> {
-  const runsDir = join(root, 'runs');
-  const resolvedRuns = devOnly ? await resolveDevPath(runsDir) : await realpath(runsDir);
-  const taskIds = split === 'dev' ? RETIRED_GLASS_DEV_TASK_IDS : RETIRED_GLASS_HELDOUT_TASK_IDS;
-  const entries = (await readdir(resolvedRuns, { withFileTypes: true }))
-    .filter(entry => entry.isFile() && entry.name.endsWith('.json'))
-    .map(entry => entry.name)
-    .sort();
-  const rubric = new Map<string, RubricObservation>();
-  const dispatchEntries: DispatchEntry[] = [];
-  for (const name of entries) {
-    const runKey = name.slice(0, -'.json'.length);
-    const taskId = runKey.split('__')[0]!;
-    if (!taskIds.has(taskId)) continue;
-    const filePath = join(resolvedRuns, name);
-    const resolvedFile = devOnly ? await resolveDevPath(filePath) : await realpath(filePath);
-    const record = JSON.parse(await readFile(resolvedFile, 'utf8')) as EvalTaskRunRecord;
-    const complete = Boolean(record && record.runKey === runKey && record.taskId === taskId
-      && record.category === 'glass' && record.dryRun === false
-      && (record.modelRefusal || !record.resultFile || (!record.error && record.judge && !record.judge.error)));
-    if (!complete) {
-      throw new Error(`Archived glass receipt ${runKey} is incomplete or mismatched.`);
-    }
-    rubric.set(runKey, archivedGlassObservation(record));
-    dispatchEntries.push([runKey, record.startedAt, record.finishedAt]);
-  }
-  return { rubric, dispatchEntries };
 }
 
 export async function readScoreTrials(items: readonly EvalQueueItem[], root: (item: EvalQueueItem) => string, devOnly = false) {
@@ -148,7 +91,6 @@ export async function readDevScoreArchive(scorePath: string, items: readonly Eva
     throw new Error('Development baseline needs a complete score.json archive.');
   }
   const { revision, protocol, cohortDigest, receiptDigest, devCohortDigest, devDispatchDigest, cohorts } = raw;
-  const legacyGlassArchive = isLegacyGlassScore(raw);
   const trials = await readScoreTrials(items, () => dirname(scoreFile), true);
   const rubric = scoreRubricReceipts(trials);
   const totals = summarizeCohortScores(items, rubric);
@@ -156,24 +98,15 @@ export async function readDevScoreArchive(scorePath: string, items: readonly Eva
   if (mismatch) throw new Error(`Development baseline receipt ${mismatch.item.runKey} does not match its planned trial.`);
   const sameValue = (actual: unknown, expected: unknown) => typeof actual === 'number' && typeof expected === 'number'
     ? Math.abs(actual - expected) < 1e-12 : actual === expected;
-  const retiredGlass = legacyGlassArchive ? await readRetiredGlassReceipts(dirname(scoreFile), 'dev', true) : null;
-  const digestRubric = retiredGlass ? new Map([...rubric, ...retiredGlass.rubric]) : rubric;
-  const expectedCohorts = legacyGlassArchive
-    ? projectLegacyCohortTotals(cohorts, raw.families as readonly unknown[])
-    : cohorts;
-  if (!expectedCohorts || rubric.size !== items.length || scoreRefusalSummary(trials).invalid
-    || (raw.devReceiptDigest !== undefined && rubricReceiptDigest(digestRubric) !== raw.devReceiptDigest)
-    || (devDispatchDigest !== undefined && scoreDispatchDigest(trials, retiredGlass?.dispatchEntries) !== devDispatchDigest)
+  if (rubric.size !== items.length || scoreRefusalSummary(trials).invalid
+    || (raw.devReceiptDigest !== undefined && rubricReceiptDigest(rubric) !== raw.devReceiptDigest)
+    || (devDispatchDigest !== undefined && scoreDispatchDigest(trials) !== devDispatchDigest)
     || totals.some(total => {
-      const matches = expectedCohorts.filter(row => isRecord(row) && row.cohort === total.cohort);
+      const matches = cohorts.filter(row => isRecord(row) && row.cohort === total.cohort);
       return matches.length !== 1 || Object.entries(total).some(([field, value]) => !sameValue(matches[0]?.[field], value));
     })) throw new Error('Development baseline receipts are incomplete or differ from score.json.');
-  return {
-    scoreFile, revision, protocol, cohortDigest, receiptDigest, devCohortDigest,
-    ...(typeof devDispatchDigest === 'string' ? { devDispatchDigest } : {}),
-    ...(legacyGlassArchive ? { legacyGlassArchive: true as const, legacyGlassDevRubric: retiredGlass!.rubric } : {}),
-    rubric, trials,
-  };
+  return { scoreFile, revision, protocol, cohortDigest, receiptDigest, devCohortDigest,
+    ...(typeof devDispatchDigest === 'string' ? { devDispatchDigest } : {}), rubric, trials };
 }
 
 export function requireScoreBaselinePair(
@@ -181,34 +114,23 @@ export function requireScoreBaselinePair(
   protocol: string, devCohortDigest?: string,
 ): void {
   const sameRun = a.devDispatchDigest && b.devDispatchDigest ? a.devDispatchDigest === b.devDispatchDigest : a.receiptDigest === b.receiptDigest;
-  if (a.revision !== b.revision || a.cohortDigest !== b.cohortDigest || a.protocol !== b.protocol || sameRun
+  if (a.revision !== b.revision || a.cohortDigest !== b.cohortDigest || sameRun
     || (a.devCohortDigest !== undefined && b.devCohortDigest !== undefined && a.devCohortDigest !== b.devCohortDigest)
-    || [a, b].some(arm => !matchesBaselineProtocol(arm.protocol, protocol, Boolean(arm.legacyGlassArchive))
-      || (devCohortDigest !== undefined && arm.devCohortDigest !== undefined
-        && !matchesBaselineCohortDigest(arm.devCohortDigest, devCohortDigest, Boolean(arm.legacyGlassArchive))))) {
+    || [a, b].some(arm => arm.protocol !== protocol
+      || (devCohortDigest !== undefined && arm.devCohortDigest !== undefined && arm.devCohortDigest !== devCohortDigest))) {
     throw new Error('Sequential scoring requires two separate, protocol-matched main archives with matching fixtures and revision.');
   }
 }
 
 export async function readBaselineRubric(
-  baselinePath: string,
-  baseline: Pick<EvalScore, 'receiptDigest'> & { readonly legacyGlassArchive?: boolean },
-  items: readonly EvalQueueItem[],
-  checkTrial = isCompleteScoreReceipt,
+  baselinePath: string, baseline: Pick<EvalScore, 'receiptDigest'>, items: readonly EvalQueueItem[], checkTrial = isCompleteScoreReceipt,
   rescore?: (rows: readonly EvalReportTrial[], root: (item: EvalQueueItem) => string) => Promise<ReadonlyMap<string, RubricObservation>>,
 ) {
   const dev = dirname(baselinePath);
   const root = (item: EvalQueueItem) => evalTaskSplit(item.task) === 'dev' ? dev : join(dev, 'heldout');
   const rows = await readScoreTrials(items, root);
   const observations = scoreRubricReceipts(rows);
-  let digestObservations: ReadonlyMap<string, RubricObservation> = observations;
-  if (baseline.legacyGlassArchive) {
-    const devGlass = await readRetiredGlassReceipts(dev, 'dev', false);
-    const hasHeldout = items.some(item => evalTaskSplit(item.task) === 'heldout');
-    const heldoutGlass = hasHeldout ? await readRetiredGlassReceipts(join(dev, 'heldout'), 'heldout', false) : null;
-    digestObservations = new Map([...observations, ...devGlass.rubric, ...(heldoutGlass?.rubric ?? [])]);
-  }
-  if (!rows.every(checkTrial) || rubricReceiptDigest(digestObservations) !== baseline.receiptDigest) {
+  if (!rows.every(checkTrial) || rubricReceiptDigest(observations) !== baseline.receiptDigest) {
     throw new Error('Baseline rubric receipts are incomplete or differ from score.json.');
   }
   return rescore ? rescore(rows, root) : observations;

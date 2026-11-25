@@ -1,20 +1,14 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import {
-  GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
-  GENERAL_IMAGE_VERIFICATION_MAX_REGIONS,
-  GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
-  generalImageVerificationMaxCropPairs,
+  GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE, GENERAL_IMAGE_VERIFICATION_REGIONS_PER_CALL,
   type GeneralImageVerificationScope,
 } from './criticCoverageKernel';
 import { GENERAL_IMAGE_MAX_OPERATIONS, isGeneralImageOperationKind, type GeneralImageOperationKind } from './operationRegistry';
+import { generalImagePreservationRubric, isGeneralImageEditCheck, type GeneralImagePreservationCheck } from './preservationRubric';
+import { requestContract } from './requestContract';
 import {
   GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, type GeneralImageModelRequest, type GeneralImagePreview, type GeneralImageProposal,
 } from './types';
-
-export interface GeneralImagePreservationCheck {
-  readonly id: string;
-  readonly check: string;
-}
 
 export const GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS = GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT;
 export const GENERAL_IMAGE_VERIFIER_AGREEMENT = 0.85;
@@ -24,8 +18,6 @@ export const GENERAL_IMAGE_VERIFIER_MIN_ADMISSION = 0.95;
 export interface GeneralImageVerificationContext {
   readonly scope: GeneralImageVerificationScope;
   readonly alternateOperations: readonly GeneralImageOperationKind[];
-  /** Optional open-criterion filter: criteria already decided by host measurement never go to the model. */
-  readonly checkIds?: readonly string[];
 }
 
 export interface GeneralImageVerificationCheck {
@@ -46,28 +38,17 @@ export function generalImageVerificationRubric(
 ): readonly GeneralImagePreservationCheck[] {
   const scope = request.verification?.scope;
   if (!scope) return [];
-  const scoped = scope === 'all'
-    ? GENERAL_CHECKS
-    : GENERAL_CHECKS.filter(({ id }) => (id === 'requested-edits') === (scope === 'edit'));
-  const filterIds = request.verification?.checkIds;
-  if (!filterIds) return scoped;
-  if (filterIds.length === 0 || filterIds.some(id => !scoped.some(check => check.id === id))) return [];
-  return scoped.filter(({ id }) => filterIds.includes(id));
+  const requested = generalImagePreservationRubric(requestContract(request.goal, request.userDirections));
+  const rubric = requested.length ? requested : GENERAL_CHECKS;
+  return scope === 'all' ? rubric : rubric.filter(({ id }) => isGeneralImageEditCheck(id) === (scope === 'edit'));
 }
 
 export function parseGeneralImageVerificationContext(value: unknown): GeneralImageVerificationContext | null {
-  const row = readExactDataRecord(value, { required: ['scope', 'alternateOperations'], optional: ['checkIds'] });
+  const row = readExactDataRecord(value, { required: ['scope', 'alternateOperations'] });
   if (!row || (row.scope !== 'all' && row.scope !== 'edit' && row.scope !== 'preservation')) return null;
   const operations = readDenseDataArray(row.alternateOperations, GENERAL_IMAGE_MAX_OPERATIONS);
   if (!operations?.every(isGeneralImageOperationKind) || new Set(operations).size !== operations.length) return null;
-  let checkIds: readonly string[] | undefined;
-  if (row.checkIds !== undefined) {
-    const rawIds = readDenseDataArray(row.checkIds, 4);
-    if (!rawIds?.length || !rawIds.every(entry => typeof entry === 'string' && /^[a-z][a-z-]{0,39}$/.test(entry))
-      || new Set(rawIds).size !== rawIds.length) return null;
-    checkIds = rawIds as string[];
-  }
-  return { scope: row.scope, alternateOperations: operations, ...(checkIds ? { checkIds } : {}) };
+  return { scope: row.scope, alternateOperations: operations };
 }
 
 function defectBox(value: unknown): GeneralImageVerificationCheck['defect'] {
@@ -120,7 +101,6 @@ function overviewMatches(view: GeneralImagePreview, frame: { width: number; heig
 export function generalImageVerificationPreviewsAllowed(
   previews: readonly GeneralImagePreview[], assets: GeneralImageModelRequest['assets'],
 ): boolean {
-  if (previews.length > GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS) return false;
   const source = assets.find(asset => asset.role === 'source');
   if (!source || assets.filter(asset => asset.role === 'source').length !== 1) return false;
   const full = previews.filter(view => !view.crop && view.role !== 'reference');
@@ -132,25 +112,12 @@ export function generalImageVerificationPreviewsAllowed(
   const crops = previews.filter(view => view.crop);
   const sourceCrops = crops.filter(view => view.role === 'source' && view.assetId === source.id);
   const resultCrops = crops.filter(view => view.role === 'candidate' && view.assetId === resultFull.assetId);
-  if (crops.length !== sourceCrops.length + resultCrops.length) return false;
+  if (sourceCrops.length !== resultCrops.length || crops.length !== sourceCrops.length + resultCrops.length
+    || sourceCrops.length > GENERAL_IMAGE_VERIFICATION_REGIONS_PER_CALL) return false;
   const regionKey = (crop: NonNullable<GeneralImagePreview['crop']>) =>
     `${crop.x}/${crop.y}/${crop.width}/${crop.height}/${crop.sourceWidth}/${crop.sourceHeight}`;
   const resultRegions = new Set(resultCrops.map(view => regionKey(view.crop!)));
-  if (resultRegions.size !== resultCrops.length) return false;
-  // Cross-grid drafts (e.g. framing/upscale) cannot pair identical (x, y) coordinates across source and candidate;
-  // admit candidate-only native detail crops when every candidate crop's native grid differs from the source grid.
-  if (sourceCrops.length === 0 && resultCrops.length > 0) {
-    const firstCrop = resultCrops[0]!.crop!;
-    const crossGrid = firstCrop.sourceWidth !== source.width || firstCrop.sourceHeight !== source.height;
-    return crossGrid
-      && resultCrops.length <= GENERAL_IMAGE_VERIFICATION_MAX_REGIONS
-      && resultCrops.every(({ crop }) => crop !== undefined && crop.zoom === undefined
-        && crop.sourceWidth === firstCrop.sourceWidth && crop.sourceHeight === firstCrop.sourceHeight
-        && overviewMatches(resultFull, { width: crop.sourceWidth, height: crop.sourceHeight }));
-  }
-  const maxPairs = generalImageVerificationMaxCropPairs(references.length > 0);
-  if (sourceCrops.length !== resultCrops.length || sourceCrops.length > maxPairs) return false;
-  return sourceCrops.every(({ crop }) => crop?.zoom === undefined
+  return resultRegions.size === resultCrops.length && sourceCrops.every(({ crop }) => crop?.zoom === undefined
     && crop?.sourceWidth === source.width && crop.sourceHeight === source.height && resultRegions.delete(regionKey(crop)))
     && resultCrops.every(({ crop }) => crop?.zoom === undefined && overviewMatches(resultFull, { width: crop!.sourceWidth, height: crop!.sourceHeight }));
 }
@@ -166,8 +133,8 @@ export const GENERAL_IMAGE_VERIFIER_CALIBRATION: GeneralImageVerifierCalibration
   'overlay/product-faithful': { matched: 29, consensus: 29 },
 });
 
-export function generalImageVerificationScopeKey(_goal: string, _userDirections: readonly string[]): string {
-  return 'general';
+export function generalImageVerificationScopeKey(goal: string, userDirections: readonly string[]): string {
+  return [...requestContract(goal, userDirections).families].sort().join('+') || 'general';
 }
 
 export function generalImageVerificationFindings(
@@ -209,127 +176,4 @@ export function reconcileBoundedVerification(
       ? { verdict: 'revise' as const, summary: issues[0]!, metRequirementIds: [] } : {}),
     issues: [...new Set([...verdict.issues, ...issues])],
   };
-}
-
-export interface GeneralImageSingleTurnReviewResult {
-  readonly critique: Extract<GeneralImageProposal, { kind: 'critique' }>;
-  readonly checks: readonly GeneralImageVerificationCheck[];
-  readonly notes: readonly string[];
-  readonly gatingIssues: readonly string[];
-  readonly fastFailed: boolean;
-  readonly advisoryOnly: boolean;
-}
-
-function formatVerificationIssue(check: GeneralImageVerificationCheck): string {
-  if (!check.defect) return check.observation;
-  const { x, y, width, height } = check.defect;
-  const pct = (value: number) => `${Math.round(value * 100)}%`;
-  return `${check.observation} (defect box x ${pct(x)}–${pct(x + width)}, y ${pct(y)}–${pct(y + height)})`;
-}
-
-/**
- * Synthesizes a single-turn review critique from deterministic host checks plus one visual verification turn.
- * Measured failures and calibrated gating failures drive revise; uncalibrated advisory failures withhold Ready as
- * keepable advice without triggering uncalibrated repair gates; Ready requires every check to pass.
- */
-export function synthesizeSingleTurnVerificationCritique(input: Readonly<{
-  measuredChecks: readonly GeneralImageVerificationCheck[];
-  modelChecks: readonly GeneralImageVerificationCheck[];
-  scope: string;
-  visualRequirementIds: readonly string[];
-  calibration?: GeneralImageVerifierCalibration;
-  findings?: ReturnType<typeof generalImageVerificationFindings>;
-}>): GeneralImageSingleTurnReviewResult {
-  const { measuredChecks, modelChecks, scope, visualRequirementIds, calibration } = input;
-  const measuredFails = measuredChecks.filter(check => check.result === 'fail');
-  const allChecks = Object.freeze([...measuredChecks, ...modelChecks]);
-  const preservationChecks = Object.freeze(allChecks.map(({ id, result, observation }) => Object.freeze({ id, result, observation })));
-
-  if (measuredFails.length > 0) {
-    const gatingIssues = Object.freeze([...new Set(measuredFails.map(formatVerificationIssue))]);
-    return Object.freeze({
-      fastFailed: true,
-      advisoryOnly: false,
-      checks: allChecks,
-      notes: Object.freeze([]),
-      gatingIssues,
-      critique: Object.freeze({
-        kind: 'critique' as const,
-        verdict: 'revise' as const,
-        summary: measuredFails[0]!.observation,
-        issues: gatingIssues,
-        metRequirementIds: Object.freeze([]),
-        unmetRequirementIds: Object.freeze([...visualRequirementIds]),
-        preservationChecks,
-      }),
-    });
-  }
-
-  const findings = input.findings ?? generalImageVerificationFindings(modelChecks, scope, calibration);
-  const gatingFails = findings.gating.filter(check => check.result === 'fail');
-  const gatingUnclear = findings.gating.filter(check => check.result === 'unclear');
-  const advisoryNonPass = findings.advisory.filter(check => check.result !== 'pass');
-  const notes = Object.freeze([...new Set([
-    ...advisoryNonPass.map(formatVerificationIssue),
-    ...gatingUnclear.map(formatVerificationIssue),
-  ])]);
-  const gatingIssues = Object.freeze([...new Set(gatingFails.map(formatVerificationIssue))]);
-
-  if (gatingFails.length > 0) {
-    return Object.freeze({
-      fastFailed: false,
-      advisoryOnly: false,
-      checks: allChecks,
-      notes,
-      gatingIssues,
-      critique: Object.freeze({
-        kind: 'critique' as const,
-        verdict: 'revise' as const,
-        summary: gatingFails[0]!.observation,
-        issues: gatingIssues,
-        metRequirementIds: Object.freeze([]),
-        unmetRequirementIds: Object.freeze([...visualRequirementIds]),
-        preservationChecks,
-      }),
-    });
-  }
-
-  if (gatingUnclear.length > 0 || advisoryNonPass.length > 0) {
-    const first = gatingUnclear[0] ?? advisoryNonPass[0]!;
-    return Object.freeze({
-      fastFailed: false,
-      advisoryOnly: gatingUnclear.length === 0,
-      checks: allChecks,
-      notes,
-      gatingIssues: Object.freeze([]),
-      critique: Object.freeze({
-        kind: 'critique' as const,
-        verdict: 'uncertain' as const,
-        uncertainReason: 'insufficient-evidence' as const,
-        summary: first.observation,
-        issues: notes,
-        metRequirementIds: Object.freeze([]),
-        unmetRequirementIds: Object.freeze([...visualRequirementIds]),
-        preservationChecks,
-      }),
-    });
-  }
-
-  const summary = allChecks[0]?.observation ?? 'Verified against every open check.';
-  return Object.freeze({
-    fastFailed: false,
-    advisoryOnly: false,
-    checks: allChecks,
-    notes: Object.freeze([]),
-    gatingIssues: Object.freeze([]),
-    critique: Object.freeze({
-      kind: 'critique' as const,
-      verdict: 'accept' as const,
-      summary,
-      issues: Object.freeze([]),
-      metRequirementIds: Object.freeze([...visualRequirementIds]),
-      unmetRequirementIds: Object.freeze([]),
-      preservationChecks,
-    }),
-  });
 }

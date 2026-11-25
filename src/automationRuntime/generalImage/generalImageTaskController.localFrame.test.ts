@@ -93,10 +93,15 @@ describe('local photo framing', () => {
     controller.dispose();
   });
 
-  it('delivers the verified deterministic frame without invoking a legacy critic turn when sharing is allowed', async () => {
+  it('reviews the device frame with one ordinary critic turn when sharing is allowed', async () => {
     const { controller, worker, start, publish } = fixture();
     await start(framing, photo(), false, true);
-    expect(worker.propose).not.toHaveBeenCalled();
+    expect(worker.propose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      role: 'critic', shareEvidence: true, imageServicesAllowed: false, remainingInspections: 0,
+      assignmentId: expect.any(String), assignmentAllowanceMicros: 0,
+      routing: { route: 'critic', reason: 'critic' },
+      previews: expect.arrayContaining([expect.objectContaining({ role: 'source' }), expect.objectContaining({ role: 'candidate' })]),
+    }), expect.any(AbortSignal));
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ review: 'accepted' }], delivery: { basis: 'accepted' } });
     expect(publish).not.toHaveBeenCalled();
     controller.dispose();

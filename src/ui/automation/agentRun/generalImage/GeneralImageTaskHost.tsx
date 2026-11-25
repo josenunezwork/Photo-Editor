@@ -139,7 +139,9 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       // finding ends the task instead of buying another critic cycle (delivered 11 of 12 live, no hard-check failure).
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
+      const plannerDifficultyTrigger = import.meta.env.VITE_GENERAL_IMAGE_PLANNER_DIFFICULTY_TRIGGER === 'true';
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
+        plannerDifficultyTrigger, boundedVerifier: import.meta.env.DEV && import.meta.env.VITE_GENERAL_IMAGE_BOUNDED_VERIFIER === 'true',
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };

@@ -8,6 +8,7 @@ import type { EvalTaskDefinition, JudgeCheckVerdict, OutsideChangeReport } from 
 
 const VERIFIED_OUTSIDE_CHECKS: Readonly<Record<string, string>> = {
   'E01-blue-corner-logo': 'check-3',
+  'L-glass-easy': 'check-3',
 };
 
 export function hasExactOutsideRgb(task: EvalTaskDefinition, outside: OutsideChangeReport | null | undefined): boolean {

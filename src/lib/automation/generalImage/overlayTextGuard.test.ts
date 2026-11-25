@@ -1,9 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
   findDisallowedPostEditUnmixCall,
+  requiresOverlayTextRestoration,
 } from './overlayTextGuard';
+import { requestContract } from './requestContract';
 
 describe('overlayTextGuard', () => {
+  it('applies restoration only to overlay removal on the retained image', () => {
+    for (const goal of ['Remove the red promotional text.', 'Erase the diagonal watermark across the mailbox.']) {
+      expect(requiresOverlayTextRestoration(requestContract(goal))).toBe(true);
+    }
+    for (const goal of [
+      'Remove the white background.',
+      'Make the locker dark blue.',
+      'Remove the text from the mailbox door without changing the door seams.',
+      'Replace the backdrop with white and remove the caption.',
+    ]) {
+      expect(requiresOverlayTextRestoration(requestContract(goal))).toBe(false);
+    }
+    expect(requiresOverlayTextRestoration(requestContract('Remove the text from the photo of the mailbox door.'))).toBe(true);
+  });
+
   it('allows unmix_overlay_text with mode="plates" and base_rgba set to the edited result', () => {
     const ok = [
       'def edit(images, context):',

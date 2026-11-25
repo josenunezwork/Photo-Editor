@@ -105,13 +105,6 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           last.areaOrigin = last.areaOrigin === 'engine' ? 'engine' : stepAreaOrigin;
           last.isPaidImageCandidate = stepIsPaidImageCandidate;
           last.isGenerativeDerived = stepIsGenerativeDerived;
-        } else if (
-          last.candidate.layerProgram === true
-          && candidate.layerProgram === true
-          && last.candidate.reviewRevision !== candidate.reviewRevision
-        ) {
-          steps.push({ candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived });
-          selected = steps.length;
         } else {
           steps[steps.length - 1] = { candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived };
           selected = steps.length;
@@ -178,8 +171,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const waitingForInput = !pending && !publishing && !kept && view.phase === 'needs-input' && view.question !== null;
     const activeWorking = !kept && !stoppedByKeep && ['planning', 'experimenting', 'reviewing'].includes(view.phase);
     const activeStopped = !kept && !stoppedByKeep && !pending && !publishing && view.phase === 'stopped';
-    const fallback = !activeRefreshing && !waitingForInput && !activeWorking && !activeStopped && steps.length > 0
-      && (step?.owner !== active || !view.selectedCandidateId || ((view.phase === 'failed' || view.phase === 'unsupported') && notice === COPY.unsupported));
+    const fallback = !activeRefreshing && !waitingForInput && !activeWorking && !activeStopped && steps.length > 0 && (step?.owner !== active || !view.selectedCandidateId);
     const candidate = !activeRefreshing && step ? { ...step.candidate, pixels: step.candidate.pixels, measurement: { ...step.candidate.measurement, changedPixels: step.strength === 1 ? changed(step.candidate.pixels, step) : step.strength === 0 ? changed(original!.assets.find(asset => asset.role === 'source')!) : Math.max(1, step.candidate.measurement.changedPixels) } } : null;
     const originalCandidate = selected === 0 && steps.length > 0 && original ? { ...steps[0]!.candidate, id: 'followup-original', pixels: original.assets.find(asset => asset.role === 'source')!, measurement: { ...steps[0]!.candidate.measurement, changedPixels: changed(original.assets.find(asset => asset.role === 'source')!) } } : null;
     const showing = candidate ?? originalCandidate;
@@ -240,31 +232,6 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const imageRemainder = original.maxImageCostMicros - priorImageMicros - view.imageCostMicros;
     const modelRemainder = original.maxModelCostMicros - spentModel - view.modelCostMicros;
     if (passes >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || imageRemainder < 0 || modelRemainder < minimumModelCostMicros) { notice = COPY.limit; emit(); return; }
-    const canLayerProgramDiff =
-      !kept
-      && action.kind === 'refine'
-      && step !== null
-      && step.owner === active
-      && step.strength === 1
-      && selected === steps.length
-      && step.candidate.layerProgram === true
-      && view.layerProgram != null;
-    if (canLayerProgramDiff) {
-      pending = true; notice = null; const ticket = ++generation; const prevCandidateId = step.candidate.id;
-      passes += 1; request = words; stoppedByKeep = false; emit();
-      try {
-        await active.correct(words);
-        if (disposed || ticket !== generation) return;
-        const next = active.getSnapshot();
-        if (next.phase === 'needs-input' && next.question !== null) notice = null;
-        else if (next.phase === 'stopped') notice = null;
-        else if (next.phase === 'failed' || next.phase === 'unsupported' || !next.candidates.some(item => item.id !== prevCandidateId && item.hardChecks === 'passed')) {
-          notice = COPY.unsupported;
-        }
-      } catch { if (!disposed && ticket === generation) notice = COPY.unsupported; }
-      finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
-      return;
-    }
     const replanFrame = !kept && step?.candidate.operationPlan === true && step.candidate.frame !== undefined;
     const nextRequest = replanFrame && action.kind !== 'retry'
       ? COPY.replanFrame(step.request, words)
