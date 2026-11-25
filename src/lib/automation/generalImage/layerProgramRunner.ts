@@ -7,6 +7,7 @@ import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTr
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import type {
   AdjustmentNodeValue,
@@ -96,6 +97,10 @@ export interface LayerProgramExecutionResult {
   readonly traces: readonly LayerExecutionTrace[];
   readonly reframeFromCache: boolean;
   readonly reframeFrame: GeneralImageRetainedFrame | null;
+  /** Snapshot immediately before `program.reframe` on the source grid (null when `program.reframe === null`). */
+  readonly preReframeRaster?: Raster | null;
+  /** Snapshot immediately after `program.reframe` on the output grid (null when `program.reframe === null`). */
+  readonly postReframeRaster?: Raster | null;
   readonly retainedPatches: readonly RetainedProgramPatchLayer[];
   readonly retainedAdjustments: readonly RetainedProgramAdjustmentLayer[];
   readonly aborted: boolean;
@@ -464,13 +469,13 @@ export function applyLayerReframe(
   const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
   const box = subjectBox ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
 
-  const limitingEdge = outputSize.width / box.width <= outputSize.height / box.height
-    ? outputSize.width
-    : outputSize.height;
+  const requestedLimitingEdge = requestedSize.width / box.width <= requestedSize.height / box.height
+    ? requestedSize.width
+    : requestedSize.height;
   const margin = reframe.margin !== null
     ? reframe.margin
     : reframe.marginPixels !== null
-      ? Math.min(0.45, Math.max(0, reframe.marginPixels / Math.max(1, limitingEdge)))
+      ? Math.min(0.45, Math.max(0, reframe.marginPixels / Math.max(1, requestedLimitingEdge)))
       : 0.075;
   const availW = Math.max(1, outputSize.width * (1 - 2 * margin));
   const availH = Math.max(1, outputSize.height * (1 - 2 * margin));
@@ -575,6 +580,30 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const retainedAdjustments: RetainedProgramAdjustmentLayer[] = [];
 
   const isStale = () => Boolean(signal?.aborted) || (isSteerEpochCurrent !== undefined && !isSteerEpochCurrent(program.steerEpoch));
+  const totalPartialSteps = program.pre.length + (program.reframe ? 1 : 0) + program.post.length;
+  let completedSteps = 0;
+  const emitStepPartial = (layerId: string, raster: Raster) => {
+    const stepIndex = completedSteps;
+    completedSteps += 1;
+    if (target !== 'preview' || !input.onPartialPreview) return;
+    const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
+    if (!encoded) return;
+    emitFencedPartialPreview(
+      input.onPartialPreview,
+      {
+        layerId,
+        steerEpoch: program.steerEpoch,
+        index: stepIndex,
+        total: totalPartialSteps,
+        pixels: encoded,
+      },
+      {
+        expectedSize: { width: raster.width, height: raster.height },
+        signal,
+        isSteerEpochCurrent,
+      },
+    );
+  };
 
   const runLayerList = async (
     layers: readonly Layer[],
@@ -638,13 +667,18 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         cacheHits += 1;
         current = cached;
         parentDigest = outputDigest;
+        emitStepPartial(layer.id, current);
         continue;
       }
 
       cacheMisses += 1;
       let next: Raster;
       let changedPixels: number;
-      if (layer.kind === 'adjust') {
+      if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0) {
+        // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
+        next = current;
+        changedPixels = 0;
+      } else if (layer.kind === 'adjust') {
         next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else {
@@ -702,6 +736,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }));
       current = next;
       parentDigest = outputDigest;
+      emitStepPartial(layer.id, current);
     }
     return true;
   };
@@ -725,6 +760,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
 
   let reframeFromCache = false;
   let reframeFrame: GeneralImageRetainedFrame | null = null;
+  let preReframeRaster: Raster | null = null;
+  let postReframeRaster: Raster | null = null;
   if (program.reframe !== null) {
     if (isStale()) {
       return Object.freeze({
@@ -737,12 +774,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         traces: Object.freeze(traces),
         reframeFromCache: false,
         reframeFrame: null,
+        preReframeRaster: null,
+        postReframeRaster: null,
         retainedPatches: Object.freeze(retainedPatches),
         retainedAdjustments: Object.freeze(retainedAdjustments),
         aborted: true,
       });
     }
     const preReframe = current;
+    preReframeRaster = Object.freeze({ width: preReframe.width, height: preReframe.height, data: preReframe.data.slice() });
     const subjectMatte = program.reframe.kind === 'frame' && program.reframe.subject
       ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
       : null;
@@ -766,6 +806,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
     }
+    postReframeRaster = Object.freeze({ width: current.width, height: current.height, data: current.data.slice() });
+    emitStepPartial('__reframe__', current);
   }
 
   if (program.post.length > 0) {
@@ -783,6 +825,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         traces: Object.freeze(traces),
         reframeFromCache,
         reframeFrame,
+        preReframeRaster,
+        postReframeRaster,
         retainedPatches: Object.freeze(retainedPatches),
         retainedAdjustments: Object.freeze(retainedAdjustments),
         aborted: true,
@@ -800,6 +844,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     traces: Object.freeze(traces),
     reframeFromCache,
     reframeFrame,
+    preReframeRaster,
+    postReframeRaster,
     retainedPatches: Object.freeze(retainedPatches),
     retainedAdjustments: Object.freeze(retainedAdjustments),
     aborted: false,

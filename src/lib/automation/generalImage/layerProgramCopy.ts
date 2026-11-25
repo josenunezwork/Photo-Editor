@@ -3,6 +3,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   planTitle: 'What Ask is doing',
   verdictClean: 'Ready to keep',
   verdictLook: 'Have a look before keeping',
+  lookExplanation: 'An advisory check flagged something worth inspecting, so Ask didn’t redo the edit on its own. Keep this draft as it is or choose “Try fixing this” below.',
+  repairDoubtAction: 'Try fixing this',
   verdictPartial: 'Best draft so far',
   verdictChecking: 'Checking the draft…',
   doubtsHeading: 'Worth checking',
@@ -24,4 +26,6 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   draftReadyOnArrival: 'Draft ready to keep while the final check finishes.',
   steeredStaleIgnored: 'Ignored an older check after your latest change.',
   doubtLocationCue: (index: number) => `Area ${index}`,
+  steerHeading: 'Fine-tune',
+  steerClearDoubtFocus: 'Hide area highlight',
 });

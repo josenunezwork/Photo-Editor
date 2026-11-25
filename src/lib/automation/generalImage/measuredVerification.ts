@@ -14,6 +14,7 @@ import type {
 } from './layerProgramTypes';
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
+import { generalImageFramePreviewSize } from './framing';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
 /** Canonical `0..10000` normalized grid extent shared by SceneModel, mark removal, and Doubt boxes. */
@@ -354,14 +355,20 @@ export interface OutsideMatteMeasurement {
   readonly box: PixelRect | null;
 }
 
-/** Measures byte differences outside the union of resolved mattes on same-grid rasters. */
+/** Measures byte differences outside the union of resolved mattes (and outside userPermissionMask when supplied) on same-grid rasters. */
 export function measureOutsideMatteViolation(
   before: Raster,
   after: Raster,
   mattes: readonly ResolvedMatte[],
   tolerance = 0,
+  userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null,
 ): OutsideMatteMeasurement {
-  if (before.width !== after.width || before.height !== after.height || mattes.length === 0) {
+  const hasPermission =
+    userPermissionMask != null
+    && userPermissionMask.size.width === before.width
+    && userPermissionMask.size.height === before.height
+    && userPermissionMask.alpha.length === before.width * before.height;
+  if (before.width !== after.width || before.height !== after.height || (mattes.length === 0 && !hasPermission)) {
     return Object.freeze({ violatedPixels: 0, maxDelta: 0, box: null });
   }
   const { width, height } = before;
@@ -380,13 +387,17 @@ export function measureOutsideMatteViolation(
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      let allowed = false;
+      const idx = row + x;
+      let allowed = mattes.length === 0;
       for (let m = 0; m < mattes.length; m += 1) {
         const matte = mattes[m]!;
         if (sampleResolvedMatteBuffer(matte.alpha, matte.roi, x, y, width, height) > 0) {
           allowed = true;
           break;
         }
+      }
+      if (hasPermission && userPermissionMask!.alpha[idx] === 0) {
+        allowed = false;
       }
       if (allowed) continue;
       const o = (row + x) * 4;
@@ -639,9 +650,14 @@ export function measureFrameMarginsCheck(
   after: Raster,
   reframe: Extract<ReframeSpec, { kind: 'frame' }>,
   suppliedSubjectBox?: PixelRect | null,
+  requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
 ): FrameMarginsMeasurement {
+  const previewScale =
+    requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0
+      ? Math.min(after.width / requestedOutputSize.width, after.height / requestedOutputSize.height)
+      : 1;
   const requestedMinPx = reframe.marginPixels !== null
-    ? reframe.marginPixels
+    ? Math.round(reframe.marginPixels * previewScale)
     : reframe.margin !== null
       ? Math.round(reframe.margin * Math.min(after.width, after.height))
       : null;
@@ -702,11 +718,19 @@ export interface ProgramMeasuredVerificationInput {
   readonly program: LayerProgram;
   readonly before: Raster;
   readonly after: Raster;
-  /** Resolved mattes on the same grid as `before`/`after` for same-grid `pre` or `post` verification. */
+  /** Optional intermediate raster right after `program.pre` and before `program.reframe` on the source grid. */
+  readonly preReframe?: Raster | null;
+  /** Optional intermediate raster right after `program.reframe` and before `program.post` on the output grid. */
+  readonly postReframe?: Raster | null;
+  /** Resolved mattes on the source grid for `pre` (or all layers when `program.reframe === null`). */
   readonly mattes?: readonly ProgramMeasuredLayerInput[];
+  /** Resolved mattes on the output grid for `post` layers when `program.reframe !== null`. */
+  readonly postMattes?: readonly ProgramMeasuredLayerInput[];
+  /** Optional user-drawn permission mask on the source grid (`alpha8`); pixels with alpha === 0 must never change. */
+  readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
   /** Native requested output size when `after` is a working preview of a reframed program. */
   readonly requestedOutputSize?: Readonly<{ width: number; height: number }> | null;
-  /** Optional binary person mask on the same grid as `before`/`after` for fail-closed person protection. */
+  /** Optional binary person mask on the same grid as `before`/`preReframe` for fail-closed person protection. */
   readonly personMask?: Uint8Array | null;
   /** Optional subject box in `after` coordinates for framing margin checks. */
   readonly subjectBoxAfter?: PixelRect | null;
@@ -735,14 +759,11 @@ function expectedReframeSize(
   reframe: ReframeSpec,
   requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
 ): Readonly<{ width: number; height: number }> | null {
-  if (requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0) {
-    return requestedOutputSize;
-  }
   if (reframe.width > 0 && reframe.height > 0) {
     return { width: reframe.width, height: reframe.height };
   }
   if (reframe.kind === 'frame' && reframe.square) {
-    const side = Math.min(before.width, before.height);
+    const side = Math.max(before.width, before.height);
     return { width: side, height: side };
   }
   if (reframe.kind === 'upscale' && reframe.scale > 0) {
@@ -750,6 +771,9 @@ function expectedReframeSize(
       width: Math.max(1, Math.round(before.width * reframe.scale)),
       height: Math.max(1, Math.round(before.height * reframe.scale)),
     };
+  }
+  if (requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0) {
+    return requestedOutputSize;
   }
   return null;
 }
@@ -770,6 +794,20 @@ export function evaluateProgramMeasuredChecks(
   const matteEntries = input.mattes ?? [];
   const matteByLayer = new Map(matteEntries.map(entry => [entry.layerId, entry]));
   const allLayers = [...program.pre, ...program.post];
+  const preLayerIds = new Set(program.pre.map(layer => layer.id));
+  const postLayerIds = new Set(program.post.map(layer => layer.id));
+
+  const preAfter: Raster | null = program.reframe !== null ? (input.preReframe ?? null) : after;
+  const preSameGrid = preAfter !== null && before.width === preAfter.width && before.height === preAfter.height;
+  const preLayers: readonly Layer[] = program.reframe !== null ? program.pre : allLayers;
+  const preMattes = program.reframe !== null
+    ? matteEntries.filter(entry => preLayerIds.has(entry.layerId))
+    : matteEntries;
+
+  const postBefore: Raster | null = program.reframe !== null ? (input.postReframe ?? null) : null;
+  const postSameGrid = postBefore !== null && postBefore.width === after.width && postBefore.height === after.height;
+  const postMattes = input.postMattes ?? matteEntries.filter(entry => postLayerIds.has(entry.layerId));
+  const postMatteByLayer = new Map(postMattes.map(entry => [entry.layerId, entry]));
 
   const markPass = (checkId: string) => {
     if (!failed.has(checkId)) passed.add(checkId);
@@ -780,18 +818,25 @@ export function evaluateProgramMeasuredChecks(
     doubts.push(Object.freeze(doubt));
   };
 
-  // 1. Outside-matte equality on same-grid programs with resolved mattes.
+  // 1. Outside-matte equality (source grid for `pre`/unreframed + output grid for reframed `post`), enforcing `userPermissionMask`.
   let outsideMatte: OutsideMatteMeasurement | null = null;
-  if (sameGrid && matteEntries.length > 0 && program.reframe === null) {
-    outsideMatte = measureOutsideMatteViolation(before, after, matteEntries.map(entry => entry.matte), 0);
+  if (preSameGrid && (preMattes.length > 0 || input.userPermissionMask != null)) {
+    outsideMatte = measureOutsideMatteViolation(
+      before,
+      preAfter!,
+      preMattes.map(entry => entry.matte),
+      0,
+      input.userPermissionMask,
+    );
     for (const check of checks) {
       if (check.kind !== 'outside-matte-exact') continue;
+      if (program.reframe !== null && !preLayerIds.has(check.layerId)) continue;
       if (outsideMatte.violatedPixels > 0) {
         markFail(check.id, {
           layerId: check.layerId,
           primitive: 'protected-detail',
           about: 'where',
-          box: outsideMatte.box ? pixelRectToNormRect(outsideMatte.box, after.width, after.height) : null,
+          box: outsideMatte.box ? pixelRectToNormRect(outsideMatte.box, preAfter!.width, preAfter!.height) : null,
           from: 'measured',
           gating: true,
           note: `Measured ${outsideMatte.violatedPixels} changed pixel(s) outside the layer matte (max delta ${outsideMatte.maxDelta}/255).`,
@@ -801,20 +846,43 @@ export function evaluateProgramMeasuredChecks(
       }
     }
   }
+  if (program.reframe !== null && postSameGrid && postMattes.length > 0) {
+    const postOutside = measureOutsideMatteViolation(postBefore!, after, postMattes.map(entry => entry.matte), 0);
+    if (outsideMatte === null || postOutside.violatedPixels > outsideMatte.violatedPixels) {
+      outsideMatte = postOutside;
+    }
+    for (const check of checks) {
+      if (check.kind !== 'outside-matte-exact' || !postLayerIds.has(check.layerId)) continue;
+      if (postOutside.violatedPixels > 0) {
+        markFail(check.id, {
+          layerId: check.layerId,
+          primitive: 'protected-detail',
+          about: 'where',
+          box: postOutside.box ? pixelRectToNormRect(postOutside.box, after.width, after.height) : null,
+          from: 'measured',
+          gating: true,
+          note: `Measured ${postOutside.violatedPixels} changed pixel(s) outside the post-reframe layer matte (max delta ${postOutside.maxDelta}/255).`,
+        });
+      } else {
+        markPass(check.id);
+      }
+    }
+  }
 
-  // 2. Fail-closed person protection when a person mask is supplied on a same-grid edit.
+  // 2. Fail-closed person protection when a person mask is supplied on the source grid (`before -> preAfter`).
   let personProtection: OutsideMatteMeasurement | null = null;
-  if (sameGrid && input.personMask) {
-    const allowedPersonMattes = matteEntries.filter(entry => entry.targetsPerson).map(entry => entry.matte);
-    personProtection = measurePersonProtectionViolation(before, after, input.personMask, allowedPersonMattes);
+  if (preSameGrid && input.personMask) {
+    const allowedPersonMattes = preMattes.filter(entry => entry.targetsPerson).map(entry => entry.matte);
+    personProtection = measurePersonProtectionViolation(before, preAfter!, input.personMask, allowedPersonMattes);
     for (const check of checks) {
       if (check.kind !== 'person-protected') continue;
+      if (program.reframe !== null && !preLayerIds.has(check.layerId)) continue;
       if (personProtection.violatedPixels > 0) {
         markFail(check.id, {
           layerId: check.layerId,
           primitive: 'protected-detail',
           about: 'where',
-          box: personProtection.box ? pixelRectToNormRect(personProtection.box, after.width, after.height) : null,
+          box: personProtection.box ? pixelRectToNormRect(personProtection.box, preAfter!.width, preAfter!.height) : null,
           from: 'measured',
           gating: true,
           note: `Measured ${personProtection.violatedPixels} changed pixel(s) inside the protected person mask (max delta ${personProtection.maxDelta}/255).`,
@@ -825,14 +893,19 @@ export function evaluateProgramMeasuredChecks(
     }
   }
 
-  // 3. Per-layer effect-present check (catches zero-change no-ops and skipped-target mattes).
+  // 3. Per-layer effect-present check (catches zero-change no-ops and skipped-target mattes on both `pre` and `post`).
   const layerEffects: Record<string, LayerEffectMeasurement> = {};
-  if (sameGrid && program.reframe === null) {
-    for (const layer of allLayers) {
+  const checkLayerEffects = (
+    stageBefore: Raster,
+    stageAfter: Raster,
+    layers: readonly Layer[],
+    lookup: ReadonlyMap<string, ProgramMeasuredLayerInput>,
+  ) => {
+    for (const layer of layers) {
       const checkId = `${layer.id}:effect-present`;
-      const entry = matteByLayer.get(layer.id);
+      const entry = lookup.get(layer.id);
       if (entry) {
-        const effect = measureLayerEffectPresent(before, after, entry.matte);
+        const effect = measureLayerEffectPresent(stageBefore, stageAfter, entry.matte);
         layerEffects[layer.id] = effect;
         // When a matte is coarse/box-assisted (`reliable === false`), fast-fail only on exact zero-change no-ops
         // so valid small mark removals inside a larger box do not trigger false fast-fails.
@@ -844,7 +917,7 @@ export function evaluateProgramMeasuredChecks(
             layerId: layer.id,
             primitive: 'edit-effect',
             about: 'what',
-            box: pixelRectToNormRect(effect.unchangedBox ?? entry.matte.roi, after.width, after.height),
+            box: pixelRectToNormRect(effect.unchangedBox ?? entry.matte.roi, stageAfter.width, stageAfter.height),
             from: 'measured',
             gating: true,
             note: effect.changedPixels === 0
@@ -856,14 +929,14 @@ export function evaluateProgramMeasuredChecks(
         }
       }
     }
-    // If no mattes were provided but there is at least one layer on a same-grid edit, detect a whole-frame byte-identical no-op.
-    if (matteEntries.length === 0 && allLayers.length > 0 && before.data.length === after.data.length) {
+    // If no mattes were provided but there is at least one layer on a same-grid stage, detect a whole-frame byte-identical no-op.
+    if (lookup.size === 0 && layers.length > 0 && stageBefore.data.length === stageAfter.data.length) {
       let identical = true;
-      for (let i = 0; i < before.data.length; i += 1) {
-        if (before.data[i] !== after.data[i]) { identical = false; break; }
+      for (let i = 0; i < stageBefore.data.length; i += 1) {
+        if (stageBefore.data[i] !== stageAfter.data[i]) { identical = false; break; }
       }
       if (identical) {
-        const first = allLayers[0]!;
+        const first = layers[0]!;
         markFail(`${first.id}:effect-present`, {
           layerId: first.id,
           primitive: 'edit-effect',
@@ -875,7 +948,14 @@ export function evaluateProgramMeasuredChecks(
         });
       }
     }
+  };
+  if (preSameGrid && preLayers.length > 0) {
+    checkLayerEffects(before, preAfter!, preLayers, matteByLayer);
   }
+  if (program.reframe !== null && postSameGrid && program.post.length > 0) {
+    checkLayerEffects(postBefore!, after, program.post, postMatteByLayer);
+  }
+  void sameGrid;
 
   // 4. Reframe deterministic checks: exact output size, margins/padding, and residual vertical tilt.
   let outputSizeMatch: boolean | null = null;
@@ -890,8 +970,16 @@ export function evaluateProgramMeasuredChecks(
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
 
     if (expected) {
-      outputSizeMatch = actualWidth === expected.width && actualHeight === expected.height;
+      const expectedPreview = input.requestedOutputSize
+        ? (generalImageFramePreviewSize(expected) ?? expected)
+        : expected;
+      const previewMatches =
+        (after.width === expectedPreview.width && after.height === expectedPreview.height)
+        || (after.width === expected.width && after.height === expected.height);
+      outputSizeMatch = actualWidth === expected.width && actualHeight === expected.height && previewMatches;
       if (!outputSizeMatch) {
+        const reportedW = actualWidth === expected.width && actualHeight === expected.height ? after.width : actualWidth;
+        const reportedH = actualWidth === expected.width && actualHeight === expected.height ? after.height : actualHeight;
         markFail(sizeCheckId, {
           layerId: REFRAME_LAYER_ID,
           primitive: 'composition',
@@ -899,7 +987,7 @@ export function evaluateProgramMeasuredChecks(
           box: null,
           from: 'measured',
           gating: true,
-          note: `Measured output size is ${actualWidth} × ${actualHeight} px instead of the requested ${expected.width} × ${expected.height} px.`,
+          note: `Measured output size is ${reportedW} × ${reportedH} px instead of the requested ${expected.width} × ${expected.height} px.`,
         });
       } else {
         markPass(sizeCheckId);
@@ -924,7 +1012,7 @@ export function evaluateProgramMeasuredChecks(
           });
         }
       }
-      margins = measureFrameMarginsCheck(after, reframe, input.subjectBoxAfter);
+      margins = measureFrameMarginsCheck(after, reframe, input.subjectBoxAfter, input.requestedOutputSize);
       if (!margins.ok) {
         marginFailed = true;
         markFail(marginCheckId, {

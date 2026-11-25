@@ -1,8 +1,8 @@
 /**
- * Deterministic identity gate for generated deliverables (pure, CPU only): hard-blocks obvious failures, namely
- * product hue drift, product lettering loss (measurement-only by default), and person damage. Reuses collateralGate.ts
- * for colour science, blur, erosion, dilation and Canny edges, while keeping parity with eval/pool/identity_score.py
- * for product/lettering metrics and golden fixtures.
+ * Deterministic identity gate for generated deliverables (pure, CPU only): hard-blocks person damage while keeping
+ * product hue and product lettering as measurement-only telemetry (outside-matte equality is enforced by LayerProgram
+ * arithmetic; see final-design §1.2). Reuses collateralGate.ts for colour science, blur, erosion, dilation and Canny
+ * edges, while keeping parity with eval/pool/identity_score.py for product/lettering metrics and golden fixtures.
  *
  * Person protection (v2). Every detected person is checked independently across their entire mask with one strict
  * local-tile budget (no head/body split, so pose, rotation, hats, raised arms and crops never loosen checks on real
@@ -76,11 +76,6 @@ export const IDENTITY_GATE_MIN_PROTECTED_PRODUCT_PX = 64;
  */
 export const IDENTITY_GATE_THRESHOLDS = Object.freeze({
   productHueDeP95: 5,
-  productHueAchromaticDeP95: 12,
-  productHueAchromaticMaxSrcChroma: 4,
-  productHueAchromaticMaxCandChroma: 5,
-  productHueAchromaticMaxDeMedian: 6,
-  productHueAchromaticMinSsim: 0.6,
   productLetteringEdgeF1: 0.9945,
   personSsim: 0.6,
   personDeP95: 15,
@@ -116,8 +111,8 @@ export const IDENTITY_GATE_REASONS = Object.freeze({
   personChanged: 'person appearance changed',
   collateralStrong: 'unexpected changes outside the edited area',
 });
-/** Rules that can fail an image; product-lettering is measured only (see the header). */
-export const IDENTITY_GATE_HARD_RULES = Object.freeze({ productHue: true, productLettering: false, personIdentity: true });
+/** Rules that can fail an image; only person-identity is a hard veto (product-hue and product-lettering are measurement-only). */
+export const IDENTITY_GATE_HARD_RULES = Object.freeze({ productHue: false, productLettering: false, personIdentity: true });
 /** collateralGate strong findings that fail the image when the caller passes collateral regions. */
 export const IDENTITY_GATE_COLLATERAL_STRONG: readonly CollateralMetric[] = Object.freeze(['a_task_comparea', 'c_halo_dL_max']);
 
@@ -417,158 +412,6 @@ function regionMetrics(frame: Frame, region: Uint8Array): IdentityRegionMetrics 
   }
   values.sort();
   return { px: n, de_median: round(sortedPercentile(values, 50), 3), de_p95: round(sortedPercentile(values, 95), 3), de_frac_gt5: round(gt5 / n, 4), dL: round(dL / n, 3), da: round(da / n, 3), db: round(db / n, 3), ssim: round(ss / n, 4), ...textProxy(frame, region) };
-}
-
-const PRODUCT_BG_REPLACED_MIN_EXTERIOR_FRAC = 0.40;
-const PRODUCT_BG_REPLACED_DE_MIN = 15.0;
-const PRODUCT_OCCLUDER_MIN_DE = 12.0;
-const PRODUCT_OCCLUDER_MAX_CAND_DIST = 14.0;
-const PRODUCT_OCCLUDER_CONVERGE_RATIO = 0.60;
-const PRODUCT_OCCLUDER_MAX_FRAC = 0.45;
-const PRODUCT_OCCLUDER_MAX_REGION_MEDIAN_DE = 10.0;
-
-/** Fraction of pixels outside `productUnion` whose blurred CIEDE2000 delta is at least 15 (detects background isolation). */
-function exteriorChangedFraction(de: Float32Array, productUnion: Uint8Array | null): number {
-  let total = 0, changed = 0;
-  for (let i = 0; i < de.length; i++) {
-    if (productUnion && productUnion[i]) continue;
-    total++;
-    if (de[i]! >= PRODUCT_BG_REPLACED_DE_MIN) changed++;
-  }
-  return total >= 64 ? changed / total : 0;
-}
-
-/**
- * During background isolation, excludes foreground occluder pixels (such as stands, chairs or props overlapping a
- * product's silhouette in the source) that were cleanly replaced with reconstructed product surface: they must change
- * strongly from source, converge close to the unoccluded product appearance, and connect to the product mask's outer
- * boundary. Whole-product shifts, hue drift, smears or interior detail damage never converge toward the unoccluded
- * product from the boundary and stay protected.
- */
-function filterOccludedProductPixels(frame: Frame, region: Uint8Array): Uint8Array {
-  const { w, h, labS, labC, de } = frame;
-  const totalPx = w * h;
-  let n = 0;
-  for (let i = 0; i < totalPx; i++) if (region[i]) n++;
-  if (n < IDENTITY_GATE_MIN_PROTECTED_PRODUCT_PX) return region;
-  const allDe = new Float32Array(n);
-  let faithfulCount = 0;
-  for (let i = 0, k = 0; i < totalPx; i++) {
-    if (!region[i]) continue;
-    const v = de[i]!;
-    allDe[k++] = v;
-    if (v <= PRODUCT_OCCLUDER_MAX_REGION_MEDIAN_DE) faithfulCount++;
-  }
-  allDe.sort();
-  if (sortedPercentile(allDe, 50) >= PRODUCT_OCCLUDER_MAX_REGION_MEDIAN_DE || faithfulCount < n * 0.5) return region;
-
-  const fL = new Float32Array(faithfulCount), fA = new Float32Array(faithfulCount), fB = new Float32Array(faithfulCount);
-  for (let i = 0, k = 0; i < totalPx; i++) {
-    if (!region[i] || de[i]! > PRODUCT_OCCLUDER_MAX_REGION_MEDIAN_DE) continue;
-    fL[k] = labS[i * 3]!; fA[k] = labS[i * 3 + 1]!; fB[k] = labS[i * 3 + 2]!;
-    k++;
-  }
-  fL.sort(); fA.sort(); fB.sort();
-  const prodL = sortedPercentile(fL, 50), prodA = sortedPercentile(fA, 50), prodB = sortedPercentile(fB, 50);
-
-  const candOccl = new Uint8Array(totalPx);
-  let candCount = 0;
-  for (let i = 0; i < totalPx; i++) {
-    if (!region[i] || de[i]! < PRODUCT_OCCLUDER_MIN_DE) continue;
-    const dCand = ciede2000(labC[i * 3]!, labC[i * 3 + 1]!, labC[i * 3 + 2]!, prodL, prodA, prodB);
-    if (dCand > PRODUCT_OCCLUDER_MAX_CAND_DIST) continue;
-    const dSrc = ciede2000(labS[i * 3]!, labS[i * 3 + 1]!, labS[i * 3 + 2]!, prodL, prodA, prodB);
-    if (dCand < PRODUCT_OCCLUDER_CONVERGE_RATIO * dSrc) {
-      candOccl[i] = 1;
-      candCount++;
-    }
-  }
-  if (candCount === 0) return region;
-
-  // Keep only candidate-occluded pixels connected to the product region's outer silhouette boundary (2 px margin).
-  const boundary = new Uint8Array(totalPx);
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const i = row + x;
-      if (!region[i]) continue;
-      if (x === 0 || x === w - 1 || y === 0 || y === h - 1
-        || !region[i - 1] || !region[i + 1] || !region[i - w] || !region[i + w]) {
-        boundary[i] = 1;
-      }
-    }
-  }
-  const edgeSeed = dilate(boundary, w, h, 2);
-  const visited = new Uint8Array(totalPx);
-  const queue: number[] = [];
-  for (let i = 0; i < totalPx; i++) {
-    if (candOccl[i] && edgeSeed[i]) { visited[i] = 1; queue.push(i); }
-  }
-  let head = 0;
-  while (head < queue.length) {
-    const cur = queue[head++]!, cx = cur % w, cy = (cur - cx) / w;
-    for (let dy = -1; dy <= 1; dy++) {
-      const ny = cy + dy;
-      if (ny < 0 || ny >= h) continue;
-      const nRow = ny * w;
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        const nx = cx + dx;
-        if (nx < 0 || nx >= w) continue;
-        const j = nRow + nx;
-        if (candOccl[j] && !visited[j]) { visited[j] = 1; queue.push(j); }
-      }
-    }
-  }
-  const occlCount = queue.length;
-  if (occlCount === 0 || occlCount > n * PRODUCT_OCCLUDER_MAX_FRAC || n - occlCount < IDENTITY_GATE_MIN_PROTECTED_PRODUCT_PX) {
-    return region;
-  }
-  const out = new Uint8Array(totalPx);
-  for (let i = 0; i < totalPx; i++) if (region[i] && !visited[i]) out[i] = 1;
-  return out;
-}
-
-/**
- * Returns true when `product-hue` fails on `effectiveRegion`. Coloured products always keep the strict
- * `productHueDeP95` cap; during background isolation, genuinely achromatic (white/neutral-grey) products tolerate
- * bounded studio-lighting luminance lift while still blocking any chromatic tinting, geometry shift, or washout.
- */
-function productHueFailed(
-  frame: Frame,
-  effectiveRegion: Uint8Array,
-  products: IdentityRegionMetrics,
-  backgroundReplaced: boolean,
-  thresholds: IdentityGateThresholds,
-): boolean {
-  if (products.de_p95 < thresholds.productHueDeP95) return false;
-  if (!backgroundReplaced) return true;
-  if (products.de_p95 >= thresholds.productHueAchromaticDeP95
-    || products.de_median >= thresholds.productHueAchromaticMaxDeMedian
-    || products.ssim < thresholds.productHueAchromaticMinSsim) {
-    return true;
-  }
-  const { labS, labC } = frame;
-  const n = products.px;
-  const srcC = new Float32Array(n), candC = new Float32Array(n), abDelta = new Float32Array(n);
-  for (let i = 0, k = 0; i < effectiveRegion.length; i++) {
-    if (!effectiveRegion[i]) continue;
-    const sa = labS[i * 3 + 1]!, sb = labS[i * 3 + 2]!;
-    const ca = labC[i * 3 + 1]!, cb = labC[i * 3 + 2]!;
-    srcC[k] = Math.hypot(sa, sb);
-    candC[k] = Math.hypot(ca, cb);
-    abDelta[k] = Math.hypot(ca - sa, cb - sb);
-    k++;
-  }
-  srcC.sort(); candC.sort(); abDelta.sort();
-  const srcCMed = sortedPercentile(srcC, 50);
-  const srcCP90 = sortedPercentile(srcC, 90);
-  const candCMed = sortedPercentile(candC, 50);
-  const abP95 = sortedPercentile(abDelta, 95);
-  return !(srcCMed <= thresholds.productHueAchromaticMaxSrcChroma
-    && srcCP90 <= 8.0
-    && candCMed <= thresholds.productHueAchromaticMaxCandChroma
-    && abP95 < thresholds.productHueDeP95);
 }
 
 function unionMask(masks: readonly Uint8Array[], pixels: number): Uint8Array | null {
@@ -2256,14 +2099,11 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
       const { frame, Lc } = buildFrame(source, candidate, W, H);
       const sorted = Float32Array.from(frame.de).sort();
       frameP95 = round(sortedPercentile(sorted, 95), 3); frameMedian = round(sortedPercentile(sorted, 50), 3);
-      const rawProductUnion = productsAll.length > 0 ? unionMask(productsAll.map(instance => instance.mask), N) : null;
-      const backgroundReplaced = rawProductUnion !== null && exteriorChangedFraction(frame.de, rawProductUnion) >= PRODUCT_BG_REPLACED_MIN_EXTERIOR_FRAC;
-      const effectiveHueRegion = hueRegion ? (backgroundReplaced ? filterOccludedProductPixels(frame, hueRegion) : hueRegion) : null;
-      if (effectiveHueRegion) {
-        products = regionMetrics(frame, effectiveHueRegion);
-        if (products) productHueDidFail = productHueFailed(frame, effectiveHueRegion, products, backgroundReplaced, thresholds);
+      if (hueRegion) {
+        products = regionMetrics(frame, hueRegion);
+        if (products) productHueDidFail = products.de_p95 >= thresholds.productHueDeP95;
       }
-      if (letteringRegion) lettering = letteringRegion === effectiveHueRegion ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letteringRegion) ? textProxy(frame, letteringRegion) : null);
+      if (letteringRegion) lettering = letteringRegion === hueRegion ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letteringRegion) ? textProxy(frame, letteringRegion) : null);
       if (peopleRegion) {
         people = regionMetrics(frame, peopleRegion);
         if (people) {
@@ -2340,9 +2180,6 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
     frameMedian = round(sortedPercentile(sortedWork, 50), 3);
 
     if (hasProducts) {
-      const rawProductUnion = productsAll.length > 0 ? unionMask(productsAll.map(instance => instance.mask), N) : null;
-      const workProductUnion = rawProductUnion ? downscaleMask(rawProductUnion, W, H, workW, workH) : null;
-      const backgroundReplaced = workProductUnion !== null && exteriorChangedFraction(workDeRaw, workProductUnion) >= PRODUCT_BG_REPLACED_MIN_EXTERIOR_FRAC;
       const prodUnion = unionMask([hueRegion, letteringRegion].filter((m): m is Uint8Array => nonEmpty(m)), N)!;
       const pb = maskBBox(prodUnion, W, H);
       const pad = 16;
@@ -2355,13 +2192,12 @@ export function evaluateIdentityGate(input: IdentityGateInput, options: Identity
       const prodCand = sliceRgba(candidate, W, px0, py0, pw, ph);
       const { frame: prodFrame } = buildFrame(prodSrc, prodCand, pw, ph);
       const hueCrop = hueRegion ? sliceU8(hueRegion, W, px0, py0, pw, ph) : null;
-      const effectiveHueCrop = hueCrop ? (backgroundReplaced ? filterOccludedProductPixels(prodFrame, hueCrop) : hueCrop) : null;
       const letCrop = letteringRegion === hueRegion ? hueCrop : (letteringRegion ? sliceU8(letteringRegion, W, px0, py0, pw, ph) : null);
-      if (effectiveHueCrop) {
-        products = regionMetrics(prodFrame, effectiveHueCrop);
-        if (products) productHueDidFail = productHueFailed(prodFrame, effectiveHueCrop, products, backgroundReplaced, thresholds);
+      if (hueCrop) {
+        products = regionMetrics(prodFrame, hueCrop);
+        if (products) productHueDidFail = products.de_p95 >= thresholds.productHueDeP95;
       }
-      if (letCrop) lettering = letCrop === effectiveHueCrop ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letCrop) ? textProxy(prodFrame, letCrop) : null);
+      if (letCrop) lettering = letCrop === hueCrop ? (products ? { text_tiles: products.text_tiles, edge_change: products.edge_change, edge_f1: products.edge_f1 } : null) : (nonEmpty(letCrop) ? textProxy(prodFrame, letCrop) : null);
     }
 
     if (nativePeopleEntries.length > 0) {

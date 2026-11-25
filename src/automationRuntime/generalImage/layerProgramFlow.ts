@@ -133,10 +133,14 @@ export interface LayerProgramFlowInput {
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly personMask?: Uint8Array | null;
+  /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
+  readonly resolvePersonMask?: () => Uint8Array | null;
   /** Optional existing program when resuming from grounding or applying a follow-up steer. */
   readonly existingProgram?: LayerProgram | null;
   /** Optional follow-up steer text applied as a 0-token parametric diff or 1-call model diff. */
   readonly steerDirection?: string | null;
+  /** Optional person-chosen advisory doubt to repair via the monotonic `nextRepair` ladder (never auto-gated). */
+  readonly forcedRepairDoubt?: Doubt | null;
   /** Current monotonic steerEpoch owned by the controller; any change fences off stale work. */
   readonly steerEpoch: number;
   readonly isSteerEpochCurrent: (epoch: number) => boolean;
@@ -202,15 +206,119 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
   };
 }
 
-function resolveAllProgramMattes(
+function matteExprTargetsPerson(
+  expr: import('@/lib/automation/generalImage/layerProgramTypes').MatteExpr,
+  personPartIds: ReadonlySet<string>,
+  personPicks: ReadonlySet<number>,
+): boolean {
+  if ('part' in expr) return personPartIds.has(expr.part);
+  if ('pick' in expr) return personPicks.has(expr.pick);
+  if ('union' in expr) return expr.union.some(child => matteExprTargetsPerson(child, personPartIds, personPicks));
+  if ('intersect' in expr) return expr.intersect.some(child => matteExprTargetsPerson(child, personPartIds, personPicks));
+  if ('minus' in expr) return matteExprTargetsPerson(expr.minus[0], personPartIds, personPicks);
+  if ('ring' in expr) return matteExprTargetsPerson(expr.ring, personPartIds, personPicks);
+  if ('holesOf' in expr) return matteExprTargetsPerson(expr.holesOf, personPartIds, personPicks);
+  if ('not' in expr) return false;
+  return false;
+}
+
+function clampResolvedMatteToUserMask(
+  matte: ResolvedMatte,
+  gridSize: Size,
+  userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
+): ResolvedMatte {
+  const alphaCopy = matte.alpha.slice();
+  const bandCopy = matte.band.slice();
+  if (
+    !userPermissionMask
+    || userPermissionMask.size.width !== gridSize.width
+    || userPermissionMask.size.height !== gridSize.height
+    || userPermissionMask.alpha.length !== gridSize.width * gridSize.height
+  ) {
+    return Object.freeze({ roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, reliable: matte.reliable });
+  }
+  const fullGridLen = gridSize.width * gridSize.height;
+  if (alphaCopy.length === fullGridLen) {
+    for (let i = 0; i < fullGridLen; i += 1) {
+      const limit = userPermissionMask.alpha[i] ?? 0;
+      if (alphaCopy[i]! > limit) alphaCopy[i] = limit;
+    }
+  } else if (alphaCopy.length === matte.roi.width * matte.roi.height) {
+    for (let ry = 0; ry < matte.roi.height; ry += 1) {
+      const dstRow = (matte.roi.y + ry) * gridSize.width + matte.roi.x;
+      const srcRow = ry * matte.roi.width;
+      for (let rx = 0; rx < matte.roi.width; rx += 1) {
+        const limit = userPermissionMask.alpha[dstRow + rx] ?? 0;
+        if (alphaCopy[srcRow + rx]! > limit) alphaCopy[srcRow + rx] = limit;
+      }
+    }
+  }
+  return Object.freeze({ roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, reliable: matte.reliable });
+}
+
+function resolveEffectivePersonMask(
   program: LayerProgram,
+  scene: LayerProgramWireScene,
   atlas: PartAtlas,
-  resolveMatte: ResolveMatteFn,
+  basePersonMask?: Uint8Array | null,
+  resolveDynamicPersonMask?: () => Uint8Array | null,
+): Uint8Array | null {
+  const total = atlas.workingSize.width * atlas.workingSize.height;
+  let union: Uint8Array | null = null;
+  const merge = (mask: Uint8Array | null | undefined) => {
+    if (!mask || mask.length !== total) return;
+    for (let i = 0; i < total; i += 1) {
+      if (mask[i]! > 0) {
+        if (!union) union = new Uint8Array(total);
+        union[i] = 255;
+      }
+    }
+  };
+  merge(basePersonMask);
+  merge(resolveDynamicPersonMask?.());
+  for (const part of scene.parts) {
+    if (part.kind === 'person') {
+      merge(atlas.getMask({ part: part.id }, 'working'));
+      if (part.pick !== undefined) merge(atlas.getMask({ pick: part.pick }, 'working'));
+    }
+  }
+  for (const query of program.queries) {
+    if (query.query.kind === 'auto-people') {
+      merge(atlas.getMask({ part: query.id }, 'working'));
+    }
+  }
+  for (const partId of atlas.listParts()) {
+    if (partId === 'auto-people' || partId === 'people' || partId.startsWith('person:')) {
+      merge(atlas.getMask({ part: partId }, 'working'));
+    }
+  }
+  return union;
+}
+
+function resolveVerificationMattes(
+  program: LayerProgram,
+  layers: readonly import('@/lib/automation/generalImage/layerProgramTypes').Layer[],
+  scene: LayerProgramWireScene,
+  atlas: PartAtlas,
+  resolveVerificationMatte: ResolveMatteFn,
+  userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
 ): readonly ProgramMeasuredLayerInput[] {
+  const personPartIds = new Set<string>(
+    scene.parts.filter(part => part.kind === 'person').map(part => part.id),
+  );
+  const personPicks = new Set<number>(
+    scene.parts.filter((part): part is typeof part & { readonly pick: number } => part.kind === 'person' && part.pick !== undefined).map(part => part.pick),
+  );
+  for (const query of program.queries) {
+    if (query.query.kind === 'auto-people') personPartIds.add(query.id);
+  }
   const entries: ProgramMeasuredLayerInput[] = [];
-  for (const layer of [...program.pre, ...program.post]) {
-    const matte: ResolvedMatte = resolveMatte(layer.where, layer.protect, atlas, 'working');
-    entries.push(Object.freeze({ layerId: layer.id, matte }));
+  for (const layer of layers) {
+    // Evaluate fresh from the immutable atlas and clone alpha so verification is independent of runner clamp buffers.
+    const rawMatte: ResolvedMatte = resolveVerificationMatte(layer.where, layer.protect, atlas, 'working');
+    const matte = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
+    const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
+    entries.push(Object.freeze({ layerId: layer.id, matte, targetsPerson }));
   }
   return Object.freeze(entries);
 }
@@ -286,7 +394,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     onDraftArrived,
     onVerdict,
   } = input;
-  const resolveMatte = adaptResolveMatteForRunner(input.resolveMatte ?? defaultResolveMatte);
+  const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
+  const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
+  // Verification resolves independently from the source atlas via the unadapted base evaluator (cloned per check)
+  // rather than reusing the runner's clamped ROI buffer.
+  const verifyResolveMatte = baseResolveMatte;
   const runSource = input.runSource ?? defaultRunSource;
   const cache = input.cache ?? createLayerRenderCache();
   const rankCropsFn = input.rankCrops ?? rankCrops;
@@ -461,6 +573,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let bestProgram: LayerProgram = program;
   let bestDoubtCount = Number.POSITIVE_INFINITY;
   const pointedQueries = new Set<string>();
+  let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
+    ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
+    : null;
 
   // ── 2–6. Ground -> Render + $0 checks -> Keepable on arrival -> Review -> Monotonic Repair ──
   // Stops ONLY on engine judgement (`clean`, `look` without gating doubts, `cannot-meet`) or abort/steerEpoch fence.
@@ -468,236 +583,269 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const preHalted = checkLive(program);
     if (preHalted) return preHalted;
 
-    // ── Ground ($0) ──
-    onPhase?.('experimenting', COPY.groundingStatus);
-    const grounding = await groundLayerProgramQueries(program, groundQuery, signal);
-    const groundHalted = checkLive(program);
-    if (groundHalted) return groundHalted;
+    let execution: LayerProgramExecutionResult | null = null;
+    let verdict: Verdict;
+    let gatingDoubt: Doubt | null;
 
-    if (grounding.ambiguous !== null) {
-      const amb = grounding.ambiguous;
-      if (pace !== 'until-complete') {
-        const formatted = formatGroundingQuestion(amb);
-        return Object.freeze({
-          status: 'needs-input' as const,
-          program,
-          question: Object.freeze({ text: formatted.text, options: formatted.options }),
-          groundingQuestion: formatted,
-          modelCalls,
-        });
-      }
-      // Unattended mode: at most one small Point call per ambiguous query.
-      if (!pointedQueries.has(amb.id)) {
-        pointedQueries.add(amb.id);
-        const pointCtx: GeneralImageLayerProgramContext = Object.freeze({
-          mode: 'point',
-          scene,
-          refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
-          currentProgram: program,
-          point: Object.freeze({
-            queryId: amb.id,
-            query: amb.query,
-            candidatePicks: amb.candidates,
-          }),
-        });
-        modelCalls += 1;
-        const pointReply = await propose(pointCtx, null, signal);
-        const pointHalted = checkLive(program);
-        if (pointHalted) return pointHalted;
-        const parsedPoint = parseGeneralImageLayerProgramReply(pointReply);
-        if (parsedPoint?.kind === 'layer-program-point' && generalImageLayerProgramReplyAllowed(parsedPoint, pointCtx, imageServicesAllowed)) {
-          program = applyPointDisambiguation(program, parsedPoint.queryId, parsedPoint.selectedPick, parsedPoint.near);
+    if (pendingForcedDoubt !== null) {
+      // Person explicitly chose to repair an advisory `'look'` doubt: enter the monotonic repair ladder once.
+      gatingDoubt = pendingForcedDoubt;
+      pendingForcedDoubt = null;
+      verdict = Object.freeze({ state: 'look' as const, doubts: Object.freeze([gatingDoubt]) });
+    } else {
+      // ── Ground ($0) ──
+      onPhase?.('experimenting', COPY.groundingStatus);
+      const grounding = await groundLayerProgramQueries(program, groundQuery, signal);
+      const groundHalted = checkLive(program);
+      if (groundHalted) return groundHalted;
+
+      if (grounding.ambiguous !== null) {
+        const amb = grounding.ambiguous;
+        if (pace !== 'until-complete') {
+          const formatted = formatGroundingQuestion(amb);
+          return Object.freeze({
+            status: 'needs-input' as const,
+            program,
+            question: Object.freeze({ text: formatted.text, options: formatted.options }),
+            groundingQuestion: formatted,
+            modelCalls,
+          });
+        }
+        // Unattended mode: at most one small Point call per ambiguous query.
+        if (!pointedQueries.has(amb.id)) {
+          pointedQueries.add(amb.id);
+          const pointCtx: GeneralImageLayerProgramContext = Object.freeze({
+            mode: 'point',
+            scene,
+            refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+            currentProgram: program,
+            point: Object.freeze({
+              queryId: amb.id,
+              query: amb.query,
+              candidatePicks: amb.candidates,
+            }),
+          });
+          modelCalls += 1;
+          const pointReply = await propose(pointCtx, null, signal);
+          const pointHalted = checkLive(program);
+          if (pointHalted) return pointHalted;
+          const parsedPoint = parseGeneralImageLayerProgramReply(pointReply);
+          if (parsedPoint?.kind === 'layer-program-point' && generalImageLayerProgramReplyAllowed(parsedPoint, pointCtx, imageServicesAllowed)) {
+            program = applyPointDisambiguation(program, parsedPoint.queryId, parsedPoint.selectedPick, parsedPoint.near);
+            onProgram?.(program);
+            continue;
+          }
+        }
+        // If Point failed or already attempted, choose the highest-priority candidate pick or emit cannot-meet.
+        const fallbackPick = amb.candidates[0]?.pick ?? null;
+        if (fallbackPick !== null) {
+          program = applyPointDisambiguation(program, amb.id, fallbackPick, null);
           onProgram?.(program);
           continue;
         }
       }
-      // If Point failed or already attempted, choose the highest-priority candidate pick or emit cannot-meet.
-      const fallbackPick = amb.candidates[0]?.pick ?? null;
-      if (fallbackPick !== null) {
-        program = applyPointDisambiguation(program, amb.id, fallbackPick, null);
-        onProgram?.(program);
-        continue;
-      }
-    }
 
-    const activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
-    const hadPlannedWork = program.pre.length > 0 || program.reframe !== null || program.post.length > 0;
-    const hasExecutableWork = activeProgram.pre.length > 0 || activeProgram.reframe !== null || activeProgram.post.length > 0;
-    if (hadPlannedWork && !hasExecutableWork) {
-      const skipVerdict: Verdict = Object.freeze({ state: 'partial' as const, doubts: grounding.doubts });
-      onVerdict?.(skipVerdict);
-      return Object.freeze({
-        status: 'cannot-meet' as const,
-        program: bestProgram,
-        execution: bestExecution,
-        verdict: skipVerdict,
-        reason: grounding.doubts[0]?.note ?? 'All planned layers were skipped because their target or protected parts could not be grounded.',
-        deliverBestDraft: bestExecution !== null,
-        modelCalls,
-        reviewCalls,
-        repairSteps,
-      });
-    }
-
-    // ── Render + $0 checks ──
-    onPhase?.('experimenting', COPY.renderingStatus);
-    let execution: LayerProgramExecutionResult | null = null;
-    let verdict: Verdict = Object.freeze({ state: 'partial' as const, doubts: Object.freeze([]) });
-    let gatingDoubt: Doubt | null = null;
-    try {
-      execution = await executeLayerProgram({
-        program: activeProgram,
-        atlas,
-        cache,
-        target: 'preview',
-        workingSource,
-        nativeSource,
-        resolveMatte,
-        runSource,
-        userPermissionMask,
-        onPartialPreview,
-        signal,
-        isSteerEpochCurrent,
-      });
-    } catch (error) {
-      if (!(error instanceof LayerSourceRefusedError) && !(error instanceof SourceUnavailableError)) {
-        throw error;
-      }
-      const refusedHalted = checkLive(program);
-      if (refusedHalted) return refusedHalted;
-      const fallbackLayerId = [...activeProgram.pre, ...activeProgram.post].find(l => l.kind === 'patch')?.id
-        ?? [...program.pre, ...program.post][0]?.id
-        ?? 'reframe';
-      const refusedLayerId = error instanceof LayerSourceRefusedError ? error.layerId : fallbackLayerId;
-      const refusedSourceKind = canonicalSourceRefusalKind(error.sourceKind);
-      program = recordLayerProgramAttempt(program, {
-        attemptId: nextAttemptId(),
-        layerId: refusedLayerId,
-        rung: refusedSourceKind,
-        sourceKind: refusedSourceKind,
-        outcome: 'refused',
-        reason: error.message,
-        costMicros: 0,
-      });
-      onProgram?.(program);
-      const refusalDoubt: Doubt = Object.freeze({
-        layerId: refusedLayerId,
-        primitive: 'edit-effect' as const,
-        about: 'what' as const,
-        box: null,
-        from: 'measured' as const,
-        gating: true,
-        note: error.message,
-      });
-      verdict = synthesizeVerdict({
-        measuredDoubts: Object.freeze([...grounding.doubts, refusalDoubt]),
-        reviewDoubts: Object.freeze([]),
-      });
-      gatingDoubt = refusalDoubt;
-    }
-
-    if (execution !== null) {
-      const renderHalted = checkLive(program);
-      if (renderHalted || execution.aborted) {
-        return renderHalted ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
-      }
-
-      const mattes = resolveAllProgramMattes(activeProgram, atlas, resolveMatte);
-      const measured = evaluateProgramMeasuredChecks({
-        program: activeProgram,
-        before: workingSource,
-        after: execution.raster,
-        mattes,
-        personMask,
-      });
-      // Ensure custom deriveChecks overrides are respected if supplied.
-      const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
-      const openChecks = derivedLayerChecks.length > 0 ? measured.openChecks : [];
-
-      // ── Keepable on arrival (§1.6 / ADR 0107) ──
-      // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
-      if (!measured.fastFailed && isLive()) {
-        onDraftArrived?.(Object.freeze({ program, execution, verdict: null, steerEpoch }));
-      }
-
-      // Track best draft seen so far (never let a worse repair discard a better keepable draft).
-      const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...grounding.doubts, ...measured.doubts]);
-      if (bestExecution === null || (!measured.fastFailed && initialMeasuredDoubts.length <= bestDoubtCount)) {
-        bestExecution = execution;
-        bestProgram = program;
-        bestDoubtCount = initialMeasuredDoubts.length;
-      }
-
-      // ── Review (single stateless call, skipped for deterministic-only programs or !sharePreviews) ──
-      const skipModelReview = measured.fastFailed
-        || !sharePreviews
-        || shouldSkipReview(activeProgram, openChecks);
-
-      if (skipModelReview) {
-        verdict = synthesizeVerdict({
-          measuredDoubts: initialMeasuredDoubts,
-          reviewDoubts: Object.freeze([]),
-        });
-      } else {
-        onPhase?.('reviewing', COPY.reviewingStatus);
-        const crops = rankCropsFn(workingSource, execution.raster, mattes, 4);
-        reviewCalls += 1;
-        const reviewVerdict = await review(
-          Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
-          crops,
-          activeProgram.intent,
-        );
-        // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
-        const reviewHalted = checkLive(program);
-        if (reviewHalted) return reviewHalted;
-
-        const combinedDoubts = Object.freeze([...initialMeasuredDoubts, ...reviewVerdict.doubts]);
-        verdict = synthesizeVerdict({
-          measuredDoubts: initialMeasuredDoubts,
-          reviewDoubts: reviewVerdict.doubts,
-          cannotMeet: reviewVerdict.state === 'partial',
-        });
-        if (combinedDoubts.length <= bestDoubtCount) {
-          bestExecution = execution;
-          bestProgram = program;
-          bestDoubtCount = combinedDoubts.length;
-        }
-      }
-
-      if (!isLive()) return checkLive(program)!;
-      onVerdict?.(verdict);
-
-      // ── Check if engine is done (`clean` or `look` with no gating doubts) ──
-      gatingDoubt = verdict.doubts.find(d => d.gating) ?? null;
-      if (verdict.state === 'clean' || (verdict.state === 'look' && gatingDoubt === null)) {
-        const ext = verdictToExternalOutcome(verdict);
+      const activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
+      const hadPlannedWork = program.pre.length > 0 || program.reframe !== null || program.post.length > 0;
+      const hasExecutableWork = activeProgram.pre.length > 0 || activeProgram.reframe !== null || activeProgram.post.length > 0;
+      if (hadPlannedWork && !hasExecutableWork) {
+        const skipVerdict: Verdict = Object.freeze({ state: 'partial' as const, doubts: grounding.doubts });
+        onVerdict?.(skipVerdict);
         return Object.freeze({
-          status: 'completed' as const,
-          program,
-          execution,
-          verdict,
-          externalPhase: ext.phase,
-          exitCode: ext.exitCode,
+          status: 'cannot-meet' as const,
+          program: bestProgram,
+          execution: bestExecution,
+          verdict: skipVerdict,
+          reason: grounding.doubts[0]?.note ?? 'All planned layers were skipped because their target or protected parts could not be grounded.',
+          deliverBestDraft: bestExecution !== null,
           modelCalls,
           reviewCalls,
           repairSteps,
         });
       }
-    }
 
-    if (gatingDoubt === null) {
-      // Partial with no actionable gating doubt -> deliver best draft.
-      return Object.freeze({
-        status: 'cannot-meet' as const,
-        program: bestProgram,
-        execution: bestExecution,
-        verdict: Object.freeze({ state: 'partial' as const, doubts: verdict.doubts }),
-        reason: verdict.doubts[0]?.note ?? 'Remaining issues could not be resolved automatically.',
-        deliverBestDraft: bestExecution !== null,
-        modelCalls,
-        reviewCalls,
-        repairSteps,
-      });
+      // ── Render + $0 checks ──
+      onPhase?.('experimenting', COPY.renderingStatus);
+      verdict = Object.freeze({ state: 'partial' as const, doubts: Object.freeze([]) });
+      gatingDoubt = null;
+      try {
+        execution = await executeLayerProgram({
+          program: activeProgram,
+          atlas,
+          cache,
+          target: 'preview',
+          workingSource,
+          nativeSource,
+          resolveMatte,
+          runSource,
+          userPermissionMask,
+          onPartialPreview,
+          signal,
+          isSteerEpochCurrent,
+        });
+      } catch (error) {
+        if (!(error instanceof LayerSourceRefusedError) && !(error instanceof SourceUnavailableError)) {
+          throw error;
+        }
+        const refusedHalted = checkLive(program);
+        if (refusedHalted) return refusedHalted;
+        const fallbackLayerId = [...activeProgram.pre, ...activeProgram.post].find(l => l.kind === 'patch')?.id
+          ?? [...program.pre, ...program.post][0]?.id
+          ?? 'reframe';
+        const refusedLayerId = error instanceof LayerSourceRefusedError ? error.layerId : fallbackLayerId;
+        const refusedSourceKind = canonicalSourceRefusalKind(error.sourceKind);
+        program = recordLayerProgramAttempt(program, {
+          attemptId: nextAttemptId(),
+          layerId: refusedLayerId,
+          rung: refusedSourceKind,
+          sourceKind: refusedSourceKind,
+          outcome: 'refused',
+          reason: error.message,
+          costMicros: 0,
+        });
+        onProgram?.(program);
+        const refusalDoubt: Doubt = Object.freeze({
+          layerId: refusedLayerId,
+          primitive: 'edit-effect' as const,
+          about: 'what' as const,
+          box: null,
+          from: 'measured' as const,
+          gating: true,
+          note: error.message,
+        });
+        verdict = synthesizeVerdict({
+          measuredDoubts: Object.freeze([...grounding.doubts, refusalDoubt]),
+          reviewDoubts: Object.freeze([]),
+        });
+        gatingDoubt = refusalDoubt;
+      }
+
+      if (execution !== null) {
+        const renderHalted = checkLive(program);
+        if (renderHalted || execution.aborted) {
+          return renderHalted ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
+        }
+
+        const preVerifyLayers = activeProgram.reframe !== null ? activeProgram.pre : [...activeProgram.pre, ...activeProgram.post];
+        const mattes = resolveVerificationMattes(
+          activeProgram,
+          preVerifyLayers,
+          scene,
+          atlas,
+          verifyResolveMatte,
+          userPermissionMask,
+        );
+        const postMattes = activeProgram.reframe !== null && activeProgram.post.length > 0
+          ? resolveVerificationMattes(activeProgram, activeProgram.post, scene, atlas, verifyResolveMatte, null)
+          : Object.freeze([]);
+        const effectivePersonMask = resolveEffectivePersonMask(
+          activeProgram,
+          scene,
+          atlas,
+          personMask,
+          input.resolvePersonMask,
+        );
+        const measured = evaluateProgramMeasuredChecks({
+          program: activeProgram,
+          before: workingSource,
+          after: execution.raster,
+          preReframe: execution.preReframeRaster ?? null,
+          postReframe: execution.postReframeRaster ?? null,
+          mattes,
+          postMattes,
+          userPermissionMask,
+          requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
+          personMask: effectivePersonMask,
+        });
+        // Ensure custom deriveChecks overrides are respected if supplied.
+        const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
+        const openChecks = derivedLayerChecks.length > 0 ? measured.openChecks : [];
+
+        // ── Keepable on arrival (§1.6 / ADR 0107) ──
+        // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
+        if (!measured.fastFailed && isLive()) {
+          onDraftArrived?.(Object.freeze({ program, execution, verdict: null, steerEpoch }));
+        }
+
+        // Track best draft seen so far (never let a worse repair discard a better keepable draft).
+        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...grounding.doubts, ...measured.doubts]);
+        if (bestExecution === null || (!measured.fastFailed && initialMeasuredDoubts.length <= bestDoubtCount)) {
+          bestExecution = execution;
+          bestProgram = program;
+          bestDoubtCount = initialMeasuredDoubts.length;
+        }
+
+        // ── Review (single stateless call, skipped for deterministic-only programs or !sharePreviews) ──
+        const skipModelReview = measured.fastFailed
+          || !sharePreviews
+          || shouldSkipReview(activeProgram, openChecks);
+
+        if (skipModelReview) {
+          verdict = synthesizeVerdict({
+            measuredDoubts: initialMeasuredDoubts,
+            reviewDoubts: Object.freeze([]),
+          });
+        } else {
+          onPhase?.('reviewing', COPY.reviewingStatus);
+          const crops = rankCropsFn(workingSource, execution.raster, mattes, 4);
+          reviewCalls += 1;
+          const reviewVerdict = await review(
+            Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
+            crops,
+            activeProgram.intent,
+          );
+          // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
+          const reviewHalted = checkLive(program);
+          if (reviewHalted) return reviewHalted;
+
+          const combinedDoubts = Object.freeze([...initialMeasuredDoubts, ...reviewVerdict.doubts]);
+          verdict = synthesizeVerdict({
+            measuredDoubts: initialMeasuredDoubts,
+            reviewDoubts: reviewVerdict.doubts,
+            cannotMeet: reviewVerdict.state === 'partial',
+          });
+          if (combinedDoubts.length <= bestDoubtCount) {
+            bestExecution = execution;
+            bestProgram = program;
+            bestDoubtCount = combinedDoubts.length;
+          }
+        }
+
+        if (!isLive()) return checkLive(program)!;
+        onVerdict?.(verdict);
+
+        // ── Check if engine is done (`clean` or `look` with no gating doubts) ──
+        gatingDoubt = verdict.doubts.find(d => d.gating) ?? null;
+        if (verdict.state === 'clean' || (verdict.state === 'look' && gatingDoubt === null)) {
+          const ext = verdictToExternalOutcome(verdict);
+          return Object.freeze({
+            status: 'completed' as const,
+            program,
+            execution,
+            verdict,
+            externalPhase: ext.phase,
+            exitCode: ext.exitCode,
+            modelCalls,
+            reviewCalls,
+            repairSteps,
+          });
+        }
+      }
+
+      if (gatingDoubt === null) {
+        // Partial with no actionable gating doubt -> deliver best draft.
+        return Object.freeze({
+          status: 'cannot-meet' as const,
+          program: bestProgram,
+          execution: bestExecution,
+          verdict: Object.freeze({ state: 'partial' as const, doubts: verdict.doubts }),
+          reason: verdict.doubts[0]?.note ?? 'Remaining issues could not be resolved automatically.',
+          deliverBestDraft: bestExecution !== null,
+          modelCalls,
+          reviewCalls,
+          repairSteps,
+        });
+      }
     }
 
     // ── 6. Monotonic Layer-Scoped Repair (`nextRepair`) ──

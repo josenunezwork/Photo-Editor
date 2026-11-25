@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import type { CurveMap, LevelsMap } from '@/model/AdjustmentNode';
+import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
+
+function makeGradientRaster(width: number, height: number): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = (y * width + x) * 4;
+      data[p] = Math.round((x / Math.max(1, width - 1)) * 220 + 20);
+      data[p + 1] = Math.round((y / Math.max(1, height - 1)) * 200 + 30);
+      data[p + 2] = Math.round((((x + y) / Math.max(1, width + height - 2)) * 180) + 40);
+      data[p + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+function makeStepEdgeRaster(width: number, height: number): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = (y * width + x) * 4;
+      const bright = x >= width / 2;
+      data[p] = bright ? 220 : 40;
+      data[p + 1] = bright ? 200 : 60;
+      data[p + 2] = bright ? 180 : 80;
+      data[p + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+function meanDeltaInRect(a: Raster, b: Raster, rect: PixelRect): number {
+  let sum = 0;
+  let count = 0;
+  for (let y = rect.y; y < rect.y + rect.height; y += 1) {
+    for (let x = rect.x; x < rect.x + rect.width; x += 1) {
+      const p = (y * a.width + x) * 4;
+      sum += Math.abs(a.data[p]! - b.data[p]!)
+        + Math.abs(a.data[p + 1]! - b.data[p + 1]!)
+        + Math.abs(a.data[p + 2]! - b.data[p + 2]!);
+      count += 3;
+    }
+  }
+  return count > 0 ? sum / count : 0;
+}
+
+function maxOutsideMatteDelta(a: Raster, b: Raster, roi: PixelRect, alpha: Uint8Array | null): number {
+  let maxDelta = 0;
+  for (let y = 0; y < a.height; y += 1) {
+    for (let x = 0; x < a.width; x += 1) {
+      const inRoi = x >= roi.x && x < roi.x + roi.width && y >= roi.y && y < roi.y + roi.height;
+      const matteVal = inRoi
+        ? (alpha === null ? 255 : alpha[(y - roi.y) * roi.width + (x - roi.x)]!)
+        : 0;
+      if (matteVal > 0) continue;
+      const p = (y * a.width + x) * 4;
+      for (let c = 0; c < 4; c += 1) {
+        const d = Math.abs(a.data[p + c]! - b.data[p + c]!);
+        if (d > maxDelta) maxDelta = d;
+      }
+    }
+  }
+  return maxDelta;
+}
+
+describe('applyAdjustmentNodeToRaster', () => {
+  it('preserves pixels outside ROI, where alpha is zero, and where source alpha is zero', () => {
+    const source = makeGradientRaster(16, 16);
+    // Mark one pixel inside the active matte as fully transparent.
+    const transparentPixel = (6 * 16 + 6) * 4;
+    source.data[transparentPixel] = 123;
+    source.data[transparentPixel + 1] = 77;
+    source.data[transparentPixel + 2] = 45;
+    source.data[transparentPixel + 3] = 0;
+
+    const roi: PixelRect = { x: 4, y: 4, width: 8, height: 8 };
+    const alpha = new Uint8Array(roi.width * roi.height);
+    for (let ry = 1; ry < 7; ry += 1) {
+      for (let rx = 1; rx < 7; rx += 1) {
+        alpha[ry * roi.width + rx] = 255;
+      }
+    }
+
+    const out = applyAdjustmentNodeToRaster(source, roi, alpha, {
+      type: 'exposure',
+      params: { exposure: 1.0, blackLevel: 0 },
+    });
+
+    expect(maxOutsideMatteDelta(source, out, roi, alpha)).toBe(0);
+    // Transparent pixel inside active matte stays untouched.
+    expect(out.data[transparentPixel]).toBe(123);
+    expect(out.data[transparentPixel + 1]).toBe(77);
+    expect(out.data[transparentPixel + 2]).toBe(45);
+    expect(out.data[transparentPixel + 3]).toBe(0);
+    // Opaque pixel inside active matte brightens.
+    const activePixel = (7 * 16 + 7) * 4;
+    expect(out.data[activePixel]!).toBeGreaterThan(source.data[activePixel]!);
+  });
+
+  it('returns an exact copy when opacity is zero and rejects invalid ops or out-of-bounds ROI/matte', () => {
+    const source = makeGradientRaster(8, 8);
+    const fullRoi: PixelRect = { x: 0, y: 0, width: 8, height: 8 };
+
+    const zeroOpacity = applyAdjustmentNodeToRaster(source, fullRoi, null, {
+      type: 'exposure',
+      params: { exposure: 2.0 },
+      opacity: 0,
+    });
+    expect(zeroOpacity.data).toEqual(source.data);
+    expect(zeroOpacity.data).not.toBe(source.data);
+
+    expect(() => applyAdjustmentNodeToRaster(source, fullRoi, null, {
+      type: 'nonexistent-op' as AdjustmentNodeValue['type'],
+      params: {},
+    })).toThrow(/Unsupported adjustment node type/);
+
+    expect(() => applyAdjustmentNodeToRaster(source, { x: 6, y: 0, width: 4, height: 4 }, null, {
+      type: 'exposure',
+      params: { exposure: 0.5 },
+    })).toThrow(RangeError);
+
+    expect(() => applyAdjustmentNodeToRaster(source, fullRoi, new Uint8Array(10), {
+      type: 'exposure',
+      params: { exposure: 0.5 },
+    })).toThrow(RangeError);
+  });
+
+  it('evaluates every supported point tone and colour op inside ROI with zero outside bleed', () => {
+    const source = makeGradientRaster(16, 16);
+    const roi: PixelRect = { x: 2, y: 2, width: 12, height: 12 };
+    const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+
+    const curves: CurveMap = {
+      value: [{ x: 0, y: 0 }, { x: 0.5, y: 0.72 }, { x: 1, y: 1 }],
+      red: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+      green: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+      blue: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+      alpha: [{ x: 0, y: 0 }, { x: 1, y: 1 }],
+    };
+    const levels: LevelsMap = {
+      value: { lowInput: 0.1, highInput: 0.9, gamma: 1.3, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true },
+      red: { lowInput: 0, highInput: 1, gamma: 1, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true },
+      green: { lowInput: 0, highInput: 1, gamma: 1, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true },
+      blue: { lowInput: 0, highInput: 1, gamma: 1, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true },
+      alpha: { lowInput: 0, highInput: 1, gamma: 1, lowOutput: 0, highOutput: 1, clampInput: true, clampOutput: true },
+    };
+
+    const cases: readonly AdjustmentNodeValue[] = [
+      { type: 'exposure', params: { exposure: 0.6, blackLevel: 0.02 } },
+      { type: 'brightness-contrast', params: { brightness: 0.3, contrast: 0.25 } },
+      { type: 'color-temperature', params: { temperature: 0.4, tint: -0.2 } },
+      { type: 'vibrance', params: { vibrance: 0.6, saturation: 0.2 } },
+      { type: 'shadows-highlights', params: { shadows: 0.5, highlights: -0.4 } },
+      { type: 'hue-saturation', params: { hue: [0.3, 0, 0, 0, 0, 0, 0], saturation: [0.2, 0, 0, 0, 0, 0, 0], lightness: [0.1, 0, 0, 0, 0, 0, 0] } },
+      { type: 'color-balance', params: { cyanRed: [0.3, 0.2, 0.1], magentaGreen: [0, -0.1, 0], yellowBlue: [-0.2, 0, 0.2], preserveLuminosity: true } },
+      { type: 'color-balance', params: { cyanRed: [0.3, 0.2, 0.1], magentaGreen: [0, 0, 0], yellowBlue: [0, 0, 0], preserveLuminosity: false } },
+      { type: 'curves', params: { curves, space: 'perceptual' } },
+      { type: 'curves', params: { curves, space: 'linear' } },
+      { type: 'levels', params: { levels, space: 'perceptual' } },
+      { type: 'levels', params: { levels, space: 'linear' } },
+      { type: 'desaturate', params: { mode: 'luminance' } },
+      { type: 'desaturate', params: { mode: 'lightness' } },
+      { type: 'desaturate', params: { mode: 'average' } },
+      { type: 'desaturate', params: { mode: 'value' } },
+      { type: 'desaturate', params: { mode: 'luma' } },
+      { type: 'sepia', params: { amount: 0.85 } },
+      { type: 'invert-perceptual', params: {} },
+      { type: 'invert-linear', params: {} },
+      { type: 'threshold', params: { low: 0.45, high: 1 } },
+      { type: 'posterize', params: { levels: 3 } },
+      { type: 'color-fill', params: { color: '#ef4444', opacity: 0.6 } },
+      { type: 'photo-filter', params: { color: '#f59e0b', density: 0.5, preserveLuminosity: true } },
+      { type: 'photo-filter', params: { color: '#f59e0b', density: 0.5, preserveLuminosity: false } },
+      { type: 'split-toning', params: { shadowColor: '#1d4ed8', highlightColor: '#f59e0b', balance: 0.1, amount: 0.8 } },
+      { type: 'vignette', params: { amount: -0.8, midpoint: 0.2, feather: 0.3, centerX: 0.5, centerY: 0.5, radiusX: 0.8, radiusY: 0.8 } },
+    ];
+
+    for (const node of cases) {
+      const out = applyAdjustmentNodeToRaster(source, roi, alpha, node);
+      expect(maxOutsideMatteDelta(source, out, roi, alpha), `${node.type} bled outside matte`).toBe(0);
+      expect(meanDeltaInRect(source, out, roi), `${node.type} made no visible change`).toBeGreaterThan(0.5);
+    }
+  });
+
+  it('produces grayscale channels for desaturate and binary black/white for threshold', () => {
+    const source = makeGradientRaster(10, 10);
+    const roi: PixelRect = { x: 0, y: 0, width: 10, height: 10 };
+
+    const gray = applyAdjustmentNodeToRaster(source, roi, null, {
+      type: 'desaturate',
+      params: { mode: 'luminance' },
+    });
+    for (let i = 0; i < gray.data.length; i += 4) {
+      expect(gray.data[i]).toBe(gray.data[i + 1]);
+      expect(gray.data[i + 1]).toBe(gray.data[i + 2]);
+    }
+
+    const bin = applyAdjustmentNodeToRaster(source, roi, null, {
+      type: 'threshold',
+      params: { low: 0.5, high: 1 },
+    });
+    for (let i = 0; i < bin.data.length; i += 4) {
+      expect(bin.data[i] === 0 || bin.data[i] === 255).toBe(true);
+      expect(bin.data[i]).toBe(bin.data[i + 1]);
+      expect(bin.data[i + 1]).toBe(bin.data[i + 2]);
+    }
+  });
+
+  it('evaluates spatial ops (gaussian-blur, unsharp-mask, sharpen, clarity) strictly inside ROI and matte', () => {
+    const source = makeStepEdgeRaster(16, 16);
+    const roi: PixelRect = { x: 2, y: 2, width: 12, height: 12 };
+    const alpha = new Uint8Array(roi.width * roi.height).fill(255);
+
+    const blurred = applyAdjustmentNodeToRaster(source, roi, alpha, {
+      type: 'gaussian-blur',
+      params: { stdDevX: 2.0, stdDevY: 2.0 },
+    });
+    expect(maxOutsideMatteDelta(source, blurred, roi, alpha)).toBe(0);
+    // Across the step edge at x=8, blur lowers the bright side and raises the dark side.
+    const darkEdgeIdx = (8 * 16 + 7) * 4;
+    const brightEdgeIdx = (8 * 16 + 8) * 4;
+    expect(blurred.data[darkEdgeIdx]!).toBeGreaterThan(source.data[darkEdgeIdx]!);
+    expect(blurred.data[brightEdgeIdx]!).toBeLessThan(source.data[brightEdgeIdx]!);
+
+    for (const node of [
+      { type: 'unsharp-mask', params: { stdDev: 2.0, scale: 1.0, threshold: 0 } },
+      { type: 'sharpen', params: { stdDev: 1.5, scale: 1.0, threshold: 0 } },
+      { type: 'clarity', params: { radius: 8, amount: 0.8 } },
+    ] satisfies readonly AdjustmentNodeValue[]) {
+      const out = applyAdjustmentNodeToRaster(source, roi, alpha, node);
+      expect(maxOutsideMatteDelta(source, out, roi, alpha), `${node.type} bled outside matte`).toBe(0);
+      // Edge contrast increases on the bright side right next to the dark half.
+      expect(out.data[brightEdgeIdx]!).toBeGreaterThan(source.data[brightEdgeIdx]!);
+    }
+
+    // High threshold suppresses sharpening completely.
+    const suppressed = applyAdjustmentNodeToRaster(source, roi, alpha, {
+      type: 'unsharp-mask',
+      params: { stdDev: 2.0, scale: 1.0, threshold: 10 },
+    });
+    expect(suppressed.data).toEqual(source.data);
+  });
+});

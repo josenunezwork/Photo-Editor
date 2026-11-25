@@ -7,7 +7,13 @@ import {
   type PartQueryResolver,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
-import { createLayerRenderCache, type LayerProgramExecutionResult } from '@/lib/automation/generalImage/layerProgramRunner';
+import {
+  createLayerRenderCache,
+  executeLayerProgram,
+  type LayerProgramExecutionResult,
+} from '@/lib/automation/generalImage/layerProgramRunner';
+import { steerProgramParam, type ProgramSteerEdit } from '@/lib/automation/generalImage/layerProgramSteering';
+import { evaluateProgramMeasuredChecks } from '@/lib/automation/generalImage/measuredVerification';
 import {
   ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
   programLayerKindMap,
@@ -33,7 +39,7 @@ import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
-import { createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
+import { adaptResolveMatteForRunner, createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { issueGeneralImageFrameKeep, sameFrameSize, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
@@ -247,6 +253,7 @@ export interface GeneralImageTaskControllerOptions {
       source: GeneralImageAsset,
       nativeSize: Readonly<{ width: number; height: number }>,
     ) => Promise<Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }>> | Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }>;
+    readonly personMask?: Uint8Array | null;
   }>;
 }
 
@@ -489,6 +496,8 @@ export function createGeneralImageTaskController(
     sceneModel: SceneModel | null;
     steerEpoch: number;
     pendingSteerDirection: string | null;
+    pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
+    steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
   } | null = null;
   const isLocalUpscaleTask = () => view.taskId !== null && view.taskId === localUpscaleTaskId;
   const isLocalFrameTask = () => view.taskId !== null && view.taskId === localFrameTaskId;
@@ -2541,6 +2550,8 @@ export function createGeneralImageTaskController(
     const flowEpoch = activeSession.steerEpoch;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
+    const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
+    activeSession.pendingForcedRepairDoubt = null;
     const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;
     const groundQueryFn: PartQueryResolver =
       options.layerProgramHooks?.groundQuery
@@ -3250,15 +3261,25 @@ export function createGeneralImageTaskController(
       const effectiveCanonicalKey = captured.canonicalRegionKey ?? lastGenerativeEngineCanonicalKey;
       const hasAreaScope = Boolean(effectiveAreaMask || captured.areaEdit || effectiveCanonicalKey);
       const candidateAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
-      const issuedFrameKeep =
-        captured.binding && (execution.reframeFrame !== null || execution.retainedAdjustments.length > 0)
-          ? issueLayerProgramFrameKeep({
-              binding: captured.binding,
-              sourcePixels: source,
-              execution,
-              nativeSize,
-            })
-          : null;
+      const needsNativePatchDetail =
+        execution.retainedPatches.some(patch => patch.detail !== 'none')
+        && !userMask
+        && !captured.areaEdit
+        && !captured.canonicalRegionKey
+        && (nativeSize.width > source.width || nativeSize.height > source.height);
+      const canIssueLayerProgramKeep =
+        Boolean(captured.binding)
+        && (execution.reframeFrame !== null
+          || needsNativePatchDetail
+          || (!hasAreaScope && (execution.retainedAdjustments.length > 0 || execution.retainedPatches.length > 0)));
+      const issuedFrameKeep = canIssueLayerProgramKeep
+        ? issueLayerProgramFrameKeep({
+            binding: captured.binding!,
+            sourcePixels: source,
+            execution,
+            nativeSize,
+          })
+        : null;
       const candidate: GeneralImageCandidate = Object.freeze({
         id: candidateId,
         layerProgram: true as const,
@@ -3303,6 +3324,51 @@ export function createGeneralImageTaskController(
       if (effectiveAreaMask) {
         candidateEffectiveMasks.set(candidate.id, effectiveAreaMask);
         candidateDeliveryTargets.set(candidate.id, effectiveAreaMask);
+      } else if (execution.raster.width === source.width && execution.raster.height === source.height) {
+        // Union all resolved LayerProgram mattes as the delivery-gate target so person surroundings-ring exclusion
+        // and target-includes-person notes see the exact edited area on non-generative drafts.
+        const unionRgba = new Uint8Array(source.width * source.height * 4);
+        let anyEdited = false;
+        for (const patch of execution.retainedPatches) {
+          if (patch.sourceSize.width !== source.width || patch.sourceSize.height !== source.height) continue;
+          for (let ry = 0; ry < patch.roi.height; ry += 1) {
+            const dstRow = (patch.roi.y + ry) * source.width + patch.roi.x;
+            const srcRow = ry * patch.roi.width;
+            for (let rx = 0; rx < patch.roi.width; rx += 1) {
+              const a = patch.alpha[srcRow + rx] ?? 0;
+              if (a === 0) continue;
+              const off = (dstRow + rx) * 4;
+              if (a > unionRgba[off + 3]!) {
+                unionRgba[off] = a;
+                unionRgba[off + 1] = a;
+                unionRgba[off + 2] = a;
+                unionRgba[off + 3] = a;
+                anyEdited = true;
+              }
+            }
+          }
+        }
+        for (const adj of execution.retainedAdjustments) {
+          if (adj.maskSize.width !== source.width || adj.maskSize.height !== source.height) continue;
+          for (let i = 0; i < adj.mask.length; i += 1) {
+            const a = adj.mask[i] ?? 0;
+            if (a === 0) continue;
+            const off = i * 4;
+            if (a > unionRgba[off + 3]!) {
+              unionRgba[off] = a;
+              unionRgba[off + 1] = a;
+              unionRgba[off + 2] = a;
+              unionRgba[off + 3] = a;
+              anyEdited = true;
+            }
+          }
+        }
+        if (anyEdited) {
+          const encodedTarget = encodeGeneralImagePixels(source.width, source.height, unionRgba);
+          if (encodedTarget) {
+            candidateDeliveryTargets.set(candidate.id, Object.freeze({ id: 'lp-target', name: 'Layer program target', role: 'mask' as const, ...encodedTarget }));
+          }
+        }
       }
       if (issuedFrameKeep) {
         framedCandidates.set(candidate.pixels, {
@@ -3340,6 +3406,7 @@ export function createGeneralImageTaskController(
         incumbentCandidateId: candidate.id,
         layerProgram: prog,
         steerEpoch: flowEpoch,
+        partialPreview: null,
         groundingQuestion: null,
         experiments: view.experiments + 1,
       });
@@ -3347,6 +3414,104 @@ export function createGeneralImageTaskController(
       if (deliveryGate && generalImageDeliveryStaticIneligibility(candidate) === null) void gateOf(candidate);
       latestCandidate = candidate;
       return candidate;
+    };
+
+    const resolveSessionPersonMask = (): Uint8Array | null => {
+      const total = source.width * source.height;
+      let union: Uint8Array | null = null;
+      const merge = (mask: Uint8Array | null | undefined) => {
+        if (!mask || mask.length !== total) return;
+        for (let i = 0; i < total; i += 1) {
+          if (mask[i]! > 0) {
+            if (!union) union = new Uint8Array(total);
+            union[i] = 255;
+          }
+        }
+      };
+      merge(options.layerProgramHooks?.personMask);
+      if (activeSession.sceneModel) {
+        for (const personPart of activeSession.sceneModel.getPartsByKind('person')) {
+          merge(personPart.mask.resolveWorkingMask());
+        }
+      }
+      for (const part of activeSession.scene.parts) {
+        if (part.kind === 'person') {
+          merge(activeSession.atlas.getMask({ part: part.id }, 'working'));
+          if (part.pick !== undefined) merge(activeSession.atlas.getMask({ pick: part.pick }, 'working'));
+        }
+      }
+      return union;
+    };
+
+    activeSession.steerProgram = async (edit: ProgramSteerEdit): Promise<boolean> => {
+      if (disposed || stopTeardown || keeping || transition !== null || !activeSession.program || input !== captured) {
+        return false;
+      }
+      const steered = steerProgramParam(activeSession.program, edit);
+      if (!steered) return false;
+      activeSession.program = steered;
+      activeSession.steerEpoch = steered.steerEpoch;
+      const steerEpochAtStart = steered.steerEpoch;
+      if (running) {
+        running = false;
+        endDeadline();
+        abortWorker();
+      }
+      const steerAbort = new AbortController();
+      const execution = await executeLayerProgram({
+        program: steered,
+        atlas: activeSession.atlas,
+        cache: activeSession.cache,
+        target: 'preview',
+        workingSource: workingRaster,
+        resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
+        runSource: runSourceFn,
+        userPermissionMask,
+        signal: steerAbort.signal,
+        isSteerEpochCurrent: ep => !disposed && activeSession.steerEpoch === ep,
+      });
+      if (disposed || execution.aborted || activeSession.steerEpoch !== steerEpochAtStart || input !== captured) {
+        return false;
+      }
+      const preLayers = steered.reframe !== null ? steered.pre : [...steered.pre, ...steered.post];
+      const mattes = preLayers.map(layer => Object.freeze({
+        layerId: layer.id,
+        matte: resolveMatteFn(layer.where, layer.protect, activeSession.atlas, 'working'),
+      }));
+      const measured = evaluateProgramMeasuredChecks({
+        program: steered,
+        before: workingRaster,
+        after: execution.raster,
+        preReframe: execution.preReframeRaster ?? null,
+        postReframe: execution.postReframeRaster ?? null,
+        mattes,
+        userPermissionMask,
+        requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
+        personMask: resolveSessionPersonMask(),
+      });
+      const candidate = stageLayerProgramDraft(execution, steered);
+      if (!candidate) return false;
+      const isClean = !measured.fastFailed && measured.doubts.length === 0;
+      const verdict = Object.freeze({
+        state: isClean ? ('clean' as const) : ('partial' as const),
+        doubts: measured.doubts,
+      });
+      const headline = isClean ? LAYER_PROGRAM_COPY.verdictClean : (measured.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+      const metIds = isClean ? steered.intent.map(item => item.id) : [];
+      const reviewed = updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
+      set({
+        phase: isClean ? 'ready' : 'partial',
+        terminalReason: isClean ? 'accepted' : 'budget-minor',
+        summary: headline,
+        unmet: Object.freeze(measured.doubts.map(d => d.note)),
+        layerProgram: steered,
+        layerProgramVerdict: verdict,
+        steerEpoch: steerEpochAtStart,
+        partialPreview: null,
+        requirements: candidateRequirements(metIds, reviewed.id),
+        selectedCandidateId: reviewed.id,
+      });
+      return true;
     };
 
     let flowOutcome;
@@ -3362,8 +3527,11 @@ export function createGeneralImageTaskController(
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService,
         userPermissionMask,
+        personMask: resolveSessionPersonMask(),
+        resolvePersonMask: resolveSessionPersonMask,
         existingProgram: activeSession.program,
         steerDirection,
+        forcedRepairDoubt,
         steerEpoch: flowEpoch,
         isSteerEpochCurrent: ep => current() && activeSession.steerEpoch === ep,
         signal,
@@ -3457,6 +3625,16 @@ export function createGeneralImageTaskController(
             step: view.step,
           };
           return proposeModelTurn(runEpoch, lpRequest);
+        },
+        onPartialPreview: frame => {
+          if (!current() || activeSession.steerEpoch !== frame.steerEpoch) return;
+          set({
+            partialPreview: Object.freeze({
+              index: frame.index,
+              pixels: frame.pixels,
+              receivedAt: now(),
+            }),
+          });
         },
         onPhase: (phase, summary) => {
           if (current()) set({ phase, summary });
@@ -4427,6 +4605,47 @@ export function createGeneralImageTaskController(
         }
       }
     },
+    async steerLayerProgram(edit) {
+      if (disposed || stopTeardown || keeping || transition !== null) return false;
+      if (!layerProgramSession || layerProgramSession.taskId !== view.taskId || !layerProgramSession.steerProgram) {
+        return false;
+      }
+      return layerProgramSession.steerProgram(edit);
+    },
+    async repairLayerProgramDoubt(doubt) {
+      if (
+        view.imageVariantsPending
+        || disposed
+        || stopTeardown
+        || modelReceiptInvalid
+        || keeping
+        || transition !== null
+        || running
+        || input === null
+        || !['ready', 'partial'].includes(view.phase)
+        || !layerProgramSession
+        || layerProgramSession.taskId !== view.taskId
+        || !layerProgramSession.program
+      ) {
+        return;
+      }
+      if (now() >= deadline) {
+        stopForDeadline(view.taskId!);
+        return;
+      }
+      if (view.modelCalls >= modelCallCap) return;
+      const intentEpoch = epoch;
+      if (advanceIntent() === null) return;
+      turnPaidImageCalls = 0;
+      turnPaidImageCallLimit = singleTurnPaidImageLimit;
+      layerProgramSession.steerEpoch += 1;
+      layerProgramSession.pendingSteerDirection = null;
+      layerProgramSession.pendingForcedRepairDoubt = doubt;
+      set({ steerEpoch: layerProgramSession.steerEpoch, groundingQuestion: null });
+      journal('plan', `Person requested repair for flagged issue: ${doubt.note}`);
+      if (disposed || epoch !== intentEpoch) return;
+      await begin();
+    },
     async authorizeWholePhoto() {
       if (stopTeardown || taskRetired() || disposed || running || keeping || transition !== null) return;
       if (view.phase !== 'needs-input' || !view.question?.canAuthorizeWholePhoto || view.taskId === null || input === null) return;
@@ -4978,7 +5197,10 @@ export function createGeneralImageTaskController(
         }
         if (result.status === 'published') {
           const publishedForm =
-            candidate.composition === undefined && candidate.nativeAdjustmentStep === undefined && !frame?.operationRaster?.maskedTone
+            candidate.composition === undefined
+            && candidate.nativeAdjustmentStep === undefined
+            && !frame?.operationRaster?.maskedTone
+            && !(frame?.operationRaster?.adjustments?.length)
               ? form
               : result.form;
           const ids = acceptedByHuman ? candidate.requirementIds : candidate.metRequirementIds;

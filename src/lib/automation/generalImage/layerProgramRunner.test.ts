@@ -362,4 +362,36 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     const srcP = (14 * size.width + 12) * 4;
     expect(reframed.raster.data.slice(dstP, dstP + 4)).toEqual(source.data.slice(srcP, srcP + 4));
   });
+
+  it('emits fenced partial previews from executeLayerProgram and suppresses frames when steerEpoch is stale', async () => {
+    const seen: string[] = [];
+    const liveExec = await executeLayerProgram({
+      program: sampleProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+      onPartialPreview: frame => { seen.push(`${frame.layerId}:${frame.index}/${frame.total}@${frame.steerEpoch}`); },
+      isSteerEpochCurrent: ep => ep === sampleProgram.steerEpoch,
+    });
+    expect(liveExec.aborted).toBe(false);
+    expect(seen).toEqual(['remove-badge:0/2@0', 'brighten-subject:1/2@0']);
+
+    const staleSeen: string[] = [];
+    const staleExec = await executeLayerProgram({
+      program: sampleProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+      onPartialPreview: frame => { staleSeen.push(frame.layerId); },
+      isSteerEpochCurrent: () => false,
+    });
+    expect(staleExec.aborted).toBe(true);
+    expect(staleSeen).toEqual([]);
+  });
 });

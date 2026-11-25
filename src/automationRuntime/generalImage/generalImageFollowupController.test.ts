@@ -483,3 +483,226 @@ it('S5: preserves phase stopped, stopSettlement with combined spend, canContinue
     controller.dispose();
   }
 });
+
+it('issues native detail-transfer frameKeep on patch-only drafts and preserves live adjustment layers across unkept multi-step follow-ups', async () => {
+  const width = 32, height = 32;
+  const sourceBytes = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = (y * width + x) * 4;
+      const isBadge = x >= 22 && x < 30 && y >= 22 && y < 30;
+      sourceBytes.set(isBadge ? [210, 30, 30, 255] : [235, 235, 235, 255], p);
+    }
+  }
+  const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(width, height, sourceBytes)! };
+  const publishSpy = vi.fn<GeneralImageCanvasPort['publish']>(async publication => ({
+    status: 'published' as const,
+    historyEntryId: 'h-lp',
+    layerId: 'l-lp',
+    form: publication.form,
+    binding: publication.binding,
+    sourceKey: 'k-after',
+  }));
+  const canvas: GeneralImageCanvasPort = {
+    capture: vi.fn(async () => ({ asset: source, binding: { documentId: 'doc-lp', revision: 1, generation: 1 }, sourceKey: 'k-before' })),
+    publish: publishSpy,
+  };
+
+  // 1) Patch-only LayerProgram (preserve-hf) must issue frameKeep with operationRaster masked-patch steps.
+  const patchWorker: GeneralImageWorkerPort = {
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'patch-w', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+    propose: vi.fn(async request => generalImageTestTurn(request, {
+      kind: 'layer-program-plan',
+      intent: [{ id: 'int-patch', say: 'Remove badge.', layerId: 'patch-1' }],
+      queries: [],
+      pre: [{ id: 'patch-1', kind: 'patch', where: { part: 'badge' }, source: { fill: [235, 235, 235] }, detail: 'preserve-hf' }],
+      reframe: null,
+      post: [],
+      summary: 'Remove badge.',
+    })),
+    experiment: vi.fn(),
+    imageEdit: vi.fn(),
+    cancel: vi.fn().mockResolvedValue(undefined),
+  };
+  const badgeAlpha = new Uint8Array(width * height);
+  for (let y = 22; y < 30; y += 1) for (let x = 22; x < 30; x += 1) badgeAlpha[y * width + x] = 255;
+  const patchCtrl = createGeneralImageTaskController(patchWorker, canvas, {
+    createTaskId: () => 'task-patch-only',
+    createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    layerProgramHooks: {
+      buildSceneAndAtlas: () => ({
+        scene: {
+          native: { width: 4000, height: 4000 },
+          working: { width, height },
+          backdrop: 'plain',
+          subject: null,
+          tilt: null,
+          corners: ['bottom-right'],
+          logoReference: false,
+          upscale: false,
+          parts: [{ pick: 1, id: 'badge', kind: 'mark', label: 'Badge', box: { left: 6875, top: 6875, right: 9375, bottom: 9375 }, reliable: true }],
+        },
+        atlas: {
+          workingSize: { width, height },
+          nativeSize: { width: 4000, height: 4000 },
+          getMask: () => badgeAlpha,
+          isReliable: () => true,
+          listPicks: () => [1],
+          listParts: () => ['badge'],
+        },
+      }),
+    },
+  });
+  await patchCtrl.start({
+    goal: 'Remove the badge',
+    assets: [source],
+    nativeSourceSize: { width: 4000, height: 4000 },
+    binding: { documentId: 'doc-lp', revision: 1, generation: 1 },
+    sourceKey: 'k-before',
+    sharePreviews: false,
+    maxImageCostMicros: 0,
+    maxModelCostMicros: 2_000_000,
+  });
+  expect(patchCtrl.getSnapshot().phase).toBe('ready');
+  await expect(patchCtrl.keep('human')).resolves.toMatchObject({ status: 'published' });
+  const patchPublish = publishSpy.mock.calls[0]![0];
+  expect(patchPublish.frameKeep?.requestedSize).toEqual({ width: 4000, height: 4000 });
+  expect(patchPublish.frameKeep?.operationRaster?.steps).toHaveLength(1);
+  expect(patchPublish.frameKeep?.operationRaster?.steps[0]).toMatchObject({ kind: 'masked-patch', patch: { detail: 'preserve-hf' } });
+  patchCtrl.dispose();
+
+  // 2) Unkept multi-step LayerProgram follow-up without reframe must keep via owner and retain live adjustment layers.
+  publishSpy.mockClear();
+  let proposeCalls = 0;
+  const followupWorker: GeneralImageWorkerPort = {
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fu-w', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+    propose: vi.fn(async request => {
+      proposeCalls += 1;
+      if (request.layerProgram?.mode === 'diff') {
+        return generalImageTestTurn(request, {
+          kind: 'layer-program-diff',
+          intent: [
+            ...(request.layerProgram.currentProgram?.intent ?? []),
+            { id: 'int-2', say: 'Warm highlights.', layerId: 'adj-2' },
+          ],
+          queries: [],
+          removeLayerIds: [],
+          upsertPre: [{ id: 'adj-2', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'color-temperature', params: { temperature: 0.25, tint: 0 }, opacity: 1 } }],
+          reframe: null,
+          keepReframe: true,
+          upsertPost: [],
+          summary: 'Warmed highlights.',
+        });
+      }
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Brighten photo.', layerId: 'adj-1' }],
+        queries: [],
+        pre: [{ id: 'adj-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.5 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Brightened photo.',
+      });
+    }),
+    experiment: vi.fn(),
+    imageEdit: vi.fn(),
+    cancel: vi.fn().mockResolvedValue(undefined),
+  };
+  let taskIdx = 0;
+  const fuCtrl = createGeneralImageFollowupController(
+    () => createGeneralImageTaskController(followupWorker, canvas, {
+      createTaskId: () => `task-fu-${++taskIdx}`,
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    }),
+    canvas,
+    GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall,
+  );
+  const fuSession = generalImageFollowups(fuCtrl)!;
+  await fuCtrl.start({
+    goal: 'Brighten photo',
+    assets: [source],
+    binding: { documentId: 'doc-lp', revision: 1, generation: 1 },
+    sourceKey: 'k-before',
+    sharePreviews: false,
+    maxImageCostMicros: 0,
+    maxModelCostMicros: 2_000_000,
+  });
+  await fuSession.send('add warm sunset tint');
+  expect(proposeCalls).toBe(2);
+  expect(fuSession.snapshot()).toMatchObject({ count: 2, selected: 2 });
+  await expect(fuCtrl.keep('human')).resolves.toMatchObject({ status: 'published' });
+  expect(publishSpy).toHaveBeenCalledTimes(1);
+  const fuPublish = publishSpy.mock.calls[0]![0];
+  expect(fuPublish.frameKeep?.operationRaster?.adjustments?.map(a => a.id)).toEqual(['adj-1', 'adj-2']);
+  fuCtrl.dispose();
+});
+
+it('steers LayerProgram controls at zero tokens, advances steerEpoch, updates pixels, and keeps steered params', async () => {
+  const width = 16, height = 16;
+  const sourceBytes = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) sourceBytes.set([80, 90, 100, 255], i * 4);
+  const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(width, height, sourceBytes)! };
+  const publishSpy = vi.fn<GeneralImageCanvasPort['publish']>(async publication => ({
+    status: 'published' as const,
+    historyEntryId: 'h-steer',
+    layerId: 'l-steer',
+    form: publication.form,
+    binding: publication.binding,
+    sourceKey: 'k-steer',
+  }));
+  const canvas: GeneralImageCanvasPort = {
+    capture: vi.fn(async () => ({ asset: source, binding: { documentId: 'doc-s', revision: 1, generation: 1 }, sourceKey: 'k-0' })),
+    publish: publishSpy,
+  };
+  const proposeSpy = vi.fn(async (request: Parameters<GeneralImageWorkerPort['propose']>[0]) => generalImageTestTurn(request, {
+    kind: 'layer-program-plan',
+    intent: [{ id: 'int-1', say: 'Brighten photo.', layerId: 'adj-1' }],
+    queries: [],
+    pre: [{ id: 'adj-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { blackLevel: 0, exposure: 0.4 }, opacity: 1 } }],
+    reframe: null,
+    post: [],
+    summary: 'Brightened photo.',
+  }));
+  const worker: GeneralImageWorkerPort = {
+    status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'steer-w', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+    propose: proposeSpy,
+    experiment: vi.fn(),
+    imageEdit: vi.fn(),
+    cancel: vi.fn().mockResolvedValue(undefined),
+  };
+  const controller = createGeneralImageFollowupController(
+    () => createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => 'task-steer',
+      createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
+    }),
+    canvas,
+    GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall,
+  );
+  await controller.start({
+    goal: 'Brighten photo',
+    assets: [source],
+    binding: { documentId: 'doc-s', revision: 1, generation: 1 },
+    sourceKey: 'k-0',
+    sharePreviews: false,
+    maxImageCostMicros: 0,
+    maxModelCostMicros: 2_000_000,
+  });
+  expect(proposeSpy).toHaveBeenCalledTimes(1);
+  const beforeSnap = controller.getSnapshot();
+  const beforeSelected = beforeSnap.candidates.find(c => c.id === beforeSnap.selectedCandidateId)!;
+  const beforeR = decodeGeneralImagePixels(beforeSelected.pixels)![0]!;
+
+  const steeredOk = await controller.steerLayerProgram!({ kind: 'adjust-param', layerId: 'adj-1', paramName: 'exposure', value: 1.5 });
+  expect(steeredOk).toBe(true);
+  expect(proposeSpy).toHaveBeenCalledTimes(1); // 0 extra model calls!
+  const afterSnap = controller.getSnapshot();
+  expect(afterSnap.steerEpoch).toBe(1);
+  const afterSelected = afterSnap.candidates.find(c => c.id === afterSnap.selectedCandidateId)!;
+  const afterR = decodeGeneralImagePixels(afterSelected.pixels)![0]!;
+  expect(afterR).toBeGreaterThan(beforeR);
+
+  await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+  expect(publishSpy).toHaveBeenCalledTimes(1);
+  expect(publishSpy.mock.calls[0]![0].frameKeep?.operationRaster?.adjustments?.[0]?.node.params.exposure).toBe(1.5);
+  controller.dispose();
+});

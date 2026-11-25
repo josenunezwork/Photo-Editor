@@ -76,7 +76,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   let publishAbort: AbortController | null = null;
   const emit = () => { for (const listener of listeners) listener(); };
   const record = () => {
-    if (disposed) return;
+    if (disposed || publishing) return;
     const view = active.getSnapshot();
     if (view.terminalReason === 'invalid-receipt') invalidReceipt = true;
     const previous = steps.at(-1);
@@ -152,14 +152,21 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   }
   let sourceChanged = false;
   function keepViaOwner(step: Step, view: GeneralImageTaskView): boolean {
-    return isNative(step) || (step.owner === active && step.strength === 1 && steps.length === 1 && view.phase !== 'published');
+    if (isNative(step)) return true;
+    if (step.owner !== active || step.strength !== 1 || view.phase === 'published') return false;
+    if (steps.length === 1) return true;
+    // Multi-step unkept LayerProgram diffs share one active owner whose retained patches and live adjustments live on its frameKeep receipt.
+    return step.candidate.layerProgram === true
+      && view.candidates.some(entry => entry.id === step.candidate.id && entry.pixels === step.candidate.pixels);
   }
   function stepKeepCheck(step: Step, activeView: GeneralImageTaskView): GeneralImageTaskView['selectedKeepCheck'] {
     if (keepViaOwner(step, activeView)) {
       const ownerView = step.owner === active ? activeView : step.owner.getSnapshot();
       // A stopped owner may have cleared its selection while the wrapper retained its last picture.
-      const ownerSelection = ownerView.candidates.find(entry => entry.id === ownerView.selectedCandidateId);
-      return ownerSelection?.id === step.candidate.id && ownerSelection.pixels === step.candidate.pixels
+      const ownerSelection = ownerView.candidates.find(entry => entry.id === step.candidate.id);
+      const selectedMatches = ownerView.selectedCandidateId === step.candidate.id
+        || (step.candidate.layerProgram === true && step.owner === active);
+      return selectedMatches && ownerSelection?.id === step.candidate.id && ownerSelection.pixels === step.candidate.pixels
         ? ownerView.selectedKeepCheck : 'failed';
     }
     const check = step.owner.followupCandidateGate?.(step.candidate, 'keep');
@@ -213,7 +220,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   }
   function matchesKeptCapture(capture: GeneralImageCapture | null): capture is GeneralImageCapture {
     if (!capture || capture.binding.documentId !== original?.binding?.documentId) return false;
-    const framedKeep = steps.some(step => step.candidate.frame && step.candidate.pixels === keptPixels);
+    const framedKeep = steps.some(step => (step.candidate.frame || step.candidate.layerProgram) && step.candidate.pixels === keptPixels);
     if (keptSourceKey !== null && framedKeep) return capture.sourceKey === keptSourceKey;
     return (keptSourceKey !== null ? capture.sourceKey === keptSourceKey : capture.asset.rgbaBase64 === keptPixels?.rgbaBase64)
       && capture.asset.width === keptPixels?.width && capture.asset.height === keptPixels?.height;
@@ -405,6 +412,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         publishing = true; const ticket = ++generation; emit();
         try {
           if (step.owner !== active) active.stop();
+          else if (activeView.selectedCandidateId !== step.candidate.id) active.selectCandidate(step.candidate.id);
           const rawResult = await step.owner.keep(review);
           const result = rawResult.status === 'failed' && step.owner.getSnapshot().error === 'Publication failed.'
             ? ({ status: 'uncertain' } as const)
@@ -492,6 +500,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       }
     },
     retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
+    steerLayerProgram: edit => active.steerLayerProgram?.(edit) ?? Promise.resolve(false),
+    repairLayerProgramDoubt: doubt => active.repairLayerProgramDoubt?.(doubt) ?? Promise.resolve(),
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
     continueWithThreeOptions: direction => active.continueWithThreeOptions?.(direction) ?? Promise.resolve(),
     clearUnconfirmedHold: (reservationId, assignmentId) => active.clearUnconfirmedHold?.(reservationId, assignmentId) ?? Promise.resolve(false),

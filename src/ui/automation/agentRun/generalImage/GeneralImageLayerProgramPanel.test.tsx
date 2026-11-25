@@ -46,16 +46,49 @@ describe('GeneralImageLayerProgramPanel', () => {
     };
     const verdict: Verdict = { state: 'look', doubts: [doubt] };
     const onFocus = vi.fn();
+    const onRepair = vi.fn();
 
-    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} onFocusDoubtBox={onFocus} />);
+    render(
+      <GeneralImageLayerProgramPanel
+        program={sampleProgram}
+        verdict={verdict}
+        onFocusDoubtBox={onFocus}
+        onRepairDoubt={onRepair}
+      />,
+    );
 
     expect(screen.getByText(COPY.verdictLook)).toBeTruthy();
+    expect(screen.getByText(COPY.lookExplanation)).toBeTruthy();
     expect(screen.getByText(COPY.doubtsHeading)).toBeTruthy();
     expect(screen.getByText(doubt.note)).toBeTruthy();
 
     const focusBtn = screen.getByRole('button', { name: `${COPY.doubtLocationCue(1)}: ${doubt.note}` });
     fireEvent.click(focusBtn);
     expect(onFocus).toHaveBeenCalledWith(doubt.box, doubt);
+
+    const repairBtn = screen.getByRole('button', { name: `${COPY.repairDoubtAction}: ${doubt.note}` });
+    fireEvent.click(repairBtn);
+    expect(onRepair).toHaveBeenCalledWith(doubt);
+  });
+
+  it('renders zero-token steering controls and dispatches ProgramSteerEdit on slider changes', () => {
+    const adjustProgram: LayerProgram = {
+      ...sampleProgram,
+      pre: [
+        { id: 'l-exp', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { blackLevel: 0, exposure: 0.5 }, opacity: 0.8 } },
+      ],
+    };
+    const onSteer = vi.fn();
+    render(<GeneralImageLayerProgramPanel program={adjustProgram} verdict={{ state: 'clean', doubts: [] }} onSteer={onSteer} />);
+
+    expect(screen.getByText(COPY.steerHeading)).toBeTruthy();
+    const marginSlider = screen.getByRole('slider', { name: 'Margin' });
+    fireEvent.change(marginSlider, { target: { value: '0.12' } });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'reframe-margin', margin: 0.12 });
+
+    const strengthSlider = screen.getByRole('slider', { name: 'Strength' });
+    fireEvent.change(strengthSlider, { target: { value: '0.5' } });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0.5 });
   });
 
   it('renders nothing when no program is active', () => {
