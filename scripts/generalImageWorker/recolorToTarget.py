@@ -160,9 +160,11 @@ def _rct_local_stats(rgb_crop, select, radius, ys, xs, spread=False, lut=None):
     return mean, cover, variance
 
 
-def _rct_protect_band(kept, region, visible, white_bg=None, hardware_reach=None):
+def _rct_protect_band(kept, region, visible, white_bg=None, hardware_reach=None, auto_hw=None):
     """Where a kept detail meets the recoloured region: the band to unmix and the pure pixels either side, in a crop."""
-    ring_out = _rct_BAND_OUT + _rct_SURFACE_RADIUS + 2
+    surface_radius = _rct_SURFACE_RADIUS + (2 if auto_hw is not None else 0)
+    reach_out = _rct_HARDWARE_OUT if hardware_reach is not None else _rct_BAND_OUT
+    ring_out = reach_out + surface_radius + 2
     if region is None or not kept.any() or not region.any():
         return None
     ys, xs = _rct_np.nonzero(kept)
@@ -176,8 +178,16 @@ def _rct_protect_band(kept, region, visible, white_bg=None, hardware_reach=None)
     if hardware_reach is not None:
         near_kept |= hardware_reach[y0:y1, x0:x1]
     inner = _rct_ndi.binary_erosion(k, structure=square, border_value=1)
-    # The band is the kept detail's outermost row and the neighboring pixels next to the region.
-    band = (near_kept & ~inner) & _rct_ndi.binary_dilation(r, structure=square, iterations=_rct_BAND_OUT + 1) & v
+    if auto_hw is not None:
+        # Let auto-detected hardware rims resolve 2 px inward so minor over-segmentation into near-neutral paint
+        # can be softly matted out without ever touching explicit user protect masks' interior.
+        hw_crop = auto_hw[y0:y1, x0:x1]
+        explicit_crop = k & ~hw_crop
+        hw_inner = _rct_ndi.binary_erosion(hw_crop, structure=square, iterations=2, border_value=1)
+        explicit_inner = _rct_ndi.binary_erosion(explicit_crop, structure=square, border_value=1) if explicit_crop.any() else _rct_np.zeros_like(inner)
+        inner = (inner & explicit_inner) | hw_inner
+    # The band is the kept detail's outermost rows and the neighboring pixels next to the region.
+    band = (near_kept & ~inner) & _rct_ndi.binary_dilation(r, structure=square, iterations=reach_out + 1) & v
     if white_bg is not None:
         band &= ~white_bg[y0:y1, x0:x1]
     if not band.any():
@@ -277,9 +287,9 @@ def _rct_extend_kept(image, kept, reach, axis):
 
 
 def _rct_thin_specular_seams(enclosed_white):
-    """Identifies razor-thin elongated bright streaks (<= 1.5 px half-width, slenderness >= 8, >= 20 px)
-    inside a filled product silhouette so specular highlights along painted door lips and panel creases
-    are not mistaken for open studio-white backdrop holes."""
+    """Identifies thin elongated bright streaks (<= 1.5 px half-width with slenderness >= 8, or <= 2.5 px with
+    slenderness >= 12, >= 20 px) inside a filled product silhouette so specular highlights along painted door lips
+    and panel creases are not mistaken for open studio-white backdrop holes or flat labels."""
     if not enclosed_white.any():
         return None
     lbl, count = _rct_ndi.label(enclosed_white, structure=_rct_np.ones((3, 3), bool))
@@ -296,7 +306,8 @@ def _rct_thin_specular_seams(enclosed_white):
         ch, cw = sy.stop - sy.start, sx.stop - sx.start
         max_r = float(_rct_ndi.distance_transform_edt(_rct_np.pad(comp, 1)).max())
         diag = float(_rct_np.hypot(cw, ch))
-        if max_r <= 1.5 and diag / max(2.0 * max_r, 1.0) >= 8.0:
+        slender = diag / max(2.0 * max_r, 1.0)
+        if (max_r <= 1.5 and slender >= 8.0) or (max_r <= 2.5 and slender >= 12.0):
             if seams is None:
                 seams = _rct_np.zeros(enclosed_white.shape, bool)
             seams[sy, sx] |= comp
@@ -356,13 +367,15 @@ def _rct_hardware_rim(lightness, seed, allowed):
     if int(reference.sum()) >= 24:
         fit = _rct_np.linalg.lstsq(plane[reference], lightness[reference], rcond=None)[0]
         residual = lightness - plane @ fit
-    smooth = _rct_ndi.gaussian_filter(residual, 0.6)
-    sample = smooth[background]
+    smooth = _rct_ndi.gaussian_filter(residual, 0.5)
+    sample = smooth[reference if int(reference.sum()) >= 24 else background]
     noise = _rct_np.median(abs(sample - _rct_np.median(sample)))
-    different = allowed & (abs(smooth) > max(3.4, 4.5 * noise))
-    # Close short runs where the bevel crosses the paint tone, then round off isolated protrusions.
-    closed = _rct_ndi.binary_closing(different, structure=_rct_np.ones((3, 3), bool), iterations=2)
-    rounded = _rct_ndi.binary_opening(_rct_ndi.binary_fill_holes(closed))
+    different = allowed & (abs(smooth) > max(2.8, 4.2 * noise))
+    # Close single-pixel gaps where the bevel crosses the paint tone without bridging distant paint noise.
+    closed = _rct_ndi.binary_closing(different, structure=_rct_np.ones((3, 3), bool), iterations=1)
+    filled_all = _rct_ndi.binary_fill_holes(closed)
+    # Light 4-connected opening shaves isolated 1-px paint hairs while preserving sharp handle and plate corners.
+    rounded = _rct_ndi.binary_opening(filled_all)
     labels, count = _rct_ndi.label(rounded & allowed)
     overlaps = _rct_np.bincount(labels[seed], minlength=count + 1)
     overlaps[0] = 0
@@ -371,15 +384,12 @@ def _rct_hardware_rim(lightness, seed, allowed):
     rim = labels == overlaps.argmax()
     # With an ambiguous contour, retain the specular/recess proposal instead of attaching to the next part.
     area = int(seed.sum())
-    if not 0.65 * area <= int(rim.sum()) <= 1.3 * area or int(overlaps.max()) < 0.60 * area:
+    if not 0.50 * area <= int(rim.sum()) <= 1.25 * area or int(overlaps.max()) < 0.50 * area:
         return seed
     # The center can have the same lightness as the paint. Keep it when refining the silhouette.
     core = _rct_ndi.binary_erosion(seed, iterations=2)
-    radius = 3 if min(_rct_np.count_nonzero(seed.any(axis=0)), _rct_np.count_nonzero(seed.any(axis=1))) >= 24 else 2
-    offset = _rct_np.arange(-radius, radius + 1)
-    disk = offset[:, None] ** 2 + offset ** 2 <= radius ** 2
     filled = _rct_ndi.binary_fill_holes(rim | core)
-    return _rct_ndi.binary_opening(filled, structure=disk) & allowed
+    return _rct_ndi.binary_opening(filled) & allowed
 
 
 def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
@@ -390,15 +400,15 @@ def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
     work = given & visible
     if kept is not None:
         work = work & ~kept
-    if white_bg is not None:
-        work = work & ~white_bg
-    surface_px = int(work.sum())
+    surface_px = int((work & ~white_bg).sum()) if white_bg is not None else int(work.sum())
     if surface_px < 400:
         return None
-    rows, cols = _rct_np.flatnonzero(work.any(axis=1)), _rct_np.flatnonzero(work.any(axis=0))
+    work_bbox = (work & ~white_bg) if white_bg is not None else work
+    rows, cols = _rct_np.flatnonzero(work_bbox.any(axis=1)), _rct_np.flatnonzero(work_bbox.any(axis=0))
     y0, y1 = int(rows[0]), int(rows[-1]) + 1
     x0, x1 = int(cols[0]), int(cols[-1]) + 1
-    crop_work = work[y0:y1, x0:x1]
+    crop_work = work_bbox[y0:y1, x0:x1]
+    crop_given = given[y0:y1, x0:x1]
     crop_h, crop_w = y1 - y0, x1 - x0
     L = _rct_np.empty((crop_h, crop_w), _rct_np.float32)
     C = _rct_np.empty((crop_h, crop_w), _rct_np.float32)
@@ -410,20 +420,45 @@ def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
         C[r:r1] = _rct_np.hypot(slab[..., 1], slab[..., 2])
     paint_L = float(_rct_np.median(L[crop_work]))
     paint_C = float(_rct_np.median(C[crop_work]))
-    inner = _rct_ndi.binary_erosion(given[y0:y1, x0:x1], iterations=2) & crop_work
+    square = _rct_np.ones((3, 3), bool)
+    filled_given = _rct_ndi.binary_fill_holes(crop_given)
+    # Reclaim enclosed bright specular chrome bezels/highlights inside the filled silhouette that white_bg claimed
+    # when their connected component directly touches mid-tone neutral metal (bounded so an open backdrop never leaks).
+    if white_bg is not None:
+        wb_crop = white_bg[y0:y1, x0:x1] & filled_given & visible[y0:y1, x0:x1]
+        if kept is not None:
+            wb_crop &= ~kept[y0:y1, x0:x1]
+        if wb_crop.any():
+            metal_cap = min(2.5, max(0.95, 0.45 * paint_C)) if 1.5 <= paint_C < 8.0 else (min(6.0, 0.25 * paint_C) if paint_C >= 8.0 else 3.0)
+            mid_metal = crop_work & (L <= 82.0) & (L >= 18.0) & (C <= metal_cap)
+            touch = _rct_ndi.binary_dilation(mid_metal, structure=square, iterations=1)
+            wb_lbl, wb_cnt = _rct_ndi.label(wb_crop, structure=square)
+            if wb_cnt > 0:
+                hit_ids = _rct_np.unique(wb_lbl[wb_crop & touch])
+                hit_ids = hit_ids[hit_ids > 0]
+                if hit_ids.size:
+                    sizes = _rct_np.bincount(wb_lbl.ravel())
+                    # Only reclaim compact specular highlights/bezels (<= 0.015 * surface_px), never a backdrop.
+                    keep_ids = hit_ids[sizes[hit_ids] <= max(400, int(0.015 * surface_px))]
+                    if keep_ids.size:
+                        crop_work = crop_work | _rct_np.isin(wb_lbl, keep_ids)
+    # Erode only the outer filled silhouette so an internal SAM keyhole or specular glint hole never chews away a fitting.
+    outer_inner = _rct_ndi.binary_erosion(filled_given, iterations=2)
+    inner = outer_inner & (crop_work | (filled_given & ~crop_given & visible[y0:y1, x0:x1]))
+    if kept is not None:
+        inner &= ~kept[y0:y1, x0:x1]
     if not inner.any():
         return None
     if paint_C >= 1.5:
         chroma_cap = min(2.5, max(0.95, 0.45 * paint_C)) if paint_C < 8.0 else min(6.0, 0.25 * paint_C)
         seed = inner & (C <= chroma_cap) & (L > 18.0)
     else:
-        bright = _rct_ndi.binary_dilation(inner & (L >= max(paint_L + 14.0, 82.0)) & (C <= 3.0), iterations=8)
-        dark = _rct_ndi.binary_dilation(inner & (L <= min(paint_L - 18.0, 42.0)) & (C <= 3.0), iterations=8)
+        bright = _rct_ndi.binary_dilation(inner & (L >= max(paint_L + 14.0, 82.0)) & (C <= 3.0), iterations=5)
+        dark = _rct_ndi.binary_dilation(inner & (L <= min(paint_L - 18.0, 42.0)) & (C <= 3.0), iterations=5)
         seed = inner & bright & dark & (C <= 3.0)
         chroma_cap = 3.0
     if not seed.any():
         return None
-    square = _rct_np.ones((3, 3), bool)
     closed = _rct_ndi.binary_closing(seed, structure=square, iterations=2)
     lbl, count = _rct_ndi.label(closed, structure=square)
     if count == 0:
@@ -457,17 +492,58 @@ def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
             continue
         if l_max < max(paint_L + 10.0, 82.0) or l_min > min(paint_L - 15.0, 42.0) or (l_max - l_min) < 45.0:
             continue
-        cands.append((sy, sx, filled, px, cw, ch, l_med, l_max, l_min, c_med, fill_ratio))
+        # On near-achromatic paint, reject partial fragments of continuous linear seams/hinges whose contrast continues
+        # beyond the candidate's major-axis ends (up to 14 px), while recording whether the part sits isolated in smooth paint.
+        isolated_neutral = False
+        if paint_C < 1.5:
+            ey0, ey1 = max(0, sy.start - 5), min(crop_h, sy.stop + 5)
+            ex0, ex1 = max(0, sx.start - 5), min(crop_w, sx.stop + 5)
+            loc = _rct_np.zeros((ey1 - ey0, ex1 - ex0), bool)
+            loc[sy.start - ey0:sy.stop - ey0, sx.start - ex0:sx.stop - ex0] = filled
+            ext_ring = _rct_ndi.binary_dilation(loc, structure=square, iterations=4) & ~_rct_ndi.binary_dilation(loc, structure=square, iterations=1) & inner[ey0:ey1, ex0:ex1]
+            if int(ext_ring.sum()) < 24:
+                continue
+            ring_dev = _rct_np.abs(L[ey0:ey1, ex0:ex1][ext_ring] - paint_L)
+            ring_contrast = float((ring_dev > 15.0).mean())
+            # Measure luminance contrast continuing along the candidate's major axis 2..14 px beyond either end.
+            cap_vals = []
+            if ch >= cw:
+                if sy.start >= 4:
+                    s0, s1 = max(0, sy.start - 14), max(0, sy.start - 1)
+                    m_cap = inner[s0:s1, sx.start:sx.stop]
+                    if m_cap.any():
+                        cap_vals.append(float((_rct_np.abs(L[s0:s1, sx.start:sx.stop][m_cap] - paint_L) > 12.0).mean()))
+                if sy.stop + 4 <= crop_h:
+                    s0, s1 = min(crop_h, sy.stop + 1), min(crop_h, sy.stop + 14)
+                    m_cap = inner[s0:s1, sx.start:sx.stop]
+                    if m_cap.any():
+                        cap_vals.append(float((_rct_np.abs(L[s0:s1, sx.start:sx.stop][m_cap] - paint_L) > 12.0).mean()))
+            else:
+                if sx.start >= 4:
+                    s0, s1 = max(0, sx.start - 14), max(0, sx.start - 1)
+                    m_cap = inner[sy.start:sy.stop, s0:s1]
+                    if m_cap.any():
+                        cap_vals.append(float((_rct_np.abs(L[sy.start:sy.stop, s0:s1][m_cap] - paint_L) > 12.0).mean()))
+                if sx.stop + 4 <= crop_w:
+                    s0, s1 = min(crop_w, sx.stop + 1), min(crop_w, sx.stop + 14)
+                    m_cap = inner[sy.start:sy.stop, s0:s1]
+                    if m_cap.any():
+                        cap_vals.append(float((_rct_np.abs(L[sy.start:sy.stop, s0:s1][m_cap] - paint_L) > 12.0).mean()))
+            cap_contrast = max(cap_vals) if cap_vals else 0.0
+            if cap_contrast >= 0.20:
+                continue
+            isolated_neutral = ring_contrast < 0.15 and cap_contrast < 0.15
+        cands.append((sy, sx, filled, px, cw, ch, l_med, l_max, l_min, c_med, fill_ratio, isolated_neutral))
     if not cands:
         return None
     accepted = []
     for i, ci in enumerate(cands):
-        sy, sx, filled, px, cw, ch, l_med, l_max, l_min, c_med, fill_ratio = ci
+        sy, sx, filled, px, cw, ch, l_med, l_max, l_min, c_med, fill_ratio, isolated_neutral = ci
         peers = 0
         for j, cj in enumerate(cands):
             if i == j:
                 continue
-            _, _, _, px2, cw2, ch2, l_med2, _, _, _, _ = cj
+            _, _, _, px2, cw2, ch2, l_med2, _, _, _, _, _ = cj
             if (0.65 <= cw / cw2 <= 1.54 and 0.65 <= ch / ch2 <= 1.54
                 and 0.55 <= px / px2 <= 1.82 and abs(l_med - l_med2) <= 15.0):
                 peers += 1
@@ -477,6 +553,15 @@ def _rct_auto_hardware_mask(image, given, visible, kept, white_bg):
             and c_med <= min(0.95, 0.35 * paint_C)
             and l_max >= max(paint_L + 14.0, 86.0)
             and (l_max - l_min) >= 55.0
+            and fill_ratio >= 0.50
+            and px >= 150
+        ) or (
+            paint_C < 1.5
+            and isolated_neutral
+            and max(cw / ch, ch / cw) <= 2.5
+            and l_max >= max(paint_L + 22.0, 86.0)
+            and l_min <= min(paint_L - 25.0, 32.0)
+            and (l_max - l_min) >= 60.0
             and fill_ratio >= 0.50
             and px >= 150
         )
@@ -578,8 +663,26 @@ def _rct_unmix(x, cs, cp, surface_variance, kept_variance=None):
     return f, fit, own, length < _rct_np.maximum(_rct_MIN_APART, 2.0 * noise), line
 
 
+def _rct_guided_rim_alpha(rgb, mask, radius=2, eps=1e-3):
+    """Local linear guided filter of a binary hardware silhouette against sRGB luma for continuous rim matting."""
+    lut = (_rct_np.arange(256, dtype=_rct_np.float32) / _rct_np.float32(255.0))
+    guide = lut[rgb[..., 0]] * _rct_np.float32(0.2126)
+    guide += lut[rgb[..., 1]] * _rct_np.float32(0.7152)
+    guide += lut[rgb[..., 2]] * _rct_np.float32(0.0722)
+    p = mask.astype(_rct_np.float32)
+    size = 2 * radius + 1
+    mean_i = _rct_ndi.uniform_filter(guide, size=size, mode="reflect")
+    mean_p = _rct_ndi.uniform_filter(p, size=size, mode="reflect")
+    cov = _rct_ndi.uniform_filter(guide * p, size=size, mode="reflect") - mean_i * mean_p
+    var = _rct_np.maximum(_rct_ndi.uniform_filter(guide * guide, size=size, mode="reflect") - mean_i * mean_i, _rct_np.float32(0.0))
+    a = cov / (var + _rct_np.float32(eps))
+    b = mean_p - a * mean_i
+    return _rct_np.clip(_rct_ndi.uniform_filter(a, size=size, mode="reflect") * guide + _rct_ndi.uniform_filter(b, size=size, mode="reflect"), 0.0, 1.0)
+
+
 def _rct_hardware_coverage(rgb, hardware, ring, ys, xs, paint):
-    """Estimate paint coverage on a silver rim, where the metal's luminance can change abruptly."""
+    """Estimate continuous paint coverage on a metallic rim via chroma projection on chromatic paint and
+    luma+guided-filter rim matting on near-neutral paint."""
     x = _rct_linear(rgb[ys, xs])
     inside = hardware[ys, xs]
     luminance = x @ _rct_LUMA
@@ -590,20 +693,45 @@ def _rct_hardware_coverage(rgb, hardware, ring, ys, xs, paint):
     usable = chroma_squared > (0.018 * paint_luminance) ** 2
     projected = ((x - luminance[:, None]) * chroma).sum(-1) / _rct_np.maximum(chroma_squared, 1e-12)
     coverage = _rct_np.where(usable, _rct_np.clip(projected, 0.0, 1.0), ~inside)
-    # A few JPEG chroma levels can make grey paint look like silver. At the detected contour,
-    # combine local lightness with stronger chroma evidence for pixels the silhouette calls metal.
+    # Near-neutral paint lacks enough chroma to separate silver from paint by chroma alone; resolve the rim smoothly
+    # with an image-guided alpha matte and local paint-lightness deviation so neither blocky fringes nor stair-steps remain.
     weak = chroma_squared < (0.09 * paint_luminance) ** 2
-    paint_like = abs(luminance - paint_luminance) < 0.22 * paint_luminance
-    # Neutral paint outside the silhouette can match the paint's lightness with zero chroma.
-    # A tint away from the paint axis is still evidence for metal at the boundary.
-    looks_like_paint = projected > _rct_np.where(inside, 0.5, -0.1)
-    coverage[weak & paint_like & looks_like_paint] = 1.0
+    if weak.any():
+        guided = _rct_guided_rim_alpha(rgb, hardware, radius=2, eps=1e-3)[ys, xs]
+        px_l = _rct_L(luminance.astype(_rct_np.float32).copy())
+        paint_l = _rct_L(paint_luminance.astype(_rct_np.float32).copy())
+        dl = _rct_np.abs(px_l - paint_l)
+        # Soft ramp from flat paint (dL <= 2.0) to clear bevel/recess contrast (dL >= 7.5).
+        luma_metal = _rct_np.clip((dl - _rct_np.float32(2.0)) / _rct_np.float32(5.5), 0.0, 1.0)
+        # On flat near-neutral paint, guided alpha tracks the edge and luma_metal suppresses over-segmented paint tabs
+        # while preserving real bevel contrast and anti-aliased transitions.
+        guided_metal = _rct_np.where(
+            inside,
+            _rct_np.where(dl >= 6.0, _rct_np.maximum(guided, luma_metal), _rct_np.minimum(guided, luma_metal)),
+            _rct_np.minimum(guided, luma_metal),
+        )
+        # Where weak chromatic evidence exists, keep chroma-confirmed neutral metal and chroma-confirmed paint, using
+        # the guided matte smoothly on ambiguous neutral-looking rim pixels.
+        neutral_paint = weak & ~usable
+        weak_chroma = weak & usable
+        if neutral_paint.any():
+            coverage[neutral_paint] = 1.0 - guided_metal[neutral_paint]
+        if weak_chroma.any():
+            paint_like = abs(luminance - paint_luminance) < 0.22 * paint_luminance
+            looks_like_paint = projected > _rct_np.where(inside, 0.5, -0.1)
+            ambiguous = weak_chroma & paint_like & looks_like_paint
+            if ambiguous.any():
+                coverage[ambiguous] = _rct_np.maximum(coverage[ambiguous], 1.0 - guided_metal[ambiguous])
+            # On weak-chroma paint, 1-level JPEG noise makes projected chroma unreliable on flat paint; trust the
+            # local paint-lightness + guided alpha matte wherever pixel lightness matches the flat paint plane.
+            weak_flat = weak_chroma & (dl < 2.8)
+            if weak_flat.any():
+                coverage[weak_flat] = _rct_np.maximum(coverage[weak_flat], 1.0 - guided_metal[weak_flat])
     metal = hardware.astype(_rct_np.float32)
     raw = 1.0 - coverage
     metal[ys, xs] = raw
-    # A well-separated paint colour resolves coverage on its own. On pale paint, limit
-    # isolated chroma noise without turning a soft edge into a binary cutout.
-    uncertain = weak & (raw > 0.02) & (raw < 0.98)
+    # Limit isolated chroma/JPEG noise on weak-chroma rims without turning a soft edge into a binary cutout.
+    uncertain = weak & usable & (raw > 0.02) & (raw < 0.98)
     if uncertain.any():
         yy, xx = ys[uncertain], xs[uncertain]
         neighborhood = _rct_ndi.median_filter(metal, size=3)[yy, xx]
@@ -611,7 +739,7 @@ def _rct_hardware_coverage(rgb, hardware, ring, ys, xs, paint):
     # A detached streak of nearly neutral paint cannot be part of the fitting. Keep metal
     # coverage only where it is supported by a path back to the fitting's interior.
     connected = (hardware & ~ring).astype(_rct_np.float32)
-    for _ in range(_rct_HARDWARE_OUT + 1):
+    for _ in range(_rct_HARDWARE_OUT + 2):
         _rct_np.minimum(_rct_ndi.maximum_filter(connected, size=3), metal, out=connected)
     return 1.0 - connected[ys, xs]
 
@@ -1068,7 +1196,29 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
                     s_sat = s_off @ axis / float(axis @ axis)
                     s_off_ax = _rct_np.linalg.norm(s_off - s_sat[..., None] * axis, axis=-1)
                     s_ok = (s_lab[:, 0] < 92.0) & (s_sat >= _rct_DETAIL_BELOW) & (s_off_ax <= _rct_GROW_HUE)
-                    del s_rgb, s_lab, s_off, s_sat, s_off_ax
+                    # Also recover razor-thin enclosed bright specular creases on painted door lips (excluded from white_bg
+                    # and not touching protected chrome or studio-white holes) when edge unmixing is enabled.
+                    bright_gap = (s_lab[:, 0] >= 82.0) & ~s_ok
+                    if unmix_edges and bright_gap.any():
+                        gap_grid = _rct_np.zeros(cur_c.shape, bool)
+                        gap_grid[sy[bright_gap], sx[bright_gap]] = True
+                        thin_gap = _rct_thin_specular_seams(gap_grid)
+                        if thin_gap is not None:
+                            avoid = _rct_np.zeros(cur_c.shape, bool)
+                            if kept is not None:
+                                avoid |= _rct_ndi.binary_dilation(kept[y0:y1, x0:x1], structure=square, iterations=1)
+                            if enclosed_white_c.any():
+                                avoid |= _rct_ndi.binary_dilation(enclosed_white_c, structure=square, iterations=1)
+                            if avoid.any():
+                                lbl_g, _ = _rct_ndi.label(thin_gap, structure=square)
+                                bad_g = _rct_np.unique(lbl_g[avoid & thin_gap])
+                                bad_g = bad_g[bad_g > 0]
+                                if bad_g.size:
+                                    thin_gap &= ~_rct_np.isin(lbl_g, bad_g)
+                            if thin_gap.any():
+                                s_ok = s_ok | thin_gap[sy, sx]
+                        del gap_grid, thin_gap
+                    del s_rgb, s_lab, s_off, s_sat, s_off_ax, bright_gap
                 else:
                     s_ok = matches_surface(s_idx)
                 if s_ok.any():
@@ -1101,7 +1251,7 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
             # Any protect weight, even a soft one under one half, also bounds the feather's restoration below.
             sharp = _rct_np.where(keep > 0.0, 0.0, sharp)
         del keep
-        band = _rct_protect_band(kept, region, visible, white_holes, hardware_reach)
+        band = _rct_protect_band(kept, region, visible, white_holes, hardware_reach, auto_hw)
         if band is not None:
             crop = weight[band[0]:band[1], band[2]:band[3]]
             band_weight = crop[band[4]].astype(_rct_np.float64)
@@ -1137,6 +1287,37 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         raise ValueError("the region or the target is too dark to carry a colour")
     pixels = image.copy()
     out_rgb = pixels[..., :3].reshape(-1, 3)
+    # Recover thin elongated specular highlights on painted panel creases/door lips (washed out below surface_share)
+    # while leaving compact white labels, studio-white holes, and protected chrome hardware untouched.
+    specular_seams = None
+    if protect and unmix_edges:
+        spec_cand = _rct_np.zeros(height * width, bool)
+        spec_l_floor = max(float(median[0]) + 8.0, 82.0)
+        reg_idx = _rct_np.flatnonzero(region.ravel())
+        for start in range(0, reg_idx.size, _rct_BLOCK):
+            block = reg_idx[start:start + _rct_BLOCK]
+            lin = _rct_linear(flat_rgb[block])
+            low_sat = surface_share(lin) < 0.5
+            if low_sat.any():
+                sub = block[low_sat]
+                sub_l = _rct_L((lin[low_sat] @ _rct_LUMA).astype(_rct_np.float32))
+                bright = sub_l >= spec_l_floor
+                if bright.any():
+                    spec_cand[sub[bright]] = True
+        if spec_cand.any():
+            seams = _rct_thin_specular_seams(spec_cand.reshape(height, width))
+            if seams is not None:
+                if kept is not None:
+                    # Exclude any specular streak directly touching protected chrome or labels.
+                    touch_kept = _rct_ndi.binary_dilation(kept, structure=_rct_np.ones((3, 3), bool), iterations=1)
+                    lbl_s, cnt_s = _rct_ndi.label(seams, structure=_rct_np.ones((3, 3), bool))
+                    bad = _rct_np.unique(lbl_s[touch_kept & seams])
+                    bad = bad[bad > 0]
+                    if bad.size:
+                        seams &= ~_rct_np.isin(lbl_s, bad)
+                if seams.any():
+                    specular_seams = seams.ravel()
+        del spec_cand, reg_idx
     flat_weight = weight.ravel()
     active_index = _rct_np.flatnonzero(flat_weight > 0)
     clipped_count = 0
@@ -1147,11 +1328,15 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         moved = (source_linear @ _rct_LUMA / anchor)[..., None] * target_linear
         clipped_count += int((moved > 1.0 + 1e-6).any(axis=-1).sum())
         moved = _rct_np.clip(moved, 0.0, 1.0)
-        w = (flat_weight[index] * surface_share(source_linear))[..., None].astype(_rct_np.float64)
+        share = surface_share(source_linear)
+        if specular_seams is not None:
+            share = _rct_np.where(specular_seams[index], 1.0, share)
+        w = (flat_weight[index] * share)[..., None].astype(_rct_np.float64)
         applied[index] = w[:, 0]
         # The blend is in linear light, so a feathered edge has no dark or bright seam.
         mixed = source_linear * (1.0 - w) + moved * w
         out_rgb[index] = _rct_np.clip(_rct_np.rint(_rct_encode(mixed) * 255.0), 0, 255).astype(_rct_np.uint8)
+    del specular_seams
     active = active_index.size
     del active_index
 
@@ -1173,7 +1358,8 @@ def recolor_to_target(image_rgba, edit_mask, target_srgb, *, match_lightness=Tru
         rgb_crop = image[y0:y1, x0:x1, :3]
         from_surface = surface_pixels(rgb_crop, from_surface)
         ys, xs = _rct_np.nonzero(ring)
-        surface_mean, surface_cover, surface_variance = _rct_local_stats(rgb_crop, from_surface, _rct_SURFACE_RADIUS, ys, xs, spread=True)
+        surface_radius = _rct_SURFACE_RADIUS + (2 if auto_hw is not None else 0)
+        surface_mean, surface_cover, surface_variance = _rct_local_stats(rgb_crop, from_surface, surface_radius, ys, xs, spread=True)
         # Of the two rows, the one further from the local surface colour is the purer kept colour.
         kept_mean, kept_cover, _ = _rct_local_stats(rgb_crop, from_kept[0], _rct_KEPT_RADIUS, ys, xs)
         deeper_mean, deeper_cover, _ = _rct_local_stats(rgb_crop, from_kept[1], _rct_KEPT_RADIUS, ys, xs)

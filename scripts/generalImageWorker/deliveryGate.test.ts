@@ -302,6 +302,38 @@ describe('worker delivery identity gate', () => {
     expect(damaged.pass).toBe(false);
     expect(damaged.failures).toContain('person-identity');
   });
+
+  it('passes whole-photo background isolation of an occluded neutral product through deliveryGate while still vetoing tinted or shifted products', async () => {
+    const rw = 128, rh = 96, rn = rw * rh;
+    const prodMask = new Uint8Array(rn);
+    const srcBytes = new Uint8Array(rn * 4);
+    const cleanBytes = new Uint8Array(rn * 4);
+    const tintedBytes = new Uint8Array(rn * 4);
+    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
+      const i = y * rw + x;
+      const inProd = x >= 20 && x < 108 && y >= 18 && y < 78;
+      const inStand = x >= 36 && x < 92 && y >= 64 && y < 78;
+      prodMask[i] = inProd ? 255 : 0;
+      const seam = inProd && x % 12 === 0;
+      if (inProd) {
+        srcBytes.set(inStand ? [24, 24, 26, 255] : seam ? [136, 137, 134, 255] : [190, 191, 188, 255], i * 4);
+        cleanBytes.set(seam ? [150, 150, 151, 255] : [206, 206, 207, 255], i * 4);
+        tintedBytes.set(seam ? [110, 140, 175, 255] : [172, 198, 224, 255], i * 4);
+      } else {
+        srcBytes.set([110, 96, 84, 255], i * 4);
+        cleanBytes.set([255, 255, 255, 255], i * 4);
+        tintedBytes.set([255, 255, 255, 255], i * 4);
+      }
+    }
+    const srcImg = encodeGeneralImagePixels(rw, rh, srcBytes)!;
+    const cleanImg = encodeGeneralImagePixels(rw, rh, cleanBytes)!;
+    const tintedImg = encodeGeneralImagePixels(rw, rh, tintedBytes)!;
+    const prodSam: Sam31Mask = { alpha8Base64: Buffer.from(prodMask).toString('base64'), score: 0.92, scoreKind: 'detector-confidence' };
+    const f = fixture(text => text === 'locker' ? [prodSam] : []);
+    const prepared = await f.cache.prepare({ version, taskId: 'task', source: srcImg, productPrompts: [] }, signal);
+    expect(measured(f.evaluate(prepared, cleanImg, null))).toMatchObject({ pass: true, failures: [], measured: expect.arrayContaining(['product-hue']) });
+    expect(measured(f.evaluate(prepared, tintedImg, null))).toMatchObject({ pass: false, failures: ['product-hue'] });
+  });
 });
 
 describe('framed identity checks', () => {
