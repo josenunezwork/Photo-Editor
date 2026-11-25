@@ -43,12 +43,6 @@ function maskHasAny(mask: Uint8Array): boolean {
   return false;
 }
 
-function maskCount(mask: Uint8Array): number {
-  let c = 0;
-  for (let i = 0; i < mask.length; i++) if (mask[i]! >= 128) c++;
-  return c;
-}
-
 function resizeMask(mask: Uint8Array, srcW: number, srcH: number, dstW: number, dstH: number): Uint8Array {
   if (srcW === dstW && srcH === dstH) return mask.slice();
   return upsampleAlpha8Bilinear(mask, srcW, srcH, dstW, dstH);
@@ -519,136 +513,209 @@ export interface MatteSearchResult {
   readonly usedOracleSeed: boolean;
 }
 
-interface CandidateTerm {
+interface CandidateBitTerm {
   readonly expr: MatteExpr;
   readonly terms: number;
-  readonly mask: Uint8Array;
+  readonly bits: Uint32Array;
+  readonly count: number;
   readonly iou: number;
   readonly overlap: number;
   readonly usedOracleSeed: boolean;
 }
 
+function popcount32(x: number): number {
+  let v = x - ((x >>> 1) & 0x55555555);
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+  return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+}
+
+function packMaskBits(mask: Uint8Array, width: number, height: number, step: number): { readonly bits: Uint32Array; readonly count: number } {
+  const sw = Math.ceil(width / step);
+  const sh = Math.ceil(height / step);
+  const total = sw * sh;
+  const words = Math.ceil(total / 32);
+  const bits = new Uint32Array(words);
+  let count = 0;
+  let bitIdx = 0;
+  for (let y = 0; y < height; y += step) {
+    const row = y * width;
+    for (let x = 0; x < width; x += step) {
+      if (mask[row + x]! >= 128) {
+        bits[bitIdx >>> 5]! |= 1 << (bitIdx & 31);
+        count++;
+      }
+      bitIdx++;
+    }
+  }
+  return { bits, count };
+}
+
+function bitIou(a: Uint32Array, aCount: number, t: Uint32Array, tCount: number): { readonly iou: number; readonly overlap: number } {
+  let inter = 0;
+  for (let i = 0; i < a.length; i++) {
+    const w = a[i]! & t[i]!;
+    if (w !== 0) inter += popcount32(w);
+  }
+  const union = aCount + tCount - inter;
+  return {
+    iou: union === 0 ? 1 : inter / union,
+    overlap: tCount > 0 ? inter / tCount : 0,
+  };
+}
+
 /**
- * Exhaustive bounded search over ≤3-term `MatteExpr` built from `atlas` parts (plus `not`, `holesOf`, `ring`,
+ * Exhaustive bounded search over <=3-term `MatteExpr` built from `atlas` parts (plus `not`, `holesOf`, `ring`,
  * `union`, `intersect`, `minus`) to maximize IoU against `targetMask`.
+ * Uses packed bitsets during candidate enumeration, then re-evaluates top candidates at exact native resolution.
  */
 export function searchBestMatteExpr(
   targetMask: Uint8Array,
   atlas: Tier0MatteAtlas,
   maxTerms = 3,
 ): MatteSearchResult {
-  const n = atlas.width * atlas.height;
-  const targetCount = maskCount(targetMask);
-  const candidates: CandidateTerm[] = [];
+  const { width, height } = atlas;
+  // Subsample large frames only for bitset screening; exact native IoU is always computed for finalists.
+  const step = Math.max(1, Math.floor(Math.max(width, height) / 256));
+  const sw = Math.ceil(width / step);
+  const sh = Math.ceil(height / step);
+  const totalBits = sw * sh;
+  const tailMask = totalBits % 32 === 0 ? 0xffff_ffff : ((1 << (totalBits % 32)) - 1) >>> 0;
 
-  const measure = (expr: MatteExpr, mask: Uint8Array, terms: number, usedOracleSeed: boolean): CandidateTerm => {
-    let inter = 0;
-    let union = 0;
-    for (let i = 0; i < n; i++) {
-      const ba = mask[i]! >= 128;
-      const bt = targetMask[i]! >= 128;
-      if (ba && bt) inter++;
-      if (ba || bt) union++;
-    }
-    const iou = union === 0 ? 1 : inter / union;
-    const overlap = targetCount > 0 ? inter / targetCount : 0;
-    return { expr, terms, mask, iou, overlap, usedOracleSeed };
+  const targetPacked = packMaskBits(targetMask, width, height, step);
+  const targetBits = targetPacked.bits;
+  const targetCount = targetPacked.count;
+  const candidates: CandidateBitTerm[] = [];
+
+  const makeTerm = (expr: MatteExpr, bits: Uint32Array, count: number, terms: number, usedOracleSeed: boolean): CandidateBitTerm => {
+    const { iou, overlap } = bitIou(bits, count, targetBits, targetCount);
+    return { expr, terms, bits, count, iou, overlap, usedOracleSeed };
   };
 
-  // 1-term atoms and unary transforms (not, holesOf, ring).
   for (const part of atlas.parts) {
     const ref: PartRef = { part: part.id };
-    candidates.push(measure(ref, part.mask, 1, part.fromOracleSeed));
+    const packed = packMaskBits(part.mask, width, height, step);
+    candidates.push(makeTerm(ref, packed.bits, packed.count, 1, part.fromOracleSeed));
     if (part.id !== 'full_frame') {
-      const inv = new Uint8Array(n);
-      for (let i = 0; i < n; i++) inv[i] = 255 - part.mask[i]!;
-      candidates.push(measure({ not: ref }, inv, 1, part.fromOracleSeed));
+      const inv = new Uint32Array(packed.bits.length);
+      for (let i = 0; i < inv.length; i++) inv[i] = ~packed.bits[i]!;
+      inv[inv.length - 1]! &= tailMask;
+      candidates.push(makeTerm({ not: ref }, inv, totalBits - packed.count, 1, part.fromOracleSeed));
       if (part.kind === 'product') {
-        const holes = computeHolesOf(part.mask, atlas.width, atlas.height);
-        if (maskHasAny(holes)) candidates.push(measure({ holesOf: ref }, holes, 1, part.fromOracleSeed));
+        const holes = computeHolesOf(part.mask, width, height);
+        if (maskHasAny(holes)) {
+          const hp = packMaskBits(holes, width, height, step);
+          candidates.push(makeTerm({ holesOf: ref }, hp.bits, hp.count, 1, part.fromOracleSeed));
+        }
       }
       if (part.kind === 'mark' || part.kind === 'text' || part.kind === 'logo') {
         for (const px of [2, 4]) {
-          const ring = computeRing(part.mask, atlas.width, atlas.height, px);
-          const expanded = new Uint8Array(n);
-          for (let i = 0; i < n; i++) expanded[i] = Math.max(part.mask[i]!, ring[i]!);
-          candidates.push(measure({ union: [ref, { ring: ref, px }] }, expanded, 2, part.fromOracleSeed));
+          const ring = computeRing(part.mask, width, height, px);
+          const expanded = new Uint8Array(part.mask.length);
+          for (let i = 0; i < part.mask.length; i++) expanded[i] = Math.max(part.mask[i]!, ring[i]!);
+          const ep = packMaskBits(expanded, width, height, step);
+          candidates.push(makeTerm({ union: [ref, { ring: ref, px }] }, ep.bits, ep.count, 2, part.fromOracleSeed));
         }
       }
     }
   }
 
-  let best = candidates.reduce((acc, cur) => (cur.iou > acc.iou ? cur : acc), candidates[0]!);
-  if (maxTerms <= 1 || best.iou >= 0.999) {
-    return { expr: best.expr, terms: best.terms, iou: best.iou, alpha: best.mask, usedOracleSeed: best.usedOracleSeed };
-  }
+  const finalists: CandidateBitTerm[] = [];
+  const consider = (cand: CandidateBitTerm) => {
+    if (finalists.length < 6) {
+      finalists.push(cand);
+      finalists.sort((a, b) => b.iou - a.iou);
+    } else if (cand.iou > finalists[finalists.length - 1]!.iou) {
+      finalists[finalists.length - 1] = cand;
+      finalists.sort((a, b) => b.iou - a.iou);
+    }
+  };
+  for (const c of candidates) consider(c);
 
-  // Keep top informative 1-term atoms (highest IoU + highest target recall + hardware/shadow/hole subtractors).
-  const oneTerm = candidates.filter(c => c.terms === 1);
-  const topByIou = [...oneTerm].sort((a, b) => b.iou - a.iou).slice(0, 12);
-  const topByRecall = [...oneTerm].sort((a, b) => b.overlap - a.overlap).slice(0, 10);
-  const subtractors = oneTerm.filter(c => {
-    const id = 'part' in c.expr ? c.expr.part : '';
-    return id.includes('shadow') || id.includes('hardware') || id.includes('corner') || id.includes('backdrop') || 'holesOf' in c.expr;
-  });
-  const poolSet = new Set<CandidateTerm>([...topByIou, ...topByRecall, ...subtractors]);
-  const pool = [...poolSet];
-
-  const combine = (a: CandidateTerm, b: CandidateTerm, op: 'union' | 'intersect' | 'minus'): CandidateTerm => {
-    const mask = new Uint8Array(n);
+  const combine = (a: CandidateBitTerm, b: CandidateBitTerm, op: 'union' | 'intersect' | 'minus'): CandidateBitTerm => {
+    const bits = new Uint32Array(a.bits.length);
+    let count = 0;
     if (op === 'union') {
-      for (let i = 0; i < n; i++) mask[i] = Math.max(a.mask[i]!, b.mask[i]!);
-      return measure({ union: [a.expr, b.expr] }, mask, a.terms + b.terms, a.usedOracleSeed || b.usedOracleSeed);
+      for (let i = 0; i < bits.length; i++) {
+        const w = (a.bits[i]! | b.bits[i]!) >>> 0;
+        bits[i] = w;
+        if (w !== 0) count += popcount32(w);
+      }
+      return makeTerm({ union: [a.expr, b.expr] }, bits, count, a.terms + b.terms, a.usedOracleSeed || b.usedOracleSeed);
     }
     if (op === 'intersect') {
-      for (let i = 0; i < n; i++) mask[i] = Math.min(a.mask[i]!, b.mask[i]!);
-      return measure({ intersect: [a.expr, b.expr] }, mask, a.terms + b.terms, a.usedOracleSeed || b.usedOracleSeed);
+      for (let i = 0; i < bits.length; i++) {
+        const w = (a.bits[i]! & b.bits[i]!) >>> 0;
+        bits[i] = w;
+        if (w !== 0) count += popcount32(w);
+      }
+      return makeTerm({ intersect: [a.expr, b.expr] }, bits, count, a.terms + b.terms, a.usedOracleSeed || b.usedOracleSeed);
     }
-    for (let i = 0; i < n; i++) mask[i] = Math.max(0, a.mask[i]! - b.mask[i]!);
-    return measure({ minus: [a.expr, b.expr] }, mask, a.terms + b.terms, a.usedOracleSeed || b.usedOracleSeed);
+    for (let i = 0; i < bits.length; i++) {
+      const w = (a.bits[i]! & ~b.bits[i]!) >>> 0;
+      bits[i] = w;
+      if (w !== 0) count += popcount32(w);
+    }
+    return makeTerm({ minus: [a.expr, b.expr] }, bits, count, a.terms + b.terms, a.usedOracleSeed || b.usedOracleSeed);
   };
 
-  // 2-term combinations.
-  const twoTerms: CandidateTerm[] = [];
-  for (let i = 0; i < pool.length; i++) {
-    for (let j = i + 1; j < pool.length; j++) {
-      const a = pool[i]!;
-      const b = pool[j]!;
-      for (const op of ['union', 'intersect'] as const) {
-        const res = combine(a, b, op);
-        if (res.iou > best.iou) best = res;
-        if (res.iou >= Math.max(a.iou, b.iou) + 0.005) twoTerms.push(res);
-      }
-      const m1 = combine(a, b, 'minus');
-      if (m1.iou > best.iou) best = m1;
-      if (m1.iou >= a.iou + 0.005) twoTerms.push(m1);
-      const m2 = combine(b, a, 'minus');
-      if (m2.iou > best.iou) best = m2;
-      if (m2.iou >= b.iou + 0.005) twoTerms.push(m2);
-    }
-  }
+  if (maxTerms >= 2 && (finalists[0]?.iou ?? 0) < 0.999) {
+    const oneTerm = candidates.filter(c => c.terms === 1);
+    const topByIou = [...oneTerm].sort((a, b) => b.iou - a.iou).slice(0, 12);
+    const topByRecall = [...oneTerm].sort((a, b) => b.overlap - a.overlap).slice(0, 10);
+    const subtractors = oneTerm.filter(c => {
+      const id = 'part' in c.expr ? c.expr.part : '';
+      return id.includes('shadow') || id.includes('hardware') || id.includes('corner') || id.includes('backdrop') || 'holesOf' in c.expr;
+    });
+    const pool = [...new Set<CandidateBitTerm>([...topByIou, ...topByRecall, ...subtractors])];
 
-  // 3-term combinations: expand top 2-term candidates with the informative 1-term pool.
-  if (maxTerms >= 3 && best.iou < 0.999) {
-    const topTwo = [...twoTerms].sort((a, b) => b.iou - a.iou).slice(0, 14);
-    for (const pair of topTwo) {
-      for (const atom of pool) {
-        if (pair.terms + atom.terms > maxTerms) continue;
-        for (const op of ['union', 'intersect', 'minus'] as const) {
-          const res = combine(pair, atom, op);
-          if (res.iou > best.iou) best = res;
+    const twoTerms: CandidateBitTerm[] = [];
+    for (let i = 0; i < pool.length; i++) {
+      for (let j = i + 1; j < pool.length; j++) {
+        const a = pool[i]!;
+        const b = pool[j]!;
+        for (const op of ['union', 'intersect'] as const) {
+          const res = combine(a, b, op);
+          consider(res);
+          if (res.iou >= Math.max(a.iou, b.iou) + 0.005) twoTerms.push(res);
+        }
+        const m1 = combine(a, b, 'minus');
+        consider(m1);
+        if (m1.iou >= a.iou + 0.005) twoTerms.push(m1);
+        const m2 = combine(b, a, 'minus');
+        consider(m2);
+        if (m2.iou >= b.iou + 0.005) twoTerms.push(m2);
+      }
+    }
+
+    if (maxTerms >= 3 && (finalists[0]?.iou ?? 0) < 0.999) {
+      const topTwo = [...twoTerms].sort((a, b) => b.iou - a.iou).slice(0, 14);
+      for (const pair of topTwo) {
+        for (const atom of pool) {
+          if (pair.terms + atom.terms > maxTerms) continue;
+          for (const op of ['union', 'intersect', 'minus'] as const) {
+            consider(combine(pair, atom, op));
+          }
         }
       }
     }
   }
 
-  return {
-    expr: best.expr,
-    terms: best.terms,
-    iou: Number(best.iou.toFixed(4)),
-    alpha: best.mask,
-    usedOracleSeed: best.usedOracleSeed,
-  };
+  // Evaluate top finalists at exact native resolution so reported IoU and alpha are 100% exact.
+  let bestResult: MatteSearchResult | null = null;
+  for (const fin of finalists) {
+    const nativeAlpha = evaluateMatteExpr(fin.expr, atlas).alpha;
+    const exactIou = Number(computeMaskIoU(nativeAlpha, targetMask).toFixed(4));
+    if (!bestResult || exactIou > bestResult.iou) {
+      bestResult = {
+        expr: fin.expr,
+        terms: fin.terms,
+        iou: exactIou,
+        alpha: nativeAlpha,
+        usedOracleSeed: fin.usedOracleSeed,
+      };
+    }
+  }
+  return bestResult!;
 }
 
 /**

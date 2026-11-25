@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
@@ -38,8 +38,8 @@ import {
   verifyZeroOutsideMatteDelta,
 } from './forgeMatteSearch';
 import { cropRgba, readImageRgba, resizeRgbaBilinear } from './imageIo';
-import { consensusFor, loadAgreementReference } from './judgeAgreement';
-import { indexVotes } from './labelPack';
+import { loadEvalTaskSelection } from './tasks';
+import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
 
 const execFileAsync = promisify(execFile);
 const EXECUTORS_PY = fileURLToPath(new URL('./forgeExecutors.py', import.meta.url));
@@ -237,7 +237,8 @@ function runDeviceExecutor(item: ForgedCase): { readonly output: Raster | null; 
       const corners = facts.scene.corners;
       if (!corners.length) return { output: null, executor: 'remove-corner-mark' };
       const requestedCorner = item.metadata.corner as OperationCorner | undefined;
-      const targetCorners = requestedCorner && corners.includes(requestedCorner) ? [requestedCorner] : corners;
+      if (requestedCorner && !corners.includes(requestedCorner)) return { output: null, executor: 'remove-corner-mark' };
+      const targetCorners = requestedCorner ? [requestedCorner] : corners;
       const ops = targetCorners.map(corner => ({ kind: 'remove-corner-mark' as const, parameters: { corner } }));
       const draft = executeGeneralImageOperationPlan({ kind: 'operation-plan', operations: ops }, enabledAll);
       if (!draft) return { output: null, executor: 'remove-corner-mark' };
@@ -327,22 +328,68 @@ function runDeviceExecutor(item: ForgedCase): { readonly output: Raster | null; 
   }
 }
 
-/** Loads consensus archive family pass rates and unique consensus-passed drafts. */
+/** Loads consensus archive family pass rates (all 263 receipts) and intact consensus-passed drafts. */
 async function loadConsensusArchiveSummary() {
-  const ref = await loadAgreementReference([...DEFAULT_CONSENSUS_ARCHIVES], DEFAULT_CONSENSUS_REFERENCE);
-  const idx = indexVotes(ref.votes);
+  const selection = await loadEvalTaskSelection('scripts/engine-eval/tasks.json', EVAL_TASK_SETS, 'dev');
+  const tasksById = new Map<string, EvalTaskDefinition>(selection.tasks.map(t => [t.id, t]));
+
+  const corpusRaw = JSON.parse(await readFile(join(DEFAULT_CONSENSUS_REFERENCE, 'corpus.json'), 'utf8')) as {
+    outputs: { id: string; runKey: string; pixels: string; archive: number }[];
+  };
+  const votesByOutput = new Map<string, Map<string, { sol: string[]; gem: string[] }>>();
+  for (const [fam, key] of [['codex-cli', 'sol'], ['agy-cli', 'gem']] as const) {
+    const raw = await readFile(join(DEFAULT_CONSENSUS_REFERENCE, `${fam}.jsonl`), 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      const row = JSON.parse(line) as {
+        outputId: string;
+        phase: string;
+        error: string | null;
+        checks: { id: string; label: string }[] | null;
+      };
+      if (row.phase !== 'rejudge' || row.error !== null || !row.checks) continue;
+      let checkMap = votesByOutput.get(row.outputId);
+      if (!checkMap) { checkMap = new Map(); votesByOutput.set(row.outputId, checkMap); }
+      for (const c of row.checks) {
+        let entry = checkMap.get(c.id);
+        if (!entry) { entry = { sol: [], gem: [] }; checkMap.set(c.id, entry); }
+        entry[key].push(c.label);
+      }
+    }
+  }
+  const majority = (xs: readonly string[]): 'pass' | 'fail' | 'uncertain' | null => {
+    if (xs.length !== 3) return null;
+    for (const label of ['pass', 'fail', 'uncertain'] as const) {
+      if (xs.filter(v => v === label).length >= 2) return label;
+    }
+    return 'uncertain';
+  };
+
+  // Load intact loopnoise6/main-b (archive index 2) outputs from disk so KT1 reads verified PNG bytes.
+  const ln6 = await loadDevOutputs([DEFAULT_CONSENSUS_ARCHIVES[2]], 'scripts/engine-eval/tasks.json');
+  const ln6ByPixels = new Map<string, CalibrationOutput>();
+  for (const out of ln6.outputs) {
+    if (!ln6ByPixels.has(out.pixels)) ln6ByPixels.set(out.pixels, out);
+  }
+
   const byCategory = new Map<string, { agreedPass: number; agreedTotal: number; draftsPass: number; draftsTotal: number }>();
   const uniquePassed: CalibrationOutput[] = [];
   const seenPassed = new Set<string>();
 
-  for (const output of ref.outputs) {
-    const cat = output.task.category;
+  for (const entry of corpusRaw.outputs) {
+    const taskId = entry.runKey.split('__')[0]!;
+    const task = tasksById.get(taskId);
+    if (!task) continue;
+    const cat = task.category;
     const row = byCategory.get(cat) ?? { agreedPass: 0, agreedTotal: 0, draftsPass: 0, draftsTotal: 0 };
     row.draftsTotal++;
+    const checkMap = votesByOutput.get(entry.id);
     let allAgreedPass = true;
-    for (const check of output.task.rubric) {
-      const [sol, gem] = consensusFor(idx, output, check.id);
-      if (sol === gem && (sol === 'pass' || sol === 'fail')) {
+    for (const check of task.rubric) {
+      const pair = checkMap?.get(check.id);
+      const sol = pair ? majority(pair.sol) : null;
+      const gem = pair ? majority(pair.gem) : null;
+      if (sol !== null && sol === gem && (sol === 'pass' || sol === 'fail')) {
         row.agreedTotal++;
         if (sol === 'pass') row.agreedPass++;
         else allAgreedPass = false;
@@ -350,16 +397,29 @@ async function loadConsensusArchiveSummary() {
         allAgreedPass = false;
       }
     }
-    if (allAgreedPass && output.task.rubric.length > 0) {
+    if (allAgreedPass && task.rubric.length > 0) {
       row.draftsPass++;
-      if (!seenPassed.has(output.pixels)) {
-        seenPassed.add(output.pixels);
-        uniquePassed.push(output);
+      const intact = ln6ByPixels.get(entry.pixels);
+      if (intact && !seenPassed.has(entry.pixels)) {
+        seenPassed.add(entry.pixels);
+        uniquePassed.push(intact);
       }
     }
     byCategory.set(cat, row);
   }
-  return { ref, byCategory, uniquePassed };
+
+  // Also load expanded Main A + Main B (plan-baseline5) intact passed drafts as a broader DEV real cohort.
+  const expanded = await loadDevOutputs([DEFAULT_EXPANDED_MAIN_A, DEFAULT_EXPANDED_MAIN_B], 'scripts/engine-eval/tasks.json');
+  const expandedPassed: CalibrationOutput[] = [];
+  const seenExpanded = new Set<string>();
+  for (const out of expanded.outputs) {
+    if (out.savedPass === true && !seenExpanded.has(out.pixels)) {
+      seenExpanded.add(out.pixels);
+      expandedPassed.push(out);
+    }
+  }
+
+  return { byCategory, uniquePassed, expandedPassed };
 }
 
 /**
@@ -506,6 +566,7 @@ export async function runKt0(cases: readonly ForgedCase[]) {
         }
       }
     } else if (item.family === 'recolor-variant') {
+      // Within-family recolor check also compares protected hardware preservation directly.
       const guarded = pyResults.get(`${item.id}::guarded`);
       const unguarded = pyResults.get(`${item.id}::unguarded`);
       if (guarded?.ok) {
@@ -515,9 +576,9 @@ export async function runKt0(cases: readonly ForgedCase[]) {
           const gErr = measureForgedError(item.truth, output, item.truthMattes);
           const uErr = measureForgedError(item.truth, ungOut, item.truthMattes);
           withinStats.recolorTotal++;
-          withinStats.recolorGuardedErr.push(gErr.compositeError);
-          withinStats.recolorUnguardedErr.push(uErr.compositeError);
-          if (gErr.compositeError <= uErr.compositeError) withinStats.recolorGuardedWinsVsUnguarded++;
+          withinStats.recolorGuardedErr.push(gErr.protectDeltaEMean);
+          withinStats.recolorUnguardedErr.push(uErr.protectDeltaEMean);
+          if (gErr.protectDeltaEMean <= uErr.protectDeltaEMean) withinStats.recolorGuardedWinsVsUnguarded++;
         }
       }
     } else {
@@ -651,63 +712,101 @@ export async function runKt1(cases: readonly ForgedCase[]) {
     forgedByFamily.set(item.family, row);
   }
 
-  // 2. Real consensus-passed drafts (34 unique drafts from the 217-draft 3-vote consensus archive).
-  const { uniquePassed } = await loadConsensusArchiveSummary();
-  let realPassNoBox = 0;
-  let realPassOracle = 0;
-  const realRows: {
-    readonly taskId: string;
-    readonly category: string;
-    readonly runKey: string;
-    readonly sameSize: boolean;
-    readonly changedPixels: number;
-    readonly iouNoBox: number;
-    readonly iouOracle: number;
-    readonly termsNoBox: number;
-    readonly termsOracle: number;
-  }[] = [];
+  // 2. Real consensus-passed drafts (strict intact 3x3 consensus archive + expanded Main A/B passed drafts).
+  const { uniquePassed, expandedPassed } = await loadConsensusArchiveSummary();
 
-  for (const output of uniquePassed) {
-    const source = await readImageRgba(output.assets.source.path, output.assets.source.sha256);
-    const result = await readImageRgba(output.assets.result.path, output.assets.result.sha256);
-    const change = extractRealChangeMask(source, result);
-    const sameSize = source.width === result.width && source.height === result.height;
+  const evalRealCohort = async (cohort: readonly CalibrationOutput[]) => {
+    let passNoBox = 0;
+    let passOracle = 0;
+    const rows: {
+      readonly taskId: string;
+      readonly category: string;
+      readonly runKey: string;
+      readonly sameSize: boolean;
+      readonly changedPixels: number;
+      readonly iouNoBox: number;
+      readonly iouOracle: number;
+      readonly termsNoBox: number;
+      readonly termsOracle: number;
+    }[] = [];
+    for (const output of cohort) {
+      const source = await readImageRgba(output.assets.source.path, output.assets.source.sha256);
+      const result = await readImageRgba(output.assets.result.path, output.assets.result.sha256);
+      const change = extractRealChangeMask(source, result);
+      const sameSize = source.width === result.width && source.height === result.height;
 
-    const atlasNoBox = buildTier0MatteAtlas(source, { request: output.task.prompt });
-    const resNoBox = searchBestMatteExpr(change.mask, atlasNoBox, 3);
-    const dNoBox = verifyZeroOutsideMatteDelta(source, resNoBox.alpha);
-    if (dNoBox > maxOutsideDelta) maxOutsideDelta = dNoBox;
+      const atlasNoBox = buildTier0MatteAtlas(source, { request: output.task.prompt });
+      const resNoBox = searchBestMatteExpr(change.mask, atlasNoBox, 3);
+      const dNoBox = verifyZeroOutsideMatteDelta(source, resNoBox.alpha);
+      if (dNoBox > maxOutsideDelta) maxOutsideDelta = dNoBox;
 
-    const atlasOracle = buildTier0MatteAtlas(source, { request: output.task.prompt, oracleNear: change.normBox });
-    const resOracle = searchBestMatteExpr(change.mask, atlasOracle, 3);
-    const dOracle = verifyZeroOutsideMatteDelta(source, resOracle.alpha);
-    if (dOracle > maxOutsideDelta) maxOutsideDelta = dOracle;
+      const atlasOracle = buildTier0MatteAtlas(source, { request: output.task.prompt, oracleNear: change.normBox });
+      const resOracle = searchBestMatteExpr(change.mask, atlasOracle, 3);
+      const dOracle = verifyZeroOutsideMatteDelta(source, resOracle.alpha);
+      if (dOracle > maxOutsideDelta) maxOutsideDelta = dOracle;
 
-    if (resNoBox.iou >= IOU_BAR) realPassNoBox++;
-    if (resOracle.iou >= IOU_BAR) realPassOracle++;
-    realRows.push({
-      taskId: output.task.id,
-      category: output.task.category,
-      runKey: output.runKey,
-      sameSize,
-      changedPixels: change.changedPixels,
-      iouNoBox: resNoBox.iou,
-      iouOracle: resOracle.iou,
-      termsNoBox: resNoBox.terms,
-      termsOracle: resOracle.terms,
-    });
-  }
+      if (resNoBox.iou >= IOU_BAR) passNoBox++;
+      if (resOracle.iou >= IOU_BAR) passOracle++;
+      rows.push({
+        taskId: output.task.id,
+        category: output.task.category,
+        runKey: output.runKey,
+        sameSize,
+        changedPixels: change.changedPixels,
+        iouNoBox: resNoBox.iou,
+        iouOracle: resOracle.iou,
+        termsNoBox: resNoBox.terms,
+        termsOracle: resOracle.terms,
+      });
+    }
+    return {
+      total: rows.length,
+      passNoBox,
+      reachNoBox: rows.length ? Number((passNoBox / rows.length).toFixed(4)) : 0,
+      passOracleBox: passOracle,
+      reachOracleBox: rows.length ? Number((passOracle / rows.length).toFixed(4)) : 0,
+      byCategory: Object.fromEntries(
+        [...new Set(rows.map(r => r.category))].sort().map(cat => {
+          const sub = rows.filter(r => r.category === cat);
+          return [cat, {
+            total: sub.length,
+            passNoBox: sub.filter(r => r.iouNoBox >= IOU_BAR).length,
+            passOracleBox: sub.filter(r => r.iouOracle >= IOU_BAR).length,
+            medianIouNoBox: Number(median(sub.map(r => r.iouNoBox)).toFixed(4)),
+            medianIouOracle: Number(median(sub.map(r => r.iouOracle)).toFixed(4)),
+          }];
+        }),
+      ),
+      drafts: rows,
+    };
+  };
+
+  const strictReal = await evalRealCohort(uniquePassed);
+  const strictPixelEdits = strictReal.drafts.filter(d => d.category !== 'catalogue');
+  const strictPixelReachNoBox = strictPixelEdits.length
+    ? Number((strictPixelEdits.filter(d => d.iouNoBox >= IOU_BAR).length / strictPixelEdits.length).toFixed(4))
+    : 0;
+  const strictPixelReachOracleBox = strictPixelEdits.length
+    ? Number((strictPixelEdits.filter(d => d.iouOracle >= IOU_BAR).length / strictPixelEdits.length).toFixed(4))
+    : 0;
+  const expandedReal = await evalRealCohort(expandedPassed);
+  const expandedPixelEdits = expandedReal.drafts.filter(d => d.category !== 'catalogue');
 
   const forgedReachNoBox = cases.length ? forgedPassNoBox / cases.length : 0;
   const forgedReachOracleBox = cases.length ? forgedPassOracle / cases.length : 0;
-  const realReachNoBox = realRows.length ? realPassNoBox / realRows.length : 0;
-  const realReachOracleBox = realRows.length ? realPassOracle / realRows.length : 0;
 
-  const decision = evaluateKt1Decision({
+  const decisionAllStrict = evaluateKt1Decision({
     forgedReachNoBox,
     forgedReachOracleBox,
-    realReachNoBox,
-    realReachOracleBox,
+    realReachNoBox: strictReal.reachNoBox,
+    realReachOracleBox: strictReal.reachOracleBox,
+    maxOutsideMatteDelta: maxOutsideDelta,
+  });
+  const decisionPixelEdits = evaluateKt1Decision({
+    forgedReachNoBox,
+    forgedReachOracleBox,
+    realReachNoBox: strictPixelReachNoBox,
+    realReachOracleBox: strictPixelReachOracleBox,
     maxOutsideMatteDelta: maxOutsideDelta,
   });
 
@@ -729,28 +828,25 @@ export async function runKt1(cases: readonly ForgedCase[]) {
         medianIouOracle: Number(median(r.iousOracle).toFixed(4)),
       }])),
     },
-    realConsensusPassed: {
-      total: realRows.length,
-      passNoBox: realPassNoBox,
-      reachNoBox: Number(realReachNoBox.toFixed(4)),
-      passOracleBox: realPassOracle,
-      reachOracleBox: Number(realReachOracleBox.toFixed(4)),
-      byCategory: Object.fromEntries(
-        [...new Set(realRows.map(r => r.category))].sort().map(cat => {
-          const sub = realRows.filter(r => r.category === cat);
-          return [cat, {
-            total: sub.length,
-            passNoBox: sub.filter(r => r.iouNoBox >= IOU_BAR).length,
-            passOracleBox: sub.filter(r => r.iouOracle >= IOU_BAR).length,
-            medianIouNoBox: Number(median(sub.map(r => r.iouNoBox)).toFixed(4)),
-            medianIouOracle: Number(median(sub.map(r => r.iouOracle)).toFixed(4)),
-          }];
-        }),
-      ),
-      drafts: realRows,
+    realConsensusPassed: strictReal,
+    realConsensusPixelEditsExcludingReframe: {
+      total: strictPixelEdits.length,
+      passNoBox: strictPixelEdits.filter(d => d.iouNoBox >= IOU_BAR).length,
+      reachNoBox: strictPixelReachNoBox,
+      passOracleBox: strictPixelEdits.filter(d => d.iouOracle >= IOU_BAR).length,
+      reachOracleBox: strictPixelReachOracleBox,
+    },
+    realExpandedPassed: expandedReal,
+    realExpandedPixelEditsExcludingReframe: {
+      total: expandedPixelEdits.length,
+      passNoBox: expandedPixelEdits.filter(d => d.iouNoBox >= IOU_BAR).length,
+      reachNoBox: expandedPixelEdits.length ? Number((expandedPixelEdits.filter(d => d.iouNoBox >= IOU_BAR).length / expandedPixelEdits.length).toFixed(4)) : 0,
+      passOracleBox: expandedPixelEdits.filter(d => d.iouOracle >= IOU_BAR).length,
+      reachOracleBox: expandedPixelEdits.length ? Number((expandedPixelEdits.filter(d => d.iouOracle >= IOU_BAR).length / expandedPixelEdits.length).toFixed(4)) : 0,
     },
     maxOutsideMatteDelta: maxOutsideDelta,
-    decision,
+    decision: decisionAllStrict,
+    decisionExcludingReframe: decisionPixelEdits,
   };
 }
 
@@ -762,7 +858,7 @@ export async function runKt1(cases: readonly ForgedCase[]) {
  */
 export async function runKt2Baseline(cases: readonly ForgedCase[], storesRoot = DEFAULT_DEV_STORES_ROOT) {
   // --- Part A: Typed Sources vs saved legacy passing outputs on old-badge & color-variant ---
-  const { outputs: legacyOutputs } = await loadDevOutputs([DEFAULT_MAIN_A2_ARCHIVE, DEFAULT_EXPANDED_MAIN_A], 'scripts/engine-eval/tasks.json');
+  const { outputs: legacyOutputs } = await loadDevOutputs([DEFAULT_MAIN_A2_ARCHIVE, DEFAULT_EXPANDED_MAIN_A, DEFAULT_EXPANDED_MAIN_B], 'scripts/engine-eval/tasks.json');
   const legacyPassingByTask = new Map<string, CalibrationOutput>();
   for (const out of legacyOutputs) {
     if (out.savedPass === true && (out.task.category === 'old-badge' || out.task.category === 'color-variant')) {
@@ -1124,7 +1220,10 @@ async function main() {
   const count = Math.max(12, Number.parseInt(values.count ?? '204', 10));
   const inventory = await listDevSmbPhotos(values['smb-root']);
   const recipes = buildForgeRecipes(inventory, { targetCount: count });
+  process.stderr.write(`[forge] Materializing ${recipes.length} forged cases from ${inventory.all.length} DEV photos...\n`);
+  const t0 = performance.now();
   const cases = await materializeForgedCases(recipes);
+  process.stderr.write(`[forge] Materialized ${cases.length} cases in ${((performance.now() - t0) / 1000).toFixed(1)}s.\n`);
 
   const report: Record<string, unknown> = {
     generatedAt: new Date().toISOString(),
@@ -1132,13 +1231,22 @@ async function main() {
     smbPhotosAvailable: inventory.all.length,
   };
   if (mode === 'all' || mode === 'kt0') {
+    const s = performance.now();
+    process.stderr.write('[kt0] Starting forge sanity...\n');
     report.kt0 = await runKt0(cases);
+    process.stderr.write(`[kt0] Done in ${((performance.now() - s) / 1000).toFixed(1)}s.\n`);
   }
   if (mode === 'all' || mode === 'kt1') {
+    const s = performance.now();
+    process.stderr.write('[kt1] Starting matte reach...\n');
     report.kt1 = await runKt1(cases);
+    process.stderr.write(`[kt1] Done in ${((performance.now() - s) / 1000).toFixed(1)}s.\n`);
   }
   if (mode === 'all' || mode === 'kt2') {
+    const s = performance.now();
+    process.stderr.write('[kt2] Starting KT2 baseline half...\n');
     report.kt2Baseline = await runKt2Baseline(cases, values['stores-root']);
+    process.stderr.write(`[kt2] Done in ${((performance.now() - s) / 1000).toFixed(1)}s.\n`);
   }
 
   const json = JSON.stringify(report, null, 2) + '\n';
