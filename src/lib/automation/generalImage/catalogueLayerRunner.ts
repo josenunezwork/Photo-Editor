@@ -1,12 +1,8 @@
-import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
-import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { Size } from '@/lib/marketplace/types';
 import type {
-  Check,
   Doubt,
-  Layer,
   LayerProgram,
   LayerRenderCache,
   MatteExpr,
@@ -23,7 +19,9 @@ import type {
   Source,
   Verdict,
 } from './layerProgramTypes';
-import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
+import { createLayerProgramRenderer, createLayerRenderCache } from './layerProgramRunner';
+import { deriveChecks, sampleResolvedMatteBuffer } from './measuredVerification';
+import { rankCrops } from './criticCoverageKernel';
 import {
   createBrandMarkLearner,
   downscaleForBrandMarkLearning,
@@ -54,33 +52,20 @@ import type {
   RoleProgramRuntimeTier,
 } from './roleProgramTypes';
 
-/** In-memory cache keyed by `(parentDigest, layerHash)` matching the frozen `LayerRenderCache` contract. */
+/** Re-export L2's `LayerRenderCache` factory with an ergonomic class wrapper for existing callers. */
 export class InMemoryLayerRenderCache implements LayerRenderCache {
-  private readonly entries = new Map<string, Raster>();
-  private readonly maxEntries: number;
+  private readonly inner: LayerRenderCache;
 
   constructor(maxEntries = 64) {
-    this.maxEntries = Math.max(1, maxEntries);
+    this.inner = createLayerRenderCache(maxEntries);
   }
 
   get(parentDigest: string, layerHash: string): Raster | null {
-    const key = `${parentDigest}::${layerHash}`;
-    const hit = this.entries.get(key);
-    if (!hit) return null;
-    this.entries.delete(key);
-    this.entries.set(key, hit);
-    return hit;
+    return this.inner.get(parentDigest, layerHash);
   }
 
   set(parentDigest: string, layerHash: string, raster: Raster): void {
-    const key = `${parentDigest}::${layerHash}`;
-    this.entries.delete(key);
-    this.entries.set(key, raster);
-    while (this.entries.size > this.maxEntries) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest === undefined) break;
-      this.entries.delete(oldest);
-    }
+    this.inner.set(parentDigest, layerHash, raster);
   }
 }
 
@@ -240,14 +225,22 @@ function resolveMatteFallback(
   const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
   const w = evaluateMatteExprFallback(where, atlas, grid, size);
   const p = protect ? evaluateMatteExprFallback(protect, atlas, grid, size) : null;
-  const alpha = new Uint8Array(size.width * size.height);
-  for (let i = 0; i < alpha.length; i++) {
+  const fullAlpha = new Uint8Array(size.width * size.height);
+  for (let i = 0; i < fullAlpha.length; i++) {
     const sub = p ? p.mask[i]! : 0;
-    alpha[i] = Math.max(0, Math.min(255, w.mask[i]! - sub));
+    fullAlpha[i] = Math.max(0, Math.min(255, w.mask[i]! - sub));
   }
-  const roi = computeMaskRoi(alpha, size.width, size.height);
-  const band = boundaryBand(alpha, size.width, size.height, 4);
-  return { roi, alpha, band, reliable: w.reliable };
+  const roi = computeMaskRoi(fullAlpha, size.width, size.height);
+  if (roi.width === 0 || roi.height === 0) {
+    return { roi, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: w.reliable };
+  }
+  const fullBand = boundaryBand(fullAlpha, size.width, size.height, 4);
+  return {
+    roi,
+    alpha: sliceMask(fullAlpha, size.width, roi),
+    band: sliceMask(fullBand, size.width, roi),
+    reliable: w.reliable,
+  };
 }
 
 function runSourceFallback(
@@ -306,69 +299,6 @@ function runSourceFallback(
   return { width: rgbCrop.width, height: rgbCrop.height, data: out, roi: rgbCrop.roi };
 }
 
-function compositeThroughMatte(base: Raster, produced: RgbCrop, matte: ResolvedMatte): Raster {
-  const out = base.data.slice();
-  const { width } = base;
-  const { roi, alpha } = matte;
-  for (let y = 0; y < roi.height; y++) {
-    for (let x = 0; x < roi.width; x++) {
-      const gx = roi.x + x;
-      const gy = roi.y + y;
-      const gIdx = gy * width + gx;
-      const aByte = alpha[gIdx]!;
-      // Constructive outside-matte equality: zero alpha leaves the base bytes untouched.
-      if (aByte === 0) continue;
-      const pIdx = (y * produced.width + x) * 4;
-      const bIdx = gIdx * 4;
-      if (aByte === 255) {
-        out[bIdx] = produced.data[pIdx]!;
-        out[bIdx + 1] = produced.data[pIdx + 1]!;
-        out[bIdx + 2] = produced.data[pIdx + 2]!;
-        out[bIdx + 3] = produced.data[pIdx + 3]!;
-      } else {
-        const w = aByte / 255;
-        const inv = 1 - w;
-        for (let c = 0; c < 3; c++) {
-          const lin = SRGB8_TO_LINEAR[produced.data[pIdx + c]!]! * w + SRGB8_TO_LINEAR[base.data[bIdx + c]!]! * inv;
-          out[bIdx + c] = encodeLinear(lin);
-        }
-        out[bIdx + 3] = Math.round(produced.data[pIdx + 3]! * w + base.data[bIdx + 3]! * inv);
-      }
-    }
-  }
-  return { width: base.width, height: base.height, data: out };
-}
-
-function applyAdjustLayerFallback(base: Raster, layer: Extract<Layer, { kind: 'adjust' }>, matte: ResolvedMatte): Raster {
-  const exposure = typeof layer.node.params.exposure === 'number' ? layer.node.params.exposure : 0;
-  const opacity = layer.node.opacity ?? 1;
-  if (Math.abs(exposure) < 1e-6 || opacity <= 0) return base;
-  const factor = Math.pow(2, exposure);
-  const out = base.data.slice();
-  const n = base.width * base.height;
-  for (let i = 0; i < n; i++) {
-    const aByte = matte.alpha[i]!;
-    if (aByte === 0) continue;
-    const w = (aByte / 255) * opacity;
-    const p = i * 4;
-    for (let c = 0; c < 3; c++) {
-      const lin = SRGB8_TO_LINEAR[base.data[p + c]!]!;
-      const adjusted = Math.min(1, Math.max(0, lin * factor));
-      out[p + c] = encodeLinear(lin * (1 - w) + adjusted * w);
-    }
-  }
-  return { width: base.width, height: base.height, data: out };
-}
-
-function sliceCrop(raster: Raster, roi: PixelRect): RgbCrop {
-  const data = new Uint8Array(roi.width * roi.height * 4);
-  for (let y = 0; y < roi.height; y++) {
-    const srcOffset = ((roi.y + y) * raster.width + roi.x) * 4;
-    data.set(raster.data.subarray(srcOffset, srcOffset + roi.width * 4), y * roi.width * 4);
-  }
-  return { width: roi.width, height: roi.height, data, roi };
-}
-
 function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array {
   const out = new Uint8Array(roi.width * roi.height);
   for (let y = 0; y < roi.height; y++) {
@@ -376,57 +306,6 @@ function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array 
     out.set(mask.subarray(srcOffset, srcOffset + roi.width), y * roi.width);
   }
   return out;
-}
-
-function deriveChecksFallback(layer: Layer): readonly Check[] {
-  const checks: Check[] = [
-    {
-      id: `${layer.id}:outside-matte-exact`,
-      layerId: layer.id,
-      primitive: 'protected-detail',
-      kind: 'outside-matte-exact',
-      deterministic: true,
-      description: 'Bytes outside the resolved matte remain unchanged.',
-    },
-    {
-      id: `${layer.id}:person-protected`,
-      layerId: layer.id,
-      primitive: 'protected-detail',
-      kind: 'person-protected',
-      deterministic: true,
-      description: 'Fail-closed person protection keeps people unedited.',
-    },
-  ];
-  if (layer.kind === 'patch') {
-    checks.push(
-      {
-        id: `${layer.id}:effect-present`,
-        layerId: layer.id,
-        primitive: 'edit-effect',
-        kind: 'effect-present',
-        deterministic: false,
-        description: 'Requested patch edit is visible inside the target matte.',
-      },
-      {
-        id: `${layer.id}:seam-clean`,
-        layerId: layer.id,
-        primitive: 'seam',
-        kind: 'seam-clean',
-        deterministic: false,
-        description: 'Boundary transition blends cleanly with surrounding pixels.',
-      },
-    );
-  } else {
-    checks.push({
-      id: `${layer.id}:surface-faithful`,
-      layerId: layer.id,
-      primitive: 'surface',
-      kind: 'surface-faithful',
-      deterministic: false,
-      description: 'Adjustment preserves texture without clipping or cast shifts.',
-    });
-  }
-  return checks;
 }
 
 /**
@@ -551,13 +430,12 @@ export function buildCataloguePartAtlas(
 }
 
 /**
- * Thin default runtime ports implementing the frozen `layerProgramTypes.ts` contracts over
- * already-shipped Tier-0 SceneModel and raster helpers. Replaced seamlessly when L1/L2/L3 merge.
+ * Runtime ports wiring the merged L2 renderer (`createLayerProgramRenderer`) and L3 verification
+ * (`deriveChecks`, `rankCrops`) alongside fallback L1 matte/source adapters until L1 finishes.
  */
 export function createFallbackCataloguePorts(tier: RoleProgramRuntimeTier = 'browser-only'): LayerProgramCataloguePorts {
   const resolveMatte = resolveMatteFallback;
   const runSource = runSourceFallback;
-  const deriveChecks = deriveChecksFallback;
 
   const render = async (
     program: LayerProgram,
@@ -567,90 +445,16 @@ export function createFallbackCataloguePorts(tier: RoleProgramRuntimeTier = 'bro
   ): Promise<Raster> => {
     const sourceRaster = (atlas as PartAtlas & { readonly __sourceRaster?: Raster }).__sourceRaster;
     if (!sourceRaster) {
-      throw new Error('Catalogue fallback render requires source raster bound to atlas.');
+      throw new Error('Catalogue render requires source raster bound to atlas.');
     }
-    const grid: MatteGrid = target === 'preview' ? 'working' : 'native-roi';
-    let current: Raster = sourceRaster;
-    let parentDigest = program.sourceSha256;
-
-    const runLayerList = async (layers: readonly Layer[], activeAtlas: PartAtlas) => {
-      for (const layer of layers) {
-        const layerHash = await sha256Text(canonicalStableJson(layer, { maxDepth: 16, maxNodes: 2000, maxStringCodeUnits: 64000, maxUtf8Bytes: 128000 }));
-        const cached = cache.get(parentDigest, layerHash);
-        if (cached) {
-          current = cached;
-          parentDigest = await sha256Bytes(current.data);
-          continue;
-        }
-        const matte = resolveMatte(layer.where, layer.protect, activeAtlas, grid);
-        if (matte.roi.width === 0 || matte.roi.height === 0) {
-          cache.set(parentDigest, layerHash, current);
-          continue;
-        }
-        if (layer.kind === 'adjust') {
-          current = applyAdjustLayerFallback(current, layer, matte);
-        } else {
-          const crop = sliceCrop(current, matte.roi);
-          const cropAlpha = sliceMask(matte.alpha, current.width, matte.roi);
-          const cropRing = sliceMask(matte.band, current.width, matte.roi);
-          const produced = await runSource(layer.source, crop, cropAlpha, cropRing);
-          current = compositeThroughMatte(current, produced, matte);
-        }
-        cache.set(parentDigest, layerHash, current);
-        parentDigest = await sha256Bytes(current.data);
-      }
-    };
-
-    await runLayerList(program.pre, atlas);
-
-    if (program.reframe) {
-      const reframeHash = await sha256Text(canonicalStableJson(program.reframe, { maxDepth: 12, maxNodes: 500, maxStringCodeUnits: 16000, maxUtf8Bytes: 32000 }));
-      const cached = cache.get(parentDigest, reframeHash);
-      if (cached) {
-        current = cached;
-        parentDigest = await sha256Bytes(current.data);
-      } else if (program.reframe.kind === 'frame') {
-        const subjectMatte = program.reframe.subject
-          ? resolveMatte(program.reframe.subject, undefined, atlas, grid)
-          : resolveMatte({ part: 'subject' }, undefined, atlas, grid);
-        const outSize: Size = { width: program.reframe.width, height: program.reframe.height };
-        const margin = program.reframe.margin ?? (program.reframe.marginPixels !== null
-          ? program.reframe.marginPixels / Math.max(outSize.width, outSize.height)
-          : 0.08);
-        const fill = Math.max(0.1, Math.min(1, 1 - 2 * margin));
-        const transform = planGeneralImageFrame(
-          { width: current.width, height: current.height },
-          outSize,
-          { kind: 'product', regionId: 'subject', fill },
-          subjectMatte.alpha,
-        );
-        if (transform) {
-          const paddingRgb: Rgb | undefined = typeof program.reframe.padding !== 'string'
-            ? program.reframe.padding
-            : program.reframe.padding === 'transparent'
-              ? undefined
-              : [255, 255, 255];
-          const renderedBytes = renderGeneralImageFrame(
-            current,
-            outSize,
-            transform,
-            { size: { width: current.width, height: current.height }, alpha: subjectMatte.alpha },
-            { y: 0, height: outSize.height },
-            paddingRgb,
-          );
-          current = { width: outSize.width, height: outSize.height, data: renderedBytes };
-        }
-        cache.set(parentDigest, reframeHash, current);
-        parentDigest = await sha256Bytes(current.data);
-      }
-    }
-
-    if (program.post.length > 0) {
-      const postAtlas = buildCataloguePartAtlas(current, parentDigest);
-      await runLayerList(program.post, postAtlas);
-    }
-
-    return current;
+    const runner = createLayerProgramRenderer({
+      workingSource: sourceRaster,
+      nativeSource: sourceRaster,
+      resolveMatte,
+      runSource,
+      postAtlas: (reframed) => buildCataloguePartAtlas(reframed, program.sourceSha256),
+    });
+    return runner(program, atlas, cache, target);
   };
 
   return {
@@ -663,6 +467,7 @@ export function createFallbackCataloguePorts(tier: RoleProgramRuntimeTier = 'bro
     runSource,
     render,
     deriveChecks,
+    rankCrops,
   };
 }
 
@@ -681,11 +486,18 @@ function measureOutsideMatteDelta(
   if (before.width !== after.width || before.height !== after.height || program.reframe !== null) {
     return 0;
   }
-  const n = before.width * before.height;
+  const { width, height } = before;
+  const n = width * height;
   const editable = new Uint8Array(n);
   for (const layer of program.pre) {
     const m = resolveMatte(layer.where, layer.protect, atlas, 'working');
-    for (let i = 0; i < n; i++) if (m.alpha[i]! > 0) editable[i] = 1;
+    for (let y = m.roi.y; y < m.roi.y + m.roi.height; y++) {
+      for (let x = m.roi.x; x < m.roi.x + m.roi.width; x++) {
+        if (sampleResolvedMatteBuffer(m.alpha, m.roi, x, y, width, height) > 0) {
+          editable[y * width + x] = 1;
+        }
+      }
+    }
   }
   let maxDelta = 0;
   for (let i = 0; i < n; i++) {
