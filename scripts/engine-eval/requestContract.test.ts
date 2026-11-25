@@ -10,7 +10,6 @@ const square = { width: 1000, height: 1000 };
 const landscape = { width: 1200, height: 900 };
 
 const devCases: Readonly<Record<string, readonly [Families, GeneralImageRequestContract['targetSize']?]>> = {
-  'T1-glass': [['glass']],
   'T2-composite': [['composite']],
   'T3-mailbox-text-02': [['overlay']],
   'T4-mailbox-text-04': [['overlay']],
@@ -22,7 +21,6 @@ const devCases: Readonly<Record<string, readonly [Families, GeneralImageRequestC
   'T10-upscale-02': [['upscale'], square],
   'T11-recolor-92': [['recolor']],
   'T12-recolor-95': [['recolor']],
-  'T13-glass-reference': [['glass']],
   'E01-blue-corner-logo': [['badge']],
   'E02-gray-corner-logo': [['badge']],
   'E03-mailbox-corner-logo': [['badge']],
@@ -38,9 +36,6 @@ const devCases: Readonly<Record<string, readonly [Families, GeneralImageRequestC
   'E13-gray-cover-slate': [['recolor']],
   'E14-straighten-crop': [['framing'], landscape],
   'E15-ten-photo-catalogue': [['framing', 'badge'], square],
-  'L-glass-easy': [['glass']],
-  'L-glass-medium': [[]],
-  'L-glass-hard': [['glass']],
   'L-mailbox-easy': [['surface-text']],
   'L-mailbox-medium': [['overlay']],
   'L-mailbox-hard': [['overlay']],
@@ -50,8 +45,6 @@ const devCases: Readonly<Record<string, readonly [Families, GeneralImageRequestC
   'F01-corner-specks': [['badge']],
   'F02-less-dark-navy': [['recolor']],
   'F03-left-edge-smudge': [['overlay']],
-  'H01': [[]],
-  'H02': [[]],
   'H03': [['surface-text']],
   'H04': [['overlay']],
   'H05': [['badge']],

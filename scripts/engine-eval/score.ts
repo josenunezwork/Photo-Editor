@@ -12,6 +12,73 @@ type Family = EvalTaskDefinition['category'];
 export type ScoreCohort = EvalTaskSplit | 'dev-retired-holdout' | 'heldout-fresh';
 const COHORT_ORDER: readonly ScoreCohort[] = ['dev', 'dev-retired-holdout', 'heldout', 'heldout-fresh'];
 
+export const BENCH_COHORT_REVISION = 'no-glass-v1' as const;
+
+export const RETIRED_GLASS_DEV_TASK_IDS: ReadonlySet<string> = new Set([
+  'T1-glass',
+  'T13-glass-reference',
+  'L-glass-easy',
+  'L-glass-medium',
+  'L-glass-hard',
+  'H01',
+  'H02',
+]);
+
+export const RETIRED_GLASS_HELDOUT_TASK_IDS: ReadonlySet<string> = new Set([
+  'H26',
+  'H27',
+  'H28',
+  'H29',
+  'H30',
+]);
+
+export const RETIRED_GLASS_TASK_IDS: ReadonlySet<string> = new Set([
+  ...RETIRED_GLASS_DEV_TASK_IDS,
+  ...RETIRED_GLASS_HELDOUT_TASK_IDS,
+]);
+
+export const isRetiredGlassTaskId = (taskId: string): boolean => RETIRED_GLASS_TASK_IDS.has(taskId);
+export const isRetiredGlassRunKey = (runKey: string): boolean => RETIRED_GLASS_TASK_IDS.has(runKey.split('__')[0]!);
+export const isRetiredEvalFamily = (category: string): boolean => category === 'glass';
+
+export function isLegacyGlassScore(raw: unknown): boolean {
+  return isRecord(raw) && Array.isArray(raw.families)
+    && raw.families.some(row => isRecord(row) && row.family === 'glass');
+}
+
+function stripBenchCohortRevision(protocol: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(protocol);
+    if (!isRecord(parsed) || parsed.cohortRevision !== BENCH_COHORT_REVISION) return null;
+    const { cohortRevision: _cohortRevision, ...legacy } = parsed;
+    return JSON.stringify(legacy);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Matches a baseline archive's protocol against the active scoring protocol.
+ * Older glass-inclusive archives (A2, N1, A3) omit `cohortRevision: 'no-glass-v1'`
+ * while still matching every other protocol field byte-for-byte.
+ */
+export function matchesBaselineProtocol(
+  archiveProtocol: string, expectedProtocol: string, legacyGlassArchive = false,
+): boolean {
+  if (archiveProtocol === expectedProtocol) return true;
+  if (!legacyGlassArchive) return false;
+  const legacyExpected = stripBenchCohortRevision(expectedProtocol);
+  return legacyExpected !== null && archiveProtocol === legacyExpected;
+}
+
+export function matchesBaselineCohortDigest(
+  archiveDigest: string | undefined, expectedDigest: string | undefined, legacyGlassArchive = false,
+): boolean {
+  if (expectedDigest === undefined) return true;
+  if (archiveDigest === undefined) return false;
+  return archiveDigest === expectedDigest || legacyGlassArchive;
+}
+
 export function evalScoreMeasures(
   task: EvalTaskDefinition, source: { readonly width: number; readonly height: number },
 ): readonly EvalMeasure[] {
@@ -63,6 +130,7 @@ export interface EvalScore {
   readonly devDispatchDigest?: string;
   readonly cohorts: readonly CohortScore[];
   readonly families: readonly FamilyScore[];
+  readonly legacyGlassArchive?: true;
 }
 
 type ScoreItem = EvalReportTrial['item'];
@@ -106,7 +174,7 @@ function rubricObservation(row: ScoreTrial): RubricObservation | null {
 
 export function scoreRubricReceipts(trials: readonly ScoreTrial[]): ReadonlyMap<string, RubricObservation> {
   return new Map(trials.flatMap(row => {
-    if (row.item.task.status === 'quarantined') return [];
+    if (row.item.task.status === 'quarantined' || isRetiredEvalFamily(row.item.task.category)) return [];
     const observation = rubricObservation(row);
     return observation ? [[row.item.runKey, observation] as const] : [];
   }));
@@ -139,7 +207,8 @@ function scoreCohorts(item: ScoreItem): readonly ScoreCohort[] {
 
 export function summarizeCohortScores(items: readonly ScoreItem[], observations: ReadonlyMap<string, RubricObservation>): readonly CohortScore[] {
   return COHORT_ORDER.flatMap(cohort => {
-    const rows = items.filter(item => item.task.status === 'frontier' && scoreCohorts(item).includes(cohort));
+    const rows = items.filter(item => item.task.status === 'frontier'
+      && !isRetiredEvalFamily(item.task.category) && scoreCohorts(item).includes(cohort));
     return rows.length ? [{ cohort, ...rubricTotals(rows.map(item => observations.get(item.runKey) ?? null)) }] : [];
   });
 }
@@ -156,7 +225,7 @@ export function summarizeFamilyScores(
   const groups = new Map<string, { cohort: ScoreCohort; family: Family; trials: ScoreTrial[] }>();
   for (const trial of trials) {
     const { task } = trial.item;
-    if (task.status === 'quarantined') continue;
+    if (task.status === 'quarantined' || isRetiredEvalFamily(task.category)) continue;
     for (const cohort of scoreCohorts(trial.item)) {
       const id = `${cohort}/${task.category}`;
       const group = groups.get(id) ?? { cohort, family: task.category, trials: [] };
@@ -282,12 +351,15 @@ export function compareRubricScores(
   includeFamilies = true,
 ) {
   return COHORT_ORDER.flatMap(cohort => {
-    const rows = items.filter(item => item.task.status === 'frontier' && scoreCohorts(item).includes(cohort));
+    const rows = items.filter(item => item.task.status === 'frontier'
+      && !isRetiredEvalFamily(item.task.category) && scoreCohorts(item).includes(cohort));
     if (!rows.length) return [];
     const matched = rows.filter(item => baseline.has(item.runKey) && candidate.has(item.runKey));
     const estimate = (sample: readonly ScoreItem[], deliveredOnly: boolean) =>
       bootstrapPhotoDifferences(pairedPhotoDifferences(sample, baseline, candidate, deliveredOnly));
-    const families = includeFamilies ? [...new Set(matched.map(item => item.task.category))].sort() : [];
+    const families = includeFamilies
+      ? [...new Set(matched.map(item => item.task.category).filter(family => !isRetiredEvalFamily(family)))].sort()
+      : [];
     return [{
       cohort,
       matched: matched.length,
@@ -361,16 +433,70 @@ function hasCompleteRubricTotals(value: Record<string, unknown>, trials: number)
     && (value.delivered === 0 ? value.deliveredMeanRubric === null : isFraction(value.deliveredMeanRubric));
 }
 
+const clampUnitRounding = (value: number): number =>
+  value < 0 && value > -1e-12 ? 0 : value > 1 && value < 1 + 1e-12 ? 1 : value;
+
+/**
+ * Projects a legacy glass-inclusive archive's cohort totals to the active non-glass cohorts
+ * by subtracting each cohort's archived `glass` family totals. Returns null if malformed.
+ */
+export function projectLegacyCohortTotals(
+  cohorts: readonly unknown[], families: readonly unknown[],
+): readonly Record<string, unknown>[] | null {
+  const projected: Record<string, unknown>[] = [];
+  for (const row of cohorts) {
+    if (!isRecord(row) || typeof row.cohort !== 'string') return null;
+    const glassRows = families.filter(candidate =>
+      isRecord(candidate) && candidate.cohort === row.cohort && candidate.family === 'glass');
+    if (glassRows.length > 1) return null;
+    const glass = glassRows[0];
+    if (!glass) {
+      projected.push(row);
+      continue;
+    }
+    if (!isRecord(glass) || !isCount(row.trials) || !isCount(glass.trials) || !hasCompleteRubricTotals(row, row.trials)
+      || !hasCompleteRubricTotals(glass, glass.trials)) {
+      return null;
+    }
+    const trials = row.trials - glass.trials;
+    const recorded = (row.recorded as number) - (glass.recorded as number);
+    const judged = (row.judged as number) - (glass.judged as number);
+    const passes = (row.passes as number) - (glass.passes as number);
+    const delivered = (row.delivered as number) - (glass.delivered as number);
+    if (trials < 0 || recorded < 0 || judged < 0 || passes < 0 || delivered < 0) return null;
+    const meanRubric = trials > 0
+      ? clampUnitRounding(((row.meanRubric as number) * row.trials - (glass.meanRubric as number) * glass.trials) / trials)
+      : 0;
+    const deliveredMeanRubric = delivered > 0
+      ? clampUnitRounding((((row.deliveredMeanRubric as number | null) ?? 0) * (row.delivered as number)
+        - ((glass.deliveredMeanRubric as number | null) ?? 0) * (glass.delivered as number)) / delivered)
+      : null;
+    if (!isFraction(meanRubric) || (delivered > 0 && !isFraction(deliveredMeanRubric))) return null;
+    projected.push({
+      cohort: row.cohort, trials, recorded, judged, passes, meanRubric, delivered, deliveredMeanRubric,
+    });
+  }
+  return projected;
+}
+
 export function parseScoreBaseline(
   raw: unknown, protocol: string, digest: string, expected: readonly FamilyScore[],
 ): EvalScore {
-  if (!isRecord(raw) || raw.version !== 2 || raw.protocol !== protocol || raw.cohortDigest !== digest
+  const legacyGlass = isLegacyGlassScore(raw);
+  if (!isRecord(raw) || raw.version !== 2 || typeof raw.protocol !== 'string' || typeof raw.cohortDigest !== 'string'
+    || !matchesBaselineProtocol(raw.protocol, protocol, legacyGlass)
+    || !matchesBaselineCohortDigest(raw.cohortDigest, digest, legacyGlass)
     || typeof raw.revision !== 'string' || !/^[a-f0-9]{40}$/.test(raw.revision)
     || typeof raw.receiptDigest !== 'string' || !/^[a-f0-9]{64}$/.test(raw.receiptDigest) || !Array.isArray(raw.cohorts)
-    || !Array.isArray(raw.families) || raw.families.length !== expected.length) {
+    || !Array.isArray(raw.families)) {
     throw new Error('Baseline does not match the scoring protocol and fixture bytes.');
   }
-  const baseline = raw.families;
+  const baseline = legacyGlass
+    ? raw.families.filter(row => !isRecord(row) || row.family !== 'glass')
+    : raw.families;
+  if (baseline.length !== expected.length) {
+    throw new Error('Baseline does not match the scoring protocol and fixture bytes.');
+  }
   for (const row of expected) {
     const matches = baseline.filter(other => isRecord(other) && other.cohort === row.cohort && other.family === row.family);
     const other = matches[0];
@@ -393,12 +519,20 @@ export function parseScoreBaseline(
     const trials = expected.filter(row => row.cohort === cohort).reduce((total, row) => total + row.trials, 0);
     return trials ? [{ cohort, trials }] : [];
   });
-  const cohorts = raw.cohorts;
-  if (cohorts.length !== expectedCohorts.length || expectedCohorts.some(({ cohort, trials }) => {
+  const cohorts = legacyGlass ? projectLegacyCohortTotals(raw.cohorts, raw.families) : raw.cohorts;
+  if (!cohorts || cohorts.length !== expectedCohorts.length || expectedCohorts.some(({ cohort, trials }) => {
     const matches = cohorts.filter(row => isRecord(row) && row.cohort === cohort);
     return matches.length !== 1 || !hasCompleteRubricTotals(matches[0], trials);
   })) {
     throw new Error('Baseline has incomplete or invalid cohort totals.');
+  }
+  if (legacyGlass) {
+    return {
+      ...(raw as unknown as EvalScore),
+      cohorts: cohorts as unknown as readonly CohortScore[],
+      families: baseline as unknown as readonly FamilyScore[],
+      legacyGlassArchive: true,
+    };
   }
   return raw as unknown as EvalScore;
 }

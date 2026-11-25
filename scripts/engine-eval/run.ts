@@ -94,8 +94,9 @@ import { buildAllSheetsAndSummary } from './sheet';
 import { buildEvalReport, type EvalReportTrial } from './report';
 import { observeEvalCliProcesses } from './processObservation';
 import {
-  compareRubricScores, evalScoreMeasures, formatCohortScores, formatFamilyScores, formatPairedRubricScores,
-  MAX_SCORE_REFUSAL_PERCENT, parseScoreBaseline, rubricReceiptDigest, scoreCohortDigest, scoreRefusalSummary,
+  BENCH_COHORT_REVISION, compareRubricScores, evalScoreMeasures, formatCohortScores, formatFamilyScores,
+  formatPairedRubricScores, matchesBaselineCohortDigest, matchesBaselineProtocol, MAX_SCORE_REFUSAL_PERCENT,
+  parseScoreBaseline, rubricReceiptDigest, scoreCohortDigest, scoreRefusalSummary,
   scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores, type EvalScore, type RubricObservation,
 } from './score';
 import {
@@ -3096,13 +3097,18 @@ export async function recoverScoreDispatch(input: {
 
 async function requireMainBaseline(archivedRevision: string, comparisonMain: string, framingRegistration = false): Promise<void> {
   // Report, scorer, and pin changes can advance main while the engine and its registered protocol stay fixed.
-  const scoringPaths = new Set(['agreedCheckScore.ts', 'agreedCheckScore.test.ts', 'budget.ts', 'calibrationData.ts', 'catalogue.ts', 'catalogue.test.ts', 'clarifiedRubric.ts', 'compare.ts', 'deferredJudging.ts', 'deferredJudging.test.ts', 'evalPlan.ts', 'judgeAgreement.ts', 'judgeAgreement.test.ts', 'primeGeminiCache.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'resume.ts', 'resume.test.ts', 'run.ts', 'score.ts', 'score.test.ts', 'scoreArchive.ts',
+  const scoringPaths = new Set(['agreedCheckScore.ts', 'agreedCheckScore.test.ts', 'budget.ts', 'calibrationData.ts', 'catalogue.ts', 'catalogue.test.ts', 'clarifiedRubric.ts', 'compare.ts', 'deferredJudging.ts', 'deferredJudging.test.ts', 'evalPlan.ts', 'judgeAgreement.ts', 'judgeAgreement.test.ts', 'primeGeminiCache.ts', 'repeatSchedule.ts', 'repeatSchedule.test.ts', 'replaySequentialScore.ts', 'report.ts', 'resume.ts', 'resume.test.ts', 'run.ts', 'score.ts', 'score.test.ts', 'scoreArchive.ts', 'scoreArchive.test.ts',
     'sequentialScore.ts', 'sequentialScore.test.ts', 'sharedBaseline.ts', 'sharedBaseline.test.ts', 'splitArtifacts.ts', 'candidateJudge.ts', 'candidateJudge.test.ts', 'calibrationJudge.ts',
     'judgeCache.ts', 'judgeCache.test.ts', 'judge.ts', 'judge.test.ts', 'measuredRubric.ts', 'measuredRubric.test.ts', 'types.ts',
     'taskTiers.ts', 'taskTiers.test.ts', 'devTaskPasses.json', 'canaryScore.ts', 'canaryScore.test.ts',
     'verdictReuse.ts', 'verdictReuse.test.ts', 'scoreScope.ts', 'scoreScope.test.ts'].map(path => `scripts/engine-eval/${path}`));
   if (framingRegistration) {
-    for (const path of ['budget.ts', 'eval.test.ts', 'taskSets.ts', 'devMarkRemovalCases.json', 'removalTasks.ts', 'operationRouteScore.ts']) scoringPaths.add(`scripts/engine-eval/${path}`);
+    for (const path of [
+      'boundedVerifierScore.ts', 'boundedVerifierScore.test.ts', 'budget.ts', 'calibrateVerifier.ts',
+      'devMarkRemovalCases.json', 'eval.test.ts', 'labelPack.ts', 'operationRouteScore.ts',
+      'preservationCrops.test.ts', 'removalTasks.ts', 'requestContract.test.ts', 'taskSets.ts', 'taskSets.test.ts',
+      'tasks.json', 'tasks.ts', 'verifierConsensus.ts',
+    ]) scoringPaths.add(`scripts/engine-eval/${path}`);
   }
   scoringPaths.add('CHANGELOG.md');
   scoringPaths.add('PLAN.md');
@@ -3421,6 +3427,7 @@ async function executeEval(
       imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
+      cohortRevision: BENCH_COHORT_REVISION,
     } : {
       scoring: options.sharedBaseline ? 5 : 4, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
       ...(options.sharedBaseline ? { judgeScheduling: 'staged' } : {}),
@@ -3430,6 +3437,7 @@ async function executeEval(
       imageProvider: options.imageProvider, dockerImage: image.trim(),
       imageModel: OPENAI_IMAGE_MODELS[0], imageCostMicros: options.imageCostMicros, concurrency: options.concurrency, computeSlots: options.computeSlots,
       taskTimeoutSec: options.taskTimeoutSec, plannerTurnTimeoutSec: options.plannerTurnTimeoutSec,
+      cohortRevision: BENCH_COHORT_REVISION,
     };
     const protocol = JSON.stringify({ ...resolvedProtocolFields,
       ...(options.operationPlanEffort ? { operationPlanEffort: options.operationPlanEffort } : {}),
@@ -3442,7 +3450,8 @@ async function executeEval(
     if (options.singleMain) {
       baselineA = await readDevScoreArchive(options.baseline!, baselineDev);
       const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
-      if (baselineA.protocol !== baselineProtocol || baselineA.devCohortDigest !== devCohortDigest) {
+      if (!matchesBaselineProtocol(baselineA.protocol, baselineProtocol, Boolean(baselineA.legacyGlassArchive))
+        || !matchesBaselineCohortDigest(baselineA.devCohortDigest, devCohortDigest, Boolean(baselineA.legacyGlassArchive))) {
         throw new Error('The single main archive differs from the registered protocol or development fixtures.');
       }
       onStartupCheck?.('git-worktree-check');
@@ -3454,7 +3463,7 @@ async function executeEval(
         onStartupCheck?.('heldout-fixture-verify');
         await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
         onStartupCheck?.('cohort-digest-verify');
-        if (await digestTasks(plannedTasks) !== baselineA.cohortDigest) {
+        if (!matchesBaselineCohortDigest(baselineA.cohortDigest, await digestTasks(plannedTasks), Boolean(baselineA.legacyGlassArchive))) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
         }
         onStartupCheck?.('heldout-baseline-archive');
@@ -3523,7 +3532,7 @@ async function executeEval(
         onStartupCheck?.('heldout-fixture-verify');
         await verifyEvalTaskFixtures(tasks.filter(task => evalTaskSplit(task) === 'heldout'), taskFile.defaultPhotoRoot, options.nearMissRoot);
         onStartupCheck?.('cohort-digest-verify');
-        if (await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) !== baselineA.cohortDigest) {
+        if (!matchesBaselineCohortDigest(baselineA.cohortDigest, await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot), Boolean(baselineA.legacyGlassArchive))) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
         }
         plannedItems = archiveItems.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
@@ -3541,7 +3550,7 @@ async function executeEval(
         onStartupCheck?.('heldout-fixture-verify');
         await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
         onStartupCheck?.('cohort-digest-verify');
-        if (await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) !== baselineA.cohortDigest) {
+        if (!matchesBaselineCohortDigest(baselineA.cohortDigest, await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot), Boolean(baselineA.legacyGlassArchive))) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
         }
         onStartupCheck?.('heldout-baseline-archive');
@@ -3583,7 +3592,9 @@ async function executeEval(
         }
       }
     }
-    const cohortDigest = baselineA?.cohortDigest ?? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+    const cohortDigest = (baselineA && !(baselineA.legacyGlassArchive && options.qualifyHeldout))
+      ? baselineA.cohortDigest
+      : await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
     scoreIdentity = { version: 2, revision: effectiveRevision, protocol, cohortDigest };
     if (options.baseline && !options.singleMain && !options.canary && !sequential && !options.qualifyHeldout) {
       baseline = parseScoreBaseline(JSON.parse(await readFile(options.baseline, 'utf8')) as unknown, protocol,
@@ -3973,7 +3984,9 @@ async function executeEval(
             const heldoutTasks = [...new Set(heldoutItems.map(item => item.task))];
             await verifyEvalTaskFixtures(heldoutTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
             const digest = await scoreCohortDigest(plannedTasks.filter(task => !isSupplementalScoreTask(task)), taskFile.defaultPhotoRoot, options.nearMissRoot);
-            if (digest !== main.cohortDigest) throw new Error('The full fixture digest differs from the archived main cohort.');
+            if (!matchesBaselineCohortDigest(main.cohortDigest, digest, Boolean(main.legacyGlassArchive))) {
+              throw new Error('The full fixture digest differs from the archived main cohort.');
+            }
             baselineRubric = await readBaselineRubric(main.scoreFile, main, archiveItems.filter(item => !isSupplementalScoreTask(item.task)), matchesScoreTrial,
               scoreArchiveMeasurements);
             if (verdictReuse) {

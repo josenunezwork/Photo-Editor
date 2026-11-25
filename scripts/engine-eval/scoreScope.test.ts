@@ -117,19 +117,19 @@ describe('scoreScope', () => {
   it('flags broken routes on regression sentinels when delivery or rubric collapses while tolerating single-check noise', () => {
     const sentinels = [
       { family: 'old-badge' as const, taskId: 'E02-gray-corner-logo', runKeys: ['E02-gray-corner-logo__r1'], trials: 1 },
-      { family: 'glass' as const, taskId: 'H02', runKeys: ['H02__r1'], trials: 1 },
+      { family: 'composite' as const, taskId: 'L-grounding-easy', runKeys: ['L-grounding-easy__r1'], trials: 1 },
       { family: 'exposure' as const, taskId: 'E10-brighten-dark-blue', runKeys: ['E10-brighten-dark-blue__r1'], trials: 1 },
       { family: 'upscale' as const, taskId: 'T10-upscale-02', runKeys: ['T10-upscale-02__r1'], trials: 1 },
     ];
     const baseline = new Map<string, RubricObservation>([
       ['E02-gray-corner-logo__r1', { rubric: 1, delivered: true, judged: true, pass: true }],
-      ['H02__r1', { rubric: 1, delivered: true, judged: true, pass: true }],
+      ['L-grounding-easy__r1', { rubric: 1, delivered: true, judged: true, pass: true }],
       ['E10-brighten-dark-blue__r1', { rubric: 1, delivered: true, judged: true, pass: true }],
       ['T10-upscale-02__r1', { rubric: 0.5, delivered: true, judged: true, pass: false }],
     ]);
     const candidate = new Map<string, RubricObservation>([
       ['E02-gray-corner-logo__r1', { rubric: 1, delivered: true, judged: true, pass: true }],
-      ['H02__r1', { rubric: 2 / 3, delivered: true, judged: true, pass: false }],
+      ['L-grounding-easy__r1', { rubric: 2 / 3, delivered: true, judged: true, pass: false }],
       ['E10-brighten-dark-blue__r1', { rubric: 0, delivered: false, judged: false, pass: false }],
       ['T10-upscale-02__r1', { rubric: 0, delivered: true, judged: true, pass: false }],
     ]);

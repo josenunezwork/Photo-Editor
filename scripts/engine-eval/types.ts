@@ -48,7 +48,7 @@ export interface EvalTaskDefinition {
   readonly id: string;
   readonly status: 'frontier' | 'quarantined';
   readonly quarantineReason?: string;
-  readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
+  readonly category: 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
     | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue' | 'mark-removal';
   readonly set?: EvalTaskSet;
   readonly split?: EvalTaskSplit;
@@ -309,7 +309,8 @@ export interface EvalTaskRunRecord {
   readonly modelRefusal?: Readonly<{ role: 'planner' | 'critic' | 'judge'; kind: 'transient' | 'refused' }>;
   readonly taskId: string;
   readonly runTag: string | null;
-  readonly category: EvalTaskDefinition['category'];
+  /** Archived pre-no-glass receipts may carry the retired "glass" category until dropped on load. */
+  readonly category: EvalTaskDefinition['category'] | 'glass';
   readonly set?: EvalTaskSet;
   readonly difficulty?: EvalTaskDefinition['difficulty'];
   readonly batchMember?: number;

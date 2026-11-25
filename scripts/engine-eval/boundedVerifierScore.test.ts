@@ -10,7 +10,7 @@ const task: EvalTaskDefinition = {
 };
 const options = { only: null, runTag: null, runTags: [], repeats: null, repeatOnly: null, repeatTag: 'r2' } as const;
 
-it('counts Ready against the uncontested checks and records the cost of the glass stop', () => {
+it('counts Ready against the uncontested checks and excludes glass-plausibility from verifier tables', () => {
   const item = planEvalQueueItems([task], options)[0]!;
   const judge = {
     error: null, overallPass: false,
@@ -21,13 +21,12 @@ it('counts Ready against the uncontested checks and records the cost of the glas
     plannerTurns: [{ boundedVerification: true, proposalKind: 'verification', durationMs: 75,
       usage: { inputTokens: 50, outputTokens: 4 } }],
   } as unknown as EvalTaskRunRecord;
-  const glass = {
-    item: { ...item, runKey: 'glass', task: { ...item.task, category: 'glass', rubric: [{ id: 'glass-plausibility', check: 'The glass looks plausible.' }] } },
-    record: { finalPhase: 'unsupported', terminalReason: 'glass-pane-limit', totalMs: 4_100, plannerTurns: [] } as unknown as EvalTaskRunRecord,
-  } as const;
-  const result = summarizeBoundedVerifierScore([{ item, record }, glass], [{ item, record }]);
+  const legacyGlassCheck = {
+    item: { ...item, runKey: 'legacy-glass-check', task: { ...item.task, rubric: [{ id: 'glass-plausibility', check: 'The glass looks plausible.' }] } },
+    record,
+  };
+  const result = summarizeBoundedVerifierScore([{ item, record }, legacyGlassCheck], [{ item, record }]);
   expect(result.ready).toEqual({ eligible: 1, judged: 1, passing: 1, precision: 1 });
-  expect(result.glass).toEqual({ stopped: 1, maximumMs: 4_100, maximumTokens: 0 });
-  expect(result.verifier).toEqual({ attempted: 1, answered: 1, totalMs: 75, tokens: 54 });
+  expect(result.verifier).toEqual({ attempted: 2, answered: 2, totalMs: 150, tokens: 108 });
   expect(result.families.find(row => row.family === 'old-badge')?.cohorts[0]?.allRequests?.difference).toBe(0);
 });
