@@ -15,6 +15,7 @@ import {
 } from './criticCoverageKernel';
 import type { Raster, ResolvedMatte, ReviewOverview } from './layerProgramTypes';
 import {
+  ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
   DEFAULT_REVIEW_PROMPT_ARM,
   buildReviewPromptPayload,
   createReviewer,
@@ -119,18 +120,25 @@ describe('rankCrops and single-turn crop packing', () => {
     const skipCrops = rankCrops(beforeSkip, afterSkip, [{ layerId: 'l1', matte: matteSkip }], 4);
     expect(skipCrops.some(c => c.reason === 'unchanged-target' && c.roi.x <= 520 && c.roi.x + c.roi.width >= 640)).toBe(true);
 
-    // 3. Faint ghost (low-amplitude delta ~10 over 40x40 block) with no matte.
+    // 3. Faint ghost (low-amplitude delta ~10 over 40x40 block) WITH a strong ΔRGB=160 distractor edit elsewhere and no matte.
     const beforeGhost = texturedRaster(w, h);
     const afterGhost: Raster = { width: w, height: h, data: beforeGhost.data.slice() };
-    for (let y = 260; y < 300; y += 1) {
-      for (let x = 340; x < 380; x += 1) {
+    for (let y = 20; y < 180; y += 1) {
+      for (let x = 20; x < 180; x += 1) {
+        const o = (y * w + x) * 4;
+        afterGhost.data[o] = 255;
+        afterGhost.data[o + 1] = 20;
+      }
+    }
+    for (let y = 460; y < 500; y += 1) {
+      for (let x = 580; x < 620; x += 1) {
         const o = (y * w + x) * 4;
         afterGhost.data[o] = Math.min(255, afterGhost.data[o]! + 10);
       }
     }
     const ghostCrops = rankCrops(beforeGhost, afterGhost, [], 4);
     expect(ghostCrops.length).toBeGreaterThan(0);
-    expect(ghostCrops.some(c => c.roi.x <= 340 && c.roi.x + c.roi.width >= 380 && c.roi.y <= 260 && c.roi.y + c.roi.height >= 300)).toBe(true);
+    expect(ghostCrops.some(c => c.roi.x <= 580 && c.roi.x + c.roi.width >= 620 && c.roi.y <= 460 && c.roi.y + c.roi.height >= 500)).toBe(true);
   });
 
   it('respects the 10-preview cap and boundary-ring / cross-grid helpers', () => {
@@ -266,6 +274,13 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     expect(seamDecision.gating).toBe(false);
     // Overall precision 0.80 < 0.85 -> advisory.
     expect(isPrimitiveGatingForKind('surface', 'patch-inpaint', table).gating).toBe(false);
+
+    // Archived two-family calibration gates only `surface x patch-generative` and keeps all other cells advisory.
+    expect(isPrimitiveGatingForKind('surface', 'patch-generative', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(true);
+    expect(isPrimitiveGatingForKind('surface', 'patch-op', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('seam', 'patch-inpaint', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('protected-detail', 'patch-inpaint', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('edit-effect', 'patch-inpaint', ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION).gating).toBe(false);
 
     // D3 three-state synthesis + external outcome mapping.
     const clean = synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] });

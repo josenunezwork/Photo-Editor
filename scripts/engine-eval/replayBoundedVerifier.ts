@@ -39,7 +39,8 @@ import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } f
 import { assertDevPath, digest, loadDevOutputs, loadJudgeInput, type CalibrationOutput } from './calibrationData';
 import { loadVerifierReference } from './calibrateVerifier';
 import { readImageRgba } from './imageIo';
-import { loadEvalTaskSelection } from './tasks';
+import { loadEvalTaskSelection, resolveEvalPhotoPath } from './tasks';
+import { HOLDOUT_FIXTURE_PREFIX } from './taskSets';
 import { EVAL_TASK_SETS } from './types';
 import { doublyRejudgedOutputs } from './verifierConsensus';
 
@@ -358,13 +359,16 @@ export async function runKt3CropRankingProof(input: Readonly<{
 }>): Promise<Kt3ProofSummary> {
   const tasksFile = input.tasksFile ?? 'scripts/engine-eval/tasks.json';
   const selection = await loadEvalTaskSelection(tasksFile, EVAL_TASK_SETS, 'dev');
-  const photoPaths = [...new Set(selection.tasks.flatMap(task => task.photoPaths))].sort();
+  const photoPaths = [...new Set(selection.tasks.flatMap(task => task.photoPaths))]
+    .filter(photoPath => !photoPath.startsWith(HOLDOUT_FIXTURE_PREFIX) && !/hold[-_]?out/i.test(photoPath))
+    .sort();
   const photos: { path: string; raster: Raster }[] = [];
   for (const photoPath of photoPaths) {
-    assertDevPath(photoPath);
+    const resolved = resolveEvalPhotoPath(photoPath, selection.defaultPhotoRoot);
+    assertDevPath(resolved);
     try {
-      const raster = await readImageRgba(photoPath);
-      photos.push({ path: photoPath, raster });
+      const raster = await readImageRgba(resolved);
+      photos.push({ path: resolved, raster });
     } catch {
       // Skip photos not present in the local fixture mirror.
     }

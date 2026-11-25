@@ -435,18 +435,72 @@ export const EMPTY_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Object.fre
   byLayerKind: Object.freeze({}),
 });
 
+/**
+ * Archived two-family consensus calibration over 217 unique DEV drafts (1,578 Sol + Gemini rejudges,
+ * real consensus labels only per KT0). Only `surface × patch-generative` clears both D4 bars
+ * (overall >= 85% P/R and kind >= 75% P/R); all other cells remain advisory until KT4 live replay.
+ */
+export const ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Object.freeze({
+  overall: Object.freeze({
+    'edit-effect': Object.freeze({ precision: 8 / 16, recall: 8 / 8, support: 48, realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48 }),
+    seam: Object.freeze({ precision: 15 / 18, recall: 15 / 15, support: 32, realPrecision: 15 / 18, realRecall: 15 / 15, realSupport: 32 }),
+    'protected-detail': Object.freeze({ precision: 56 / 68, recall: 56 / 56, support: 229, realPrecision: 56 / 68, realRecall: 56 / 56, realSupport: 229 }),
+    surface: Object.freeze({ precision: 52 / 55, recall: 52 / 53, support: 61, realPrecision: 52 / 55, realRecall: 52 / 53, realSupport: 61 }),
+  }),
+  byLayerKind: Object.freeze({
+    'patch-inpaint': Object.freeze({
+      'edit-effect': Object.freeze({ precision: 8 / 16, recall: 8 / 8, support: 48, realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48 }),
+      'protected-detail': Object.freeze({ precision: 39 / 47, recall: 39 / 39, support: 92, realPrecision: 39 / 47, realRecall: 39 / 39, realSupport: 92 }),
+      seam: Object.freeze({ precision: 7 / 10, recall: 7 / 7, support: 24, realPrecision: 7 / 10, realRecall: 7 / 7, realSupport: 24 }),
+    }),
+    'patch-generative': Object.freeze({
+      'protected-detail': Object.freeze({ precision: 1 / 2, recall: 1 / 1, support: 50, realPrecision: 1 / 2, realRecall: 1 / 1, realSupport: 50 }),
+      seam: Object.freeze({ precision: 8 / 8, recall: 8 / 8, support: 8, realPrecision: 8 / 8, realRecall: 8 / 8, realSupport: 8 }),
+      surface: Object.freeze({ precision: 45 / 45, recall: 45 / 46, support: 46, realPrecision: 45 / 45, realRecall: 45 / 46, realSupport: 46 }),
+    }),
+    'patch-op': Object.freeze({
+      'protected-detail': Object.freeze({ precision: 10 / 12, recall: 10 / 10, support: 38, realPrecision: 10 / 12, realRecall: 10 / 10, realSupport: 38 }),
+      surface: Object.freeze({ precision: 5 / 8, recall: 5 / 5, support: 13, realPrecision: 5 / 8, realRecall: 5 / 5, realSupport: 13 }),
+    }),
+    'reframe-frame': Object.freeze({
+      'protected-detail': Object.freeze({ precision: 6 / 7, recall: 6 / 6, support: 48, realPrecision: 6 / 7, realRecall: 6 / 6, realSupport: 48 }),
+    }),
+    'reframe-upscale': Object.freeze({
+      surface: Object.freeze({ precision: 2 / 2, recall: 2 / 2, support: 2, realPrecision: 2 / 2, realRecall: 2 / 2, realSupport: 2 }),
+    }),
+  }),
+  cleanCoverageRate: 27 / 33,
+});
+
+/**
+ * KT0 found forged executor ranking diverged from real consensus replay, so D4 gating defaults to real consensus labels
+ * whenever real metrics are supplied alongside forged metrics.
+ */
+export const KT0_REAL_ONLY_GATING = true;
+
 export interface PrimitiveGatingDecision {
   readonly gating: boolean;
   readonly usedRealOnly: boolean;
   readonly reason: string;
 }
 
-function effectiveMetrics(metrics: PrimitiveCalibrationMetrics): Readonly<{
+function effectiveMetrics(
+  metrics: PrimitiveCalibrationMetrics,
+  preferRealOnly = KT0_REAL_ONLY_GATING,
+): Readonly<{
   precision: number;
   recall: number;
   support: number;
   usedRealOnly: boolean;
 }> {
+  if (preferRealOnly && metrics.realPrecision !== undefined && metrics.realRecall !== undefined) {
+    return {
+      precision: metrics.realPrecision,
+      recall: metrics.realRecall,
+      support: metrics.realSupport ?? metrics.support,
+      usedRealOnly: true,
+    };
+  }
   const hasGapCheck = metrics.realPrecision !== undefined
     && metrics.realRecall !== undefined
     && metrics.forgedPrecision !== undefined

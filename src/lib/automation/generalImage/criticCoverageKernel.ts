@@ -415,6 +415,8 @@ interface RankedCropCandidate {
   readonly layerId: string;
   readonly roi: PixelRect;
   readonly reason: CropPair['reason'];
+  /** Priority tier (4 = outside-matte spill / skipped target, 3 = faint ghost, 2 = peak change / seam, 1 = protected detail, 0 = control). */
+  readonly tier: number;
   readonly score: number;
 }
 
@@ -592,8 +594,9 @@ function findUnchangedTargetComponents(
         layerId,
         roi: clampCropToTile(compBox, width, height),
         reason: 'unchanged-target',
-        // Skipped targets get high deterministic priority scaled by component area and untouched share.
-        score: 200_000 + area * (1 - changedFraction) * 20,
+        tier: 4,
+        // Skipped targets get top priority scaled by component area and untouched share.
+        score: area * (1 - changedFraction) * 20,
       });
     }
   }
@@ -751,15 +754,17 @@ export function rankCropsWithOptions(
     if (d >= RANK_STRONG_DELTA) strongCount += 1;
   }
 
-  // Coherent low-amplitude ghost check on 16x16 blocks so faint stains/ghosts (delta 4..24) register while 1-LSB noise does not.
+  // Coherent low-amplitude ghost check on 16x16 blocks over strictly low-amplitude pixels (4 <= delta < 25),
+  // so faint stains/ghosts stand out cleanly even when a strong (delta >= 25) primary edit sits elsewhere.
   const stride = width + 1;
-  const deltaInt = new Int32Array((width + 1) * (height + 1));
+  const faintDeltaInt = new Int32Array((width + 1) * (height + 1));
   for (let y = 0; y < height; y += 1) {
     let rowSum = 0;
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
-      rowSum += delta[row + x]!;
-      deltaInt[(y + 1) * stride + x + 1] = deltaInt[y * stride + x + 1]! + rowSum;
+      const d = delta[row + x]!;
+      rowSum += d >= RANK_MIN_NOISE_DELTA && d < GENERAL_IMAGE_CHANGE_ATLAS_DELTA ? d : 0;
+      faintDeltaInt[(y + 1) * stride + x + 1] = faintDeltaInt[y * stride + x + 1]! + rowSum;
     }
   }
 
@@ -771,10 +776,10 @@ export function rankCropsWithOptions(
     const blockArea = block * block;
     for (let y = 0; y <= height - block; y += blockStep) {
       for (let x = 0; x <= width - block; x += blockStep) {
-        const sum = deltaInt[(y + block) * stride + x + block]!
-          - deltaInt[y * stride + x + block]!
-          - deltaInt[(y + block) * stride + x]!
-          + deltaInt[y * stride + x]!;
+        const sum = faintDeltaInt[(y + block) * stride + x + block]!
+          - faintDeltaInt[y * stride + x + block]!
+          - faintDeltaInt[(y + block) * stride + x]!
+          + faintDeltaInt[y * stride + x]!;
         const mean = sum / blockArea;
         if (mean >= RANK_GHOST_MEAN_DELTA) {
           hasCoherentFaintChange = true;
@@ -876,7 +881,8 @@ export function rankCropsWithOptions(
           layerId: layerForRoi(hit.roi),
           roi: hit.roi,
           reason: 'seam-ring',
-          score: 300_000 + hit.score,
+          tier: 4,
+          score: hit.score,
         });
         rasterize([hit.roi], width, height, spillExclude);
       }
@@ -917,13 +923,14 @@ export function rankCropsWithOptions(
           layerId: layerForRoi(hit.roi),
           roi: hit.roi,
           reason: 'peak-change',
-          score: 150_000 + hit.score,
+          tier: 3,
+          score: hit.score,
         });
       }
     }
   }
 
-  // 4. Peak-change regions (strong atlas tiles + coherent low-amplitude faint-change patches).
+  // 4. Peak-change regions (orthogonal low-amplitude faint-change patches + strong atlas tiles).
   const atlas = generalImageChangeAtlas({ source: before.data, candidate: after.data, width, height, views: [] });
   for (const tile of atlas.tiles.slice(0, 6)) {
     const roi = clampCropToTile(tile.rect, width, height, 0);
@@ -931,7 +938,8 @@ export function rankCropsWithOptions(
       layerId: layerForRoi(roi),
       roi,
       reason: 'peak-change',
-      score: 100_000 + tile.summedDelta,
+      tier: 2,
+      score: tile.summedDelta,
     });
   }
   if (hasCoherentFaintChange) {
@@ -943,7 +951,8 @@ export function rankCropsWithOptions(
         layerId: layerForRoi(hit.roi),
         roi: hit.roi,
         reason: 'peak-change',
-        score: 80_000 + hit.score,
+        tier: 3,
+        score: hit.score,
       });
       rasterize([hit.roi], width, height, faintExclude);
     }
@@ -966,7 +975,8 @@ export function rankCropsWithOptions(
         layerId: layerForRoi(hit.roi),
         roi: hit.roi,
         reason: 'seam-ring',
-        score: 60_000 + hit.score,
+        tier: 2,
+        score: hit.score,
       });
       rasterize([hit.roi], width, height, seamExclude);
     }
@@ -989,13 +999,14 @@ export function rankCropsWithOptions(
         layerId: layerForRoi(hit.roi),
         roi: hit.roi,
         reason: 'protected-detail',
-        score: 30_000 + hit.score,
+        tier: 1,
+        score: hit.score,
       });
     }
   }
 
-  // Stable priority sort (highest score first, deterministic tie-breaking by raster position).
-  candidates.sort((a, b) => (b.score - a.score) || (a.roi.y - b.roi.y) || (a.roi.x - b.roi.x));
+  // Tiered deterministic priority sort: critical anomalies (spill/skipped) -> faint ghosts -> peak/seam -> detail.
+  candidates.sort((a, b) => (b.tier - a.tier) || (b.score - a.score) || (a.roi.y - b.roi.y) || (a.roi.x - b.roi.x));
 
   const includeControl = (options.includeControl ?? true) && limit >= 2;
   const anomalySlots = includeControl ? limit - 1 : limit;
@@ -1015,7 +1026,7 @@ export function rankCropsWithOptions(
     chosen.push(cand);
     seenReasons.add(cand.reason);
   }
-  // Second pass: fill remaining anomaly slots by highest score.
+  // Second pass: fill remaining anomaly slots by highest tier and score.
   for (const cand of candidates) {
     if (chosen.length >= anomalySlots) break;
     if (!canAdd(cand)) continue;
@@ -1037,6 +1048,7 @@ export function rankCropsWithOptions(
         layerId: RANK_GLOBAL_LAYER_ID,
         roi: controlRoi,
         reason: 'control',
+        tier: 0,
         score: 1,
       });
     } else {

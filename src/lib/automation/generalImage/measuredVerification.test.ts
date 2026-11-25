@@ -207,6 +207,18 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
         gating: true,
       }),
     ]);
+
+    // Coarse / box-assisted matte (`reliable: false`) must not false fast-fail when a tiny speck inside it changed.
+    const smallChanged = solidRaster(80, 80, [100, 110, 120]);
+    smallChanged.data[(15 * 80 + 15) * 4] = 180;
+    const coarseMatte: ResolvedMatte = { ...matte, reliable: false };
+    const coarseResult = evaluateProgramMeasuredChecks({
+      program,
+      before,
+      after: smallChanged,
+      mattes: [{ layerId: 'p1', matte: coarseMatte }],
+    });
+    expect(coarseResult.fastFailed).toBe(false);
   });
 
   it('fast-fails on output-size mismatch, wrong margins/padding, and residual vertical tilt', () => {

@@ -867,7 +867,12 @@ export function evaluateProgramMeasuredChecks(
       if (entry) {
         const effect = measureLayerEffectPresent(before, after, entry.matte);
         layerEffects[layer.id] = effect;
-        if (effect.mattePixels > 0 && (effect.changedPixels === 0 || effect.changedFraction < EFFECT_MIN_CHANGED_FRACTION)) {
+        // When a matte is coarse/box-assisted (`reliable === false`), fast-fail only on exact zero-change no-ops
+        // so valid small mark removals inside a larger box do not trigger false fast-fails.
+        const skipped = entry.matte.reliable
+          ? (effect.changedPixels === 0 || effect.changedFraction < EFFECT_MIN_CHANGED_FRACTION)
+          : effect.changedPixels === 0;
+        if (effect.mattePixels > 0 && skipped) {
           markFail(checkId, {
             layerId: layer.id,
             primitive: 'edit-effect',
