@@ -39,6 +39,8 @@ export interface AgyProjectedPreview {
   readonly data: string;
   /** Cryptographic digest binding preview metadata, mimeType, and base64 bytes for warm-session deduplication. */
   readonly digest: string;
+  /** Cryptographic digest of image bytes and MIME type only, used to detect superseded images across turns. */
+  readonly contentDigest: string;
 }
 
 export interface AgyCliProjectedRequest {
@@ -59,10 +61,15 @@ export interface AgySessionPromptState {
   readonly lastTurnGuidance: string;
   readonly lastSchemaText: string;
   readonly sentPreviewDigests: ReadonlySet<string>;
+  readonly sentImageContentDigests: ReadonlySet<string>;
 }
 
 function previewDigest(metadata: string, mimeType: string, data: string): string {
   return createHash('sha256').update(metadata).update('\0').update(mimeType).update('\0').update(data).digest('hex');
+}
+
+function imageContentDigest(mimeType: string, data: string): string {
+  return createHash('sha256').update(mimeType).update('\0').update(data).digest('hex');
 }
 
 const COMPACT_ENUM_FIELDS = new Set(['kind', 'input', 'repairScope', 'outcome', 'verdict', 'sourceAssetId']);
@@ -154,6 +161,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
       mimeType,
       data,
       digest: previewDigest(meta, mimeType, data),
+      contentDigest: imageContentDigest(mimeType, data),
     }));
     pendingPreviewMetadata = null;
   }
@@ -182,7 +190,24 @@ export function initialAgySessionPromptState(projected: AgyCliProjectedRequest):
     lastTurnGuidance: projected.turnGuidance,
     lastSchemaText: projected.schemaText,
     sentPreviewDigests: new Set(projected.previews.map(preview => preview.digest)),
+    sentImageContentDigests: new Set(projected.previews.map(preview => preview.contentDigest)),
   });
+}
+
+/**
+ * Counts distinct images already pinned in an append-only warm ACP session that are no longer referenced
+ * by the current turn's previews (e.g. replaced candidate drafts or retired region overlays).
+ */
+export function countSupersededAgySessionImages(
+  projected: AgyCliProjectedRequest,
+  prior: AgySessionPromptState,
+): number {
+  const active = new Set(projected.previews.map(preview => preview.contentDigest));
+  let superseded = 0;
+  for (const digest of prior.sentImageContentDigests) {
+    if (!active.has(digest)) superseded += 1;
+  }
+  return superseded;
 }
 
 /**
@@ -205,6 +230,7 @@ export function projectAgySessionContinuation(
   }
 
   const sentPreviewDigests = new Set(prior.sentPreviewDigests);
+  const sentImageContentDigests = new Set(prior.sentImageContentDigests);
   let omittedImages = 0;
   for (const preview of projected.previews) {
     if (sentPreviewDigests.has(preview.digest)) {
@@ -215,6 +241,7 @@ export function projectAgySessionContinuation(
       }));
     } else {
       sentPreviewDigests.add(preview.digest);
+      sentImageContentDigests.add(preview.contentDigest);
       blocks.push(Object.freeze({ type: 'text' as const, text: preview.metadata }));
       blocks.push(Object.freeze({ type: 'image' as const, mimeType: preview.mimeType, data: preview.data }));
     }
@@ -252,6 +279,7 @@ export function projectAgySessionContinuation(
     lastTurnGuidance: projected.turnGuidance,
     lastSchemaText: projected.schemaText,
     sentPreviewDigests,
+    sentImageContentDigests,
   });
   return Object.freeze({ promptBlocks: Object.freeze(blocks), nextState, omittedImages });
 }

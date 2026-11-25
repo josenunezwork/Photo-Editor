@@ -23,6 +23,7 @@ import { formatInvalidJsonRetryMessage, formatInvalidProposalRetryMessage } from
 import {
   AGY_CLI_DEFAULT_MODEL,
   admitAgyStream,
+  countSupersededAgySessionImages,
   initialAgySessionPromptState,
   projectAgyRequest,
   projectAgySessionContinuation,
@@ -57,9 +58,15 @@ export const AGY_CLI_PLANNER_MAX_INPUT = 1_048_576;
 export const AGY_CLI_PLANNER_MAX_OUTPUT = 65_536;
 /** Subscription turns reserve a nominal ceiling only so shared receipt admission (reservedMicros > 0) holds; nothing is charged. */
 export const AGY_CLI_NOMINAL_CEILING_MICROS = 1000;
-/** Safety bounds before rotating a warm ACP session to a fresh session so long tasks never crowd the context window. */
+/**
+ * Bounds before rotating a warm ACP session to a fresh session so append-only history never snowballs:
+ * - Context cap (90k tokens) prevents multi-hundred-thousand-token turns that burn tokens and push tasks into wall deadlines.
+ * - Superseded image cap (2) prunes replaced candidate previews and retired region overlays from warm planner sessions while
+ *   keeping adjacent turns and critic inspect->verdict pairs warm.
+ */
 export const AGY_CLI_MAX_TURNS_PER_SESSION = 24;
-export const AGY_CLI_MAX_SESSION_CONTEXT_TOKENS = 250_000;
+export const AGY_CLI_MAX_SESSION_CONTEXT_TOKENS = 90_000;
+export const AGY_CLI_MAX_SUPERSEDED_SESSION_IMAGES = 2;
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
 const MODEL_PATTERN = /^[a-z0-9][a-z0-9.-]{1,80}$/;
 
@@ -347,7 +354,17 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             await dropSession(previousRoleKey);
           }
           const existing = sessionStates.get(sessionKey);
-          if (existing && (existing.turns >= AGY_CLI_MAX_TURNS_PER_SESSION || existing.lastInputTokens >= AGY_CLI_MAX_SESSION_CONTEXT_TOKENS)) {
+          const supersededImages = existing && request.role === 'planner'
+            ? countSupersededAgySessionImages(projected, existing.promptState)
+            : 0;
+          if (
+            existing
+            && (
+              existing.turns >= AGY_CLI_MAX_TURNS_PER_SESSION
+              || existing.lastInputTokens >= AGY_CLI_MAX_SESSION_CONTEXT_TOKENS
+              || supersededImages >= AGY_CLI_MAX_SUPERSEDED_SESSION_IMAGES
+            )
+          ) {
             await dropSession(sessionKey);
           }
         }

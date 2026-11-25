@@ -14,6 +14,7 @@ import {
   AGY_ACP_ID_SET_MODEL,
   admitAgyStream,
   agyCliModelUsage,
+  countSupersededAgySessionImages,
   extractAgyJsonText,
   initialAgySessionPromptState,
   projectAgyRequest,
@@ -465,6 +466,30 @@ describe('Agy ACP protocol projection and admission', () => {
     const lastBlock3 = cont3.promptBlocks.at(-1);
     expect(lastBlock3?.type).toBe('text');
     expect((lastBlock3 as { text: string }).text).toContain(turn3.schemaText);
+  });
+
+  it('counts superseded images across planner session turns by image content digest', () => {
+    const src = { assetId: 'source', role: 'source' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,c291cmNl' };
+    const cand1 = { assetId: 'previous-candidate', role: 'candidate' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,Y2FuZDE=' };
+    const cand2 = { assetId: 'previous-candidate', role: 'candidate' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,Y2FuZDI=' };
+    const cand3 = { assetId: 'previous-candidate', role: 'candidate' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,Y2FuZDM=' };
+
+    const t1 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: false, previews: [src], step: 1 });
+    const s1 = initialAgySessionPromptState(t1);
+
+    // Adding cand1 supersedes nothing.
+    const t2 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: false, previews: [src, cand1], step: 2 });
+    expect(countSupersededAgySessionImages(t2, s1)).toBe(0);
+    const s2 = projectAgySessionContinuation(t2, s1).nextState;
+
+    // Replacing cand1 with cand2 leaves 1 superseded image (cand1).
+    const t3 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: false, previews: [src, cand2], step: 3 });
+    expect(countSupersededAgySessionImages(t3, s2)).toBe(1);
+    const s3 = projectAgySessionContinuation(t3, s2).nextState;
+
+    // Replacing cand2 with cand3 leaves 2 superseded images (cand1 and cand2) in the session.
+    const t4 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: false, previews: [src, cand3], step: 4 });
+    expect(countSupersededAgySessionImages(t4, s3)).toBe(2);
   });
 
   it('parses recorded live agy 1.5.13 gemini-4-carbon-low warm-session cachedReadTokens usage accurately across cold and cached turns', () => {
