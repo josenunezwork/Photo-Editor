@@ -14,6 +14,7 @@ import type {
 } from './layerProgramTypes';
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
+import { generalImageFramePreviewSize } from './framing';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
 /** Canonical `0..10000` normalized grid extent shared by SceneModel, mark removal, and Doubt boxes. */
@@ -639,9 +640,14 @@ export function measureFrameMarginsCheck(
   after: Raster,
   reframe: Extract<ReframeSpec, { kind: 'frame' }>,
   suppliedSubjectBox?: PixelRect | null,
+  requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
 ): FrameMarginsMeasurement {
+  const previewScale =
+    requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0
+      ? Math.min(after.width / requestedOutputSize.width, after.height / requestedOutputSize.height)
+      : 1;
   const requestedMinPx = reframe.marginPixels !== null
-    ? reframe.marginPixels
+    ? Math.round(reframe.marginPixels * previewScale)
     : reframe.margin !== null
       ? Math.round(reframe.margin * Math.min(after.width, after.height))
       : null;
@@ -735,14 +741,11 @@ function expectedReframeSize(
   reframe: ReframeSpec,
   requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
 ): Readonly<{ width: number; height: number }> | null {
-  if (requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0) {
-    return requestedOutputSize;
-  }
   if (reframe.width > 0 && reframe.height > 0) {
     return { width: reframe.width, height: reframe.height };
   }
   if (reframe.kind === 'frame' && reframe.square) {
-    const side = Math.min(before.width, before.height);
+    const side = Math.max(before.width, before.height);
     return { width: side, height: side };
   }
   if (reframe.kind === 'upscale' && reframe.scale > 0) {
@@ -750,6 +753,9 @@ function expectedReframeSize(
       width: Math.max(1, Math.round(before.width * reframe.scale)),
       height: Math.max(1, Math.round(before.height * reframe.scale)),
     };
+  }
+  if (requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0) {
+    return requestedOutputSize;
   }
   return null;
 }
@@ -890,8 +896,16 @@ export function evaluateProgramMeasuredChecks(
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
 
     if (expected) {
-      outputSizeMatch = actualWidth === expected.width && actualHeight === expected.height;
+      const expectedPreview = input.requestedOutputSize
+        ? (generalImageFramePreviewSize(expected) ?? expected)
+        : expected;
+      const previewMatches =
+        (after.width === expectedPreview.width && after.height === expectedPreview.height)
+        || (after.width === expected.width && after.height === expected.height);
+      outputSizeMatch = actualWidth === expected.width && actualHeight === expected.height && previewMatches;
       if (!outputSizeMatch) {
+        const reportedW = actualWidth === expected.width && actualHeight === expected.height ? after.width : actualWidth;
+        const reportedH = actualWidth === expected.width && actualHeight === expected.height ? after.height : actualHeight;
         markFail(sizeCheckId, {
           layerId: REFRAME_LAYER_ID,
           primitive: 'composition',
@@ -899,7 +913,7 @@ export function evaluateProgramMeasuredChecks(
           box: null,
           from: 'measured',
           gating: true,
-          note: `Measured output size is ${actualWidth} × ${actualHeight} px instead of the requested ${expected.width} × ${expected.height} px.`,
+          note: `Measured output size is ${reportedW} × ${reportedH} px instead of the requested ${expected.width} × ${expected.height} px.`,
         });
       } else {
         markPass(sizeCheckId);
@@ -924,7 +938,7 @@ export function evaluateProgramMeasuredChecks(
           });
         }
       }
-      margins = measureFrameMarginsCheck(after, reframe, input.subjectBoxAfter);
+      margins = measureFrameMarginsCheck(after, reframe, input.subjectBoxAfter, input.requestedOutputSize);
       if (!margins.ok) {
         marginFailed = true;
         markFail(marginCheckId, {

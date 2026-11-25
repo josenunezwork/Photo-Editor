@@ -532,6 +532,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       before: workingSource,
       after: execution.raster,
       mattes,
+      requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
       personMask,
     });
     // Ensure custom deriveChecks overrides are respected if supplied.

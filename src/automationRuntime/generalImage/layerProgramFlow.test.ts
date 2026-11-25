@@ -432,4 +432,42 @@ describe('runLayerProgramFlow', () => {
       expect(exhausted.verdict.state).toBe('partial');
     }
   });
+
+  it('completes high-MP downscaled reframes (2400x2400) cleanly by passing requestedOutputSize into measured checks', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 255, 255, 255), 16, 16, 48, 48, 40, 80, 120);
+    const atlas = makeAtlas(64, 64, { subject: makeBoxMask(64, 64, 16, 16, 48, 48) }, { 1: makeBoxMask(64, 64, 16, 16, 48, 48) });
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-reframe-2400',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Center on a 2400x2400 white square.', layerId: '__reframe__' }],
+        queries: [],
+        pre: [],
+        reframe: { kind: 'frame', width: 2400, height: 2400, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255], subject: { pick: 1 } },
+        post: [],
+        summary: 'Frame 2400x2400.',
+      }),
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status === 'completed') {
+      expect(outcome.verdict.state).toBe('clean');
+      expect(outcome.execution.reframeFrame?.requestedSize).toEqual({ width: 2400, height: 2400 });
+      expect(outcome.execution.raster.width).toBeLessThan(2400);
+      expect(outcome.execution.raster.height).toBeLessThan(2400);
+    }
+  });
 });

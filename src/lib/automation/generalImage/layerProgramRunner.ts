@@ -452,13 +452,13 @@ export function applyLayerReframe(
   const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
   const box = subjectBox ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
 
-  const limitingEdge = outputSize.width / box.width <= outputSize.height / box.height
-    ? outputSize.width
-    : outputSize.height;
+  const requestedLimitingEdge = requestedSize.width / box.width <= requestedSize.height / box.height
+    ? requestedSize.width
+    : requestedSize.height;
   const margin = reframe.margin !== null
     ? reframe.margin
     : reframe.marginPixels !== null
-      ? Math.min(0.45, Math.max(0, reframe.marginPixels / Math.max(1, limitingEdge)))
+      ? Math.min(0.45, Math.max(0, reframe.marginPixels / Math.max(1, requestedLimitingEdge)))
       : 0.075;
   const availW = Math.max(1, outputSize.width * (1 - 2 * margin));
   const availH = Math.max(1, outputSize.height * (1 - 2 * margin));

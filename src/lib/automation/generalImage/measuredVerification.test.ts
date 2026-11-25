@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { generalImageFramePreviewSize } from './framing';
 import type {
   Layer,
   LayerProgram,
@@ -259,5 +260,51 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     });
     expect(evaluateProgramMeasuredChecks({ program: straightenProg, before: tilted, after: tilted }).fastFailed).toBe(true);
     expect(evaluateProgramMeasuredChecks({ program: straightenProg, before: tilted, after: level }).fastFailed).toBe(false);
+  });
+
+  it('passes high-MP downscaled reframes when requestedOutputSize and preview dimensions match, and fails when either mismatches', () => {
+    const src = solidRaster(600, 600, [255, 255, 255]);
+    const reframeProg = makeProgram({
+      reframe: { kind: 'frame', width: 2400, height: 2400, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] },
+    });
+    const previewSize = generalImageFramePreviewSize({ width: 2400, height: 2400 })!;
+    expect(previewSize.width).toBeLessThan(2400);
+    const preview = solidRaster(previewSize.width, previewSize.height, [255, 255, 255]);
+    const pad = Math.round(previewSize.width * 0.08);
+    for (let y = pad; y < previewSize.height - pad; y += 1) {
+      for (let x = pad; x < previewSize.width - pad; x += 1) {
+        const o = (y * previewSize.width + x) * 4;
+        preview.data[o] = 60;
+        preview.data[o + 1] = 80;
+        preview.data[o + 2] = 110;
+      }
+    }
+    const ok = evaluateProgramMeasuredChecks({
+      program: reframeProg,
+      before: src,
+      after: preview,
+      requestedOutputSize: { width: 2400, height: 2400 },
+    });
+    expect(ok.fastFailed).toBe(false);
+    expect(ok.measurements.outputSizeMatch).toBe(true);
+
+    // Passing a wrong requestedOutputSize or wrong preview size must still fail.
+    const wrongRequested = evaluateProgramMeasuredChecks({
+      program: reframeProg,
+      before: src,
+      after: preview,
+      requestedOutputSize: { width: 1200, height: 1200 },
+    });
+    expect(wrongRequested.fastFailed).toBe(true);
+    expect(wrongRequested.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
+
+    const wrongPreview = evaluateProgramMeasuredChecks({
+      program: reframeProg,
+      before: src,
+      after: solidRaster(800, 800, [255, 255, 255]),
+      requestedOutputSize: { width: 2400, height: 2400 },
+    });
+    expect(wrongPreview.fastFailed).toBe(true);
+    expect(wrongPreview.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
   });
 });
