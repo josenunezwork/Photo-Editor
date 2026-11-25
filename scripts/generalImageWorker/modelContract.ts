@@ -2401,26 +2401,30 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const operations = Object.fromEntries((Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[])
       .filter(kind => !lp.refusedRungs.includes(`source:op:${kind}`) && GENERAL_IMAGE_OPERATIONS[kind].available(opScene))
       .map(kind => [kind, GENERAL_IMAGE_OPERATIONS[kind].description]));
-    const instructions = lp.mode === 'point'
-      ? 'Disambiguate the ambiguous grounding query in one turn. Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) as a detector seed. Never invent a pick outside the list.'
-      : lp.mode === 'repair'
-        ? 'Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence. Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. Choose a distinct approach not listed in triedRungs or refusedRungs (refined matte/query, different on-device source, small touch-up layer with over set to the target layer id, or generative source only when offered). Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true if the current draft is still worth keeping.'
-        : lp.mode === 'diff'
-          ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. Ask a question only if the direction is ambiguous.'
-          : 'Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid. Reference numbered scene picks first ({ pick }), or named parts ({ part }) from scene.parts or your queries. Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Prefer non-destructive adjust nodes for tone/colour and deterministic on-device Sources (fill, op, inpaint, asset) before generative Sources. State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.';
-    const metadata = {
-      mode: lp.mode,
-      goal: request.goal,
-      directions: request.userDirections,
-      scene: lp.scene,
-      operations,
-      adjustParams,
-      refusedRungs: lp.refusedRungs,
-      ...(lp.currentProgram ? { currentProgram: lp.currentProgram } : {}),
-      ...(lp.repair ? { repair: lp.repair } : {}),
-      ...(lp.point ? { point: lp.point } : {}),
-      ...(lp.steer ? { steer: lp.steer } : {}),
-    };
+    const instructions = lp.mode === 'review' && lp.review
+      ? lp.review.instructions
+      : lp.mode === 'point'
+        ? 'Disambiguate the ambiguous grounding query in one turn. Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) as a detector seed. Never invent a pick outside the list.'
+        : lp.mode === 'repair'
+          ? 'Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence. Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. Choose a distinct approach not listed in triedRungs or refusedRungs (refined matte/query, different on-device source, small touch-up layer with over set to the target layer id, or generative source only when offered). Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true if the current draft is still worth keeping.'
+          : lp.mode === 'diff'
+            ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. Ask a question only if the direction is ambiguous.'
+            : 'Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid. Reference numbered scene picks first ({ pick }), or named parts ({ part }) from scene.parts or your queries. Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Prefer non-destructive adjust nodes for tone/colour and deterministic on-device Sources (fill, op, inpaint, asset) before generative Sources. State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.';
+    const metadata = lp.mode === 'review'
+      ? { mode: lp.mode, goal: request.goal, allowedLayerIds: lp.review?.allowedLayerIds ?? [] }
+      : {
+          mode: lp.mode,
+          goal: request.goal,
+          directions: request.userDirections,
+          scene: lp.scene,
+          operations,
+          adjustParams,
+          refusedRungs: lp.refusedRungs,
+          ...(lp.currentProgram ? { currentProgram: lp.currentProgram } : {}),
+          ...(lp.repair ? { repair: lp.repair } : {}),
+          ...(lp.point ? { point: lp.point } : {}),
+          ...(lp.steer ? { steer: lp.steer } : {}),
+        };
     return {
       instructions,
       metadata: JSON.stringify(metadata),

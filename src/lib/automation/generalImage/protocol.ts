@@ -253,6 +253,7 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
     case 'layer-program-repair':
     case 'layer-program-diff':
     case 'layer-program-point':
+    case 'layer-program-review':
     case 'layer-program-cannot-meet': return parseGeneralImageLayerProgramReply(value);
     case 'chain': return regionChainProposal(value);
     case 'reconcile-requirements': return parseGeneralImageCriteriaRevisionProposal(value);

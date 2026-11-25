@@ -219,4 +219,123 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(propose).toHaveBeenCalledTimes(1);
     controller.dispose();
   });
+
+  it('routes paid generative Sources through worker.imageEdit with pixel lock and runs default L3 review over stateless mode=review', async () => {
+    const source = makeSourceAsset(64, 64);
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async req => {
+      // Return a hostile full-crop edit (mutating everything to 235) — device pixel lock must keep outside pixels identical!
+      const out = new Uint8Array(req.source.width * req.source.height * 4);
+      for (let i = 0; i < out.length; i += 4) {
+        out[i] = 235; out[i + 1] = 235; out[i + 2] = 235; out[i + 3] = 255;
+      }
+      return {
+        pixels: encodeGeneralImagePixels(req.source.width, req.source.height, out)!,
+        summary: 'Generated replacement.',
+        measurements: {},
+        chargedMicros: 50_000,
+        reservedMicros: req.maxCostMicros,
+        costStatus: 'actual' as const,
+        usage: { textInputTokens: 10, imageInputTokens: 10, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 10 },
+      };
+    });
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
+      if (req.layerProgram?.mode === 'plan') {
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Replace the corner badge seamlessly.', layerId: 'l-gen' }],
+          queries: [],
+          pre: [{ id: 'l-gen', kind: 'patch', where: { pick: 2 }, source: { generative: { prompt: 'Clean studio background', refs: [] } }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Replace the corner badge seamlessly.',
+        });
+      }
+      expect(req.layerProgram?.mode).toBe('review');
+      expect(req.previews.length).toBeGreaterThanOrEqual(2);
+      expect(req.previews.length).toBeLessThanOrEqual(10);
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-review',
+        findings: [{
+          layerId: 'l-gen',
+          primitive: 'surface',
+          about: 'what',
+          result: 'pass',
+          box: null,
+          preExisting: false,
+          matchesControl: false,
+          note: 'Clean seamless replacement.',
+        }],
+        summary: 'Clean.',
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        ...candidateFixtureStatus,
+        layerProgram: true as const,
+        imageService: {
+          provider: 'openai' as const,
+          model: 'gpt-image-1',
+          executionRevision: 'openai-v1',
+          maxCostMicrosPerCall: 500_000,
+          recipientLabel: 'OpenAI',
+        },
+      })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit,
+      cancel: vi.fn(async () => {}),
+    };
+    const scene: LayerProgramWireScene = {
+      native: { width: 64, height: 64 },
+      working: { width: 64, height: 64 },
+      backdrop: 'plain',
+      subject: { x: 8, y: 8, width: 24, height: 24 },
+      tilt: null,
+      corners: ['bottom-right'],
+      logoReference: false,
+      upscale: false,
+      generativeEditAvailable: true,
+      parts: [
+        { pick: 1, id: 'subject', kind: 'product', label: 'Product', box: { left: 1250, top: 1250, right: 5000, bottom: 5000 }, reliable: true },
+        { pick: 2, id: 'badge', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
+      ],
+    };
+    const atlas: PartAtlas = {
+      workingSize: { width: 64, height: 64 },
+      nativeSize: { width: 64, height: 64 },
+      getMask: ref => ('pick' in ref && ref.pick === 2) ? makeBoxMask(64, 64, 46, 46, 60, 60) : makeBoxMask(64, 64, 8, 8, 32, 32),
+      isReliable: () => true,
+      listPicks: () => [1, 2],
+      listParts: () => ['subject', 'badge'],
+    };
+
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramFlow: true,
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({ scene, atlas }),
+        // Intentionally NO custom runSource or review hooks: exercises real generative Source bridge + real L3 default reviewer!
+      },
+    });
+
+    await controller.start({
+      goal: 'Replace the corner badge seamlessly.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: true,
+      maxImageCostMicros: 500_000,
+      maxModelCostMicros: 400_000,
+    });
+
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('ready');
+    expect(imageEdit).toHaveBeenCalledTimes(1);
+    expect(snap.imageCostMicros).toBe(50_000);
+    expect(propose).toHaveBeenCalledTimes(2); // 1 Plan + 1 stateless L3 Review
+    controller.dispose();
+  });
 });

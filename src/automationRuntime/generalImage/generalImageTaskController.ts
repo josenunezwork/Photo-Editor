@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_VERIFICATION_MAX_REGIONS } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { GENERAL_IMAGE_VERIFICATION_MAX_REGIONS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import {
   GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL, generalImageVerificationFindings, generalImageVerificationProposalAllowed,
   generalImageVerificationScopeHasGatingCheck, generalImageVerificationScopeKey, reconcileBoundedVerification,
@@ -14,6 +14,11 @@ import {
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, type LayerProgramExecutionResult } from '@/lib/automation/generalImage/layerProgramRunner';
+import {
+  ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+  programLayerKindMap,
+  reviewDraft,
+} from '@/lib/automation/generalImage/reviewContract';
 import type {
   DeriveChecksFn,
   LayerProgram,
@@ -7576,10 +7581,244 @@ export function createGeneralImageTaskController(
     activeSession.pendingSteerDirection = null;
     const doubles = createThinL1TestDoubles();
     const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? doubles.resolveMatte;
-    const runSourceFn = options.layerProgramHooks?.runSource ?? doubles.runSource;
     const groundQueryFn = options.layerProgramHooks?.groundQuery ?? doubles.groundQuery;
-    const reviewFn: ReviewDraftFn = options.layerProgramHooks?.review ?? (async () => Object.freeze({ state: 'clean' as const, doubts: Object.freeze([]) }));
     const canUseImageService = status.imageService !== null && imageServiceCapacity() && !refusalGuard.imageEditsDisabled();
+
+    // Paid `{ generative }` Sources route through the existing reservation, spending-limit, Stop-settlement, and pixel-lock pipeline.
+    let generativeLayerCounter = 0;
+    const dispatchGenerativeSource: RunSourceFn = async (src, crop, matte, protect) => {
+      if (!('generative' in src)) return doubles.runSource(src, crop, matte, protect);
+      const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
+      if (!canUseImageService || !status?.imageService || !imageServiceCapacity() || refusalGuard.imageEditsDisabled() || serviceCeiling <= 0) {
+        throw new Error('Generative image service is not allowed within the current consent or spending limit.');
+      }
+      const cropPixels = encodeGeneralImagePixels(crop.width, crop.height, crop.data);
+      const maskRgba = new Uint8Array(crop.width * crop.height * 4);
+      for (let i = 0; i < crop.width * crop.height; i += 1) {
+        const a = matte[i] ?? 0;
+        const off = i * 4;
+        maskRgba[off] = a;
+        maskRgba[off + 1] = a;
+        maskRgba[off + 2] = a;
+        maskRgba[off + 3] = a;
+      }
+      const maskPixels = encodeGeneralImagePixels(crop.width, crop.height, maskRgba);
+      if (!cropPixels || !maskPixels) throw new Error('Could not encode generative layer crop or mask.');
+      const layerTag = `lp-${++generativeLayerCounter}`;
+      const serviceSource: GeneralImageAsset = { id: `crop-${layerTag}`, name: 'Layer crop', role: 'source', ...cropPixels };
+      const serviceMask: GeneralImageAsset = { id: `mask-${layerTag}`, name: 'Layer matte', role: 'mask', ...maskPixels };
+      const reserved = serviceCeiling;
+      imageHeldMicros += reserved;
+      recomputeAssignmentReserved();
+      taskImageCeilings += reserved;
+      taskImageCalls += 1;
+      const reservationAssignment = view.assignmentId;
+      const reservationTask = view.taskId;
+      const inFlight: InFlightImageEdit = {
+        assignmentId: reservationAssignment,
+        taskId: reservationTask,
+        reserved,
+        count: 1,
+        kind: 'single',
+        priorReservationIds: snapshotPriorReservationIds(),
+        callAbort: new AbortController(),
+        stopped: false,
+        settled: false,
+      };
+      openImageCalls.add(inFlight);
+      const ownsImageRun = () => live(runEpoch) && view.assignmentId === reservationAssignment && view.taskId === reservationTask;
+      const active = beginRequest('image-edit', { reservedMicros: reserved });
+      let keepActiveForLateSettlement = false;
+      set({ phase: 'experimenting', imageCostMicros: assignmentReserved, imageHeldMicros, stopSettlement: null });
+      try {
+        const editPromise = worker.imageEdit({
+          version: GENERAL_IMAGE_PROTOCOL,
+          taskId: view.taskId!,
+          intentEpoch: revision,
+          prompt: src.generative.prompt,
+          source: serviceSource,
+          mask: serviceMask,
+          maskOrigin: resolveGeneralImageAreaOrigin(captured.areaOrigin),
+          maxCostMicros: reserved,
+          imageService: status.imageService,
+        }, inFlight.callAbort.signal);
+        let detachedOnStop = false;
+        const service = await new Promise<Awaited<typeof editPromise> | null>((resolve, reject) => {
+          const onAbort = () => {
+            detachedOnStop = true;
+            keepActiveForLateSettlement = true;
+            inFlight.callAbort.abort();
+            resolve(null);
+          };
+          editPromise.then(
+            value => {
+              signal.removeEventListener('abort', onAbort);
+              if (detachedOnStop) {
+                try {
+                  const validCharge = Number.isSafeInteger(value.chargedMicros) && value.chargedMicros >= 0 && (value.chargedMicros <= reserved || value.costStatus === 'actual');
+                  settleStoppedImageEdit(inFlight, {
+                    kind: 'receipt',
+                    receipt: validCharge ? generalImageReceiptFromResult(value) : { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved },
+                  });
+                } finally {
+                  endRequest(active);
+                }
+                return;
+              }
+              resolve(value);
+            },
+            error => {
+              signal.removeEventListener('abort', onAbort);
+              if (detachedOnStop) {
+                try {
+                  const classified = error instanceof GeneralImageImageServiceError ? error : null;
+                  if (classified?.receipt) settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: classified.receipt });
+                  else if (classified?.dispatch === 'notSent') settleStoppedImageEdit(inFlight, { kind: 'notSent' });
+                  else if (classified?.dispatch === 'sent') settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved } });
+                  else settleStoppedImageEdit(inFlight, { kind: 'unconfirmed' });
+                } finally {
+                  endRequest(active);
+                }
+                return;
+              }
+              reject(error);
+            },
+          );
+          if (signal.aborted) onAbort();
+          else signal.addEventListener('abort', onAbort, { once: true });
+        });
+        if (detachedOnStop || service === null || inFlight.settled) {
+          throw new Error('Generative source stopped before completion.');
+        }
+        inFlight.settled = true;
+        openImageCalls.delete(inFlight);
+        imageHeldMicros = Math.max(0, imageHeldMicros - reserved);
+        const validCharge = Number.isSafeInteger(service.chargedMicros) && service.chargedMicros >= 0 && (service.chargedMicros <= reserved || service.costStatus === 'actual');
+        if (validCharge && (service.costStatus === 'actual' || service.costStatus === 'reported' || service.costStatus === 'upper-bound')) {
+          assignmentSettled += service.chargedMicros;
+          taskImageCeilings -= reserved - service.chargedMicros;
+        } else {
+          assignmentSettled += reserved;
+        }
+        recomputeAssignmentReserved();
+        const receipt = { ...generalImageReceiptFromResult(service), reservedMicros: reserved };
+        const overcharged = service.chargedMicros > reserved;
+        if (overcharged) imageServiceBlocked = 'billing';
+        set({ imageCostMicros: assignmentReserved, imageHeldMicros, imageReceipts: [...(view.imageReceipts ?? []), receipt] });
+        if (worker.spendLedger) void syncFromWorkerLedger();
+        if (!ownsImageRun()) throw new Error('Run superseded after generative source.');
+        const locked = enforceServiceCandidatePixelLock(serviceSource, service.pixels, serviceMask, { mutate: true });
+        if (!locked.ok) throw new Error(locked.message);
+        const decoded = decodeGeneralImagePixels(locked.pixels);
+        if (!decoded) throw new Error('Could not decode pixel-locked generative result.');
+        return Object.freeze({ width: locked.pixels.width, height: locked.pixels.height, data: decoded, roi: crop.roi });
+      } catch (error) {
+        if (!inFlight.settled && !keepActiveForLateSettlement) {
+          inFlight.settled = true;
+          openImageCalls.delete(inFlight);
+          imageHeldMicros = Math.max(0, imageHeldMicros - reserved);
+          const classified = error instanceof GeneralImageImageServiceError ? error : null;
+          if (classified?.dispatch === 'notSent') {
+            taskImageCeilings -= reserved;
+            taskImageCalls = Math.max(0, taskImageCalls - 1);
+          } else {
+            assignmentSettled += reserved;
+          }
+          recomputeAssignmentReserved();
+          set({ imageCostMicros: assignmentReserved, imageHeldMicros });
+        }
+        throw error;
+      } finally {
+        if (!keepActiveForLateSettlement) endRequest(active);
+      }
+    };
+
+    const runSourceFn: RunSourceFn = options.layerProgramHooks?.runSource
+      ?? ((src, crop, matte, protect) => ('generative' in src ? dispatchGenerativeSource(src, crop, matte, protect) : doubles.runSource(src, crop, matte, protect)));
+
+    const defaultReviewFn: ReviewDraftFn = (overview, crops, intent) => {
+      const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
+      const allowedLayerIds = [
+        ...new Set([
+          ...intent.map(item => item.layerId),
+          ...crops.map(crop => crop.layerId),
+        ]),
+      ];
+      return reviewDraft(
+        overview,
+        crops,
+        intent,
+        async payload => {
+          const reviewPreviews: GeneralImagePreview[] = [];
+          if (captured.sharePreviews) {
+            const edge = Math.min(payload.overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE);
+            reviewPreviews.push(
+              renderGeneralImagePreviewFromBytes(overview.before.width, overview.before.height, overview.before.data, 'overview-before', 'source', edge),
+              renderGeneralImagePreviewFromBytes(overview.after.width, overview.after.height, overview.after.data, 'overview-after', 'candidate', edge),
+            );
+            for (const pair of crops.slice(0, payload.crops.length)) {
+              if (reviewPreviews.length + 2 > 10) break;
+              reviewPreviews.push(
+                renderGeneralImagePreviewFromBytes(pair.before.width, pair.before.height, pair.before.data, `${pair.id}-before`, 'source', Math.max(pair.before.width, pair.before.height)),
+                renderGeneralImagePreviewFromBytes(pair.after.width, pair.after.height, pair.after.data, `${pair.id}-after`, 'candidate', Math.max(pair.after.width, pair.after.height)),
+              );
+            }
+          }
+          const lpRequest: GeneralImageModelRequest = {
+            version: GENERAL_IMAGE_PROTOCOL,
+            layerProgram: Object.freeze({
+              mode: 'review' as const,
+              scene: activeSession.scene,
+              refusedRungs: Object.freeze([]),
+              review: Object.freeze({
+                instructions: payload.instructions,
+                allowedLayerIds: Object.freeze(allowedLayerIds),
+              }),
+            }),
+            taskId: view.taskId!,
+            assignmentId: view.assignmentId!,
+            assignmentAllowanceMicros: assignmentAllowance,
+            ...(captured.assignmentModelAllowanceMicros === undefined ? {} : { assignmentModelAllowanceMicros: captured.assignmentModelAllowanceMicros }),
+            ...(captured.assignmentTotalAllowanceMicros === undefined ? {} : { assignmentTotalAllowanceMicros: captured.assignmentTotalAllowanceMicros }),
+            ...modelCallCapField,
+            ...plannerCallBudgetFields(false),
+            intentEpoch: revision,
+            role: 'planner',
+            routingPolicyId: status!.modelRouting.policyId,
+            routing: { route: 'routine', reason: 'routine' },
+            maxModelCostMicros: captured.maxModelCostMicros,
+            maxImageCostMicros: captured.maxImageCostMicros,
+            imageServicesAllowed: canUseImageService,
+            ...(status!.imageService ? { imageService: status!.imageService } : {}),
+            shareEvidence: captured.sharePreviews,
+            planAllowed: false,
+            goal: view.goal,
+            assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
+            previews: reviewPreviews,
+            journal: [],
+            feedback: '',
+            previousProgram: null,
+            observations: [],
+            userDirections: [...userDirections],
+            remainingExperiments: 0,
+            remainingInspections: 0,
+            requirements: view.requirements.map(({ id, text, status: reqStatus }) => ({ id, text, status: reqStatus })),
+            step: view.step,
+          };
+          const reply = await proposeWithOneRepair(runEpoch, lpRequest, null, 0, undefined, false);
+          if (reply && reply.kind === 'layer-program-review') {
+            return { findings: reply.findings };
+          }
+          throw new Error('Reviewer did not return a layer-program-review reply.');
+        },
+        {
+          calibration: ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+          layerKinds,
+          hasReference: Boolean(reference),
+        },
+      );
+    };
+    const reviewFn: ReviewDraftFn = options.layerProgramHooks?.review ?? defaultReviewFn;
 
     const userMaskBytes = userMask ? decodeGeneralImagePixels(userMask) : null;
     const userPermissionMask = userMask && userMaskBytes

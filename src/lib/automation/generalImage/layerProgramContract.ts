@@ -33,6 +33,11 @@ import {
   type OperationCorner,
 } from './operationRegistry';
 import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
+import {
+  parseReviewModelResponse,
+  REVIEW_PRIMITIVES,
+  type ReviewModelFinding,
+} from './reviewContract';
 import { UPSCALE_MODEL_SCALE } from './upscale';
 
 /** Feature header advertised on `/v1/status` by workers that support the LayerProgram contract. */
@@ -231,7 +236,12 @@ export interface LayerProgramSteerContext {
   readonly steerEpoch: number;
 }
 
-export type GeneralImageLayerProgramMode = 'plan' | 'point' | 'repair' | 'diff';
+export interface LayerProgramReviewContext {
+  readonly instructions: string;
+  readonly allowedLayerIds: readonly string[];
+}
+
+export type GeneralImageLayerProgramMode = 'plan' | 'point' | 'repair' | 'diff' | 'review';
 
 export interface GeneralImageLayerProgramContext {
   readonly mode: GeneralImageLayerProgramMode;
@@ -242,6 +252,7 @@ export interface GeneralImageLayerProgramContext {
   readonly repair?: LayerProgramRepairContext;
   readonly point?: LayerProgramPointContext;
   readonly steer?: LayerProgramSteerContext;
+  readonly review?: LayerProgramReviewContext;
 }
 
 export type GeneralImageLayerProgramPlanReply = Readonly<{
@@ -291,11 +302,18 @@ export type GeneralImageLayerProgramCannotMeetReply = Readonly<{
   summary: string;
 }>;
 
+export type GeneralImageLayerProgramReviewReply = Readonly<{
+  kind: 'layer-program-review';
+  findings: readonly ReviewModelFinding[];
+  summary: string;
+}>;
+
 export type GeneralImageLayerProgramReply =
   | GeneralImageLayerProgramPlanReply
   | GeneralImageLayerProgramRepairReply
   | GeneralImageLayerProgramDiffReply
   | GeneralImageLayerProgramPointReply
+  | GeneralImageLayerProgramReviewReply
   | GeneralImageLayerProgramCannotMeetReply;
 
 const LIMIT = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
@@ -823,9 +841,9 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
 export function parseGeneralImageLayerProgramContext(value: unknown): GeneralImageLayerProgramContext | null {
   const v = readExactDataRecord(value, {
     required: ['mode', 'scene', 'refusedRungs'],
-    optional: ['narrowAdjustSubset', 'currentProgram', 'repair', 'point', 'steer'],
+    optional: ['narrowAdjustSubset', 'currentProgram', 'repair', 'point', 'steer', 'review'],
   });
-  if (!v || !['plan', 'point', 'repair', 'diff'].includes(String(v.mode))) return null;
+  if (!v || !['plan', 'point', 'repair', 'diff', 'review'].includes(String(v.mode))) return null;
   const mode = v.mode as GeneralImageLayerProgramMode;
   const scene = parseWireScene(v.scene);
   const rawRefused = readDenseDataArray(v.refusedRungs, LIMIT.maxRefusedRungs);
@@ -875,9 +893,18 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
     steer = Object.freeze({ direction: s.direction, steerEpoch: s.steerEpoch });
   }
 
+  let review: LayerProgramReviewContext | undefined;
+  if (v.review !== undefined) {
+    const rv = readExactDataRecord(v.review, { required: ['instructions', 'allowedLayerIds'] });
+    const rawIds = rv ? readDenseDataArray(rv.allowedLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers + 2) : null;
+    if (!rv || !nonEmptyText(rv.instructions, 4000) || !rawIds || !rawIds.every(safeId)) return null;
+    review = Object.freeze({ instructions: rv.instructions, allowedLayerIds: Object.freeze([...rawIds]) });
+  }
+
   if (mode === 'repair' && (!repair || !currentProgram)) return null;
   if (mode === 'point' && !point) return null;
   if (mode === 'diff' && (!steer || !currentProgram)) return null;
+  if (mode === 'review' && !review) return null;
 
   return Object.freeze({
     mode,
@@ -888,6 +915,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
     ...(repair ? { repair } : {}),
     ...(point ? { point } : {}),
     ...(steer ? { steer } : {}),
+    ...(review ? { review } : {}),
   });
 }
 
@@ -969,6 +997,17 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
       if (selectedPick === undefined || (v.near !== null && !near)) return null;
       if (selectedPick === null && near === null) return null;
       return Object.freeze({ kind: 'layer-program-point' as const, queryId: v.queryId, selectedPick, near, summary: v.summary });
+    }
+    case 'layer-program-review': {
+      const v = readExactDataRecord(value, { required: ['kind', 'findings', 'summary'] });
+      if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const findings = parseReviewModelResponse({ findings: v.findings });
+      if (!findings) return null;
+      return Object.freeze({
+        kind: 'layer-program-review' as const,
+        findings,
+        summary: v.summary,
+      });
     }
     case 'layer-program-cannot-meet': {
       const v = readExactDataRecord(value, { required: ['kind', 'layerId', 'reason', 'deliverBestDraft', 'summary'] });
@@ -1125,8 +1164,17 @@ export function generalImageLayerProgramReplyAllowed(
     return true;
   };
 
+  if (reply.kind === 'layer-program-review') {
+    if (context.mode !== 'review' || !context.review) return false;
+    if (context.review.allowedLayerIds.length > 0) {
+      const allowed = new Set(context.review.allowedLayerIds);
+      if (reply.findings.some(f => !allowed.has(f.layerId))) return false;
+    }
+    return true;
+  }
+
   if (reply.kind === 'layer-program-cannot-meet') {
-    if (context.mode === 'point') return false;
+    if (context.mode === 'point' || context.mode === 'review') return false;
     if (context.mode === 'repair' && reply.layerId !== null && reply.layerId !== context.repair?.targetLayerId) return false;
     return true;
   }
@@ -1580,6 +1628,36 @@ export function generalImageLayerProgramSchema(
         queryId: { type: 'string', enum: [context.point?.queryId ?? ''] },
         selectedPick: picks.length > 0 ? { anyOf: [{ type: 'null' }, { type: 'integer', enum: picks }] } : { type: 'null' },
         near: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+        summary: { type: 'string' },
+      },
+    });
+  } else if (context.mode === 'review') {
+    const allowedIds = context.review?.allowedLayerIds ?? [];
+    proposals.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'findings', 'summary'],
+      properties: {
+        kind: { type: 'string', enum: ['layer-program-review'] },
+        findings: {
+          type: 'array',
+          maxItems: 24,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
+            properties: {
+              layerId: allowedIds.length > 0 ? { type: 'string', enum: [...allowedIds] } : { type: 'string' },
+              primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
+              about: { type: 'string', enum: ['where', 'what', 'intent'] },
+              result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
+              box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+              preExisting: { type: 'boolean' },
+              matchesControl: { type: 'boolean' },
+              note: { type: 'string' },
+            },
+          },
+        },
         summary: { type: 'string' },
       },
     });

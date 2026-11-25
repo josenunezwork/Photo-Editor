@@ -226,11 +226,18 @@ describe('layerProgramContract', () => {
     expect(parseGeneralImageProposalForRole(parsedProposal, 'critic')).toBeNull();
   });
 
-  it('builds a finite non-cyclic JSON schema for all four LayerProgram modes', () => {
-    for (const mode of ['plan', 'point', 'repair', 'diff'] as const) {
+  it('builds a finite non-cyclic JSON schema for all five LayerProgram modes (including review)', () => {
+    for (const mode of ['plan', 'point', 'repair', 'diff', 'review'] as const) {
       const ctx: GeneralImageLayerProgramContext = mode === 'plan'
         ? planContext
-        : mode === 'point'
+        : mode === 'review'
+          ? {
+              mode: 'review',
+              scene: baseScene,
+              refusedRungs: [],
+              review: { instructions: 'Inspect before/after pairs.', allowedLayerIds: ['l-1'] },
+            }
+          : mode === 'point'
           ? {
               mode: 'point',
               scene: baseScene,
@@ -275,5 +282,42 @@ describe('layerProgramContract', () => {
       // Must stay well below agyCliProtocol MAX_SCHEMA_BYTES (65,536) even with every capability enabled.
       expect(Buffer.byteLength(serialized)).toBeLessThan(48_000);
     }
+
+    const reviewCtx: GeneralImageLayerProgramContext = {
+      mode: 'review',
+      scene: baseScene,
+      refusedRungs: [],
+      review: { instructions: 'Inspect pairs.', allowedLayerIds: ['l-1'] },
+    };
+    const okReview = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-review',
+      findings: [{
+        layerId: 'l-1',
+        primitive: 'surface',
+        about: 'what',
+        result: 'pass',
+        box: null,
+        preExisting: false,
+        matchesControl: false,
+        note: 'Clean.',
+      }],
+      summary: 'Clean draft.',
+    });
+    expect(okReview && generalImageLayerProgramReplyAllowed(okReview, reviewCtx, false)).toBe(true);
+    const badReview = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-review',
+      findings: [{
+        layerId: 'l-invented',
+        primitive: 'surface',
+        about: 'what',
+        result: 'fail',
+        box: null,
+        preExisting: false,
+        matchesControl: false,
+        note: 'Bad.',
+      }],
+      summary: 'Bad.',
+    });
+    expect(badReview && generalImageLayerProgramReplyAllowed(badReview, reviewCtx, false)).toBe(false);
   });
 });
