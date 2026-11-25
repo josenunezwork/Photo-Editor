@@ -40,6 +40,14 @@ import {
 } from './reviewContract';
 import { UPSCALE_MODEL_SCALE } from './upscale';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Wire constants, parameter rules, and types — Limits, op bounds, and wire payloads for LayerProgram turns.
+//   2. Payload parsers — Strict closed-schema parsing for matte expressions, sources, layers, contexts, and replies.
+//   3. Admission checks — Authoritative capability, scene-reference, and consent admission enforcement.
+//   4. Finite JSON schema builder — Provider-neutral JSON schema construction for the five stateless turn modes.
+// Search for "── N." to jump.
+
+// ── 1. Wire constants, parameter rules, and types ───────────────────────────
 /** Feature header advertised on `/v1/status` by workers that support the LayerProgram contract. */
 export const GENERAL_IMAGE_LAYER_PROGRAM_HEADER = 'X-Gimpshop-Layer-Program' as const;
 export const GENERAL_IMAGE_LAYER_PROGRAM_FEATURE = 'layer-program-v1' as const;
@@ -337,6 +345,7 @@ const safeInt = (v: unknown, min: number, max: number): v is number =>
 const finiteNum = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
+// ── 2. Payload parsers ────────────────────────────────────────────────────
 function parseSize(value: unknown): Size | null {
   const v = readExactDataRecord(value, { required: ['width', 'height'] });
   if (!v || !safeInt(v.width, 1, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 1, MAX_PROJECT_DIMENSION)) return null;
@@ -1026,6 +1035,7 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
   }
 }
 
+// ── 3. Admission checks ───────────────────────────────────────────────────
 function collectMatteRefs(expr: MatteExpr, picks: Set<number>, parts: Set<PartId>): void {
   if ('pick' in expr) { picks.add(expr.pick); return; }
   if ('part' in expr) { parts.add(expr.part); return; }
@@ -1557,6 +1567,7 @@ const QUESTION_SCHEMA = Object.freeze({
   },
 });
 
+// ── 4. Finite JSON schema builder ─────────────────────────────────────────
 /** Builds the strict provider-neutral JSON schema for a `LayerProgram` model turn (`{ proposal }`). */
 export function generalImageLayerProgramSchema(
   context: GeneralImageLayerProgramContext,

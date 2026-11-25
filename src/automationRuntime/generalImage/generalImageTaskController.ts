@@ -176,13 +176,13 @@ import { GeneralImageMethods } from './generalImageMethods';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
-// SECTION MAP
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Contracts and pixel helpers — Pure validation and pixel handling precede task ownership.
 //   2. Assignment state and request lifetime — One controller owns cancellation, grants, accounting and task identity.
 //   3. Model accounting and delivery gate — Model reservations, receipt reconciliation and person-identity checks.
 //   4. LayerProgram execution — One stateless Plan -> Ground -> Render -> Review -> Repair flow.
 //   5. Public controls and publication — Start, steering, Stop and Keep consume current state.
-// Search for "── N." to jump. Readers that parse this file as text: GeneralImageTaskHost.wholePhoto.test.tsx (authorizeWholePhoto single user-click grant scan).
+// Search for "── N." to jump. Readers that parse this file as text: @/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx (authorizeWholePhoto single user-click grant scan).
 
 // ── 1. Contracts and pixel helpers ────────────────────────────────────
 /** Hard ceiling on automatic paid image-service retries after the first paid call per turn. */

@@ -1,8 +1,45 @@
 import { GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE, type GeneralImageInspectionRect } from './types';
 import { generalImageCollateralSentence, parseGeneralImageCollateralBoxes } from './collateralFacts';
 import { countNoun } from '@/lib/shell/copyFormat';
-import type { CropPair, PixelRect, RankCropsFn, Raster, ResolvedMatte, RgbCrop } from './layerProgramTypes';
-import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './measuredVerification';
+import type { CropPair, NormRect, PixelRect, RankCropsFn, Raster, ResolvedMatte, RgbCrop } from './layerProgramTypes';
+
+const NORM_RECT_GRID = 10_000;
+
+/** Converts an integer pixel rectangle to a clamped `0..10000` `NormRect` (`left < right`, `top < bottom`). */
+export function pixelRectToNormRect(rect: PixelRect, width: number, height: number): NormRect {
+  if (width < 1 || height < 1) return Object.freeze({ left: 0, top: 0, right: NORM_RECT_GRID, bottom: NORM_RECT_GRID });
+  const x0 = Math.max(0, Math.min(width - 1, Math.floor(rect.x)));
+  const y0 = Math.max(0, Math.min(height - 1, Math.floor(rect.y)));
+  const x1 = Math.max(x0 + 1, Math.min(width, Math.ceil(rect.x + rect.width)));
+  const y1 = Math.max(y0 + 1, Math.min(height, Math.ceil(rect.y + rect.height)));
+  const left = Math.max(0, Math.min(NORM_RECT_GRID - 1, Math.round((x0 / width) * NORM_RECT_GRID)));
+  const top = Math.max(0, Math.min(NORM_RECT_GRID - 1, Math.round((y0 / height) * NORM_RECT_GRID)));
+  const right = Math.max(left + 1, Math.min(NORM_RECT_GRID, Math.round((x1 / width) * NORM_RECT_GRID)));
+  const bottom = Math.max(top + 1, Math.min(NORM_RECT_GRID, Math.round((y1 / height) * NORM_RECT_GRID)));
+  return Object.freeze({ left, top, right, bottom });
+}
+
+/** Reads an alpha or band value from a `ResolvedMatte`, accepting either ROI-packed or full-frame buffers. */
+export function sampleResolvedMatteBuffer(
+  buffer: Uint8Array,
+  roi: PixelRect,
+  x: number,
+  y: number,
+  fullWidth: number,
+  fullHeight: number,
+): number {
+  if (x < 0 || y < 0 || x >= fullWidth || y >= fullHeight) return 0;
+  const roiLen = roi.width * roi.height;
+  const fullLen = fullWidth * fullHeight;
+  if (buffer.length === roiLen && roiLen > 0) {
+    if (x < roi.x || y < roi.y || x >= roi.x + roi.width || y >= roi.y + roi.height) return 0;
+    return buffer[(y - roi.y) * roi.width + (x - roi.x)] ?? 0;
+  }
+  if (buffer.length === fullLen) {
+    return buffer[y * fullWidth + x] ?? 0;
+  }
+  return 0;
+}
 
 /**
  * Critic coverage for generative candidates (pure, CPU only): a change atlas of every changed component outside the views the

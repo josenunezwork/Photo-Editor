@@ -66,6 +66,13 @@ import {
 import { formatSceneModelSummary } from './sceneModelProtocol';
 import type { GeneralImagePixels, GeneralImagePreview } from './types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Constants, fingerprints, and mask helpers — Thresholds, priorities, corner specks, shadows, and plane masks.
+//   2. SceneModel implementation — Numbered part store, Tier-1 PartQuery grounding, PartAtlas, and planner/gate views.
+//   3. Tier-0 builder and cache — Synchronous device Tier-0 scene assembly and LRU SceneModelCache.
+// Search for "── N." to jump.
+
+// ── 1. Constants, fingerprints, and mask helpers ────────────────────────────
 const MARK_EDGE_PADDING = 5;
 const MARK_HALO_MAX_EXTRA = 12;
 const MARK_HALO_CLEAN_TOLERANCE = 3;
@@ -490,6 +497,7 @@ function estimateFloorWallPlanes(
   };
 }
 
+// ── 2. SceneModel implementation ──────────────────────────────────────────
 class SceneModelImpl implements SceneModel {
   readonly version = SCENE_MODEL_VERSION;
   readonly documentRevision: string;
@@ -1768,6 +1776,7 @@ class SceneModelImpl implements SceneModel {
   }
 }
 
+// ── 3. Tier-0 builder and cache ───────────────────────────────────────────
 /**
  * Builds the Tier-0 SceneModel synchronously on device (< 100 ms on ordinary working rasters).
  * Tier-1 parts (SAM 3.1 sub-parts, pane lattices, overlay strokes, people) are populated lazily on demand.
