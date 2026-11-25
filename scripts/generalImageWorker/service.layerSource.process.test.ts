@@ -10,6 +10,8 @@ import {
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
+import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
@@ -85,6 +87,10 @@ function createRealPythonRunner(options: { readonly includeLama?: boolean; reado
     available: async () => true,
     qualifiedPythonTools: () => tools,
     async experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
+      // Enforce the same closed protocol check that `GeneralImageDockerRunner.experiment` applies.
+      if (!parseGeneralImageExperimentRequest(request)) {
+        throw new GeneralImageRuntimeUnavailableError();
+      }
       const prepared = prepareGeneralImageProgram(request.program);
       if (!prepared) {
         return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };

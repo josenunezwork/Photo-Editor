@@ -36,6 +36,7 @@ function alphaAssetFromBase64(
   width: number,
   height: number,
   alpha8Base64: string,
+  role: 'mask' | 'reference' = 'mask',
 ): GeneralImageAsset | null {
   const alpha = decodeGeneralImageBytes(alpha8Base64, width * height);
   if (!alpha) return null;
@@ -45,7 +46,7 @@ function alphaAssetFromBase64(
   }
   const encoded = encodeGeneralImagePixels(width, height, rgba);
   if (!encoded) return null;
-  return { id, name, role: 'mask', ...encoded };
+  return { id, name, role, ...encoded };
 }
 
 function fullFrameAlphaAssetFromRoi(
@@ -190,7 +191,7 @@ export async function executeWorkerLayerSource(
       maskAsset,
     ];
     if (request.protect8Base64) {
-      const protectAsset = alphaAssetFromBase64('protect', 'Protected mask', request.crop.width, request.crop.height, request.protect8Base64);
+      const protectAsset = alphaAssetFromBase64('protect', 'Protected mask', request.crop.width, request.crop.height, request.protect8Base64, 'reference');
       if (!protectAsset) return refused(request.kind, 'Invalid recolor protection mask.');
       assets.push(protectAsset);
     }
@@ -249,8 +250,8 @@ export async function executeWorkerLayerSource(
       ],
     };
   } else {
-    const subjectAsset = alphaAssetFromBase64('subject-mask', 'Subject mask', request.crop.width, request.crop.height, request.subjectAlpha8Base64);
-    const floorAsset = alphaAssetFromBase64('floor-mask', 'Floor mask', request.crop.width, request.crop.height, request.floorAlpha8Base64);
+    const subjectAsset = alphaAssetFromBase64('subject-mask', 'Subject mask', request.crop.width, request.crop.height, request.subjectAlpha8Base64, 'mask');
+    const floorAsset = alphaAssetFromBase64('floor-mask', 'Floor mask', request.crop.width, request.crop.height, request.floorAlpha8Base64, 'reference');
     if (!subjectAsset || !floorAsset) return refused(request.kind, 'Invalid ground-composite masks.');
     experimentReq = {
       version: GENERAL_IMAGE_PROTOCOL,

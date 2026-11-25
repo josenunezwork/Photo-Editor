@@ -234,6 +234,33 @@ describe('verdictReuse', () => {
     expect(store.stats()).toMatchObject({ reusedFromBaseline: 0, reusedFromRepeat: 2, liveJudged: 1 });
   });
 
+  it('does not treat a trial as reusable from its own in-flight judge call while warming up', async () => {
+    const { tasks } = await loadEvalTaskSelection('scripts/engine-eval/tasks.json', EVAL_TASK_SETS, 'dev');
+    const task = tasks.find(candidate => candidate.id === 'H07')!;
+    const source = solidImage(15, 25, 35);
+    const result = solidImage(65, 85, 105);
+    const store = createVerdictReuseStore();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const live = makeJudgeResult(task, 'development', { includeSol: false });
+    const pending = store.resolveOrJudge({
+      task, runKey: `${task.id}__r1`, photoIndex: 0, source, result, policy: 'candidate-gemini-only', mode: 'development',
+    }, async () => {
+      await gate;
+      return live;
+    });
+
+    await Promise.resolve();
+    expect(await store.hasReusable({
+      task, runKey: `${task.id}__r1`, photoIndex: 0, source, result, policy: 'candidate-gemini-only', mode: 'development',
+    })).toBe(false);
+    expect(await store.hasReusable({
+      task, runKey: `${task.id}__r2`, photoIndex: 0, source, result, policy: 'candidate-gemini-only', mode: 'development',
+    })).toBe(true);
+    release();
+    await expect(pending).resolves.toBe(live);
+  });
+
   it('enforces fail-closed policy and qualification evidence checks before reusing verdicts', async () => {
     const { tasks } = await loadEvalTaskSelection('scripts/engine-eval/tasks.json', EVAL_TASK_SETS, 'dev');
     const task = tasks.find(candidate => candidate.id === 'E02-gray-corner-logo')!;

@@ -193,7 +193,8 @@ export function createCandidateJudge(root: string, signal: AbortSignal, canary =
       async gemini(visual) {
         if (!preparedGemini) return gemini.judgeVisual(visual, split, onGeminiQuota);
         const answer = await preparedGemini;
-        if (answer?.evidenceKey !== judgeCacheIdentity(visual, '').key) throw new Error('Prepared Gemini verdict differs from the score evidence.');
+        if (answer === null) return gemini.judgeVisual(visual, split, onGeminiQuota);
+        if (answer.evidenceKey !== judgeCacheIdentity(visual, '').key) throw new Error('Prepared Gemini verdict differs from the score evidence.');
         return answer.verdict;
       },
       async sol(visual) {
