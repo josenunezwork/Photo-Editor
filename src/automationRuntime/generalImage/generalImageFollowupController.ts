@@ -500,6 +500,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       }
     },
     retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
+    steerLayerProgram: edit => active.steerLayerProgram?.(edit) ?? Promise.resolve(false),
     tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
     continueWithThreeOptions: direction => active.continueWithThreeOptions?.(direction) ?? Promise.resolve(),
     clearUnconfirmedHold: (reservationId, assignmentId) => active.clearUnconfirmedHold?.(reservationId, assignmentId) ?? Promise.resolve(false),

@@ -7,6 +7,7 @@ import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTr
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import { encodeGeneralImagePixels } from './pixels';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
@@ -567,6 +568,30 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const retainedAdjustments: RetainedProgramAdjustmentLayer[] = [];
 
   const isStale = () => Boolean(signal?.aborted) || (isSteerEpochCurrent !== undefined && !isSteerEpochCurrent(program.steerEpoch));
+  const totalPartialSteps = program.pre.length + (program.reframe ? 1 : 0) + program.post.length;
+  let completedSteps = 0;
+  const emitStepPartial = (layerId: string, raster: Raster) => {
+    const stepIndex = completedSteps;
+    completedSteps += 1;
+    if (target !== 'preview' || !input.onPartialPreview) return;
+    const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
+    if (!encoded) return;
+    emitFencedPartialPreview(
+      input.onPartialPreview,
+      {
+        layerId,
+        steerEpoch: program.steerEpoch,
+        index: stepIndex,
+        total: totalPartialSteps,
+        pixels: encoded,
+      },
+      {
+        expectedSize: { width: raster.width, height: raster.height },
+        signal,
+        isSteerEpochCurrent,
+      },
+    );
+  };
 
   const runLayerList = async (
     layers: readonly Layer[],
@@ -630,6 +655,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         cacheHits += 1;
         current = cached;
         parentDigest = outputDigest;
+        emitStepPartial(layer.id, current);
         continue;
       }
 
@@ -686,6 +712,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       }));
       current = next;
       parentDigest = outputDigest;
+      emitStepPartial(layer.id, current);
     }
     return true;
   };
@@ -756,6 +783,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       parentDigest = await computeRasterDigest(current);
     }
     postReframeRaster = Object.freeze({ width: current.width, height: current.height, data: current.data.slice() });
+    emitStepPartial('__reframe__', current);
   }
 
   if (program.post.length > 0) {

@@ -58,6 +58,26 @@ describe('GeneralImageLayerProgramPanel', () => {
     expect(onFocus).toHaveBeenCalledWith(doubt.box, doubt);
   });
 
+  it('renders zero-token steering controls and dispatches ProgramSteerEdit on slider changes', () => {
+    const adjustProgram: LayerProgram = {
+      ...sampleProgram,
+      pre: [
+        { id: 'l-exp', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { blackLevel: 0, exposure: 0.5 }, opacity: 0.8 } },
+      ],
+    };
+    const onSteer = vi.fn();
+    render(<GeneralImageLayerProgramPanel program={adjustProgram} verdict={{ state: 'clean', doubts: [] }} onSteer={onSteer} />);
+
+    expect(screen.getByText(COPY.steerHeading)).toBeTruthy();
+    const marginSlider = screen.getByRole('slider', { name: 'Margin' });
+    fireEvent.change(marginSlider, { target: { value: '0.12' } });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'reframe-margin', margin: 0.12 });
+
+    const strengthSlider = screen.getByRole('slider', { name: 'Strength' });
+    fireEvent.change(strengthSlider, { target: { value: '0.5' } });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0.5 });
+  });
+
   it('renders nothing when no program is active', () => {
     const { container } = render(<GeneralImageLayerProgramPanel program={null} verdict={null} />);
     expect(container.firstChild).toBeNull();

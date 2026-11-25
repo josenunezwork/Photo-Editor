@@ -24,4 +24,6 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   draftReadyOnArrival: 'Draft ready to keep while the final check finishes.',
   steeredStaleIgnored: 'Ignored an older check after your latest change.',
   doubtLocationCue: (index: number) => `Area ${index}`,
+  steerHeading: 'Fine-tune',
+  steerClearDoubtFocus: 'Hide area highlight',
 });

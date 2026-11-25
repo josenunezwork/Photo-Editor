@@ -7,7 +7,13 @@ import {
   type PartQueryResolver,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
-import { createLayerRenderCache, type LayerProgramExecutionResult } from '@/lib/automation/generalImage/layerProgramRunner';
+import {
+  createLayerRenderCache,
+  executeLayerProgram,
+  type LayerProgramExecutionResult,
+} from '@/lib/automation/generalImage/layerProgramRunner';
+import { steerProgramParam, type ProgramSteerEdit } from '@/lib/automation/generalImage/layerProgramSteering';
+import { evaluateProgramMeasuredChecks } from '@/lib/automation/generalImage/measuredVerification';
 import {
   ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
   programLayerKindMap,
@@ -28,7 +34,7 @@ import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { buildTier0SceneModel, type SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
-import { createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
+import { adaptResolveMatteForRunner, createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { issueGeneralImageFrameKeep, sameFrameSize, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
@@ -472,6 +478,7 @@ export function createGeneralImageTaskController(
     sceneModel: SceneModel | null;
     steerEpoch: number;
     pendingSteerDirection: string | null;
+    steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
   } | null = null;
   const isLocalUpscaleTask = () => view.taskId !== null && view.taskId === localUpscaleTaskId;
   const isLocalFrameTask = () => view.taskId !== null && view.taskId === localFrameTaskId;
@@ -2971,6 +2978,7 @@ export function createGeneralImageTaskController(
         incumbentCandidateId: candidate.id,
         layerProgram: prog,
         steerEpoch: flowEpoch,
+        partialPreview: null,
         groundingQuestion: null,
         experiments: view.experiments + 1,
       });
@@ -3005,6 +3013,77 @@ export function createGeneralImageTaskController(
         }
       }
       return union;
+    };
+
+    activeSession.steerProgram = async (edit: ProgramSteerEdit): Promise<boolean> => {
+      if (disposed || stopTeardown || keeping || transition !== null || !activeSession.program || input !== captured) {
+        return false;
+      }
+      const steered = steerProgramParam(activeSession.program, edit);
+      if (!steered) return false;
+      activeSession.program = steered;
+      activeSession.steerEpoch = steered.steerEpoch;
+      const steerEpochAtStart = steered.steerEpoch;
+      if (running) {
+        running = false;
+        endDeadline();
+        abortWorker();
+      }
+      const steerAbort = new AbortController();
+      const execution = await executeLayerProgram({
+        program: steered,
+        atlas: activeSession.atlas,
+        cache: activeSession.cache,
+        target: 'preview',
+        workingSource: workingRaster,
+        resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
+        runSource: runSourceFn,
+        userPermissionMask,
+        signal: steerAbort.signal,
+        isSteerEpochCurrent: ep => !disposed && activeSession.steerEpoch === ep,
+      });
+      if (disposed || execution.aborted || activeSession.steerEpoch !== steerEpochAtStart || input !== captured) {
+        return false;
+      }
+      const preLayers = steered.reframe !== null ? steered.pre : [...steered.pre, ...steered.post];
+      const mattes = preLayers.map(layer => Object.freeze({
+        layerId: layer.id,
+        matte: resolveMatteFn(layer.where, layer.protect, activeSession.atlas, 'working'),
+      }));
+      const measured = evaluateProgramMeasuredChecks({
+        program: steered,
+        before: workingRaster,
+        after: execution.raster,
+        preReframe: execution.preReframeRaster ?? null,
+        postReframe: execution.postReframeRaster ?? null,
+        mattes,
+        userPermissionMask,
+        requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
+        personMask: resolveSessionPersonMask(),
+      });
+      const candidate = stageLayerProgramDraft(execution, steered);
+      if (!candidate) return false;
+      const isClean = !measured.fastFailed && measured.doubts.length === 0;
+      const verdict = Object.freeze({
+        state: isClean ? ('clean' as const) : ('partial' as const),
+        doubts: measured.doubts,
+      });
+      const headline = isClean ? LAYER_PROGRAM_COPY.verdictClean : (measured.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+      const metIds = isClean ? steered.intent.map(item => item.id) : [];
+      const reviewed = updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
+      set({
+        phase: isClean ? 'ready' : 'partial',
+        terminalReason: isClean ? 'accepted' : 'budget-minor',
+        summary: headline,
+        unmet: Object.freeze(measured.doubts.map(d => d.note)),
+        layerProgram: steered,
+        layerProgramVerdict: verdict,
+        steerEpoch: steerEpochAtStart,
+        partialPreview: null,
+        requirements: candidateRequirements(metIds, reviewed.id),
+        selectedCandidateId: reviewed.id,
+      });
+      return true;
     };
 
     let flowOutcome;
@@ -3107,6 +3186,16 @@ export function createGeneralImageTaskController(
             step: view.step,
           };
           return proposeModelTurn(runEpoch, lpRequest);
+        },
+        onPartialPreview: frame => {
+          if (!current() || activeSession.steerEpoch !== frame.steerEpoch) return;
+          set({
+            partialPreview: Object.freeze({
+              index: frame.index,
+              pixels: frame.pixels,
+              receivedAt: now(),
+            }),
+          });
         },
         onPhase: (phase, summary) => {
           if (current()) set({ phase, summary });
@@ -4057,6 +4146,13 @@ export function createGeneralImageTaskController(
           set({ transitionPending: false });
         }
       }
+    },
+    async steerLayerProgram(edit) {
+      if (disposed || stopTeardown || keeping || transition !== null) return false;
+      if (!layerProgramSession || layerProgramSession.taskId !== view.taskId || !layerProgramSession.steerProgram) {
+        return false;
+      }
+      return layerProgramSession.steerProgram(edit);
     },
     async authorizeWholePhoto() {
       if (stopTeardown || taskRetired() || disposed || running || keeping || transition !== null) return;

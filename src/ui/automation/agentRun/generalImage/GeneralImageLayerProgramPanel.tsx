@@ -1,12 +1,35 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, Clock3, MapPin } from 'lucide-react';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import {
+  listSteerableControls,
+  type ProgramSteerEdit,
+  type SteerableProgramControl,
+} from '@/lib/automation/generalImage/layerProgramSteering';
 import type { Doubt, LayerProgram, NormRect, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 
 export interface GeneralImageLayerProgramPanelProps {
   readonly program: LayerProgram | null | undefined;
   readonly verdict: Verdict | null | undefined;
   readonly checking?: boolean;
+  readonly focusedDoubtBox?: NormRect | null;
   readonly onFocusDoubtBox?: (box: NormRect, doubt: Doubt) => void;
+  readonly onSteer?: (edit: ProgramSteerEdit) => void;
+  readonly steeringDisabled?: boolean;
+}
+
+function sameNormRect(a: NormRect | null | undefined, b: NormRect | null | undefined): boolean {
+  return !!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom;
+}
+
+function formatSteerValue(control: SteerableProgramControl): string {
+  if (control.kind === 'adjust-opacity') return `${Math.round(control.value * 100)}%`;
+  if (control.kind === 'reframe-margin') return `${(control.value * 100).toFixed(1)}%`;
+  if (control.kind === 'reframe-rotation') return `${control.value.toFixed(1)}${control.suffix}`;
+  if (typeof control.value === 'number') {
+    const decimals = control.step !== undefined && control.step < 0.1 ? 2 : control.step !== undefined && control.step < 1 ? 1 : 0;
+    return `${control.value.toFixed(decimals)}${control.suffix ?? ''}`;
+  }
+  return String(control.value);
 }
 
 function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined) {
@@ -56,10 +79,14 @@ export function GeneralImageLayerProgramPanel({
   program,
   verdict,
   checking,
+  focusedDoubtBox,
   onFocusDoubtBox,
+  onSteer,
+  steeringDisabled,
 }: GeneralImageLayerProgramPanelProps) {
   if (!program || (program.intent.length === 0 && (!verdict || verdict.doubts.length === 0))) return null;
 
+  const steerableControls = onSteer ? listSteerableControls(program) : [];
   const doubts = verdict?.doubts ?? [];
   const doubtsByLayer = new Map<string, Doubt[]>();
   for (const doubt of doubts) {
@@ -131,6 +158,7 @@ export function GeneralImageLayerProgramPanel({
                   <button
                     type="button"
                     data-general-image-doubt-box-button="true"
+                    aria-pressed={sameNormRect(focusedDoubtBox, doubt.box)}
                     aria-label={`${COPY.doubtLocationCue(index + 1)}: ${doubt.note}`}
                     onClick={() => onFocusDoubtBox(doubt.box!, doubt)}
                     className="focus-ring inline-flex shrink-0 items-center gap-1 rounded border border-border bg-panel px-2 py-0.5 text-[11px] text-secondary hover:text-primary"
@@ -142,6 +170,98 @@ export function GeneralImageLayerProgramPanel({
               </li>
             ))}
           </ul>
+        </div>
+      ) : null}
+
+      {onSteer && steerableControls.length > 0 ? (
+        <div
+          data-general-image-steer-controls="true"
+          className="grid gap-2 border-t border-border pt-2"
+        >
+          <p className="text-[11px] font-medium text-secondary">{COPY.steerHeading}</p>
+          <div className="grid gap-1.5">
+            {steerableControls.map(control => {
+              const key = control.kind === 'adjust-param'
+                ? `${control.layerId}:${control.paramName}`
+                : control.kind === 'adjust-opacity'
+                  ? `${control.layerId}:opacity`
+                  : control.kind;
+              if (control.kind === 'adjust-param' && control.paramKind === 'checkbox' && typeof control.value === 'boolean') {
+                return (
+                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                    <span>{control.label}</span>
+                    <input
+                      type="checkbox"
+                      aria-label={control.label}
+                      checked={control.value}
+                      disabled={steeringDisabled}
+                      onChange={event => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: event.target.checked })}
+                    />
+                  </label>
+                );
+              }
+              if (control.kind === 'adjust-param' && control.paramKind === 'choice' && control.options && typeof control.value === 'string') {
+                return (
+                  <label key={key} className="flex items-center justify-between gap-2 text-[12px] text-primary">
+                    <span>{control.label}</span>
+                    <select
+                      aria-label={control.label}
+                      value={control.value}
+                      disabled={steeringDisabled}
+                      className="focus-ring rounded border border-border bg-panel px-1.5 py-0.5 text-[11px] text-primary"
+                      onChange={event => onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: event.target.value })}
+                    >
+                      {control.options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                    </select>
+                  </label>
+                );
+              }
+              if (
+                (control.kind === 'adjust-param' && (control.paramKind === 'slider' || control.paramKind === 'angle') && typeof control.value === 'number' && control.min !== undefined && control.max !== undefined)
+                || control.kind === 'adjust-opacity'
+                || control.kind === 'reframe-margin'
+                || control.kind === 'reframe-rotation'
+              ) {
+                const min = control.min!;
+                const max = control.max!;
+                const step = control.step ?? 0.01;
+                const numericValue = control.value as number;
+                return (
+                  <label key={key} className="grid gap-0.5 text-[12px] text-primary">
+                    <div className="flex items-center justify-between gap-2">
+                      <span>{control.label}</span>
+                      <span className="numeric text-[11px] text-secondary">{formatSteerValue(control)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      data-general-image-steer-slider={key}
+                      aria-label={control.label}
+                      min={min}
+                      max={max}
+                      step={step}
+                      value={numericValue}
+                      disabled={steeringDisabled}
+                      className="w-full accent-[var(--ask)]"
+                      onChange={event => {
+                        const nextVal = Number(event.target.value);
+                        if (!Number.isFinite(nextVal)) return;
+                        if (control.kind === 'reframe-margin') {
+                          onSteer({ kind: 'reframe-margin', margin: nextVal });
+                        } else if (control.kind === 'reframe-rotation') {
+                          onSteer({ kind: 'reframe-rotation', rotationDegrees: nextVal });
+                        } else if (control.kind === 'adjust-opacity') {
+                          onSteer({ kind: 'adjust-opacity', layerId: control.layerId, opacity: nextVal });
+                        } else {
+                          onSteer({ kind: 'adjust-param', layerId: control.layerId, paramName: control.paramName, value: nextVal });
+                        }
+                      }}
+                    />
+                  </label>
+                );
+              }
+              return null;
+            })}
+          </div>
         </div>
       ) : null}
     </section>
