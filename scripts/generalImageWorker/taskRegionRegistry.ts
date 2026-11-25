@@ -255,11 +255,22 @@ export class GeneralImageTaskRegionRegistry {
 
   reference(id: string,input?:WorkingInputAcceptedRasterWitness): GeneralImageRegionReference | null { return this.region(id,input)?.reference ?? null; }
 
-  /** Select only measured text detections on the original. Derived edit regions can include unrelated structure. */
-  overlayTextFootprint(): Uint8Array | null {
-    const detected = [...this.regions.values()].reverse().find(({ reference }) =>
-      reference.provenance === 'model' && reference.alreadyGrown && !reference.unreliable
-      && reference.sourceSha256 === this.sourceSha256 && reference.coverage < 0.35);
+  /** Select measured text detections on the original, or an explicitly targeted bounded region on the original. */
+  overlayTextFootprint(targetRegionId?: string | null): Uint8Array | null {
+    const onOriginal = (reference: GeneralImageRegionReference) =>
+      !reference.unreliable && reference.sourceSha256 === this.sourceSha256
+      && reference.coverage > 0 && reference.coverage < 0.35;
+    if (targetRegionId) {
+      const target = this.regions.get(targetRegionId);
+      if (target && target.input === null && onOriginal(target.reference)) {
+        return this.getEffectiveMask(target.reference.id);
+      }
+    }
+    const stored = [...this.regions.values()].reverse();
+    const detected = stored.find(({ reference, input }) =>
+      input === null && reference.provenance === 'model' && reference.alreadyGrown && onOriginal(reference))
+      ?? stored.find(({ reference, input }) =>
+        input === null && reference.provenance === 'model' && onOriginal(reference));
     return detected ? this.getEffectiveMask(detected.reference.id) : null;
   }
 

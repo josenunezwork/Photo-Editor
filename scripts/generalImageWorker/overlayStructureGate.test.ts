@@ -225,4 +225,54 @@ describe('overlay structure delivery check', () => {
     expect(evaluateOverlayStructure(source, make(78, 4, false), width, height, footprint).pass).toBe(false);
     expect(evaluateOverlayStructure(source, make(73, 7, false), width, height, footprint).pass).toBe(false);
   });
+
+  it('admits clean removal of neutral margin captions while rejecting moved product seams or altered plates', () => {
+    const width = 180;
+    const height = 120;
+    const makeScene = (opts: { caption: boolean; seamX: number; plateStep: number; cutProduct?: boolean }) => {
+      const rgba = new Uint8Array(width * height * 4).fill(255);
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const off = (y * width + x) * 4;
+          // Product body on the right half (neutral gray door with a dark seam and label plate)
+          if (x >= 90 && x < 165 && y >= 15 && y < 105) {
+            let tone = 172;
+            if (x >= opts.seamX && x < opts.seamX + 2) tone = 42;
+            if (x >= 112 && x < 148 && y >= 45 && y < 70) tone = x % opts.plateStep === 0 ? 25 : 232;
+            rgba.fill(tone, off, off + 3);
+          }
+          // Neutral gray margin caption in the white left margin (no colour word)
+          if (opts.caption && x >= 16 && x < 64 && y >= 24 && y < 56 && ((x - 16) % 4 < 2 || (y - 24) % 8 < 2)) {
+            rgba.fill(118, off, off + 3);
+          }
+          // Optional accidental cut into the product body filled with white
+          if (opts.cutProduct && x >= 88 && x < 110 && y >= 20 && y < 50) {
+            rgba.fill(255, off, off + 3);
+          }
+        }
+      }
+      return rgba;
+    };
+    const source = makeScene({ caption: true, seamX: 105, plateStep: 4 });
+    const cleanMarginRemoval = makeScene({ caption: false, seamX: 105, plateStep: 4 });
+    const movedSeam = makeScene({ caption: false, seamX: 109, plateStep: 4 });
+    const alteredPlate = makeScene({ caption: false, seamX: 105, plateStep: 7 });
+    const cutIntoProduct = makeScene({ caption: false, seamX: 105, plateStep: 4, cutProduct: true });
+
+    // Unmasked Turn-1 clean-sample fill on the uniform white margin passes.
+    expect(checkOverlayStructure(source, cleanMarginRemoval, width, height, { colour: null }, null).pass).toBe(true);
+    // Any moved seam, altered plate, or cut touching the product still fails without a mask.
+    expect(checkOverlayStructure(source, movedSeam, width, height, { colour: null }, null).pass).toBe(false);
+    expect(checkOverlayStructure(source, alteredPlate, width, height, { colour: null }, null).pass).toBe(false);
+    expect(checkOverlayStructure(source, cutIntoProduct, width, height, { colour: null }, null).pass).toBe(false);
+
+    // Bounded admitted permission mask (e.g. target region) allows edits strictly inside the caption box
+    // while still failing a moved seam outside it.
+    const captionPermission = new Uint8Array(width * height * 4);
+    for (let y = 20; y < 60; y++) {
+      for (let x = 12; x < 68; x++) captionPermission[(y * width + x) * 4 + 3] = 255;
+    }
+    expect(checkOverlayStructure(source, cleanMarginRemoval, width, height, { colour: null }, captionPermission).pass).toBe(true);
+    expect(checkOverlayStructure(source, movedSeam, width, height, { colour: null }, captionPermission).pass).toBe(false);
+  });
 });
