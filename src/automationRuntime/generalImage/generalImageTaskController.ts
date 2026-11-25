@@ -285,6 +285,9 @@ export interface GeneralImageTaskControllerOptions {
   readonly preservationCrops?: readonly GeneralImagePreservationCrop[];
 }
 
+/** Consecutive successful region turns without an intervening edit before the planner must act on held regions. */
+export const GENERAL_IMAGE_MAX_CONSECUTIVE_REGION_TURNS = 2;
+
 const ACTIVE_PHASES = new Set<GeneralImageTaskPhase>(['planning', 'experimenting', 'reviewing', 'publishing']);
 const PREVIOUS_CANDIDATE_ID = 'previous-candidate';
 const REGION_REFUSAL_FEEDBACK: Readonly<Record<GeneralImageRegionRefusalReason | 'unspecified', string>> = Object.freeze({
@@ -1275,6 +1278,9 @@ export function createGeneralImageTaskController(
   const refusalGuard = createGeneralImageRefusalGuard();
   /** Set once a glass-contents single-pane fallback refuses a multi-pane or oversized mask; hides image-edit for this intent. */
   let singlePaneImageEditDisabled = false;
+  /** Consecutive region turns that retained regions since the last edit dispatch; reset on any edit or new intent. */
+  let consecutiveRegionTurns = 0;
+  const regionTurnCapped = () => consecutiveRegionTurns >= GENERAL_IMAGE_MAX_CONSECUTIVE_REGION_TURNS && regionState.resources.size >= 2;
   let modelAllowance = 0;
   let modelReserved = 0;
   const plannerEvidence = new GeneralImagePlannerEvidence();
@@ -1741,7 +1747,7 @@ export function createGeneralImageTaskController(
     if (disposed || epoch !== intentEpoch) return null;
     const reopened = Object.freeze(view.requirements.map(requirement => ['met', 'kept'].includes(requirement.status)
       ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
-    repairBrief = null; transientNote = null; routingReason = 'routine'; reviseRepairAttempts = 0; runningBest = null; singlePaneImageEditDisabled = false;
+    repairBrief = null; transientNote = null; routingReason = 'routine'; reviseRepairAttempts = 0; runningBest = null; singlePaneImageEditDisabled = false; consecutiveRegionTurns = 0;
     plannerDifficulty = null; firstReviewedSnapshot = null; complementaryPair = null; roundLedger.advanceIntent();
     releaseStagedCompositions();
     if (disposed || epoch !== intentEpoch) return null;
@@ -2375,7 +2381,10 @@ export function createGeneralImageTaskController(
     const singlePaneNote = singlePaneImageEditDisabled
       ? 'Paid image editing is hidden for this turn because the multi-pane glass mask exceeds the single-pane fallback limit; continue on device or finish.'
       : '';
-    const parts = [roundLedger.enabled ? roundLedger.feedback() : '', generalImageServiceAvailabilityFeedback(serviceAvailability(), repair !== null), refusalGuard.feedback(), singlePaneNote, workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', referenceText, openRepairFindingBoxesText, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, autonomousQuestions === 0 ? '' : AUTONOMOUS_QUESTION_COPY.answer, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
+    const regionCapNote = regionTurnCapped()
+      ? 'Two consecutive region turns already retained usable regions; run a bounded edit (Python experiment, multi-plan, or image-edit) using your existing regions before requesting more segmentation.'
+      : '';
+    const parts = [roundLedger.enabled ? roundLedger.feedback() : '', generalImageServiceAvailabilityFeedback(serviceAvailability(), repair !== null), refusalGuard.feedback(), singlePaneNote, regionCapNote, workingAvailable() ? WORKING_COPY.sharing : '', repair ? REPAIR_COPY.sharing : '', referenceText, openRepairFindingBoxesText, plannerBrief(), partialRepairText, verifiedFactsText, plannerNote(), lastQuestion.length === 0 ? '' : `Previous clarification request: ${lastQuestion}`, autonomousQuestions === 0 ? '' : AUTONOMOUS_QUESTION_COPY.answer, feedback.slice(0, 6000), plannerAttemptFeedback(), plannerDirectionFeedback()].filter(Boolean);
     const directionFeedback = plannerDirectionFeedback();
     const ordinaryFeedback = qualityFeedback ? [directionFeedback, ...parts.filter(part => part !== directionFeedback)].filter(Boolean).join('\n') : parts.join('\n');
     const fixedPreviews = [...shared, ...(currentPreview ? [currentPreview] : []), ...(parentPreview ? [parentPreview] : [])];
@@ -2470,9 +2479,9 @@ export function createGeneralImageTaskController(
       shareEvidence: input.sharePreviews,
       remainingInspections: Math.max(0, Math.min(GENERAL_IMAGE_LIMITS.maxInspections, generalImageTaskInspectionLimit(view) - view.inspections, plannerCritiqueInspections === null ? GENERAL_IMAGE_LIMITS.maxInspections : GENERAL_IMAGE_POST_CRITIQUE_PLANNER_INSPECTIONS - plannerCritiqueInspections)),
       ...plannerCallBudgetFields(routingReason !== 'routine'),
-      ...(worker.regionChain && !polish && input.sharePreviews && input.candidateCount !== 3 && !observedRead && !methods.loadedMethod()
+      ...(worker.regionChain && !polish && !regionTurnCapped() && input.sharePreviews && input.candidateCount !== 3 && !observedRead && !methods.loadedMethod()
         && status?.regionCapabilities?.length ? { regionChainMaxSteps: GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, regionChainExperiment: true as const } : {}),
-      remainingRegionOperations: worker.region === undefined || polish ? 0 : Math.max(0, GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations),
+      remainingRegionOperations: worker.region === undefined || polish || regionTurnCapped() ? 0 : Math.max(0, GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations - regionState.operations),
       remainingMethodCreations: !methodPlanning ? 0 : methods.remainingCreations(),
       remainingTaskMs: Math.min(GENERAL_IMAGE_LIMITS.taskTimeoutMs, Math.max(0, Math.round(deadline - requestedAt))), cycleEstimateMs,
       observations: plannerObservations(),
@@ -5196,7 +5205,10 @@ export function createGeneralImageTaskController(
           }
           set({ regions: regionState.references, regionCapabilities: status?.regionCapabilities ?? [], regionPreviews, activeRequirementIds: [] });
           feedback = result.feedback;
-          if (!canEdit || !chain.edit || result.targetRegionId === null) continue;
+          if (!canEdit || !chain.edit || result.targetRegionId === null) {
+            if (regions.length > 0) consecutiveRegionTurns += 1;
+            continue;
+          }
           const action = { explanation: chain.explanation, targetRegionId: result.targetRegionId, requirementIds: chain.edit.requirementIds };
           proposal = 'program' in chain.edit
             ? { kind: 'experiment', program: chain.edit.program, ...action }
@@ -5214,6 +5226,10 @@ export function createGeneralImageTaskController(
         }
       }
       if (proposal.kind === 'region') {
+        if (regionTurnCapped()) {
+          feedback = 'Two consecutive region turns already retained usable regions; run a bounded edit (Python experiment, multi-plan, or image-edit) using your existing regions before requesting more segmentation.';
+          continue;
+        }
         if (worker.region === undefined || view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments || regionState.operations >= GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations) {
           restoreIncumbent(); fail(runEpoch, 'internal', 'Object segmentation is unavailable or its bounded allowance is exhausted.', 'partial'); return;
         }
@@ -5316,6 +5332,7 @@ export function createGeneralImageTaskController(
           }
           localizationFailures = 0; routineTriageStreak = 0;
           if (routingReason === 'localization-no-progress') routingReason = 'routine';
+          consecutiveRegionTurns += 1;
           regionPreviews = preparedPreviews;
           regionState = addGeneralImageTaskRegions(regionState, admittedRegions, current?.input);
           // Record regions whose segmentation class resolved to a person by the segmentation tool's detector output,
@@ -5418,7 +5435,7 @@ export function createGeneralImageTaskController(
               areaOrigin: nativeOrigin,
               ...(nativeStageKey !== undefined ? { canonicalRegionKey: nativeStageKey, areaEdit: true } : activeNativeWholePhoto ? { wholePhotoScope: { taskId: activeNativeWholePhoto.taskId, turnId: activeNativeWholePhoto.turnId, grantedBy: activeNativeWholePhoto.grantedBy } } : {}),
             },
-            onDispatch: operations => { operationFamily = 'native:ordered-adjustments'; routineTriageStreak = 0; set({ phase: 'experimenting', experiments: view.experiments + operations, activeRequirementIds: claimed }); journal('experiment', NATIVE_COPY.dispatch(operations)); }, release: queueCompositionRelease });
+            onDispatch: operations => { consecutiveRegionTurns = 0; operationFamily = 'native:ordered-adjustments'; routineTriageStreak = 0; set({ phase: 'experimenting', experiments: view.experiments + operations, activeRequirementIds: claimed }); journal('experiment', NATIVE_COPY.dispatch(operations)); }, release: queueCompositionRelease });
           if (outcome.status !== 'staged') { if (outcome.status === 'cleanup-failed') { fail(runEpoch, 'internal', outcome.summary); return; } if (!live(runEpoch)) return; feedback = outcome.summary; continue; }
           const { staged, measurement } = outcome;
           if (!isCurrent()) { void queueCompositionRelease(staged.stagedId); if (!live(runEpoch)) return; feedback = NATIVE_COPY.stale; continue; }
@@ -5576,6 +5593,7 @@ export function createGeneralImageTaskController(
                 : {}),
             signal: abort!.signal,
           });
+          consecutiveRegionTurns = 0;
           if (!live(runEpoch)) { if (staged !== null && !('kind' in staged)) void queueCompositionRelease(staged.stagedId); return; }
           if (requestRevision === view.intentRevision && active.token === requestSequence) set({ activeRequirementIds: [] });
           if (requestRevision !== view.intentRevision) { if (staged !== null && !('kind' in staged)) void queueCompositionRelease(staged.stagedId); feedback = 'Direction changed. Re-plan before using the staged composition.'; continue; }
@@ -5703,6 +5721,7 @@ export function createGeneralImageTaskController(
         if (deliveryDue()) { deliverWithinDeadlineReserve(runEpoch); return; }
 
         set({ phase: 'experimenting', experiments: view.experiments + entries.length });
+        consecutiveRegionTurns = 0;
         if (!inBatch()) continue;
         journal('plan', `Running ${countNoun(entries.length, 'distinct plan')} in parallel: ${entries.map(({ label, branch }) => `${label} (${branch.strategy})`).join(', ')}.`);
         if (!inBatch()) continue;
@@ -6259,6 +6278,7 @@ export function createGeneralImageTaskController(
         activeAttemptMeta = { baseLabel: experimentBaseLabel, helpers: extractGeneralImageHelperNames(candidateProgram) };
         attemptKind = 'experiment';
         set({ phase: 'experimenting', experiments: view.experiments + 1, activeRequirementIds: claimed }); journal('plan', proposal.explanation);
+        consecutiveRegionTurns = 0;
         const active = beginRequest('experiment');
         try {
           result = await worker.experiment(experiment, abort!.signal);
@@ -6489,6 +6509,7 @@ export function createGeneralImageTaskController(
               break;
             }
             const editPromise = worker.imageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: view.taskId!, intentEpoch: requestRevision, prompt: proposal.prompt, source: serviceSource, mask: serviceMask, ...(singlePaneCrop ? { singlePaneCrop: true as const } : {}), ...(serviceMask !== null ? { maskOrigin: resolveGeneralImageAreaOrigin(input!.areaOrigin) } : {}), maxCostMicros: reserved, ...(proposal.reference ? { reference: proposal.reference } : {}), ...(sendApprovedRefs.length === 1 ? { approvedReference: sendApprovedRefs[0]! } : {}), ...(sendApprovedRefs.length > 1 ? { approvedReferences: sendApprovedRefs } : {}), ...(sendApprovedDigests ? { approvedReferenceDigests: sendApprovedDigests } : {}), ...(currentWorking ? { workingInput: currentWorking } : {}), ...(repairSelection ? { repairInput: repairSelection.input } : {}), ...(pairedStatus?.imageService ? { imageService: pairedStatus.imageService } : {}), ...(pendingMethod ? { method: pendingMethod.execution } : {}), ...(proposal.targetRegionId === undefined ? {} : { targetRegionId: proposal.targetRegionId }), ...(editTargetRects ? { targetRects: editTargetRects } : {}) }, inFlight.callAbort.signal, onPartial);
+            consecutiveRegionTurns = 0;
             if (canDispatch() && requestRevision === view.intentRevision && imageAttempt === 0 && sendApprovedDigests) {
               journal('plan', `Included ${countNoun(sendApprovedDigests.length, 'approved reference photo')} (${sendApprovedDigests.map(digest => digest.slice(0, 12)).join(', ')}).`);
             }
@@ -7516,7 +7537,7 @@ export function createGeneralImageTaskController(
           if (!retainedIds.has(key)) map.delete(key);
         }
       };
-      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; plannerDifficulty = null; firstReviewedSnapshot = null; complementaryPair = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = retainPriorOptions ? Math.max(candidateSequence, retainedCandidates.length) : 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); singlePaneImageEditDisabled = false; continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); pruneMap(candidatePrograms); pruneMap(candidateOrigins); pruneMap(candidateLedgerShapes); modelRejectedCandidates.clear(); releaseStagedCompositions(); pruneMap(candidateRegions); personRegionIds.clear(); pruneMap(candidateEffectiveMasks); pruneMap(candidateDeliveryTargets); pruneMap(candidateTargetRects); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; reviseRepairAttempts = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; uncertainPaidOnDeviceRepairActive = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = requestedCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); status = null; stoppedTaskId = null; stoppedBatchPriorReservationIds = null; deadline = now() + taskTimeoutMs;
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; plannerDifficulty = null; firstReviewedSnapshot = null; complementaryPair = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = retainPriorOptions ? Math.max(candidateSequence, retainedCandidates.length) : 0; lastCandidate = null; repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); singlePaneImageEditDisabled = false; consecutiveRegionTurns = 0; continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); pruneMap(candidatePrograms); pruneMap(candidateOrigins); pruneMap(candidateLedgerShapes); modelRejectedCandidates.clear(); releaseStagedCompositions(); pruneMap(candidateRegions); personRegionIds.clear(); pruneMap(candidateEffectiveMasks); pruneMap(candidateDeliveryTargets); pruneMap(candidateTargetRects); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = view.requirements.some(requirement => requirement.proof !== undefined); planRequired = false; pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; routingReason = 'routine'; taskModelReserved = 0; repairModelCalls = 0; reviseRepairAttempts = 0; plannerCritiqueInspections = null; uncertainRepairUsed = false; uncertainPaidOnDeviceRepairActive = false; cycleSamples = []; cycleStartedAt = null; taskImageCeilings = 0; taskImageCalls = 0; turnPaidImageCalls = 0; turnPaidImageCallLimit = requestedCount === 3 ? 3 : singleTurnPaidImageLimit; paidImageCandidateIds.clear(); status = null; stoppedTaskId = null; stoppedBatchPriorReservationIds = null; deadline = now() + taskTimeoutMs;
       const reopen = Object.freeze(view.requirements.map(requirement => (requirement.proof !== undefined && requirement.proof.kind !== 'visual') || requirement.status === 'declined' || (continuityChanged && ['met', 'kept'].includes(requirement.status)) ? Object.freeze({ ...requirement, status: 'open' as const, step: null, basis: null }) : requirement));
       candidateDiagnostics.reset();
       transition = null;
@@ -7657,7 +7678,7 @@ export function createGeneralImageTaskController(
       if (compositionCleanupUncertain) { set({ phase: 'failed', terminalReason: 'internal', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       planRequired = nextInput.requireInitialPlan === true;
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
-      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; plannerDifficulty = null; firstReviewedSnapshot = null; complementaryPair = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastFailedProgram = ''; attemptLedger = []; roundLedger = new GeneralImageRoundLedger(); continuationAdmission.reset(); activeAttemptMeta = null;  repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); singlePaneImageEditDisabled = false; continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; uncertainPaidOnDeviceRepairActive = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; plannerDifficulty = null; firstReviewedSnapshot = null; complementaryPair = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastFailedProgram = ''; attemptLedger = []; roundLedger = new GeneralImageRoundLedger(); continuationAdmission.reset(); activeAttemptMeta = null;  repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); singlePaneImageEditDisabled = false; consecutiveRegionTurns = 0; continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; uncertainPaidOnDeviceRepairActive = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
       const preparedApprovedRefs: (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
       for (const entry of nextInput.approvedImageReferences ?? []) {
         const refAsset = nextInput.assets.find(asset => asset.id === entry.assetId && asset.role === 'reference');

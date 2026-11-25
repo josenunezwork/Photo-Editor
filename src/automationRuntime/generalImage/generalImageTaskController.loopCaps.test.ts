@@ -15,7 +15,7 @@ import {
   type GeneralImageWorkerPort,
 } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { createGeneralImageTaskController } from './generalImageTaskController';
+import { createGeneralImageTaskController, GENERAL_IMAGE_MAX_CONSECUTIVE_REGION_TURNS } from './generalImageTaskController';
 
 const W = 20;
 const H = 20;
@@ -376,5 +376,139 @@ describe('glass single-pane refusal and REPAIR advertisement guard', () => {
     expect(vi.mocked(worker.imageEdit).mock.calls[0]![0].singlePaneCrop).toBe(true);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
     controller.dispose();
+  });
+});
+
+describe('repeated consecutive region turn cap', () => {
+  it('caps consecutive region turns at two once usable regions are retained, redirects a third region attempt, and unlocks region budget after an edit', async () => {
+    expect(GENERAL_IMAGE_MAX_CONSECUTIVE_REGION_TURNS).toBe(2);
+    const source: GeneralImageAsset = { id: 'source', name: 'warehouse-composite.png', role: 'source', ...solidPixels(140, 145, 150) };
+    const regionLockers = await makeRegion('region-lockers', 'task-reg-cap', source, rectMaskAlpha([{ x: 0, y: 2, w: 10, h: 12 }]));
+    const regionFloor = await makeRegion('region-floor', 'task-reg-cap', source, rectMaskAlpha([{ x: 0, y: 14, w: 20, h: 6 }]));
+    const regionPeople = await makeRegion('region-people', 'task-reg-cap', source, rectMaskAlpha([{ x: 12, y: 2, w: 6, h: 12 }]));
+
+    const plannerRequests: GeneralImageModelRequest[] = [];
+    let regionCalls = 0;
+    let expCalls = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-reg-cap',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'test-model',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: null,
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text', scoreKind: 'detector-confidence' }] }],
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerRequests.push(request);
+          const turn = plannerRequests.length;
+          // Turns 1 & 2: two consecutive region turns (lockers, floor).
+          if (turn === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'region',
+              operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'lockers', exemplarBox: null } },
+              explanation: 'Segment lockers.',
+            });
+          }
+          if (turn === 2) {
+            return generalImageTestTurn(request, {
+              kind: 'region',
+              operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'floor', exemplarBox: null } },
+              explanation: 'Segment floor.',
+            });
+          }
+          // Turn 3: even if a stubborn planner tries a 3rd consecutive region turn, controller redirects without calling worker.region.
+          if (turn === 3) {
+            return generalImageTestTurn(request, {
+              kind: 'region',
+              operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'people', exemplarBox: null } },
+              explanation: 'Try 3rd consecutive region.',
+            });
+          }
+          // Turn 4: run an edit -> resets consecutive region turn counter.
+          if (turn === 4) {
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              targetRegionId: 'region-lockers',
+              program: 'def edit(images, context):\n    return images  # ground pass 1',
+              explanation: 'Apply grounding edit.',
+            });
+          }
+          // Turn 5 (after revise): remaining region budget is unlocked again!
+          if (turn === 5) {
+            return generalImageTestTurn(request, {
+              kind: 'region',
+              operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'people', exemplarBox: null } },
+              explanation: 'Now segment people for repair.',
+            });
+          }
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            targetRegionId: 'region-floor',
+            program: 'def edit(images, context):\n    return images  # ground pass 2',
+            explanation: 'Apply refined grounding edit.',
+          });
+        }
+        const accept = expCalls >= 2;
+        return generalImageTestTurn(request, {
+          kind: 'critique',
+          verdict: accept ? 'accept' : 'revise',
+          summary: accept ? 'Grounded cleanly.' : 'Needs people protection.',
+          issues: accept ? [] : ['Needs people protection.'],
+          metRequirementIds: accept ? ['req-1'] : [],
+          unmetRequirementIds: accept ? [] : ['req-1'],
+        });
+      }),
+      region: vi.fn(async () => {
+        regionCalls += 1;
+        const picked = regionCalls === 1 ? regionLockers : regionCalls === 2 ? regionFloor : regionPeople;
+        return { regions: [picked], outcome: { kind: 'instances' as const, matchedCount: 1, returnedCount: 1, hasMore: false } };
+      }),
+      experiment: vi.fn(async () => {
+        expCalls += 1;
+        const bytes = decodeGeneralImagePixels(source)!;
+        const yStart = expCalls === 1 ? 2 : 14;
+        for (let y = yStart; y < yStart + 4; y += 1) {
+          for (let x = 0; x < 6; x += 1) bytes[(y * W + x) * 4] = 80;
+        }
+        return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(W, H, bytes)!, report: { summary: `Pass ${expCalls}`, measurements: {} } };
+      }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'task-reg-cap',
+    });
+
+    await controller.start({
+      goal: 'Make the composite lockers look grounded on the warehouse floor.',
+      assets: [source],
+      binding: { documentId: 'doc-reg', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+
+    const snap = controller.getSnapshot();
+    controller.dispose();
+
+    // Turn 1 & 2 saw remainingRegionOperations 8, 7; Turn 3 saw 0 (capped at 2 consecutive region turns)!
+    expect(plannerRequests[0]!.remainingRegionOperations).toBe(8);
+    expect(plannerRequests[1]!.remainingRegionOperations).toBe(7);
+    expect(plannerRequests[2]!.remainingRegionOperations).toBe(0);
+    expect(plannerRequests[2]!.feedback).toContain('Two consecutive region turns already retained usable regions');
+    // Turn 3's stubborn region attempt was redirected without calling worker.region (so Turn 4 still sees 0 until edit runs).
+    expect(plannerRequests[3]!.remainingRegionOperations).toBe(0);
+    // After Turn 4's edit, Turn 5 sees remaining budget unlocked (6 remaining)!
+    expect(plannerRequests[4]!.remainingRegionOperations).toBe(6);
+    expect(worker.region).toHaveBeenCalledTimes(3);
+    expect(snap).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
   });
 });
