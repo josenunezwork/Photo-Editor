@@ -185,3 +185,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0176 | [Stop Local Branches When the Result Is Ready](0176-stop-local-branches-when-the-result-is-ready.md) |
 | 0177 | [Image Sets Share One Approved Allowance](0177-image-sets-share-one-approved-allowance.md) |
 | 0178 | [Prepare Project Photos Off-Thread and Publish in Order](0178-prepare-project-photos-off-thread-and-publish-in-order.md) |
+| 0179 | [Engine v3: One Layer Program and Legacy Loop Deletion](0179-engine-v3-unified-layer-program.md) |

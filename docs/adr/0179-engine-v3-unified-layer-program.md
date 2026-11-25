@@ -1,0 +1,20 @@
+# ADR 0179 — Engine v3: One Layer Program and Legacy Loop Deletion
+
+Status — Accepted. Decided by the planning session under the owner's delegation on 2026-11-25.
+
+The image engine now runs a single **LayerProgram** architecture across every interactive and batch request, replacing the legacy 24-turn controller loop, family-specific regex routes, multi-plan branching, round forecast/ledger, multi-turn critic/bounded-verification side-car, and the non-method `/v1/experiment` Python path.
+
+## Decisions
+
+1. **One `LayerProgram` with a typed `Where` / `Source` / `Reframe` / `Adjust` grammar (`layerProgramTypes.ts`, `layerProgramContract.ts`).** Every request plans a typed stack of `pre` layers, an optional `reframe`, and `post` layers over a scene model (`sceneModelBuilder.ts`) whose parts carry stable pick IDs and spatial `near` seeds (`partMatte.ts`). Follow-ups on unkept drafts mutate the existing program via 0-token parametric edits (`tryParametricFollowupDiff`) or a single stateless `mode: 'diff'` turn instead of flattening pixels and re-planning from scratch.
+2. **Fail-closed local Sources and 16 MP high-frequency detail transfer (`sourceDispatcher.ts`, `donorInpaint.py`, `detailTransfer.ts`, `layerProgramRunner.ts`).** Typed Sources (`fill`, `inpaint` with periodic donor cascade + LaMa fallback, `recolor`, `contact-shadow`, `matte-replace`, `generative`) execute strictly inside the resolved matte with zero outside-matte spillover, and full-size Keep replays at native resolution (transferring high-frequency detail when working-grid synthesis was used) while retaining live non-destructive adjustment layers (`color-temperature`, `exposure`, `vibrance`, `shadows-highlights`, etc.).
+3. **Keepable on arrival with a three-state advisory verdict (`layerProgramVerdict.ts`, `layerProgramReview.ts`, `layerProgramRepair.ts`, `GeneralImageLayerProgramPanel.tsx`).** Consistent with [ADR 0106](0106-drafts-preview-keep-applies.md) and [ADR 0107](0107-engine-result-is-keepable-on-arrival.md), drafts are keepable immediately on arrival. Verification combines deterministic `$0` checks, ranked defect crops (`boundedVerifier.ts`), control subtraction, and a single stateless `mode: 'review'` model call (skipped for deterministic-only drafts or when preview sharing is off), producing `clean`, `look`, or `partial` with monotonically bounded host-first layer repair.
+4. **Detached catalogue compilation and execution (`compile-layer-program`, `run-layer-program`, `scripts/catalogue/runRoleProgram.ts`).** The closed automation manifest exposes typed LayerProgram compilation and execution for unattended batch catalogues, achieving deterministic 0-token/photo execution across consistent SKU sets with SKU-albedo exposure gating and outlier escalation.
+5. **Legacy loop deletion (D7) with §1.10 safety invariants preserved.** The 24-turn legacy controller path, multi-plan branching, round ledger/forecast, multi-turn critic/bounded-verification side-car, and ordinary `/v1/experiment` Python path (now HTTP 410 `experiment-path-retired`) are deleted. All kept safety and product invariants remain enforced: explicit sharing consent, per-turn whole-photo authorization, spending reservations and ledger settlement, Stop, person protection, pixel lock, capability sandbox, read-only method v1–v5 loading, and one-command Keep/Undo.
+
+## Kept Minimums
+
+- `scripts/generalImageWorker/service.ts` retains the `/v1/experiment` route solely for read-only finite methods (`parsed.method`) and collection runs (`child?.kind === 'collection'`), along with `pythonPreludes.ts` for `dockerRunner.ts`; all other `/v1/experiment` requests fail closed with HTTP 410.
+- `src/automationRuntime/generalImage/generalImageQualityReview.ts` and `generalImageQualityReviewCopy.ts` remain solely for collection review (`generalImageFiniteReview.ts`) and recovery surfaces.
+
+See also [ADR 0106](0106-drafts-preview-keep-applies.md), [ADR 0107](0107-engine-result-is-keepable-on-arrival.md), and [ADR 0163](0163-an-image-model-edit-is-locked-to-the-approved-area.md).
