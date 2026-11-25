@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "25377ccae37dc1349ae8e4ec436226464429bcee",
-  "editorRevision": "25377ccae37dc1349ae8e4ec436226464429bcee",
+  "qualifiedBase": "6c513cc88c289e74d1edc7bbe38169aca2f9d95e",
+  "editorRevision": "6c513cc88c289e74d1edc7bbe38169aca2f9d95e",
   "files": [
     {
       "path": "index.html",
@@ -1586,8 +1586,8 @@
     },
     {
       "path": "scripts/generalImageWorker/identityGate.ts",
-      "sha256": "fc93d21dbdc72ca0079a6885673007f2aecb89ef8b11687d399f59fdc756114e",
-      "bytes": 114890
+      "sha256": "0f2a1311cc766b7f2c8ef2e455098675fb15b6421435029d27300f607ecc4ba8",
+      "bytes": 122763
     },
     {
       "path": "scripts/generalImageWorker/imageEditBestOf.ts",
@@ -1816,13 +1816,13 @@
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget.py",
-      "sha256": "c90046ef77fbfa7cf6aea789e16f35ac5c6621feeaf91fc08b31d8807d9ba452",
-      "bytes": 82519
+      "sha256": "c5ded5748a8d93f0e71f7b97b3a81ae8a2e119e643135eeab2f61a255e54b732",
+      "bytes": 94610
     },
     {
       "path": "scripts/generalImageWorker/recolorToTarget_test.py",
-      "sha256": "4caac5d3d4db4f7c33f6405a72fedeb252f34238cbf2a2722aa73b4bcf08b778",
-      "bytes": 58592
+      "sha256": "5143bf0050d950f35300542becc0b1c5d81e929bd4d798e16e803b54567d017f",
+      "bytes": 65005
     },
     {
       "path": "scripts/generalImageWorker/refineMaskEdges.py",
@@ -1876,8 +1876,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "75142ccf8b127ae08f28e92d204d66e939c02613dc86adb119e37c13f823940a",
-      "bytes": 352607
+      "sha256": "05a0b3d78c5d820d4b2706bdcdbbeccba4e11e7c21b34f8b75072f4b7a244d79",
+      "bytes": 352987
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
@@ -1896,8 +1896,8 @@
     },
     {
       "path": "scripts/generalImageWorker/taskRegionRegistry.ts",
-      "sha256": "24569f94f2cf871cf2cb5627428a7891a1e3b8cbe7c6c43ce19f49dc8cad7763",
-      "bytes": 33445
+      "sha256": "6be0d46add91afb3adaa51c13de86b866c6385ba9acb01d6dce797c9e24dd62a",
+      "bytes": 34049
     },
     {
       "path": "scripts/generalImageWorker/workingImagePreservation.ts",
@@ -2906,8 +2906,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageOperationRemoval.ts",
-      "sha256": "c147b186f09df80fd54d6f8faf1782adbdbb46cbc6600f569885e9142f22a6dc",
-      "bytes": 2780
+      "sha256": "6a8d557152e7cab2a822095979da467ec87c9bc7db86f337d3bab890a84563c1",
+      "bytes": 2805
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageOperationSkills.ts",
@@ -2981,8 +2981,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageRoundLedger.ts",
-      "sha256": "33fca5d6aec30c0cbe07748d76bbfeed75000b883601d380c61d6adc1447ea74",
-      "bytes": 13051
+      "sha256": "25d38693f63009236627c93c072143279d611a70dfcff5782ab1fabe239eacf1",
+      "bytes": 13746
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageServiceAvailability.ts",
@@ -2991,8 +2991,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskController.ts",
-      "sha256": "f3524efec494cdbf2f5181dc420ff6c8cfa5a201666713561deaf98a3c7e95fd",
-      "bytes": 644210
+      "sha256": "af74529125f1179b2f56183e956917f33e9cb5cfefd63fafc98b7714e5fe9f8d",
+      "bytes": 650099
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
@@ -5526,8 +5526,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/localFrameRunner.ts",
-      "sha256": "525d03bcd03b6d7c81f59eec68936461c481a8e432a45b0c059a0138dba1ff05",
-      "bytes": 13422
+      "sha256": "73fa000aaa9f7716add916385ade5f7d899ac482fdcc3a555ba56852a480fdf4",
+      "bytes": 14888
     },
     {
       "path": "src/lib/automation/generalImage/localFrameSubject.ts",
@@ -5826,28 +5826,28 @@
     },
     {
       "path": "src/lib/automation/generalImage/operationPlanRunner.ts",
-      "sha256": "ea47f002fca6d654f04a8f671270f9a5e597770941410149fa5de64d2ce0352c",
-      "bytes": 15368
+      "sha256": "0c6580d024ecba52a3d75ef1ee2ce170ad6a4bdcc50e83ace6a97509859d09f9",
+      "bytes": 15510
     },
     {
       "path": "src/lib/automation/generalImage/operationRaster.ts",
-      "sha256": "343d49477d43ddc7935b8d9d33012a3e2783500049fff5bcbd0f99c7f5c0394a",
-      "bytes": 6940
+      "sha256": "50583660929217285e493786d93a72598141fcd6cfe9c41bd7f9ce89dca6c313",
+      "bytes": 8901
     },
     {
       "path": "src/lib/automation/generalImage/operationRegistry.ts",
-      "sha256": "b40e188e9aaa6fc18dd454eacbc63dabd1e5e2c28b63b3a951d9432690d6acb0",
-      "bytes": 37929
+      "sha256": "776cfd0b8d0e0a864ba5995b19a369179aeac51f7d5721debc622606bfa01576",
+      "bytes": 39191
     },
     {
       "path": "src/lib/automation/generalImage/operationRemoval.ts",
-      "sha256": "6471bbd5ff798b9896131e9b75064faf87284694f882d58a0dd0098ed7671a07",
-      "bytes": 17221
+      "sha256": "6428570083989de392a26f12924ec2959f79cdd16998c5a12a6f84762a937d76",
+      "bytes": 30173
     },
     {
       "path": "src/lib/automation/generalImage/operationSceneFacts.ts",
-      "sha256": "a710d6d849c8f29c423dfd002021bf455f21f1d634a8f1a62295ff861f10fd90",
-      "bytes": 11412
+      "sha256": "f1d62c13660e8823701f97f5cf165b5b11238c5962898cdfe52227bb85c85bcd",
+      "bytes": 19948
     },
     {
       "path": "src/lib/automation/generalImage/operationSkillCards.ts",
@@ -5886,8 +5886,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/overlayStructureGate.ts",
-      "sha256": "43d6de31f177a5dcb3878f9dc735def14f93156478085a4fa47d3e746f779bc6",
-      "bytes": 8752
+      "sha256": "5e2158ee225544c6151ffb12fbbeb4c9e9a359f18be9598b3ea6d016e47b20e0",
+      "bytes": 13317
     },
     {
       "path": "src/lib/automation/generalImage/overlayTextGuard.ts",
@@ -9956,8 +9956,8 @@
     },
     {
       "path": "src/tools/autoStraighten.ts",
-      "sha256": "eba418e51381800149c5c41e51261e4943518503758b3ef7239b53737cb13c17",
-      "bytes": 3670
+      "sha256": "0798501a1da57503984697b074fdbfe60a71e1a9e8fc680ba6b98da0dd71c149",
+      "bytes": 4515
     },
     {
       "path": "src/tools/cropGeometry.ts",
