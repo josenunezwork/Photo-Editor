@@ -16,8 +16,8 @@ DONOR_INPAINT_REVISION = "donor-inpaint-v1"
 
 _MAX_SEARCH_PIXELS = 4_194_304
 _MIN_RING_PIXELS = 24
-_TOP_CANDIDATES = 6
-_MIN_CANDIDATE_SEPARATION = 4
+_TOP_CANDIDATES = 16
+_MIN_CANDIDATE_SEPARATION = 6
 _SUBPIXEL_STEP = 0.25
 
 
@@ -170,16 +170,18 @@ def _harmonic_illumination_transfer(
 
 def _evaluate_shift_ring(
     rgb_f: np.ndarray,
-    grad_f: np.ndarray,
+    gx_f: np.ndarray,
+    gy_f: np.ndarray,
     ring_ys: np.ndarray,
     ring_xs: np.ndarray,
     ring_rgb: np.ndarray,
-    ring_grad: np.ndarray,
+    ring_gx: np.ndarray,
+    ring_gy: np.ndarray,
     dy: float,
     dx: float,
     invalid_mask: np.ndarray,
 ) -> tuple[float, float, float]:
-    """Evaluates illumination-compensated ring RGB MAE and gradient MAE for a candidate shift."""
+    """Evaluates illumination-compensated ring RGB MAE and signed gradient MAE for a candidate shift."""
     h, w = invalid_mask.shape
     sy = np.rint(ring_ys + dy).astype(np.int32)
     sx = np.rint(ring_xs + dx).astype(np.int32)
@@ -197,11 +199,12 @@ def _evaluate_shift_ring(
     med_off = np.clip(np.median(diffs, axis=0), -42.0, 42.0)
     rgb_mae = float(np.mean(np.abs(diffs - med_off[None, :])))
 
-    # Gradient alignment ensures repeating bars/holes lock to the exact phase.
-    donor_grad = grad_f[sy[use], sx[use]]
-    grad_mae = float(np.mean(np.abs(ring_grad[use] - donor_grad)))
+    # Signed (gx, gy) alignment locks exact ridge/groove polarity instead of allowing half-period phase slips.
+    dgx = np.abs(ring_gx[use] - gx_f[sy[use], sx[use]])
+    dgy = np.abs(ring_gy[use] - gy_f[sy[use], sx[use]])
+    grad_mae = float(np.mean(dgx + dgy)) * 0.5
     offset_penalty = 0.08 * float(np.mean(np.abs(med_off)))
-    score = rgb_mae + 0.55 * grad_mae + offset_penalty
+    score = rgb_mae + 0.70 * grad_mae + offset_penalty
     return score, rgb_mae, grad_mae
 
 
@@ -306,9 +309,8 @@ def donor_inpaint(
     high_f = rgb_f - low_f
 
     luma = 0.2126 * rgb_f[..., 0] + 0.7152 * rgb_f[..., 1] + 0.0722 * rgb_f[..., 2]
-    gx = ndimage.sobel(luma, axis=1) / 8.0
-    gy = ndimage.sobel(luma, axis=0) / 8.0
-    grad_f = np.hypot(gx, gy).astype(np.float32)
+    gx_f = (ndimage.sobel(luma, axis=1) / 8.0).astype(np.float32)
+    gy_f = (ndimage.sobel(luma, axis=0) / 8.0).astype(np.float32)
 
     # Build template masks on the padded bounding box [ty0:ty1, tx0:tx1].
     w_ring = ring_full[ty0:ty1, tx0:tx1].astype(np.float32)
@@ -355,15 +357,16 @@ def donor_inpaint(
             term3 = _fft_correlate(valid_img, wt2)
             ssd += weight * np.maximum(0.0, term1 + term2 + term3)
 
-    raw_g = grad_f.astype(np.float64)
-    tpl_g = raw_g[ty0:ty1, tx0:tx1]
-    img_g = np.pad(raw_g, ((pad_s, pad_s), (pad_s, pad_s)), mode="constant", constant_values=0.0) * valid_img
-    ssd += 0.45 * np.maximum(
-        0.0,
-        _fft_correlate(img_g * img_g, w_ring)
-        - 2.0 * _fft_correlate(img_g, w_ring * tpl_g)
-        + _fft_correlate(valid_img, w_ring * (tpl_g * tpl_g)),
-    )
+    for raw_g in (gx_f, gy_f):
+        g64 = raw_g.astype(np.float64)
+        tpl_g = g64[ty0:ty1, tx0:tx1]
+        img_g = np.pad(g64, ((pad_s, pad_s), (pad_s, pad_s)), mode="constant", constant_values=0.0) * valid_img
+        ssd += 0.45 * np.maximum(
+            0.0,
+            _fft_correlate(img_g * img_g, w_ring)
+            - 2.0 * _fft_correlate(img_g, w_ring * tpl_g)
+            + _fft_correlate(valid_img, w_ring * (tpl_g * tpl_g)),
+        )
     score_map = np.sqrt(np.maximum(0.0, ssd / np.maximum(1e-6, 3.0 * valid_w)))
 
     # Strict clean-donor validity: shifted mask footprint must sit entirely in-bounds and have ZERO overlap
@@ -384,18 +387,20 @@ def donor_inpaint(
         valid_single[origin_y, origin_x] = False
 
     ring_rgb = rgb_f[ring_ys, ring_xs].astype(np.float64)
-    ring_grad = grad_f[ring_ys, ring_xs].astype(np.float64)
+    ring_gx = gx_f[ring_ys, ring_xs].astype(np.float64)
+    ring_gy = gy_f[ring_ys, ring_xs].astype(np.float64)
     invalid_bool = mask_bool | (rgba[..., 3] < 240)
+    min_sep = max(_MIN_CANDIDATE_SEPARATION, min(mh, mw) // 4)
 
-    # Step 1: Try exact single-shift clean donor candidates.
-    candidates = _find_top_shifts(score_map, valid_single, _TOP_CANDIDATES, _MIN_CANDIDATE_SEPARATION)
+    # Step 1: Try exact single-shift clean donor candidates across distinct spatial basins.
+    candidates = _find_top_shifts(score_map, valid_single, _TOP_CANDIDATES, min_sep)
     best_shift: tuple[float, float] | None = None
     best_metrics = (1e9, 1e9, 1e9)  # (score, rgb_mae, grad_mae)
 
     for iy, ix, _ in candidates:
         dy0 = float(iy - origin_y)
         dx0 = float(ix - origin_x)
-        m0 = _evaluate_shift_ring(rgb_f, grad_f, ring_ys, ring_xs, ring_rgb, ring_grad, dy0, dx0, invalid_bool)
+        m0 = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, dy0, dx0, invalid_bool)
         if m0[0] < best_metrics[0]:
             best_metrics = m0
             best_shift = (dy0, dx0)
@@ -421,7 +426,7 @@ def donor_inpaint(
                 if (np.any(invalid_bool[y_lo, x_lo]) or np.any(invalid_bool[y_lo, x_hi])
                         or np.any(invalid_bool[y_hi, x_lo]) or np.any(invalid_bool[y_hi, x_hi])):
                     continue
-                ms = _evaluate_shift_ring(rgb_f, grad_f, ring_ys, ring_xs, ring_rgb, ring_grad, cand_dy, cand_dx, invalid_bool)
+                ms = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, cand_dy, cand_dx, invalid_bool)
                 if ms[0] < best_metrics[0]:
                     best_metrics = ms
                     best_shift = (cand_dy, cand_dx)
@@ -468,7 +473,7 @@ def donor_inpaint(
     for iy, ix, _ in p_cands:
         dy_p = iy - origin_y
         dx_p = ix - origin_x
-        mp = _evaluate_shift_ring(rgb_f, grad_f, ring_ys, ring_xs, ring_rgb, ring_grad, float(dy_p), float(dx_p), invalid_bool)
+        mp = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, float(dy_p), float(dx_p), invalid_bool)
         if mp[0] < best_p_metrics[0]:
             best_p_metrics = mp
             best_p_shift = (dy_p, dx_p)
