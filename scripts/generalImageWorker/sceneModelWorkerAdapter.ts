@@ -103,7 +103,7 @@ export function createWorkerSceneModelTools(
 
   const parseMasks = (
     response: Sam31Response,
-    expectedMode: 'text' | 'geometric',
+    expectedMode: 'text' | 'interactive',
     expectedScoreKind: 'predicted-iou' | 'detector-confidence',
   ): readonly SceneRawSegmentMask[] | null => {
     if (response.version !== SAM31_VERSION || response.mode !== expectedMode
@@ -115,7 +115,7 @@ export function createWorkerSceneModelTools(
       const decoded = decodeGeneralImageBytes(raw.alpha8Base64, source.width * source.height);
       if (!decoded) continue;
       const cleaned = cleanSamMask(decoded, source.width, source.height);
-      if (cleaned.unreliable) continue;
+      if (cleaned.guarded || !cleaned.alpha.some(v => v > 0)) continue;
       out.push(Object.freeze({
         alpha: Uint8Array.from(cleaned.alpha),
         width: source.width,
@@ -150,15 +150,17 @@ export function createWorkerSceneModelTools(
         version: SAM31_VERSION,
         requestId,
         source: samSource,
-        mode: 'geometric',
-        foreground: [],
-        background: [],
-        box: [
-          [box.left / SCENE_MODEL_GRID, box.top / SCENE_MODEL_GRID],
-          [box.right / SCENE_MODEL_GRID, box.bottom / SCENE_MODEL_GRID],
-        ],
+        mode: 'interactive',
+        prompts: {
+          foreground: [],
+          background: [],
+          box: [
+            [box.left / SCENE_MODEL_GRID, box.top / SCENE_MODEL_GRID],
+            [box.right / SCENE_MODEL_GRID, box.bottom / SCENE_MODEL_GRID],
+          ],
+        },
       }, signal).catch(() => null);
-      return response && response.requestId === requestId ? parseMasks(response, 'geometric', 'predicted-iou') : null;
+      return response && response.requestId === requestId ? parseMasks(response, 'interactive', 'predicted-iou') : null;
     },
     countGlassPanes: async (signal: AbortSignal) => detectGlassPaneBank(samSource, segmenter, signal),
   });

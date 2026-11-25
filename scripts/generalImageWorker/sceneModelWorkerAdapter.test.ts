@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels, bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { resolveMatte, SceneModelCache } from '@/lib/automation/generalImage/sceneModel';
 import {
+  SAM31_BACKEND,
   SAM31_CHECKPOINT_SHA256,
   SAM31_MODEL_ID,
   SAM31_VERSION,
@@ -52,6 +53,10 @@ describe('sceneModelWorkerAdapter', () => {
         mode: 'text',
         modelId: SAM31_MODEL_ID,
         checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: SAM31_BACKEND,
+        detectedCount: 2,
+        hasMore: false,
+        elapsedMs: { encode: 1, decode: 1 },
         masks: [
           {
             alpha8Base64: bytesToBase64(outsideSpill),

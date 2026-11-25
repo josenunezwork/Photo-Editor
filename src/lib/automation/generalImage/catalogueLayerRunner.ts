@@ -20,6 +20,8 @@ import type {
   Verdict,
 } from './layerProgramTypes';
 import { createLayerProgramRenderer, createLayerRenderCache } from './layerProgramRunner';
+import { DEFAULT_MATTE_BAND_PX, extractMatteCrop, resolveMatte as resolveL1Matte } from './matteExpr';
+import { runSource as runL1Source } from './sources/runSource';
 import { deriveChecks, sampleResolvedMatteBuffer } from './measuredVerification';
 import { rankCrops } from './criticCoverageKernel';
 import {
@@ -69,234 +71,51 @@ export class InMemoryLayerRenderCache implements LayerRenderCache {
   }
 }
 
-function dilateBinaryMask(mask: Uint8Array, width: number, height: number, px: number): Uint8Array {
-  const out = mask.slice();
-  const radius = Math.max(1, Math.min(64, Math.round(px)));
-  const temp = new Uint8Array(mask.length);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let peak = 0;
-      const x0 = Math.max(0, x - radius);
-      const x1 = Math.min(width - 1, x + radius);
-      for (let sx = x0; sx <= x1; sx++) {
-        const v = mask[y * width + sx]!;
-        if (v > peak) peak = v;
-        if (peak === 255) break;
-      }
-      temp[y * width + x] = peak;
-    }
-  }
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.max(0, y - radius);
-    const y1 = Math.min(height - 1, y + radius);
-    for (let x = 0; x < width; x++) {
-      let peak = 0;
-      for (let sy = y0; sy <= y1; sy++) {
-        const v = temp[sy * width + x]!;
-        if (v > peak) peak = v;
-        if (peak === 255) break;
-      }
-      out[y * width + x] = peak;
-    }
-  }
-  return out;
-}
-
-function boundaryBand(alpha: Uint8Array, width: number, height: number, px = 3): Uint8Array {
-  const dilated = dilateBinaryMask(alpha, width, height, px);
-  const band = new Uint8Array(alpha.length);
-  for (let i = 0; i < alpha.length; i++) {
-    band[i] = Math.max(0, dilated[i]! - alpha[i]!);
-  }
-  return band;
-}
-
-function computeMaskRoi(alpha: Uint8Array, width: number, height: number): PixelRect {
-  let minX = width;
-  let minY = height;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (alpha[y * width + x]! > 0) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-  if (maxX < minX || maxY < minY) return { x: 0, y: 0, width: 0, height: 0 };
-  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 };
-}
-
-function evaluateMatteExprFallback(
-  expr: MatteExpr,
-  atlas: PartAtlas,
-  grid: MatteGrid,
-  size: Size,
-): { readonly mask: Uint8Array; readonly reliable: boolean } {
-  const n = size.width * size.height;
-  if ('pick' in expr || 'part' in expr) {
-    if ('part' in expr && expr.part === 'full-frame') {
-      return { mask: new Uint8Array(n).fill(255), reliable: true };
-    }
-    const mask = atlas.getMask(expr, grid);
-    if (!mask) return { mask: new Uint8Array(n), reliable: false };
-    return { mask, reliable: atlas.isReliable(expr) };
-  }
-  if ('union' in expr) {
-    const out = new Uint8Array(n);
-    let reliable = true;
-    for (const child of expr.union) {
-      const res = evaluateMatteExprFallback(child, atlas, grid, size);
-      reliable = reliable && res.reliable;
-      for (let i = 0; i < n; i++) if (res.mask[i]! > out[i]!) out[i] = res.mask[i]!;
-    }
-    return { mask: out, reliable };
-  }
-  if ('intersect' in expr) {
-    const out = new Uint8Array(n).fill(255);
-    let reliable = true;
-    for (const child of expr.intersect) {
-      const res = evaluateMatteExprFallback(child, atlas, grid, size);
-      reliable = reliable && res.reliable;
-      for (let i = 0; i < n; i++) if (res.mask[i]! < out[i]!) out[i] = res.mask[i]!;
-    }
-    return { mask: out, reliable };
-  }
-  if ('minus' in expr) {
-    const left = evaluateMatteExprFallback(expr.minus[0], atlas, grid, size);
-    const right = evaluateMatteExprFallback(expr.minus[1], atlas, grid, size);
-    const out = new Uint8Array(n);
-    for (let i = 0; i < n; i++) out[i] = Math.max(0, left.mask[i]! - right.mask[i]!);
-    return { mask: out, reliable: left.reliable };
-  }
-  if ('ring' in expr) {
-    const inner = evaluateMatteExprFallback(expr.ring, atlas, grid, size);
-    return { mask: boundaryBand(inner.mask, size.width, size.height, expr.px), reliable: inner.reliable };
-  }
-  if ('holesOf' in expr) {
-    const inner = evaluateMatteExprFallback(expr.holesOf, atlas, grid, size);
-    // Exterior flood-fill identifies enclosed interior holes inside `inner`.
-    const { width, height } = size;
-    const ext = new Uint8Array(n);
-    const queue = new Int32Array(n);
-    let head = 0;
-    let tail = 0;
-    const seed = (idx: number) => {
-      if (inner.mask[idx]! < 128 && !ext[idx]) {
-        ext[idx] = 1;
-        queue[tail++] = idx;
-      }
-    };
-    for (let x = 0; x < width; x++) {
-      seed(x);
-      seed((height - 1) * width + x);
-    }
-    for (let y = 1; y < height - 1; y++) {
-      seed(y * width);
-      seed(y * width + width - 1);
-    }
-    while (head < tail) {
-      const i = queue[head++]!;
-      const x = i % width;
-      if (x > 0) seed(i - 1);
-      if (x < width - 1) seed(i + 1);
-      if (i >= width) seed(i - width);
-      if (i < n - width) seed(i + width);
-    }
-    const holes = new Uint8Array(n);
-    for (let i = 0; i < n; i++) if (inner.mask[i]! < 128 && !ext[i]) holes[i] = 255;
-    return { mask: holes, reliable: inner.reliable };
-  }
-  const inner = evaluateMatteExprFallback(expr.not, atlas, grid, size);
-  const out = new Uint8Array(n);
-  for (let i = 0; i < n; i++) out[i] = 255 - inner.mask[i]!;
-  return { mask: out, reliable: inner.reliable };
-}
-
-function resolveMatteFallback(
+function resolveCatalogueMatte(
   where: MatteExpr,
   protect: MatteExpr | undefined,
   atlas: PartAtlas,
   grid: MatteGrid,
 ): ResolvedMatte {
-  const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
-  const w = evaluateMatteExprFallback(where, atlas, grid, size);
-  const p = protect ? evaluateMatteExprFallback(protect, atlas, grid, size) : null;
-  const fullAlpha = new Uint8Array(size.width * size.height);
-  for (let i = 0; i < fullAlpha.length; i++) {
-    const sub = p ? p.mask[i]! : 0;
-    fullAlpha[i] = Math.max(0, Math.min(255, w.mask[i]! - sub));
+  const matte = resolveL1Matte(where, protect, atlas, grid);
+  const expectedRoiLen = matte.roi.width * matte.roi.height;
+  if (matte.alpha.length === expectedRoiLen && matte.band.length === expectedRoiLen) {
+    return matte;
   }
-  const roi = computeMaskRoi(fullAlpha, size.width, size.height);
-  if (roi.width === 0 || roi.height === 0) {
-    return { roi, alpha: new Uint8Array(0), band: new Uint8Array(0), reliable: w.reliable };
+  const gridSize = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+  if (matte.roi.width === 0 || matte.roi.height === 0) {
+    return Object.freeze({
+      roi: Object.freeze({ x: 0, y: 0, width: 0, height: 0 }),
+      alpha: new Uint8Array(0),
+      band: new Uint8Array(0),
+      reliable: matte.reliable,
+    });
   }
-  const fullBand = boundaryBand(fullAlpha, size.width, size.height, 4);
-  return {
-    roi,
-    alpha: sliceMask(fullAlpha, size.width, roi),
-    band: sliceMask(fullBand, size.width, roi),
-    reliable: w.reliable,
-  };
+  const pad = Math.max(DEFAULT_MATTE_BAND_PX, 12);
+  const x0 = Math.max(0, matte.roi.x - pad);
+  const y0 = Math.max(0, matte.roi.y - pad);
+  const x1 = Math.min(gridSize.width, matte.roi.x + matte.roi.width + pad);
+  const y1 = Math.min(gridSize.height, matte.roi.y + matte.roi.height + pad);
+  const paddedRoi = Object.freeze({ x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) });
+  const cropped = extractMatteCrop(matte, gridSize, paddedRoi);
+  return Object.freeze({
+    roi: paddedRoi,
+    alpha: cropped.alpha,
+    band: cropped.band,
+    reliable: matte.reliable,
+  });
 }
 
-function runSourceFallback(
+async function runCatalogueSource(
   source: Source,
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
   ring: Uint8Array,
-): RgbCrop {
+): Promise<RgbCrop> {
   if ('generative' in source) {
     throw new Error('Device-local catalogue runner refuses generative sources.');
   }
-  const out = rgbCrop.data.slice();
-  const n = rgbCrop.width * rgbCrop.height;
-  if ('fill' in source) {
-    if (source.fill === 'transparent') {
-      for (let i = 0; i < n; i++) {
-        if (alpha[i]! > 0) out[i * 4 + 3] = 0;
-      }
-      return { width: rgbCrop.width, height: rgbCrop.height, data: out, roi: rgbCrop.roi };
-    }
-    let fillRgb: Rgb;
-    if (source.fill === 'match-ring') {
-      const rs: number[] = [];
-      const gs: number[] = [];
-      const bs: number[] = [];
-      for (let i = 0; i < n; i++) {
-        if (ring[i]! >= 128 && alpha[i]! < 16) {
-          rs.push(rgbCrop.data[i * 4]!);
-          gs.push(rgbCrop.data[i * 4 + 1]!);
-          bs.push(rgbCrop.data[i * 4 + 2]!);
-        }
-      }
-      const med = (arr: number[]) => {
-        if (arr.length === 0) return 255;
-        arr.sort((a, b) => a - b);
-        return arr[arr.length >> 1]!;
-      };
-      fillRgb = [med(rs), med(gs), med(bs)];
-    } else {
-      fillRgb = source.fill;
-    }
-    for (let i = 0; i < n; i++) {
-      if (alpha[i]! > 0) {
-        out[i * 4] = fillRgb[0];
-        out[i * 4 + 1] = fillRgb[1];
-        out[i * 4 + 2] = fillRgb[2];
-        out[i * 4 + 3] = 255;
-      }
-    }
-    return { width: rgbCrop.width, height: rgbCrop.height, data: out, roi: rgbCrop.roi };
-  }
-  if ('inpaint' in source) {
-    // Thin fallback donor/lama fill uses ring median when the dedicated solver module is not yet merged.
-    return runSourceFallback({ fill: 'match-ring' }, rgbCrop, alpha, ring);
-  }
-  return { width: rgbCrop.width, height: rgbCrop.height, data: out, roi: rgbCrop.roi };
+  return await runL1Source(source, rgbCrop, alpha, ring);
 }
 
 function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array {
@@ -415,6 +234,9 @@ export function buildCataloguePartAtlas(
     getMask(ref: PartRef, _grid: MatteGrid, roi?: PixelRect): Uint8Array | null {
       const key = 'part' in ref ? ref.part : parts[ref.pick - 1];
       if (!key) return null;
+      if (key === 'full-frame') {
+        return new Uint8Array(roi ? roi.width * roi.height : n).fill(255);
+      }
       const entry = masks.get(key);
       if (!entry) return null;
       return roi ? sliceMask(entry.mask, size.width, roi) : entry.mask;
@@ -422,6 +244,7 @@ export function buildCataloguePartAtlas(
     isReliable(ref: PartRef): boolean {
       const key = 'part' in ref ? ref.part : parts[ref.pick - 1];
       if (!key) return false;
+      if (key === 'full-frame') return true;
       return masks.get(key)?.reliable ?? false;
     },
     listPicks: () => picks,
@@ -430,12 +253,12 @@ export function buildCataloguePartAtlas(
 }
 
 /**
- * Runtime ports wiring the merged L2 renderer (`createLayerProgramRenderer`) and L3 verification
- * (`deriveChecks`, `rankCrops`) alongside fallback L1 matte/source adapters until L1 finishes.
+ * Runtime ports wiring the LayerProgram matte resolver (`resolveMatte`), device Source registry
+ * (`runSource`), renderer (`createLayerProgramRenderer`), and verification (`deriveChecks`, `rankCrops`).
  */
 export function createFallbackCataloguePorts(tier: RoleProgramRuntimeTier = 'browser-only'): LayerProgramCataloguePorts {
-  const resolveMatte = resolveMatteFallback;
-  const runSource = runSourceFallback;
+  const resolveMatte = resolveCatalogueMatte;
+  const runSource = runCatalogueSource;
 
   const render = async (
     program: LayerProgram,

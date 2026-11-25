@@ -69,7 +69,7 @@ export function matchesJsonSchema(value: unknown, schema: unknown): boolean {
   }
 }
 
-const DEFAULT_WIRE_SCENE: LayerProgramWireScene = Object.freeze({
+const DEFAULT_WIRE_SCENE: LayerProgramWireScene = Object.freeze<LayerProgramWireScene>({
   native: { width: 1200, height: 900 },
   working: { width: 1200, height: 900 },
   backdrop: 'plain',
