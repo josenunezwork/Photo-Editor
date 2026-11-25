@@ -2825,15 +2825,25 @@ export function createGeneralImageTaskController(
       const effectiveCanonicalKey = captured.canonicalRegionKey ?? lastGenerativeEngineCanonicalKey;
       const hasAreaScope = Boolean(effectiveAreaMask || captured.areaEdit || effectiveCanonicalKey);
       const candidateAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
-      const issuedFrameKeep =
-        captured.binding && (execution.reframeFrame !== null || execution.retainedAdjustments.length > 0)
-          ? issueLayerProgramFrameKeep({
-              binding: captured.binding,
-              sourcePixels: source,
-              execution,
-              nativeSize,
-            })
-          : null;
+      const needsNativePatchDetail =
+        execution.retainedPatches.some(patch => patch.detail !== 'none')
+        && !userMask
+        && !captured.areaEdit
+        && !captured.canonicalRegionKey
+        && (nativeSize.width > source.width || nativeSize.height > source.height);
+      const canIssueLayerProgramKeep =
+        Boolean(captured.binding)
+        && (execution.reframeFrame !== null
+          || needsNativePatchDetail
+          || (!hasAreaScope && (execution.retainedAdjustments.length > 0 || execution.retainedPatches.length > 0)));
+      const issuedFrameKeep = canIssueLayerProgramKeep
+        ? issueLayerProgramFrameKeep({
+            binding: captured.binding!,
+            sourcePixels: source,
+            execution,
+            nativeSize,
+          })
+        : null;
       const candidate: GeneralImageCandidate = Object.freeze({
         id: candidateId,
         layerProgram: true as const,
@@ -4524,7 +4534,10 @@ export function createGeneralImageTaskController(
         }
         if (result.status === 'published') {
           const publishedForm =
-            candidate.composition === undefined && candidate.nativeAdjustmentStep === undefined && !frame?.operationRaster?.maskedTone
+            candidate.composition === undefined
+            && candidate.nativeAdjustmentStep === undefined
+            && !frame?.operationRaster?.maskedTone
+            && !(frame?.operationRaster?.adjustments?.length)
               ? form
               : result.form;
           const ids = acceptedByHuman ? candidate.requirementIds : candidate.metRequirementIds;
