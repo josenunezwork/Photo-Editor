@@ -125,6 +125,8 @@ export function localFrameProductMatte(facts: LocalPhotoFrameFacts, sourceSize: 
   return measureLocalFrameSubject(facts, sourceSize).matte;
 }
 
+const MAX_LOCAL_FRAME_ENLARGEMENT = 4;
+
 export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts) {
   const { working, refractiveTrimap, sourceAlphaCutout } = facts;
   const sourceSize = { width: sourceImage.width, height: sourceImage.height };
@@ -148,12 +150,31 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   const extent = separated && primary && request.background?.kind !== 'transparent' ? wholeProductBounds(primary, working) : null;
   const nativeScale = Math.min(native.width / sourceSize.width * output.width / requestedSize.width,
     native.height / sourceSize.height * output.height / requestedSize.height);
+  // Honour explicit margin/padding targets up to 4x native scale so smaller product photos fill the
+  // requested frame; requests without an explicit margin stay at 1:1 native scale.
+  const explicitMargin = request.margin !== null || request.marginPixels !== null;
+  const maxScale = explicitMargin ? nativeScale * MAX_LOCAL_FRAME_ENLARGEMENT : nativeScale;
   // Leave room for the asymmetric shadow around the product's centre.
   const shadowScale = placement && extent ? Math.min(
     output.width / (2 * Math.max(centerX - extent.x * sourceSize.width / working.width, (extent.x + extent.width) * sourceSize.width / working.width - centerX)),
     output.height / (2 * Math.max(centerY - extent.y * sourceSize.height / working.height, (extent.y + extent.height) * sourceSize.height / working.height - centerY))) : Infinity;
-  const scale = Math.min(idealScale, nativeScale, shadowScale);
-  const transform = parseGeneralImageFrameTransform({ source: sourceSize, output, centerX, centerY, scale, rotation: 0 });
+  const scale = Math.min(idealScale, maxScale, shadowScale);
+  // At unit render scale, snap translation to integer pixels so resampleFramingRgba copies pixels byte-exact
+  // instead of half-pixel softening fine metal grain and small lettering.
+  let snappedCenterX = centerX;
+  let snappedCenterY = centerY;
+  if (Math.abs(scale / nativeScale - 1) < 1e-6) {
+    if (Math.abs(scale - 1) < 1e-6) {
+      snappedCenterX = Math.max(0, Math.min(sourceSize.width, output.width / 2 - Math.round(output.width / 2 - centerX)));
+      snappedCenterY = Math.max(0, Math.min(sourceSize.height, output.height / 2 - Math.round(output.height / 2 - centerY)));
+    } else {
+      const ratioX = native.width / sourceSize.width;
+      const ratioY = native.height / sourceSize.height;
+      snappedCenterX = Math.max(0, Math.min(sourceSize.width, (requestedSize.width / 2 - Math.round(requestedSize.width / 2 - centerX * ratioX)) / ratioX));
+      snappedCenterY = Math.max(0, Math.min(sourceSize.height, (requestedSize.height / 2 - Math.round(requestedSize.height / 2 - centerY * ratioY)) / ratioY));
+    }
+  }
+  const transform = parseGeneralImageFrameTransform({ source: sourceSize, output, centerX: snappedCenterX, centerY: snappedCenterY, scale, rotation: 0 });
   if (!transform) return null;
   const padding = !request.background && border ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)] as const
     : !request.background && !sourceAlphaCutout ? (sweep ?? estimateStudioSweepField(working))?.borderRgb ?? null : null;

@@ -97,6 +97,55 @@ it('keeps an enlarged canvas at the requested size without enlarging the source 
   expect(draft.frame.transform.scale).toBe(1);
 });
 
+it('scales up to 4x native pixels when an explicit margin is requested and caps beyond 4x', () => {
+  const photo = studio(0, 0);
+  const facts = { matte: photo.alpha, workingAlpha: photo.alpha, working: photo, refractiveTrimap: false, sourceAlphaCutout: false };
+  // Product height is 90 px; 10% margin on 300x300 asks for 240 px height (scale ~2.667 <= 4).
+  const scaled = executeLocalPhotoFrame(readLocalFrameRequest('Make it 300 × 300 on white with 10% margins.')!, photo, photo, facts)!;
+  expect(scaled.frame.transform.scale).toBeCloseTo(240 / 90, 4);
+  expect(scaled.measured).toContain('subject-fill');
+  const margins = measureGeneralImageFramingMargins(photo.alpha, scaled.frame.transform);
+  expect(Math.abs(margins.topMargin! - 30)).toBeLessThanOrEqual(2);
+  expect(Math.abs(margins.bottomMargin! - 30)).toBeLessThanOrEqual(2);
+  // Requesting 10% margin on 600x600 would need 480/90 = 5.33x; capped at 4x native scale.
+  const capped = executeLocalPhotoFrame(readLocalFrameRequest('Make it 600 × 600 on white with 10% margins.')!, photo, photo, facts)!;
+  expect(capped.frame.transform.scale).toBeCloseTo(4, 4);
+  expect(capped.measured).not.toContain('subject-fill');
+});
+
+it('snaps unit-scale translation to integer pixels so fine texture copies byte-exact without sub-pixel softening', () => {
+  const width = 200, height = 200;
+  const data = new Uint8Array(width * height * 4).fill(255);
+  const alpha = new Uint8Array(width * height);
+  // Odd-width product (width 151, height 150) has fractional centerX = 95.5 -> translateX = +4.5 without snapping.
+  for (let y = 25; y < 175; y++) {
+    for (let x = 20; x < 171; x++) {
+      const i = y * width + x;
+      alpha[i] = 255;
+      const stripe = (x + y) % 2 === 0 ? 40 : 210;
+      data.set([stripe, stripe, stripe, 255], i * 4);
+    }
+  }
+  const photo = { width, height, data };
+  const draft = executeLocalPhotoFrame(readLocalFrameRequest('Extend the background to fill a square. Make it 200 × 200.')!, photo, photo, {
+    matte: alpha, workingAlpha: alpha, working: photo, refractiveTrimap: false, sourceAlphaCutout: false,
+  })!;
+  const { transform } = draft.frame;
+  expect(transform.scale).toBe(1);
+  const tx = transform.output.width / 2 - transform.centerX;
+  const ty = transform.output.height / 2 - transform.centerY;
+  expect(Number.isInteger(tx)).toBe(true);
+  expect(Number.isInteger(ty)).toBe(true);
+  // Verify alternating 40/210 stripes survive byte-exact inside the translated product interior.
+  for (let y = 35; y < 165; y += 5) {
+    for (let x = 30; x < 160; x += 5) {
+      const srcOff = (y * width + x) * 4;
+      const dstOff = ((y + ty) * width + (x + tx)) * 4;
+      expect(draft.rgba.slice(dstOff, dstOff + 4)).toEqual(data.slice(srcOff, srcOff + 4));
+    }
+  }
+});
+
 it('integrates the destination footprint without averaging text strokes into adjacent pixels', () => {
   const data = new Uint8Array(8 * 4 * 4).fill(255);
   for (let y = 0; y < 4; y++) for (let x = 2; x < 4; x++) {
