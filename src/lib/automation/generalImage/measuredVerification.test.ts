@@ -307,4 +307,70 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     expect(wrongPreview.fastFailed).toBe(true);
     expect(wrongPreview.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
   });
+
+  it('enforces userPermissionMask independently of layer mattes and checks pre/post stages on reframed programs', () => {
+    const before = solidRaster(64, 64, [120, 130, 140]);
+    const wholeMatte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width: 64, height: 64 },
+      alpha: new Uint8Array(64 * 64).fill(255),
+      band: new Uint8Array(64 * 64),
+      reliable: true,
+    };
+    const userPerm = new Uint8Array(64 * 64);
+    for (let y = 8; y < 24; y += 1) for (let x = 8; x < 24; x += 1) userPerm[y * 64 + x] = 255;
+
+    // Mutate pixel (40, 40) inside wholeMatte but OUTSIDE userPermissionMask -> must fail outside-matte-exact!
+    const afterLeak = solidRaster(64, 64, [120, 130, 140]);
+    for (let y = 10; y < 20; y += 1) for (let x = 10; x < 20; x += 1) afterLeak.data[(y * 64 + x) * 4] = 200;
+    afterLeak.data[(40 * 64 + 40) * 4] = 210;
+
+    const prog = makeProgram({
+      pre: [{ id: 'p1', kind: 'patch', where: { part: 'whole-photo' }, source: { fill: [200, 130, 140] }, detail: 'none' }],
+    });
+    const permFail = evaluateProgramMeasuredChecks({
+      program: prog,
+      before,
+      after: afterLeak,
+      mattes: [{ layerId: 'p1', matte: wholeMatte }],
+      userPermissionMask: { alpha: userPerm, size: { width: 64, height: 64 } },
+    });
+    expect(permFail.fastFailed).toBe(true);
+    expect(permFail.failedCheckIds).toContain('p1:outside-matte-exact');
+
+    // Compound reframed program: pre layer skipped (preReframe identical to before) + post outside-matte leak must BOTH be caught!
+    const badgeMatte: ResolvedMatte = {
+      roi: { x: 40, y: 40, width: 16, height: 16 },
+      alpha: new Uint8Array(16 * 16).fill(255),
+      band: new Uint8Array(16 * 16),
+      reliable: true,
+    };
+    const postMatte: ResolvedMatte = {
+      roi: { x: 10, y: 10, width: 20, height: 20 },
+      alpha: new Uint8Array(20 * 20).fill(255),
+      band: new Uint8Array(20 * 20),
+      reliable: true,
+    };
+    const postReframe = solidRaster(100, 100, [255, 255, 255]);
+    const finalWithPostLeak = solidRaster(100, 100, [255, 255, 255]);
+    for (let y = 10; y < 30; y += 1) for (let x = 10; x < 30; x += 1) finalWithPostLeak.data[(y * 100 + x) * 4] = 180;
+    finalWithPostLeak.data[(85 * 100 + 85) * 4] = 10; // Outside postMatte!
+
+    const compoundProg = makeProgram({
+      pre: [{ id: 'pre-badge', kind: 'patch', where: { part: 'badge' }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: { kind: 'frame', width: 100, height: 100, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] },
+      post: [{ id: 'post-tone', kind: 'adjust', where: { part: 'subject' }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } }],
+    });
+    const compoundFail = evaluateProgramMeasuredChecks({
+      program: compoundProg,
+      before,
+      preReframe: solidRaster(64, 64, [120, 130, 140]), // pre-badge skipped!
+      postReframe,
+      after: finalWithPostLeak,
+      mattes: [{ layerId: 'pre-badge', matte: badgeMatte }],
+      postMattes: [{ layerId: 'post-tone', matte: postMatte }],
+    });
+    expect(compoundFail.fastFailed).toBe(true);
+    expect(compoundFail.failedCheckIds).toContain('pre-badge:effect-present');
+    expect(compoundFail.failedCheckIds).toContain('post-tone:outside-matte-exact');
+  });
 });

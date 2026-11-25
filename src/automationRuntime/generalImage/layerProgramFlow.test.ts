@@ -470,4 +470,100 @@ describe('runLayerProgramFlow', () => {
       expect(outcome.execution.raster.height).toBeLessThan(2400);
     }
   });
+
+  it('catches person-mask violations and skipped pre-layers on compound reframed programs during flow execution', async () => {
+    // 1. Person mask present in scene/atlas: mutating pixels over the person triggers person-protected fast-fail.
+    const source = makeSolidRaster(64, 64, 220, 220, 220);
+    const personMask = makeBoxMask(64, 64, 8, 8, 28, 28);
+    const editMask = makeBoxMask(64, 64, 16, 16, 40, 40); // overlaps personMask!
+    const sceneWithPerson: LayerProgramWireScene = {
+      ...baseScene,
+      parts: [
+        ...baseScene.parts,
+        { pick: 3, id: 'person:0', kind: 'person', label: 'Person', box: { left: 1250, top: 1250, right: 4375, bottom: 4375 }, reliable: true },
+      ],
+    };
+    const atlas = makeAtlas(64, 64, { badge: editMask, 'person:0': personMask }, { 2: editMask, 3: personMask });
+    const personVerdicts: Verdict[] = [];
+    const personOutcome = await runLayerProgramFlow({
+      programId: 'prog-person-guard',
+      sourceSha256: 'c'.repeat(64),
+      workingSource: source,
+      scene: sceneWithPerson,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      onVerdict: v => { personVerdicts.push(v); },
+      propose: async ctx => {
+        if (ctx.mode === 'plan') {
+          return {
+            kind: 'layer-program-plan',
+            intent: [{ id: 'i-1', say: 'Fill badge area.', layerId: 'l-1' }],
+            queries: [],
+            pre: [{ id: 'l-1', kind: 'patch', where: { pick: 2 }, source: { fill: [40, 80, 160] }, detail: 'none' }],
+            reframe: null,
+            post: [],
+            summary: 'Fill badge.',
+          };
+        }
+        return { kind: 'layer-program-cannot-meet', layerId: 'l-1', reason: 'Overlaps person.', deliverBestDraft: false, summary: 'Overlaps person.' };
+      },
+    });
+    expect(personVerdicts.some(v => v.doubts.some(d => d.primitive === 'protected-detail' && d.gating && /person mask/i.test(d.note)))).toBe(true);
+    expect(personOutcome.status).toBe('cannot-meet');
+
+    // 2. Compound reframed program where pre layer is a no-op (same colour as source) must fast-fail effect-present!
+    const compoundVerdicts: Verdict[] = [];
+    const compoundSource = paintBox(makeSolidRaster(64, 64, 255, 255, 255), 16, 16, 48, 48, 40, 80, 120);
+    const compoundAtlas = makeAtlas(
+      64,
+      64,
+      { subject: makeBoxMask(64, 64, 16, 16, 48, 48), badge: makeBoxMask(64, 64, 50, 50, 62, 62) },
+      { 1: makeBoxMask(64, 64, 16, 16, 48, 48), 2: makeBoxMask(64, 64, 50, 50, 62, 62) },
+    );
+    await runLayerProgramFlow({
+      programId: 'prog-compound-noop',
+      sourceSha256: 'd'.repeat(64),
+      workingSource: compoundSource,
+      scene: baseScene,
+      atlas: compoundAtlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      onVerdict: v => { compoundVerdicts.push(v); },
+      propose: async ctx => {
+        if (ctx.mode === 'plan') {
+          return {
+            kind: 'layer-program-plan',
+            intent: [
+              { id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' },
+              { id: 'i-2', say: 'Frame 100x100.', layerId: '__reframe__' },
+            ],
+            queries: [],
+            pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: [255, 255, 255] }, detail: 'none' }],
+            reframe: { kind: 'frame', width: 100, height: 100, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255], subject: { pick: 1 } },
+            post: [],
+            summary: 'Remove badge and frame.',
+          };
+        }
+        return { kind: 'layer-program-cannot-meet', layerId: 'l-badge', reason: 'No change in badge.', deliverBestDraft: true, summary: 'No change.' };
+      },
+    });
+    expect(compoundVerdicts.some(v => v.doubts.some(d => d.layerId === 'l-badge' && d.primitive === 'edit-effect' && d.gating))).toBe(true);
+  });
 });

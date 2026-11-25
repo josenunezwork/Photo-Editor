@@ -229,6 +229,7 @@ export interface GeneralImageTaskControllerOptions {
       source: GeneralImageAsset,
       nativeSize: Readonly<{ width: number; height: number }>,
     ) => Promise<Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }>> | Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }>;
+    readonly personMask?: Uint8Array | null;
   }>;
 }
 
@@ -2979,6 +2980,33 @@ export function createGeneralImageTaskController(
       return candidate;
     };
 
+    const resolveSessionPersonMask = (): Uint8Array | null => {
+      const total = source.width * source.height;
+      let union: Uint8Array | null = null;
+      const merge = (mask: Uint8Array | null | undefined) => {
+        if (!mask || mask.length !== total) return;
+        for (let i = 0; i < total; i += 1) {
+          if (mask[i]! > 0) {
+            if (!union) union = new Uint8Array(total);
+            union[i] = 255;
+          }
+        }
+      };
+      merge(options.layerProgramHooks?.personMask);
+      if (activeSession.sceneModel) {
+        for (const personPart of activeSession.sceneModel.getPartsByKind('person')) {
+          merge(personPart.mask.resolveWorkingMask());
+        }
+      }
+      for (const part of activeSession.scene.parts) {
+        if (part.kind === 'person') {
+          merge(activeSession.atlas.getMask({ part: part.id }, 'working'));
+          if (part.pick !== undefined) merge(activeSession.atlas.getMask({ pick: part.pick }, 'working'));
+        }
+      }
+      return union;
+    };
+
     let flowOutcome;
     try {
       flowOutcome = await runLayerProgramFlow({
@@ -2992,6 +3020,8 @@ export function createGeneralImageTaskController(
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService,
         userPermissionMask,
+        personMask: resolveSessionPersonMask(),
+        resolvePersonMask: resolveSessionPersonMask,
         existingProgram: activeSession.program,
         steerDirection,
         steerEpoch: flowEpoch,

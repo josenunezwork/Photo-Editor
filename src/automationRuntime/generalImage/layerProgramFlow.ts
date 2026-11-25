@@ -132,6 +132,8 @@ export interface LayerProgramFlowInput {
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly personMask?: Uint8Array | null;
+  /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
+  readonly resolvePersonMask?: () => Uint8Array | null;
   /** Optional existing program when resuming from grounding or applying a follow-up steer. */
   readonly existingProgram?: LayerProgram | null;
   /** Optional follow-up steer text applied as a 0-token parametric diff or 1-call model diff. */
@@ -201,15 +203,119 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
   };
 }
 
-function resolveAllProgramMattes(
+function matteExprTargetsPerson(
+  expr: import('@/lib/automation/generalImage/layerProgramTypes').MatteExpr,
+  personPartIds: ReadonlySet<string>,
+  personPicks: ReadonlySet<number>,
+): boolean {
+  if ('part' in expr) return personPartIds.has(expr.part);
+  if ('pick' in expr) return personPicks.has(expr.pick);
+  if ('union' in expr) return expr.union.some(child => matteExprTargetsPerson(child, personPartIds, personPicks));
+  if ('intersect' in expr) return expr.intersect.some(child => matteExprTargetsPerson(child, personPartIds, personPicks));
+  if ('minus' in expr) return matteExprTargetsPerson(expr.minus[0], personPartIds, personPicks);
+  if ('ring' in expr) return matteExprTargetsPerson(expr.ring, personPartIds, personPicks);
+  if ('holesOf' in expr) return matteExprTargetsPerson(expr.holesOf, personPartIds, personPicks);
+  if ('not' in expr) return false;
+  return false;
+}
+
+function clampResolvedMatteToUserMask(
+  matte: ResolvedMatte,
+  gridSize: Size,
+  userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
+): ResolvedMatte {
+  const alphaCopy = matte.alpha.slice();
+  const bandCopy = matte.band.slice();
+  if (
+    !userPermissionMask
+    || userPermissionMask.size.width !== gridSize.width
+    || userPermissionMask.size.height !== gridSize.height
+    || userPermissionMask.alpha.length !== gridSize.width * gridSize.height
+  ) {
+    return Object.freeze({ roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, reliable: matte.reliable });
+  }
+  const fullGridLen = gridSize.width * gridSize.height;
+  if (alphaCopy.length === fullGridLen) {
+    for (let i = 0; i < fullGridLen; i += 1) {
+      const limit = userPermissionMask.alpha[i] ?? 0;
+      if (alphaCopy[i]! > limit) alphaCopy[i] = limit;
+    }
+  } else if (alphaCopy.length === matte.roi.width * matte.roi.height) {
+    for (let ry = 0; ry < matte.roi.height; ry += 1) {
+      const dstRow = (matte.roi.y + ry) * gridSize.width + matte.roi.x;
+      const srcRow = ry * matte.roi.width;
+      for (let rx = 0; rx < matte.roi.width; rx += 1) {
+        const limit = userPermissionMask.alpha[dstRow + rx] ?? 0;
+        if (alphaCopy[srcRow + rx]! > limit) alphaCopy[srcRow + rx] = limit;
+      }
+    }
+  }
+  return Object.freeze({ roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, reliable: matte.reliable });
+}
+
+function resolveEffectivePersonMask(
   program: LayerProgram,
+  scene: LayerProgramWireScene,
   atlas: PartAtlas,
-  resolveMatte: ResolveMatteFn,
+  basePersonMask?: Uint8Array | null,
+  resolveDynamicPersonMask?: () => Uint8Array | null,
+): Uint8Array | null {
+  const total = atlas.workingSize.width * atlas.workingSize.height;
+  let union: Uint8Array | null = null;
+  const merge = (mask: Uint8Array | null | undefined) => {
+    if (!mask || mask.length !== total) return;
+    for (let i = 0; i < total; i += 1) {
+      if (mask[i]! > 0) {
+        if (!union) union = new Uint8Array(total);
+        union[i] = 255;
+      }
+    }
+  };
+  merge(basePersonMask);
+  merge(resolveDynamicPersonMask?.());
+  for (const part of scene.parts) {
+    if (part.kind === 'person') {
+      merge(atlas.getMask({ part: part.id }, 'working'));
+      if (part.pick !== undefined) merge(atlas.getMask({ pick: part.pick }, 'working'));
+    }
+  }
+  for (const query of program.queries) {
+    if (query.query.kind === 'auto-people') {
+      merge(atlas.getMask({ part: query.id }, 'working'));
+    }
+  }
+  for (const partId of atlas.listParts()) {
+    if (partId === 'auto-people' || partId === 'people' || partId.startsWith('person:')) {
+      merge(atlas.getMask({ part: partId }, 'working'));
+    }
+  }
+  return union;
+}
+
+function resolveVerificationMattes(
+  program: LayerProgram,
+  layers: readonly import('@/lib/automation/generalImage/layerProgramTypes').Layer[],
+  scene: LayerProgramWireScene,
+  atlas: PartAtlas,
+  resolveVerificationMatte: ResolveMatteFn,
+  userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
 ): readonly ProgramMeasuredLayerInput[] {
+  const personPartIds = new Set<string>(
+    scene.parts.filter(part => part.kind === 'person').map(part => part.id),
+  );
+  const personPicks = new Set<number>(
+    scene.parts.filter((part): part is typeof part & { readonly pick: number } => part.kind === 'person' && part.pick !== undefined).map(part => part.pick),
+  );
+  for (const query of program.queries) {
+    if (query.query.kind === 'auto-people') personPartIds.add(query.id);
+  }
   const entries: ProgramMeasuredLayerInput[] = [];
-  for (const layer of [...program.pre, ...program.post]) {
-    const matte: ResolvedMatte = resolveMatte(layer.where, layer.protect, atlas, 'working');
-    entries.push(Object.freeze({ layerId: layer.id, matte }));
+  for (const layer of layers) {
+    // Evaluate fresh from the immutable atlas and clone alpha so verification is independent of runner clamp buffers.
+    const rawMatte: ResolvedMatte = resolveVerificationMatte(layer.where, layer.protect, atlas, 'working');
+    const matte = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
+    const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
+    entries.push(Object.freeze({ layerId: layer.id, matte, targetsPerson }));
   }
   return Object.freeze(entries);
 }
@@ -269,7 +375,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     onDraftArrived,
     onVerdict,
   } = input;
-  const resolveMatte = adaptResolveMatteForRunner(input.resolveMatte ?? defaultResolveMatte);
+  const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
+  const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
+  // Verification resolves independently from the source atlas via the unadapted base evaluator (cloned per check)
+  // rather than reusing the runner's clamped ROI buffer.
+  const verifyResolveMatte = baseResolveMatte;
   const runSource = input.runSource ?? defaultRunSource;
   const cache = input.cache ?? createLayerRenderCache();
   const rankCropsFn = input.rankCrops ?? rankCrops;
@@ -526,14 +636,36 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return renderHalted ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
     }
 
-    const mattes = resolveAllProgramMattes(activeProgram, atlas, resolveMatte);
+    const preVerifyLayers = activeProgram.reframe !== null ? activeProgram.pre : [...activeProgram.pre, ...activeProgram.post];
+    const mattes = resolveVerificationMattes(
+      activeProgram,
+      preVerifyLayers,
+      scene,
+      atlas,
+      verifyResolveMatte,
+      userPermissionMask,
+    );
+    const postMattes = activeProgram.reframe !== null && activeProgram.post.length > 0
+      ? resolveVerificationMattes(activeProgram, activeProgram.post, scene, atlas, verifyResolveMatte, null)
+      : Object.freeze([]);
+    const effectivePersonMask = resolveEffectivePersonMask(
+      activeProgram,
+      scene,
+      atlas,
+      personMask,
+      input.resolvePersonMask,
+    );
     const measured = evaluateProgramMeasuredChecks({
       program: activeProgram,
       before: workingSource,
       after: execution.raster,
+      preReframe: execution.preReframeRaster ?? null,
+      postReframe: execution.postReframeRaster ?? null,
       mattes,
+      postMattes,
+      userPermissionMask,
       requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
-      personMask,
+      personMask: effectivePersonMask,
     });
     // Ensure custom deriveChecks overrides are respected if supplied.
     const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
