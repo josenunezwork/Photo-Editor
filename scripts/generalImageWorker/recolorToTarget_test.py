@@ -932,6 +932,116 @@ class RecolorToTarget(unittest.TestCase):
         self.assertTrue((res["pixels"][hole] == image[hole]).all(), "real white hole must stay untouched")
         self.assertEqual(res["measurements"]["whiteHolesExcluded"], int(hole.sum()))
 
+    def test_guided_rim_matting_removes_jagged_gray_protrusions_on_near_neutral_paint(self):
+        # Warm-grey painted panel (C* ~ 1.8) with two recessed silver handles and 2-px neutral-chroma paint
+        # lobes (matching the flat paint lightness) immediately bordering each handle rim.
+        h, w = 170, 250
+        image = np.full((h, w, 4), 255, np.uint8)
+        panel = np.zeros((h, w), bool)
+        panel[10:160, 10:240] = True
+        image[panel, :3] = (176, 174, 169)
+        cores = np.zeros((h, w), bool)
+        paint_lobes = np.zeros((h, w), bool)
+        for x0 in (55, 155):
+            # Recessed silver handle with bright specular top bevel and dark inner recess.
+            handle = image[54:94, x0:x0 + 26, :3]
+            handle[:] = 136
+            handle[:3, :] = 228
+            handle[-3:, :] = 48
+            handle[:, :2] = 52
+            handle[:, -2:] = 112
+            handle[7:15, 7:17] = 28
+            handle[30:35, 3:-3] = 236
+            cores[60:88, x0 + 5:x0 + 21] = True
+            # 2-px neutral-chroma JPEG-like flat paint lobe right next to the handle rim (same lightness as paint).
+            paint_lobes[66:78, x0 + 26:x0 + 28] = True
+            image[66:78, x0 + 26:x0 + 28, :3] = (174, 174, 174)
+        res = recolor(image, panel, (24, 52, 108))
+        out = res["pixels"]
+        np.testing.assert_array_equal(out[cores], image[cores])
+        lobe_diff = out[paint_lobes, 2].astype(np.int16) - out[paint_lobes, 0].astype(np.int16)
+        self.assertGreater(float(lobe_diff.min()), 45.0, "flat near-neutral paint next to a handle rim must not remain as a gray tab")
+
+    def test_auto_protects_isolated_lock_on_achromatic_paint_without_fragmenting_continuous_hinge(self):
+        # Pure achromatic grey steel door (C* = 0) with a compact round chrome lock (with a keyhole notch in the mask)
+        # and a full-height vertical piano hinge along the right edge.
+        h, w = 220, 220
+        image = np.full((h, w, 4), 255, np.uint8)
+        door = np.zeros((h, w), bool)
+        door[10:210, 15:205] = True
+        image[door, :3] = (145, 145, 145)
+        yy, xx = np.mgrid[:h, :w]
+        dist = np.hypot(yy - 110, xx - 65)
+        lock = dist <= 15.0
+        image[lock, :3] = 128
+        image[(dist >= 12.5) & (dist <= 15.0), :3] = 35
+        image[(dist >= 9.0) & (dist < 12.5) & (yy < 110), :3] = 235
+        image[(dist <= 4.0) & (yy > 110), :3] = 24
+        image[(dist <= 3.0) & (yy <= 110), :3] = 245
+        # Continuous full-height piano hinge along x=182..192 with alternating bright/dark knuckle seams.
+        for y0 in range(14, 206, 16):
+            image[y0:y0 + 16, 182:192, :3] = 152
+            image[y0:y0 + 2, 182:192, :3] = 34
+            image[y0 + 4:y0 + 7, 184:190, :3] = 236
+            image[y0 + 14:y0 + 16, 182:192, :3] = 42
+        # Simulate a SAM mask with a tiny hole over the dark keyhole/glint inside the lock.
+        sam = door.copy()
+        sam[(dist <= 3.0)] = False
+        res = recolor(image, sam, (86, 107, 121))
+        out_lab = lab(res["pixels"][..., :3])
+        lock_core = dist <= 11.0
+        self.assertLess(float(np.median(np.hypot(out_lab[lock_core, 1], out_lab[lock_core, 2]))), 2.5, "isolated round chrome lock must stay neutral silver")
+        # Paint ring 3-6 px outside the lock must be cleanly recoloured with no uneven gray halo.
+        around_lock = (dist >= 18.0) & (dist <= 22.0)
+        around_b_minus_r = res["pixels"][around_lock, 2].astype(np.int16) - res["pixels"][around_lock, 0].astype(np.int16)
+        self.assertGreater(float(np.percentile(around_b_minus_r, 10)), 20.0, "paint around the lock must be evenly recoloured")
+        # Continuous hinge must be consistently recoloured without choppy gray fragments.
+        hinge = np.zeros((h, w), bool)
+        hinge[20:200, 182:192] = True
+        hinge_c = np.hypot(out_lab[hinge, 1], out_lab[hinge, 2])
+        self.assertGreater(float(np.percentile(hinge_c, 20)), 4.0, "continuous hinge must not be chopped into isolated gray blobs")
+
+    def test_reclaims_bright_specular_chrome_bezel_and_recolours_thin_painted_specular_seam(self):
+        # Bright tan panel on studio-white carrying a bright chrome handle bezel (L* > 92),
+        # a 2x110 px painted specular door-lip crease omitted from the mask, a 6x6 white hole, and a white label.
+        h, w = 180, 240
+        image = np.full((h, w, 4), 255, np.uint8)
+        panel = np.zeros((h, w), bool)
+        panel[10:170, 14:226] = True
+        image[panel, :3] = (218, 198, 165)
+        # Bright chrome handle whose 3-px outer bezel sits in white_bg luminance range (L* ~ 94, C* ~ 0).
+        handle = np.zeros((h, w), bool)
+        handle[36:78, 45:71] = True
+        image[36:78, 45:71, :3] = (238, 238, 238)
+        image[39:75, 48:68, :3] = (165, 165, 165)
+        image[44:52, 53:62, :3] = (32, 32, 32)
+        image[67:72, 49:67, :3] = (242, 242, 242)
+        # Thin 2x110 px bright specular highlight along a painted door lip (omitted from SAM mask).
+        seam = np.zeros((h, w), bool)
+        seam[130:132, 40:150] = True
+        image[seam, :3] = (249, 246, 240)
+        # Compact 6x6 studio-white perforation hole (must stay pure white).
+        hole = np.zeros((h, w), bool)
+        hole[45:51, 155:161] = True
+        image[hole, :3] = (255, 255, 255)
+        # Compact white label (must stay untouched).
+        label = np.zeros((h, w), bool)
+        label[100:112, 135:175] = True
+        image[label, :3] = (246, 246, 244)
+        sam = panel & ~seam & ~hole
+        res = recolor(image, sam, (43, 69, 104))
+        out = res["pixels"]
+        out_lab = lab(out[..., :3])
+        # Bright outer silver handle bezel must stay neutral silver (not bitten by blue).
+        bezel = handle & ~ndi.binary_erosion(handle, iterations=2)
+        self.assertLess(float(np.median(np.hypot(out_lab[bezel, 1], out_lab[bezel, 2]))), 3.0, "bright silver handle bezel must stay neutral")
+        # Thin painted specular door-lip crease must take the target hue (blue > red).
+        seam_br = out[seam, 2].astype(np.int16) - out[seam, 0].astype(np.int16)
+        self.assertGreater(float(np.median(seam_br)), 20.0, "thin painted specular seam must recolour cleanly")
+        # Compact white hole and compact label must remain untouched.
+        np.testing.assert_array_equal(out[hole], image[hole])
+        np.testing.assert_array_equal(out[label], image[label])
+
     def test_strength_zero_is_the_identity_and_bad_inputs_are_refused(self):
         image, mask = surface()
         self.assertTrue((recolor(image, mask, (30, 70, 160), strength=0.0)["pixels"] == image).all())
