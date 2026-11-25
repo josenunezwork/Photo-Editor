@@ -1,6 +1,5 @@
 import {
   GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES,
-  GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
   parseGeneralImageTypedFamilyList,
   type GeneralImageTypedCoverageFamily,
 } from '@/lib/automation/generalImage/operationRegistry';
@@ -497,7 +496,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (parsedEnabledTypedFamilies === null || (args.includes('--enable-typed-families') && parsedEnabledTypedFamilies.length === 0)) {
     throw new Error(`Invalid --enable-typed-families: requires a comma-separated list from: ${GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES.join(', ')}.`);
   }
-  const enabledTypedFamilies = Object.freeze(parsedEnabledTypedFamilies.filter(family => !GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST[family]));
+  const enabledTypedFamilies = Object.freeze([...parsedEnabledTypedFamilies]);
   if (args.includes('--enable-typed-families') && args.includes('--legacy-planner')) {
     throw new Error('--enable-typed-families cannot be combined with --legacy-planner.');
   }
@@ -1685,8 +1684,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
           const t0 = relMs();
           try {
             const turn = await target.propose(...callArgs);
-            const result = turn.proposal;
-            const p = result.kind === 'round-forecast' && result.decision === 'continue' ? result.action : result;
+            const p = turn.proposal;
             const routeProvider = turn.receipt.provider
               ?? status.modelRouting[request.routing.route].provider
               ?? status.provider;
@@ -1708,7 +1706,6 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               prompt: 'prompt' in p && typeof p.prompt === 'string' ? p.prompt : null,
               program: 'program' in p && typeof p.program === 'string' ? p.program : null,
               verdict: p.kind === 'critique' ? p.verdict : null,
-              ...(p.kind === 'critique' && p.preservationChecks ? { preservationChecks: p.preservationChecks } : {}),
               ...(p.kind === 'verification' ? { verificationChecks: p.checks } : {}),
               ...(request.role === 'critic' ? {
                 reviewedCandidateIds,
@@ -2216,9 +2213,6 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   }, {
     createTaskId: () => `eval-${runKey}-${Date.now()}`,
     taskTimeoutMs: controllerTaskTimeoutMs,
-    boundedVerifier: input.boundedVerifier,
-    upFrontGlassStop: input.upFrontGlassStop,
-    enabledTypedFamilies: input.enabledTypedFamilies ?? [],
     onRetainedFrame: (pixels, frame) => { framed.set(pixels, frame); },
     ...(localUpscale ? { upscale: (await import('./localUpscale')).upscaleGeneralImageForEval } : {}),
     ...(deliveryPolicy ? { deliveryPolicy } : {}),

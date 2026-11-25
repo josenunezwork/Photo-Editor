@@ -50,7 +50,6 @@ import type {
   ResolvedMatte,
   ResolveMatteFn,
   ReviewDraftFn,
-  RgbCrop,
   RunSourceFn,
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';

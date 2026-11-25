@@ -23,8 +23,8 @@ export function originalReferencePlanning(request: GeneralImageModelRequest, cur
     && source.width <= capability.maxReferenceEdge && source.height <= capability.maxReferenceEdge && source.width * source.height <= capability.maxReferencePixels;
   const targets = eligible ? [ ...(currentAllowed ? [GENERAL_IMAGE_CURRENT_ASSET_ID] : []), ...(repairAllowed ? [GENERAL_IMAGE_REPAIR_ASSET_ID] : []) ] : [];
   const available = targets.length > 0 && Number.isSafeInteger(request.remainingExperiments) && request.remainingExperiments > 0;
-  return { capability, source, targets, eligible, available, actionAvailableNow: available && !request.planRequired && request.criteriaRevision === undefined,
-    availability: !available ? 'unavailable' : request.criteriaRevision ? 'available-after-reconciliation' : request.planRequired ? 'available-after-plan' : 'available-now' };
+  return { capability, source, targets, eligible, available, actionAvailableNow: available && !request.planRequired,
+    availability: !available ? 'unavailable' : request.planRequired ? 'available-after-plan' : 'available-now' };
 }
 export function originalReferenceMetadata(request: GeneralImageModelRequest, currentAllowed: boolean, repairAllowed: boolean) {
   const planning = originalReferencePlanning(request, currentAllowed, repairAllowed);

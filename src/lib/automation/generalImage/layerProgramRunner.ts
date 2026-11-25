@@ -4,7 +4,7 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTransfer';
-import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
+import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type {

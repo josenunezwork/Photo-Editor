@@ -7,8 +7,6 @@
  * or label area is recovered. Keeps outside-mask pixels bit-exact and records compact telemetry
  * plus recovered plate rectangles for the critic review gate.
  */
-import { requiresOverlayTextRestoration } from '@/lib/automation/generalImage/overlayTextGuard';
-import { requestContract } from '@/lib/automation/generalImage/requestContract';
 import { parseGeneralImageExperimentOutcome } from '@/lib/automation/generalImage/protocol';
 import {
   GENERAL_IMAGE_LIMITS,
@@ -25,15 +23,9 @@ export const OVERLAY_FLAT_PANEL_MAX_RECTS = 4;
 const MAX_MEASUREMENTS = 32;
 const MAX_SUMMARY = 4000;
 
-/** True when the task goal, user directions, or edit prompt requests removing overlay/promotional text or a watermark. */
-export function isOverlayTextRemovalTask(texts: readonly (string | null | undefined)[], proposedEdits?: readonly string[]): boolean {
-  const [goal = '', ...directions] = texts.filter((text): text is string => typeof text === 'string');
-  const authored = requestContract(goal, directions);
-  if (authored.replacesBackground || authored.families.includes('surface-text')) {
-    return requiresOverlayTextRestoration(authored);
-  }
-  return requiresOverlayTextRestoration(authored)
-    || proposedEdits?.some(edit => requiresOverlayTextRestoration(requestContract(edit))) === true;
+/** Family-regex overlay routing is retired under engine v3; post-edit plate restoration is no longer triggered by regex matching. */
+export function isOverlayTextRemovalTask(_texts: readonly (string | null | undefined)[], _proposedEdits?: readonly string[]): boolean {
+  return false;
 }
 
 /** Deterministic worker program that runs plate restoration and flat-panel tonal levelling inside the sandboxed Python toolkit. */

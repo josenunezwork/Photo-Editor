@@ -5,8 +5,6 @@ import { GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, type GeneralImageWorkerStatus
 import type { createGeneralImageStatusRequest } from './statusRequest';
 import { GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA } from './imageVariantTypes';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
-import { GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA } from './diagnosticCandidateTypes';
-import { GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA } from './diagnosticRasterTypes';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
 import { GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA } from './localRepairInputTypes';
 import { GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA } from './continuationReviewTypes';
@@ -31,20 +29,14 @@ export async function readGeneralImageWorkerStatus(session: ReturnType<typeof cr
       return { ...status, ...(namedContinuation ? { namedContinuation: true as const } : {}), ...(localSkills ? { localSkills } : {}), ...(enabledTypedFamilies?.length ? { enabledTypedFamilies } : {}), ...(operationPlan ? { operationPlan: true as const } : {}), ...(layerProgram ? { layerProgram: true as const } : {}), ...(markRemoval ? { markRemoval: true as const } : {}), ...(glassRelight ? { glassRelight: true as const } : {}), ...(preservationReview ? { preservationReview: true as const } : {}) };
     };
     // The local critic rung comes first; a worker without it refuses the whole list and the next rung asks without it.
-    const critic = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA},${GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA},${GENERAL_IMAGE_LOCAL_CRITIC_FEATURE}`, false);
+    const critic = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA},${GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA},${GENERAL_IMAGE_LOCAL_CRITIC_FEATURE}`, false);
     if (Object.hasOwn(critic, 'localCritic') || Object.hasOwn(critic, 'imageVariants')) return critic;
     signal.throwIfAborted();
-    const variants = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA},${GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA}`, false);
+    const variants = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA},${GENERAL_IMAGE_IMAGE_VARIANTS_SCHEMA}`, false);
     if (Object.hasOwn(variants, 'imageVariants')) return variants;
     signal.throwIfAborted();
-    const reference = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}`);
+    const reference = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}`);
     if (Object.hasOwn(reference, 'originalReference')) return reference;
-    signal.throwIfAborted();
-    const candidate = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_CANDIDATE_SCHEMA}`);
-    if (Object.hasOwn(candidate, 'diagnosticCandidate')) return candidate;
-    signal.throwIfAborted();
-    const diagnostic = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA},${GENERAL_IMAGE_DIAGNOSTIC_RASTER_SCHEMA}`);
-    if (Object.hasOwn(diagnostic, 'diagnosticRaster')) return diagnostic;
     signal.throwIfAborted();
     const current = await readStatus(`status?features=${GENERAL_IMAGE_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA},${GENERAL_IMAGE_CONTINUATION_REVIEW_SCHEMA},${GENERAL_IMAGE_LOCAL_REPAIR_INPUT_SCHEMA},${GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA}`);
     if (['repairInput', 'qualityEvidence', 'continuationReview', 'localRepairInput', 'currentRegionInput'].some(key => Object.hasOwn(current, key))) return current;

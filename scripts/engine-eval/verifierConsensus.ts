@@ -8,8 +8,6 @@ import {
   GENERAL_IMAGE_VERIFIER_AGREEMENT,
   GENERAL_IMAGE_VERIFIER_MIN_ADMISSION,
   GENERAL_IMAGE_VERIFIER_MIN_CONSENSUS,
-  generalImageVerificationRubric,
-  generalImageVerificationScopeKey,
 } from '@/lib/automation/generalImage/boundedVerification';
 import type { Primitive } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
@@ -287,6 +285,15 @@ function referenceChecks(output: CalibrationOutput, scope: string, id: string): 
   return matching.flat().map(check => check.id);
 }
 
+function scopeForTaskCategory(category: string): string {
+  if (category === 'old-badge') return 'badge';
+  if (category === 'color-variant') return 'recolor';
+  if (category === 'overlay-text') return 'overlay';
+  if (category === 'surface-text') return 'surface-text';
+  if (category === 'framing' || category === 'margin-fit') return 'framing';
+  return category || 'general';
+}
+
 export function verifierConsensus(
   outputs: readonly CalibrationOutput[],
   votes: readonly CalibrationVote[],
@@ -342,9 +349,12 @@ export function verifierConsensus(
   for (const [pixels, peers] of drafts) {
     const output = peers[0]!;
     const prediction = predictions.get(pixels);
-    const request = { goal: output.task.prompt, userDirections: [], verification: { scope: 'all' as const, alternateOperations: [] } };
-    const checks = generalImageVerificationRubric(request);
-    const scope = generalImageVerificationScopeKey(request.goal, request.userDirections);
+    const scope = scopeForTaskCategory(output.task.category);
+    const checkIdSet = new Set<string>([
+      ...output.task.rubric.map(item => item.id),
+      ...Object.keys(prediction?.checks ?? {}),
+    ]);
+    const checks = [...checkIdSet].map(id => ({ id }));
     const layerKind = layerKindForTaskCategory(output.task.category);
     if (prediction?.admitted) admitted++;
     if (prediction?.admitted && checks.every(check => Object.hasOwn(prediction.checks, check.id))) complete++;

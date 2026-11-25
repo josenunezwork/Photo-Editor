@@ -503,7 +503,7 @@ export function compileMethodV6ToRoleProgram(
   const parsed = parseStoredGeneralImageMethodDefinition(rawMethod);
   if (!parsed) throw new Error('Invalid method definition.');
   if (isLegacyReadOnlyMethodSchema(parsed.schema)) {
-    throw new Error(`Legacy ${parsed.schema} methods are read-only and cannot compile to a RoleProgram.`);
+    throw new Error(`Legacy schema (${parsed.schema}) is read-only and cannot compile to a RoleProgram.`);
   }
   if (parsed.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) {
     throw new Error('Only general-image-method-v6 definitions compile to a RoleProgram.');

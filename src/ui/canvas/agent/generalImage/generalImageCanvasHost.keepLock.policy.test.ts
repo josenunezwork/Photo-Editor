@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import * as pixelLockModule from '@/lib/automation/generalImage/pixelLock';
@@ -13,12 +12,10 @@ import {
   verifyCanonicalApprovedRegion,
 } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { CHAINED_REPAIR_IMAGE_SERVICE, createChainedRepairFixture } from '@/test/generalImageChainedRepairFixture';
 import { createGeneralImageCanvasPort } from './generalImageCanvasHost';
 
 function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Array) {
@@ -172,119 +169,6 @@ describe('GeneralImageCanvasHost Keep pixel lock', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document).toBe(reopened);
-  });
-
-  it.each([
-    { mode: 'full-frame', docW: 320, docH: 240, areaEdit: false, cropped: false, x: 95, y: 70 },
-    { mode: 'area within one frame', docW: 240, docH: 200, areaEdit: true, cropped: false, x: 55, y: 55 },
-    { mode: 'cropped', docW: 320, docH: 240, areaEdit: true, cropped: true, x: 95, y: 70 },
-  ])('keeps both reviewed patches after a narrow chained repair ($mode)', async ({ docW, docH, areaEdit, cropped, x, y }) => {
-    const base = new Uint8Array(docW * docH * 4);
-    for (let i = 0; i < base.length; i += 4) base.set([90, 100, 110, 255], i);
-    const { port, layerBuffers, readRect, doc } = createTestHost(docW, docH, base);
-    const selectionBounds = { x, y, w: 140, h: 100 };
-    const data = new Float32Array(docW * docH);
-    for (let y = selectionBounds.y; y < selectionBounds.y + selectionBounds.h; y += 1) {
-      const start = y * docW + selectionBounds.x;
-      data.fill(1, start, start + selectionBounds.w);
-    }
-    useEditorStore.getState().setDocument({
-      ...doc, selection: { id: 'selection', width: docW, height: docH, data, feather: 0, bounds: selectionBounds },
-    });
-    const signal = new AbortController().signal;
-    const capture = (await port.capture(signal, { selection: 'editable', areaEdit, providerTarget: CHAINED_REPAIR_IMAGE_SERVICE }))!;
-    expect(capture.areaEdit !== undefined).toBe(areaEdit);
-    expect(capture.areaEdit?.cropped ?? false).toBe(cropped);
-    const crop = capture.areaEdit?.cropRect ?? { x: 0, y: 0, width: docW, height: docH };
-    expect(capture.asset).toMatchObject({ width: crop.width, height: crop.height });
-    const taskId = 'task-chained-repair';
-    const fixture = await createChainedRepairFixture(capture.asset, capture.selectionMask!, taskId);
-    const targets = new Map<string, GeneralImageAsset | null>();
-    const controller = createGeneralImageTaskController(fixture.worker, port, {
-      createTaskId: () => taskId,
-      deliveryPolicy: {
-        gate: (candidate, context) => {
-          targets.set(candidate.id, context?.target ?? null);
-          return { pass: true, failures: [], measured: ['fixture'] };
-        },
-        gateVetoesAccept: true,
-      },
-    });
-    const docPixel = ({ x, y }: { x: number; y: number }) => (crop.y + y) * docW + crop.x + x;
-    const workingPixel = ({ x, y }: { x: number; y: number }) => y * crop.width + x;
-    try {
-      await controller.start({
-        ...capture, areaEdit: true, goal: 'Recolor both panels.', assets: [capture.asset, capture.selectionMask!],
-        sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000,
-      });
-      expect(fixture.footprints.map(footprint => footprint.kind)).toEqual(['finding-scoped', 'retained-mask']);
-      const fallback = fixture.footprints[1]!;
-      if (fallback.kind !== 'retained-mask') throw new Error('Expected the previous narrow write mask.');
-      const latestAlpha = decodeGeneralImagePixels(fallback.pixels)!;
-      expect(latestAlpha[workingPixel(fixture.left) * 4 + 3]).toBe(255);
-      expect(latestAlpha[workingPixel(fixture.right) * 4 + 3]).toBe(0);
-      const view = controller.getSnapshot();
-      const candidate = view.candidates.at(-1)!;
-      expect({ phase: view.phase, reason: view.terminalReason, summary: view.summary, review: candidate.review, selected: view.selectedCandidateId, spend: view.imageCostMicros }).toMatchObject({
-        phase: 'ready', review: 'accepted', selected: 'candidate-3', spend: 0,
-      });
-      const target = targets.get(candidate.id)!;
-      expect(target).toBeTruthy();
-      const reviewed = decodeGeneralImagePixels(target)!;
-      const first = decodeGeneralImagePixels(fixture.firstMask)!;
-      const permission = decodeGeneralImagePixels(capture.selectionMask!)!;
-      const expectedDocMask = new Uint8Array(docW * docH);
-      const expectedWorkingAlpha = new Uint8Array(crop.width * crop.height);
-      for (let y = 0; y < crop.height; y += 1) {
-        for (let x = 0; x < crop.width; x += 1) {
-          const alpha = workingPixel({ x, y }) * 4 + 3;
-          const expected = Math.min(permission[alpha]!, Math.max(first[alpha]!, latestAlpha[alpha]!));
-          expectedWorkingAlpha[workingPixel({ x, y })] = expected;
-          expectedDocMask[docPixel({ x, y })] = expected;
-        }
-      }
-      expect(Buffer.from(expectedWorkingAlpha).equals(Buffer.from(reviewed.filter((_value, index) => index % 4 === 3)))).toBe(true);
-      expect(expectedDocMask[docPixel(fixture.right)]).toBe(255);
-      expect(expectedDocMask[docPixel(fixture.untouched)]).toBe(0);
-      expect(expectedDocMask[docPixel(fixture.outsideTask)]).toBe(0);
-      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-
-      if (!areaEdit) {
-        // The original selection allows this pixel, but it is outside the union that was reviewed.
-        expect(permission[workingPixel(fixture.untouched) * 4 + 3]).toBe(255);
-        const tampered = decodeGeneralImagePixels(candidate.pixels)!;
-        tampered[workingPixel(fixture.untouched) * 4] = 91;
-        const rejected = await port.publish({
-          binding: capture.binding, pixels: encodeGeneralImagePixels(docW, docH, tampered)!,
-          name: 'Tampered repair', areaEdit: true, canonicalRegionKey: candidate.canonicalRegionKey, form: 'replacement', signal,
-        });
-        expect(rejected).toEqual({ status: 'invalid', reason: PIXEL_LOCK_COPY.keepOutsideViolation });
-        expect(layerBuffers.size).toBe(0);
-        expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-      }
-
-      const kept = await controller.keep();
-      expect(kept.status).toBe('published');
-      if (kept.status !== 'published') return;
-      const expected = base.slice();
-      const draft = decodeGeneralImagePixels(candidate.pixels)!;
-      for (let y = 0; y < crop.height; y += 1) {
-        const offset = y * crop.width * 4;
-        expected.set(draft.subarray(offset, offset + crop.width * 4), docPixel({ x: 0, y }) * 4);
-      }
-      const fullRect = { x: 0, y: 0, w: docW, h: docH };
-      const published = readRect(useEditorStore.getState().document!, fullRect);
-      expect(published.slice(docPixel(fixture.right) * 4, docPixel(fixture.right) * 4 + 4)).toEqual(new Uint8Array([60, 100, 210, 255]));
-      expect(Buffer.from(published).equals(Buffer.from(expected))).toBe(true);
-      expect(kept.pixelLockVerdict).toMatchObject({
-        ok: true, outsideChangedPixels: 0, canonicalRegionSha256: (await createCanonicalApprovedRegion(expectedDocMask, docW, docH)).sha256,
-      });
-      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
-      useEditorStore.getState().undo();
-      expect(Buffer.from(readRect(useEditorStore.getState().document!, fullRect)).equals(Buffer.from(base))).toBe(true);
-    } finally {
-      controller.dispose();
-    }
   });
 
   it('writes 0 pixels outside the approved mask on a downscaled 1380x698 -> 1376x695 -> 1380x698 Keep', async () => {

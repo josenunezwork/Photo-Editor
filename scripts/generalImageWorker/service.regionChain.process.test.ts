@@ -87,28 +87,17 @@ async function setup(proposal: GeneralImageRegionChainProposal | Readonly<{ kind
   return { backend, sam31, call, turn, experiment };
 }
 
-it('executes the negotiated local program once and only against its finalized chain target', async () => {
+it('retires ordinary /v1/experiment execution with 410 after a region-chain turn', async () => {
   const program = 'def edit(images, context): return images["source"]';
   const { backend, call, turn, experiment } = await setup({ ...chain(), edit: { stepId: '$2', program } });
   const localContext = { ...context, imageServicesAllowed: false, maxImageCostMicros: 0 };
   const experimentRequest = { ...chainRequest, program };
   expect((await turn(localContext)).status).toBe(502);
   expect((await turn(localContext, GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT)).status).toBe(200);
-  expect((await call('experiment', experimentRequest)).status).toBe(409);
+  const retired = await call('experiment', experimentRequest);
+  expect(retired.status).toBe(410);
+  expect(await retired.json()).toEqual({ code: 'experiment-path-retired' });
   expect(experiment).not.toHaveBeenCalled();
-
-  const response = await call('region-chain', chainRequest);
-  expect(response.status).toBe(200);
-  const local = parseGeneralImageRegionChainResult(await response.json())!;
-  const request = { ...experimentRequest, targetRegionId: local.targetRegionId };
-  expect(local.targetRegionId).toBe(local.regions[1]?.id);
-  expect((await call('experiment', { ...request, targetRegionId: local.regions[0]?.id })).status).toBe(409);
-  expect((await call('experiment', { ...request, program: 'different program' })).status).toBe(409);
-  expect(experiment).not.toHaveBeenCalled();
-
-  expect((await call('experiment', request)).status).toBe(200);
-  expect((await call('experiment', request)).status).toBe(409);
-  expect(experiment).toHaveBeenCalledOnce();
   expect(backend.imageEdit).not.toHaveBeenCalled();
 });
 

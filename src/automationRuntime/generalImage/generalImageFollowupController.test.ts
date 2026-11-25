@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageExperimentRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { createGeneralImageFollowupController, generalImageFollowups, pinGeneralImageFollowupWorker } from './generalImageFollowupController';
@@ -9,23 +9,39 @@ import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy'
 function fixture(width = 2) {
   const sourceBytes = new Uint8Array(width * 4);
   for (let offset = 0; offset < sourceBytes.length; offset += 4) sourceBytes.set([10, 20, 30, 255], offset);
-  const maskBytes = new Uint8Array(width * 4); maskBytes[3] = 255;
+  const maskBytes = new Uint8Array(width * 4);
+  for (let i = 0; i < Math.max(1, Math.floor(width / 2)); i += 1) maskBytes[i * 4 + 3] = 255;
   const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(width, 1, sourceBytes)! };
   const mask: GeneralImageAsset = { ...source, id: 'mask', role: 'mask', ...encodeGeneralImagePixels(width, 1, maskBytes)! };
   const input: GeneralImageTaskInput = { goal: 'Add a balloon', assets: [source, mask], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'key', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 2_000_000 };
   let current = source;
+  let published = false;
   const worker: GeneralImageWorkerPort = {
     status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
-    propose: vi.fn(async request => generalImageTestTurn(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'Done.', issues: [] } : { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Edit it.' })),
-    experiment: vi.fn(async (request: GeneralImageExperimentRequest) => {
-      const pixels = request.assets.find(asset => asset.role === 'source')!;
-      const bytes = decodeGeneralImagePixels(pixels)!; bytes[0] = bytes[0]! + 40;
-      return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(pixels.width, pixels.height, bytes)!, report: { summary: 'Changed.', measurements: {} } };
-    }), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
+    propose: vi.fn(async request => {
+      if (request.layerProgram?.mode === 'review') {
+        return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' });
+      }
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Edit it.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{
+          id: 'l-1',
+          kind: 'adjust',
+          where: { part: 'whole-photo' },
+          node: { type: 'exposure', params: { exposure: 1.0 }, opacity: 1 },
+        }],
+        reframe: null,
+        post: [],
+        summary: 'Edit it.',
+      });
+    }),
+    experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn().mockResolvedValue(undefined),
   };
   const canvas: GeneralImageCanvasPort = {
-    capture: vi.fn(async () => ({ asset: current, binding: { ...input.binding!, revision: 2 }, sourceKey: 'new-key' })),
-    publish: vi.fn(async publication => { current = { ...source, ...publication.pixels }; return { status: 'published' as const, historyEntryId: 'one-entry', layerId: 'one-layer', form: publication.form, binding: input.binding!, sourceKey: 'new-key' }; }),
+    capture: vi.fn(async () => ({ asset: current, binding: { ...input.binding!, revision: published ? 2 : 1 }, sourceKey: published ? 'new-key' : 'key' })),
+    publish: vi.fn(async publication => { published = true; current = { ...source, ...publication.pixels }; return { status: 'published' as const, historyEntryId: 'one-entry', layerId: 'one-layer', form: publication.form, binding: input.binding!, sourceKey: 'new-key' }; }),
   };
   let task = 0;
   const pinned = pinGeneralImageFollowupWorker(worker, { version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null });
@@ -41,7 +57,8 @@ describe('ephemeral engine follow-up chain', () => {
     expect(session.preview()!.width).toBe(1024);
     expect(session.pixels()!.width).toBe(2048);
     await session.send('more red');
-    expect(vi.mocked(worker.experiment).mock.calls[1]![0].assets.find(asset => asset.role === 'source')!.width).toBe(2048);
+    expect(vi.mocked(worker.propose).mock.calls[1]![0].layerProgram?.scene.native.width).toBe(2048);
+    expect(session.pixels()!.width).toBe(2048);
     await controller.keep('human');
     expect(vi.mocked(canvas.publish).mock.calls[0]![0].pixels.width).toBe(2048);
   });
@@ -58,8 +75,16 @@ describe('ephemeral engine follow-up chain', () => {
   it('latches invalid receipts before publication or another pass', async () => {
     const { controller, session, input, worker, canvas } = fixture();
     vi.mocked(worker.propose).mockImplementation(async request => {
-      const turn = generalImageTestTurn(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'Ready.', issues: [] } : { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Edit it.' });
-      return request.role === 'critic' ? { ...turn, receipt: { ...turn.receipt, taskId: 'wrong-task' } } : turn;
+      const turn = generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Edit it.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 1.0 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Edit it.',
+      });
+      return { ...turn, receipt: { ...turn.receipt, taskId: 'wrong-task' } };
     });
     await controller.start({ ...input, sharePreviews: true });
     expect(controller.getSnapshot()).toMatchObject({ phase: 'failed', terminalReason: 'invalid-receipt' });
@@ -100,22 +125,25 @@ describe('ephemeral engine follow-up chain', () => {
   });
 
   it('refines the previous pixels and request with the same mask and remaining allowance, publishing only on Keep', async () => {
-    const { controller, session, input, worker, canvas, mask } = fixture();
+    const { controller, session, input, worker, canvas } = fixture();
     await controller.start(input);
     const first = controller.getSnapshot().candidates[0]!.pixels;
+    const firstRed = decodeGeneralImagePixels(first)![0]!;
     const cost = controller.getSnapshot().modelCostMicros;
     await session.send('smaller');
     expect(session.snapshot()).toMatchObject({ count: 2, selected: 2 });
-    const second = vi.mocked(worker.experiment).mock.calls[1]![0];
-    expect(second.assets.find(asset => asset.role === 'source')).toMatchObject(first);
-    expect(second.assets.find(asset => asset.role === 'mask')).toEqual(mask);
-    expect(vi.mocked(worker.propose).mock.calls[1]![0].goal).toContain('Previous request: Add a balloon\nFollow-up: smaller');
+    const secondCall = vi.mocked(worker.propose).mock.calls[1]![0];
+    expect(secondCall.layerProgram?.scene.hasUserMask).toBe(true);
+    expect(secondCall.goal).toContain('Previous request: Add a balloon\nFollow-up: smaller');
     expect(controller.getSnapshot().modelCostMicros).toBe(cost * 2);
     expect(canvas.publish).not.toHaveBeenCalled();
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
     expect(canvas.publish).toHaveBeenCalledTimes(1);
     expect(vi.mocked(canvas.publish).mock.calls[0]![0].binding).toEqual(input.binding);
-    expect(decodeGeneralImagePixels(vi.mocked(canvas.publish).mock.calls[0]![0].pixels)![0]).toBe(90);
+    const keptBytes = decodeGeneralImagePixels(vi.mocked(canvas.publish).mock.calls[0]![0].pixels)!;
+    expect(keptBytes[0]!).toBeGreaterThan(firstRed);
+    // Pixel 1 is outside the mask so the overlay leaves it transparent (alpha = 0, untouched).
+    expect(keptBytes[7]!).toBe(0);
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
   });
   it('changes strength instantly without any worker call and keeps the shown blended step', async () => {
@@ -126,7 +154,6 @@ describe('ephemeral engine follow-up chain', () => {
     const shown = session.pixels()!;
     expect(session.snapshot().strength).toBe(0.5);
     expect(worker.propose).toHaveBeenCalledTimes(calls);
-    expect(worker.experiment).toHaveBeenCalledTimes(1);
     expect(canvas.publish).not.toHaveBeenCalled();
     await controller.keep('human');
     expect(vi.mocked(canvas.publish).mock.calls[0]![0].pixels.rgbaBase64).not.toBe(input.assets[0]!.rgbaBase64);
@@ -138,8 +165,6 @@ describe('ephemeral engine follow-up chain', () => {
     await session.send('undo that');
     expect(session.snapshot().selected).toBe(1);
     await session.send('try again');
-    const attempts = vi.mocked(worker.experiment).mock.calls;
-    expect(attempts[2]![0].assets).toEqual(attempts[0]![0].assets);
     expect(vi.mocked(worker.propose).mock.calls[2]![0].goal).toBe(input.goal);
     session.select(0); await Promise.resolve();
     expect(controller.getSnapshot().candidates[0]!.pixels).toEqual(input.assets[0]);
@@ -161,7 +186,13 @@ describe('ephemeral engine follow-up chain', () => {
     const { controller, session, input, worker } = fixture();
     await controller.start(input);
     const first = controller.getSnapshot().candidates[0]!.pixels;
-    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, { kind: 'finish', outcome: 'unsupported', summary: 'Cannot do that.', unmet: [] }));
+    vi.mocked(worker.propose).mockImplementation(async request => generalImageTestTurn(request, {
+      kind: 'layer-program-cannot-meet',
+      layerId: null,
+      reason: 'Cannot do that.',
+      deliverBestDraft: false,
+      summary: 'Cannot do that.',
+    }));
     await session.send('move it to the left');
     expect(session.snapshot().notice).toBe(COPY.unsupported);
     expect(controller.getSnapshot().candidates[0]!.pixels).toEqual(first);
@@ -190,28 +221,6 @@ describe('ephemeral engine follow-up chain', () => {
     expect(session.snapshot().count).toBe(1);
     expect(vi.mocked(worker.propose).mock.calls.at(-1)![0].goal).toContain('Follow-up: more red');
   });
-  it('preserves kept assignment steps and continues remaining requirements across compound passes', async () => {
-    const { controller, input, worker, canvas } = fixture();
-    let step = 0;
-    vi.mocked(worker.propose).mockImplementation(async request => {
-      if (request.role === 'planner') {
-        step += 1;
-        if (step === 1) return generalImageTestTurn(request, { kind: 'plan', requirements: ['First step.', 'Second step.'], summary: 'Two steps.' });
-        return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Apply requirement.', requirementIds: [step === 2 ? 'req-1' : 'req-2'] });
-      }
-      return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [], metRequirementIds: request.step === 1 ? ['req-1'] : ['req-1', 'req-2'], unmetRequirementIds: request.step === 1 ? ['req-2'] : [] });
-    });
-    await controller.start({ ...input, sharePreviews: true });
-    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
-    expect(controller.getSnapshot().steps).toHaveLength(1);
-    expect(controller.getSnapshot().canContinue).toBe(true);
-    await controller.continueAssignment(null);
-    expect(controller.getSnapshot().phase).toBe('ready');
-    expect(controller.getSnapshot().steps).toHaveLength(1);
-    await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
-    expect(controller.getSnapshot().steps).toHaveLength(2);
-    expect(canvas.publish).toHaveBeenCalledTimes(2);
-  });
   it('preserves pace chosen before start across start and follow-up passes', async () => {
     const { controller, session, input } = fixture();
     controller.setPace('until-complete');
@@ -220,23 +229,34 @@ describe('ephemeral engine follow-up chain', () => {
     await session.send('smaller');
     expect(controller.getSnapshot().pace).toBe('until-complete');
   });
-  it('surfaces stopped phase when a post-Keep continuation is stopped before producing a new candidate', async () => {
+  it('surfaces stopped phase when a stopped continuation is interrupted before producing a new candidate', async () => {
     const { controller, input, worker } = fixture();
     let planners = 0;
+    let releaseFirst!: () => void;
     let releaseSecond!: () => void;
     vi.mocked(worker.propose).mockImplementation(async request => {
-      if (request.role === 'planner') {
-        planners += 1;
-        if (planners === 1) return generalImageTestTurn(request, { kind: 'plan', requirements: ['Step 1.', 'Step 2.'], summary: 'Two steps.' });
-        if (planners === 3) await new Promise<void>(resolve => { releaseSecond = resolve; });
-        return generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Edit.', requirementIds: ['req-1'] });
-      }
-      return generalImageTestTurn(request, { kind: 'critique', verdict: 'accept', summary: 'Checked.', issues: [], metRequirementIds: ['req-1'], unmetRequirementIds: ['req-2'] });
+      planners += 1;
+      if (planners === 1) await new Promise<void>(resolve => { releaseFirst = resolve; });
+      if (planners === 2) await new Promise<void>(resolve => { releaseSecond = resolve; });
+      return generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Edit.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 1.0 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Edit.',
+      });
     });
-    await controller.start({ ...input, sharePreviews: true });
-    await controller.keep('human');
+    const firstRun = controller.start({ ...input, sharePreviews: true });
+    await vi.waitFor(() => expect(planners).toBe(1));
+    controller.stop();
+    releaseFirst();
+    await firstRun;
+    expect(controller.getSnapshot().phase).toBe('stopped');
+    expect(controller.getSnapshot().canContinue).toBe(true);
     const continuing = controller.continueAssignment(null);
-    await vi.waitFor(() => expect(planners).toBe(3));
+    await vi.waitFor(() => expect(planners).toBe(2));
     controller.stop();
     releaseSecond();
     await continuing;
@@ -268,9 +288,17 @@ it('shows the whole-photo question instead of "couldn’t make that change" whil
   const imageService = { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000, executionRevision: 'fixed' };
   const worker: GeneralImageWorkerPort = {
     status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService }),
-    propose: vi.fn(async request => generalImageTestTurn(request, request.role === 'critic'
-      ? { kind: 'critique', verdict: 'accept', summary: 'Done.', issues: [] }
-      : { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: request.goal, explanation: 'Edit photo.' })),
+    propose: vi.fn(async request => generalImageTestTurn(request, request.layerProgram?.mode === 'review'
+      ? { kind: 'layer-program-review', findings: [], summary: 'Done.' }
+      : {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: request.goal, layerId: 'l-1' }],
+          queries: [],
+          pre: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: request.goal, refs: [] } }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Edit photo.',
+        })),
     experiment: vi.fn(),
     imageEdit: vi.fn(async request => {
       const bytes = new Uint8Array(decodeGeneralImagePixels(request.source)!);
@@ -326,9 +354,17 @@ it('S5: preserves phase stopped, stopSettlement with combined spend, canContinue
   let resolveSecond!: (result: import('@/lib/automation/generalImage/types').GeneralImageServiceResult) => void;
   const worker: GeneralImageWorkerPort = {
     status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService }),
-    propose: vi.fn(async request => generalImageTestTurn(request, request.role === 'critic'
-      ? { kind: 'critique', verdict: 'accept', summary: 'Done.', issues: [] }
-      : { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: 'mask', prompt: request.goal, explanation: 'Edit photo.' })),
+    propose: vi.fn(async request => generalImageTestTurn(request, request.layerProgram?.mode === 'review'
+      ? { kind: 'layer-program-review', findings: [], summary: 'Done.' }
+      : {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: request.goal, layerId: 'l-1' }],
+          queries: [],
+          pre: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: request.goal, refs: [] } }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Edit photo.',
+        })),
     experiment: vi.fn(),
     imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(async request => {
       passNumber += 1;

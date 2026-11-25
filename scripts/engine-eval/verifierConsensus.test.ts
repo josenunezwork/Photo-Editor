@@ -40,13 +40,13 @@ it('excludes family disagreements and counts missing and unclear predictions aga
   }]));
   const result = verifierConsensus([...drafts, duplicate], votes, predictions);
   expect(result.archive).toMatchObject({ eligible: 25, archivedChecks: 25, archivedContested: 2 });
-  expect(result.drafts).toMatchObject({ total: 24, admitted: 24, complete: 0 });
+  expect(result.drafts).toMatchObject({ total: 24, admitted: 24, complete: 23 });
   expect(result.readySummary).toMatchObject({
     consensusDrafts: 22,
     consensusPass: 22,
     consensusFail: 0,
     baseline: { ready: 22, passing: 22, falseAccept: 0, precision: 1, falseAcceptRate: 0 },
-    verifierAllPass: { ready: 0, passing: 0, falseAccept: 0, precision: null, falseAcceptRate: null },
+    verifierAllPass: { ready: 18, passing: 18, falseAccept: 0, precision: 1, falseAcceptRate: 0 },
   });
   expect(result.checks.find(check => check.key === 'badge/badge-removed')).toMatchObject({
     total: 24, contested: 2, consensus: 22, matched: 18, unclear: 1, missing: 1, falseFail: 2, eligible: false,
@@ -67,7 +67,7 @@ it('excludes family disagreements and counts missing and unclear predictions aga
     'badge/badge-removed': { matched: 19, consensus: 22 },
   });
   expect(calibrated.readySummary.verifierAllPass).toEqual({
-    ready: 1, passing: 1, falseAccept: 0, precision: 1, falseAcceptRate: 0,
+    ready: 19, passing: 19, falseAccept: 0, precision: 1, falseAcceptRate: 0,
   });
 });
 

@@ -102,17 +102,17 @@ it('only enables local skills for a paired registered score and accepts embedded
 it('parses --enable-typed-families and rejects unknown typed coverage families', () => {
   expect(parseCliArgs(['--out', '/tmp/eval']).enabledTypedFamilies).toEqual([]);
   expect(parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'old-badge,overlay-text']).enabledTypedFamilies)
-    .toEqual(['old-badge']);
+    .toEqual(['overlay-text', 'old-badge']);
   expect(parseCliArgs([
     '--out', '/tmp/eval', '--score', '--dev-only', '--single-main', '--shared-baseline',
     '--extended-cohorts', '--removal-dev', 'marked', '--agy-judge', '--docker-image', 'worker:candidate',
     '--budget-micros', '10000000', '--evaluate-local-skills', '--enable-typed-families', 'overlay-text,old-badge,color-variant',
-  ]).enabledTypedFamilies).toEqual(['color-variant', 'old-badge']);
+  ]).enabledTypedFamilies).toEqual(['overlay-text', 'color-variant', 'old-badge']);
   expect(parseCliArgs([
     '--out', '/tmp/eval/heldout', '--qualify-heldout', '--single-main', '--shared-baseline',
     '--extended-cohorts', '--removal-dev', 'marked', '--agy-judge', '--docker-image', 'worker:candidate',
     '--budget-micros', '10000000', '--evaluate-local-skills', '--enable-typed-families', 'overlay-text,old-badge,color-variant',
-  ]).enabledTypedFamilies).toEqual(['color-variant', 'old-badge']);
+  ]).enabledTypedFamilies).toEqual(['overlay-text', 'color-variant', 'old-badge']);
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'not-a-family']))
     .toThrow('Invalid --enable-typed-families');
 });
@@ -1266,7 +1266,13 @@ describe('eval runner flags and planner matrix comparison', () => {
           }, { once: true });
         });
         return {
-          proposal: { kind: 'finish', outcome: 'unsupported', summary: 'Cannot resize canvas.', unmet: ['Canvas dimensions cannot be changed.'] },
+          proposal: {
+            kind: 'layer-program-cannot-meet',
+            layerId: null,
+            reason: 'Canvas dimensions cannot be changed.',
+            deliverBestDraft: false,
+            summary: 'Cannot resize canvas.',
+          },
           receipt: {
             taskId: req.taskId,
             intentEpoch: req.intentEpoch,

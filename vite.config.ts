@@ -494,7 +494,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/criticCoverageKernel.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/collateralFacts.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/overlayStrokeFootprint.ts' },
-  { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/overlayStructureGate.ts' },
   { chunk: 'agent-pixel-math', match: 'exact', path: 'src/lib/automation/generalImage/recolorResidue.ts' },
   // The saved project-method library and its proof/version models load with Make These Consistent; on the generalImage/
   // prefix they would join agent-image-task and charge the Agent Run budget for a flow that runs without it.

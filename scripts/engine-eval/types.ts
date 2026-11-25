@@ -1,4 +1,3 @@
-import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import type { GeneralImagePreview, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
@@ -125,7 +124,6 @@ export interface RecordedPlannerTurn {
   readonly summary: string | null;
   readonly prompt: string | null;
   readonly program: string | null;
-  readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
   readonly verificationChecks?: readonly import('@/lib/automation/generalImage/boundedVerification').GeneralImageVerificationCheck[];
   readonly reviewedCandidateIds?: readonly string[];
   readonly criticCropViews?: readonly Readonly<{

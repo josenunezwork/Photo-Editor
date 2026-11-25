@@ -89,8 +89,6 @@ import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpe
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
-import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
-import { GeneralImageDiagnosticCandidateObservation } from './GeneralImageDiagnosticCandidateObservation';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralImagePaidEntryPointId } from './generalImagePaidDisclosure';
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageServiceHoldCopy, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -2004,8 +2002,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
                 selectedCandidate={selected} incumbentCandidateId={view.incumbentCandidateId} steps={view.steps} intentRevision={view.intentRevision}
                 pendingDirection={view.pendingDirection} /> : null}
-              <GeneralImageDiagnosticObservation view={view} />
-              <GeneralImageDiagnosticCandidateObservation view={view} />
               {view.observations.length ? (
                 <section aria-label={COPY.localFindings} className="grid gap-2 border-t border-border py-2">
                   <h4 className="text-[12px] font-medium text-primary">{COPY.localFindings}</h4>

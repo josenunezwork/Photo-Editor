@@ -1,4 +1,5 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { generalImageFramePreviewSize } from './framing';
 import {
   SCENE_MODEL_GRID,
@@ -160,7 +161,7 @@ export function formatSceneModelSummary(description: SceneModelDescription): str
     : '';
   const panes = description.glassPaneCount !== null ? ` glassPanes=${description.glassPaneCount}` : '';
   lines.push(
-    `Scene ${description.native.width}x${description.native.height} (work ${description.working.width}x${description.working.height}) `
+    `Scene ${dimensionText(description.native.width, description.native.height)} (work ${dimensionText(description.working.width, description.working.height)}) `
     + `backdrop=${description.backdrop}${bgRgb} ${tilt}${persp}${panes}`,
   );
   if (description.parts.length > 0) {

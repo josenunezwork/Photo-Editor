@@ -7,11 +7,14 @@ import {
   type GeneralImageVerificationScope,
 } from './criticCoverageKernel';
 import { GENERAL_IMAGE_MAX_OPERATIONS, isGeneralImageOperationKind, type GeneralImageOperationKind } from './operationRegistry';
-import { generalImagePreservationRubric, isGeneralImageEditCheck, type GeneralImagePreservationCheck } from './preservationRubric';
-import { requestContract } from './requestContract';
 import {
   GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, type GeneralImageModelRequest, type GeneralImagePreview, type GeneralImageProposal,
 } from './types';
+
+export interface GeneralImagePreservationCheck {
+  readonly id: string;
+  readonly check: string;
+}
 
 export const GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS = GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT;
 export const GENERAL_IMAGE_VERIFIER_AGREEMENT = 0.85;
@@ -43,9 +46,9 @@ export function generalImageVerificationRubric(
 ): readonly GeneralImagePreservationCheck[] {
   const scope = request.verification?.scope;
   if (!scope) return [];
-  const requested = generalImagePreservationRubric(requestContract(request.goal, request.userDirections));
-  const rubric = requested.length ? requested : GENERAL_CHECKS;
-  const scoped = scope === 'all' ? rubric : rubric.filter(({ id }) => isGeneralImageEditCheck(id) === (scope === 'edit'));
+  const scoped = scope === 'all'
+    ? GENERAL_CHECKS
+    : GENERAL_CHECKS.filter(({ id }) => (id === 'requested-edits') === (scope === 'edit'));
   const filterIds = request.verification?.checkIds;
   if (!filterIds) return scoped;
   if (filterIds.length === 0 || filterIds.some(id => !scoped.some(check => check.id === id))) return [];
@@ -163,8 +166,8 @@ export const GENERAL_IMAGE_VERIFIER_CALIBRATION: GeneralImageVerifierCalibration
   'overlay/product-faithful': { matched: 29, consensus: 29 },
 });
 
-export function generalImageVerificationScopeKey(goal: string, userDirections: readonly string[]): string {
-  return [...requestContract(goal, userDirections).families].sort().join('+') || 'general';
+export function generalImageVerificationScopeKey(_goal: string, _userDirections: readonly string[]): string {
+  return 'general';
 }
 
 export function generalImageVerificationFindings(

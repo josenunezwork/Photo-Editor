@@ -1,10 +1,8 @@
 import type { GeneralImageContinuationAdmission, GeneralImageContinuationBase } from './continuationAdmission';
-import type { GeneralImagePreservationCheckResult } from './preservationRubric';
 import type { GeneralImageImageVariantsCapability, GeneralImageImageVariantsCapacity, GeneralImageImageVariantsProposal, GeneralImageImageVariantsWorkerPort } from './imageVariantTypes';
-import type { GeneralImageBatchCritiqueProposal, GeneralImageBatchReviewContext, GeneralImageBatchWorkingReviewBinding, GeneralImageMultiPlanLabel, GeneralImageMultiPlanPlanningContext, GeneralImageMultiPlanProposal, GeneralImageTaskDifficulty } from './multiPlanTypes';
 import type { GeneralImageOriginalReferenceSelection, GeneralImageOriginalReferenceCapability, GeneralImageOriginalReferenceAdmission } from './originalReferenceTypes';
 import type { GeneralImageDiagnosticCandidateCapability, GeneralImageDiagnosticCandidateProposal, GeneralImageDiagnosticCandidateSelection, GeneralImageDiagnosticCandidateTarget, GeneralImageDiagnosticCandidateRequest, GeneralImageDiagnosticCandidateDescriptor, GeneralImageDiagnosticCandidateRecord, GeneralImageDiagnosticCandidateResult, GeneralImageDiagnosticCandidatePreviewTriplet, GeneralImageDiagnosticCandidateRetireRequest, GeneralImageDiagnosticCandidateRetireResult } from './diagnosticCandidateTypes';
-import type { GeneralImageCriteriaRevisionContext, GeneralImageCriteriaRevisionProposal, GeneralImageCriteriaRevisionHistory } from './criteriaRevisionTypes';
+import type { GeneralImageCriteriaRevisionHistory } from './criteriaRevisionTypes';
 import type { GeneralImageDiagnosticRasterCapability, GeneralImageDiagnosticRasterProposal, GeneralImageDiagnosticRasterRequest, GeneralImageDiagnosticRasterDescriptor, GeneralImageDiagnosticRasterRecord, GeneralImageDiagnosticRasterResult, GeneralImageDiagnosticRasterPreviewPair, GeneralImageDiagnosticRasterRetireRequest, GeneralImageDiagnosticRasterRetireResult } from './diagnosticRasterTypes';
 import type { GeneralImageOrdinaryInspectionLimit } from './ordinaryTaskPolicy';
 import type { GeneralImageCurrentRegionInputCapability, GeneralImageCurrentRegionInput } from './currentRegionInputTypes';
@@ -211,7 +209,7 @@ export interface GeneralImageModelReceipt {
   readonly reservedMicros: number;
   readonly usage: GeneralImageModelUsage | null;
 }
-export interface GeneralImageModelTurnResult { readonly proposal: GeneralImageProposal; readonly receipt: GeneralImageModelReceipt; readonly workingAcceptedReview?: GeneralImageWorkingAcceptedReview; readonly workingRepairReview?: GeneralImageRepairReviewReceipt; readonly batchWorkingAcceptedReviews?: readonly GeneralImageWorkingAcceptedReview[]; readonly batchWorkingRepairReviews?: readonly GeneralImageRepairReviewReceipt[] }
+export interface GeneralImageModelTurnResult { readonly proposal: GeneralImageProposal; readonly receipt: GeneralImageModelReceipt; readonly workingAcceptedReview?: GeneralImageWorkingAcceptedReview; readonly workingRepairReview?: GeneralImageRepairReviewReceipt }
 export interface GeneralImageImageServiceDescriptor { readonly provider: string; readonly model: string; readonly maxCostMicrosPerCall: number; readonly executionRevision: string }
 export const GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA = 'general-image-model-call-capacity-v1' as const;
 export interface GeneralImageModelCallCapacityCapability {
@@ -250,7 +248,6 @@ export interface GeneralImageModelRequest {
   readonly originalReferenceEligible?: boolean;
   /** Broker-only initial source and recipient sharing binding; never provider metadata. */
   readonly originalReferenceAdmission?: GeneralImageOriginalReferenceAdmission;
-  readonly criteriaRevision?: GeneralImageCriteriaRevisionContext;
   readonly diagnosticCandidate?: GeneralImageDiagnosticCandidateCapability;
   /** Browser-to-Node transport only; the worker removes pixels before provider projection. */
   readonly diagnosticCandidateSelection?: GeneralImageDiagnosticCandidateSelection;
@@ -282,12 +279,6 @@ export interface GeneralImageModelRequest {
   readonly currentRegionInput?: GeneralImageCurrentRegionInputCapability;
   readonly repairReviewVersion?: typeof GENERAL_IMAGE_REPAIR_INPUT_SCHEMA;
   readonly qualityEvidence?: GeneralImageQualityReviewContext;
-  /** Planner-only: active multi-plan branching context (placed after stable cached prefix in turnMetadata). */
-  readonly multiPlan?: GeneralImageMultiPlanPlanningContext;
-  /** Critic-only: multi-candidate contact-sheet review context (one critic call for K candidates). */
-  readonly batchReview?: GeneralImageBatchReviewContext;
-  /** Critic-only local broker binding for batch review working-input receipts; provider payloads omit this field. */
-  readonly batchWorkingReviews?: readonly GeneralImageBatchWorkingReviewBinding[];
   /** Critic-only: the open findings of this intent's latest prior review, normalized to the source, so the critic disposes of each one. */
   readonly priorOpenFindings?: readonly GeneralImagePriorOpenFinding[];
   readonly routingPolicyId: string;
@@ -341,7 +332,6 @@ export interface GeneralImageModelRequest {
   /** Deterministic byte-level facts verified against native source, candidate, and permission mask. */
   readonly verifiedFacts?: GeneralImageVerifiedFacts | null;
   readonly branchInspectionPairs?: number;
-  readonly roundForecast?: GeneralImageRoundForecastContext;
   readonly actionAdmission?: GeneralImageContinuationAdmission;
   /** Critic-only browser witness for a currently staged native composition. */
   readonly browserCompositionEvidence?: Readonly<{ kind: GeneralImageCompositionPlan['kind'] | 'native-adjustment-step'; sourceSha256: string; candidateSha256: string; editable: true }>;
@@ -395,9 +385,6 @@ type GeneralImageOrdinaryProposal =
   | import('./layerProgramContract').GeneralImageLayerProgramReply
   | GeneralImageRegionChainProposal
   | GeneralImageImageVariantsProposal
-  | GeneralImageMultiPlanProposal
-  | GeneralImageBatchCritiqueProposal
-  | GeneralImageCriteriaRevisionProposal
   | GeneralImageDiagnosticCandidateProposal
   | GeneralImageDiagnosticRasterProposal
   | GeneralImageNativeAdjustmentStepProposal
@@ -406,26 +393,16 @@ type GeneralImageOrdinaryProposal =
   | Readonly<{ kind: 'method-load'; methodId: string; contentDigest: string }>
   | Readonly<{ kind: 'method-retire'; methodId: string; contentDigest: string; reason: string }>
   | Readonly<{ kind: 'method-request'; purpose: string; repairMethodId: string | null }>
-  | Readonly<{ kind: 'plan'; requirements: readonly string[]; methodRequirements?: readonly GeneralImageMethodRequirement[]; summary: string; difficulty?: GeneralImageTaskDifficulty; initialAction?: GeneralImageInitialAction }>
+  | Readonly<{ kind: 'plan'; requirements: readonly string[]; methodRequirements?: readonly GeneralImageMethodRequirement[]; summary: string; initialAction?: GeneralImageInitialAction }>
   | Readonly<{ kind: 'region'; operation: GeneralImageRegionOperation; explanation: string; requirementIds?: readonly string[]; zeroMatchFallback?: GeneralImageRegionFallback }>
   | Readonly<{ kind: 'experiment'; input?: 'repair-integration' | 'CURRENT'; repairScope?: GeneralImageLocalRepairScope; program: string; explanation: string; targetRegionId?: string; /** One to three task region handles whose masks the program also receives, each as images[<id>]; never combined with targetRegionId or input. */ maskRegionIds?: readonly string[]; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'image-edit'; reference?: GeneralImageOriginalReferenceSelection; prompt: string; sourceAssetId: string; maskAssetId: string | null; explanation: string; targetRegionId?: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'compose'; plan: GeneralImageCompositionPlan; explanation: string; requirementIds?: readonly string[] }>
   | Readonly<{ kind: 'question'; question: string; options: readonly string[] }>
-  | Readonly<{ kind: 'inspect'; shortlist?: readonly GeneralImageMultiPlanLabel[]; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect; zoom?: GeneralImageInspectionZoom }>[] }>
+  | Readonly<{ kind: 'inspect'; views: readonly Readonly<{ assetId: string; rect: GeneralImageInspectionRect; zoom?: GeneralImageInspectionZoom }>[] }>
   | Readonly<{ kind: 'finish'; outcome: 'complete' | 'partial' | 'unsupported'; summary: string; unmet: readonly string[] }>
-  | Readonly<{ kind: 'critique'; preservationChecks?: readonly GeneralImagePreservationCheckResult[]; qualityEvidence?: GeneralImageQualityEvidence; branchCheck?: Readonly<{ confidence: 'low' | 'medium' | 'high'; cropObservations: readonly string[] }>; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
-export interface GeneralImageRoundForecastContext {
-  readonly openFindingIds: readonly string[];
-  readonly maxAdditionalRounds: 0 | 1 | 2 | 3;
-  readonly requiresNewStrategy: boolean;
-  readonly admission?: GeneralImageContinuationAdmission;
-}
-type GeneralImageForecastAction = Exclude<GeneralImageOrdinaryProposal, { kind: 'critique' | 'batch-critique' | 'finish' }>;
-export type GeneralImageRoundForecastProposal =
-  | Readonly<{ kind: 'round-forecast'; decision: 'stop'; reason: string }>
-  | Readonly<{ kind: 'round-forecast'; decision: 'continue'; base?: GeneralImageContinuationBase; findingIds: readonly string[]; additionalRounds: 1 | 2 | 3; reason: string; action: GeneralImageForecastAction }>;
-export type GeneralImageProposal = GeneralImageOrdinaryProposal | GeneralImageRoundForecastProposal
+  | Readonly<{ kind: 'critique'; qualityEvidence?: GeneralImageQualityEvidence; branchCheck?: Readonly<{ confidence: 'low' | 'medium' | 'high'; cropObservations: readonly string[] }>; verdict: 'accept' | 'revise' | 'reject' | 'uncertain'; uncertainReason?: 'insufficient-evidence' | 'ambiguous-result'; summary: string; issues: readonly string[]; metRequirementIds?: readonly string[]; unmetRequirementIds?: readonly string[] }>;
+export type GeneralImageProposal = GeneralImageOrdinaryProposal
   | Readonly<{ kind: 'verification'; checks: readonly import('./boundedVerification').GeneralImageVerificationCheck[] }>;
 
 export interface GeneralImageReviewedRound {
@@ -463,7 +440,7 @@ export interface GeneralImageExperimentRequest { readonly maskRegionIds?: readon
 export interface GeneralImageExperimentResult { readonly pixels: GeneralImagePixels; readonly summary: string; readonly measurements: Readonly<Record<string, number>> }
 /** Person-attached reference photo explicitly disclosed at send time; absent by default so no reference bytes leave. */
 export interface GeneralImageApprovedReference { readonly asset: GeneralImageAsset; readonly purpose: string; readonly disclosed: true; readonly pixelSha256?: string }
-export interface GeneralImageServiceRequest { readonly reference?: GeneralImageOriginalReferenceSelection; readonly approvedReference?: GeneralImageApprovedReference; readonly approvedReferences?: readonly GeneralImageApprovedReference[]; readonly approvedReferenceDigests?: readonly string[]; readonly repairInput?: GeneralImageRepairServiceInput; readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maskOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly maxCostMicros: number; readonly targetRegionId?: string; readonly singlePaneCrop?: true; /** Source-pixel boxes the edit is meant to change (a finding-scoped repair's cited boxes); at most four. */ readonly targetRects?: readonly GeneralImageInspectionRect[]; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
+export interface GeneralImageServiceRequest { readonly reference?: GeneralImageOriginalReferenceSelection; readonly approvedReference?: GeneralImageApprovedReference; readonly approvedReferences?: readonly GeneralImageApprovedReference[]; readonly approvedReferenceDigests?: readonly string[]; readonly repairInput?: GeneralImageRepairServiceInput; readonly workingInput?: GeneralImageWorkingServiceInput; readonly version: typeof GENERAL_IMAGE_PROTOCOL; readonly taskId: string; readonly intentEpoch: number; readonly prompt: string; readonly source: GeneralImageAsset; readonly mask: GeneralImageAsset | null; readonly maskOrigin?: import('./editScope').GeneralImageAreaOrigin; readonly maxCostMicros: number; readonly targetRegionId?: string; /** Source-pixel boxes the edit is meant to change (a finding-scoped repair's cited boxes); at most four. */ readonly targetRects?: readonly GeneralImageInspectionRect[]; readonly editScope?: import('./editScope').GeneralImageEditScope; readonly imageService?: GeneralImageImageServiceDescriptor; readonly method?: GeneralImageMethodExecution; readonly collectionBinding?: GeneralImageCollectionExecutionBinding }
 export interface GeneralImageImageUsage {
   readonly textInputTokens: number;
   readonly imageInputTokens: number;

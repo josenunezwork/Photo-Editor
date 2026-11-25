@@ -96,7 +96,6 @@ describe('generalImageTaskController LayerProgram integration', () => {
     };
 
     const controller = createGeneralImageTaskController(worker, canvas, {
-      layerProgramFlow: true,
       layerProgramHooks: {
         buildSceneAndAtlas: () => ({ scene, atlas }),
         review: async () => ({ state: 'clean', doubts: [] }),
@@ -180,7 +179,6 @@ describe('generalImageTaskController LayerProgram integration', () => {
     };
 
     const controller = createGeneralImageTaskController(worker, canvas, {
-      layerProgramFlow: true,
       layerProgramHooks: {
         buildSceneAndAtlas: () => ({ scene, atlas }),
         groundQuery: entry => ({
@@ -314,7 +312,6 @@ describe('generalImageTaskController LayerProgram integration', () => {
     };
 
     const controller = createGeneralImageTaskController(worker, canvas, {
-      layerProgramFlow: true,
       layerProgramHooks: {
         buildSceneAndAtlas: () => ({ scene, atlas }),
         // Intentionally NO custom runSource or review hooks: exercises real generative Source bridge + real L3 default reviewer!
@@ -369,7 +366,6 @@ describe('generalImageTaskController LayerProgram integration', () => {
     };
 
     const controller = createGeneralImageTaskController(worker, canvas, {
-      layerProgramFlow: true,
     });
     await controller.start({
       goal: 'Brighten the scene.',

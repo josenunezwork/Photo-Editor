@@ -285,7 +285,6 @@ function drawTextCentered(
   angleRad = 0,
 ): void {
   const chars = text.toUpperCase().split('');
-  const glyphW = 5 * scale;
   const stepX = 6 * scale;
   const glyphH = 7 * scale;
   const totalW = Math.max(0, chars.length * stepX - scale);

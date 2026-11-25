@@ -1,4 +1,3 @@
-import { requestContract } from './requestContract';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -183,8 +182,6 @@ describe('finding-scoped repair footprint', () => {
       origin: 'inherited', disposition: 'defect', severity: 'major', confidence: 'high', suggestedIntervention: 'bounded-image-repair',
     };
 
-    expect(requestContract('The lockers look pasted onto the floor. Make them sit in the room: shadow where they touch the floor.').families.includes('composite')).toBe(true);
-    expect(requestContract('Remove the red promotional text.').families.includes('composite')).toBe(false);
 
     const directSeam = deriveCompositeSubjectSeamBoxes(lockersAlpha, W, H);
     expect(directSeam.length).toBeGreaterThanOrEqual(2);
@@ -228,17 +225,6 @@ describe('finding-scoped repair footprint', () => {
     });
     expect(withTopHalo.length).toBeLessThanOrEqual(LIMITS.maxBoxes);
     expect(withTopHalo).toContainEqual(topHaloBox);
-
-    // Non-composite goals never expand finding boxes.
-    const nonComposite = expandCompositeGroundingFindingBoxes({
-      goal: 'Remove the red promotional text. Keep the mailbox exactly as it is.',
-      findings: [contactFinding],
-      citedBoxes: [partialBox],
-      regions: [lockersRegion],
-      width: W,
-      height: H,
-    });
-    expect(nonComposite).toEqual([partialBox]);
   });
 
   it('warehouse-lockers-composite: expanded seam rects and finding-scoped repair mask never overlap a detected person plus default 4 px margin', () => {

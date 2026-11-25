@@ -1723,7 +1723,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           const source = capturePixels.get(binding);
           if (requiresCanonicalRegion || upscaleKeep || form !== 'replacement' || !source || wholePhotoScope || localProgramKeep
             || !verifyGeneralImageFrameKeep(frameKeep, binding, source, pixels)
-            || Math.max(frameSize.width, frameSize.height) > compositor.caps.maxTextureSize) return Object.freeze({ status: 'invalid' as const });
+            || Math.max(frameSize.width, frameSize.height) > (compositor.caps?.maxTextureSize ?? Infinity)) return Object.freeze({ status: 'invalid' as const });
         } else if (upscaleKeep !== undefined) {
           const fullPhoto = fullPhotoPixels.get(binding);
           if (requiresCanonicalRegion || scaled !== null || form !== 'replacement' || !fullPhoto

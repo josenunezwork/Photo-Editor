@@ -582,7 +582,7 @@ export function tryParametricFollowupDiff(
   const text = direction.trim().toLowerCase();
   if (!text || text.length > 140) return null;
   // Bail out if the request asks for structural changes, removals, framing switches, or new subjects.
-  if (/\b(?:remove|erase|delete|add|insert|replace|recolou?r|background|backdrop|badge|logo|text|caption|shadow|glass|person|upscale|straighten)\b/i.test(text)) {
+  if (/\b(?:remove|erase|delete|add|insert|replace|recolou?r|backgrounds?|backdrops?|badges?|logos?|text|captions?|shadows?|glass|person|people|upscale|straighten)\b/i.test(text)) {
     return null;
   }
 

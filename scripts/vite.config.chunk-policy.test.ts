@@ -1736,7 +1736,7 @@ describe('vite.config.ts worker-build output route', () => {
   ).worker?.rollupOptions?.output ?? {};
 
   it('keeps overlay measurement in the pixel worker’s numerical dependency graph', () => {
-    for (const file of ['overlayStrokeFootprint', 'overlayStructureGate']) {
+    for (const file of ['overlayStrokeFootprint']) {
       expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`)).toBe('agent-pixel-math');
     }
   });

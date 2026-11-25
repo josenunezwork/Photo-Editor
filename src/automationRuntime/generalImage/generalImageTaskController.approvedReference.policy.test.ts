@@ -12,7 +12,6 @@ import {
   type GeneralImageModelRequest,
   type GeneralImageModelTurnResult,
   type GeneralImageServiceRequest,
-  type GeneralImageServiceResult,
   type GeneralImageWorkerPort,
   type GeneralImageWorkerStatus,
 } from '@/lib/automation/generalImage/types';
@@ -73,53 +72,41 @@ function geminiStatus(): GeneralImageWorkerStatus {
   };
 }
 
-function makeHarness(status: GeneralImageWorkerStatus = geminiStatus(), tryGlassLocally = false) {
+function makeHarness(status: GeneralImageWorkerStatus = geminiStatus()) {
   const source = solidAsset('source', 'warehouse.png', 'source', 8, 8, [100, 100, 100, 255]);
-  const mask = partialMask(8, 8, tryGlassLocally);
+  const mask = partialMask(8, 8, false);
   const edited = solidAsset('edited', 'edited.png', 'source', 8, 8, [140, 130, 120, 255]);
   const plannerRequests: GeneralImageModelRequest[] = [];
   const imageRequests: GeneralImageServiceRequest[] = [];
-  let plannerTurns = 0;
 
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => status),
     propose: vi.fn(async (request: GeneralImageModelRequest): Promise<GeneralImageModelTurnResult> => {
       plannerRequests.push(request);
-      if (request.role === 'critic') {
+      if (request.layerProgram?.mode === 'review') {
         return generalImageTestTurn(request, {
-          kind: 'critique',
-          verdict: 'accept',
+          kind: 'layer-program-review',
+          findings: [],
           summary: 'The locker interior matches the lighting and material.',
-          issues: [],
-          metRequirementIds: request.requirements.map(r => r.id),
-          unmetRequirementIds: [],
-        });
-      }
-      plannerTurns += 1;
-      if (tryGlassLocally && plannerTurns <= 2) {
-        return generalImageTestTurn(request, {
-          kind: 'experiment',
-          program: `def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3], mode="contents", depth_strength=${plannerTurns / 3})`,
-          explanation: 'Relight the cubby on device.',
-        });
-      }
-      if (plannerTurns === (tryGlassLocally ? 3 : 1)) {
-        return generalImageTestTurn(request, {
-          kind: 'image-edit',
-          prompt: 'Make the locker glass interior look real using the reference interior look, lighting, and materials.',
-          sourceAssetId: 'source',
-          maskAssetId: 'mask',
-          explanation: 'Edit the marked locker glass area.',
         });
       }
       return generalImageTestTurn(request, {
-        kind: 'finish',
-        outcome: 'complete',
-        summary: 'Done.',
-        unmet: [],
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Edit the marked locker glass area.', layerId: 'l-1' }],
+        queries: [],
+        pre: [{
+          id: 'l-1',
+          kind: 'patch',
+          where: { part: 'whole-photo' },
+          source: { generative: { prompt: 'Make the locker glass interior look real using the reference interior look, lighting, and materials.', refs: [] } },
+          detail: 'none',
+        }],
+        reframe: null,
+        post: [],
+        summary: 'Edit the marked locker glass area.',
       });
     }),
-    experiment: vi.fn(async () => { throw new Error('Local relighting failed.'); }),
+    experiment: vi.fn(async () => { throw new Error('unused'); }),
     imageEdit: vi.fn(async request => {
       imageRequests.push(request);
       return {
@@ -143,115 +130,6 @@ function makeHarness(status: GeneralImageWorkerStatus = geminiStatus(), tryGlass
 }
 
 describe('GeneralImageTaskController approved reference photo consent & digest recording (ADR 0164)', () => {
-  it('asks for a single cubby when the glass planner proposes a mask spanning two panes', async () => {
-    const { controller, worker, source, plannerRequests } = makeHarness({ ...geminiStatus(), glassRelight: true }, true);
-    const bytes = new Uint8Array(8 * 8 * 4);
-    for (let y = 1; y <= 3; y += 1) {
-      for (const x of [1, 2, 3, 5, 6, 7]) bytes[(y * 8 + x) * 4 + 3] = 255;
-    }
-    const mask: GeneralImageAsset = {
-      id: 'mask', name: 'Locker panes', role: 'mask', ...encodeGeneralImagePixels(8, 8, bytes)!,
-    };
-    try {
-      await controller.start({
-        goal: 'Make the locker glass contents look real.',
-        assets: [source, mask],
-        binding: { documentId: 'doc-glass', revision: 1, generation: 1 },
-        sourceKey: 'doc-glass',
-        areaOrigin: 'person',
-        sharePreviews: false,
-        maxImageCostMicros: 2_000_000,
-        maxModelCostMicros: 1_500_000,
-      });
-      expect(worker.experiment).toHaveBeenCalledTimes(2);
-      expect(worker.imageEdit).not.toHaveBeenCalled();
-      expect(plannerRequests.at(-1)?.feedback).toContain('one original-source cubby');
-      expect(controller.getSnapshot()).toMatchObject({ imageHeldMicros: 0, imageCostMicros: 0 });
-    } finally {
-      controller.dispose();
-    }
-  });
-
-  it('opens the single-cubby fallback only after two distinct local glass attempts fail', async () => {
-    const { controller, worker, source, mask, plannerRequests, imageRequests } = makeHarness({ ...geminiStatus(), glassRelight: true }, true);
-    await controller.start({
-      goal: 'Make the locker glass contents look real.',
-      assets: [source, mask],
-      binding: { documentId: 'doc-glass', revision: 1, generation: 1 },
-      sourceKey: 'doc-glass',
-      areaOrigin: 'person',
-      sharePreviews: false,
-      maxImageCostMicros: 2_000_000,
-      maxModelCostMicros: 1_500_000,
-    });
-
-    expect(worker.experiment).toHaveBeenCalledTimes(2);
-    expect(plannerRequests.filter(request => request.role === 'planner').slice(0, 3).map(request => request.glassFallbackPending))
-      .toEqual([true, true, undefined]);
-    expect(plannerRequests[0]?.imageServicesAllowed).toBe(true);
-    expect(imageRequests).toHaveLength(1);
-    expect(imageRequests[0]).toMatchObject({ singlePaneCrop: true, source, mask });
-    controller.dispose();
-  });
-
-  it.each([0, 1])('reserves no paid image call when the glass planner proposes one after %i local failures', async localFailures => {
-    const { controller, worker, source, mask, plannerRequests } = makeHarness({ ...geminiStatus(), glassRelight: true });
-    if (localFailures === 1) {
-      vi.mocked(worker.propose).mockImplementationOnce(async request => generalImageTestTurn(request, {
-        kind: 'experiment',
-        program: 'def edit(images, context):\n    return glass_recess(images["source"], images["mask"][..., 3], mode="contents")',
-        explanation: 'Relight the cubby on device.',
-      }));
-    }
-    try {
-      await controller.start({
-        goal: 'Make what you see through the locker glass look real.',
-        assets: [source, mask],
-        binding: { documentId: 'doc-glass', revision: 1, generation: 1 },
-        sourceKey: 'doc-glass',
-        areaOrigin: 'person',
-        sharePreviews: false,
-        maxImageCostMicros: 2_000_000,
-        maxModelCostMicros: 1_500_000,
-      });
-      expect(worker.experiment).toHaveBeenCalledTimes(localFailures);
-      expect(plannerRequests[0]).toMatchObject({ imageServicesAllowed: true, glassFallbackPending: true });
-      expect(worker.imageEdit).not.toHaveBeenCalled();
-      expect(controller.getSnapshot()).toMatchObject({ imageHeldMicros: 0, imageCostMicros: 0 });
-    } finally {
-      controller.dispose();
-    }
-  });
-
-  it('settles a dispatched glass crop after Stop and drops the late draft', async () => {
-    const { controller, worker, source, mask } = makeHarness({ ...geminiStatus(), glassRelight: true }, true);
-    let settle!: (result: GeneralImageServiceResult) => void;
-    vi.mocked(worker.imageEdit).mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
-    try {
-      const running = controller.start({
-        goal: 'Make the locker glass contents look real.',
-        assets: [source, mask],
-        binding: { documentId: 'doc-glass', revision: 1, generation: 1 },
-        sourceKey: 'doc-glass',
-        areaOrigin: 'person',
-        sharePreviews: false,
-        maxImageCostMicros: 2_000_000,
-        maxModelCostMicros: 1_500_000,
-      });
-      await vi.waitFor(() => expect(worker.imageEdit).toHaveBeenCalledOnce());
-      expect(controller.getSnapshot().imageHeldMicros).toBe(1_500_000);
-      controller.stop();
-      expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', imageHeldMicros: 1_500_000 });
-      settle({ pixels: source, summary: 'Late result', measurements: {}, chargedMicros: 47_000, costStatus: 'actual' });
-      await running;
-      await vi.waitFor(() => expect(controller.getSnapshot()).toMatchObject({
-        phase: 'stopped', imageHeldMicros: 0, imageCostMicros: 47_000, candidates: [],
-      }));
-    } finally {
-      controller.dispose();
-    }
-  });
-
   it('sends ZERO reference bytes to the image service when an attached reference is unticked, and ZERO reference previews to the planner when sharePreviews is off', async () => {
     const { controller, source, mask, plannerRequests, imageRequests } = makeHarness();
     const refA = solidAsset('ref-locker', 'lockers-see-through.png', 'reference', 4, 4, [20, 40, 80, 255]);

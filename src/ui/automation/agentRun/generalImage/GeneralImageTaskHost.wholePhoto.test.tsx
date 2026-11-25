@@ -90,21 +90,28 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
       if (url.pathname === '/v1/delivery-gate/status') return jsonResponse({ code: 'not-found' }, 404);
       if (url.pathname === '/v1/turn') {
         const req = JSON.parse(String(init?.body)) as GeneralImageModelRequest;
-        if (req.role === 'planner') {
-          turnStep += 1;
+        if (req.layerProgram?.mode === 'review') {
           return jsonResponse(generalImageTestTurn(req, {
-            kind: 'image-edit',
-            sourceAssetId: 'source',
-            maskAssetId: null,
-            prompt: 'Warm the photo.',
-            explanation: 'Warm the photo.',
+            kind: 'layer-program-review',
+            findings: [],
+            summary: 'Whole photo warmed cleanly.',
           }));
         }
+        turnStep += 1;
         return jsonResponse(generalImageTestTurn(req, {
-          kind: 'critique',
-          verdict: 'accept',
-          summary: 'Whole photo warmed cleanly.',
-          issues: [],
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Warm the photo.', layerId: 'l-1' }],
+          queries: [],
+          pre: [{
+            id: 'l-1',
+            kind: 'patch',
+            where: { part: 'whole-photo' },
+            source: { generative: { prompt: 'Warm the photo.', refs: [] } },
+            detail: 'none',
+          }],
+          reframe: null,
+          post: [],
+          summary: 'Warm the photo.',
         }));
       }
       if (url.pathname === '/v1/edit-scope/whole-photo') {
@@ -344,13 +351,26 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
       const grantCalls: Array<{ taskId: string; turnId: number }> = [];
       const worker = {
         status: vi.fn().mockResolvedValue(WORKER_STATUS),
-        propose: vi.fn()
-          .mockImplementationOnce(async (req: GeneralImageModelRequest) => generalImageTestTurn(req, {
-            kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: 'Warm it.', explanation: 'Warm it.',
-          }))
-          .mockImplementationOnce(async (req: GeneralImageModelRequest) => generalImageTestTurn(req, {
-            kind: 'critique', verdict: 'accept', summary: 'Accepted.', issues: [],
-          })),
+        propose: vi.fn(async (req: GeneralImageModelRequest) => generalImageTestTurn(
+          req,
+          req.layerProgram?.mode === 'review'
+            ? { kind: 'layer-program-review', findings: [], summary: 'Accepted.' }
+            : {
+                kind: 'layer-program-plan',
+                intent: [{ id: 'int-1', say: 'Warm it.', layerId: 'l-1' }],
+                queries: [],
+                pre: [{
+                  id: 'l-1',
+                  kind: 'patch',
+                  where: { part: 'whole-photo' },
+                  source: { generative: { prompt: 'Warm it.', refs: [] } },
+                  detail: 'none',
+                }],
+                reframe: null,
+                post: [],
+                summary: 'Warm it.',
+              },
+        )),
         experiment: vi.fn(),
         imageEdit: vi.fn().mockResolvedValue({
           pixels: EDITED_PIXELS, summary: 'Warmed.', measurements: {}, chargedMicros: 100_000, costStatus: 'upper-bound' as const,

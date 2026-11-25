@@ -9,6 +9,7 @@ import { GENERAL_IMAGE_TEST_POLICY } from './generalImageModelFixture';
 export const candidateFixtureService = { provider: 'fixture', model: 'fixture', executionRevision: 'fixture-v1', maxCostMicrosPerCall: 100_000 };
 export const candidateFixtureStatus = {
   version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready' as const, provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY,
+  layerProgram: true as const,
   imageService: candidateFixtureService,
   modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
   generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true },
