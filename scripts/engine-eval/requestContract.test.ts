@@ -56,7 +56,7 @@ const devCases: Readonly<Record<string, readonly [Families, GeneralImageRequestC
   'H04': [['overlay']],
   'H05': [['badge']],
   'H06': [['upscale'], square],
-  'H07': [[]],
+  'H07': [['recolor']],
   'H08': [['composite']],
   'H09': [['background']],
   'H10': [['framing', 'badge'], square],

@@ -18,6 +18,8 @@ export interface LocalPhotoFrameDraft {
   readonly measured: readonly string[];
   readonly opaquePixels: number;
   readonly removal?: import('./operationRemoval').GeneralImageRemovalReceipt;
+  /** Optional working-grid alpha8 mask identifying the edited subject for review crops and delivery-gate scoping. */
+  readonly targetMask?: Uint8Array;
 }
 
 function renderLocalPhotoFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): Uint8Array {

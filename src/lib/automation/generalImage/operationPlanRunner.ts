@@ -120,9 +120,12 @@ function frameRequest(frame: Extract<GeneralImageOperation, { kind: 'frame' }> |
 }
 
 export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOperationPlanReply, { kind: 'operation-plan' }>,
-  facts: GeneralImageOperationFacts, mark: GeneralImageRemovalPatch | null = null): LocalPhotoFrameDraft | null {
+  facts: GeneralImageOperationFacts,
+  mark: GeneralImageRemovalPatch | readonly GeneralImageRemovalPatch[] | null = null): LocalPhotoFrameDraft | null {
   if (!generalImageOperationPlanAllowed(plan, facts.scene)) return null;
   const { operations } = plan;
+  const markPatches = Array.isArray(mark) ? mark : mark ? [mark] : [];
+  let markIndex = 0;
   // The planner's scene sees through recognized marks. The output still uses
   // the full matte whenever the request leaves any of those marks in place.
   const retainedMarks = [...facts.corners].filter(([corner]) => !operations.some(operation =>
@@ -152,10 +155,11 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
         break;
       }
       case 'remove-mark': {
-        if (!mark) return null;
-        image = applyGeneralImageRemovalPatch(image, mark);
-        steps.push({ kind: 'mark', patch: mark });
-        removal = mark.receipt;
+        const patch = markPatches[markIndex++];
+        if (!patch) return null;
+        image = applyGeneralImageRemovalPatch(image, patch);
+        steps.push({ kind: 'mark', patch });
+        removal = patch.receipt;
         break;
       }
       case 'frame':

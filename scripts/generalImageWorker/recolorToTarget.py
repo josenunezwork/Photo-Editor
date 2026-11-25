@@ -276,6 +276,33 @@ def _rct_extend_kept(image, kept, reach, axis):
     return out, joined
 
 
+def _rct_thin_specular_seams(enclosed_white):
+    """Identifies razor-thin elongated bright streaks (<= 1.5 px half-width, slenderness >= 8, >= 20 px)
+    inside a filled product silhouette so specular highlights along painted door lips and panel creases
+    are not mistaken for open studio-white backdrop holes."""
+    if not enclosed_white.any():
+        return None
+    lbl, count = _rct_ndi.label(enclosed_white, structure=_rct_np.ones((3, 3), bool))
+    if count == 0:
+        return None
+    seams = None
+    for cid, sl in enumerate(_rct_ndi.find_objects(lbl), 1):
+        if sl is None:
+            continue
+        sy, sx = sl
+        comp = lbl[sy, sx] == cid
+        if int(comp.sum()) < 20:
+            continue
+        ch, cw = sy.stop - sy.start, sx.stop - sx.start
+        max_r = float(_rct_ndi.distance_transform_edt(_rct_np.pad(comp, 1)).max())
+        diag = float(_rct_np.hypot(cw, ch))
+        if max_r <= 1.5 and diag / max(2.0 * max_r, 1.0) >= 8.0:
+            if seams is None:
+                seams = _rct_np.zeros(enclosed_white.shape, bool)
+            seams[sy, sx] |= comp
+    return seams
+
+
 def _rct_studio_white_mask(image, given, visible, kept, pad):
     """Detects a studio-white backdrop (L* > 90, C* < 8 on >= 50% of visible exterior pixels) when the masked surface
     itself is not white, and returns a boolean HxW mask of studio-white pixels inside the mask's padded bbox."""
@@ -303,6 +330,9 @@ def _rct_studio_white_mask(image, given, visible, kept, pad):
         white_bg[r:r1, x0:x1] = (slab[..., 0] > _rct_WHITE_L) & (_rct_np.hypot(slab[..., 1], slab[..., 2]) < _rct_WHITE_C) & visible[r:r1, x0:x1]
     if kept is not None:
         white_bg &= ~kept
+    seams = _rct_thin_specular_seams(_rct_ndi.binary_fill_holes(given) & white_bg)
+    if seams is not None:
+        white_bg &= ~seams
     if int((inside_mask & ~white_bg).sum()) < _rct_MIN_PIXELS:
         return None
     return white_bg

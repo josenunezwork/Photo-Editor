@@ -90,6 +90,31 @@ it('only enables local skills for a paired registered score and accepts embedded
   expect(() => parseCliArgs([...paired, '--qualify-heldout', '--evaluate-local-skills'])).toThrow('heldout-gemini-replay');
   expect(parseCliArgs([...paired, '--qualify-heldout', '--evaluate-local-skills', '--extended-cohorts', '--removal-dev', 'marked']))
     .toMatchObject({ evaluateLocalSkills: true, extendedCohorts: true, qualifyHeldout: true, heldoutGeminiReplay: null });
+  expect(parseCliArgs([...paired, '--screen']).enabledTypedFamilies).toEqual([]);
+  expect(parseCliArgs([...paired, '--screen', '--evaluate-local-skills', '--enable-typed-families', 'color-variant']).enabledTypedFamilies)
+    .toEqual(['color-variant']);
+  expect(() => parseCliArgs([...paired, '--screen', '--enable-typed-families', 'color-variant']))
+    .toThrow('--evaluate-local-skills');
+  expect(() => parseCliArgs([...paired, '--screen', '--evaluate-local-skills', '--enable-typed-families', 'invalid']))
+    .toThrow('--enable-typed-families');
+});
+
+it('parses --enable-typed-families and rejects unknown typed coverage families', () => {
+  expect(parseCliArgs(['--out', '/tmp/eval']).enabledTypedFamilies).toEqual([]);
+  expect(parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'old-badge,overlay-text']).enabledTypedFamilies)
+    .toEqual(['old-badge']);
+  expect(parseCliArgs([
+    '--out', '/tmp/eval', '--score', '--dev-only', '--single-main', '--shared-baseline',
+    '--extended-cohorts', '--removal-dev', 'marked', '--agy-judge', '--docker-image', 'worker:candidate',
+    '--budget-micros', '10000000', '--evaluate-local-skills', '--enable-typed-families', 'overlay-text,old-badge,color-variant',
+  ]).enabledTypedFamilies).toEqual(['color-variant', 'old-badge']);
+  expect(parseCliArgs([
+    '--out', '/tmp/eval/heldout', '--qualify-heldout', '--single-main', '--shared-baseline',
+    '--extended-cohorts', '--removal-dev', 'marked', '--agy-judge', '--docker-image', 'worker:candidate',
+    '--budget-micros', '10000000', '--evaluate-local-skills', '--enable-typed-families', 'overlay-text,old-badge,color-variant',
+  ]).enabledTypedFamilies).toEqual(['color-variant', 'old-badge']);
+  expect(() => parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'not-a-family']))
+    .toThrow('Invalid --enable-typed-families');
 });
 
 it('rejects a worker that silently lowers the requested critic model effort', () => {

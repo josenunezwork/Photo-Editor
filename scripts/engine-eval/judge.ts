@@ -19,7 +19,7 @@ const JUDGE_MAX_INPUT_TOKENS = 16_000;
 const JUDGE_MAX_OUTPUT_TOKENS = 2048;
 const JUDGE_MAX_LONG_EDGE = 1024;
 
-export type EvalJudgeProvider = 'gemini' | 'codex-cli';
+export type EvalJudgeProvider = 'gemini' | 'codex-cli' | 'agy-cli';
 
 export const CODEX_JUDGE_MODEL = 'gpt-6.2-sol';
 const JUDGE_TIMEOUT_MS = 120_000;

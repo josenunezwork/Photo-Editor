@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest, type GeneralImageExperimentOutcome } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
-import { GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID } from '@/lib/automation/generalImage/operationSkillSupport';
+import {
+  classifyGeneralImageRecolorRepairMode,
+  GENERAL_IMAGE_LOCAL_SKILL_PROGRAM_ID,
+  generalImageRecolorRepairProgram,
+} from '@/lib/automation/generalImage/operationSkillSupport';
 import { prepareLocalSkillDispatch, createLocalSkillGrant, verifyLocalSkillDispatch } from './operationLocalSkillGrant';
 import { GeneralImageTaskRegionRegistry } from './taskRegionRegistry';
 
@@ -56,5 +60,39 @@ describe('local skill worker grant', () => {
       pixels: encodeGeneralImagePixels(source.width, source.height, output)!,
       report: { summary: 'Local recolor.', measurements: {} } };
     expect(verifyLocalSkillDispatch(dispatch, result)).toBe(delta === 'supported' ? result : null);
+  });
+
+  it('admits at most one bounded recolor repair bound to the initial crop and mask and rejects changes outside the admitted box', () => {
+    const { data, input, grant, registry, source } = fixture();
+    const repairInput = { ...input, program: generalImageRecolorRepairProgram('edge-reach') };
+    // Repair cannot run before an initial variant binds the crop and mask.
+    expect(prepareLocalSkillDispatch(repairInput, grant, registry)).toBeNull();
+    const first = prepareLocalSkillDispatch(input, grant, registry)!;
+    expect(first).not.toBeNull();
+    expect(first.request.program).toContain('"edgeMarginPx":12');
+
+    const repaired = prepareLocalSkillDispatch(repairInput, grant, registry);
+    expect(repaired?.request.program).toContain('"repairMode":"edge-reach"');
+    // At most one bounded repair per task grant.
+    expect(prepareLocalSkillDispatch({ ...input, program: generalImageRecolorRepairProgram('hardware-rim') }, grant, registry)).toBeNull();
+
+    // A pixel just outside the admitted 18..30 scope box (17, 18) is still rejected even with edge growth enabled.
+    const outsideBox = data.slice();
+    outsideBox[(48 * 18 + 17) * 4] = 50;
+    const rejected: GeneralImageExperimentOutcome = {
+      kind: 'candidate',
+      pixels: encodeGeneralImagePixels(source.width, source.height, outsideBox)!,
+      report: { summary: 'Leaked outside admitted box.', measurements: {} },
+    };
+    expect(verifyLocalSkillDispatch(repaired!, rejected)).toBeNull();
+  });
+
+  it('classifies repairable recolor critic defects into closed repair modes and returns null on non-recolor failures', () => {
+    expect(classifyGeneralImageRecolorRepairMode('Thin tan strips remain along the sloping top rim and right outer upright.', [])).toBe('edge-reach');
+    expect(classifyGeneralImageRecolorRepairMode('Broken pale slivers along the lower door lip and base seams interrupt the navy finish.', [])).toBe('seam-highlights');
+    expect(classifyGeneralImageRecolorRepairMode('The recessed handle rims show jagged pale borders against the blue.', [])).toBe('hardware-rim');
+    expect(classifyGeneralImageRecolorRepairMode('The flat door crop reads darker than #2B4568.', [])).toBe('tone-lift');
+    expect(classifyGeneralImageRecolorRepairMode('The locker finish is too pale and washed out.', [])).toBe('tone-deepen');
+    expect(classifyGeneralImageRecolorRepairMode('The locker doors were warped and the white background changed.', [])).toBeNull();
   });
 });

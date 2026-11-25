@@ -1,4 +1,4 @@
-import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount } from './operationRegistry';
+import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
 import { generalImageVerificationProposalAllowed } from './boundedVerification';
 import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
@@ -534,7 +534,8 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }
       const result = parseGeneralImageModelTurnResult(wire, sent.methodPreparedReference, sent.methodSupportSet);
       if (!result || result.workingAcceptedReview && (!sent.workingReview || result.workingAcceptedReview.outputId !== sent.workingReview.outputId || result.workingAcceptedReview.scopeDigest !== sent.workingReview.scopeDigest || result.workingAcceptedReview.taskId !== sent.taskId || result.workingAcceptedReview.intentEpoch !== sent.intentEpoch)) throw new GeneralImageModelTurnError('invalid-model-receipt');
-      if (!generalImageOperationReplyAllowed(result.proposal, sent.operationScene, sent.goal)) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt);
+      if (!generalImageOperationReplyAllowed(result.proposal, sent.operationScene, sent.goal,
+        resolveGeneralImageTypedFamilyAllowlist(sent.operationScene?.enabledTypedFamilies))) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt);
       if (!generalImageVerificationProposalAllowed(result.proposal, sent)) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt);
       const proposedChain = result.proposal.kind === 'chain' ? result.proposal : result.proposal.kind === 'plan' && result.proposal.initialAction?.kind === 'chain' ? result.proposal.initialAction : null;
       if (proposedChain && !generalImageRegionChainProposalAllowed({ ...sent, regionChainMaxSteps, regionChainExperiment }, proposedChain)) throw new GeneralImageModelTurnError('invalid-model-receipt');

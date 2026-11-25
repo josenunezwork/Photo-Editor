@@ -39,7 +39,70 @@ export function judgeGeneralImageGlassLimit(
 }
 
 const MARK_EDGE_PADDING = 3;
+const MARK_HALO_MAX_EXTRA = 8;
+const MARK_HALO_CLEAN_TOLERANCE = 3;
+const MARK_BACKDROP_EDGE_TOLERANCE = 18;
 const STRAIGHTEN_SAMPLE_EDGE = 512;
+
+function expandCornerMarkHaloBox(
+  image: RgbaImage,
+  initial: { x: number; y: number; width: number; height: number },
+  background: readonly [number, number, number],
+): { x: number; y: number; width: number; height: number } {
+  let x0 = initial.x, y0 = initial.y, x1 = initial.x + initial.width, y1 = initial.y + initial.height;
+  const maxExtra = Math.min(12, Math.max(MARK_HALO_MAX_EXTRA, Math.round(Math.min(image.width, image.height) * 0.015)));
+  const maxDiffAt = (x: number, y: number): number => {
+    const i = (y * image.width + x) * 4;
+    if (image.data[i + 3] !== 255) return 255;
+    return Math.max(
+      Math.abs(image.data[i]! - background[0]),
+      Math.abs(image.data[i + 1]! - background[1]),
+      Math.abs(image.data[i + 2]! - background[2]),
+    );
+  };
+  const rowStats = (y: number, left: number, right: number) => {
+    let worst = 0;
+    for (let x = left; x < right; x++) worst = Math.max(worst, maxDiffAt(x, y));
+    return worst;
+  };
+  const colStats = (x: number, top: number, bottom: number) => {
+    let worst = 0;
+    for (let y = top; y < bottom; y++) worst = Math.max(worst, maxDiffAt(x, y));
+    return worst;
+  };
+  // Swallow contiguous JPEG ringing and faint tagline halos outside the high-contrast ink box
+  // while stopping with at least a 1 px clean backdrop buffer before any product pixel.
+  const canStep = (currentWorst: number, nextWorst: number) =>
+    currentWorst > MARK_HALO_CLEAN_TOLERANCE && currentWorst <= MARK_BACKDROP_EDGE_TOLERANCE && nextWorst <= MARK_BACKDROP_EDGE_TOLERANCE;
+  for (let step = 0; step < maxExtra && y0 > 1; step++) {
+    if (!canStep(rowStats(y0 - 1, x0, x1), rowStats(y0 - 2, x0, x1))) break;
+    y0 -= 1;
+  }
+  for (let step = 0; step < maxExtra && y1 < image.height - 1; step++) {
+    if (!canStep(rowStats(y1, x0, x1), rowStats(y1 + 1, x0, x1))) break;
+    y1 += 1;
+  }
+  for (let step = 0; step < maxExtra && x0 > 1; step++) {
+    if (!canStep(colStats(x0 - 1, y0, y1), colStats(x0 - 2, y0, y1))) break;
+    x0 -= 1;
+  }
+  for (let step = 0; step < maxExtra && x1 < image.width - 1; step++) {
+    if (!canStep(colStats(x1, y0, y1), colStats(x1 + 1, y0, y1))) break;
+    x1 += 1;
+  }
+  // If a faint JPEG-ringed strip remains within a few pixels of an outer frame edge, extend flush to that edge.
+  if (y0 > 0 && y0 <= 4 && Array.from({ length: y0 }, (_, y) => rowStats(y, x0, x1)).every(w => w <= MARK_BACKDROP_EDGE_TOLERANCE)
+    && Array.from({ length: y0 }, (_, y) => rowStats(y, x0, x1)).some(w => w > MARK_HALO_CLEAN_TOLERANCE)) y0 = 0;
+  if (y1 < image.height && image.height - y1 <= 4
+    && Array.from({ length: image.height - y1 }, (_, dy) => rowStats(y1 + dy, x0, x1)).every(w => w <= MARK_BACKDROP_EDGE_TOLERANCE)
+    && Array.from({ length: image.height - y1 }, (_, dy) => rowStats(y1 + dy, x0, x1)).some(w => w > MARK_HALO_CLEAN_TOLERANCE)) y1 = image.height;
+  if (x0 > 0 && x0 <= 4 && Array.from({ length: x0 }, (_, x) => colStats(x, y0, y1)).every(w => w <= MARK_BACKDROP_EDGE_TOLERANCE)
+    && Array.from({ length: x0 }, (_, x) => colStats(x, y0, y1)).some(w => w > MARK_HALO_CLEAN_TOLERANCE)) x0 = 0;
+  if (x1 < image.width && image.width - x1 <= 4
+    && Array.from({ length: image.width - x1 }, (_, dx) => colStats(x1 + dx, y0, y1)).every(w => w <= MARK_BACKDROP_EDGE_TOLERANCE)
+    && Array.from({ length: image.width - x1 }, (_, dx) => colStats(x1 + dx, y0, y1)).some(w => w > MARK_HALO_CLEAN_TOLERANCE)) x1 = image.width;
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
 
 export function measureGeneralImageTilt(source: RgbaImage): number | null {
   const ratio = Math.min(1, STRAIGHTEN_SAMPLE_EDGE / Math.max(source.width, source.height));
@@ -96,7 +159,8 @@ export function measureGeneralImageOperationScene(
     const x = Math.max(0, box.x - MARK_EDGE_PADDING), y = Math.max(0, box.y - MARK_EDGE_PADDING);
     const width = Math.min(working.width, box.x + box.width + MARK_EDGE_PADDING) - x;
     const height = Math.min(working.height, box.y + box.height + MARK_EDGE_PADDING) - y;
-    const repair = { grid: working, box: { x, y, width, height }, background: backgroundRgb, replacement: null };
+    const expanded = expandCornerMarkHaloBox(cleaned, { x, y, width, height }, backgroundRgb);
+    const repair = { grid: working, box: expanded, background: backgroundRgb, replacement: null };
     const repaired = repairGeneralImageCorner(cleaned, repair);
     if (!repaired) continue;
     corners.set(corner, repair);
