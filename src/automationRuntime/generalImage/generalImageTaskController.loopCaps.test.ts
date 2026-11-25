@@ -486,6 +486,7 @@ describe('repeated consecutive region turn cap', () => {
     const controller = createGeneralImageTaskController(worker, canvas, {
       now: () => 0,
       createTaskId: () => 'task-reg-cap',
+      capConsecutiveRegionTurns: true,
     });
 
     await controller.start({
@@ -512,6 +513,61 @@ describe('repeated consecutive region turn cap', () => {
     expect(plannerRequests[4]!.remainingRegionOperations).toBe(6);
     expect(worker.region).toHaveBeenCalledTimes(3);
     expect(snap).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+  });
+
+  it('leaves consecutive region turns uncapped by default until capConsecutiveRegionTurns is opted in', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'warehouse-default.png', role: 'source', ...solidPixels(140, 145, 150) };
+    const regionA = await makeRegion('region-a', 'task-reg-default', source, rectMaskAlpha([{ x: 0, y: 2, w: 8, h: 8 }]));
+    const regionB = await makeRegion('region-b', 'task-reg-default', source, rectMaskAlpha([{ x: 10, y: 2, w: 8, h: 8 }]));
+    const regionC = await makeRegion('region-c', 'task-reg-default', source, rectMaskAlpha([{ x: 0, y: 12, w: 8, h: 6 }]));
+    const plannerRequests: GeneralImageModelRequest[] = [];
+    let regionCalls = 0;
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-reg-default',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'test-model',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: null,
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        plannerRequests.push(request);
+        const turn = plannerRequests.length;
+        if (turn <= 3) {
+          return generalImageTestTurn(request, {
+            kind: 'region',
+            operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: `item-${turn}`, exemplarBox: null } },
+            explanation: `Segment ${turn}.`,
+          });
+        }
+        return generalImageTestTurn(request, { kind: 'finish', outcome: 'partial', summary: 'Done.', unmet: ['edit'] });
+      }),
+      region: vi.fn(async () => {
+        regionCalls += 1;
+        return { regions: [regionCalls === 1 ? regionA : regionCalls === 2 ? regionB : regionC], outcome: { kind: 'instances' as const, matchedCount: 1, returnedCount: 1, hasMore: false } };
+      }),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, { now: () => 0, createTaskId: () => 'task-reg-default' });
+    await controller.start({
+      goal: 'Ground the lockers on the floor.',
+      assets: [source],
+      binding: { documentId: 'doc-reg-default', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+    controller.dispose();
+    expect(plannerRequests[2]!.remainingRegionOperations).toBe(6);
+    expect(worker.region).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -605,6 +661,7 @@ describe('namedContinuation strategy-repeat guard, refusalGuard, and deferred re
     const controller = createGeneralImageTaskController(worker, canvas, {
       now: () => 0,
       createTaskId: () => 'task-named-strat',
+      enforceStrategyRepeatsUnderNamedContinuation: true,
     });
 
     await controller.start({

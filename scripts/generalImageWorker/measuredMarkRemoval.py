@@ -4,6 +4,7 @@ import numpy as np
 from scipy import ndimage, spatial
 
 _MEASURED_REMOVAL_INPAINT_QUALIFIED = False
+_MEASURED_REMOVAL_VENT_GUARD = False
 
 
 def _removal_rgb_span(samples):
@@ -243,8 +244,8 @@ def edit(images, context):
         # A rectangle that includes a seam or product edge is unsafe even when the larger ring looks plain.
         exterior_edge = rgb[distance == 1].astype(np.int16)
         if np.max(np.abs(exterior_edge - fill)) <= 18:
-            # Never flat-fill an opaque sticker sitting beside/over a repeating louver or grille bank.
-            if _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):
+            # Never flat-fill an opaque sticker sitting beside/over a repeating louver or grille bank when the guard is enabled.
+            if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):
                 measurements["ventGuardTriggered"] = 1
                 return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
             patched, shaded = _removal_surface_faithful_fill(rgb, mask, uniform_ring, fill_med)
@@ -271,7 +272,7 @@ def edit(images, context):
 
     inpaint = globals().get("inpaint_local_region")
     if opaque and _MEASURED_REMOVAL_INPAINT_QUALIFIED and callable(inpaint):
-        if _removal_has_periodic_vent_pattern(rgb, mask):
+        if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_periodic_vent_pattern(rgb, mask):
             measurements["ventGuardTriggered"] = 1
             return finish("The mark overlaps a repeating vent or louver pattern that local inpainting would smear.")
         result = inpaint(source, mask)

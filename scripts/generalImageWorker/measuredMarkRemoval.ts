@@ -10,7 +10,7 @@ import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest } fro
 const program = readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8');
 
 export function prepareMeasuredMarkRemoval(request: GeneralImageExperimentRequest, window: GeneralImageRemovalWindow,
-  inpaintQualified: boolean): GeneralImageExperimentRequest | null {
+  inpaintQualified: boolean, ventGuard = false): GeneralImageExperimentRequest | null {
   const { assets, version, taskId, intentEpoch } = request;
   const { crop } = window;
   const [source] = assets;
@@ -25,7 +25,8 @@ export function prepareMeasuredMarkRemoval(request: GeneralImageExperimentReques
     if (resolved.pixels[i]) alpha[i * 4 + 3] = 255;
   }
   const pixels = encodeGeneralImagePixels(crop.width, crop.height, alpha);
-  return pixels ? { version, taskId, intentEpoch, program: `${program}\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = ${inpaintQualified ? 'True' : 'False'}`,
+  return pixels ? { version, taskId, intentEpoch,
+    program: `${program}\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = ${inpaintQualified ? 'True' : 'False'}\n_MEASURED_REMOVAL_VENT_GUARD = ${ventGuard ? 'True' : 'False'}`,
     assets: [source, { ...pixels, id: 'mask', name: 'Mark area', role: 'mask' }] } : null;
 }
 

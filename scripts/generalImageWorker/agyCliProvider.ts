@@ -60,11 +60,12 @@ export const AGY_CLI_PLANNER_MAX_OUTPUT = 65_536;
 export const AGY_CLI_NOMINAL_CEILING_MICROS = 1000;
 /**
  * Bounds before rotating a warm ACP session to a fresh session so append-only history never snowballs:
- * - Context cap (90k tokens) prevents multi-hundred-thousand-token turns that burn tokens and push tasks into wall deadlines.
- * - Superseded image cap (2) prunes replaced candidate previews and retired region overlays from warm planner sessions while
- *   keeping adjacent turns and critic inspect->verdict pairs warm.
+ * - Default context cap (250k tokens) keeps existing warm sessions intact until the next batched score validates tighter caps.
+ * - Opt-in compact rotation (90k tokens or 2 superseded preview images) prunes replaced candidate previews and retired region
+ *   overlays from warm planner sessions while keeping adjacent turns and critic inspect->verdict pairs warm.
  */
 export const AGY_CLI_MAX_TURNS_PER_SESSION = 24;
+export const AGY_CLI_DEFAULT_MAX_SESSION_CONTEXT_TOKENS = 250_000;
 export const AGY_CLI_MAX_SESSION_CONTEXT_TOKENS = 90_000;
 export const AGY_CLI_MAX_SUPERSEDED_SESSION_IMAGES = 2;
 const ROUTES: readonly GeneralImageModelRoute[] = ['routine', 'repair', 'critic', 'expert-critic'];
@@ -128,6 +129,8 @@ export interface AgyCliGeneralImageProviderOptions {
   readonly onDiagnostic?: (value: AgyCliTurnDiagnostic) => unknown;
   readonly onProcessStart?: (pid: number) => unknown;
   readonly beforeDispatch?: () => void;
+  /** Opt-in compact warm-session rotation (90k context cap + 2 superseded planner images); default off until scored. */
+  readonly compactSessionRotation?: boolean;
   /** Told once per distinct reason why the executable or session was refused, so the launcher can print it. */
   readonly onUnavailable?: (reason: string) => void;
 }
@@ -256,6 +259,10 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
   const turnTimeoutMs = bounded(options.turnTimeoutMs, 300_000, 10_000, 900_000);
   const repairTurnTimeoutMs = bounded(options.repairTurnTimeoutMs, AGY_CLI_REPAIR_TURN_TIMEOUT_MS, 10_000, 900_000);
   const inactivityTimeoutMs = bounded(options.inactivityTimeoutMs, AGY_CLI_INACTIVITY_TIMEOUT_MS, 50, 900_000);
+  const compactSessionRotation = options.compactSessionRotation ?? process.env.GENERAL_IMAGE_AGY_COMPACT_SESSION_ROTATION === '1';
+  const maxSessionContextTokens = compactSessionRotation
+    ? AGY_CLI_MAX_SESSION_CONTEXT_TOKENS
+    : AGY_CLI_DEFAULT_MAX_SESSION_CONTEXT_TOKENS;
   const { onDiagnostic: observer, onProcessStart: onStart, beforeDispatch } = options;
   let inFlight = 0;
   let halted = false;
@@ -354,15 +361,15 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             await dropSession(previousRoleKey);
           }
           const existing = sessionStates.get(sessionKey);
-          const supersededImages = existing && request.role === 'planner'
+          const supersededImages = compactSessionRotation && existing && request.role === 'planner'
             ? countSupersededAgySessionImages(projected, existing.promptState)
             : 0;
           if (
             existing
             && (
               existing.turns >= AGY_CLI_MAX_TURNS_PER_SESSION
-              || existing.lastInputTokens >= AGY_CLI_MAX_SESSION_CONTEXT_TOKENS
-              || supersededImages >= AGY_CLI_MAX_SUPERSEDED_SESSION_IMAGES
+              || existing.lastInputTokens >= maxSessionContextTokens
+              || (compactSessionRotation && supersededImages >= AGY_CLI_MAX_SUPERSEDED_SESSION_IMAGES)
             )
           ) {
             await dropSession(sessionKey);

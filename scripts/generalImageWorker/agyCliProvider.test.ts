@@ -653,7 +653,7 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(warmCloseSessionSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('rotates warm planner sessions at the 90k context cap and prunes superseded preview images', async () => {
+  it('rotates warm planner sessions at the 90k context cap and prunes superseded preview images when compactSessionRotation is opted in, while keeping 250k default off', async () => {
     expect(AGY_CLI_MAX_SESSION_CONTEXT_TOKENS).toBe(90_000);
     expect(AGY_CLI_MAX_SUPERSEDED_SESSION_IMAGES).toBe(2);
 
@@ -662,15 +662,30 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     const cand2 = { assetId: 'previous-candidate', role: 'candidate' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,Y2FuZDI=' };
     const cand3 = { assetId: 'previous-candidate', role: 'candidate' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,Y2FuZDM=' };
     const inspectAnswer = { proposal: { kind: 'inspect', views: [{ assetId: 'source', rect: { x: 0, y: 0, width: 5, height: 5 } }] } };
+    const baseReq: GeneralImageModelRequest = { ...request, shareEvidence: true, planAllowed: false, previews: [src], step: 1 };
 
-    // 1. Context-token cap: once lastInputTokens reaches 90k, the next turn rotates to a fresh session.
-    const providerA = backend();
+    // 0. Default off: warm planner sessions stay open past 90k tokens and 2 superseded images until the 250k baseline cap.
+    const defaultProvider = backend();
+    vi.mocked(runAgyCliProcess)
+      .mockResolvedValueOnce({ ...success(stream(inspectAnswer, { inputTokens: 95_000, outputTokens: 40, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 95_040 })), sessionId: 'sess-default-1' })
+      .mockResolvedValueOnce({ ...success(stream(inspectAnswer, { inputTokens: 12_000, outputTokens: 40, cachedReadTokens: 95_000, cachedWriteTokens: 0, totalTokens: 107_040 })), sessionId: 'sess-default-1', sessionReused: true })
+      .mockResolvedValueOnce({ ...success(stream(finish, { inputTokens: 12_000, outputTokens: 40, cachedReadTokens: 107_000, cachedWriteTokens: 0, totalTokens: 119_040 })), sessionId: 'sess-default-1', sessionReused: true });
+    await defaultProvider.propose({ ...baseReq, previews: [src, cand1], step: 1 }, signal());
+    await defaultProvider.propose({ ...baseReq, previews: [src, cand2], step: 2 }, signal());
+    await defaultProvider.propose({ ...baseReq, previews: [src, cand3], step: 3 }, signal());
+    expect(vi.mocked(runAgyCliProcess).mock.calls[1]![0].expectedSessionId).toBe('sess-default-1');
+    expect(vi.mocked(runAgyCliProcess).mock.calls[2]![0].expectedSessionId).toBe('sess-default-1');
+    expect(warmCloseSessionSpy).toHaveBeenCalledTimes(1); // finish only
+
+    // 1. Context-token cap (opt-in): once lastInputTokens reaches 90k, the next turn rotates to a fresh session.
+    vi.mocked(runAgyCliProcess).mockClear();
+    warmCloseSessionSpy.mockClear();
+    const providerA = backend({ compactSessionRotation: true });
     vi.mocked(runAgyCliProcess)
       .mockResolvedValueOnce({ ...success(stream(inspectAnswer, { inputTokens: 89_999, outputTokens: 40, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 90_039 })), sessionId: 'sess-cap-1' })
       .mockResolvedValueOnce({ ...success(stream(inspectAnswer, { inputTokens: 1_500, outputTokens: 40, cachedReadTokens: 90_000, cachedWriteTokens: 0, totalTokens: 91_540 })), sessionId: 'sess-cap-1', sessionReused: true })
       .mockResolvedValueOnce({ ...success(stream(finish, { inputTokens: 42_000, outputTokens: 40, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 42_040 })), sessionId: 'sess-cap-2' });
 
-    const baseReq: GeneralImageModelRequest = { ...request, shareEvidence: true, planAllowed: false, previews: [src], step: 1 };
     await providerA.propose(baseReq, signal());
     // Turn 2: prior lastInputTokens was 89,999 (< 90k), so session stays warm.
     await providerA.propose({ ...baseReq, step: 2 }, signal());
@@ -683,10 +698,10 @@ describe('Agy CLI planner/critic backend with injected process results', () => {
     expect(vi.mocked(runAgyCliProcess).mock.calls[2]![0].expectedSessionId).toBeUndefined();
     expect(vi.mocked(runAgyCliProcess).mock.calls[2]![0].continuationPromptBlocks).toBeUndefined();
 
-    // 2. Superseded-image pruning: 1 superseded candidate stays warm; 2 superseded candidates rotate the planner session.
+    // 2. Superseded-image pruning (opt-in): 1 superseded candidate stays warm; 2 superseded candidates rotate the planner session.
     vi.mocked(runAgyCliProcess).mockClear();
     warmCloseSessionSpy.mockClear();
-    const providerB = backend();
+    const providerB = backend({ compactSessionRotation: true });
     vi.mocked(runAgyCliProcess)
       .mockResolvedValueOnce({ ...success(stream(inspectAnswer, { inputTokens: 42_000, outputTokens: 40, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 42_040 })), sessionId: 'sess-img-1' })
       .mockResolvedValueOnce({ ...success(stream(inspectAnswer, { inputTokens: 12_000, outputTokens: 40, cachedReadTokens: 42_000, cachedWriteTokens: 0, totalTokens: 54_040 })), sessionId: 'sess-img-1', sessionReused: true })

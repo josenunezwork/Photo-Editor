@@ -81,6 +81,11 @@ export class GeneralImageRoundLedger {
   paused = false;
   personRequestedWork = false;
   requiresNewStrategy = false;
+  missedStreakGuidance = false;
+
+  constructor(options?: Readonly<{ missedStreakGuidance?: boolean }>) {
+    this.missedStreakGuidance = options?.missedStreakGuidance === true;
+  }
 
   snapshot(): GeneralImageRoundTrajectory {
     return Object.freeze({ rounds: Object.freeze([...this.#rounds]), forecasts: Object.freeze([...this.#forecasts]) });
@@ -221,7 +226,7 @@ export class GeneralImageRoundLedger {
       ...findings,
       ...(last ? [`Previous forecast: ${last.decision}, ${last.additionalRounds} more, ${last.findingIds.join(', ') || 'none'}; ${last.outcome}.`] : []),
       ...(this.requiresNewStrategy ? [`Use a different approach from the last two attempted strategies: ${this.#recent.join(', ')}.`] : []),
-      ...(this.#missedStreak >= 2 && !this.personRequestedWork ? [`${this.#missedStreak} consecutive forecasted rounds missed their target findings with no improvement to the best score. Only continue if a genuinely different offered tool or approach can fix what remains; otherwise return round-forecast stop and explain why.`] : []),
+      ...(this.missedStreakGuidance && this.#missedStreak >= 2 && !this.personRequestedWork ? [`${this.#missedStreak} consecutive forecasted rounds missed their target findings with no improvement to the best score. Only continue if a genuinely different offered tool or approach can fix what remains; otherwise return round-forecast stop and explain why.`] : []),
       ...(this.personRequestedWork ? [GENERAL_IMAGE_FORECAST_COPY.keepGoing] : []),
       ...lines,
     ].join('\n').slice(0, 4200);

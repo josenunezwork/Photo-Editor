@@ -141,7 +141,7 @@ it.each([
   run.controller.dispose();
 });
 
-it('admits compound corner-badge removal + framing on the typed route when a corner mark is detected', async () => {
+it('admits compound corner-badge removal + framing on the typed route only when opted in and a corner mark is detected', async () => {
   const compoundPlan = {
     kind: 'operation-plan' as const,
     operations: [
@@ -150,7 +150,17 @@ it('admits compound corner-badge removal + framing on the typed route when a cor
     ],
   };
   const goal = 'Remove the bottom-right badge and frame the product 400 × 400 square with 8% margins.';
-  const run = fixture(() => compoundPlan, false, true);
+  // Default off: compound badge + framing stays off the typed route until opted in.
+  const defaultOff = fixture(() => compoundPlan, false, true);
+  await defaultOff.start(goal, { assets: [operationTestPhoto(true)] });
+  expect(defaultOff.propose).toHaveBeenCalledOnce();
+  expect(defaultOff.propose.mock.calls[0]![0].operationScene).toBeUndefined();
+  defaultOff.controller.dispose();
+
+  // Opted in: admits remove-corner-mark + frame when a corner mark is detected.
+  const run = fixture(() => compoundPlan, false, true, accept, undefined, { enabledTypedFamilies: ['compound-corner-framing'] });
+  const baseStatus = await run.worker.status(new AbortController().signal);
+  vi.mocked(run.worker.status).mockResolvedValue({ ...baseStatus, enabledTypedFamilies: ['compound-corner-framing'] });
   await run.start(goal, { assets: [operationTestPhoto(true)] });
   expect(run.propose).toHaveBeenCalledTimes(2);
   expect(run.propose.mock.calls[0]![0].operationScene?.corners).toEqual(['bottom-right']);
@@ -161,8 +171,10 @@ it('admits compound corner-badge removal + framing on the typed route when a cor
   });
   run.controller.dispose();
 
-  // Without a detected corner mark, compound badge + framing still falls through cleanly.
-  const noCorner = fixture(() => compoundPlan, false, true);
+  // Without a detected corner mark, compound badge + framing still falls through cleanly even when opted in.
+  const noCorner = fixture(() => compoundPlan, false, true, accept, undefined, { enabledTypedFamilies: ['compound-corner-framing'] });
+  const noCornerStatus = await noCorner.worker.status(new AbortController().signal);
+  vi.mocked(noCorner.worker.status).mockResolvedValue({ ...noCornerStatus, enabledTypedFamilies: ['compound-corner-framing'] });
   await noCorner.start(goal, { assets: [operationTestPhoto(false)] });
   expect(noCorner.propose).toHaveBeenCalledOnce();
   expect(noCorner.propose.mock.calls[0]![0].operationScene).toBeUndefined();
@@ -416,7 +428,7 @@ it('shares critic overview limits with bounded verification and gates local skil
   expect(generalImageAdmissibleOperationKinds({ ...scene, localSkills: 'evaluation' }, goal)).toEqual([]);
   expect(generalImageAdmissibleOperationKinds({ ...scene, localSkills: 'evaluation' }, goal, {
     framing: true, 'mark-removal': true, catalogue: true, upscale: true,
-    'overlay-text': false, 'color-variant': false, 'old-badge': false, composite: false, cutout: false, 'masked-exposure': true,
+    'overlay-text': false, 'color-variant': false, 'old-badge': false, 'compound-corner-framing': false, composite: false, cutout: false, 'masked-exposure': true,
   })).toEqual(['masked-tone']);
 });
 

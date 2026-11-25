@@ -14,12 +14,13 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.mask = np.zeros(self.source.shape[:2], dtype=bool)
         self.mask[64:120, 48:174] = True
 
-    def run_edit(self, source, *, lama=None):
+    def run_edit(self, source, *, lama=None, vent_guard=False):
         permission = np.zeros_like(source)
         permission[self.mask, 3] = 255
         with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
                             refine_overlay_residue=refine_overlay_residue, inpaint_local_region=lama,
-                            _MEASURED_REMOVAL_INPAINT_QUALIFIED=lama is not None):
+                            _MEASURED_REMOVAL_INPAINT_QUALIFIED=lama is not None,
+                            _MEASURED_REMOVAL_VENT_GUARD=vent_guard):
             result = removal.edit({"source": source, "mask": permission}, {"sourceAssetId": "source"})
         np.testing.assert_array_equal(result["pixels"][~self.mask], source[~self.mask])
         np.testing.assert_array_equal(result["pixels"][..., 3], source[..., 3])
@@ -133,7 +134,12 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
                 self.source[cy - 5:cy + 5, cx - 5:cx + 5, :3] = (18, 18, 20)
         marked = self.source.copy()
         marked[self.mask, :3] = (220, 32, 54)
-        result = self.run_edit(marked, lama=lambda *_: self.fail("Vent guard must skip LaMa on perforated grilles"))
+        # Default-off: LaMa runs when the vent guard flag is not opted in.
+        default_res = self.run_edit(marked, lama=lambda src, _m: {"pixels": self.source, "measurements": {}})
+        self.assertEqual(default_res["measurements"]["removalMethod"], 3)
+        self.assertNotIn("ventGuardTriggered", default_res["measurements"])
+        # Opted-in: vent guard skips LaMa on perforated grilles.
+        result = self.run_edit(marked, lama=lambda *_: self.fail("Vent guard must skip LaMa on perforated grilles"), vent_guard=True)
         self.assertEqual(result["measurements"]["removalMethod"], 0)
         self.assertEqual(result["measurements"].get("ventGuardTriggered"), 1)
         np.testing.assert_array_equal(result["pixels"], marked)
@@ -146,7 +152,7 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
             self.source[y0 + 2:y0 + 4, 10:44, :3] = (86, 102, 118)
         marked = self.source.copy()
         marked[self.mask, :3] = (232, 102, 48)
-        result = self.run_edit(marked, lama=lambda *_: self.fail("Vent guard must skip LaMa on horizontal louver banks"))
+        result = self.run_edit(marked, lama=lambda *_: self.fail("Vent guard must skip LaMa on horizontal louver banks"), vent_guard=True)
         self.assertEqual(result["measurements"]["removalMethod"], 0)
         self.assertEqual(result["measurements"].get("ventGuardTriggered"), 1)
         np.testing.assert_array_equal(result["pixels"], marked)

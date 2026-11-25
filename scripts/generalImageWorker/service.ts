@@ -181,6 +181,8 @@ export interface Sam31WorkerRunner { childProcessId?(): number | undefined; segm
 export interface GeneralImageWorkerServiceOptions {
   readonly experimentalLocalSkills?: boolean;
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
+  /** Opt-in vent/louver guard that routes measured mark removal over repeating grilles to the legacy planner (default off). */
+  readonly measuredRemovalVentGuard?: boolean;
   readonly computePool?: WorkerComputePool;
   readonly maxActiveTasks?: number;
   readonly backend: GeneralImageWorkerBackend; readonly runner: GeneralImageComputeRunner; readonly sam31?: Sam31WorkerRunner; readonly origin?: string; readonly port?: number; readonly token?: string; readonly workerId?: string; readonly collectionJournal?:CollectionJournal; readonly methodAuthor?: MethodAuthorTransport; readonly methodAuthoringDirectory?: string; readonly capabilityAuthor?: CapabilityAuthorTransport; readonly capabilityAuthoringDirectory?: string; readonly reservationLedgerPath?: string; readonly taskTimeoutMs?: number; readonly imageProviderTimeoutMs?: number; readonly shutdownDrainTimeoutMs?: number }
@@ -768,6 +770,7 @@ function assembleLocalRepairExperimentAssets(
 /** Pairing grants access to this local broker; each task has independently spent, non-renewable limits. */
 export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerServiceOptions): GeneralImageWorkerService {
   const experimentalLocalSkills = rawOptions.experimentalLocalSkills ?? process.env.GENERAL_IMAGE_EVALUATE_LOCAL_SKILLS === '1';
+  const measuredRemovalVentGuard = rawOptions.measuredRemovalVentGuard ?? process.env.GENERAL_IMAGE_MEASURED_REMOVAL_VENT_GUARD === '1';
   const rawEnabledTypedFamilies = rawOptions.enabledTypedFamilies
     ?? parseGeneralImageTypedFamilyList(process.env.GENERAL_IMAGE_ENABLED_TYPED_FAMILIES ?? process.env.GENERAL_IMAGE_TYPED_FAMILIES);
   if (rawEnabledTypedFamilies === null) {
@@ -3330,7 +3333,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const window = admitted?.windows[0];
           const tools = options.runner.qualifiedPythonTools?.();
           const prepared = admitted && window && tools?.toolkitRevision === GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION
-            && prepareMeasuredMarkRemoval(parsed, window, tools.inpaintRegion !== undefined);
+            && prepareMeasuredMarkRemoval(parsed, window, tools.inpaintRegion !== undefined, measuredRemovalVentGuard);
           if (child || !admitted || !window || !prepared || !grant.sharing || parsed.intentEpoch !== admitted.intentEpoch
             || grant.intentEpoch !== admitted.intentEpoch || !beforeDeadline(grant)) {
             send(response, 409, { code: 'task-unavailable' }, origin);

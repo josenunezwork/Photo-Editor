@@ -40,6 +40,7 @@ const allEnabled: GeneralImageTypedFamilyAllowlist = Object.freeze({
   'overlay-text': true,
   'color-variant': true,
   'old-badge': true,
+  'compound-corner-framing': true,
   composite: true,
   cutout: true,
   'masked-exposure': true,
@@ -55,6 +56,7 @@ describe('per-family typed coverage allowlist', () => {
       'overlay-text': true,
       'color-variant': false,
       'old-badge': false,
+      'compound-corner-framing': false,
       composite: false,
       cutout: false,
       'masked-exposure': false,
@@ -86,7 +88,7 @@ describe('per-family typed coverage allowlist', () => {
     ['Ground the locker base with a subtle contact shadow on the concrete.', ['composite'], false, []],
     ['Isolate the locker bank on pure white.', ['cutout'], false, []],
     ['Brighten only the product. Leave the background unchanged.', ['masked-exposure'], false, []],
-    ['Remove the old corner brand badge and frame the product 1000 × 1000 on pure white.', ['framing', 'old-badge'], true, ['frame', 'straighten', 'remove-corner-mark']],
+    ['Remove the old corner brand badge and frame the product 1000 × 1000 on pure white.', ['framing', 'old-badge'], false, []],
     ['Make the objects in all the locker windows look like they are behind real glass.', [], false, []],
   ] as const)('classifies %s as %j (typedCandidate=%s)', (goal, expectedFamilies, expectedCandidate, expectedKinds) => {
     expect(generalImageGoalTypedCoverageFamilies(goal)).toEqual(expectedFamilies);
@@ -94,14 +96,18 @@ describe('per-family typed coverage allowlist', () => {
     expect(generalImageAdmissibleOperationKinds(fullScene, goal)).toEqual(expectedKinds);
   });
 
-  it('requires a detected detached corner mark for compound badge + framing while keeping standalone old-badge gated off', () => {
+  it('requires opt-in and a detected detached corner mark for compound badge + framing while keeping standalone old-badge gated off', () => {
     const compoundGoal = 'Remove the old corner brand badge and frame the product 1000 × 1000 on pure white.';
-    const noCornersScene: GeneralImageOperationScene = { ...fullScene, corners: [] };
+    const compoundScene: GeneralImageOperationScene = { ...fullScene, enabledTypedFamilies: ['compound-corner-framing'] };
+    const noCornersScene: GeneralImageOperationScene = { ...compoundScene, corners: [] };
+    expect(generalImageTypedPlanCandidate(fullScene, compoundGoal)).toBe(false);
+    expect(generalImageTypedPlanCandidate(compoundScene, compoundGoal)).toBe(true);
+    expect(generalImageAdmissibleOperationKinds(compoundScene, compoundGoal)).toEqual(['frame', 'straighten', 'remove-corner-mark']);
     expect(generalImageTypedPlanCandidate(noCornersScene, compoundGoal)).toBe(false);
     expect(generalImageAdmissibleOperationKinds(noCornersScene, compoundGoal)).toEqual([]);
-    expect(generalImageOperationAllowedForGoal('remove-mark', fullScene, compoundGoal)).toBe(false);
-    expect(generalImageOperationAllowedForGoal('remove-corner-mark', fullScene, compoundGoal)).toBe(true);
-    expect(generalImageOperationAllowedForGoal('remove-corner-mark', fullScene, 'Remove the old logo badge.')).toBe(false);
+    expect(generalImageOperationAllowedForGoal('remove-mark', compoundScene, compoundGoal)).toBe(false);
+    expect(generalImageOperationAllowedForGoal('remove-corner-mark', compoundScene, compoundGoal)).toBe(true);
+    expect(generalImageOperationAllowedForGoal('remove-corner-mark', compoundScene, 'Remove the old logo badge.')).toBe(false);
     const compoundPlan = {
       kind: 'operation-plan' as const,
       operations: [
@@ -109,7 +115,8 @@ describe('per-family typed coverage allowlist', () => {
         { kind: 'frame' as const, parameters: { width: 1000, height: 1000, square: true, margin: 0.08, marginPixels: 0 } },
       ],
     };
-    expect(generalImageOperationReplyAllowed(compoundPlan, fullScene, compoundGoal)).toBe(true);
+    expect(generalImageOperationReplyAllowed(compoundPlan, fullScene, compoundGoal)).toBe(false);
+    expect(generalImageOperationReplyAllowed(compoundPlan, compoundScene, compoundGoal)).toBe(true);
     expect(generalImageOperationReplyAllowed(compoundPlan, noCornersScene, compoundGoal)).toBe(false);
   });
 

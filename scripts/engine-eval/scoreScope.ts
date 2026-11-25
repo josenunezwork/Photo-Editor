@@ -59,6 +59,7 @@ const TYPED_COVERAGE_TO_EVAL_FAMILIES: Readonly<Record<GeneralImageTypedCoverage
   'overlay-text': ['overlay-text'],
   'color-variant': ['color-variant'],
   'old-badge': ['old-badge'],
+  'compound-corner-framing': ['framing', 'old-badge'],
   composite: ['composite'],
   cutout: ['background'],
   'masked-exposure': ['exposure'],

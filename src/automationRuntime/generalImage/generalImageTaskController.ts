@@ -270,6 +270,10 @@ export interface GeneralImageTaskControllerOptions {
   readonly boundedVerifier?: boolean;
   /** Off by default: the engine stops only when it judges it cannot fix what is left, so multi-pane glass requests are attempted unless explicitly opted in. */
   readonly upFrontGlassStop?: boolean;
+  /** Off by default until scored: caps consecutive non-derive segmentation turns without an edit at GENERAL_IMAGE_MAX_CONSECUTIVE_REGION_TURNS once 2+ regions are held. */
+  readonly capConsecutiveRegionTurns?: boolean;
+  /** Off by default until scored: enforces roundLedger.strategyRepeats and missedStreak guidance even when worker namedContinuation is active. */
+  readonly enforceStrategyRepeatsUnderNamedContinuation?: boolean;
   /** Opt-in typed coverage families beyond the default registry allowlist; requires matching worker opt-in. */
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
   /**
@@ -792,7 +796,10 @@ export function createGeneralImageTaskController(
   let lastProgram = '';
   let lastFailedProgram = '';
   let attemptLedger: GeneralImageAttemptLedgerRecord[] = [];
-  let roundLedger = new GeneralImageRoundLedger();
+  const createRoundLedger = () => new GeneralImageRoundLedger({
+    missedStreakGuidance: options.enforceStrategyRepeatsUnderNamedContinuation === true,
+  });
+  let roundLedger = createRoundLedger();
   let activeAttemptMeta: Readonly<{ baseLabel: string; helpers: readonly string[]; failureReason?: string | null; branchLabel?: string; branchStrategy?: string }> | null = null;
   let plannerDifficulty: GeneralImageTaskDifficulty | null = null;
   let firstReviewedSnapshot: Readonly<{ candidate: GeneralImageCandidate; gate: GeneralImageDeliveryGateResult | null }> | null = null;
@@ -1282,7 +1289,9 @@ export function createGeneralImageTaskController(
   let singlePaneImageEditDisabled = false;
   /** Consecutive region turns that retained regions since the last edit dispatch; reset on any edit or new intent. */
   let consecutiveRegionTurns = 0;
-  const regionTurnCapped = () => consecutiveRegionTurns >= GENERAL_IMAGE_MAX_CONSECUTIVE_REGION_TURNS && regionState.resources.size >= 2;
+  const regionTurnCapped = () => options.capConsecutiveRegionTurns === true
+    && consecutiveRegionTurns >= GENERAL_IMAGE_MAX_CONSECUTIVE_REGION_TURNS
+    && regionState.resources.size >= 2;
   let modelAllowance = 0;
   let modelReserved = 0;
   const plannerEvidence = new GeneralImagePlannerEvidence();
@@ -4744,7 +4753,7 @@ export function createGeneralImageTaskController(
           continue;
         }
       }
-      if (!replaying && roundLedger.enabled && roundLedger.strategyRepeats(strategies)) {
+      if ((!status?.namedContinuation || options.enforceStrategyRepeatsUnderNamedContinuation === true) && !replaying && roundLedger.enabled && roundLedger.strategyRepeats(strategies)) {
         roundLedger.blockRepeatedStrategy();
         journal('failure', GENERAL_IMAGE_FORECAST_COPY.repeated);
         feedback = `${GENERAL_IMAGE_FORECAST_COPY.repeated} Choose a different approach or return round-forecast stop explaining why remaining issues cannot be fixed.`;
@@ -7579,7 +7588,7 @@ export function createGeneralImageTaskController(
       candidateDiagnostics.reset();
       transition = null;
       // Earlier open image calls remain counted in imageHeldMicros / imageUnconfirmedMicros until settled.
-      roundLedger = new GeneralImageRoundLedger(); continuationAdmission.reset();
+      roundLedger = createRoundLedger(); continuationAdmission.reset();
       view = { ...createInitialView(), inspectionLimit: GENERAL_IMAGE_ORDINARY_TASK_INSPECTION_LIMIT, methods: methods.views(), taskId: makeTaskId(), assignmentId: view.assignmentId, step: assignmentTasks, goal: view.goal, requirements: reopen, steps: view.steps, tasks: view.tasks, source: capture.asset, ...(retainPriorOptions ? { candidates: retainedCandidates, selectedCandidateId: retainedSelectedId, ...(retainedHumanCandidates !== undefined ? { humanCandidates: retainedHumanCandidates } : {}), ...(retainedHumanCandidateBatch !== undefined ? { humanCandidateBatch: retainedHumanCandidateBatch } : {}) } : {}), spendSnapshot, ledgerState, ledgerMessage, priorSpendUnknown, imageCostMicros: assignmentReserved, imageHeldMicros, imageUnconfirmedMicros, unconfirmedHolds, stopSettlement: null, modelCostMicros: modelReserved, modelAllowanceMicros: modelAllowance, modelReceipts: view.modelReceipts, imageReceipts: view.imageReceipts, pace: continuationPace, startedAt: now(), deadlineAt: deadline, canContinue: false }; emit();
       await begin(direction?.trim() ? `Continuation: ${direction.trim()}` : 'Continue the assignment from the current captured photo.');
     } finally { if (transition?.epoch === continuationEpoch) { transition = null; set({ transitionPending: false }); } }
@@ -7715,7 +7724,7 @@ export function createGeneralImageTaskController(
       if (compositionCleanupUncertain) { set({ phase: 'failed', terminalReason: 'internal', error: 'An editable composition could not be released. Reopen the editor before starting another task.' }); return; }
       planRequired = nextInput.requireInitialPlan === true;
       retireDiagnostics(); diagnostics.reset(); candidateDiagnostics.reset();
-      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; plannerDifficulty = null; firstReviewedSnapshot = null; complementaryPair = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastFailedProgram = ''; attemptLedger = []; roundLedger = new GeneralImageRoundLedger(); continuationAdmission.reset(); activeAttemptMeta = null;  repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); singlePaneImageEditDisabled = false; consecutiveRegionTurns = 0; lastBoundedReviewRevision = null; continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; uncertainPaidOnDeviceRepairActive = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
+      humanRetry = null; wholePhotoFlag = null; pausedScopeReplay = null; plannerDifficulty = null; firstReviewedSnapshot = null; complementaryPair = null; variantReviews.clear(); variantBatch.pins.clear(); variantBatch.state = null; candidateSequence = 0; lastCandidate = null; lastProgram = ''; lastFailedProgram = ''; attemptLedger = []; roundLedger = createRoundLedger(); continuationAdmission.reset(); activeAttemptMeta = null;  repairBrief = null; transientNote = null; workingInputs.reset(); refusalGuard.reset(); singlePaneImageEditDisabled = false; consecutiveRegionTurns = 0; lastBoundedReviewRevision = null; continuationReviews.reset(); plannerEvidence.reset(); selectRepairCandidate(null); candidatePrograms.clear(); candidateOrigins.clear(); candidateLedgerShapes.clear(); modelRejectedCandidates.clear(); releaseStagedCompositions(); candidateRegions.clear(); personRegionIds.clear(); candidateEffectiveMasks.clear(); candidateDeliveryTargets.clear(); candidateTargetRects.clear(); regionState = releaseGeneralImageTaskRegions(); regionPreviews = []; lastQuestion = ''; autonomousQuestions = 0; planAdmitted = false; placeholderRequirement = true; userDirections = []; criteriaReconciliation.reset(); pendingDirection = null; plannerDeliveredRevision = 0; plannerFeedbackDirections = []; plannerCritiqueInspections = null; uncertainRepairUsed = false; uncertainPaidOnDeviceRepairActive = false; cycleSamples = []; cycleStartedAt = null; status = null; pairedStatus = null;
       const preparedApprovedRefs: (GeneralImageApprovedReference & { readonly pixelSha256: string })[] = [];
       for (const entry of nextInput.approvedImageReferences ?? []) {
         const refAsset = nextInput.assets.find(asset => asset.id === entry.assetId && asset.role === 'reference');

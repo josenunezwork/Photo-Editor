@@ -170,6 +170,7 @@ export const GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES = Object.freeze([
   'overlay-text',
   'color-variant',
   'old-badge',
+  'compound-corner-framing',
   'composite',
   'cutout',
   'masked-exposure',
@@ -189,6 +190,7 @@ export const GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST: GeneralImageTypedFamilyAllowl
   'overlay-text': true,
   'color-variant': false,
   'old-badge': false,
+  'compound-corner-framing': false,
   composite: false,
   cutout: false,
   'masked-exposure': false,
@@ -330,6 +332,7 @@ function compoundCornerMarkFraming(
   allowlist: GeneralImageTypedFamilyAllowlist,
 ): boolean {
   return allowlist.framing
+    && allowlist['compound-corner-framing']
     && goalFamilies.includes('framing')
     && goalFamilies.includes('old-badge')
     && scene.corners.length > 0;
