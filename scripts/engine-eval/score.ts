@@ -46,12 +46,18 @@ export function isLegacyGlassScore(raw: unknown): boolean {
     && raw.families.some(row => isRecord(row) && row.family === 'glass');
 }
 
-function stripBenchCohortRevision(protocol: string): string | null {
+function normalizeProtocolForCompare(
+  protocol: string,
+  options: { readonly stripCohortRevision?: boolean; readonly stripAgyVersion?: boolean },
+): string | null {
   try {
     const parsed: unknown = JSON.parse(protocol);
-    if (!isRecord(parsed) || parsed.cohortRevision !== BENCH_COHORT_REVISION) return null;
-    const { cohortRevision: _cohortRevision, ...legacy } = parsed;
-    return JSON.stringify(legacy);
+    if (!isRecord(parsed)) return null;
+    if (options.stripCohortRevision && parsed.cohortRevision !== BENCH_COHORT_REVISION) return null;
+    const copy: Record<string, unknown> = { ...parsed };
+    if (options.stripCohortRevision) delete copy.cohortRevision;
+    if (options.stripAgyVersion) delete copy.agy;
+    return JSON.stringify(copy);
   } catch {
     return null;
   }
@@ -61,14 +67,28 @@ function stripBenchCohortRevision(protocol: string): string | null {
  * Matches a baseline archive's protocol against the active scoring protocol.
  * Older glass-inclusive archives (A2, N1, A3) omit `cohortRevision: 'no-glass-v1'`
  * while still matching every other protocol field byte-for-byte.
+ * Informational frontier-lite runs may additionally ignore `agy` CLI patch drift
+ * when pairing against an older N1 archive.
  */
 export function matchesBaselineProtocol(
-  archiveProtocol: string, expectedProtocol: string, legacyGlassArchive = false,
+  archiveProtocol: string,
+  expectedProtocol: string,
+  legacyGlassArchive = false,
+  options?: { readonly allowAgyPatchDrift?: boolean },
 ): boolean {
   if (archiveProtocol === expectedProtocol) return true;
-  if (!legacyGlassArchive) return false;
-  const legacyExpected = stripBenchCohortRevision(expectedProtocol);
-  return legacyExpected !== null && archiveProtocol === legacyExpected;
+  const allowAgyPatchDrift = options?.allowAgyPatchDrift === true;
+  if (legacyGlassArchive) {
+    const legacyExpected = normalizeProtocolForCompare(expectedProtocol, { stripCohortRevision: true });
+    if (legacyExpected !== null && archiveProtocol === legacyExpected) return true;
+  }
+  if (!allowAgyPatchDrift) return false;
+  const normArchive = normalizeProtocolForCompare(archiveProtocol, { stripAgyVersion: true });
+  const normExpected = normalizeProtocolForCompare(expectedProtocol, {
+    stripCohortRevision: legacyGlassArchive,
+    stripAgyVersion: true,
+  });
+  return normArchive !== null && normExpected !== null && normArchive === normExpected;
 }
 
 export function matchesBaselineCohortDigest(
