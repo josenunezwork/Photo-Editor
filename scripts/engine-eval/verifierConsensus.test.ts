@@ -41,12 +41,33 @@ it('excludes family disagreements and counts missing and unclear predictions aga
   const result = verifierConsensus([...drafts, duplicate], votes, predictions);
   expect(result.archive).toMatchObject({ eligible: 25, archivedChecks: 25, archivedContested: 2 });
   expect(result.drafts).toMatchObject({ total: 24, admitted: 24, complete: 0 });
+  expect(result.readySummary).toMatchObject({
+    consensusDrafts: 22,
+    consensusPass: 22,
+    consensusFail: 0,
+    baseline: { ready: 22, passing: 22, falseAccept: 0, precision: 1, falseAcceptRate: 0 },
+    verifierAllPass: { ready: 0, passing: 0, falseAccept: 0, precision: null, falseAcceptRate: null },
+  });
   expect(result.checks.find(check => check.key === 'badge/badge-removed')).toMatchObject({
     total: 24, contested: 2, consensus: 22, matched: 18, unclear: 1, missing: 1, falseFail: 2, eligible: false,
   });
-  predictions.set(drafts[18]!.pixels, { admitted: true, checks: { 'badge-removed': 'pass' } });
-  expect(verifierConsensus([...drafts, duplicate], votes, predictions).calibration).toEqual({
+  // Primitive x layer kind calibration maps badge-removed -> edit-effect / patch-inpaint (all pass refs -> unmeasured defect recall -> advisory).
+  expect(result.primitiveCalibration.overall.find(row => row.primitive === 'edit-effect')).toMatchObject({
+    consensus: 22, passReference: 22, failReference: 0, tn: 18, fp: 2, gating: false,
+  });
+  expect(result.primitiveCalibration.byLayerKind.find(row => row.primitive === 'edit-effect' && row.layerKind === 'patch-inpaint')).toMatchObject({
+    consensus: 22, gating: false,
+  });
+  predictions.set(drafts[18]!.pixels, {
+    admitted: true,
+    checks: { 'badge-removed': 'pass', 'locker-unchanged': 'pass', 'background-clean': 'pass' },
+  });
+  const calibrated = verifierConsensus([...drafts, duplicate], votes, predictions);
+  expect(calibrated.calibration).toEqual({
     'badge/badge-removed': { matched: 19, consensus: 22 },
+  });
+  expect(calibrated.readySummary.verifierAllPass).toEqual({
+    ready: 1, passing: 1, falseAccept: 0, precision: 1, falseAcceptRate: 0,
   });
 });
 
