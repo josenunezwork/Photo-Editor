@@ -67,9 +67,9 @@ describe('local photo framing', () => {
     if (goal === `${framing} ${background}`) {
       const frame = retained[0]!;
       const measured = measureGeneralImageFramingMargins(generalImageRetainedFrameMatte(frame)!.alpha, frame.transform);
-      expect(frame.transform.scale).toBe(1);
-      expect(measured.topMargin).toBeCloseTo(40, -1);
-      expect(measured.bottomMargin).toBeCloseTo(40, -1);
+      expect(frame.transform.scale).toBeCloseTo(4 / 3, 4);
+      expect(measured.topMargin).toBeCloseTo(20, -1);
+      expect(measured.bottomMargin).toBeCloseTo(20, -1);
       expect(Math.abs(measured.leftMargin! - measured.rightMargin!)).toBeLessThanOrEqual(1);
     }
     expect(publish).not.toHaveBeenCalled();

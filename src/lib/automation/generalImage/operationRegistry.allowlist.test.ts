@@ -86,12 +86,31 @@ describe('per-family typed coverage allowlist', () => {
     ['Ground the locker base with a subtle contact shadow on the concrete.', ['composite'], false, []],
     ['Isolate the locker bank on pure white.', ['cutout'], false, []],
     ['Brighten only the product. Leave the background unchanged.', ['masked-exposure'], false, []],
-    ['Remove the old corner brand badge and frame the product 1000 × 1000 on pure white.', ['framing', 'old-badge'], false, []],
+    ['Remove the old corner brand badge and frame the product 1000 × 1000 on pure white.', ['framing', 'old-badge'], true, ['frame', 'straighten', 'remove-corner-mark']],
     ['Make the objects in all the locker windows look like they are behind real glass.', [], false, []],
   ] as const)('classifies %s as %j (typedCandidate=%s)', (goal, expectedFamilies, expectedCandidate, expectedKinds) => {
     expect(generalImageGoalTypedCoverageFamilies(goal)).toEqual(expectedFamilies);
     expect(generalImageTypedPlanCandidate(fullScene, goal)).toBe(expectedCandidate);
     expect(generalImageAdmissibleOperationKinds(fullScene, goal)).toEqual(expectedKinds);
+  });
+
+  it('requires a detected detached corner mark for compound badge + framing while keeping standalone old-badge gated off', () => {
+    const compoundGoal = 'Remove the old corner brand badge and frame the product 1000 × 1000 on pure white.';
+    const noCornersScene: GeneralImageOperationScene = { ...fullScene, corners: [] };
+    expect(generalImageTypedPlanCandidate(noCornersScene, compoundGoal)).toBe(false);
+    expect(generalImageAdmissibleOperationKinds(noCornersScene, compoundGoal)).toEqual([]);
+    expect(generalImageOperationAllowedForGoal('remove-mark', fullScene, compoundGoal)).toBe(false);
+    expect(generalImageOperationAllowedForGoal('remove-corner-mark', fullScene, compoundGoal)).toBe(true);
+    expect(generalImageOperationAllowedForGoal('remove-corner-mark', fullScene, 'Remove the old logo badge.')).toBe(false);
+    const compoundPlan = {
+      kind: 'operation-plan' as const,
+      operations: [
+        { kind: 'remove-corner-mark' as const, parameters: { corner: 'bottom-right' as const } },
+        { kind: 'frame' as const, parameters: { width: 1000, height: 1000, square: true, margin: 0.08, marginPixels: 0 } },
+      ],
+    };
+    expect(generalImageOperationReplyAllowed(compoundPlan, fullScene, compoundGoal)).toBe(true);
+    expect(generalImageOperationReplyAllowed(compoundPlan, noCornersScene, compoundGoal)).toBe(false);
   });
 
   it('excludes gated-off operations from schema and reply admission while keeping their code intact behind the table', () => {

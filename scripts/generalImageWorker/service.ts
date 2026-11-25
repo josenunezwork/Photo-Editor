@@ -3724,7 +3724,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (overlayEdit) {
         const permission = effectiveMask;
         writeMask = permission && await runWorkerRaster(controller.signal, () => paidOverlayMask(
-          registry.sourceAsset(), permission, overlayTexts, registry.overlayTextFootprint(),
+          registry.sourceAsset(), permission, overlayTexts, registry.overlayTextFootprint(parsed.targetRegionId),
           currentPixels ? { pixels: currentPixels, findingScoped: parsed.repairInput?.footprint.kind === 'finding-scoped' } : undefined,
         ));
         if (!writeMask) {
@@ -4041,7 +4041,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           }
         }
         if (overlayEdit && !await runWorkerRaster(controller.signal, () => paidOverlayStructurePasses(
-          registry.sourceAsset(), finalResult.pixels, overlayTexts, registry.overlayTextFootprint(), parsed.mask,
+          registry.sourceAsset(), finalResult.pixels, overlayTexts, registry.overlayTextFootprint(parsed.targetRegionId), parsed.mask,
         ))) {
           if (child) child.finish();
           sendImageOutcome(422, { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent', reason: 'overlay-structure-changed' });

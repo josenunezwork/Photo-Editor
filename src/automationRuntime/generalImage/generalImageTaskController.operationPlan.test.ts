@@ -131,7 +131,6 @@ it.each([
   'Ground the full locker base with a subtle contact shadow and blend the cutout seam into the concrete.',
   'Isolate the blue locker bank on pure white.',
   'Brighten only the product. Leave the background unchanged.',
-  'Remove the bottom-right badge and frame the product square.',
 ])('skips the typed-plan turn for gated-off family request: %s', async goal => {
   const run = fixture(() => framingPlan, false, true);
   await run.start(goal, { assets: [operationTestPhoto(true)] });
@@ -140,6 +139,34 @@ it.each([
   expect(run.controller.getSnapshot().summary).toBe(oldRoute.summary);
   expect(run.onRetainedFrame).not.toHaveBeenCalled();
   run.controller.dispose();
+});
+
+it('admits compound corner-badge removal + framing on the typed route when a corner mark is detected', async () => {
+  const compoundPlan = {
+    kind: 'operation-plan' as const,
+    operations: [
+      { kind: 'remove-corner-mark' as const, parameters: { corner: 'bottom-right' as const } },
+      { kind: 'frame' as const, parameters: { width: 400, height: 400, square: true, margin: 0.08, marginPixels: 0 } },
+    ],
+  };
+  const goal = 'Remove the bottom-right badge and frame the product 400 × 400 square with 8% margins.';
+  const run = fixture(() => compoundPlan, false, true);
+  await run.start(goal, { assets: [operationTestPhoto(true)] });
+  expect(run.propose).toHaveBeenCalledTimes(2);
+  expect(run.propose.mock.calls[0]![0].operationScene?.corners).toEqual(['bottom-right']);
+  expect(run.controller.getSnapshot()).toMatchObject({
+    phase: 'ready',
+    delivery: { basis: 'accepted' },
+    candidates: [{ hardChecks: 'passed', review: 'accepted', pixels: { width: 400, height: 400 } }],
+  });
+  run.controller.dispose();
+
+  // Without a detected corner mark, compound badge + framing still falls through cleanly.
+  const noCorner = fixture(() => compoundPlan, false, true);
+  await noCorner.start(goal, { assets: [operationTestPhoto(false)] });
+  expect(noCorner.propose).toHaveBeenCalledOnce();
+  expect(noCorner.propose.mock.calls[0]![0].operationScene).toBeUndefined();
+  noCorner.controller.dispose();
 });
 
 it('shows a keepable draft before one routine critic decides whether it is ready', async () => {

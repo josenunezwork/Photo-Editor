@@ -143,6 +143,51 @@ describe('opt-in host identity veto across delivery paths', () => {
     expect(await f.controller.keep()).toMatchObject({ status: 'invalid' });
   });
 
+  it('admits a clean neutral margin caption removal while still withholding moved seams', async () => {
+    const w = 120, h = 80;
+    const makeNeutral = (caption: boolean, seam: number) => {
+      const bytes = new Uint8Array(w * h * 4).fill(255);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const offset = (y * w + x) * 4;
+          if (x >= 56 && x < 110 && y >= 10 && y < 70) {
+            bytes.fill(x === seam ? 32 : 183, offset, offset + 3);
+          }
+          if (caption && y >= 14 && y < 40 && x >= 10 && x < 42 && ((x - 10) % 4 < 2 || (y - 14) % 6 < 2)) {
+            bytes.fill(118, offset, offset + 3);
+          }
+        }
+      }
+      return encodeGeneralImagePixels(w, h, bytes)!;
+    };
+    const goal = 'Remove only the upper-left gray caption. Keep the locker unchanged.';
+    const clean = fixture({
+      source: { ...source, ...makeNeutral(true, 76) },
+      result: makeNeutral(false, 76),
+      goal,
+      flag: false, gate: () => PASS,
+      planner: (_request, index) => index === 1 ? edit : finish,
+    });
+    await clean.start;
+    expect(clean.controller.getSnapshot()).toMatchObject({
+      candidates: [{ hardChecks: 'passed', review: 'accepted' }],
+      delivery: { candidateId: 'candidate-1', basis: 'accepted' },
+    });
+
+    const damaged = fixture({
+      source: { ...source, ...makeNeutral(true, 76) },
+      result: makeNeutral(false, 82),
+      goal,
+      flag: false, gate: () => PASS,
+      planner: (_request, index) => index === 1 ? edit : finish,
+    });
+    await damaged.start;
+    expect(damaged.controller.getSnapshot()).toMatchObject({
+      candidates: [{ hardChecks: 'failed', review: 'rejected', reviewSummary: GENERAL_IMAGE_OVERLAY_STRUCTURE_CHANGED }],
+      delivery: null, selectedCandidateId: null,
+    });
+  });
+
   it('sends the result of a backdrop replacement and caption removal to the ordinary identity gate', async () => {
     const make = overlayFixturePixels();
     const gate = vi.fn(() => PASS);

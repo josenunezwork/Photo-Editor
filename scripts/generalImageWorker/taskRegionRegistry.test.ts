@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { GeneralImageRegionAdmissionError, GeneralImageTaskRegionRegistry, executeGeneralImageRegionChain, generalImageRegionRefusalReason } from './taskRegionRegistry';
 
-const source = (bytes: readonly number[], id = 'source', width = 2) => ({ id, name: id, role: 'source' as const, width, height: 1, rgbaBase64: Buffer.from(bytes).toString('base64') });
+const source = (bytes: readonly number[], id = 'source', width = 2, height = 1) => ({ id, name: id, role: 'source' as const, width, height, rgbaBase64: Buffer.from(bytes).toString('base64') });
 const mask = (alpha: readonly number[]) => ({ id: 'mask', name: 'mask', role: 'mask' as const, width: alpha.length, height: 1, rgbaBase64: Buffer.from(alpha.flatMap(value => [0, 0, 0, value])).toString('base64') });
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
@@ -304,5 +304,43 @@ describe('task-local SAM region registry', () => {
     expect(chainResult.regions.map(region => region.id)).toEqual(['region_1_1']);
     expect(chainResult.feedback).toMatch(/already-grown/i);
     expect(chainResult.feedback).toContain('region_1_1');
+  });
+
+  it('resolves overlayTextFootprint from geometric-box SAM detections and derived targets while capping coverage', () => {
+    const width = 20, height = 10;
+    const bytes = new Array(width * height * 4).fill(255);
+    const registry = new GeneralImageTaskRegionRegistry('task', [source(bytes, 'source', width, height)]);
+    registry.useIntentEpoch(1);
+    const makeAlpha = (x0: number, x1: number) => {
+      const alpha = new Uint8Array(width * height);
+      for (let y = 2; y < 5; y++) for (let x = x0; x < x1; x++) alpha[y * width + x] = 255;
+      return alpha;
+    };
+    const cap1 = makeAlpha(1, 5);
+    const cap2 = makeAlpha(7, 11);
+    const huge = new Uint8Array(width * height).fill(255);
+    const base = {
+      taskId: 'task', intentEpoch: 1, sourceAssetId: 'source', sourceSha256: digest(Buffer.from(bytes)),
+      width, height, provenance: 'model' as const, modelId: 'sam', checkpointSha256: 'a'.repeat(64),
+      version: 1, scoreKind: 'predicted-iou' as const, parentIds: [] as readonly string[], overlayPreviewId: null,
+    };
+    // No regions yet -> null footprint.
+    expect(registry.overlayTextFootprint()).toBeNull();
+    registry.admitNative([
+      { ...base, id: 'region_1_1', maskSha256: digest(cap1), bounds: { x: 1, y: 2, width: 4, height: 3 }, coverage: 0.06, score: 0.88, alpha8Base64: Buffer.from(cap1).toString('base64') },
+      { ...base, id: 'region_1_2', maskSha256: digest(cap2), bounds: { x: 7, y: 2, width: 4, height: 3 }, coverage: 0.06, score: 0.86, alpha8Base64: Buffer.from(cap2).toString('base64') },
+      { ...base, id: 'region_1_3', maskSha256: digest(huge), bounds: { x: 0, y: 0, width, height }, coverage: 1, score: 0.9, alpha8Base64: Buffer.from(huge).toString('base64') },
+    ]);
+    // Geometric-box SAM detections without alreadyGrown still provide a bounded footprint.
+    const fallback = registry.overlayTextFootprint();
+    expect(fallback).not.toBeNull();
+    expect(fallback![2 * width + 8]).toBe(255);
+    // A derived union/dilate target region on the original is returned when explicitly targeted.
+    const combined = registry.derive({ kind: 'derive', operation: 'union', regionIds: ['region_1_1', 'region_1_2'] });
+    const targeted = registry.overlayTextFootprint(combined.id)!;
+    expect(targeted[2 * width + 2]).toBe(255);
+    expect(targeted[2 * width + 8]).toBe(255);
+    // Oversized (>= 35%) targets are never returned as an overlay stroke footprint.
+    expect(registry.overlayTextFootprint('region_1_3')![0]).toBe(0);
   });
 });

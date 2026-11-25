@@ -2,7 +2,7 @@ import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
-import { proposeStraighten } from '@/tools/autoStraighten';
+import { proposeStraighten, type StraightenAxis } from '@/tools/autoStraighten';
 import { deriveClassicalSubject, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
 import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, type GeneralImageOperationPlanReply, type GeneralImageOperationScene, type OperationCorner } from './operationRegistry';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
@@ -104,7 +104,10 @@ function expandCornerMarkHaloBox(
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
-export function measureGeneralImageTilt(source: RgbaImage): number | null {
+export function measureGeneralImageTiltDetails(
+  source: RgbaImage,
+  axis?: StraightenAxis,
+): Readonly<{ degrees: number; axis: StraightenAxis }> | null {
   const ratio = Math.min(1, STRAIGHTEN_SAMPLE_EDGE / Math.max(source.width, source.height));
   const width = Math.max(1, Math.round(source.width * ratio)), height = Math.max(1, Math.round(source.height * ratio));
   const data = ratio === 1 ? source.data : new Uint8Array(width * height * 4);
@@ -117,9 +120,15 @@ export function measureGeneralImageTilt(source: RgbaImage): number | null {
       }
     }
   }
-  const proposal = proposeStraighten({ width, height, data });
-  return proposal ? Math.max(-GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, Math.min(GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
-    proposal.angle * 180 / Math.PI)) : null;
+  const proposal = proposeStraighten({ width, height, data }, axis);
+  if (!proposal) return null;
+  const degrees = Math.max(-GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, Math.min(GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
+    proposal.angle * 180 / Math.PI));
+  return { degrees, axis: proposal.axis };
+}
+
+export function measureGeneralImageTilt(source: RgbaImage, axis?: StraightenAxis): number | null {
+  return measureGeneralImageTiltDetails(source, axis)?.degrees ?? null;
 }
 
 export interface GeneralImageOperationFacts {
@@ -128,6 +137,7 @@ export interface GeneralImageOperationFacts {
   readonly frame: LocalPhotoFrameFacts | null;
   readonly corners: ReadonlyMap<OperationCorner, GeneralImageCornerRepair>;
   readonly replacement: GeneralImagePixels | null;
+  readonly tiltAxis?: StraightenAxis | null;
 }
 
 function transparentLogo(pixels: GeneralImagePixels | undefined): GeneralImagePixels | null {
@@ -182,8 +192,9 @@ export function measureGeneralImageOperationScene(
   const frame = subject && matte && backdrop !== 'uncertain'
     ? { matte, working: analysis.working, workingAlpha: analysis.workingAlpha, sourceAlphaCutout, refractiveTrimap } : null;
   const replacement = transparentLogo(logo);
-  const tilt = measureGeneralImageTilt(cleaned);
-  return { source, frame, corners, replacement, scene: { native: { width: native.width, height: native.height }, working,
-    backdrop, subject, tilt: tilt !== null && Math.abs(tilt) >= 0.25 ? tilt : null,
+  const tiltDetails = measureGeneralImageTiltDetails(cleaned);
+  const tilt = tiltDetails === null ? null : Math.abs(tiltDetails.degrees) < 0.25 ? 0 : tiltDetails.degrees;
+  return { source, frame, corners, replacement, tiltAxis: tiltDetails?.axis ?? null, scene: { native: { width: native.width, height: native.height }, working,
+    backdrop, subject, tilt,
     corners: [...corners.keys()], logoReference: replacement !== null, upscale: upscaleAvailable && sameFrameSize(native, working) } };
 }

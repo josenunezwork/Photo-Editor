@@ -173,6 +173,132 @@ export interface OverlayStructureScope {
   readonly inspectDetail?: true;
 }
 
+function medianChannel(counts: Uint32Array, total: number): number {
+  const half = total >> 1;
+  let acc = 0;
+  for (let v = 0; v < 256; v++) {
+    acc += counts[v]!;
+    if (acc > half) return v;
+  }
+  return 255;
+}
+
+/**
+ * Recognises an unmasked cleanup of neutral margin lettering on a uniform outer backdrop without relaxing
+ * structure protection on the subject: every changed pixel must land on the photo's outer border colour
+ * and sit inside a 2 px ring of that same clean backdrop.
+ */
+function inferUniformMarginCleanupFootprint(
+  source: Uint8Array,
+  candidate: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array | null {
+  const count = width * height;
+  if (width < 8 || height < 8 || source.length !== count * 4 || candidate.length !== source.length) return null;
+  const histR = new Uint32Array(256);
+  const histG = new Uint32Array(256);
+  const histB = new Uint32Array(256);
+  let borderTotal = 0;
+  let borderOpaque = 0;
+  const sampleBorder = (x: number, y: number) => {
+    borderTotal++;
+    const o = (y * width + x) * 4;
+    if (source[o + 3]! < 128) return;
+    borderOpaque++;
+    histR[source[o]!]! += 1;
+    histG[source[o + 1]!]! += 1;
+    histB[source[o + 2]!]! += 1;
+  };
+  for (let x = 0; x < width; x++) {
+    sampleBorder(x, 0);
+    sampleBorder(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    sampleBorder(0, y);
+    sampleBorder(width - 1, y);
+  }
+  if (borderOpaque === 0 || borderOpaque / borderTotal < 0.75) return null;
+  const bgR = medianChannel(histR, borderOpaque);
+  const bgG = medianChannel(histG, borderOpaque);
+  const bgB = medianChannel(histB, borderOpaque);
+  const diffFromBg = (rgba: Uint8Array, pixel: number) => {
+    const o = pixel * 4;
+    return Math.max(Math.abs(rgba[o]! - bgR), Math.abs(rgba[o + 1]! - bgG), Math.abs(rgba[o + 2]! - bgB));
+  };
+  let borderMatching = 0;
+  const checkBorder = (x: number, y: number) => {
+    const pixel = y * width + x;
+    if (source[pixel * 4 + 3]! >= 128 && diffFromBg(source, pixel) <= 12) borderMatching++;
+  };
+  for (let x = 0; x < width; x++) {
+    checkBorder(x, 0);
+    checkBorder(x, height - 1);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    checkBorder(0, y);
+    checkBorder(width - 1, y);
+  }
+  if (borderMatching / borderOpaque < 0.75) return null;
+
+  const changed = new Uint8Array(count);
+  let changedCount = 0;
+  for (let i = 0; i < count; i++) {
+    const o = i * 4;
+    if (source[o + 3] !== candidate[o + 3]) return null;
+    if (source[o] === candidate[o] && source[o + 1] === candidate[o + 1] && source[o + 2] === candidate[o + 2]) continue;
+    if (diffFromBg(candidate, i) > 10) return null;
+    changed[i] = 1;
+    changedCount++;
+  }
+  if (changedCount === 0 || changedCount > count * 0.25) return null;
+
+  const ring = new Uint8Array(count);
+  let ringCount = 0;
+  let ringClean = 0;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      if (!changed[row + x]) continue;
+      const y0 = Math.max(0, y - 2);
+      const y1 = Math.min(height - 1, y + 2);
+      const x0 = Math.max(0, x - 2);
+      const x1 = Math.min(width - 1, x + 2);
+      for (let ny = y0; ny <= y1; ny++) {
+        const nrow = ny * width;
+        for (let nx = x0; nx <= x1; nx++) {
+          const ni = nrow + nx;
+          if (changed[ni] || ring[ni]) continue;
+          ring[ni] = 1;
+          if (source[ni * 4 + 3]! < 128) return null;
+          const d = diffFromBg(source, ni);
+          if (d > 28) return null;
+          ringCount++;
+          if (d <= 16) ringClean++;
+        }
+      }
+    }
+  }
+  if (ringCount === 0 || ringClean / ringCount < 0.98) return null;
+
+  const footprint = new Uint8Array(count);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      if (!changed[row + x]) continue;
+      const y0 = Math.max(0, y - 1);
+      const y1 = Math.min(height - 1, y + 1);
+      const x0 = Math.max(0, x - 1);
+      const x1 = Math.min(width - 1, x + 1);
+      for (let ny = y0; ny <= y1; ny++) {
+        const nrow = ny * width;
+        for (let nx = x0; nx <= x1; nx++) footprint[nrow + nx] = 255;
+      }
+    }
+  }
+  return footprint;
+}
+
 export function checkOverlayStructure(
   source: Uint8Array | null,
   candidate: Uint8Array | null,
@@ -187,6 +313,15 @@ export function checkOverlayStructure(
   let footprint = measured?.alpha ?? scope.detectedFootprint ?? null;
   if (footprint && scope.colour === null && permission) {
     footprint = Uint8Array.from(footprint, (alpha, i) => Math.min(alpha, permission[i]!));
+  }
+  if (!footprint && scope.colour === null) {
+    if (permission) {
+      let covered = 0;
+      for (let i = 0; i < permission.length; i++) if (permission[i]) covered++;
+      if (covered > 0 && covered <= permission.length * 0.35) footprint = permission;
+    } else {
+      footprint = inferUniformMarginCleanupFootprint(source, candidate, width, height);
+    }
   }
   return evaluateOverlayStructure(source, candidate, width, height, footprint, measured?.core, scope.inspectDetail === true);
 }

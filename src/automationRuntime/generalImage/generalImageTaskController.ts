@@ -3293,14 +3293,36 @@ export function createGeneralImageTaskController(
     if (requiresOverlayTextRestoration(request)) {
       const overlayTexts = [view.goal, ...directionsFor('critic')];
       const colour = inferRequestedTextBadgeColour(overlayTexts, { isText: true, isBadge: false });
-      const detected = colour === null
-        ? [...regionState.resources.values()].reverse().find(region =>
-          region.provenance === 'model' && region.alreadyGrown && !region.unreliable
+      let detectedFootprint: Uint8Array | null = null;
+      if (colour === null) {
+        const isEligibleRegion = (region: GeneralImageRegionResource) =>
+          !(region.provenance === 'model' && region.unreliable)
           && region.sourceAssetId === source.id && region.intentEpoch === capturedRevision
           && region.width === source.width && region.height === source.height
-          && region.coverage < 0.35 && !regionState.currentInputs.has(region.id))
-        : undefined;
-      const detectedFootprint = detected ? decodeGeneralImageBytes(detected.alpha8Base64, source.width * source.height) : null;
+          && region.coverage > 0 && region.coverage < 0.35 && !regionState.currentInputs.has(region.id);
+        const regions = [...regionState.resources.values()].reverse();
+        const grown = regions.find(region => region.provenance === 'model' && region.alreadyGrown && isEligibleRegion(region));
+        if (grown) {
+          detectedFootprint = decodeGeneralImageBytes(grown.alpha8Base64, source.width * source.height);
+        } else if (mask && mask.width === source.width && mask.height === source.height) {
+          const maskRgba = decodeGeneralImagePixels(mask);
+          if (maskRgba) {
+            const count = source.width * source.height;
+            const alpha = new Uint8Array(count);
+            let covered = 0;
+            for (let i = 0; i < count; i++) {
+              const a = maskRgba[i * 4 + 3]!;
+              alpha[i] = a;
+              if (a > 0) covered++;
+            }
+            if (covered > 0 && covered <= count * 0.35) detectedFootprint = alpha;
+          }
+        }
+        if (!detectedFootprint) {
+          const detected = regions.find(region => region.provenance === 'model' && isEligibleRegion(region));
+          if (detected) detectedFootprint = decodeGeneralImageBytes(detected.alpha8Base64, source.width * source.height);
+        }
+      }
       overlayStructure = { colour, ...(detectedFootprint ? { detectedFootprint } : {}),
         ...(input?.sharePreviews === true && colour !== null ? { inspectDetail: true as const } : {}) };
     }

@@ -324,6 +324,17 @@ function operationCoversTypedFamily(
   return GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind] === family;
 }
 
+function compoundCornerMarkFraming(
+  goalFamilies: readonly GeneralImageTypedCoverageFamily[],
+  scene: GeneralImageOperationScene,
+  allowlist: GeneralImageTypedFamilyAllowlist,
+): boolean {
+  return allowlist.framing
+    && goalFamilies.includes('framing')
+    && goalFamilies.includes('old-badge')
+    && scene.corners.length > 0;
+}
+
 export function generalImageOperationAllowedForGoal(
   kind: GeneralImageOperationKind,
   scene: GeneralImageOperationScene,
@@ -331,10 +342,19 @@ export function generalImageOperationAllowedForGoal(
   allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): boolean {
   if (!generalImageOperationAvailable(kind, scene)) return false;
-  if (!allowlist[GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind]]) return false;
   const goalFamilies = generalImageGoalTypedCoverageFamilies(goal);
-  if (goalFamilies.some(family => !allowlist[family])) return false;
-  if (kind === 'remove-mark' && !goalFamilies.some(family => operationCoversTypedFamily('remove-mark', family))) return false;
+  const compoundBadge = compoundCornerMarkFraming(goalFamilies, scene, allowlist);
+  const familyAllowed = (family: GeneralImageTypedCoverageFamily) =>
+    allowlist[family] || (family === 'old-badge' && compoundBadge);
+  const opFamily = GENERAL_IMAGE_OPERATION_COVERAGE_FAMILY[kind];
+  if (!familyAllowed(opFamily)) return false;
+  if (goalFamilies.some(family => !familyAllowed(family))) return false;
+  if (kind === 'remove-mark') {
+    // remove-mark cannot combine with frame in one operation plan; compound framing uses remove-corner-mark.
+    if (!allowlist['old-badge'] && compoundBadge) return false;
+    if (!goalFamilies.some(family => operationCoversTypedFamily('remove-mark', family))) return false;
+  }
+  if (kind === 'straighten' && scene.tilt !== null && Math.abs(scene.tilt) < 0.25 && requestContract(goal).targetSize === null) return false;
   if (isGeneralImageLocalSkill(kind)) return generalImageLocalSkillMatchesGoal(kind, goal);
   return kind !== 'adjust-tone-colour' || !scene.localSkills || !requestsGeneralImageMaskedTone(goal);
 }
@@ -345,7 +365,8 @@ export function generalImageTypedPlanCandidate(
   allowlist: GeneralImageTypedFamilyAllowlist = generalImageSceneAllowlist(scene),
 ): boolean {
   const goalFamilies = generalImageGoalTypedCoverageFamilies(goal);
-  if (goalFamilies.length === 0 || goalFamilies.some(family => !allowlist[family])) return false;
+  const compoundBadge = compoundCornerMarkFraming(goalFamilies, scene, allowlist);
+  if (goalFamilies.length === 0 || goalFamilies.some(family => !allowlist[family] && !(family === 'old-badge' && compoundBadge))) return false;
   const allowed = kinds.filter(kind => generalImageOperationAllowedForGoal(kind, scene, goal, allowlist));
   if (allowed.length === 0) return false;
   return goalFamilies.every(family => allowed.some(kind => operationCoversTypedFamily(kind, family)));
@@ -496,7 +517,8 @@ export function generalImageOperationPlanAllowed(reply: GeneralImageOperationPla
         return generalImageFramePreviewSize(size) !== null && marginPixels < Math.min(size.width, size.height) / 2;
       }
       case 'straighten':
-        return generalImageFramePreviewSize(operation.parameters.width ? operation.parameters : scene.native) !== null
+        return (operation.parameters.width > 0 || scene.tilt !== null && Math.abs(scene.tilt) >= 0.25)
+          && generalImageFramePreviewSize(operation.parameters.width ? operation.parameters : scene.native) !== null
           && reply.operations.slice(0, index).every(previous =>
             previous.kind === 'remove-corner-mark' || previous.kind === 'replace-logo');
       case 'adjust-tone-colour':
