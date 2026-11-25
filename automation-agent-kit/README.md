@@ -31,7 +31,7 @@ Read AGENT_RULES.md first for local batch work. Run npm run automation:agent-pre
 
 - Recipes: 5
 - Designer loop task packs: 4
-- Agent capabilities: 57
+- Agent capabilities: 59
 - API tool definitions: 43
 - Tool-call adapter: npm run automation:tool-call --
 - Browser snippets: 6 helpers

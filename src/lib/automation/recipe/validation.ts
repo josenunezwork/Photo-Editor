@@ -264,6 +264,14 @@ export function validateAutomationCommandText(text: string): AutomationValidatio
     return { command: command.command, errors: [], ok: true, summary: 'Local method request is structurally valid; installed capabilities and parameter ranges are checked before execution.' };
   }
 
+  if (command.command === 'compile-layer-program') {
+    return { command: command.command, errors: [], ok: true, summary: 'Layer program compile request is structurally valid; roles and bounds are verified on-device at zero model tokens.' };
+  }
+
+  if (command.command === 'run-layer-program') {
+    return { command: command.command, errors: [], ok: true, summary: 'Layer program run request is structurally valid; detached on-device execution uses zero model tokens and makes no provider calls.' };
+  }
+
   if (command.command === 'run-project-batch') {
     const recipe = parseAutomationRecipeJson(command.recipe);
 

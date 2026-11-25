@@ -36,6 +36,8 @@ export type AutomationCommandPayloadBinding =
   | 'editor-command-preview'
   | 'editor-command-run'
   | 'local-method'
+  | 'layer-program-compile'
+  | 'layer-program-run'
   | 'tone-policy'
   | 'blank-document'
   | 'image-data-url'
@@ -139,6 +141,20 @@ export const AUTOMATION_COMMAND_MANIFEST = [
     command: 'run-local-method',
     dispatch: 'bridge-handler',
     payload: 'local-method',
+    transports: ALL_TRANSPORTS,
+  },
+  {
+    browserMethod: 'compileLayerProgram(request)',
+    command: 'compile-layer-program',
+    dispatch: 'bridge-handler',
+    payload: 'layer-program-compile',
+    transports: ALL_TRANSPORTS,
+  },
+  {
+    browserMethod: 'runLayerProgram(request)',
+    command: 'run-layer-program',
+    dispatch: 'bridge-handler',
+    payload: 'layer-program-run',
     transports: ALL_TRANSPORTS,
   },
   {

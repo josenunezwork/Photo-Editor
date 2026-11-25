@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T17:18:20.207Z",
+  "generatedAt": "2026-11-25T18:39:20.021Z",
   "instructions": "GIMPshop Web is a browser photo editor. This endpoint is a relay, not an executor.\n\nCalling a command tool does not run it. The command is parked in a bounded queue and appears in the visible Agent Command inbox of the AI & Automation panel, labeled as external. A person loads and runs it there, through the same preview, confirmation, allowlist, and policy gates a hand-pasted command passes. There is no auto-run, not even for read-only commands.\n\nEvery call returns immediately with a request id. Poll it with gimpshop-request-status; withdraw not-yet-run work with gimpshop-request-cancel. Arrival is poll-only and the browser polls only while the AI & Automation panel is open, so a command submitted to an unattended tab expires unseen. Treat “expired” as “nobody was looking”, not as a failure to retry blindly.\n\nOmitted commands. 4 automation methods are reachable only from the in-page browser API and cannot ride this transport (runOpenAiMockSmoke(), runOpenAiMockSourceImageSmoke(), listRecentFiles(), openProjectDocument(projectId, documentId)); 2 retired provider commands remain parseable only so callers get a stable removal error (get-openai-edit-status, run-openai-edit). Omission is transport truth, not policy.\n\nTool annotations describe whether a command reads or changes state. They are not permissions. Which editor commands an agent may reach, and which are destructive or manual-only, is decided in the browser by the capability catalog, the parity decisions, and the execution gates — see docs/CAPABILITY_MATRIX.md. A refusal from those gates is the authoritative answer.",
   "omittedCommands": [
     {
@@ -255,6 +255,166 @@
         "type": "object"
       },
       "name": "run-local-method"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "compile-layer-program",
+      "description": "GIMPshop Web automation command “compile-layer-program”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: compileLayerProgram(request).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "roleProgramJson": {
+            "type": "string",
+            "description": "Serialized layer-program-role-template-v1 JSON. Mutually exclusive with methodJson."
+          },
+          "methodJson": {
+            "type": "string",
+            "description": "Serialized general-image-method-v6 JSON. Mutually exclusive with roleProgramJson."
+          },
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true,
+            "description": "Bounded scalar parameter overrides."
+          },
+          "tier": {
+            "type": "string",
+            "description": "Runtime tier: browser-only or paired-worker."
+          },
+          "source": {
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "rgbaBase64": {
+                "type": "string"
+              },
+              "identity": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "decoder": {
+                "type": "string"
+              },
+              "orientation": {
+                "type": "integer"
+              },
+              "profile": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "width",
+              "height",
+              "rgbaBase64",
+              "identity",
+              "revision",
+              "decoder",
+              "orientation",
+              "profile"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "name": "compile-layer-program"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "command": "run-layer-program",
+      "description": "GIMPshop Web automation command “run-layer-program”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runLayerProgram(request).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "roleProgramJson": {
+            "type": "string",
+            "description": "Serialized layer-program-role-template-v1 JSON. Mutually exclusive with methodJson."
+          },
+          "methodJson": {
+            "type": "string",
+            "description": "Serialized general-image-method-v6 JSON. Mutually exclusive with roleProgramJson."
+          },
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": true,
+            "description": "Bounded scalar parameter overrides."
+          },
+          "tier": {
+            "type": "string",
+            "description": "Runtime tier: browser-only or paired-worker."
+          },
+          "target": {
+            "type": "string",
+            "description": "Render target: preview or native-keep."
+          },
+          "source": {
+            "additionalProperties": false,
+            "properties": {
+              "width": {
+                "type": "integer"
+              },
+              "height": {
+                "type": "integer"
+              },
+              "rgbaBase64": {
+                "type": "string"
+              },
+              "identity": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "decoder": {
+                "type": "string"
+              },
+              "orientation": {
+                "type": "integer"
+              },
+              "profile": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "width",
+              "height",
+              "rgbaBase64",
+              "identity",
+              "revision",
+              "decoder",
+              "orientation",
+              "profile"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
+      "name": "run-layer-program"
     },
     {
       "annotations": {
