@@ -990,7 +990,7 @@ export function compileRoleProgramToLayerProgram(
         if ('generative' in roleLayer.source) {
           throw new Error('Local role-bound programs cannot compile generative sources.');
         }
-        let source = roleLayer.source;
+        let source: Source = roleLayer.source;
         if (context.tier === 'browser-only' && sourcePrefersPairedWorker(source)) {
           const fallback = roleLayer.browserFallback ?? defaultBrowserFallbackFor(source);
           degradations.push({

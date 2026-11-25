@@ -18,7 +18,8 @@ import type {
   Source,
   Verdict,
 } from './layerProgramTypes';
-import type { GeneralImageMethodLogoCorner, GeneralImageMethodParameter, GeneralImageMethodScalar } from './methodTypes';
+import type { GeneralImageMethodLogoCorner } from './methodRecipeTypes';
+import type { GeneralImageMethodParameter, GeneralImageMethodScalar } from './methodTypes';
 
 export const ROLE_PROGRAM_SCHEMA = 'layer-program-role-template-v1' as const;
 

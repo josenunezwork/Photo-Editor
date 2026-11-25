@@ -621,11 +621,11 @@ export function createFallbackCataloguePorts(tier: RoleProgramRuntimeTier = 'bro
         const transform = planGeneralImageFrame(
           { width: current.width, height: current.height },
           outSize,
-          { kind: 'product', fill },
+          { kind: 'product', regionId: 'subject', fill },
           subjectMatte.alpha,
         );
         if (transform) {
-          const paddingRgb: Rgb | undefined = Array.isArray(program.reframe.padding)
+          const paddingRgb: Rgb | undefined = typeof program.reframe.padding !== 'string'
             ? program.reframe.padding
             : program.reframe.padding === 'transparent'
               ? undefined
@@ -821,7 +821,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   }
 
   const outsideMatteMaxDelta = measureOutsideMatteDelta(input.source, rendered, compiled.program, atlas, ports.resolveMatte);
-  const expectedBg: Rgb = input.template.reframe?.kind === 'frame' && Array.isArray(input.template.reframe.padding)
+  const expectedBg: Rgb = input.template.reframe?.kind === 'frame' && typeof input.template.reframe.padding !== 'string'
     ? input.template.reframe.padding
     : [255, 255, 255];
 

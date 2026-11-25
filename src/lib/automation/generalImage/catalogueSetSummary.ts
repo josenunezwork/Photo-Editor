@@ -508,7 +508,21 @@ export function detectCatalogueOutliers(input: {
       }
     }
 
-    if (hasPeers && m.exposureLog2 !== null && summary.exposureLog2 && summary.exposureLog2.count >= 3) {
+    // Cross-photo subject luminance compares exposure only when tone syncing is active;
+    // under `preserve`, distinct SKUs legitimately differ in surface albedo (for example dark blue vs pale tan),
+    // so only near-black/corrupted frames flag as exposure outliers.
+    const toneSyncActive = template.policies.toneSync === 'set-median' || template.policies.toneSync === 'reference';
+    if (m.exposureLog2 !== null && m.exposureLog2 < -5.5) {
+      addReason('exposure-outlier', true, m.exposureLog2, {
+        layerId: 'match-set-tone',
+        primitive: 'surface',
+        about: 'what',
+        box: null,
+        from: 'measured',
+        gating: true,
+        note: `Subject exposure (${m.exposureLog2.toFixed(2)} log2 luminance) is severely crushed.`,
+      });
+    } else if (toneSyncActive && hasPeers && m.exposureLog2 !== null && summary.exposureLog2 && summary.exposureLog2.count >= 3) {
       const expDiff = Math.abs(m.exposureLog2 - summary.exposureLog2.median);
       const expLimit = Math.max(0.85, 3.5 * Math.max(0.15, summary.exposureLog2.mad));
       if (expDiff > expLimit) {
