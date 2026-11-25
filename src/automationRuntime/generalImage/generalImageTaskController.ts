@@ -2374,13 +2374,13 @@ export function createGeneralImageTaskController(
         if (!current()) return;
         const workerLayerSources = new Set(worker.runLayerSource ? (status.layerSources ?? []) : []);
         const hasWorkerMarkRemoval = workerLayerSources.has('remove-mark');
-        const hasWorkerLocalSkills = status.localSkills !== undefined
-          && (workerLayerSources.has('recolor-surface') || workerLayerSources.has('ground-composite'));
+        const hasWorkerLocalSkills = workerLayerSources.has('recolor-surface') || workerLayerSources.has('ground-composite');
+        const effectiveLocalSkills = status.localSkills ?? (hasWorkerLocalSkills ? 'qualified' : undefined);
         const hasWorkerLama = workerLayerSources.has('lama');
         const opScene =
           sceneModel?.toOperationScene({
             markRemoval: hasWorkerMarkRemoval,
-            localSkills: hasWorkerLocalSkills ? status.localSkills : undefined,
+            localSkills: hasWorkerLocalSkills ? effectiveLocalSkills : undefined,
             localSkillSegmentation: hasWorkerSam,
           }) ?? null;
         const numberedParts = sceneModel?.listNumberedParts() ?? [];
@@ -2458,7 +2458,7 @@ export function createGeneralImageTaskController(
           upscale: opScene?.upscale ?? false,
           ...(userMask ? { hasUserMask: true as const } : {}),
           ...(hasWorkerMarkRemoval ? { markRemoval: true as const } : {}),
-          ...(hasWorkerLocalSkills && status.localSkills ? { localSkills: status.localSkills } : {}),
+          ...(hasWorkerLocalSkills && effectiveLocalSkills ? { localSkills: effectiveLocalSkills } : {}),
           ...(hasWorkerSam ? { localSkillSegmentation: true as const, semanticSegmentation: true as const } : {}),
           ...(status.imageService !== null ? { generativeEditAvailable: true as const } : {}),
           inpaintDonorAvailable: true as const,
@@ -2931,6 +2931,7 @@ export function createGeneralImageTaskController(
     };
 
     const activeWorkerLayerSources = new Set(worker.runLayerSource ? (status.layerSources ?? []) : []);
+    const WORKER_SOURCE_CONTEXT_PAD_PX = 48;
     const sliceFullMaskToRoi = (
       fullMask: Uint8Array,
       fullW: number,
@@ -2943,22 +2944,76 @@ export function createGeneralImageTaskController(
       }
       return out;
     };
+    // Worker pixel solvers (`measuredMarkRemoval.py` far ring, LaMa 32 px context, recolor rim matting,
+    // ground-composite harmonization/shadow) require exterior photo context beyond the tight 12 px runner band.
+    const padWorkerSourceContext = (
+      roi: Readonly<{ x: number; y: number; width: number; height: number }>,
+      cropRgba: Uint8Array,
+      padPx: number,
+    ) => {
+      const winX = Math.max(0, roi.x - padPx);
+      const winY = Math.max(0, roi.y - padPx);
+      const winX1 = Math.min(source.width, roi.x + roi.width + padPx);
+      const winY1 = Math.min(source.height, roi.y + roi.height + padPx);
+      const winW = Math.max(1, winX1 - winX);
+      const winH = Math.max(1, winY1 - winY);
+      const offX = roi.x - winX;
+      const offY = roi.y - winY;
+      const rgba = new Uint8Array(winW * winH * 4);
+      const winRowBytes = winW * 4;
+      for (let wy = 0; wy < winH; wy += 1) {
+        const srcOff = ((winY + wy) * source.width + winX) * 4;
+        rgba.set(workingBytes.subarray(srcOff, srcOff + winRowBytes), wy * winRowBytes);
+      }
+      const roiRowBytes = roi.width * 4;
+      for (let ry = 0; ry < roi.height; ry += 1) {
+        const dstOff = ((offY + ry) * winW + offX) * 4;
+        rgba.set(cropRgba.subarray(ry * roiRowBytes, (ry + 1) * roiRowBytes), dstOff);
+      }
+      const embedMask = (roiMask: Uint8Array): Uint8Array => {
+        const out = new Uint8Array(winW * winH);
+        for (let ry = 0; ry < roi.height; ry += 1) {
+          out.set(roiMask.subarray(ry * roi.width, (ry + 1) * roi.width), (offY + ry) * winW + offX);
+        }
+        return out;
+      };
+      return {
+        win: Object.freeze({ x: winX, y: winY, width: winW, height: winH }),
+        offX,
+        offY,
+        rgba,
+        embedMask,
+      };
+    };
     const decodeWorkerCrop = (
       result: import('@/lib/automation/generalImage/layerSourceProtocol').GeneralImageLayerSourceResult,
       roi: Readonly<{ x: number; y: number; width: number; height: number }>,
+      padded?: Readonly<{ width: number; height: number; offX: number; offY: number }>,
     ): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
       if (result.kind === 'refused') {
         throw new SourceUnavailableError(result.sourceKind, result.reason);
       }
       const decoded = decodeGeneralImagePixels(result.pixels);
-      if (!decoded || result.pixels.width !== roi.width || result.pixels.height !== roi.height) {
+      const expectedW = padded?.width ?? roi.width;
+      const expectedH = padded?.height ?? roi.height;
+      if (!decoded || result.pixels.width !== expectedW || result.pixels.height !== expectedH) {
         throw new SourceUnavailableError('worker:layer-source', 'Worker returned an invalid layer source raster.');
       }
-      return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: decoded });
+      if (!padded || (padded.offX === 0 && padded.offY === 0 && padded.width === roi.width && padded.height === roi.height)) {
+        return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: decoded });
+      }
+      const sliced = new Uint8Array(roi.width * roi.height * 4);
+      const roiRowBytes = roi.width * 4;
+      for (let ry = 0; ry < roi.height; ry += 1) {
+        const srcOff = ((padded.offY + ry) * padded.width + padded.offX) * 4;
+        sliced.set(decoded.subarray(srcOff, srcOff + roiRowBytes), ry * roiRowBytes);
+      }
+      return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data: sliced });
     };
     const dispatchWorkerRecolor = worker.runLayerSource && activeWorkerLayerSources.has('recolor-surface')
       ? async (req: import('@/lib/automation/generalImage/sources').WorkerRecolorRequest) => {
-          const encodedCrop = encodeGeneralImagePixels(req.rgbCrop.width, req.rgbCrop.height, req.rgbCrop.data);
+          const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+          const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
           if (!encodedCrop) throw new SourceUnavailableError('op:recolor-surface', 'Could not encode recolor crop.');
           const res = await worker.runLayerSource!(
             {
@@ -2966,8 +3021,8 @@ export function createGeneralImageTaskController(
               taskId: view.taskId!,
               kind: 'recolor-surface',
               crop: encodedCrop,
-              alpha8Base64: bytesToBase64(req.alpha),
-              ...(req.protect ? { protect8Base64: bytesToBase64(req.protect) } : {}),
+              alpha8Base64: bytesToBase64(ctxWin.embedMask(req.alpha)),
+              ...(req.protect ? { protect8Base64: bytesToBase64(ctxWin.embedMask(req.protect)) } : {}),
               targetRgb: req.targetRgb,
               strength: req.strength ?? 1,
               featherPx: req.featherPx ?? 1,
@@ -2976,12 +3031,13 @@ export function createGeneralImageTaskController(
             },
             signal,
           );
-          return decodeWorkerCrop(res, req.rgbCrop.roi);
+          return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
         }
       : undefined;
     const dispatchWorkerMarkRemoval = worker.runLayerSource && activeWorkerLayerSources.has('remove-mark')
       ? async (req: import('@/lib/automation/generalImage/sources').WorkerMarkRemovalRequest) => {
-          const encodedCrop = encodeGeneralImagePixels(req.rgbCrop.width, req.rgbCrop.height, req.rgbCrop.data);
+          const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+          const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
           if (!encodedCrop) throw new SourceUnavailableError('op:remove-mark', 'Could not encode mark-removal crop.');
           const res = await worker.runLayerSource!(
             {
@@ -2989,13 +3045,13 @@ export function createGeneralImageTaskController(
               taskId: view.taskId!,
               kind: 'remove-mark',
               crop: encodedCrop,
-              alpha8Base64: bytesToBase64(req.alpha),
+              alpha8Base64: bytesToBase64(ctxWin.embedMask(req.alpha)),
               inpaintQualified: req.inpaintQualified !== false && activeWorkerLayerSources.has('lama'),
               ventGuard: req.ventGuard === true,
             },
             signal,
           );
-          return decodeWorkerCrop(res, req.rgbCrop.roi);
+          return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
         }
       : undefined;
     const dispatchWorkerDonorInpaint = worker.runLayerSource && activeWorkerLayerSources.has('donor')
@@ -3022,7 +3078,8 @@ export function createGeneralImageTaskController(
       : undefined;
     const dispatchWorkerLamaInpaint = worker.runLayerSource && activeWorkerLayerSources.has('lama')
       ? async (req: import('@/lib/automation/generalImage/sources').WorkerLamaInpaintRequest) => {
-          const encodedCrop = encodeGeneralImagePixels(req.rgbCrop.width, req.rgbCrop.height, req.rgbCrop.data);
+          const ctxWin = padWorkerSourceContext(req.rgbCrop.roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+          const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
           if (!encodedCrop) throw new SourceUnavailableError('inpaint:lama', 'Could not encode LaMa inpaint crop.');
           const res = await worker.runLayerSource!(
             {
@@ -3030,36 +3087,60 @@ export function createGeneralImageTaskController(
               taskId: view.taskId!,
               kind: 'lama',
               crop: encodedCrop,
-              alpha8Base64: bytesToBase64(req.alpha),
+              alpha8Base64: bytesToBase64(ctxWin.embedMask(req.alpha)),
             },
             signal,
           );
-          return decodeWorkerCrop(res, req.rgbCrop.roi);
+          return decodeWorkerCrop(res, req.rgbCrop.roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
         }
       : undefined;
     const dispatchWorkerGroundComposite = worker.runLayerSource && activeWorkerLayerSources.has('ground-composite')
       ? async (req: import('@/lib/automation/generalImage/sources').WorkerGroundCompositeRequest) => {
-          const encodedCrop = encodeGeneralImagePixels(req.rgbCrop.width, req.rgbCrop.height, req.rgbCrop.data);
+          const roi = req.rgbCrop.roi;
+          const ctxWin = padWorkerSourceContext(roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
+          const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
           if (!encodedCrop) throw new SourceUnavailableError('op:ground-composite', 'Could not encode ground-composite crop.');
           const p = req.params && typeof req.params === 'object' && !Array.isArray(req.params)
             ? req.params as Readonly<Record<string, unknown>>
             : {};
           const harmonize = typeof p.harmonize === 'number' && Number.isFinite(p.harmonize) ? Math.max(0, Math.min(1, p.harmonize)) : 0.65;
           const contact = typeof p.contact === 'number' && Number.isFinite(p.contact) ? Math.max(0, Math.min(1, p.contact)) : 0.5;
-          const roi = req.rgbCrop.roi;
-          const fullSubject = activeSession.sceneModel?.resolvePartMask('product', { width: source.width, height: source.height }) ?? null;
-          const fullFloor = activeSession.sceneModel?.resolvePartMask('floor', { width: source.width, height: source.height }) ?? null;
+          const workingDim = { width: source.width, height: source.height };
+          const numberedGrounded = activeSession.sceneModel?.listNumberedParts() ?? [];
+          let fullSubject = activeSession.sceneModel?.resolvePartMask('product', workingDim) ?? null;
+          let fullFloor = activeSession.sceneModel?.resolvePartMask('floor', workingDim) ?? null;
+          if (!fullSubject) {
+            const groundedSubject = numberedGrounded.find(({ part }) =>
+              part.name !== 'backdrop'
+              && part.name !== 'floor'
+              && part.name !== 'whole-photo'
+              && part.kind !== 'backdrop'
+              && part.kind !== 'floor'
+              && part.kind !== 'person',
+            );
+            if (groundedSubject) {
+              fullSubject = activeSession.sceneModel?.resolvePartMask(groundedSubject.part.name, workingDim) ?? null;
+            }
+          }
+          if (!fullFloor) {
+            const groundedFloor = numberedGrounded.find(({ part }) =>
+              part.kind === 'floor' || /\b(?:floor|ground|concrete|pavement|surface)\b/i.test(part.label),
+            );
+            if (groundedFloor) {
+              fullFloor = activeSession.sceneModel?.resolvePartMask(groundedFloor.part.name, workingDim) ?? null;
+            }
+          }
           let subjectAlpha: Uint8Array;
           let floorAlpha: Uint8Array;
           if (fullSubject && fullFloor) {
-            subjectAlpha = sliceFullMaskToRoi(fullSubject, source.width, roi);
-            floorAlpha = sliceFullMaskToRoi(fullFloor, source.width, roi);
+            subjectAlpha = sliceFullMaskToRoi(fullSubject, source.width, ctxWin.win);
+            floorAlpha = sliceFullMaskToRoi(fullFloor, source.width, ctxWin.win);
           } else if (
             typeof p.left === 'number' && typeof p.top === 'number' && typeof p.right === 'number' && typeof p.bottom === 'number'
             && typeof p.floorLeft === 'number' && typeof p.floorTop === 'number' && typeof p.floorRight === 'number' && typeof p.floorBottom === 'number'
           ) {
-            subjectAlpha = new Uint8Array(roi.width * roi.height);
-            floorAlpha = new Uint8Array(roi.width * roi.height);
+            const roiSubject = new Uint8Array(roi.width * roi.height);
+            const roiFloor = new Uint8Array(roi.width * roi.height);
             const sx0 = Math.floor((p.left / GENERAL_IMAGE_REMOVAL_GRID) * source.width);
             const sy0 = Math.floor((p.top / GENERAL_IMAGE_REMOVAL_GRID) * source.height);
             const sx1 = Math.ceil((p.right / GENERAL_IMAGE_REMOVAL_GRID) * source.width);
@@ -3075,16 +3156,19 @@ export function createGeneralImageTaskController(
                 const idx = ry * roi.width + rx;
                 const a = req.alpha[idx]!;
                 if (px >= sx0 && px < sx1 && py >= sy0 && py < sy1 && (fullSubject ? fullSubject[py * source.width + px]! > 0 : a > 0)) {
-                  subjectAlpha[idx] = 255;
+                  roiSubject[idx] = 255;
                 }
-                if (px >= fx0 && px < fx1 && py >= fy0 && py < fy1 && subjectAlpha[idx] === 0) {
-                  floorAlpha[idx] = 255;
+                if (px >= fx0 && px < fx1 && py >= fy0 && py < fy1 && roiSubject[idx] === 0) {
+                  roiFloor[idx] = 255;
                 }
               }
             }
+            subjectAlpha = ctxWin.embedMask(roiSubject);
+            floorAlpha = ctxWin.embedMask(roiFloor);
           } else if (fullSubject) {
-            subjectAlpha = sliceFullMaskToRoi(fullSubject, source.width, roi);
-            floorAlpha = Uint8Array.from(req.alpha, (v, idx) => (subjectAlpha[idx]! > 0 ? 0 : v));
+            subjectAlpha = sliceFullMaskToRoi(fullSubject, source.width, ctxWin.win);
+            const embeddedAlpha = ctxWin.embedMask(req.alpha);
+            floorAlpha = Uint8Array.from(embeddedAlpha, (v, idx) => (subjectAlpha[idx]! > 0 ? 0 : v));
           } else {
             throw new SourceUnavailableError('op:ground-composite', 'Ground-composite requires subject and floor masks.');
           }
@@ -3101,7 +3185,7 @@ export function createGeneralImageTaskController(
             },
             signal,
           );
-          return decodeWorkerCrop(res, roi);
+          return decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
         }
       : undefined;
     const dispatchUpscale = options.upscale || typeof document !== 'undefined'

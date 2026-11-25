@@ -501,4 +501,88 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(snap.summary).toContain('generative image service');
     controller.dispose();
   });
+
+  it('advertises worker recolor-surface/ground-composite without legacy localSkills and pads worker source context crops', async () => {
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const width = 160;
+    const height = 160;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = (y * width + x) * 4;
+        data[idx] = (x * 3) % 256;
+        data[idx + 1] = (y * 3) % 256;
+        data[idx + 2] = 160;
+        data[idx + 3] = 255;
+      }
+    }
+    const source: GeneralImageAsset = {
+      id: 'source',
+      name: 'Textured',
+      role: 'source',
+      ...encodeGeneralImagePixels(width, height, data)!,
+    };
+    const observedCropSizes: { kind: string; width: number; height: number }[] = [];
+    let advertisedLocalSkills: string | undefined;
+    const runLayerSource = vi.fn(async (req: Parameters<NonNullable<GeneralImageWorkerPort['runLayerSource']>>[0]) => {
+      if (req.kind === 'lama') {
+        observedCropSizes.push({ kind: req.kind, width: req.crop.width, height: req.crop.height });
+        return { kind: 'pixels' as const, pixels: req.crop, summary: 'Inpainted with context.', measurements: {} };
+      }
+      return { kind: 'refused' as const, sourceKind: `worker:${req.kind}`, reason: 'Unused in test.' };
+    });
+    const propose = vi.fn(async (req: GeneralImageModelRequest) => {
+      const lp = req.layerProgram!;
+      if (lp.mode === 'plan') {
+        advertisedLocalSkills = lp.scene.localSkills;
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Inpaint center mark.', layerId: 'l-mark' }],
+          queries: [{ id: 'q-mark', query: { kind: 'mark-stroke', near: { left: 4500, top: 4500, right: 5500, bottom: 5500 } } }],
+          pre: [{ id: 'l-mark', kind: 'patch', where: { part: 'q-mark' }, source: { inpaint: 'lama' }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Inpaint center mark with LaMa.',
+        });
+      }
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-review',
+        findings: [],
+        summary: 'Clean.',
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        ...candidateFixtureStatus,
+        layerProgram: true as const,
+        imageService: null,
+        // Intentionally omit legacy `localSkills`: worker advertises runnable `layerSources` directly.
+        layerSources: ['recolor-surface', 'remove-mark', 'donor', 'lama', 'ground-composite'] as const,
+      })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      runLayerSource,
+      cancel: vi.fn(async () => {}),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas);
+    await controller.start({
+      goal: 'Remove the mark.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    expect(advertisedLocalSkills).toBe('qualified');
+    // The 16x16 mark box (plus 12 px runner band = 40x40) must receive 48 px worker context padding (> 100x100).
+    expect(observedCropSizes).toHaveLength(1);
+    expect(observedCropSizes[0]!.width).toBeGreaterThanOrEqual(112);
+    expect(observedCropSizes[0]!.height).toBeGreaterThanOrEqual(112);
+    controller.dispose();
+  });
 });
