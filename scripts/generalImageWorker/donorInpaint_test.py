@@ -90,6 +90,19 @@ class DonorInpaintTest(unittest.TestCase):
         mae = float(np.abs(out[mask, :3].astype(np.float32) - truth[mask, :3].astype(np.float32)).mean())
         self.assertLess(mae, 2.5, f"Expected clean causal periodic propagation, got MAE={mae:.3f}")
 
+    def test_non_periodic_unique_scene_fails_closed_without_modifying_pixels(self):
+        rng = np.random.default_rng(42)
+        h, w = 140, 160
+        source = np.empty((h, w, 4), dtype=np.uint8)
+        source[..., :3] = rng.integers(10, 245, size=(h, w, 3), dtype=np.uint8)
+        source[..., 3] = 255
+        mask = np.zeros((h, w), dtype=bool)
+        mask[50:86, 60:100] = True
+        res = donor_inpaint(source, mask, require_verified=True)
+        self.assertEqual(res["measurements"]["donorApplied"], 0)
+        self.assertEqual(res["measurements"]["donorVerified"], 0)
+        np.testing.assert_array_equal(res["pixels"], source)
+
 
 if __name__ == "__main__":
     unittest.main()

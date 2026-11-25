@@ -16,9 +16,13 @@ DONOR_INPAINT_REVISION = "donor-inpaint-v1"
 
 _MAX_SEARCH_PIXELS = 4_194_304
 _MIN_RING_PIXELS = 24
-_TOP_CANDIDATES = 16
-_MIN_CANDIDATE_SEPARATION = 6
+_TOP_CANDIDATES = 20
+_MIN_CANDIDATE_SEPARATION = 10
 _SUBPIXEL_STEP = 0.25
+_MAX_CONSENSUS_DONORS = 3
+_CONSENSUS_SCORE_RATIO = 1.12
+_MAX_ACCEPT_RING_MAE = 18.0
+_MAX_ACCEPT_RING_GRAD = 12.0
 
 
 def _fft_correlate(image: np.ndarray, kernel: np.ndarray) -> np.ndarray:
@@ -240,6 +244,7 @@ def donor_inpaint(
     *,
     ring_width: int | None = None,
     subpixel: bool = True,
+    require_verified: bool = True,
 ) -> dict:
     """Reconstructs `mask` inside `source` (HxWx4 uint8 RGBA) using an intact same-photo donor patch.
 
@@ -275,10 +280,11 @@ def donor_inpaint(
     mx0, mx1 = int(xs_m.min()), int(xs_m.max()) + 1
     mh, mw = my1 - my0, mx1 - mx0
 
-    # Cap ring width so template search always keeps at least a 12-px shift margin along the crop,
-    # and pad the image by the ring width so shifts near crop borders remain searchable.
-    rw = ring_width if ring_width is not None else max(8, min(24, int(round(max(mh, mw) * 0.35))))
-    rw = max(6, min(rw, max(6, min(h - mh, w - mw) // 2 + 8)))
+    # Use a wider structural context ring (up to 48 px) so matching locks onto the enclosing
+    # repeating unit (same door/bay/louver column) instead of a narrow local paint strip,
+    # while still keeping a generous shift margin on tight crops.
+    rw = ring_width if ring_width is not None else max(16, min(48, int(round(max(mh, mw) * 0.75))))
+    rw = max(8, min(rw, max(8, min(h - mh, w - mw) // 2 + 12)))
     ty0, ty1 = max(0, my0 - rw), min(h, my1 + rw)
     tx0, tx1 = max(0, mx0 - rw), min(w, mx1 + rw)
     th, tw = ty1 - ty0, tx1 - tx0
@@ -289,6 +295,11 @@ def donor_inpaint(
     if int(ring_full.sum()) < _MIN_RING_PIXELS:
         ring_full = (dist_out > 0.0) & (dist_out <= float(max(rw, 16))) & (rgba[..., 3] >= 240)
     ring_ys, ring_xs = np.nonzero(ring_full)
+    # Inner boundary ring (1..16 px) for tight phase verification and illumination plane fitting.
+    inner_rw = min(rw, 16)
+    inner_ring = (dist_out > 1.0) & (dist_out <= float(inner_rw)) & (rgba[..., 3] >= 240)
+    if int(inner_ring.sum()) < _MIN_RING_PIXELS:
+        inner_ring = ring_full
     if ring_ys.size < 8:
         return {
             "pixels": output,
@@ -394,66 +405,99 @@ def donor_inpaint(
 
     # Step 1: Try exact single-shift clean donor candidates across distinct spatial basins.
     candidates = _find_top_shifts(score_map, valid_single, _TOP_CANDIDATES, min_sep)
-    best_shift: tuple[float, float] | None = None
-    best_metrics = (1e9, 1e9, 1e9)  # (score, rgb_mae, grad_mae)
+    evaluated_cands: list[tuple[float, float, float, float, float]] = []  # (score, rgb_mae, grad_mae, dy, dx)
 
     for iy, ix, _ in candidates:
         dy0 = float(iy - origin_y)
         dx0 = float(ix - origin_x)
         m0 = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, dy0, dx0, invalid_bool)
-        if m0[0] < best_metrics[0]:
-            best_metrics = m0
-            best_shift = (dy0, dx0)
+        if m0[0] < 1e8:
+            evaluated_cands.append((m0[0], m0[1], m0[2], dy0, dx0))
 
-    # Refine the winning single shift to sub-pixel precision if clean bounds allow it.
-    if best_shift is not None and subpixel:
-        base_dy, base_dx = best_shift
+    evaluated_cands.sort(key=lambda item: item[0])
+
+    def _refine_one(base_dy: float, base_dx: float, base_metrics: tuple[float, float, float]) -> tuple[float, float, tuple[float, float, float]]:
+        b_dy, b_dx, b_m = base_dy, base_dx, base_metrics
+        if not subpixel:
+            return b_dy, b_dx, b_m
         for sdy in (-0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75):
             for sdx in (-0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75):
                 if sdy == 0.0 and sdx == 0.0:
                     continue
                 cand_dy = base_dy + sdy
                 cand_dx = base_dx + sdx
-                # Verify all 4 bilinear tap corners of every mask pixel remain strictly clean.
                 fy = ys_m + cand_dy
                 fx = xs_m + cand_dx
                 y_lo = np.floor(fy).astype(np.int32)
                 x_lo = np.floor(fx).astype(np.int32)
                 y_hi = np.ceil(fy).astype(np.int32)
                 x_hi = np.ceil(fx).astype(np.int32)
-                if (y_lo.min() < 0 or x_lo.min() < 0 or y_hi.max() >= h or x_hi.max() >= w):
+                if y_lo.min() < 0 or x_lo.min() < 0 or y_hi.max() >= h or x_hi.max() >= w:
                     continue
                 if (np.any(invalid_bool[y_lo, x_lo]) or np.any(invalid_bool[y_lo, x_hi])
                         or np.any(invalid_bool[y_hi, x_lo]) or np.any(invalid_bool[y_hi, x_hi])):
                     continue
                 ms = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, cand_dy, cand_dx, invalid_bool)
-                if ms[0] < best_metrics[0]:
-                    best_metrics = ms
-                    best_shift = (cand_dy, cand_dx)
+                if ms[0] < b_m[0]:
+                    b_m = ms
+                    b_dy = cand_dy
+                    b_dx = cand_dx
+        return b_dy, b_dx, b_m
 
-    # Step 2: If no single clean shift exists (e.g. mask spans more than half a tight crop),
-    # discover the best non-zero periodic lattice shift and iteratively propagate clean donor pixels.
-    pad_crop = max(4, min(14, rw))
+    # Refine the top matching distinct donors (up to _MAX_CONSENSUS_DONORS) so repeating multi-bay
+    # surfaces can take a robust illumination-aligned median that rejects per-bay numbers/scratches.
+    refined_donors: list[tuple[float, float, float, float, float]] = []
+    if evaluated_cands:
+        top_score = evaluated_cands[0][0]
+        for sc, rm, gm, dy0, dx0 in evaluated_cands[:6]:
+            if sc > top_score * _CONSENSUS_SCORE_RATIO and len(refined_donors) >= 1:
+                break
+            r_dy, r_dx, r_m = _refine_one(dy0, dx0, (sc, rm, gm))
+            refined_donors.append((r_m[0], r_m[1], r_m[2], r_dy, r_dx))
+        refined_donors.sort(key=lambda item: item[0])
+
+    # Step 2: Build padded crop around mask for harmonic illumination transfer.
+    pad_crop = max(4, min(14, inner_rw))
     cy0, cy1 = max(0, my0 - pad_crop), min(h, my1 + pad_crop)
     cx0, cx1 = max(0, mx0 - pad_crop), min(w, mx1 + pad_crop)
     mask_crop = mask_bool[cy0:cy1, cx0:cx1]
-    ring_crop = ring_full[cy0:cy1, cx0:cx1]
+    ring_crop = inner_ring[cy0:cy1, cx0:cx1]
     target_crop = rgb_f[cy0:cy1, cx0:cx1].astype(np.float64)
 
-    if best_shift is not None:
-        dy_star, dx_star = best_shift
-        crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
-        donor_flat = _sample_shifted_rgb(rgb_f, crop_ys.ravel(), crop_xs.ravel(), dy_star, dx_star)
-        donor_crop = donor_flat.reshape(target_crop.shape)
-        blended_crop = _harmonic_illumination_transfer(target_crop, donor_crop, mask_crop, ring_crop)
-        patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
-        output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
-        rgb_mae, grad_mae = best_metrics[1], best_metrics[2]
+    if refined_donors:
+        best_sc, rgb_mae, grad_mae, dy_star, dx_star = refined_donors[0]
         confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
+        # Keep only consensus peers within _CONSENSUS_SCORE_RATIO of the best donor.
+        peers = [
+            d for d in refined_donors
+            if d[0] <= best_sc * _CONSENSUS_SCORE_RATIO
+        ][:_MAX_CONSENSUS_DONORS]
+        crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
+        ring_crop_bool = ring_crop & ~mask_crop
+        if len(peers) >= 3:
+            aligned_stack = []
+            for _, _, _, d_dy, d_dx in peers:
+                d_crop = _sample_shifted_rgb(rgb_f, crop_ys.ravel(), crop_xs.ravel(), d_dy, d_dx).reshape(target_crop.shape)
+                if np.any(ring_crop_bool):
+                    off = np.clip(np.median(target_crop[ring_crop_bool] - d_crop[ring_crop_bool], axis=0), -42.0, 42.0)
+                    d_crop = np.clip(d_crop + off[None, None, :], 0.0, 255.0)
+                aligned_stack.append(d_crop)
+            donor_crop = np.median(np.stack(aligned_stack, axis=0), axis=0)
+        else:
+            donor_crop = _sample_shifted_rgb(rgb_f, crop_ys.ravel(), crop_xs.ravel(), dy_star, dx_star).reshape(target_crop.shape)
+
+        accepted = rgb_mae <= _MAX_ACCEPT_RING_MAE and grad_mae <= _MAX_ACCEPT_RING_GRAD
+        if accepted or not require_verified:
+            blended_crop = _harmonic_illumination_transfer(target_crop, donor_crop, mask_crop, ring_crop)
+            patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
+            output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
+        applied = 1 if (accepted or not require_verified) else 0
         return {
             "pixels": output,
             "measurements": {
-                "donorApplied": 1,
+                "donorApplied": applied,
+                "donorVerified": 1 if accepted else 0,
+                "donorConsensusCount": len(peers) if len(peers) >= 3 else 1,
                 "donorShiftX": round(float(dx_star), 3),
                 "donorShiftY": round(float(dy_star), 3),
                 "donorRingMae": round(float(rgb_mae), 3),
