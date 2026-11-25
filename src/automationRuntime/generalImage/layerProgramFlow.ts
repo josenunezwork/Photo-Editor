@@ -521,6 +521,23 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     const activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
+    const hadPlannedWork = program.pre.length > 0 || program.reframe !== null || program.post.length > 0;
+    const hasExecutableWork = activeProgram.pre.length > 0 || activeProgram.reframe !== null || activeProgram.post.length > 0;
+    if (hadPlannedWork && !hasExecutableWork) {
+      const skipVerdict: Verdict = Object.freeze({ state: 'partial' as const, doubts: grounding.doubts });
+      onVerdict?.(skipVerdict);
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: bestProgram,
+        execution: bestExecution,
+        verdict: skipVerdict,
+        reason: grounding.doubts[0]?.note ?? 'All planned layers were skipped because their target or protected parts could not be grounded.',
+        deliverBestDraft: bestExecution !== null,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
 
     // ── Render + $0 checks ──
     onPhase?.('experimenting', COPY.renderingStatus);

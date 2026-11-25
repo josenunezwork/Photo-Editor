@@ -27,7 +27,7 @@ import type {
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { buildTier0SceneModel, type SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
-import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
+import { bytesToBase64, decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_GRID } from '@/lib/automation/generalImage/operationRemoval';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
@@ -2223,6 +2223,120 @@ export function createGeneralImageTaskController(
         scene = built.scene;
         atlas = built.atlas;
       } else {
+        const hasWorkerSam = Boolean(worker.sceneSamQuery && status.regionCapabilities && status.regionCapabilities.length > 0);
+        const samSourcePixels = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 };
+        const userMaskDecoded = userMask ? decodeGeneralImagePixels(userMask) : null;
+        const sceneTools: import('@/lib/automation/generalImage/sceneModelTypes').SceneModelTools = Object.freeze({
+          ...(captured.sharePreviews && worker.prewarmPhoto
+            ? {
+                prewarm: async (toolSignal: AbortSignal) => {
+                  await worker.prewarmPhoto!(source, toolSignal).catch(() => undefined);
+                },
+              }
+            : {}),
+          ...(hasWorkerSam
+            ? {
+                segmentText: async (text: string, toolSignal: AbortSignal) => {
+                  const res = await worker.sceneSamQuery!(
+                    {
+                      version: GENERAL_IMAGE_PROTOCOL,
+                      kind: 'segment-text',
+                      source: samSourcePixels,
+                      sourceSha256,
+                      text,
+                    },
+                    toolSignal,
+                  ).catch(() => null);
+                  if (!res || res.kind !== 'masks' || res.masks.length === 0) return null;
+                  const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
+                  for (const m of res.masks) {
+                    const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
+                    if (!alpha) continue;
+                    out.push(Object.freeze({
+                      alpha,
+                      width: m.width,
+                      height: m.height,
+                      score: m.score,
+                      scoreKind: m.scoreKind,
+                      ...(m.label ? { label: m.label } : {}),
+                    }));
+                  }
+                  return out.length > 0 ? Object.freeze(out) : null;
+                },
+                segmentBox: async (
+                  box: import('@/lib/automation/generalImage/sceneModelTypes').SceneNormalizedBox,
+                  label: string | undefined,
+                  toolSignal: AbortSignal,
+                ) => {
+                  const res = await worker.sceneSamQuery!(
+                    {
+                      version: GENERAL_IMAGE_PROTOCOL,
+                      kind: 'segment-box',
+                      source: samSourcePixels,
+                      sourceSha256,
+                      box,
+                      ...(label ? { label } : {}),
+                    },
+                    toolSignal,
+                  ).catch(() => null);
+                  if (!res || res.kind !== 'masks' || res.masks.length === 0) return null;
+                  const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
+                  for (const m of res.masks) {
+                    const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
+                    if (!alpha) continue;
+                    out.push(Object.freeze({
+                      alpha,
+                      width: m.width,
+                      height: m.height,
+                      score: m.score,
+                      scoreKind: m.scoreKind,
+                      ...(m.label ? { label: m.label } : {}),
+                    }));
+                  }
+                  return out.length > 0 ? Object.freeze(out) : null;
+                },
+                countGlassPanes: async (toolSignal: AbortSignal) => {
+                  const res = await worker.sceneSamQuery!(
+                    {
+                      version: GENERAL_IMAGE_PROTOCOL,
+                      kind: 'count-glass-panes',
+                      source: samSourcePixels,
+                      sourceSha256,
+                    },
+                    toolSignal,
+                  ).catch(() => null);
+                  if (!res || res.kind !== 'glass-panes' || !res.panes) return null;
+                  const bankAlpha = decodeGeneralImageBytes(res.panes.bankAlpha8Base64, res.panes.width * res.panes.height);
+                  if (!bankAlpha) return null;
+                  return Object.freeze({
+                    paneCount: res.panes.paneCount,
+                    detectedCount: res.panes.detectedCount,
+                    inferredCount: res.panes.inferredCount,
+                    bankAlpha,
+                    paneBoxes: res.panes.paneBoxes,
+                    width: res.panes.width,
+                    height: res.panes.height,
+                  });
+                },
+              }
+            : {}),
+          ...(userMask && userMaskDecoded
+            ? {
+                resolvePersonSelection: async () => {
+                  const alpha = new Uint8Array(userMask.width * userMask.height);
+                  for (let i = 0; i < alpha.length; i += 1) alpha[i] = userMaskDecoded[i * 4 + 3]!;
+                  return Object.freeze({
+                    alpha,
+                    width: userMask.width,
+                    height: userMask.height,
+                    score: 1,
+                    scoreKind: 'predicted-iou' as const,
+                    label: userMask.name,
+                  });
+                },
+              }
+            : {}),
+        });
         sceneModel = buildTier0SceneModel({
           pixels: source,
           nativeSize,
@@ -2230,6 +2344,7 @@ export function createGeneralImageTaskController(
           sourceSha256,
           logo: reference,
           upscaleAvailable: !!options.upscale || typeof document !== 'undefined',
+          tools: sceneTools,
         });
         if (!current()) return;
         const workerLayerSources = new Set(worker.runLayerSource ? (status.layerSources ?? []) : []);
@@ -2241,6 +2356,7 @@ export function createGeneralImageTaskController(
           sceneModel?.toOperationScene({
             markRemoval: hasWorkerMarkRemoval,
             localSkills: hasWorkerLocalSkills ? status.localSkills : undefined,
+            localSkillSegmentation: hasWorkerSam,
           }) ?? null;
         const numberedParts = sceneModel?.listNumberedParts() ?? [];
         const parts: LayerProgramWireScene['parts'][number][] = numberedParts.map(({ pick, part }) =>
@@ -2282,6 +2398,7 @@ export function createGeneralImageTaskController(
           ...(userMask ? { hasUserMask: true as const } : {}),
           ...(hasWorkerMarkRemoval ? { markRemoval: true as const } : {}),
           ...(hasWorkerLocalSkills && status.localSkills ? { localSkills: status.localSkills } : {}),
+          ...(hasWorkerSam ? { localSkillSegmentation: true as const, semanticSegmentation: true as const } : {}),
           ...(status.imageService !== null ? { generativeEditAvailable: true as const } : {}),
           inpaintDonorAvailable: true as const,
           ...(hasWorkerLama ? { inpaintLamaAvailable: true as const } : {}),
@@ -2459,6 +2576,7 @@ export function createGeneralImageTaskController(
               source: serviceSource,
               mask: serviceMask,
               maskOrigin: effectiveAreaOrigin,
+              ...(wholePhotoRequested && activeWholePhoto ? { editScope: activeWholePhoto } : {}),
               maxCostMicros: reserved,
               imageService: activeImageService,
               ...(approvedRefsToSend.length === 1

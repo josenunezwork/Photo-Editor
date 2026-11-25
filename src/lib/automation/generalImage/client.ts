@@ -4,6 +4,10 @@ import {
   parseGeneralImageLayerSourceRequest,
   parseGeneralImageLayerSourceResult,
 } from './layerSourceProtocol';
+import {
+  parseGeneralImageSceneSamRequest,
+  parseGeneralImageSceneSamResult,
+} from './sceneSamProtocol';
 import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
   isProjectCapabilityAuthoringRunId,
@@ -159,6 +163,9 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
       throw new Error(message);
     }
     if (isExactDataRecord(value) && value.code === 'region-unavailable') throw new GeneralImageRegionRefusedError(status, (GENERAL_IMAGE_REGION_REFUSAL_REASONS as readonly unknown[]).includes(value.reason) ? value.reason as GeneralImageRegionRefusalReason : null);
+    if (status === 409 && path.startsWith('image-edit') && isExactDataRecord(value) && value.code === 'task-unavailable') {
+      throw new GeneralImageImageServiceError('input', 'notSent');
+    }
     const code = isExactDataRecord(value) && typeof value.code === 'string' && /^[a-z-]{1,64}$/.test(value.code) ? ` (${status} ${value.code})` : ` (${status})`;
     throw new Error(`The local image worker refused the request${code}.`);
   }
@@ -558,6 +565,10 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     async runLayerSource(input, signal) {
       const sent = sendable(parseGeneralImageLayerSourceRequest(input));
       return admitted(parseGeneralImageLayerSourceResult(await request('layer-source', sent, signal)));
+    },
+    async sceneSamQuery(input, signal) {
+      const sent = sendable(parseGeneralImageSceneSamRequest(input));
+      return admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', sent, signal)));
     },
     async imageVariants(input, signal, onOutcome, onPartial) {
       const sent = sendable(parseGeneralImageImageVariantsRequest(input));

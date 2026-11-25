@@ -15,7 +15,13 @@ import {
   GENERAL_IMAGE_LAYER_SOURCES_HEADER,
   parseGeneralImageLayerSourceRequest,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
+import {
+  parseGeneralImageSceneSamRequest,
+  type GeneralImageSceneSamResult,
+} from '@/lib/automation/generalImage/sceneSamProtocol';
+import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSourceExecutor';
+import { createWorkerSceneModelTools } from './sceneModelWorkerAdapter';
 import { generalImageRemovalWindow, type GeneralImageRemovalWindow } from '@/lib/automation/generalImage/operationRemoval';
 import type { GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
@@ -1565,7 +1571,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const isSpendControl = (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop'));
-      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/layer-source', '/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/sam/scene-query', '/v1/layer-source', '/v1/image-variants','/v1/image-variants/select','/v1/image-variants/finish', '/v1/repair-input/local-activate', '/v1/repair-input/activate', '/v1/native-adjustment/attest-base', '/v1/native-adjustment/consume-base', '/v1/working-input/activate', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/region', '/v1/region-chain', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/image-variants/revoke'||path==='/v1/collection/stop' ? 'cancel' : 'status';
@@ -1674,6 +1680,54 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const readOperationBody = () => readBody(request, isControl ? (path==='/v1/collection/stop'?2048:isSpendControl?1024:path==='/v1/image-variants/revoke'?512:256) : path === '/v1/sam/subject' ? SAM31_MAX_WIRE_BYTES : GENERAL_IMAGE_MAX_WIRE_BYTES, controller.signal, imageCache);
       let value = await (path === '/v1/turn' ? timeImageWorkerPhase('turn-body', readOperationBody) : readOperationBody());
       if (!beforeDeadline()) throw new Error('cancelled');
+      if (path === '/v1/sam/scene-query') {
+        const parsed = parseGeneralImageSceneSamRequest(value);
+        if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        const sam = options.sam31;
+        if (!sam) { send(response, 503, { code: 'sam-unavailable' }, origin); return; }
+        const actualSha = sourceDigest(parsed.source);
+        if (!actualSha || actualSha !== parsed.sourceSha256) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        releaseSlot = await scheduler.acquireNative(controller.signal);
+        if (!beforeDeadline()) throw new Error('cancelled');
+        const tools = createWorkerSceneModelTools(parsed.source, parsed.sourceSha256, sam);
+        let result: GeneralImageSceneSamResult;
+        if (parsed.kind === 'count-glass-panes') {
+          const detected = await tools.countGlassPanes?.(controller.signal) ?? null;
+          result = Object.freeze({
+            kind: 'glass-panes' as const,
+            panes: detected
+              ? Object.freeze({
+                  paneCount: detected.paneCount,
+                  detectedCount: detected.detectedCount,
+                  inferredCount: detected.inferredCount,
+                  bankAlpha8Base64: bytesToBase64(detected.bankAlpha),
+                  paneBoxes: detected.paneBoxes,
+                  width: detected.width,
+                  height: detected.height,
+                })
+              : null,
+          });
+        } else {
+          const rawMasks = parsed.kind === 'segment-text'
+            ? await tools.segmentText?.(parsed.text, controller.signal) ?? null
+            : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
+          result = Object.freeze({
+            kind: 'masks' as const,
+            masks: Object.freeze(
+              (rawMasks ?? []).map(mask => Object.freeze({
+                alpha8Base64: bytesToBase64(mask.alpha),
+                width: mask.width,
+                height: mask.height,
+                score: mask.score,
+                scoreKind: mask.scoreKind,
+                ...(mask.label ? { label: mask.label } : {}),
+              })),
+            ),
+          });
+        }
+        if (beforeDeadline()) send(response, 200, result, origin);
+        return;
+      }
       if (path === '/v1/layer-source') {
         const parsed = parseGeneralImageLayerSourceRequest(value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -2938,7 +2992,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }
       }
       if (!regionChainAllowsImage(grant.regionChain, parsed)) { send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin); return; }
-      const registry = taskRegions(grant, parsed.taskId, [parsed.source, ...(parsed.mask ? [parsed.mask] : [])]);
+      const maskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
+      const registry = taskRegions(grant, parsed.taskId, [parsed.source, ...(maskOrigin === 'person' && parsed.mask ? [parsed.mask] : [])]);
       if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (registry && parsed.targetRegionId !== undefined && grant.unfinalizedEngineRegionIds?.has(parsed.targetRegionId)) {
         let finalized: readonly GeneralImageRegionResource[];
@@ -2956,7 +3011,6 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       let targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
       if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-      const maskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
       let finalizedMask: GeneralImageAsset | null = parsed.mask;
       if (parsed.mask !== null && maskOrigin !== 'person') {
         try {

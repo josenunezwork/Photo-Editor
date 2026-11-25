@@ -499,6 +499,10 @@ export interface GeneralImageWorkerPort extends Partial<GeneralImageImageVariant
     request: import('./layerSourceProtocol').GeneralImageLayerSourceRequest,
     signal: AbortSignal,
   ): Promise<import('./layerSourceProtocol').GeneralImageLayerSourceResult>;
+  sceneSamQuery?(
+    request: import('./sceneSamProtocol').GeneralImageSceneSamRequest,
+    signal: AbortSignal,
+  ): Promise<import('./sceneSamProtocol').GeneralImageSceneSamResult>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
   experimentBatch?(request: GeneralImageExperimentBatchRequest, signal: AbortSignal, onBranch?: GeneralImageExperimentBranchListener): Promise<GeneralImageExperimentBatchResult>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal, onPartial?: GeneralImagePartialPreviewListener): Promise<GeneralImageServiceResult>;

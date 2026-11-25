@@ -514,6 +514,7 @@ class SceneModelImpl implements SceneModel {
   private readonly replacementLogo: GeneralImagePixels | null;
   private readonly upscaleAvailable: boolean;
   private readonly resolvedQueries = new Set<string>();
+  private readonly confirmedEmptyParts = new Set<ScenePartName>();
   private readonly frameFacts: LocalPhotoFrameFacts | null;
 
   private tools: SceneModelTools;
@@ -654,6 +655,7 @@ class SceneModelImpl implements SceneModel {
   }
 
   registerPart(part: ScenePart): ScenePart {
+    this.confirmedEmptyParts.delete(part.name);
     this.parts.set(part.name, part);
     this.assignPick(part.name);
     this.enforceMaskBudget(part.name);
@@ -1131,6 +1133,9 @@ class SceneModelImpl implements SceneModel {
         const people = await this.ensurePart({ kind: 'people-and-products', productPrompts: [] }, activeSignal);
         const onlyPeople = people.filter(p => p.kind === 'person');
         if (onlyPeople.length === 0) {
+          // Record the detector-confirmed absence of people so `protect: { part: id }` evaluates
+          // to an empty mask rather than tripping fail-closed missing-mask refusal.
+          this.confirmedEmptyParts.add(id);
           return Object.freeze({ status: 'resolved', parts: Object.freeze([]) });
         }
         // Also register a unified part under `id` so `{ part: id }` evaluates to the union of detected people.
@@ -1292,6 +1297,56 @@ class SceneModelImpl implements SceneModel {
         const withinMask = withinPart ? withinPart.mask.resolveWorkingMask() : null;
         const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
 
+        // 0. Glass-pane bank queries route through the lattice counter when attached.
+        if (this.tools.countGlassPanes && /\b(?:glass|window)\s*panes?\b|\bglass\s+doors?\b|\bpanes?\b/i.test(query.noun)) {
+          const paneParts = await this.ensurePart({ kind: 'glass-panes' }, activeSignal);
+          if (paneParts.length > 0) {
+            const bank = paneParts.find(p => p.name === 'glass-pane:bank');
+            const singles = paneParts.filter(p => p.name !== 'glass-pane:bank');
+            const candidates = (query.count === 'all' && bank ? [bank] : singles.length > 0 ? singles : paneParts)
+              .map(part => {
+                const raw = part.mask.resolveWorkingMask();
+                const alpha = withinMask ? Uint8Array.from(raw, (v, i) => Math.min(v, withinMask[i]!)) : raw.slice();
+                let count = 0;
+                for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128) count++;
+                const nearOverlap = nearBox ? this.boxOverlapFraction(alpha, nearBox) : 0;
+                return { part, alpha, count, nearOverlap };
+              })
+              .filter(entry => entry.count >= 4 && (!nearBox || entry.nearOverlap >= 0.05))
+              .sort((a, b) => (nearBox ? (b.nearOverlap - a.nearOverlap) : 0) || (b.part.confidence - a.part.confidence));
+            if (candidates.length > 0) {
+              if (query.count === 'one' && candidates.length > 1) {
+                const top = candidates[0]!;
+                const second = candidates[1]!;
+                if (!(nearBox !== null && top.nearOverlap > second.nearOverlap + 0.25)) {
+                  return Object.freeze({
+                    status: 'ambiguous',
+                    candidates: Object.freeze(candidates.slice(0, 4).map(c => c.part)),
+                    reason: `Multiple glass panes matched "${query.noun}".`,
+                  });
+                }
+              }
+              const picked = query.count === 'one' ? candidates.slice(0, 1) : candidates;
+              const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
+              for (const entry of picked) {
+                for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
+              }
+              const bound = this.makePartFromWorkingAlpha({
+                name: id,
+                kind: 'glass-pane',
+                label: query.noun,
+                tier: 1,
+                alpha: union,
+                confidence: Math.min(...picked.map(p => p.part.confidence)),
+                scoreKind: picked[0]!.part.scoreKind,
+                provenance: 'tier1-pane-lattice',
+                ...(withinPart ? { parentName: withinPart.name } : {}),
+              });
+              if (bound) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(bound)]) });
+            }
+          }
+        }
+
         // 1. Prefer SAM text segmentation when a paired segmenter is attached.
         if (this.tools.segmentText) {
           const rawMasks = await this.tools.segmentText(query.noun, activeSignal).catch(() => null);
@@ -1339,7 +1394,7 @@ class SceneModelImpl implements SceneModel {
                       provenance: 'tier1-sam',
                       ...(withinPart ? { parentName: withinPart.name } : {}),
                     });
-                    if (cand) candParts.push(cand);
+                    if (cand) candParts.push(this.registerPart(cand));
                   }
                   if (candParts.length > 1) {
                     return Object.freeze({
@@ -1389,6 +1444,41 @@ class SceneModelImpl implements SceneModel {
               if (registered.length > 0) {
                 return Object.freeze({ status: 'resolved', parts: Object.freeze(registered) });
               }
+            }
+          }
+        }
+
+        // 1b. If `near` is supplied as a detector seed and text segmentation missed, try SAM interactive box seed.
+        if (query.near && this.tools.segmentBox) {
+          const boxMasks = await this.tools.segmentBox(query.near, query.noun, activeSignal).catch(() => null);
+          const best = boxMasks?.find(m => !m.unreliable && m.score >= SCENE_MODEL_LIMITS.minSamScore);
+          if (best) {
+            const base = best.width === this.workingSize.width && best.height === this.workingSize.height
+              ? best.alpha.slice()
+              : upsampleAlpha8Bilinear(best.alpha, best.width, best.height, this.workingSize.width, this.workingSize.height);
+            let pixels = 0;
+            if (withinMask) {
+              for (let i = 0; i < base.length; i++) {
+                const v = Math.min(base[i]!, withinMask[i]!);
+                base[i] = v;
+                if (v >= 128) pixels++;
+              }
+            } else {
+              for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
+            }
+            if (pixels >= 4) {
+              const part = this.makePartFromWorkingAlpha({
+                name: id,
+                kind: withinPart ? 'product-subpart' : 'custom',
+                label: query.noun,
+                tier: 1,
+                alpha: base,
+                confidence: best.score,
+                scoreKind: best.scoreKind,
+                provenance: 'tier1-sam',
+                ...(withinPart ? { parentName: withinPart.name } : {}),
+              });
+              if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
             }
           }
         }
@@ -1511,7 +1601,14 @@ class SceneModelImpl implements SceneModel {
       nativeSize,
       getMask: (ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null => {
         const part = this.resolvePartByRef(ref);
-        if (!part) return null;
+        if (!part) {
+          if ('part' in ref && this.confirmedEmptyParts.has(ref.part)) {
+            if (roi) return new Uint8Array(roi.width * roi.height);
+            const size = grid === 'working' ? workingSize : nativeSize;
+            return new Uint8Array(size.width * size.height);
+          }
+          return null;
+        }
         if (grid === 'working') {
           if (!roi) return part.mask.resolveWorkingMask();
           return this.resolvePartMask(ref, workingSize, roi);
@@ -1526,10 +1623,11 @@ class SceneModelImpl implements SceneModel {
       },
       isReliable: (ref: PartRef): boolean => {
         const part = this.resolvePartByRef(ref);
+        if (!part && 'part' in ref && this.confirmedEmptyParts.has(ref.part)) return true;
         return part !== null && !part.unreliable;
       },
       listPicks: (): readonly number[] => Object.freeze([...this.pickToName.keys()].sort((a, b) => a - b)),
-      listParts: (): readonly PartId[] => Object.freeze([...this.parts.keys()]),
+      listParts: (): readonly PartId[] => Object.freeze([...new Set([...this.parts.keys(), ...this.confirmedEmptyParts])]),
     });
   }
 
