@@ -1,0 +1,759 @@
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:net';
+import { promisify } from 'node:util';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import {
+  GENERAL_IMAGE_LAYER_SOURCES_HEADER,
+  type GeneralImageWorkerLayerSourceKind,
+} from '@/lib/automation/generalImage/layerSourceProtocol';
+import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import {
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageAsset,
+  type GeneralImageCanvasPort,
+  type GeneralImageExperimentOutcome,
+  type GeneralImageExperimentRequest,
+  type GeneralImageProposal,
+} from '@/lib/automation/generalImage/types';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { prepareGeneralImageProgram } from './pythonPreludes';
+import {
+  GENERAL_IMAGE_INPAINT_HELPER_REVISION,
+  GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+  qualifiedGeneralImagePythonTools,
+} from './pythonToolContext';
+import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
+
+const execFileAsync = promisify(execFile);
+
+const TEST_ORIGIN = 'http://127.0.0.1:6309';
+const TEST_TOKEN = 'e'.repeat(64);
+const WORKER_IMAGE_ID = `sha256:${'a'.repeat(64)}`;
+
+/**
+ * Minimal in-process Python harness mirroring the container's bootstrap contract so tests execute
+ * the real Python solvers (`donorInpaint.py`, `recolorToTarget.py`, `measuredMarkRemoval.py`,
+ * `floorShadowComposite.py`, etc.) without mocking or aliasing Sources.
+ */
+const PYTHON_BOOTSTRAP = `
+import base64, json, sys
+import numpy as np
+
+payload = json.loads(sys.stdin.read())
+images = {}
+source_id = None
+for asset in payload["assets"]:
+    raw = base64.b64decode(asset["rgbaBase64"])
+    arr = np.frombuffer(raw, dtype=np.uint8).reshape((asset["height"], asset["width"], 4)).copy()
+    images[asset["id"]] = arr
+    if asset["role"] == "source" and source_id is None:
+        source_id = asset["id"]
+
+ns = {}
+exec(compile(payload["program"], "<worker-layer-source>", "exec"), ns)
+res = ns["edit"](images, {"sourceAssetId": source_id})
+pixels = np.asarray(res["pixels"], dtype=np.uint8)
+out = {
+    "kind": "candidate",
+    "pixels": {
+        "width": int(pixels.shape[1]),
+        "height": int(pixels.shape[0]),
+        "rgbaBase64": base64.b64encode(pixels.tobytes()).decode("ascii"),
+    },
+    "report": {
+        "summary": str(res.get("summary", "ok")),
+        "measurements": {str(k): float(v) for k, v in dict(res.get("measurements", {})).items() if isinstance(v, (int, float))},
+    },
+}
+sys.stdout.write(json.dumps(out))
+`;
+
+function createRealPythonRunner(options: { readonly includeLama?: boolean; readonly qualified?: boolean } = {}): GeneralImageComputeRunner {
+  const qualified = options.qualified ?? true;
+  const tools = qualified
+    ? qualifiedGeneralImagePythonTools({
+        imageId: WORKER_IMAGE_ID,
+        revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
+        ...(options.includeLama ? { inpaintRegion: GENERAL_IMAGE_INPAINT_HELPER_REVISION } : {}),
+      })
+    : null;
+  return {
+    available: async () => true,
+    qualifiedPythonTools: () => tools,
+    async experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome> {
+      const prepared = prepareGeneralImageProgram(request.program);
+      if (!prepared) {
+        return { kind: 'refused', diagnostic: { stage: 'compile', code: 'resource-limit', exceptionClass: null, programLine: null } };
+      }
+      const child = execFileAsync('python3', ['-I', '-c', PYTHON_BOOTSTRAP], {
+        maxBuffer: 32 * 1024 * 1024,
+        signal,
+      });
+      child.child.stdin?.end(JSON.stringify({ program: prepared.program, assets: request.assets }));
+      const { stdout } = await child;
+      return JSON.parse(stdout) as GeneralImageExperimentOutcome;
+    },
+    cancel: async () => {},
+  };
+}
+
+function makePeriodicStripedPhoto(width: number, height: number): {
+  readonly asset: GeneralImageAsset;
+  readonly cleanData: Uint8Array;
+  readonly markBox: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+} {
+  const cleanData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    // Periodic horizontal louver stripes (period 12 px) across the full photo.
+    const phase = y % 12;
+    const base = phase < 4 ? 72 : phase < 8 ? 168 : 132;
+    for (let x = 0; x < width; x += 1) {
+      const o = (y * width + x) * 4;
+      const shade = Math.round(x * 0.08);
+      cleanData[o] = Math.min(255, base + shade);
+      cleanData[o + 1] = Math.min(255, base + 8 + shade);
+      cleanData[o + 2] = Math.min(255, base + 16 + shade);
+      cleanData[o + 3] = 255;
+    }
+  }
+  const marked = cleanData.slice();
+  // Stamp a bright red 22x22 mark (> 12 px so a narrow ROI donor fails without fullPhoto!).
+  const markBox = { x: 54, y: 48, width: 22, height: 22 };
+  for (let y = markBox.y; y < markBox.y + markBox.height; y += 1) {
+    for (let x = markBox.x; x < markBox.x + markBox.width; x += 1) {
+      const o = (y * width + x) * 4;
+      marked[o] = 230; marked[o + 1] = 24; marked[o + 2] = 28; marked[o + 3] = 255;
+    }
+  }
+  const encoded = encodeGeneralImagePixels(width, height, marked)!;
+  return {
+    asset: { id: 'source', name: 'Louvered cabinet', role: 'source', ...encoded },
+    cleanData,
+    markBox,
+  };
+}
+
+function makeStudioProductPhoto(width: number, height: number): GeneralImageAsset {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const o = (y * width + x) * 4;
+      const inProduct = x >= 28 && x < 100 && y >= 20 && y < 108;
+      if (inProduct) {
+        // Warm tan metal cabinet with subtle horizontal shading.
+        const shade = Math.round(((x - 28) / 72) * 18);
+        data[o] = 196 - shade;
+        data[o + 1] = 162 - shade;
+        data[o + 2] = 114 - shade;
+        data[o + 3] = 255;
+      } else {
+        data[o] = 252; data[o + 1] = 252; data[o + 2] = 252; data[o + 3] = 255;
+      }
+    }
+  }
+  const encoded = encodeGeneralImagePixels(width, height, data)!;
+  return { id: 'source', name: 'Tan cabinet', role: 'source', ...encoded };
+}
+
+async function freePort(): Promise<number> {
+  return await new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      server.close(err => (err || !addr || typeof addr === 'string' ? reject(err ?? new Error('No port')) : resolve(addr.port)));
+    });
+  });
+}
+
+let activeService: ReturnType<typeof createGeneralImageWorkerService> | undefined;
+const originalFetch = globalThis.fetch;
+
+afterEach(async () => {
+  globalThis.fetch = originalFetch;
+  vi.unstubAllGlobals();
+  await activeService?.close();
+  activeService = undefined;
+});
+
+async function startLoopbackWorker(options: {
+  readonly runner: GeneralImageComputeRunner;
+  readonly propose: GeneralImageWorkerBackend['propose'];
+  readonly localSkills?: boolean;
+}) {
+  const port = await freePort();
+  activeService = createGeneralImageWorkerService({
+    origin: TEST_ORIGIN,
+    port,
+    token: TEST_TOKEN,
+    experimentalLocalSkills: options.localSkills ?? true,
+    backend: {
+      status: async () => candidateFixtureStatus,
+      propose: options.propose,
+      imageEdit: vi.fn(),
+    },
+    runner: options.runner,
+  });
+  await activeService.listen();
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  // Route the browser client's fixed default worker origin to this test's ephemeral loopback listener.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const rewritten = rawUrl.replace('http://127.0.0.1:48732', `http://127.0.0.1:${port}`);
+    const headers = new Headers(init?.headers);
+    if (!headers.has('Origin')) headers.set('Origin', TEST_ORIGIN);
+    return originalFetch(rewritten, { ...init, headers });
+  }) as typeof fetch;
+  const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
+  return { worker, port };
+}
+
+describe('worker /v1/layer-source real loopback execution & refusal routing', () => {
+  it('advertises only runnable worker Sources in X-Gimpshop-Layer-Sources and hides unbacked Sources from Plan', async () => {
+    const seenScenes: Array<Record<string, unknown>> = [];
+    const { worker, port } = await startLoopbackWorker({
+      runner: createRealPythonRunner({ qualified: false }),
+      propose: async req => {
+        if (req.layerProgram) seenScenes.push(req.layerProgram.scene as unknown as Record<string, unknown>);
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-cannot-meet',
+          layerId: null,
+          reason: 'No worker sources available.',
+          deliverBestDraft: false,
+          summary: 'Done.',
+        });
+      },
+    });
+
+    const statusRes = await originalFetch(`http://127.0.0.1:${port}/v1/status`, {
+      headers: { Authorization: `Bearer ${TEST_TOKEN}`, Origin: TEST_ORIGIN },
+    });
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.headers.get(GENERAL_IMAGE_LAYER_SOURCES_HEADER)).toBeNull();
+
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas);
+    await controller.start({
+      goal: 'Recolour the cabinet to navy.',
+      assets: [makeStudioProductPhoto(128, 128)],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'k1',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    expect(seenScenes).toHaveLength(1);
+    expect(seenScenes[0]?.markRemoval).toBeUndefined();
+    expect(seenScenes[0]?.localSkills).toBeUndefined();
+    expect(seenScenes[0]?.inpaintLamaAvailable).toBeUndefined();
+    expect(seenScenes[0]?.inpaintDonorAvailable).toBe(true);
+    controller.dispose();
+  });
+
+  it('executes full-photo donorInpaint.py through /v1/layer-source on a >12 px periodic mark with 0 outside-matte delta', async () => {
+    const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140);
+    const seenLayerSources: (readonly GeneralImageWorkerLayerSourceKind[] | undefined)[] = [];
+    const { worker } = await startLoopbackWorker({
+      runner: createRealPythonRunner({ qualified: true, includeLama: false }),
+      propose: async req => {
+        if (req.layerProgram?.mode === 'review') {
+          return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Clean.' });
+        }
+        expect(req.layerProgram?.scene.markRemoval).toBe(true);
+        expect(req.layerProgram?.scene.inpaintLamaAvailable).toBeUndefined();
+        const plan: GeneralImageLayerProgramPlanReply = {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'i-1', say: 'Remove the red mark over the periodic louvers.', layerId: 'l-donor' }],
+          queries: [],
+          pre: [{ id: 'l-donor', kind: 'patch', where: { part: 'mark' }, source: { inpaint: 'donor' }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Inpaint using full-photo periodic donor.',
+        };
+        return generalImageTestTurn(req, plan);
+      },
+    });
+
+    const st = await worker.status(new AbortController().signal);
+    seenLayerSources.push(st.layerSources);
+    expect(st.layerSources).toEqual(['recolor-surface', 'remove-mark', 'donor', 'ground-composite']);
+
+    const markMask = new Uint8Array(140 * 140);
+    for (let y = markBox.y; y < markBox.y + markBox.height; y += 1) {
+      for (let x = markBox.x; x < markBox.x + markBox.width; x += 1) {
+        markMask[y * 140 + x] = 255;
+      }
+    }
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 140, height: 140 },
+            working: { width: 140, height: 140 },
+            backdrop: 'uncertain',
+            subject: null,
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            markRemoval: true,
+            inpaintDonorAvailable: true,
+            parts: [{ pick: 1, id: 'mark', kind: 'mark', label: 'Red mark', box: { left: 3857, top: 3428, right: 5428, bottom: 5000 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 140, height: 140 },
+            nativeSize: { width: 140, height: 140 },
+            getMask: () => markMask,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['mark'],
+          },
+        }),
+      },
+    });
+
+    await controller.start({
+      goal: 'Remove the red mark from the louvered panel.',
+      assets: [asset],
+      binding: { documentId: 'doc-donor', revision: 1, generation: 1 },
+      sourceKey: 'k-donor',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('ready');
+    const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
+    const orig = decodeGeneralImagePixels(asset)!;
+
+    // Outside-matte must be byte-exact 0 delta; inside-matte must match the clean periodic stripes closely!
+    let maxOutside = 0;
+    let insideErrSum = 0;
+    let insideCount = 0;
+    for (let i = 0; i < markMask.length; i += 1) {
+      const o = i * 4;
+      if (markMask[i] === 0) {
+        for (let ch = 0; ch < 4; ch += 1) {
+          maxOutside = Math.max(maxOutside, Math.abs(out[o + ch]! - orig[o + ch]!));
+        }
+      } else {
+        insideErrSum += Math.abs(out[o]! - cleanData[o]!) + Math.abs(out[o + 1]! - cleanData[o + 1]!) + Math.abs(out[o + 2]! - cleanData[o + 2]!);
+        insideCount += 1;
+      }
+    }
+    expect(maxOutside).toBe(0);
+    // Flat fillMatchRing on stripes would have MAE > 25; real full-photo donorInpaint.py recovers the stripes to MAE < 6!
+    expect(insideErrSum / (insideCount * 3)).toBeLessThan(6);
+    controller.dispose();
+  });
+
+  it('executes real recolorToTarget.py via /v1/layer-source and preserves outside pixels exactly', async () => {
+    const source = makeStudioProductPhoto(128, 128);
+    const { worker } = await startLoopbackWorker({
+      runner: createRealPythonRunner({ qualified: true }),
+      propose: async req => {
+        if (req.layerProgram?.mode === 'review') {
+          return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Clean navy recolour.' });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'i-1', say: 'Recolour the tan cabinet to deep navy.', layerId: 'l-recolor' }],
+          queries: [],
+          pre: [{
+            id: 'l-recolor',
+            kind: 'patch',
+            where: { pick: 1 },
+            source: { op: 'recolor-surface', params: { left: 2187, top: 1562, right: 7812, bottom: 8437, red: 28, green: 52, blue: 96 } },
+            detail: 'none',
+          }],
+          reframe: null,
+          post: [],
+          summary: 'Recolour cabinet to navy.',
+        });
+      },
+    });
+
+    const prodMask = new Uint8Array(128 * 128);
+    for (let y = 20; y < 108; y += 1) for (let x = 28; x < 100; x += 1) prodMask[y * 128 + x] = 255;
+
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 128, height: 128 },
+            working: { width: 128, height: 128 },
+            backdrop: 'plain',
+            subject: { x: 28, y: 20, width: 72, height: 88 },
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            localSkills: 'evaluation',
+            localSkillSegmentation: true,
+            parts: [{ pick: 1, id: 'product', kind: 'product', label: 'Cabinet', box: { left: 2187, top: 1562, right: 7812, bottom: 8437 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 128, height: 128 },
+            nativeSize: { width: 128, height: 128 },
+            getMask: () => prodMask,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['product'],
+          },
+        }),
+      },
+    });
+
+    await controller.start({
+      goal: 'Recolour the tan cabinet to navy blue.',
+      assets: [source],
+      binding: { documentId: 'doc-recolor', revision: 1, generation: 1 },
+      sourceKey: 'k-recolor',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('ready');
+    const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
+    // Center of cabinet moved from tan (187,153,105) to navy (blue > red + 30).
+    const centerOff = (64 * 128 + 64) * 4;
+    expect(out[centerOff + 2]!).toBeGreaterThan(out[centerOff]! + 30);
+    // Backdrop outside product mask stayed exact white (252,252,252,255).
+    expect(Array.from(out.slice(0, 4))).toEqual([252, 252, 252, 255]);
+    controller.dispose();
+  });
+
+  it('converts an unavailable/refused Source into a refused Attempt and routes repair around it instead of failing the task', async () => {
+    const source = makeStudioProductPhoto(128, 128);
+    // Put a textured multi-color sticker on the cabinet so remove-mark without LaMa cannot flat-fill or unmix it.
+    const raw = decodeGeneralImagePixels(source)!;
+    for (let y = 40; y < 60; y += 1) {
+      for (let x = 44; x < 64; x += 1) {
+        const o = (y * 128 + x) * 4;
+        raw[o] = ((x + y) % 2) ? 230 : 35;
+        raw[o + 1] = 20;
+        raw[o + 2] = 210;
+      }
+    }
+    const markedAsset: GeneralImageAsset = { ...source, ...encodeGeneralImagePixels(128, 128, raw)! };
+
+    let repairSeenRefusedRungs: readonly string[] = [];
+    const { worker } = await startLoopbackWorker({
+      // Runner is NOT qualified -> /v1/layer-source returns { kind: 'refused' } if called; test also exercises unavailable source in flow.
+      runner: createRealPythonRunner({ qualified: false }),
+      propose: async req => {
+        if (req.layerProgram?.mode === 'review') {
+          return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Clean.' });
+        }
+        if (req.layerProgram?.mode === 'repair') {
+          repairSeenRefusedRungs = req.layerProgram.refusedRungs;
+          return generalImageTestTurn(req, {
+            kind: 'layer-program-repair',
+            targetLayerId: 'l-mark',
+            queries: [],
+            replacementLayers: [{ id: 'l-mark', kind: 'patch', where: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+            reframe: null,
+            summary: 'Fell back to match-ring after worker source refusal.',
+          });
+        }
+        const plan: GeneralImageProposal = {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'i-1', say: 'Remove the sticker.', layerId: 'l-mark' }],
+          queries: [],
+          pre: [{ id: 'l-mark', kind: 'patch', where: { pick: 1 }, source: { inpaint: 'lama' }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Try LaMa.',
+        };
+        return generalImageTestTurn(req, plan);
+      },
+    });
+
+    const stickerMask = new Uint8Array(128 * 128);
+    for (let y = 40; y < 60; y += 1) for (let x = 44; x < 64; x += 1) stickerMask[y * 128 + x] = 255;
+
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        // Deliberately supply a scene claiming inpaintLamaAvailable so the model proposes lama,
+        // proving that when the real runtime lacks LaMa it becomes a refused Attempt (NEVER `failed`)!
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 128, height: 128 },
+            working: { width: 128, height: 128 },
+            backdrop: 'plain',
+            subject: { x: 28, y: 20, width: 72, height: 88 },
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            inpaintDonorAvailable: true,
+            inpaintLamaAvailable: true,
+            parts: [{ pick: 1, id: 'sticker', kind: 'mark', label: 'Sticker', box: { left: 3437, top: 3125, right: 5000, bottom: 4687 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 128, height: 128 },
+            nativeSize: { width: 128, height: 128 },
+            getMask: () => stickerMask,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['sticker'],
+          },
+        }),
+      },
+    });
+
+    await controller.start({
+      goal: 'Remove the sticker.',
+      assets: [markedAsset],
+      binding: { documentId: 'doc-refuse', revision: 1, generation: 1 },
+      sourceKey: 'k-refuse',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+
+    const snap = controller.getSnapshot();
+    // Must NEVER abort as `failed` — repair routed around the unavailable `inpaint:lama` Source cleanly!
+    expect(snap.phase).toBe('ready');
+    expect(snap.layerProgram?.attempts.some(att => att.sourceKind === 'source:inpaint:lama' && att.outcome === 'refused')).toBe(true);
+    // Either host-step routed to donor (0 extra repair calls) or model repair saw `source:inpaint:lama` refused.
+    expect(
+      snap.layerProgram?.attempts.some(att => att.rung === 'host:retry-source:inpaint:donor' && att.outcome === 'applied')
+      || repairSeenRefusedRungs.includes('source:inpaint:lama'),
+    ).toBe(true);
+    controller.dispose();
+  });
+
+  it('executes real measuredMarkRemoval.py (op:remove-mark) and ground-composite (op:ground-composite) via /v1/layer-source', async () => {
+    const source = makeStudioProductPhoto(128, 128);
+    // Stamp a small dark sticker onto the white studio margin (clean fill) and test op:remove-mark through the real worker.
+    const raw = decodeGeneralImagePixels(source)!;
+    for (let y = 10; y < 22; y += 1) {
+      for (let x = 104; x < 116; x += 1) {
+        const o = (y * 128 + x) * 4;
+        raw[o] = 200; raw[o + 1] = 25; raw[o + 2] = 25;
+      }
+    }
+    const markedAsset: GeneralImageAsset = { ...source, ...encodeGeneralImagePixels(128, 128, raw)! };
+    const { worker } = await startLoopbackWorker({
+      runner: createRealPythonRunner({ qualified: true }),
+      propose: async req => {
+        if (req.layerProgram?.mode === 'review') {
+          return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Clean.' });
+        }
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [
+            { id: 'i-mark', say: 'Remove the red sticker.', layerId: 'l-mark' },
+            { id: 'i-ground', say: 'Ground the cabinet on the floor.', layerId: 'l-ground' },
+          ],
+          queries: [],
+          pre: [
+            {
+              id: 'l-mark',
+              kind: 'patch',
+              where: { pick: 2 },
+              source: { op: 'remove-mark', params: { left: 8125, top: 781, right: 9062, bottom: 1718 } },
+              detail: 'none',
+            },
+            {
+              id: 'l-ground',
+              kind: 'patch',
+              where: { union: [{ pick: 1 }, { pick: 3 }] },
+              source: {
+                op: 'ground-composite',
+                params: {
+                  left: 2187, top: 1562, right: 7812, bottom: 8437,
+                  floorLeft: 0, floorTop: 8437, floorRight: 10000, floorBottom: 10000,
+                },
+              },
+              detail: 'none',
+            },
+          ],
+          reframe: null,
+          post: [],
+          summary: 'Remove sticker and ground cabinet.',
+        });
+      },
+    });
+
+    const prodMask = new Uint8Array(128 * 128);
+    for (let y = 20; y < 108; y += 1) for (let x = 28; x < 100; x += 1) prodMask[y * 128 + x] = 255;
+    const markMask = new Uint8Array(128 * 128);
+    for (let y = 10; y < 22; y += 1) for (let x = 104; x < 116; x += 1) markMask[y * 128 + x] = 255;
+    const floorMask = new Uint8Array(128 * 128);
+    for (let y = 108; y < 128; y += 1) for (let x = 0; x < 128; x += 1) floorMask[y * 128 + x] = 255;
+
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 128, height: 128 },
+            working: { width: 128, height: 128 },
+            backdrop: 'plain',
+            subject: { x: 28, y: 20, width: 72, height: 88 },
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            markRemoval: true,
+            localSkills: 'evaluation',
+            localSkillSegmentation: true,
+            parts: [
+              { pick: 1, id: 'product', kind: 'product', label: 'Cabinet', box: { left: 2187, top: 1562, right: 7812, bottom: 8437 }, reliable: true },
+              { pick: 2, id: 'mark', kind: 'mark', label: 'Sticker', box: { left: 8125, top: 781, right: 9062, bottom: 1718 }, reliable: true },
+              { pick: 3, id: 'floor', kind: 'floor', label: 'Floor', box: { left: 0, top: 8437, right: 10000, bottom: 10000 }, reliable: true },
+            ],
+          },
+          atlas: {
+            workingSize: { width: 128, height: 128 },
+            nativeSize: { width: 128, height: 128 },
+            getMask: ref => {
+              if (('pick' in ref && ref.pick === 2) || ('part' in ref && ref.part === 'mark')) return markMask;
+              if (('pick' in ref && ref.pick === 3) || ('part' in ref && ref.part === 'floor')) return floorMask;
+              return prodMask;
+            },
+            isReliable: () => true,
+            listPicks: () => [1, 2, 3],
+            listParts: () => ['product', 'mark', 'floor'],
+          },
+        }),
+      },
+    });
+
+    await controller.start({
+      goal: 'Remove the red sticker and ground the cabinet onto the floor.',
+      assets: [markedAsset],
+      binding: { documentId: 'doc-mark-ground', revision: 1, generation: 1 },
+      sourceKey: 'k-mg',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('ready');
+    const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
+    // Red sticker at (110, 16) was cleaned to white backdrop (252,252,252).
+    const stickerOff = (16 * 128 + 110) * 4;
+    expect(out[stickerOff]!).toBeGreaterThan(240);
+    expect(out[stickerOff + 1]!).toBeGreaterThan(240);
+    expect(out[stickerOff + 2]!).toBeGreaterThan(240);
+    // Floor beneath cabinet (y=110, x=64) received subtle contact darkening (< 252).
+    const floorShadowOff = (110 * 128 + 64) * 4;
+    expect(out[floorShadowOff]!).toBeLessThan(252);
+    // Top-left studio corner outside all mattes stayed byte-identical.
+    expect(Array.from(out.slice(0, 4))).toEqual([252, 252, 252, 255]);
+    controller.dispose();
+  });
+
+  it('advertises and dispatches inpaint:lama over /v1/layer-source only when inpaintRegion is qualified', async () => {
+    const source = makeStudioProductPhoto(64, 64);
+    const runner = createRealPythonRunner({ qualified: true, includeLama: true });
+    // Wrap experiment so we verify the real worker builds the `inpaint_local_region` program and dispatches it.
+    let sawLamaCall = false;
+    const wrappedRunner: GeneralImageComputeRunner = {
+      available: runner.available,
+      qualifiedPythonTools: runner.qualifiedPythonTools,
+      cancel: runner.cancel,
+      async experiment(req, signal) {
+        if (req.program.includes('inpaint_local_region')) {
+          sawLamaCall = true;
+          // Execute a real Python patch inside the same harness providing `inpaint_local_region`.
+          const withLama: GeneralImageExperimentRequest = {
+            ...req,
+            program: [
+              'def inpaint_local_region(src, mask):',
+              '    out = src.copy()',
+              '    out[mask, :3] = [252, 252, 252]',
+              '    return {"pixels": out, "measurements": {"lamaApplied": 1}}',
+              req.program,
+            ].join('\n'),
+          };
+          return runner.experiment(withLama, signal);
+        }
+        return runner.experiment(req, signal);
+      },
+    };
+    const { worker } = await startLoopbackWorker({
+      runner: wrappedRunner,
+      propose: async req => {
+        if (req.layerProgram?.mode === 'review') {
+          return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Clean.' });
+        }
+        expect(req.layerProgram?.scene.inpaintLamaAvailable).toBe(true);
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'i-lama', say: 'Inpaint mark with LaMa.', layerId: 'l-lama' }],
+          queries: [],
+          pre: [{ id: 'l-lama', kind: 'patch', where: { pick: 1 }, source: { inpaint: 'lama' }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Inpaint with LaMa.',
+        });
+      },
+    });
+
+    const st = await worker.status(new AbortController().signal);
+    expect(st.layerSources).toEqual(['recolor-surface', 'remove-mark', 'donor', 'lama', 'ground-composite']);
+
+    const markMask = new Uint8Array(64 * 64);
+    for (let y = 24; y < 36; y += 1) for (let x = 24; x < 36; x += 1) markMask[y * 64 + x] = 255;
+
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 64, height: 64 },
+            working: { width: 64, height: 64 },
+            backdrop: 'plain',
+            subject: null,
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            inpaintLamaAvailable: true,
+            parts: [{ pick: 1, id: 'mark', kind: 'mark', label: 'Mark', box: { left: 3750, top: 3750, right: 5625, bottom: 5625 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 64, height: 64 },
+            nativeSize: { width: 64, height: 64 },
+            getMask: () => markMask,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['mark'],
+          },
+        }),
+      },
+    });
+
+    await controller.start({
+      goal: 'Inpaint the mark with LaMa.',
+      assets: [source],
+      binding: { documentId: 'doc-lama', revision: 1, generation: 1 },
+      sourceKey: 'k-lama',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+
+    expect(sawLamaCall).toBe(true);
+    expect(controller.getSnapshot().phase).toBe('ready');
+    const out = decodeGeneralImagePixels(controller.getSnapshot().candidates[0]!.pixels)!;
+    const innerOff = (30 * 64 + 30) * 4;
+    expect(Array.from(out.slice(innerOff, innerOff + 3))).toEqual([252, 252, 252]);
+    controller.dispose();
+  });
+});

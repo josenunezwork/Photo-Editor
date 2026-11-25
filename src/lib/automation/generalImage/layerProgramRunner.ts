@@ -7,6 +7,7 @@ import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTr
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import { SourceUnavailableError } from './sources/types';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
@@ -37,6 +38,17 @@ export interface LayerProgramPartialFrame {
 }
 
 export type LayerProgramPartialListener = (partial: LayerProgramPartialFrame) => void;
+
+/** Carries layer attribution when a patch layer's Source is unavailable or refuses the region. */
+export class LayerSourceRefusedError extends SourceUnavailableError {
+  readonly layerId: string;
+
+  constructor(layerId: string, sourceKind: string, message: string) {
+    super(sourceKind, message);
+    this.name = 'LayerSourceRefusedError';
+    this.layerId = layerId;
+  }
+}
 
 export interface LayerExecutionTrace {
   readonly section: 'pre' | 'post';
@@ -637,7 +649,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else {
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
-        const produced = await runSource(layer.source, rgbCrop, effectiveMatte.alpha, effectiveMatte.band);
+        let produced: RgbCrop;
+        try {
+          produced = await runSource(layer.source, rgbCrop, effectiveMatte.alpha, effectiveMatte.band);
+        } catch (error) {
+          if (error instanceof SourceUnavailableError) {
+            throw new LayerSourceRefusedError(layer.id, error.sourceKind, error.message);
+          }
+          throw error;
+        }
         if (isStale()) return false;
 
         // Device owns where: every patch composites strictly through `effectiveMatte.alpha`.

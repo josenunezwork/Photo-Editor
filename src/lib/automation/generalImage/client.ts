@@ -1,5 +1,9 @@
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
 import { generalImageLayerProgramReplyAllowed } from './layerProgramContract';
+import {
+  parseGeneralImageLayerSourceRequest,
+  parseGeneralImageLayerSourceResult,
+} from './layerSourceProtocol';
 import { isProjectMethodAuthoringRunId, parseProjectMethodAuthoringProgress, parseProjectMethodAuthoringReceipt, parseProjectMethodAuthoringRequest, parseProjectMethodAuthoringResult, PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import {
   isProjectCapabilityAuthoringRunId,
@@ -551,6 +555,10 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       return result;
     },
     async experiment(input, signal) { if (input.localRepairInput !== undefined || input.currentRegionInput !== undefined) sendable(parseGeneralImageExperimentRequest(input)); const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
+    async runLayerSource(input, signal) {
+      const sent = sendable(parseGeneralImageLayerSourceRequest(input));
+      return admitted(parseGeneralImageLayerSourceResult(await request('layer-source', sent, signal)));
+    },
     async imageVariants(input, signal, onOutcome, onPartial) {
       const sent = sendable(parseGeneralImageImageVariantsRequest(input));
       const sourceDigest = await digestGeneralImagePixels(sent.source);

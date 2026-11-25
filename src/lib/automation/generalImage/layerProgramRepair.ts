@@ -87,6 +87,15 @@ export function partitionProgramAroundLayer(
   });
 }
 
+const GLOBAL_REFUSAL_SOURCE_KINDS = new Set([
+  'source:generative',
+  'source:inpaint:lama',
+  'source:op:recolor-surface',
+  'source:op:ground-composite',
+  'source:op:remove-mark',
+  'source:op:upscale',
+]);
+
 function triedRungsForLayer(program: LayerProgram, layerId: string): ReadonlySet<string> {
   const tried = new Set<string>();
   for (const attempt of program.attempts) {
@@ -94,26 +103,40 @@ function triedRungsForLayer(program: LayerProgram, layerId: string): ReadonlySet
       tried.add(attempt.rung);
       if (attempt.outcome === 'refused') tried.add(attempt.sourceKind);
     }
-    // Global capability refusals (e.g., generative unavailable/declined) block that source across all layers.
-    if (attempt.outcome === 'refused' && attempt.sourceKind === 'source:generative') {
-      tried.add('source:generative');
-      tried.add('model:generative-source');
+    // Global capability refusals (e.g., unavailable worker Source or declined generative service) block that source across all layers.
+    if (attempt.outcome === 'refused' && GLOBAL_REFUSAL_SOURCE_KINDS.has(attempt.sourceKind)) {
+      tried.add(attempt.sourceKind);
+      if (attempt.sourceKind === 'source:generative') {
+        tried.add('model:generative-source');
+      }
     }
   }
   return tried;
 }
 
-function nextDeterministicSource(source: Source, tried: ReadonlySet<string>): Readonly<{ rung: string; source: Source }> | null {
-  // At most one deterministic $0 source swap per layer before escalating to targeted model repair,
-  // preventing redundant full-review cycles over multiple blind inpainters (KT5 <= 5 calls / <= 50k tokens).
-  const alreadySwapped = tried.has('host:retry-source:inpaint:donor') || tried.has('host:retry-source:inpaint:lama');
+function hasAppliedDeterministicSwap(program: LayerProgram, layerId: string): boolean {
+  return program.attempts.some(
+    attempt =>
+      attempt.layerId === layerId
+      && attempt.outcome === 'applied'
+      && (attempt.rung === 'host:retry-source:inpaint:donor' || attempt.rung === 'host:retry-source:inpaint:lama'),
+  );
+}
+
+function nextDeterministicSource(
+  source: Source,
+  tried: ReadonlySet<string>,
+  alreadySwapped: boolean,
+): Readonly<{ rung: string; source: Source }> | null {
+  // At most one applied deterministic $0 source swap per layer before escalating to targeted model repair;
+  // a refused swap (unavailable/declined source) still allows routing to the next available deterministic source.
   if (alreadySwapped) return null;
 
   if ('fill' in source) {
-    if (!tried.has('source:inpaint:donor')) {
+    if (!tried.has('source:inpaint:donor') && !tried.has('host:retry-source:inpaint:donor')) {
       return { rung: 'host:retry-source:inpaint:donor', source: Object.freeze({ inpaint: 'donor' as const }) };
     }
-    if (!tried.has('source:inpaint:lama')) {
+    if (!tried.has('source:inpaint:lama') && !tried.has('host:retry-source:inpaint:lama')) {
       return { rung: 'host:retry-source:inpaint:lama', source: Object.freeze({ inpaint: 'lama' as const }) };
     }
     return null;
@@ -121,17 +144,17 @@ function nextDeterministicSource(source: Source, tried: ReadonlySet<string>): Re
   if ('inpaint' in source) {
     const alternate = source.inpaint === 'donor' ? 'lama' : 'donor';
     const rung = `host:retry-source:inpaint:${alternate}`;
-    if (!tried.has(`source:inpaint:${alternate}`)) {
+    if (!tried.has(`source:inpaint:${alternate}`) && !tried.has(rung)) {
       return { rung, source: Object.freeze({ inpaint: alternate }) };
     }
     return null;
   }
   if ('op' in source) {
     if (source.op === 'remove-mark' || source.op === 'remove-corner-mark') {
-      if (!tried.has('source:inpaint:donor')) {
+      if (!tried.has('source:inpaint:donor') && !tried.has('host:retry-source:inpaint:donor')) {
         return { rung: 'host:retry-source:inpaint:donor', source: Object.freeze({ inpaint: 'donor' as const }) };
       }
-      if (!tried.has('source:inpaint:lama')) {
+      if (!tried.has('source:inpaint:lama') && !tried.has('host:retry-source:inpaint:lama')) {
         return { rung: 'host:retry-source:inpaint:lama', source: Object.freeze({ inpaint: 'lama' as const }) };
       }
     }
@@ -300,7 +323,7 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
     }
 
     // $0 deterministic Source escalation.
-    const nextSource = nextDeterministicSource(layer.source, tried);
+    const nextSource = nextDeterministicSource(layer.source, tried, hasAppliedDeterministicSwap(program, layer.id));
     if (nextSource) {
       return Object.freeze({
         kind: 'host-step' as const,
