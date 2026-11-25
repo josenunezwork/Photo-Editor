@@ -2825,6 +2825,15 @@ export function createGeneralImageTaskController(
       const effectiveCanonicalKey = captured.canonicalRegionKey ?? lastGenerativeEngineCanonicalKey;
       const hasAreaScope = Boolean(effectiveAreaMask || captured.areaEdit || effectiveCanonicalKey);
       const candidateAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
+      const issuedFrameKeep =
+        captured.binding && (execution.reframeFrame !== null || execution.retainedAdjustments.length > 0)
+          ? issueLayerProgramFrameKeep({
+              binding: captured.binding,
+              sourcePixels: source,
+              execution,
+              nativeSize,
+            })
+          : null;
       const candidate: GeneralImageCandidate = Object.freeze({
         id: candidateId,
         layerProgram: true as const,
@@ -2845,6 +2854,7 @@ export function createGeneralImageTaskController(
         reviewRevision: revision,
         requirementIds: Object.freeze(prog.intent.map(i => i.id)),
         metRequirementIds: Object.freeze([]),
+        ...(issuedFrameKeep && execution.reframeFrame !== null ? { frame: issuedFrameKeep.frameKeep.transform } : {}),
         ...(lastGenerativePixelLock ? { pixelLock: lastGenerativePixelLock } : {}),
         ...(activeWholePhoto
           ? { editScope: activeWholePhoto }
@@ -2869,21 +2879,13 @@ export function createGeneralImageTaskController(
         candidateEffectiveMasks.set(candidate.id, effectiveAreaMask);
         candidateDeliveryTargets.set(candidate.id, effectiveAreaMask);
       }
-      if (captured.binding && (execution.reframeFrame !== null || execution.retainedAdjustments.length > 0)) {
-        const issued = issueLayerProgramFrameKeep({
-          binding: captured.binding,
-          sourcePixels: source,
-          execution,
-          nativeSize,
+      if (issuedFrameKeep) {
+        framedCandidates.set(candidate.pixels, {
+          transform: issuedFrameKeep.frameKeep.transform,
+          requestedSize: issuedFrameKeep.frameKeep.requestedSize,
+          subjectMask: null,
+          operationRaster: issuedFrameKeep.operationRaster,
         });
-        if (issued) {
-          framedCandidates.set(candidate.pixels, {
-            transform: issued.frameKeep.transform,
-            requestedSize: issued.frameKeep.requestedSize,
-            subjectMask: null,
-            operationRaster: issued.operationRaster,
-          });
-        }
       }
       const nextCandidates = [...view.candidates.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1)), candidate];
       const nextAttempts =

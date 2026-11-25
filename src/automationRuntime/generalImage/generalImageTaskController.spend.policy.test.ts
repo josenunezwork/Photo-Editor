@@ -111,6 +111,30 @@ function makeTaskFixture(options: Readonly<{
           summary: 'The white case still looks slightly pasted in; recommend trying again.',
         });
       }
+      if (request.layerProgram?.mode === 'diff') {
+        plannerStep += 1;
+        const prompt = `Refine locker edit (attempt ${String(plannerStep)})`;
+        return generalImageTestTurn(request, {
+          kind: 'layer-program-diff',
+          intent: [
+            ...(request.layerProgram.currentProgram?.intent ?? []),
+            { id: `int-${String(plannerStep)}`, say: prompt, layerId: 'l-1' },
+          ],
+          queries: [],
+          removeLayerIds: [],
+          upsertPre: [{
+            id: 'l-1',
+            kind: 'patch',
+            where: { part: 'whole-photo' },
+            source: { generative: { prompt, refs: [] } },
+            detail: 'none',
+          }],
+          reframe: null,
+          keepReframe: true,
+          upsertPost: [],
+          summary: `Paid image edit attempt ${String(plannerStep)}`,
+        });
+      }
       plannerStep += 1;
       return generalImageTestTurn(
         request,
@@ -854,8 +878,9 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     const f = makeTaskFixture({ criticVerdict: 'accept', pace: 'until-accepted' });
     let passCount = 0;
     let pass2Settled = false;
+    let pass2TaskId = 'fu-2';
     let sharedAssignmentId = '';
-    vi.mocked(f.worker.imageEdit).mockImplementation(async () => {
+    vi.mocked(f.worker.imageEdit).mockImplementation(async req => {
       passCount += 1;
       if (passCount === 1) {
         return {
@@ -868,6 +893,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
           usage: { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 },
         };
       }
+      pass2TaskId = req.taskId;
       return await new Promise(() => undefined);
     });
     f.worker.spendLedger = vi.fn(async requestedAssignment => {
@@ -889,7 +915,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
         ...(passCount >= 2 ? [{
           reservationId: 'res-pass-2',
           assignmentId: sharedAssignmentId || 'asg-fu',
-          taskId: 'fu-2',
+          taskId: pass2TaskId,
           reservedMicros: 1_500_000,
           heldAt: 3000,
           status: pass2Settled ? 'settled' as const : 'held' as const,

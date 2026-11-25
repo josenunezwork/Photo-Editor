@@ -22,6 +22,28 @@ function fixture(width = 2) {
       if (request.layerProgram?.mode === 'review') {
         return generalImageTestTurn(request, { kind: 'layer-program-review', findings: [], summary: 'Done.' });
       }
+      if (request.layerProgram?.mode === 'diff') {
+        const diffId = `l-diff-${vi.mocked(worker.propose).mock.calls.length}`;
+        return generalImageTestTurn(request, {
+          kind: 'layer-program-diff',
+          intent: [
+            ...(request.layerProgram.currentProgram?.intent ?? []),
+            { id: `int-${diffId}`, say: 'Refine it.', layerId: diffId },
+          ],
+          queries: [],
+          removeLayerIds: [],
+          upsertPre: [{
+            id: diffId,
+            kind: 'adjust',
+            where: { part: 'whole-photo' },
+            node: { type: 'exposure', params: { exposure: 0.4 }, opacity: 1 },
+          }],
+          reframe: null,
+          keepReframe: true,
+          upsertPost: [],
+          summary: 'Refined via program diff.',
+        });
+      }
       return generalImageTestTurn(request, {
         kind: 'layer-program-plan',
         intent: [{ id: 'int-1', say: 'Edit it.', layerId: 'l-1' }],
@@ -134,7 +156,8 @@ describe('ephemeral engine follow-up chain', () => {
     expect(session.snapshot()).toMatchObject({ count: 2, selected: 2 });
     const secondCall = vi.mocked(worker.propose).mock.calls[1]![0];
     expect(secondCall.layerProgram?.scene.hasUserMask).toBe(true);
-    expect(secondCall.goal).toContain('Previous request: Add a balloon\nFollow-up: smaller');
+    expect(secondCall.layerProgram?.mode).toBe('diff');
+    expect(secondCall.userDirections).toContain('smaller');
     expect(controller.getSnapshot().modelCostMicros).toBe(cost * 2);
     expect(canvas.publish).not.toHaveBeenCalled();
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
@@ -290,15 +313,30 @@ it('shows the whole-photo question instead of "couldn’t make that change" whil
     status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService }),
     propose: vi.fn(async request => generalImageTestTurn(request, request.layerProgram?.mode === 'review'
       ? { kind: 'layer-program-review', findings: [], summary: 'Done.' }
-      : {
-          kind: 'layer-program-plan',
-          intent: [{ id: 'int-1', say: request.goal, layerId: 'l-1' }],
-          queries: [],
-          pre: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: request.goal, refs: [] } }, detail: 'none' }],
-          reframe: null,
-          post: [],
-          summary: 'Edit photo.',
-        })),
+      : request.layerProgram?.mode === 'diff'
+        ? {
+            kind: 'layer-program-diff',
+            intent: [
+              ...(request.layerProgram.currentProgram?.intent ?? []),
+              { id: 'int-2', say: request.userDirections.at(-1) ?? request.goal, layerId: 'l-2' },
+            ],
+            queries: [],
+            removeLayerIds: [],
+            upsertPre: [{ id: 'l-2', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: request.userDirections.at(-1) ?? request.goal, refs: [] } }, detail: 'none' }],
+            reframe: null,
+            keepReframe: true,
+            upsertPost: [],
+            summary: 'Refined photo.',
+          }
+        : {
+            kind: 'layer-program-plan',
+            intent: [{ id: 'int-1', say: request.goal, layerId: 'l-1' }],
+            queries: [],
+            pre: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: request.goal, refs: [] } }, detail: 'none' }],
+            reframe: null,
+            post: [],
+            summary: 'Edit photo.',
+          })),
     experiment: vi.fn(),
     imageEdit: vi.fn(async request => {
       const bytes = new Uint8Array(decodeGeneralImagePixels(request.source)!);
@@ -356,15 +394,30 @@ it('S5: preserves phase stopped, stopSettlement with combined spend, canContinue
     status: vi.fn().mockResolvedValue({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService }),
     propose: vi.fn(async request => generalImageTestTurn(request, request.layerProgram?.mode === 'review'
       ? { kind: 'layer-program-review', findings: [], summary: 'Done.' }
-      : {
-          kind: 'layer-program-plan',
-          intent: [{ id: 'int-1', say: request.goal, layerId: 'l-1' }],
-          queries: [],
-          pre: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: request.goal, refs: [] } }, detail: 'none' }],
-          reframe: null,
-          post: [],
-          summary: 'Edit photo.',
-        })),
+      : request.layerProgram?.mode === 'diff'
+        ? {
+            kind: 'layer-program-diff',
+            intent: [
+              ...(request.layerProgram.currentProgram?.intent ?? []),
+              { id: 'int-2', say: request.userDirections.at(-1) ?? request.goal, layerId: 'l-2' },
+            ],
+            queries: [],
+            removeLayerIds: [],
+            upsertPre: [{ id: 'l-2', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: request.userDirections.at(-1) ?? request.goal, refs: [] } }, detail: 'none' }],
+            reframe: null,
+            keepReframe: true,
+            upsertPost: [],
+            summary: 'Refined photo.',
+          }
+        : {
+            kind: 'layer-program-plan',
+            intent: [{ id: 'int-1', say: request.goal, layerId: 'l-1' }],
+            queries: [],
+            pre: [{ id: 'l-1', kind: 'patch', where: { part: 'whole-photo' }, source: { generative: { prompt: request.goal, refs: [] } }, detail: 'none' }],
+            reframe: null,
+            post: [],
+            summary: 'Edit photo.',
+          })),
     experiment: vi.fn(),
     imageEdit: vi.fn<GeneralImageWorkerPort['imageEdit']>(async request => {
       passNumber += 1;

@@ -581,8 +581,8 @@ export function tryParametricFollowupDiff(
 ): LayerProgram | null {
   const text = direction.trim().toLowerCase();
   if (!text || text.length > 140) return null;
-  // Bail out if the request asks for structural changes, removals, framing switches, or new subjects.
-  if (/\b(?:remove|erase|delete|add|insert|replace|recolou?r|backgrounds?|backdrops?|badges?|logos?|text|captions?|shadows?|glass|person|people|upscale|straighten)\b/i.test(text)) {
+  // Bail out if the request asks for structural changes, removals, framing switches, lighting changes, or new subjects.
+  if (/\b(?:remove|erase|delete|add|insert|replace|recolou?r|backgrounds?|backdrops?|badges?|logos?|text|captions?|shadows?|lighting|glass|person|people|upscale|straighten)\b/i.test(text)) {
     return null;
   }
 
@@ -592,6 +592,10 @@ export function tryParametricFollowupDiff(
       ? 0.15
       : 0.3;
 
+  const hasGenerativePatch = [...program.pre, ...program.post].some(
+    layer => layer.kind === 'patch' && 'generative' in layer.source,
+  );
+
   const updateAdjustLayer = (
     opType: 'exposure' | 'brightness-contrast' | 'color-temperature' | 'vibrance',
     paramKey: string,
@@ -599,7 +603,7 @@ export function tryParametricFollowupDiff(
     min: number,
     max: number,
     say: string,
-  ): LayerProgram => {
+  ): LayerProgram | null => {
     const patchList = (layers: readonly Layer[]): { layers: readonly Layer[]; hit: boolean } => {
       let hit = false;
       const out = layers.map(layer => {
@@ -622,6 +626,8 @@ export function tryParametricFollowupDiff(
     if (prePatch.hit) return Object.freeze({ ...program, steerEpoch: nextSteerEpoch, pre: prePatch.layers });
     const postPatch = patchList(program.post);
     if (postPatch.hit) return Object.freeze({ ...program, steerEpoch: nextSteerEpoch, post: postPatch.layers });
+    // Generative programs without an existing matching adjustment layer defer to a model diff so consent and image editing remain explicit.
+    if (hasGenerativePatch) return null;
 
     const newId = `adjust-steer-${nextSteerEpoch}`;
     const newLayer: Layer = Object.freeze({
