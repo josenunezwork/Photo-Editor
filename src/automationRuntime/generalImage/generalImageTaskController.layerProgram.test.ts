@@ -338,4 +338,52 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(propose).toHaveBeenCalledTimes(2); // 1 Plan + 1 stateless L3 Review
     controller.dispose();
   });
+
+  it('builds real Tier-0 SceneModel and PartAtlas via L1 when no custom buildSceneAndAtlas hook is supplied', async () => {
+    const source = makeSourceAsset(64, 64);
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
+      const lp = req.layerProgram!;
+      expect(lp.mode).toBe('plan');
+      expect(lp.scene.parts.length).toBeGreaterThanOrEqual(1);
+      const firstPick = lp.scene.parts[0]!.pick!;
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Brighten the scene.', layerId: 'l-exp' }],
+        queries: [],
+        pre: [{ id: 'l-exp', kind: 'adjust', where: { pick: firstPick }, node: { type: 'exposure', params: { exposure: 0.4 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Brighten the scene.',
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({ ...candidateFixtureStatus, layerProgram: true as const })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => {}),
+    };
+
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramFlow: true,
+    });
+    await controller.start({
+      goal: 'Brighten the scene.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('ready');
+    expect(snap.layerProgram?.pre[0]?.id).toBe('l-exp');
+    expect(propose).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
 });

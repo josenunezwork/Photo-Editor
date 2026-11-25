@@ -8,7 +8,17 @@ import type {
   RunSourceFn,
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
-import { createThinL1TestDoubles, runLayerProgramFlow } from './layerProgramFlow';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { runDeviceDonorInpaint, runSource, runSourceWithContext } from '@/lib/automation/generalImage/sources';
+import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
+import { computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
+
+const okGroundQuery: PartQueryResolver = entry => Object.freeze({
+  kind: 'resolved' as const,
+  id: entry.id,
+  reliable: true,
+  box: 'near' in entry.query && entry.query.near ? entry.query.near : Object.freeze({ left: 0, top: 0, right: 10_000, bottom: 10_000 }),
+});
 
 function makeSolidRaster(width: number, height: number, r: number, g: number, b: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -71,7 +81,6 @@ const baseScene: LayerProgramWireScene = {
 
 describe('runLayerProgramFlow', () => {
   it('delivers keepable draft on arrival before async Review completes and fences late review by steerEpoch', async () => {
-    const doubles = createThinL1TestDoubles();
     const truth = makeSolidRaster(64, 64, 240, 240, 240);
     const source = paintBox(truth, 46, 46, 60, 60, 220, 30, 30);
     const atlas = makeAtlas(64, 64, {
@@ -100,9 +109,9 @@ describe('runLayerProgramFlow', () => {
       steerEpoch: 0,
       isSteerEpochCurrent: epoch => epoch === liveEpoch,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
-      runSource: doubles.runSource,
-      groundQuery: doubles.groundQuery,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
       review: async () => reviewPromise,
       propose: async () => ({
         kind: 'layer-program-plan',
@@ -133,7 +142,6 @@ describe('runLayerProgramFlow', () => {
   });
 
   it('proves on seeded forgeries that error to truth strictly falls after repair and never rises', async () => {
-    const doubles = createThinL1TestDoubles();
     // Truth photo: clean 240,240,240 backdrop with a blue subject in top-left.
     const truth = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 8, 8, 36, 44, 40, 80, 140);
     // Source has a red corner badge at (46..60, 46..60) plus a faint 2 px halo border at (44..62, 44..62).
@@ -162,7 +170,9 @@ describe('runLayerProgramFlow', () => {
         }
         return { width: crop.width, height: crop.height, data, roi: crop.roi };
       }
-      return doubles.runSource(src, crop, alpha, ring);
+      return runSourceWithContext(src, crop, alpha, ring, {
+        runWorkerLamaInpaint: async ({ rgbCrop, alpha: a }) => runDeviceDonorInpaint(rgbCrop, a, ring),
+      });
     };
 
     const observedErrors: number[] = [];
@@ -180,15 +190,15 @@ describe('runLayerProgramFlow', () => {
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
+      resolveMatte,
       runSource: repairableRunSource,
-      groundQuery: doubles.groundQuery,
+      groundQuery: okGroundQuery,
       onDraftArrived: ({ execution }) => {
-        observedErrors.push(doubles.computeMeanAbsError(execution.raster, truth));
+        observedErrors.push(computeRasterMeanAbsError(execution.raster, truth));
       },
       review: async ({ after }) => {
         reviewTurn += 1;
-        const err = doubles.computeMeanAbsError(after, truth);
+        const err = computeRasterMeanAbsError(after, truth);
         if (reviewTurn === 1) {
           // 1st draft: faint ghost inside badge -> `what` doubt -> escalates to donor inpaint ($0).
           const doubt: Doubt = {
@@ -243,7 +253,6 @@ describe('runLayerProgramFlow', () => {
   });
 
   it('pauses interactive Ask for ambiguous grounding and runs one Point call when unattended', async () => {
-    const doubles = createThinL1TestDoubles();
     const source = makeSolidRaster(64, 64, 240, 240, 240);
     const atlas = makeAtlas(64, 64, {
       subject: makeBoxMask(64, 64, 8, 8, 36, 44),
@@ -275,8 +284,8 @@ describe('runLayerProgramFlow', () => {
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
-      runSource: doubles.runSource,
+      resolveMatte,
+      runSource,
       groundQuery: entry => ({
         kind: 'ambiguous',
         id: entry.id,
@@ -309,8 +318,8 @@ describe('runLayerProgramFlow', () => {
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
-      runSource: doubles.runSource,
+      resolveMatte,
+      runSource,
       groundQuery: entry => ({
         kind: 'ambiguous',
         id: entry.id,
@@ -335,7 +344,6 @@ describe('runLayerProgramFlow', () => {
   });
 
   it('skips model Review when sharePreviews is false and stops with cannot-meet when repair ladder exhausts', async () => {
-    const doubles = createThinL1TestDoubles();
     const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
     const reviewSpy = vi.fn(async (): Promise<Verdict> => ({ state: 'clean', doubts: [] }));
@@ -353,9 +361,9 @@ describe('runLayerProgramFlow', () => {
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
-      runSource: doubles.runSource,
-      groundQuery: doubles.groundQuery,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
       review: reviewSpy,
       propose: async () => ({
         kind: 'layer-program-plan',
@@ -392,9 +400,9 @@ describe('runLayerProgramFlow', () => {
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
-      runSource: doubles.runSource,
-      groundQuery: doubles.groundQuery,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
       review: async () => ({ state: 'look', doubts: [persistentDoubt] }),
       propose: async ctx => {
         if (ctx.mode === 'plan') {

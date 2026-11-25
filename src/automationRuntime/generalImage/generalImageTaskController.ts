@@ -30,8 +30,11 @@ import type {
   ReviewDraftFn,
   RunSourceFn,
 } from '@/lib/automation/generalImage/layerProgramTypes';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { buildTier0SceneModel, type SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import { runSourceWithContext } from '@/lib/automation/generalImage/sources';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
-import { createThinL1TestDoubles, runLayerProgramFlow } from './layerProgramFlow';
+import { createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
 import { GENERAL_IMAGE_OPERATIONS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES, generalImageAdmissibleOperationKinds, generalImageOperationReplyAllowed, generalImageTypedPlanCandidate, isGeneralImageLocalSkill, operationUpscaleTarget, parseGeneralImageOperationPlanReply, resolveGeneralImageTypedFamilyAllowlist, type GeneralImageOperationScene, type GeneralImageTypedCoverageFamily } from '@/lib/automation/generalImage/operationRegistry';
 import type { GeneralImageRemovalPatch } from '@/lib/automation/generalImage/operationRemoval';
 import { classifyGeneralImageRecolorRepairMode } from '@/lib/automation/generalImage/operationSkillSupport';
@@ -808,6 +811,7 @@ export function createGeneralImageTaskController(
     cache: LayerRenderCache;
     scene: LayerProgramWireScene;
     atlas: PartAtlas;
+    sceneModel: SceneModel | null;
     steerEpoch: number;
     pendingSteerDirection: string | null;
   } | null = null;
@@ -7494,50 +7498,59 @@ export function createGeneralImageTaskController(
     if (!session) {
       let scene: LayerProgramWireScene;
       let atlas: PartAtlas;
+      let sceneModel: SceneModel | null = null;
       if (options.layerProgramHooks?.buildSceneAndAtlas) {
         const built = await options.layerProgramHooks.buildSceneAndAtlas(source, nativeSize);
         if (!current()) return true;
         scene = built.scene;
         atlas = built.atlas;
       } else {
-        const { measureGeneralImageOperationScene } = await import('@/lib/automation/generalImage/operationSceneFacts');
-        const measured = measureGeneralImageOperationScene(source, nativeSize, reference, !!options.upscale || typeof document !== 'undefined');
+        sceneModel = buildTier0SceneModel({
+          pixels: source,
+          nativeSize,
+          documentRevision: `${captured.binding?.documentId ?? 'doc'}:${captured.binding?.revision ?? 0}`,
+          sourceSha256,
+          logo: reference,
+          upscaleAvailable: !!options.upscale || typeof document !== 'undefined',
+        });
         if (!current()) return true;
-        const wholeMask = new Uint8Array(source.width * source.height).fill(255);
-        const subjectBox = measured?.scene.subject ?? null;
-        const subjectMask = new Uint8Array(source.width * source.height);
-        if (subjectBox) {
-          for (let y = subjectBox.y; y < Math.min(source.height, subjectBox.y + subjectBox.height); y += 1) {
-            for (let x = subjectBox.x; x < Math.min(source.width, subjectBox.x + subjectBox.width); x += 1) {
-              subjectMask[y * source.width + x] = 255;
-            }
-          }
-        }
-        const parts: LayerProgramWireScene['parts'][number][] = [
-          Object.freeze({ pick: 1, id: 'whole-photo', kind: 'backdrop', label: 'Whole photo', box: { left: 0, top: 0, right: 10_000, bottom: 10_000 }, reliable: true }),
-          ...(subjectBox ? [Object.freeze({
-            pick: 2,
-            id: 'subject',
-            kind: 'product',
-            label: 'Main subject',
-            box: {
-              left: Math.max(0, Math.min(9999, Math.round((subjectBox.x / source.width) * 10_000))),
-              top: Math.max(0, Math.min(9999, Math.round((subjectBox.y / source.height) * 10_000))),
-              right: Math.max(1, Math.min(10_000, Math.round(((subjectBox.x + subjectBox.width) / source.width) * 10_000))),
-              bottom: Math.max(1, Math.min(10_000, Math.round(((subjectBox.y + subjectBox.height) / source.height) * 10_000))),
-            },
+        const opScene = sceneModel?.toOperationScene({
+          markRemoval: status.markRemoval,
+          localSkills: status.localSkills,
+        }) ?? null;
+        const numberedParts = sceneModel?.listNumberedParts() ?? [];
+        const parts: LayerProgramWireScene['parts'][number][] = numberedParts.map(({ pick, part }) => Object.freeze({
+          pick,
+          id: part.name,
+          kind: part.kind,
+          label: part.label,
+          box: Object.freeze({
+            left: part.bounds.normalized.left,
+            top: part.bounds.normalized.top,
+            right: part.bounds.normalized.right,
+            bottom: part.bounds.normalized.bottom,
+          }),
+          reliable: !part.unreliable,
+        }));
+        if (parts.length === 0) {
+          parts.push(Object.freeze({
+            pick: 1,
+            id: 'whole-photo',
+            kind: 'backdrop',
+            label: 'Whole photo',
+            box: { left: 0, top: 0, right: 10_000, bottom: 10_000 },
             reliable: true,
-          })] : []),
-        ];
+          }));
+        }
         scene = Object.freeze({
-          native: measured?.scene.native ?? nativeSize,
-          working: { width: source.width, height: source.height },
-          backdrop: measured?.scene.backdrop ?? 'uncertain',
-          subject: subjectBox,
-          tilt: measured?.scene.tilt ?? null,
-          corners: measured?.scene.corners ?? Object.freeze([]),
+          native: opScene?.native ?? nativeSize,
+          working: opScene?.working ?? { width: source.width, height: source.height },
+          backdrop: opScene?.backdrop ?? 'uncertain',
+          subject: opScene?.subject ?? null,
+          tilt: opScene?.tilt ?? null,
+          corners: opScene?.corners ?? Object.freeze([]),
           logoReference: Boolean(reference),
-          upscale: measured?.scene.upscale ?? false,
+          upscale: opScene?.upscale ?? false,
           ...(userMask ? { hasUserMask: true as const } : {}),
           ...(status.markRemoval ? { markRemoval: true as const } : {}),
           ...(status.localSkills ? { localSkills: status.localSkills } : {}),
@@ -7545,22 +7558,13 @@ export function createGeneralImageTaskController(
           inpaintDonorAvailable: true as const,
           parts: Object.freeze(parts),
         });
-        atlas = {
+        atlas = sceneModel?.toPartAtlas() ?? {
           workingSize: { width: source.width, height: source.height },
           nativeSize,
-          getMask(ref) {
-            if ('pick' in ref) {
-              if (ref.pick === 1) return wholeMask;
-              if (ref.pick === 2 && subjectBox) return subjectMask;
-              return null;
-            }
-            if (ref.part === 'whole-photo' || ref.part === 'backdrop') return wholeMask;
-            if (ref.part === 'subject' && subjectBox) return subjectMask;
-            return null;
-          },
+          getMask: () => new Uint8Array(source.width * source.height).fill(255),
           isReliable: () => true,
-          listPicks: () => subjectBox ? [1, 2] : [1],
-          listParts: () => subjectBox ? ['whole-photo', 'subject'] : ['whole-photo'],
+          listPicks: () => [1],
+          listParts: () => ['whole-photo'],
         };
       }
       session = {
@@ -7569,6 +7573,7 @@ export function createGeneralImageTaskController(
         cache: createLayerRenderCache(),
         scene,
         atlas,
+        sceneModel,
         steerEpoch: 0,
         pendingSteerDirection: null,
       };
@@ -7579,15 +7584,25 @@ export function createGeneralImageTaskController(
     const flowEpoch = activeSession.steerEpoch;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
-    const doubles = createThinL1TestDoubles();
-    const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? doubles.resolveMatte;
-    const groundQueryFn = options.layerProgramHooks?.groundQuery ?? doubles.groundQuery;
+    const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;
+    const groundQueryFn: PartQueryResolver = options.layerProgramHooks?.groundQuery
+      ?? (activeSession.sceneModel
+        ? createSceneModelQueryResolver(activeSession.sceneModel)
+        : (entry => Object.freeze({
+            kind: 'missing' as const,
+            id: entry.id,
+            query: entry.query,
+            noun: entry.query.kind === 'find' ? entry.query.noun : entry.id,
+            reason: 'Scene model unavailable for query grounding.',
+          })));
     const canUseImageService = status.imageService !== null && imageServiceCapacity() && !refusalGuard.imageEditsDisabled();
 
     // Paid `{ generative }` Sources route through the existing reservation, spending-limit, Stop-settlement, and pixel-lock pipeline.
     let generativeLayerCounter = 0;
-    const dispatchGenerativeSource: RunSourceFn = async (src, crop, matte, protect) => {
-      if (!('generative' in src)) return doubles.runSource(src, crop, matte, protect);
+    const dispatchGenerativeSource = async (
+      req: Readonly<{ prompt: string; refs: readonly string[]; rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop; alpha: Uint8Array; ring: Uint8Array }>,
+    ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
+      const { prompt, rgbCrop: crop, alpha: matte } = req;
       const serviceCeiling = status?.imageService?.maxCostMicrosPerCall ?? 0;
       if (!canUseImageService || !status?.imageService || !imageServiceCapacity() || refusalGuard.imageEditsDisabled() || serviceCeiling <= 0) {
         throw new Error('Generative image service is not allowed within the current consent or spending limit.');
@@ -7635,7 +7650,7 @@ export function createGeneralImageTaskController(
           version: GENERAL_IMAGE_PROTOCOL,
           taskId: view.taskId!,
           intentEpoch: revision,
-          prompt: src.generative.prompt,
+          prompt,
           source: serviceSource,
           mask: serviceMask,
           maskOrigin: resolveGeneralImageAreaOrigin(captured.areaOrigin),
@@ -7733,8 +7748,22 @@ export function createGeneralImageTaskController(
       }
     };
 
+    const resolveAssetForSource = (assetId: string) => {
+      const match = captured.assets.find(asset => asset.id === assetId || (assetId === 'logo' && asset.role === 'reference'));
+      if (!match) return null;
+      const bytes = decodeGeneralImagePixels(match);
+      return bytes ? { width: match.width, height: match.height, data: bytes } : null;
+    };
+
     const runSourceFn: RunSourceFn = options.layerProgramHooks?.runSource
-      ?? ((src, crop, matte, protect) => ('generative' in src ? dispatchGenerativeSource(src, crop, matte, protect) : doubles.runSource(src, crop, matte, protect)));
+      ?? ((src, crop, matte, ring) => runSourceWithContext(src, crop, matte, ring, {
+        ...(activeSession.sceneModel ? { sceneModel: activeSession.sceneModel } : {}),
+        nativeSize,
+        fullPhoto: { width: source.width, height: source.height, data: workingBytes },
+        signal,
+        resolveAsset: resolveAssetForSource,
+        runGenerative: dispatchGenerativeSource,
+      }));
 
     const defaultReviewFn: ReviewDraftFn = (overview, crops, intent) => {
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};

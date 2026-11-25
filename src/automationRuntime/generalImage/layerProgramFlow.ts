@@ -30,6 +30,13 @@ import {
   type LayerProgramExecutionResult,
   type LayerProgramPartialListener,
 } from '@/lib/automation/generalImage/layerProgramRunner';
+import {
+  DEFAULT_MATTE_BAND_PX,
+  extractMatteCrop,
+  resolveMatte as defaultResolveMatte,
+} from '@/lib/automation/generalImage/matteExpr';
+import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
+import { runSource as defaultRunSource } from '@/lib/automation/generalImage/sources';
 import type {
   Attempt,
   DeriveChecksFn,
@@ -134,9 +141,9 @@ export interface LayerProgramFlowInput {
   readonly steerEpoch: number;
   readonly isSteerEpochCurrent: (epoch: number) => boolean;
   readonly signal: AbortSignal;
-  /** Frozen §3 interfaces (L1, L2, L3, L4). */
-  readonly resolveMatte: ResolveMatteFn;
-  readonly runSource: RunSourceFn;
+  /** Frozen §3 interfaces (L1, L2, L3, L4); resolveMatte and runSource default to real L1 modules. */
+  readonly resolveMatte?: ResolveMatteFn;
+  readonly runSource?: RunSourceFn;
   readonly groundQuery: PartQueryResolver;
   readonly review: ReviewDraftFn;
   readonly deriveChecks?: DeriveChecksFn;
@@ -155,6 +162,44 @@ export interface LayerProgramFlowInput {
   readonly onProgram?: (program: LayerProgram) => void;
   readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void;
   readonly onVerdict?: (verdict: Verdict) => void;
+}
+
+/**
+ * Bridges L1's working-grid `resolveMatte` (which returns tight `roi` with full-grid `alpha`/`band`)
+ * to L2's `executeLayerProgram` and L1's `runSource` (which require `alpha`/`band` to match `roi`
+ * and include the surround ring inside the crop).
+ */
+export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = defaultResolveMatte): ResolveMatteFn {
+  return (where, protect, atlas, grid) => {
+    const matte = baseResolveMatte(where, protect, atlas, grid);
+    const expectedRoiLen = matte.roi.width * matte.roi.height;
+    if (matte.alpha.length === expectedRoiLen && matte.band.length === expectedRoiLen) {
+      return matte;
+    }
+    const gridSize = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+    if (matte.roi.width === 0 || matte.roi.height === 0) {
+      return Object.freeze({
+        roi: Object.freeze({ x: 0, y: 0, width: 0, height: 0 }),
+        alpha: new Uint8Array(0),
+        band: new Uint8Array(0),
+        reliable: matte.reliable,
+      });
+    }
+    // Pad the tight ROI so the surround band (and local donor context) fits inside the sliced crop.
+    const pad = Math.max(DEFAULT_MATTE_BAND_PX, 12);
+    const x0 = Math.max(0, matte.roi.x - pad);
+    const y0 = Math.max(0, matte.roi.y - pad);
+    const x1 = Math.min(gridSize.width, matte.roi.x + matte.roi.width + pad);
+    const y1 = Math.min(gridSize.height, matte.roi.y + matte.roi.height + pad);
+    const paddedRoi = Object.freeze({ x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) });
+    const cropped = extractMatteCrop(matte, gridSize, paddedRoi);
+    return Object.freeze({
+      roi: paddedRoi,
+      alpha: cropped.alpha,
+      band: cropped.band,
+      reliable: matte.reliable,
+    });
+  };
 }
 
 function resolveAllProgramMattes(
@@ -216,8 +261,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     steerEpoch,
     isSteerEpochCurrent,
     signal,
-    resolveMatte,
-    runSource,
     groundQuery,
     review,
     propose,
@@ -227,6 +270,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     onDraftArrived,
     onVerdict,
   } = input;
+  const resolveMatte = adaptResolveMatteForRunner(input.resolveMatte ?? defaultResolveMatte);
+  const runSource = input.runSource ?? defaultRunSource;
   const cache = input.cache ?? createLayerRenderCache();
   const rankCropsFn = input.rankCrops ?? rankCrops;
   const nextRepairFn = input.nextRepair ?? defaultNextRepair;
@@ -771,144 +816,58 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   }
 }
 
-/**
- * Thin L1 test doubles used when running L4 offline or before L1's real `matteExpr` / `sources` modules are merged.
- * Strictly preserves outside-matte bytes via `clamp01(where - max(protect))`.
- */
-export function createThinL1TestDoubles(): Readonly<{
-  resolveMatte: ResolveMatteFn;
-  runSource: RunSourceFn;
-  groundQuery: PartQueryResolver;
-  computeMeanAbsError: (a: Raster, b: Raster) => number;
-}> {
-  const evalExpr = (expr: Parameters<ResolveMatteFn>[0], atlas: PartAtlas, grid: Parameters<ResolveMatteFn>[3]): Uint8Array => {
-    const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
-    const len = size.width * size.height;
-    if ('pick' in expr || 'part' in expr) {
-      return atlas.getMask(expr, grid) ?? new Uint8Array(len);
-    }
-    if ('union' in expr) {
-      const out = new Uint8Array(len);
-      for (const child of expr.union) {
-        const m = evalExpr(child, atlas, grid);
-        for (let i = 0; i < len; i += 1) if (m[i]! > out[i]!) out[i] = m[i]!;
-      }
-      return out;
-    }
-    if ('intersect' in expr) {
-      const out = new Uint8Array(len).fill(255);
-      for (const child of expr.intersect) {
-        const m = evalExpr(child, atlas, grid);
-        for (let i = 0; i < len; i += 1) if (m[i]! < out[i]!) out[i] = m[i]!;
-      }
-      return out;
-    }
-    if ('minus' in expr) {
-      const a = evalExpr(expr.minus[0], atlas, grid);
-      const b = evalExpr(expr.minus[1], atlas, grid);
-      const out = new Uint8Array(len);
-      for (let i = 0; i < len; i += 1) out[i] = Math.max(0, a[i]! - b[i]!);
-      return out;
-    }
-    if ('not' in expr) {
-      const m = evalExpr(expr.not, atlas, grid);
-      const out = new Uint8Array(len);
-      for (let i = 0; i < len; i += 1) out[i] = 255 - m[i]!;
-      return out;
-    }
-    if ('ring' in expr) {
-      const inner = evalExpr(expr.ring, atlas, grid);
-      const out = new Uint8Array(len);
-      const r = Math.max(1, Math.min(8, expr.px));
-      const { width, height } = size;
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          if (inner[y * width + x]! > 0) continue;
-          let hit = false;
-          for (let dy = -r; dy <= r && !hit; dy += 1) {
-            const ny = y + dy;
-            if (ny < 0 || ny >= height) continue;
-            for (let dx = -r; dx <= r; dx += 1) {
-              const nx = x + dx;
-              if (nx >= 0 && nx < width && inner[ny * width + nx]! > 0) { hit = true; break; }
-            }
-          }
-          if (hit) out[y * width + x] = 255;
-        }
-      }
-      return out;
-    }
-    return evalExpr(expr.holesOf, atlas, grid);
-  };
+/** Computes mean absolute RGB error per channel between two same-size rasters. */
+export function computeRasterMeanAbsError(a: Raster, b: Raster): number {
+  return buildErrorScore(a, b);
+}
 
-  const resolveMatte: ResolveMatteFn = (where, protect, atlas, grid) => {
-    const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
-    const len = size.width * size.height;
-    const wMask = evalExpr(where, atlas, grid);
-    const pMask = protect ? evalExpr(protect, atlas, grid) : null;
-    const alpha = new Uint8Array(len);
-    for (let i = 0; i < len; i += 1) {
-      alpha[i] = pMask ? Math.max(0, wMask[i]! - pMask[i]!) : wMask[i]!;
+/** Adapts L1's real `SceneModel.groundPartQuery` into L4's `PartQueryResolver` seam. */
+export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQueryResolver {
+  return async (entry, signal): Promise<GroundedQueryOutcome> => {
+    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal);
+    if (result.status === 'resolved') {
+      const first = result.parts[0];
+      return Object.freeze({
+        kind: 'resolved' as const,
+        id: entry.id,
+        reliable: first ? !first.unreliable : true,
+        box: first
+          ? Object.freeze({
+              left: first.bounds.normalized.left,
+              top: first.bounds.normalized.top,
+              right: first.bounds.normalized.right,
+              bottom: first.bounds.normalized.bottom,
+            })
+          : Object.freeze({ left: 0, top: 0, right: 10_000, bottom: 10_000 }),
+      });
     }
-    const band = new Uint8Array(len);
-    const { width, height } = size;
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const idx = y * width + x;
-        if (alpha[idx]! > 0) continue;
-        if ((x > 0 && alpha[idx - 1]! > 0) || (x + 1 < width && alpha[idx + 1]! > 0)
-          || (y > 0 && alpha[idx - width]! > 0) || (y + 1 < height && alpha[idx + width]! > 0)) {
-          band[idx] = 255;
-        }
-      }
+    if (result.status === 'ambiguous') {
+      const noun = entry.query.kind === 'find' ? entry.query.noun : entry.id;
+      const candidates = result.candidates.map((part, idx) => Object.freeze({
+        pick: sceneModel.getPickForPart(part.name) ?? idx + 1,
+        label: part.label,
+        box: Object.freeze({
+          left: part.bounds.normalized.left,
+          top: part.bounds.normalized.top,
+          right: part.bounds.normalized.right,
+          bottom: part.bounds.normalized.bottom,
+        }),
+      }));
+      return Object.freeze({
+        kind: 'ambiguous' as const,
+        id: entry.id,
+        query: entry.query,
+        noun,
+        candidates: Object.freeze(candidates),
+      });
     }
+    const noun = entry.query.kind === 'find' ? entry.query.noun : entry.id;
     return Object.freeze({
-      roi: Object.freeze({ x: 0, y: 0, width: size.width, height: size.height }),
-      alpha,
-      band,
-      reliable: true,
+      kind: 'missing' as const,
+      id: entry.id,
+      query: entry.query,
+      noun,
+      reason: result.reason,
     });
   };
-
-  const runSource: RunSourceFn = (source, rgbCrop, alpha, ring) => {
-    const out = new Uint8Array(rgbCrop.data);
-    const pixels = rgbCrop.width * rgbCrop.height;
-    const computeRingMean = (): readonly [number, number, number] => {
-      let r = 0, g = 0, b = 0, n = 0;
-      for (let i = 0; i < pixels; i += 1) {
-        if (ring[i]! > 0) {
-          r += rgbCrop.data[i * 4]!;
-          g += rgbCrop.data[i * 4 + 1]!;
-          b += rgbCrop.data[i * 4 + 2]!;
-          n += 1;
-        }
-      }
-      return n > 0 ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : [245, 245, 245];
-    };
-    if ('fill' in source) {
-      if (source.fill === 'transparent') {
-        for (let i = 0; i < pixels; i += 1) if (alpha[i]! > 0) out[i * 4 + 3] = 0;
-      } else {
-        const [r, g, b] = source.fill === 'match-ring' ? computeRingMean() : source.fill;
-        for (let i = 0; i < pixels; i += 1) {
-          if (alpha[i]! > 0) { out[i * 4] = r; out[i * 4 + 1] = g; out[i * 4 + 2] = b; out[i * 4 + 3] = 255; }
-        }
-      }
-    } else if ('inpaint' in source) {
-      const [r, g, b] = computeRingMean();
-      for (let i = 0; i < pixels; i += 1) {
-        if (alpha[i]! > 0) { out[i * 4] = r; out[i * 4 + 1] = g; out[i * 4 + 2] = b; out[i * 4 + 3] = 255; }
-      }
-    }
-    return Object.freeze({ width: rgbCrop.width, height: rgbCrop.height, data: out, roi: rgbCrop.roi });
-  };
-
-  const groundQuery: PartQueryResolver = entry => Object.freeze({
-    kind: 'resolved' as const,
-    id: entry.id,
-    reliable: true,
-    box: 'near' in entry.query && entry.query.near ? entry.query.near : Object.freeze({ left: 0, top: 0, right: 10_000, bottom: 10_000 }),
-  }) as GroundedQueryOutcome;
-
-  return Object.freeze({ resolveMatte, runSource, groundQuery, computeMeanAbsError: buildErrorScore });
 }

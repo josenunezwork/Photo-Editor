@@ -8,7 +8,19 @@ import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/ge
 import type { LayerProgram, PartAtlas, Raster, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import { evaluateProgramMeasuredChecks } from '@/lib/automation/generalImage/measuredVerification';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
-import { createThinL1TestDoubles, runLayerProgramFlow } from './layerProgramFlow';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { runDeviceDonorInpaint, runSourceWithContext } from '@/lib/automation/generalImage/sources';
+import { adaptResolveMatteForRunner, runLayerProgramFlow } from './layerProgramFlow';
+
+const testGroundQuery = (entry: { readonly id: string }) => Object.freeze({
+  kind: 'resolved' as const,
+  id: entry.id,
+  reliable: true,
+  box: Object.freeze({ left: 0, top: 0, right: 10_000, bottom: 10_000 }),
+});
+const testRunSource: RunSourceFn = (src, crop, alpha, ring) => runSourceWithContext(src, crop, alpha, ring, {
+  runWorkerLamaInpaint: async ({ rgbCrop, alpha: a }) => runDeviceDonorInpaint(rgbCrop, a, ring),
+});
 
 const scene: LayerProgramWireScene = {
   native: { width: 32, height: 32 },
@@ -47,8 +59,14 @@ describe('KT6 LayerProgram safety guards (consent, reservation, pixel lock, pers
     expect(generalImageLayerProgramReplyAllowed(genPlan, ctx, false)).toBe(false);
     expect(generalImageLayerProgramReplyAllowed(genPlan, { ...ctx, refusedRungs: ['source:generative'] }, true)).toBe(false);
     // sharePreviews=false skips visual review and never invokes reviewer with previews.
-    const doubles = createThinL1TestDoubles();
-    const source: Raster = { width: 32, height: 32, data: new Uint8Array(32 * 32 * 4).fill(240) };
+    const sourceData = new Uint8Array(32 * 32 * 4).fill(240);
+    for (let y = 20; y < 30; y += 1) {
+      for (let x = 20; x < 30; x += 1) {
+        const idx = (y * 32 + x) * 4;
+        sourceData[idx] = 200; sourceData[idx + 1] = 40; sourceData[idx + 2] = 40; sourceData[idx + 3] = 255;
+      }
+    }
+    const source: Raster = { width: 32, height: 32, data: sourceData };
     const badgeMask = makeBoxMask(32, 32, 20, 20, 30, 30);
     const atlas: PartAtlas = {
       workingSize: { width: 32, height: 32 },
@@ -71,9 +89,9 @@ describe('KT6 LayerProgram safety guards (consent, reservation, pixel lock, pers
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
-      runSource: doubles.runSource,
-      groundQuery: doubles.groundQuery,
+      resolveMatte,
+      runSource: testRunSource,
+      groundQuery: testGroundQuery,
       review: reviewSpy,
       propose: async () => ({
         kind: 'layer-program-plan',
@@ -90,7 +108,6 @@ describe('KT6 LayerProgram safety guards (consent, reservation, pixel lock, pers
   });
 
   it('Guard 2 (Reservation / spend refusal): refuses generative escalation in flow when imageServicesAllowed is false and never loops', async () => {
-    const doubles = createThinL1TestDoubles();
     const source: Raster = { width: 32, height: 32, data: new Uint8Array(32 * 32 * 4).fill(240) };
     const badgeMask = makeBoxMask(32, 32, 20, 20, 30, 30);
     const atlas: PartAtlas = {
@@ -136,9 +153,9 @@ describe('KT6 LayerProgram safety guards (consent, reservation, pixel lock, pers
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
-      runSource: doubles.runSource,
-      groundQuery: doubles.groundQuery,
+      resolveMatte,
+      runSource: testRunSource,
+      groundQuery: testGroundQuery,
       review: async () => ({
         state: 'look',
         doubts: [{ layerId: 'l-1', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, note: 'Unfinished.' }],
@@ -149,7 +166,6 @@ describe('KT6 LayerProgram safety guards (consent, reservation, pixel lock, pers
   });
 
   it('Guard 3 (Pixel lock / outside-matte equality): hostile Source mutating all pixels produces zero outside-matte delta', async () => {
-    const doubles = createThinL1TestDoubles();
     const source: Raster = { width: 32, height: 32, data: new Uint8Array(32 * 32 * 4).fill(180) };
     const editMask = makeBoxMask(32, 32, 20, 20, 28, 28);
     const atlas: PartAtlas = {
@@ -183,7 +199,7 @@ describe('KT6 LayerProgram safety guards (consent, reservation, pixel lock, pers
       cache: createLayerRenderCache(),
       target: 'preview',
       workingSource: source,
-      resolveMatte: doubles.resolveMatte,
+      resolveMatte: adaptResolveMatteForRunner(resolveMatte),
       runSource: hostileSource,
     });
     expect(exec.traces[0]?.outsideMatteMaxDelta).toBe(0);

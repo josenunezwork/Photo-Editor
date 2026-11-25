@@ -14,7 +14,9 @@ import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalIm
 import { parseGeneralImageModelRequest, parseGeneralImageProposalForRole } from '@/lib/automation/generalImage/protocol';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { createThinL1TestDoubles, runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { runLayerProgramFlow } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { runDeviceDonorInpaint, runSourceWithContext } from '@/lib/automation/generalImage/sources';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { projectAgyRequest } from '../generalImageWorker/agyCliProtocol';
 import { resolveAgySessionKey } from '../generalImageWorker/agyCliProvider';
@@ -716,7 +718,14 @@ export async function replayKt5LoopBounds(): Promise<{
   readonly maxRepeats: number;
   readonly allWithinBounds: boolean;
 }> {
-  const doubles = createThinL1TestDoubles();
+  const replayRunSource = (
+    src: Parameters<typeof runSourceWithContext>[0],
+    crop: Parameters<typeof runSourceWithContext>[1],
+    alpha: Uint8Array,
+    ring: Uint8Array,
+  ) => runSourceWithContext(src, crop, alpha, ring, {
+    runWorkerLamaInpaint: async ({ rgbCrop, alpha: a }) => runDeviceDonorInpaint(rgbCrop, a, ring),
+  });
   const baseRaster: Raster = { width: 32, height: 32, data: new Uint8Array(32 * 32 * 4).fill(240) };
   for (let y = 20; y < 30; y += 1) {
     for (let x = 20; x < 30; x += 1) {
@@ -766,11 +775,11 @@ export async function replayKt5LoopBounds(): Promise<{
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
       signal: new AbortController().signal,
-      resolveMatte: doubles.resolveMatte,
-      runSource: doubles.runSource,
+      resolveMatte,
+      runSource: replayRunSource,
       groundQuery: entry => mode === 1
         ? { kind: 'missing', id: entry.id, query: entry.query, noun: 'mark', reason: 'Not present in photo.' }
-        : doubles.groundQuery(entry, new AbortController().signal),
+        : { kind: 'resolved', id: entry.id, reliable: true, box: { left: 0, top: 0, right: 10_000, bottom: 10_000 } },
       review: async () => {
         reviews += 1;
         // Token sinks trigger 1–2 gating doubts (host-first repair resolves at $0 or exhausts cleanly).
