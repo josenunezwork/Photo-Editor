@@ -1,0 +1,233 @@
+import type { RgbaImage } from '@/lib/marketplace/types';
+import type { LayerProgramPointCandidate, LayerProgramWirePart } from './layerProgramContract';
+import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from './operationRegistry';
+import { renderGeneralImagePreviewFromBytes } from './pixels';
+import type { GeneralImagePreview } from './types';
+
+/** Asset id used for the numbered-parts overlay preview attached to Plan and Point turns. */
+export const GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID = 'scene-numbered-parts' as const;
+
+/** High-contrast RGB palette cycled across numbered scene picks (1-based). */
+const PICK_PALETTE: readonly (readonly [number, number, number])[] = Object.freeze([
+  Object.freeze([230, 57, 70] as const),
+  Object.freeze([29, 132, 181] as const),
+  Object.freeze([42, 157, 143] as const),
+  Object.freeze([233, 140, 22] as const),
+  Object.freeze([142, 68, 173] as const),
+  Object.freeze([216, 27, 96] as const),
+  Object.freeze([0, 137, 123] as const),
+  Object.freeze([63, 81, 181] as const),
+]);
+
+/** Compact 5x7 bitmap font for ASCII digits '0'..'9' (each row is a 5-bit mask, MSB on left). */
+const DIGIT_5X7: Readonly<Record<string, readonly number[]>> = Object.freeze({
+  '0': Object.freeze([0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110]),
+  '1': Object.freeze([0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110]),
+  '2': Object.freeze([0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111]),
+  '3': Object.freeze([0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110]),
+  '4': Object.freeze([0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010]),
+  '5': Object.freeze([0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110]),
+  '6': Object.freeze([0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110]),
+  '7': Object.freeze([0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000]),
+  '8': Object.freeze([0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110]),
+  '9': Object.freeze([0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110]),
+});
+
+export interface NumberedOverlayItem {
+  readonly pick: number;
+  readonly box: Readonly<{ left: number; top: number; right: number; bottom: number }>;
+}
+
+function setPixel(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  r: number,
+  g: number,
+  b: number,
+  alpha = 255,
+): void {
+  if (x < 0 || y < 0 || x >= width || y >= height) return;
+  const off = (y * width + x) * 4;
+  if (alpha >= 255) {
+    data[off] = r;
+    data[off + 1] = g;
+    data[off + 2] = b;
+    data[off + 3] = 255;
+    return;
+  }
+  const t = alpha / 255;
+  const inv = 1 - t;
+  data[off] = Math.round(data[off]! * inv + r * t);
+  data[off + 1] = Math.round(data[off + 1]! * inv + g * t);
+  data[off + 2] = Math.round(data[off + 2]! * inv + b * t);
+  data[off + 3] = 255;
+}
+
+function fillRect(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  rgb: readonly [number, number, number],
+  alpha = 255,
+): void {
+  const left = Math.max(0, x0);
+  const top = Math.max(0, y0);
+  const right = Math.min(width - 1, x1);
+  const bottom = Math.min(height - 1, y1);
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      setPixel(data, width, height, x, y, rgb[0], rgb[1], rgb[2], alpha);
+    }
+  }
+}
+
+function strokeRect(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  thickness: number,
+  rgb: readonly [number, number, number],
+): void {
+  const t = Math.max(1, thickness);
+  // Top and bottom edges.
+  fillRect(data, width, height, x0, y0, x1, Math.min(y1, y0 + t - 1), rgb);
+  fillRect(data, width, height, x0, Math.max(y0, y1 - t + 1), x1, y1, rgb);
+  // Left and right edges.
+  fillRect(data, width, height, x0, y0, Math.min(x1, x0 + t - 1), y1, rgb);
+  fillRect(data, width, height, Math.max(x0, x1 - t + 1), y0, x1, y1, rgb);
+}
+
+function drawDigits(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  text: string,
+  originX: number,
+  originY: number,
+  scale: number,
+  rgb: readonly [number, number, number],
+): void {
+  const stepX = (5 + 1) * scale;
+  for (let i = 0; i < text.length; i += 1) {
+    const glyph = DIGIT_5X7[text[i]!];
+    if (!glyph) continue;
+    const gx = originX + i * stepX;
+    for (let row = 0; row < 7; row += 1) {
+      const bits = glyph[row]!;
+      for (let col = 0; col < 5; col += 1) {
+        if ((bits & (1 << (4 - col))) === 0) continue;
+        fillRect(
+          data,
+          width,
+          height,
+          gx + col * scale,
+          originY + row * scale,
+          gx + (col + 1) * scale - 1,
+          originY + (row + 1) * scale - 1,
+          rgb,
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Renders numbered bounding boxes and pill badges onto a copy of `source` in pure RGBA.
+ * Used on Plan and Point turns so the model sees numbered scene picks directly on the photo.
+ */
+export function renderNumberedPartsOverlayRaster(
+  source: RgbaImage,
+  items: readonly NumberedOverlayItem[],
+): RgbaImage | null {
+  if (items.length === 0 || source.width < 8 || source.height < 8) return null;
+  const { width, height } = source;
+  const out = new Uint8Array(source.data);
+  const stroke = Math.max(1, Math.min(3, Math.round(Math.min(width, height) / 180)));
+  const fontScale = Math.min(width, height) >= 320 ? 2 : 1;
+  const placedPills: { x0: number; y0: number; x1: number; y1: number }[] = [];
+
+  for (const item of items) {
+    if (!Number.isSafeInteger(item.pick) || item.pick < 1) continue;
+    const x0 = Math.max(0, Math.min(width - 1, Math.round((item.box.left / 10_000) * (width - 1))));
+    const y0 = Math.max(0, Math.min(height - 1, Math.round((item.box.top / 10_000) * (height - 1))));
+    const x1 = Math.max(x0, Math.min(width - 1, Math.round((item.box.right / 10_000) * (width - 1))));
+    const y1 = Math.max(y0, Math.min(height - 1, Math.round((item.box.bottom / 10_000) * (height - 1))));
+    const colour = PICK_PALETTE[(item.pick - 1) % PICK_PALETTE.length]!;
+
+    // Dark hairline halo around the box keeps coloured strokes legible on bright studio sweeps.
+    strokeRect(out, width, height, x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, [20, 20, 24]);
+    strokeRect(out, width, height, x0, y0, x1, y1, stroke, colour);
+
+    const label = String(item.pick);
+    const padX = 2 * fontScale;
+    const padY = 2 * fontScale;
+    const glyphW = (label.length * 6 - 1) * fontScale;
+    const glyphH = 7 * fontScale;
+    const pillW = glyphW + padX * 2;
+    const pillH = glyphH + padY * 2;
+    let px0 = Math.max(0, Math.min(width - pillW, x0));
+    let py0 = Math.max(0, Math.min(height - pillH, y0));
+    // Nudge downward when two boxes share the exact same top-left corner (e.g. parent + child).
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const overlaps = placedPills.some(
+        p => !(px0 + pillW - 1 < p.x0 || px0 > p.x1 || py0 + pillH - 1 < p.y0 || py0 > p.y1),
+      );
+      if (!overlaps) break;
+      py0 = Math.min(height - pillH, py0 + pillH + 2);
+    }
+    const px1 = Math.min(width - 1, px0 + pillW - 1);
+    const py1 = Math.min(height - 1, py0 + pillH - 1);
+    placedPills.push({ x0: px0, y0: py0, x1: px1, y1: py1 });
+
+    fillRect(out, width, height, px0, py0, px1, py1, colour, 235);
+    strokeRect(out, width, height, px0, py0, px1, py1, 1, [20, 20, 24]);
+    drawDigits(out, width, height, label, px0 + padX, py0 + padY, fontScale, [255, 255, 255]);
+  }
+
+  return Object.freeze({ width, height, data: out });
+}
+
+/** Builds the numbered-parts PNG preview attached to Plan and Point turns. */
+export function renderNumberedPartsOverlayPreview(
+  source: RgbaImage,
+  parts: readonly (LayerProgramWirePart | LayerProgramPointCandidate)[],
+): GeneralImagePreview | null {
+  const numbered: NumberedOverlayItem[] = [];
+  for (const part of parts) {
+    if (typeof part.pick === 'number' && Number.isSafeInteger(part.pick) && part.pick >= 1) {
+      numbered.push({ pick: part.pick, box: part.box });
+    }
+  }
+  if (numbered.length === 0) return null;
+  // When only a full-frame fallback (`0..10000`) is present, skip adding a redundant second full-frame preview.
+  if (
+    numbered.length === 1
+    && numbered[0]!.box.left === 0
+    && numbered[0]!.box.top === 0
+    && numbered[0]!.box.right === 10_000
+    && numbered[0]!.box.bottom === 10_000
+  ) {
+    return null;
+  }
+  const raster = renderNumberedPartsOverlayRaster(source, numbered);
+  if (!raster) return null;
+  return renderGeneralImagePreviewFromBytes(
+    raster.width,
+    raster.height,
+    raster.data,
+    GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID,
+    'source',
+    GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
+  );
+}

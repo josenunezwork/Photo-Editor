@@ -29,7 +29,10 @@ import { buildTier0SceneModel, type SceneModel } from '@/lib/automation/generalI
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { bytesToBase64, decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_GRID } from '@/lib/automation/generalImage/operationRemoval';
-import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import {
+  GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
+  type LayerProgramWireScene,
+} from '@/lib/automation/generalImage/layerProgramContract';
 import { createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
@@ -174,6 +177,19 @@ import {
   receiptMatchesRouteProvider,
 } from '@/lib/automation/generalImage/modelRouting';
 import { verifyProjectMethodEvidence } from '@/lib/automation/generalImage/methodLibrary';
+import {
+  digestGeneralImageMethodDefinition,
+  parseStoredGeneralImageMethodVersion,
+} from '@/lib/automation/generalImage/methodProtocol';
+import {
+  hasKnownImageMethodStructuralIncompatibility,
+  rankImageMethods,
+} from '@/lib/automation/generalImage/methodRetrieval';
+import { parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { parseGeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
+import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/methodTypes';
+import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram } from '@/lib/automation/generalImage/roleProgram';
+import { renderNumberedPartsOverlayPreview } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { GeneralImageMethods } from './generalImageMethods';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -2372,6 +2388,7 @@ export function createGeneralImageTaskController(
               bottom: part.bounds.normalized.bottom,
             }),
             reliable: !part.unreliable,
+            surfaceKind: part.surface.kind,
           }),
         );
         if (!parts.some(part => part.id === 'whole-photo')) {
@@ -2386,6 +2403,41 @@ export function createGeneralImageTaskController(
             }),
           );
         }
+        const selectedMethodsList = captured.selectedMethods ?? [];
+        const selectedEvidenceList = captured.selectedMethodEvidence ?? [];
+        const parsedSupportSetCap = parseGeneralImageMethodSupportSetCapability(
+          ordinaryGeneralImageSupportSetCapability(status, captured.assets),
+        );
+        const parsedPreparedRefCap = parseGeneralImageMethodPreparedReferenceCapability(
+          ordinaryGeneralImageReferenceCapability(status, captured.assets),
+        );
+        const retrievalContext = {
+          goal: view.goal,
+          referenceCount: captured.assets.filter(asset => asset.role === 'reference').length,
+          supportsRegions: hasWorkerSam,
+          ...(parsedSupportSetCap ? { methodSupportSet: parsedSupportSetCap } : {}),
+          ...(parsedPreparedRefCap ? { methodPreparedReference: parsedPreparedRefCap } : {}),
+        };
+        const qualifiedCandidates = selectedMethodsList.filter(method => {
+          const isV6Recipe = method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6;
+          if (!isV6Recipe && hasKnownImageMethodStructuralIncompatibility(method, retrievalContext)) return false;
+          const hasQualifiedEvidence = selectedEvidenceList.some(
+            ev => ev.methodId === method.methodId && ev.contentDigest === method.contentDigest && ev.qualification !== undefined,
+          );
+          return hasQualifiedEvidence || isV6Recipe;
+        });
+        const rankedQualifiedMethods = qualifiedCandidates.length > 0
+          ? rankImageMethods(qualifiedCandidates, retrievalContext)
+          : [];
+        const wireQualifiedMethods = rankedQualifiedMethods
+          .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxQualifiedMethods)
+          .map(method =>
+            Object.freeze({
+              methodId: method.methodId,
+              name: method.definition.name.trim().slice(0, 120) || method.methodId,
+              summary: (method.definition.purpose.trim() || method.definition.name.trim()).slice(0, 240),
+            }),
+          );
         scene = Object.freeze({
           native: opScene?.native ?? nativeSize,
           working: opScene?.working ?? { width: source.width, height: source.height },
@@ -2403,6 +2455,7 @@ export function createGeneralImageTaskController(
           inpaintDonorAvailable: true as const,
           ...(hasWorkerLama ? { inpaintLamaAvailable: true as const } : {}),
           parts: Object.freeze(parts),
+          ...(wireQualifiedMethods.length > 0 ? { qualifiedMethods: Object.freeze(wireQualifiedMethods) } : {}),
         });
         const baseAtlas = sceneModel?.toPartAtlas() ?? null;
         const hasNumberedParts = numberedParts.length > 0;
@@ -2426,18 +2479,62 @@ export function createGeneralImageTaskController(
             return listed.includes('whole-photo') ? listed : [...listed, 'whole-photo'];
           },
         };
+        // Open method hit: when a qualified v6 method compiles cleanly against the photo's atlas
+        // and person protection is resolvable, skip the Plan model call at 0 model tokens.
+        const topMethod = rankedQualifiedMethods[0];
+        let compiledOpenProgram: LayerProgram | null = null;
+        if (
+          topMethod
+          && topMethod.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6
+          && (hasWorkerSam || atlas.isReliable({ part: 'person' }) || Boolean(options.layerProgramHooks?.groundQuery))
+        ) {
+          try {
+            const roleProgram = compileMethodV6ToRoleProgram(topMethod.definition, {
+              sourceMethodDigest: topMethod.contentDigest,
+            });
+            const missingAsset = Boolean(roleProgram.replacementAsset && !reference);
+            if (!missingAsset) {
+              const compiled = compileRoleProgramToLayerProgram(roleProgram, {
+                sourceSha256,
+                atlas,
+                tier: workerLayerSources.size > 0 || hasWorkerSam ? 'paired-worker' : 'browser-only',
+                steerEpoch: 0,
+              });
+              const hasCompiledWork =
+                compiled.program.pre.length > 0 || compiled.program.reframe !== null || compiled.program.post.length > 0;
+              if (compiled.missingRequiredRoles.length === 0 && hasCompiledWork) {
+                compiledOpenProgram = compiled.program;
+              }
+            }
+          } catch {
+            compiledOpenProgram = null;
+          }
+        }
+        session = {
+          taskId: view.taskId!,
+          program: compiledOpenProgram,
+          cache: createLayerRenderCache(),
+          scene,
+          atlas,
+          sceneModel,
+          steerEpoch: 0,
+          pendingSteerDirection: null,
+        };
+        layerProgramSession = session;
       }
-      session = {
-        taskId: view.taskId!,
-        program: null,
-        cache: createLayerRenderCache(),
-        scene,
-        atlas,
-        sceneModel,
-        steerEpoch: 0,
-        pendingSteerDirection: null,
-      };
-      layerProgramSession = session;
+      if (!session) {
+        session = {
+          taskId: view.taskId!,
+          program: null,
+          cache: createLayerRenderCache(),
+          scene,
+          atlas,
+          sceneModel,
+          steerEpoch: 0,
+          pendingSteerDirection: null,
+        };
+        layerProgramSession = session;
+      }
     }
 
     const activeSession = session;
@@ -3289,6 +3386,15 @@ export function createGeneralImageTaskController(
               summary: reason,
             });
           }
+          const overlayPreview =
+            captured.sharePreviews && (lpContext.mode === 'plan' || lpContext.mode === 'point')
+              ? renderNumberedPartsOverlayPreview(
+                  workingRaster,
+                  lpContext.mode === 'point' && lpContext.point?.candidatePicks.length
+                    ? lpContext.point.candidatePicks
+                    : lpContext.scene.parts,
+                )
+              : null;
           const previews = captured.sharePreviews
             ? [
                 renderGeneralImagePreviewFromBytes(
@@ -3299,6 +3405,7 @@ export function createGeneralImageTaskController(
                   'source',
                   GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
                 ),
+                ...(overlayPreview ? [overlayPreview] : []),
                 ...(draftRaster
                   ? [
                       renderGeneralImagePreviewFromBytes(
@@ -4058,13 +4165,32 @@ export function createGeneralImageTaskController(
             : await ordinaryGeneralImageSelectedSupportSetCapability(worker, nextInput.selectedMethods ?? [], startAbort.signal);
         if (disposed || transition !== starting || epoch !== startEpoch || startAbort.signal.aborted) return;
         methods = new GeneralImageMethods(makeTaskId, selectedReferenceCapability, selectedSupportSetCapability);
+        const allSelectedMethods = nextInput.selectedMethods ?? [];
+        const v6SelectedMethods = allSelectedMethods.filter(
+          method => method?.definition?.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6,
+        );
+        const nonV6SelectedMethods = allSelectedMethods.filter(
+          method => method?.definition?.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6,
+        );
+        let v6SelectedValid = true;
+        for (const method of v6SelectedMethods) {
+          const parsedV6 = parseStoredGeneralImageMethodVersion(method);
+          if (!parsedV6 || (await digestGeneralImageMethodDefinition(parsedV6.definition)) !== parsedV6.contentDigest) {
+            v6SelectedValid = false;
+            break;
+          }
+        }
+        const nonV6Digests = new Set(nonV6SelectedMethods.map(m => `${m.methodId}:${m.contentDigest}`));
+        const nonV6Evidence = (nextInput.selectedMethodEvidence ?? []).filter(ev =>
+          nonV6Digests.has(`${ev.methodId}:${ev.contentDigest}`),
+        );
+        const nonV6Learning = (nextInput.selectedMethodLearning ?? []).filter(entry =>
+          nonV6Digests.has(`${entry.methodId}:${entry.contentDigest}`),
+        );
         if (
-          !verifyProjectMethodEvidence(nextInput.selectedMethodEvidence ?? [])
-          || !(await methods.addSelected(
-            nextInput.selectedMethods ?? [],
-            nextInput.selectedMethodEvidence ?? [],
-            nextInput.selectedMethodLearning ?? [],
-          ))
+          !v6SelectedValid
+          || !verifyProjectMethodEvidence(nextInput.selectedMethodEvidence ?? [])
+          || !(await methods.addSelected(nonV6SelectedMethods, nonV6Evidence, nonV6Learning))
         ) {
           set({ phase: 'failed', terminalReason: 'internal', error: 'A selected project method is invalid.' });
           return;
