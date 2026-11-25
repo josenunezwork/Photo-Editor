@@ -149,7 +149,7 @@ describe('glass single-pane refusal and REPAIR advertisement guard', () => {
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: service,
-        glassRelight: true,
+        glassRelight: true as const,
         repairInput: { version: GENERAL_IMAGE_REPAIR_INPUT_SCHEMA, ready: true },
         generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
       })),
@@ -267,7 +267,7 @@ describe('glass single-pane refusal and REPAIR advertisement guard', () => {
     // Turn 4 hides image-edit immediately after the singlePaneCrop refusal and names the reason.
     expect(plannerRequests[3]!.imageServicesAllowed).toBe(false);
     expect(plannerRequests[3]!.feedback).toContain('single-pane fallback limit');
-    expect(snap.journal.some(entry => entry.summary.includes('Single-pane glass fallback cannot cover a multi-pane'))).toBe(true);
+    expect(snap.journal.some(entry => entry.summary.includes('exceeds the single-pane fallback limit'))).toBe(true);
     expect(snap).toMatchObject({ phase: 'partial', terminalReason: 'planner-complete' });
   });
 
@@ -290,8 +290,8 @@ describe('glass single-pane refusal and REPAIR advertisement guard', () => {
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: service,
-        glassRelight: true,
-        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text', scoreKind: 'detector-confidence' }] }],
+        glassRelight: true as const,
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
         generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
       })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
@@ -402,7 +402,7 @@ describe('repeated consecutive region turn cap', () => {
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: null,
-        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text', scoreKind: 'detector-confidence' }] }],
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
       })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
@@ -531,7 +531,7 @@ describe('namedContinuation strategy-repeat guard, refusalGuard, and deferred re
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: null,
-        namedContinuation: true,
+        namedContinuation: true as const,
       })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
@@ -631,10 +631,13 @@ describe('namedContinuation strategy-repeat guard, refusalGuard, and deferred re
     expect(snap.summary).toContain('Further add_contact_shadow tweaks cannot eliminate');
   });
 
-  it('keeps refusalGuard active under namedContinuation so repeated pre-dispatch refusals disable image-edit', async () => {
+  it('keeps refusalGuard active under namedContinuation so repeated pre-dispatch refusals across changing scopes disable image-edit', async () => {
     const source: GeneralImageAsset = { id: 'source', name: 'caption.png', role: 'source', ...solidPixels(235, 235, 235) };
     const mask = alphaMaskAsset('mask', rectMaskAlpha([{ x: 2, y: 2, w: 6, h: 4 }]));
+    const regionA = await makeRegion('region-a', 'task-named-refusal', source, rectMaskAlpha([{ x: 2, y: 2, w: 4, h: 4 }]));
+    const regionB = await makeRegion('region-b', 'task-named-refusal', source, rectMaskAlpha([{ x: 4, y: 2, w: 4, h: 4 }]));
     const plannerRequests: GeneralImageModelRequest[] = [];
+    let regionSeq = 0;
     const service = { provider: 'openai' as const, model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 500_000, executionRevision: 'fixed' };
 
     const worker: GeneralImageWorkerPort = {
@@ -647,19 +650,29 @@ describe('namedContinuation strategy-repeat guard, refusalGuard, and deferred re
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: service,
-        namedContinuation: true,
+        namedContinuation: true as const,
+        regionCapabilities: [{ modelId: 'sam3.1-multiplex', checkpointSha256: 'a'.repeat(64), scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }] }],
         generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
       })),
       propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
         if (request.role === 'planner') {
           plannerRequests.push(request);
-          if (request.imageServicesAllowed && plannerRequests.length <= 6) {
+          const turn = plannerRequests.length;
+          // Alternate image-edit refusal -> new region (changes continuationScope!) -> image-edit refusal -> new region -> 3rd refusal.
+          if (turn === 1 || turn === 3 || turn === 5) {
             return generalImageTestTurn(request, {
               kind: 'image-edit',
               sourceAssetId: 'source',
               maskAssetId: 'mask',
-              prompt: `Remove caption attempt ${plannerRequests.length}.`,
-              explanation: `Try image-edit ${plannerRequests.length}.`,
+              prompt: `Remove caption attempt ${turn}.`,
+              explanation: `Try image-edit ${turn}.`,
+            });
+          }
+          if (turn === 2 || turn === 4) {
+            return generalImageTestTurn(request, {
+              kind: 'region',
+              operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: `caption-${turn}`, exemplarBox: null } },
+              explanation: `Segment caption ${turn}.`,
             });
           }
           return generalImageTestTurn(request, {
@@ -678,9 +691,13 @@ describe('namedContinuation strategy-repeat guard, refusalGuard, and deferred re
           unmetRequirementIds: ['req-1'],
         });
       }),
+      region: vi.fn(async () => ({
+        regions: [regionSeq++ === 0 ? regionA : regionB],
+        outcome: { kind: 'instances' as const, matchedCount: 1, returnedCount: 1, hasMore: false },
+      })),
       experiment: vi.fn(),
       imageEdit: vi.fn(async () => {
-        throw new GeneralImageImageServiceError('unknown', 'notSent', 'No editable strokes found.', 'overlay-strokes-unavailable');
+        throw new GeneralImageImageServiceError('unknown', 'notSent', undefined, 'overlay-strokes-unavailable');
       }),
       cancel: vi.fn(async () => undefined),
     };
@@ -702,8 +719,8 @@ describe('namedContinuation strategy-repeat guard, refusalGuard, and deferred re
     });
 
     controller.dispose();
-    // Refusal guard disables image-edit after at most 3 pre-dispatch refusals even with namedContinuation enabled.
-    expect(vi.mocked(worker.imageEdit).mock.calls.length).toBeLessThanOrEqual(3);
+    // Refusal guard tracks consecutive pre-dispatch refusals across changing continuation scopes and disables image-edit at 3.
+    expect(worker.imageEdit).toHaveBeenCalledTimes(3);
     expect(plannerRequests.at(-1)!.imageServicesAllowed).toBe(false);
   });
 

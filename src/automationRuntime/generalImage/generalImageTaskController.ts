@@ -5241,8 +5241,8 @@ export function createGeneralImageTaskController(
         }
       }
       if (proposal.kind === 'region') {
-        if (regionTurnCapped()) {
-          feedback = 'Two consecutive region turns already retained usable regions; run a bounded edit (Python experiment, multi-plan, or image-edit) using your existing regions before requesting more segmentation.';
+        if (regionTurnCapped() && proposal.operation.kind !== 'derive') {
+          feedback = 'Two consecutive segmentation turns already retained usable regions; run a bounded edit (Python experiment, multi-plan, or image-edit) using your existing regions before requesting more segmentation.';
           continue;
         }
         if (worker.region === undefined || view.experiments >= GENERAL_IMAGE_LIMITS.maxExperiments || regionState.operations >= GENERAL_IMAGE_REGION_LIMITS.maxRegionOperations) {
@@ -5347,7 +5347,7 @@ export function createGeneralImageTaskController(
           }
           localizationFailures = 0; routineTriageStreak = 0;
           if (routingReason === 'localization-no-progress') routingReason = 'routine';
-          consecutiveRegionTurns += 1;
+          if (proposal.operation.kind !== 'derive') consecutiveRegionTurns += 1;
           regionPreviews = preparedPreviews;
           regionState = addGeneralImageTaskRegions(regionState, admittedRegions, current?.input);
           // Record regions whose segmentation class resolved to a person by the segmentation tool's detector output,
@@ -6424,7 +6424,7 @@ export function createGeneralImageTaskController(
         }
         if (singlePaneCrop && !prepareGeneralImageSinglePanePixels(sendEffectiveMask)) {
           singlePaneImageEditDisabled = true;
-          const singlePaneReason = 'Single-pane glass fallback cannot cover a multi-pane or oversized mask; paid image editing is hidden for this turn. Continue on device or finish.';
+          const singlePaneReason = 'Use one original-source cubby mask for the glass contents fallback; a multi-pane or oversized mask exceeds the single-pane fallback limit, so paid image editing is hidden for this turn. Continue on device or finish.';
           journal('failure', singlePaneReason);
           refuseContinuation(singlePaneReason);
           continue;
