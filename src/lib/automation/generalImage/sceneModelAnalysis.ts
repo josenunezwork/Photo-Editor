@@ -1,14 +1,13 @@
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { labelComponents } from '@/lib/marketplace/morphology';
+import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { proposeStraighten } from '@/tools/autoStraighten';
+import { computeHolesOf } from './matteExpr';
 
 type SceneTiltAxis = 'vertical' | 'horizontal';
 import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES } from './operationRegistry';
 import {
   SCENE_MODEL_GRID,
   type SceneGeometry,
-  type SceneLightDirection,
-  type SceneLightingEstimate,
   type SceneNormalizedBox,
   type ScenePart,
   type ScenePartBounds,
@@ -490,126 +489,6 @@ export function measureSceneGeometry(
   });
 }
 
-function azimuthToDirection(azimuthDeg: number, confidence: number): SceneLightDirection {
-  if (confidence < 0.15) return 'ambient';
-  // Image coordinates: +x right (0 deg), -y top (+90 deg), -x left (±180 deg), +y bottom (-90 deg).
-  const norm = ((azimuthDeg % 360) + 360) % 360;
-  if (norm >= 337.5 || norm < 22.5) return 'right';
-  if (norm < 67.5) return 'top-right';
-  if (norm < 112.5) return 'top';
-  if (norm < 157.5) return 'top-left';
-  if (norm < 202.5) return 'left';
-  if (norm < 247.5) return 'bottom-left';
-  if (norm < 292.5) return 'bottom';
-  return 'bottom-right';
-}
-
-function maskCentroid(mask: Uint8Array, width: number, height: number): { x: number; y: number; count: number } | null {
-  let sx = 0, sy = 0, count = 0;
-  for (let y = 0; y < height; y++) {
-    const row = y * width;
-    for (let x = 0; x < width; x++) {
-      if (mask[row + x]! < 64) continue;
-      sx += x;
-      sy += y;
-      count++;
-    }
-  }
-  return count >= 16 ? { x: sx / count, y: sy / count, count } : null;
-}
-
-/**
- * Estimates scene light direction from separated cast-shadow offset and subject luminance gradients.
- * Pure on-device geometry/shading cue suitable for composite grounding and planner context.
- */
-export function estimateSceneLighting(
-  source: RgbaImage,
-  productMask: Uint8Array | null,
-  castShadowMask: Uint8Array | null,
-): SceneLightingEstimate {
-  const { width, height, data } = source;
-  let shadowVx = 0, shadowVy = 0, shadowConf = 0;
-  if (productMask && castShadowMask) {
-    const pCenter = maskCentroid(productMask, width, height);
-    const sCenter = maskCentroid(castShadowMask, width, height);
-    if (pCenter && sCenter) {
-      // Light sits opposite the cast shadow relative to the subject.
-      const dx = pCenter.x - sCenter.x;
-      const dy = -(pCenter.y - sCenter.y); // flip y so +y is upward
-      const dist = Math.hypot(dx, dy);
-      if (dist >= 4) {
-        shadowVx = dx / dist;
-        shadowVy = dy / dist;
-        shadowConf = Math.min(0.92, Math.max(0.35, dist / (Math.min(width, height) * 0.25)));
-      }
-    }
-  }
-
-  // Estimate luminance gradient across the subject (or full image if no subject matte).
-  const stride = Math.max(1, Math.floor(Math.max(width, height) / 256));
-  let sumX = 0, sumY = 0, sumL = 0, cnt = 0;
-  for (let y = 0; y < height; y += stride) {
-    const row = y * width;
-    for (let x = 0; x < width; x += stride) {
-      const idx = row + x;
-      if (productMask && productMask[idx]! < 128) continue;
-      const p = idx * 4;
-      if (data[p + 3]! < 128) continue;
-      const l = 0.2126 * data[p]! + 0.7152 * data[p + 1]! + 0.0722 * data[p + 2]!;
-      sumX += x; sumY += y; sumL += l; cnt++;
-    }
-  }
-  let gradVx = 0, gradVy = 0, gradConf = 0;
-  if (cnt >= 32) {
-    const mx = sumX / cnt, my = sumY / cnt, ml = sumL / cnt;
-    let covXL = 0, covYL = 0, varX = 0, varY = 0, varL = 0;
-    for (let y = 0; y < height; y += stride) {
-      const row = y * width;
-      for (let x = 0; x < width; x += stride) {
-        const idx = row + x;
-        if (productMask && productMask[idx]! < 128) continue;
-        const p = idx * 4;
-        if (data[p + 3]! < 128) continue;
-        const l = 0.2126 * data[p]! + 0.7152 * data[p + 1]! + 0.0722 * data[p + 2]!;
-        const dx = x - mx, dy = -(y - my), dl = l - ml;
-        covXL += dx * dl;
-        covYL += dy * dl;
-        varX += dx * dx;
-        varY += dy * dy;
-        varL += dl * dl;
-      }
-    }
-    const rx = varX > 1e-3 && varL > 1e-3 ? covXL / Math.sqrt(varX * varL) : 0;
-    const ry = varY > 1e-3 && varL > 1e-3 ? covYL / Math.sqrt(varY * varL) : 0;
-    const mag = Math.hypot(rx, ry);
-    if (mag >= 0.08) {
-      gradVx = rx / mag;
-      gradVy = ry / mag;
-      gradConf = Math.min(0.7, mag * 1.4);
-    }
-  }
-
-  if (shadowConf === 0 && gradConf === 0) {
-    return Object.freeze({ direction: 'ambient', azimuthDegrees: null, elevation: 'ambient', confidence: 0.2, basis: 'none' });
-  }
-  const vx = shadowVx * shadowConf * 1.6 + gradVx * gradConf;
-  const vy = shadowVy * shadowConf * 1.6 + gradVy * gradConf;
-  const norm = Math.hypot(vx, vy);
-  if (norm < 1e-4) {
-    return Object.freeze({ direction: 'ambient', azimuthDegrees: null, elevation: 'ambient', confidence: 0.2, basis: 'none' });
-  }
-  const azimuthDegrees = Math.round(Math.atan2(vy, vx) * 180 / Math.PI);
-  const confidence = Math.round(Math.min(0.95, Math.max(shadowConf, gradConf)) * 1000) / 1000;
-  const direction = azimuthToDirection(azimuthDegrees, confidence);
-  const basis: SceneLightingEstimate['basis'] = shadowConf > 0 && gradConf > 0 ? 'combined'
-    : shadowConf > 0 ? 'cast-shadow' : 'shading-gradient';
-  const elevation: SceneLightingEstimate['elevation'] = direction === 'top' || direction === 'top-left' || direction === 'top-right'
-    ? (Math.abs(vy / norm) > 0.8 ? 'overhead' : 'angled')
-    : direction === 'left' || direction === 'right' ? 'side'
-    : direction === 'ambient' ? 'ambient' : 'angled';
-  return Object.freeze({ direction, azimuthDegrees, elevation, confidence, basis });
-}
-
 function boxesOverlap(a: ScenePixelBox, b: ScenePixelBox, pad = 0): boolean {
   return a.x - pad < b.x + b.width && a.x + a.width + pad > b.x
     && a.y - pad < b.y + b.height && a.y + a.height + pad > b.y;
@@ -952,4 +831,258 @@ export function refineMaskToNativeRoi(
     return refined;
   }
   return out;
+}
+
+/**
+ * Classical `auto-hardware` detector inside an enclosing part mask: finds neutral metallic handles,
+ * chrome trims, dark recesses, and bright specular hardware fittings while leaving chromatic painted
+ * surfaces untouched.
+ */
+export function extractAutoHardwareMask(source: RgbaImage, insideMask: Uint8Array): Uint8Array | null {
+  const { width, height, data } = source;
+  const n = width * height;
+  if (insideMask.length !== n) return null;
+  const sats: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (insideMask[i]! < 128) continue;
+    const o = i * 4;
+    if (data[o + 3]! < 128) continue;
+    const r = data[o]!, g = data[o + 1]!, b = data[o + 2]!;
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    if ((luma > 236 && maxC - minC < 14) || luma < 28) continue;
+    sats.push((maxC - minC) / Math.max(1, maxC));
+  }
+  if (sats.length < 32) return null;
+  sats.sort((a, b) => a - b);
+  const medSat = sats[Math.floor(sats.length * 0.5)]!;
+  const isChromatic = medSat >= 0.14;
+  const raw = new Uint8Array(n);
+  let hits = 0;
+  for (let i = 0; i < n; i++) {
+    if (insideMask[i]! < 128) continue;
+    const o = i * 4;
+    if (data[o + 3]! < 128) continue;
+    const r = data[o]!, g = data[o + 1]!, b = data[o + 2]!;
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const sat = (maxC - minC) / Math.max(1, maxC);
+    const isHole = luma > 236 && maxC - minC < 14;
+    const isDark = luma < 28;
+    const isNeutralRim = isChromatic && sat < medSat * 0.35 && luma > 120;
+    if (isHole || isDark || isNeutralRim) {
+      raw[i] = 255;
+      hits++;
+    }
+  }
+  return hits >= 8 && hits < n * 0.85 ? raw : null;
+}
+
+/**
+ * Extracts interior background holes enclosed within a part silhouette: combines topological holes
+ * of the mask (`computeHolesOf`) with enclosed studio-white pockets on non-white surfaces.
+ */
+export function extractInteriorHolesMask(
+  source: RgbaImage,
+  insideMask: Uint8Array,
+  backdropRgb: readonly [number, number, number] | null,
+): Uint8Array | null {
+  const { width, height, data } = source;
+  const n = width * height;
+  if (insideMask.length !== n) return null;
+
+  const holes = computeHolesOf(insideMask, width, height);
+  let count = 0;
+  for (let i = 0; i < n; i++) if (holes[i]! >= 128) count++;
+
+  // On studio-white backdrops with a non-white subject, also detect enclosed studio-white cutouts
+  // whose pixels were absorbed by a tight convex or dilated subject silhouette.
+  const isWhiteBackdrop = backdropRgb !== null
+    && Math.min(backdropRgb[0], backdropRgb[1], backdropRgb[2]) >= 225
+    && Math.max(backdropRgb[0], backdropRgb[1], backdropRgb[2]) - Math.min(backdropRgb[0], backdropRgb[1], backdropRgb[2]) <= 18;
+  if (isWhiteBackdrop) {
+    let sumL = 0;
+    let inCount = 0;
+    for (let i = 0; i < n; i++) {
+      if (insideMask[i]! < 128) continue;
+      const o = i * 4;
+      sumL += 0.2126 * data[o]! + 0.7152 * data[o + 1]! + 0.0722 * data[o + 2]!;
+      inCount++;
+    }
+    const meanSubjectLuma = inCount > 0 ? sumL / inCount : 255;
+    if (meanSubjectLuma < 220) {
+      const nonWhite = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        if (insideMask[i]! < 128) continue;
+        const o = i * 4;
+        const r = data[o]!, g = data[o + 1]!, b = data[o + 2]!;
+        const isWhitePx = Math.min(r, g, b) >= 232 && Math.max(r, g, b) - Math.min(r, g, b) <= 14;
+        if (!isWhitePx) nonWhite[i] = 255;
+      }
+      const whiteHoles = computeHolesOf(nonWhite, width, height);
+      for (let i = 0; i < n; i++) {
+        if (whiteHoles[i]! >= 128 && insideMask[i]! >= 128 && holes[i]! < 128) {
+          holes[i] = 255;
+          count++;
+        }
+      }
+    }
+  }
+  return count >= 8 ? holes : null;
+}
+
+/**
+ * Extracts detached non-backdrop marks/captions sitting in a plain studio margin clear of the product
+ * (and clear of already-detected corner marks), returning tight component masks rather than rectangles.
+ */
+export function extractDetachedMarginMarks(
+  source: RgbaImage,
+  productMask: Uint8Array,
+  backdropRgb: readonly [number, number, number],
+  excludeMask?: Uint8Array | null,
+): readonly Readonly<{ mask: Uint8Array; bounds: ScenePixelBox }>[] {
+  const { width, height, data } = source;
+  const n = width * height;
+  if (productMask.length !== n) return [];
+
+  const prodBin = Uint8Array.from(productMask, v => (v >= 128 ? 1 : 0));
+  const guardedProd = dilate(prodBin, width, height, 4);
+  const detached = new Uint8Array(n);
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    if (guardedProd[i] || (excludeMask && excludeMask[i]! >= 128)) continue;
+    const o = i * 4;
+    if (data[o + 3]! < 128) continue;
+    const d = Math.max(
+      Math.abs(data[o]! - backdropRgb[0]),
+      Math.abs(data[o + 1]! - backdropRgb[1]),
+      Math.abs(data[o + 2]! - backdropRgb[2]),
+    );
+    if (d >= 20) {
+      detached[i] = 1;
+      total++;
+    }
+  }
+  if (total < 6 || total > n * 0.25) return [];
+
+  // Group nearby detached strokes/letters (e.g. a margin caption line) via 4 px dilation before labelling.
+  const grouped = dilate(detached, width, height, 4);
+  const { components, labels } = labelComponents(grouped, width, height, 8);
+  const significant = components
+    .filter(c => c.pixels >= 16)
+    .sort((a, b) => b.pixels - a.pixels)
+    .slice(0, 6);
+
+  const results: { readonly mask: Uint8Array; readonly bounds: ScenePixelBox }[] = [];
+  for (const comp of significant) {
+    const compBin = new Uint8Array(n);
+    let fgCount = 0;
+    for (let i = 0; i < n; i++) {
+      if (labels[i] === comp.id && detached[i]) {
+        compBin[i] = 1;
+        fgCount++;
+      }
+    }
+    if (fgCount < 6) continue;
+    const padded = dilate(compBin, width, height, 2);
+    const mask = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      if (padded[i] && !guardedProd[i]) mask[i] = 255;
+    }
+    const bounds = maskBoundingBox(mask, width, height, 128);
+    if (bounds) results.push(Object.freeze({ mask, bounds }));
+  }
+  return Object.freeze(results);
+}
+
+/**
+ * Detector-seeded mark/stroke segmentation using a `near` seed box without ever rasterising a rectangle.
+ * Compares pixels inside the seed box against its immediate surround ring to isolate foreground marks,
+ * captions, specks, or translucent strokes; returns null if no foreground contrast exists.
+ */
+export function extractSurroundContrastMarkMask(
+  source: RgbaImage,
+  seedBox: ScenePixelBox,
+): { readonly mask: Uint8Array; readonly bounds: ScenePixelBox } | null {
+  const { width, height, data } = source;
+  const x0 = Math.max(0, seedBox.x);
+  const y0 = Math.max(0, seedBox.y);
+  const x1 = Math.min(width, seedBox.x + seedBox.width);
+  const y1 = Math.min(height, seedBox.y + seedBox.height);
+  if (x1 - x0 < 3 || y1 - y0 < 3) return null;
+
+  const comp = extractMarkComponentMask(source, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, 14);
+  if (comp) return comp;
+
+  // Fallback for faint specks or translucent marks: compare against median surround ring with adaptive threshold.
+  const ringPad = Math.max(8, Math.min(20, Math.round(Math.min(x1 - x0, y1 - y0) * 0.25)));
+  const rx0 = Math.max(0, x0 - ringPad);
+  const ry0 = Math.max(0, y0 - ringPad);
+  const rx1 = Math.min(width, x1 + ringPad);
+  const ry1 = Math.min(height, y1 + ringPad);
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  for (let y = ry0; y < ry1; y++) {
+    const row = y * width;
+    for (let x = rx0; x < rx1; x++) {
+      if (x >= x0 && x < x1 && y >= y0 && y < y1) continue;
+      const o = (row + x) * 4;
+      if (data[o + 3]! < 128) continue;
+      rs.push(data[o]!);
+      gs.push(data[o + 1]!);
+      bs.push(data[o + 2]!);
+    }
+  }
+  if (rs.length < 16) return null;
+  rs.sort((a, b) => a - b);
+  gs.sort((a, b) => a - b);
+  bs.sort((a, b) => a - b);
+  const mid = Math.floor(rs.length / 2);
+  const p90 = Math.min(rs.length - 1, Math.floor(rs.length * 0.9));
+  const p10 = Math.floor(rs.length * 0.1);
+  const mr = rs[mid]!, mg = gs[mid]!, mb = bs[mid]!;
+  const spread = Math.max(rs[p90]! - rs[p10]!, gs[p90]! - gs[p10]!, bs[p90]! - bs[p10]!);
+  const threshold = Math.max(8, Math.min(36, Math.round(spread * 0.65 + 8)));
+
+  const bw = x1 - x0;
+  const bh = y1 - y0;
+  const local = new Uint8Array(bw * bh);
+  let fgCount = 0;
+  for (let y = y0; y < y1; y++) {
+    const row = y * width;
+    const lrow = (y - y0) * bw;
+    for (let x = x0; x < x1; x++) {
+      const o = (row + x) * 4;
+      if (data[o + 3]! < 128) continue;
+      const diff = Math.max(Math.abs(data[o]! - mr), Math.abs(data[o + 1]! - mg), Math.abs(data[o + 2]! - mb));
+      if (diff >= threshold) {
+        local[lrow + (x - x0)] = 1;
+        fgCount++;
+      }
+    }
+  }
+  if (fgCount < 4) return null;
+
+  const mask = new Uint8Array(width * height);
+  for (let ly = 0; ly < bh; ly++) {
+    for (let lx = 0; lx < bw; lx++) {
+      if (!local[ly * bw + lx]) continue;
+      const gx = x0 + lx;
+      const gy = y0 + ly;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = gy + dy;
+        if (ny < y0 || ny >= y1) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = gx + dx;
+          if (nx < x0 || nx >= x1) continue;
+          mask[ny * width + nx] = 255;
+        }
+      }
+    }
+  }
+  const bounds = maskBoundingBox(mask, width, height, 128);
+  return bounds ? { mask, bounds } : null;
 }

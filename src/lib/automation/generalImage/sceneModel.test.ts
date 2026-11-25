@@ -19,6 +19,9 @@ function makeStudioPhoto(options: {
   bg?: readonly [number, number, number];
   product?: readonly [number, number, number];
   cornerMark?: 'bottom-right' | 'top-left' | null;
+  marginCaption?: boolean;
+  interiorHole?: boolean;
+  hardware?: boolean;
   castShadow?: boolean;
   periodicVents?: boolean;
 } = {}) {
@@ -33,7 +36,6 @@ function makeStudioPhoto(options: {
     data[i * 4 + 2] = bg[2];
     data[i * 4 + 3] = 255;
   }
-  // Centered product box with gentle top-left shading gradient.
   const px0 = Math.round(width * 0.28);
   const px1 = Math.round(width * 0.72);
   const py0 = Math.round(height * 0.22);
@@ -49,8 +51,31 @@ function makeStudioPhoto(options: {
       data[idx + 3] = 255;
     }
   }
+  if (options.interiorHole) {
+    // Enclosed white cutout hole inside the product silhouette.
+    for (let y = py0 + 18; y < py0 + 34; y++) {
+      for (let x = px0 + 22; x < px0 + 42; x++) {
+        const idx = (y * width + x) * 4;
+        data[idx] = bg[0];
+        data[idx + 1] = bg[1];
+        data[idx + 2] = bg[2];
+        data[idx + 3] = 255;
+      }
+    }
+  }
+  if (options.hardware) {
+    // Neutral bright silver handle fitting inside the coloured product.
+    for (let y = py0 + 38; y < py0 + 52; y++) {
+      for (let x = px0 + 26; x < px0 + 40; x++) {
+        const idx = (y * width + x) * 4;
+        data[idx] = 196;
+        data[idx + 1] = 196;
+        data[idx + 2] = 198;
+        data[idx + 3] = 255;
+      }
+    }
+  }
   if (options.castShadow) {
-    // Cast shadow extending to the right and slightly down from the product base.
     for (let y = py1 - 12; y < Math.min(height - 4, py1 + 14); y++) {
       for (let x = px1; x < Math.min(width - 6, px1 + 26); x++) {
         const idx = (y * width + x) * 4;
@@ -82,6 +107,18 @@ function makeStudioPhoto(options: {
       }
     }
   }
+  if (options.marginCaption) {
+    // Centered dark caption in the top studio margin, clear of the outer border band and product.
+    for (let y = 12; y < 20; y++) {
+      for (let x = 62; x < 98; x++) {
+        const idx = (y * width + x) * 4;
+        data[idx] = 24;
+        data[idx + 1] = 24;
+        data[idx + 2] = 24;
+        data[idx + 3] = 255;
+      }
+    }
+  }
   const pixels = encodeGeneralImagePixels(width, height, data)!;
   return { pixels, data, width, height };
 }
@@ -94,7 +131,6 @@ function makeTiltedVerticalsWithPerspectiveHorizontals(width = 200, height = 200
     data[i * 4 + 2] = 210;
     data[i * 4 + 3] = 255;
   }
-  // Draw plumb vertical locker doors (0 degrees) and sloped perspective horizontal ceiling/floor lines (+3 deg).
   for (const vx of [40, 80, 120, 160]) {
     for (let y = 16; y < height - 16; y++) {
       for (let dx = -1; dx <= 1; dx++) {
@@ -117,8 +153,8 @@ function makeTiltedVerticalsWithPerspectiveHorizontals(width = 200, height = 200
   return encodeGeneralImagePixels(width, height, data)!;
 }
 
-describe('SceneModel (Tier-0, Tier-1, cache, gates, and description)', () => {
-  it('builds Tier-0 parts, surface descriptors, lighting, relations, and native masks lazily', () => {
+describe('SceneModel (Tier-0 numbering, PartAtlas, PartQuery grounding, cache, and description)', () => {
+  it('builds numbered Tier-0 parts, holes, margin marks, relations, and lazy native ROI masks', () => {
     const cornerPixels = operationTestPhoto(true);
     const cornerScene = buildTier0SceneModel({
       pixels: cornerPixels,
@@ -128,18 +164,19 @@ describe('SceneModel (Tier-0, Tier-1, cache, gates, and description)', () => {
     expect(cornerScene.version).toBe(SCENE_MODEL_VERSION);
     expect(cornerScene.tierState.tier0Complete).toBe(true);
     expect(cornerScene.geometry.backdrop).toBe('plain');
-    expect(cornerScene.hasPart('product')).toBe(true);
-    expect(cornerScene.hasPart('backdrop')).toBe(true);
+    expect(cornerScene.getPartByPick(1)?.name).toBe('product');
+    expect(cornerScene.getPartByPick(2)?.name).toBe('backdrop');
+    expect(cornerScene.getPickForPart('product')).toBe(1);
     expect(cornerScene.hasPart('corner-mark:bottom-right')).toBe(true);
     expect(cornerScene.getCornerRepair('bottom-right')).not.toBeNull();
     expect(cornerScene.getFrameFacts()).not.toBeNull();
     expect(cornerScene.listRelations('corner-mark:bottom-right').length).toBeGreaterThan(0);
 
-    // Verify lazy native ROI mask resolution scales cleanly to native grid without upfront 12MP allocation.
+    // Lazy native ROI mask resolution scales cleanly to native grid without upfront 12MP allocation.
     const product = cornerScene.getPart('product')!;
     expect(product.mask.retainedBytes).toBe(cornerPixels.width * cornerPixels.height);
     const nb = product.bounds.native;
-    const roiMask = cornerScene.resolvePartMask('product', cornerScene.geometry.native, {
+    const roiMask = cornerScene.resolvePartMask({ pick: 1 }, cornerScene.geometry.native, {
       x: nb.x + Math.floor(nb.width / 4),
       y: nb.y + Math.floor(nb.height / 4),
       width: 64,
@@ -149,22 +186,82 @@ describe('SceneModel (Tier-0, Tier-1, cache, gates, and description)', () => {
     expect(roiMask!.length).toBe(64 * 64);
     expect(roiMask!.some(v => v >= 200)).toBe(true);
 
-    // Compact description round-trips strictly through protocol parser.
+    // Compact description includes stable 1-based pick numbers and round-trips through strict parser.
     const desc = cornerScene.toCompactDescription();
+    expect(desc.parts[0]?.pick).toBe(1);
     const parsed = parseSceneModelDescription(JSON.parse(JSON.stringify(desc)));
     expect(parsed).toEqual(desc);
     const summary = formatSceneModelSummary(desc);
-    expect(summary).toContain('product [product]');
+    expect(summary).toContain('#1 product [product]');
     expect(summary).toContain('corner-mark:bottom-right [logo]');
 
-    // Verify cast shadow + shading light direction estimation.
-    const shadedPhoto = makeStudioPhoto({ castShadow: true });
-    const shadedScene = buildTier0SceneModel({
-      pixels: shadedPhoto.pixels,
-      nativeSize: { width: 1600, height: 1600 },
-      documentRevision: 'doc-rev-1',
+    // Tier-0 detects interior holes and detached studio-margin captions.
+    const richPhoto = makeStudioPhoto({ interiorHole: true, marginCaption: true });
+    const richScene = buildTier0SceneModel({
+      pixels: richPhoto.pixels,
+      nativeSize: { width: richPhoto.width, height: richPhoto.height },
+      documentRevision: 'doc-rich',
     })!;
-    expect(['left', 'top-left', 'top']).toContain(shadedScene.lighting.direction);
+    expect(richScene.hasPart('holes:product')).toBe(true);
+    expect(richScene.hasPart('margin-mark:0')).toBe(true);
+  });
+
+  it('grounds PartQuery kinds (auto-hardware, interior-holes, mark-stroke without box rasterisation, find + within)', async () => {
+    const photo = makeStudioPhoto({ interiorHole: true, hardware: true, marginCaption: true });
+    const scene = buildTier0SceneModel({
+      pixels: photo.pixels,
+      nativeSize: { width: photo.width, height: photo.height },
+      documentRevision: 'doc-ground',
+    })!;
+
+    const hw = await scene.groundPartQuery('hw_fit', { kind: 'auto-hardware', inside: { pick: 1 } });
+    expect(hw.status).toBe('resolved');
+    if (hw.status === 'resolved') {
+      const m = hw.parts[0]!.mask.resolveWorkingMask();
+      expect(m[(Math.round(photo.height * 0.22) + 44) * photo.width + Math.round(photo.width * 0.28) + 32]).toBe(255);
+    }
+
+    const holes = await scene.groundPartQuery('cutout_holes', { kind: 'interior-holes', inside: { pick: 1 } });
+    expect(holes.status).toBe('resolved');
+
+    // mark-stroke seeded on an empty flat backdrop returns missing — NEVER rasterises a rectangle.
+    const emptyMark = await scene.groundPartQuery('no_mark', {
+      kind: 'mark-stroke',
+      near: { left: 200, top: 8000, right: 1400, bottom: 9400 },
+    });
+    expect(emptyMark.status).toBe('missing');
+
+    // mark-stroke seeded around the real margin caption extracts the tight caption pixels.
+    const realMark = await scene.groundPartQuery('top_caption', {
+      kind: 'mark-stroke',
+      near: { left: 3200, top: 450, right: 6800, bottom: 1650 },
+    });
+    expect(realMark.status).toBe('resolved');
+    if (realMark.status === 'resolved') {
+      const m = realMark.parts[0]!.mask.resolveWorkingMask();
+      expect(m[16 * photo.width + 80]).toBe(255);
+      // Corner of the seed box outside the caption stays 0 (not a rasterised rectangle).
+      expect(m[8 * photo.width + 54]).toBe(0);
+    }
+
+    // derive supports ring and holes-of.
+    const ringParts = await scene.ensurePart({
+      kind: 'derive',
+      name: 'product_ring',
+      partKind: 'custom',
+      operation: 'ring',
+      sourceParts: ['product'],
+      radiusPx: 3,
+    });
+    expect(ringParts).toHaveLength(1);
+    const holesDerived = await scene.ensurePart({
+      kind: 'derive',
+      name: 'product_holes',
+      partKind: 'interior-hole',
+      operation: 'holes-of',
+      sourceParts: ['product'],
+    });
+    expect(holesDerived).toHaveLength(1);
   });
 
   it('detects periodic surfaces (vents/louvers) deterministically', () => {
@@ -230,10 +327,9 @@ describe('SceneModel (Tier-0, Tier-1, cache, gates, and description)', () => {
       tools: { segmentText, countGlassPanes },
     })!;
     await s1.ensurePart({ kind: 'sam-text', name: 'product:handle', partKind: 'product-subpart', text: 'metal handle' });
-    await s1.ensurePart({ kind: 'people-and-products', productPrompts: [] });
+    await s1.groundPartQuery('people_guard', { kind: 'auto-people' });
     await s1.ensurePart({ kind: 'glass-panes' });
 
-    // Second turn on the same revision hits the cache and reuses Tier-1 parts without calling SAM again.
     const s2 = getOrBuildSceneModel(cache, {
       pixels: photo.pixels,
       nativeSize: { width: photo.width, height: photo.height },
@@ -242,18 +338,19 @@ describe('SceneModel (Tier-0, Tier-1, cache, gates, and description)', () => {
     expect(s2).toBe(s1);
     await s2.ensurePart({ kind: 'sam-text', name: 'product:handle', partKind: 'product-subpart', text: 'metal handle' });
     await s2.ensurePart({ kind: 'glass-panes' });
-    expect(segmentText).toHaveBeenCalledTimes(2); // 1 handle + 1 person
+    expect(segmentText).toHaveBeenCalledTimes(2);
     expect(countGlassPanes).toHaveBeenCalledTimes(1);
     expect(s2.tierState.glassPaneCount).toBe(4);
     expect(s2.hasPart('glass-pane:bank')).toBe(true);
     expect(s2.hasPart('person:0')).toBe(true);
-
-    // Gates query pixel ownership directly from SceneModel; people are never exempted by targetParts.
+    expect(s2.hasPart('people_guard')).toBe(true);
     expect(s2.partAtPixel(20, 50)?.name).toBe('person:0');
-    expect(s2.partAtPixel(60, 60)?.name).toBe('glass-pane:0');
-    const gate = s2.ownershipForGate({ targetParts: ['product', 'person:0'] });
-    expect(gate.protectedPersonMasks.length).toBe(1);
-    expect(gate.protectedProductMasks.length).toBe(0); // product is targeted
+
+    // PartAtlas exposes every numbered pick and named part.
+    const atlas = s2.toPartAtlas();
+    expect(atlas.listPicks().length).toBeGreaterThanOrEqual(4);
+    expect(atlas.listParts()).toContain('people_guard');
+    expect(atlas.isReliable({ part: 'people_guard' })).toBe(true);
 
     // Part crops extract bounded preview images anchored to named parts.
     const crop = s2.extractPartCrop('product:handle');
@@ -261,7 +358,6 @@ describe('SceneModel (Tier-0, Tier-1, cache, gates, and description)', () => {
     expect(crop!.crop).toBeDefined();
     expect(crop!.crop!.width).toBeLessThan(photo.width);
 
-    // New document revision creates a fresh SceneModel.
     const s3 = getOrBuildSceneModel(cache, {
       pixels: photo.pixels,
       nativeSize: { width: photo.width, height: photo.height },
