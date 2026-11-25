@@ -46,16 +46,29 @@ describe('GeneralImageLayerProgramPanel', () => {
     };
     const verdict: Verdict = { state: 'look', doubts: [doubt] };
     const onFocus = vi.fn();
+    const onRepair = vi.fn();
 
-    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} onFocusDoubtBox={onFocus} />);
+    render(
+      <GeneralImageLayerProgramPanel
+        program={sampleProgram}
+        verdict={verdict}
+        onFocusDoubtBox={onFocus}
+        onRepairDoubt={onRepair}
+      />,
+    );
 
     expect(screen.getByText(COPY.verdictLook)).toBeTruthy();
+    expect(screen.getByText(COPY.lookExplanation)).toBeTruthy();
     expect(screen.getByText(COPY.doubtsHeading)).toBeTruthy();
     expect(screen.getByText(doubt.note)).toBeTruthy();
 
     const focusBtn = screen.getByRole('button', { name: `${COPY.doubtLocationCue(1)}: ${doubt.note}` });
     fireEvent.click(focusBtn);
     expect(onFocus).toHaveBeenCalledWith(doubt.box, doubt);
+
+    const repairBtn = screen.getByRole('button', { name: `${COPY.repairDoubtAction}: ${doubt.note}` });
+    fireEvent.click(repairBtn);
+    expect(onRepair).toHaveBeenCalledWith(doubt);
   });
 
   it('renders zero-token steering controls and dispatches ProgramSteerEdit on slider changes', () => {

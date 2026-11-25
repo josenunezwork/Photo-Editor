@@ -1833,6 +1833,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                     ? null
                     : { box, note: doubt.note, candidateId: selected?.id ?? null }
                 ))}
+                onRepairDoubt={doubt => {
+                  setFocusedDoubt(null);
+                  void state.controller?.repairLayerProgramDoubt?.(doubt);
+                }}
+                repairDisabled={loadingAsset || pairing || starting || !!view.transitionPending || ACTIVE.has(view.phase) || view.phase === 'published'}
                 onSteer={edit => {
                   setFocusedDoubt(null);
                   void state.controller?.steerLayerProgram?.(edit);

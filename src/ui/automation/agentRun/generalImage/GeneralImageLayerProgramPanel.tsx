@@ -13,6 +13,8 @@ export interface GeneralImageLayerProgramPanelProps {
   readonly checking?: boolean;
   readonly focusedDoubtBox?: NormRect | null;
   readonly onFocusDoubtBox?: (box: NormRect, doubt: Doubt) => void;
+  readonly onRepairDoubt?: (doubt: Doubt) => void;
+  readonly repairDisabled?: boolean;
   readonly onSteer?: (edit: ProgramSteerEdit) => void;
   readonly steeringDisabled?: boolean;
 }
@@ -81,6 +83,8 @@ export function GeneralImageLayerProgramPanel({
   checking,
   focusedDoubtBox,
   onFocusDoubtBox,
+  onRepairDoubt,
+  repairDisabled,
   onSteer,
   steeringDisabled,
 }: GeneralImageLayerProgramPanelProps) {
@@ -145,28 +149,47 @@ export function GeneralImageLayerProgramPanel({
           className="grid gap-1.5 border-t border-border pt-2"
         >
           <p className="text-[11px] font-medium text-secondary">{COPY.doubtsHeading}</p>
+          {verdict?.state === 'look' ? (
+            <p data-general-image-look-explanation="true" className="text-[11px] leading-4 text-secondary">
+              {COPY.lookExplanation}
+            </p>
+          ) : null}
           <ul className="grid gap-1.5">
             {doubts.map((doubt, index) => (
               <li
                 key={`${doubt.layerId}:${doubt.primitive}:${index}`}
                 data-general-image-doubt-item="true"
                 data-general-image-doubt-gating={doubt.gating ? 'true' : 'false'}
-                className="flex items-start justify-between gap-2 text-[12px] leading-4 text-primary"
+                className="flex flex-wrap items-start justify-between gap-2 text-[12px] leading-4 text-primary"
               >
                 <span className="min-w-0 flex-1 break-words">{doubt.note}</span>
-                {doubt.box && onFocusDoubtBox ? (
-                  <button
-                    type="button"
-                    data-general-image-doubt-box-button="true"
-                    aria-pressed={sameNormRect(focusedDoubtBox, doubt.box)}
-                    aria-label={`${COPY.doubtLocationCue(index + 1)}: ${doubt.note}`}
-                    onClick={() => onFocusDoubtBox(doubt.box!, doubt)}
-                    className="focus-ring inline-flex shrink-0 items-center gap-1 rounded border border-border bg-panel px-2 py-0.5 text-[11px] text-secondary hover:text-primary"
-                  >
-                    <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
-                    <span>{COPY.doubtLocationCue(index + 1)}</span>
-                  </button>
-                ) : null}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {doubt.box && onFocusDoubtBox ? (
+                    <button
+                      type="button"
+                      data-general-image-doubt-box-button="true"
+                      aria-pressed={sameNormRect(focusedDoubtBox, doubt.box)}
+                      aria-label={`${COPY.doubtLocationCue(index + 1)}: ${doubt.note}`}
+                      onClick={() => onFocusDoubtBox(doubt.box!, doubt)}
+                      className="focus-ring inline-flex shrink-0 items-center gap-1 rounded border border-border bg-panel px-2 py-0.5 text-[11px] text-secondary hover:text-primary"
+                    >
+                      <MapPin aria-hidden="true" className="h-3 w-3 shrink-0" />
+                      <span>{COPY.doubtLocationCue(index + 1)}</span>
+                    </button>
+                  ) : null}
+                  {onRepairDoubt && (verdict?.state === 'look' || verdict?.state === 'partial') ? (
+                    <button
+                      type="button"
+                      data-general-image-doubt-repair-button="true"
+                      aria-label={`${COPY.repairDoubtAction}: ${doubt.note}`}
+                      disabled={repairDisabled}
+                      onClick={() => onRepairDoubt(doubt)}
+                      className="focus-ring inline-flex shrink-0 items-center rounded border border-border bg-panel px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-panel-raised disabled:opacity-50"
+                    >
+                      {COPY.repairDoubtAction}
+                    </button>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>

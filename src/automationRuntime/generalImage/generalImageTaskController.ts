@@ -478,6 +478,7 @@ export function createGeneralImageTaskController(
     sceneModel: SceneModel | null;
     steerEpoch: number;
     pendingSteerDirection: string | null;
+    pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
     steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
   } | null = null;
   const isLocalUpscaleTask = () => view.taskId !== null && view.taskId === localUpscaleTaskId;
@@ -2327,6 +2328,8 @@ export function createGeneralImageTaskController(
     const flowEpoch = activeSession.steerEpoch;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
+    const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
+    activeSession.pendingForcedRepairDoubt = null;
     const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;
     const groundQueryFn: PartQueryResolver =
       options.layerProgramHooks?.groundQuery
@@ -3103,6 +3106,7 @@ export function createGeneralImageTaskController(
         resolvePersonMask: resolveSessionPersonMask,
         existingProgram: activeSession.program,
         steerDirection,
+        forcedRepairDoubt,
         steerEpoch: flowEpoch,
         isSteerEpochCurrent: ep => current() && activeSession.steerEpoch === ep,
         signal,
@@ -4153,6 +4157,40 @@ export function createGeneralImageTaskController(
         return false;
       }
       return layerProgramSession.steerProgram(edit);
+    },
+    async repairLayerProgramDoubt(doubt) {
+      if (
+        view.imageVariantsPending
+        || disposed
+        || stopTeardown
+        || modelReceiptInvalid
+        || keeping
+        || transition !== null
+        || running
+        || input === null
+        || !['ready', 'partial'].includes(view.phase)
+        || !layerProgramSession
+        || layerProgramSession.taskId !== view.taskId
+        || !layerProgramSession.program
+      ) {
+        return;
+      }
+      if (now() >= deadline) {
+        stopForDeadline(view.taskId!);
+        return;
+      }
+      if (view.modelCalls >= modelCallCap) return;
+      const intentEpoch = epoch;
+      if (advanceIntent() === null) return;
+      turnPaidImageCalls = 0;
+      turnPaidImageCallLimit = singleTurnPaidImageLimit;
+      layerProgramSession.steerEpoch += 1;
+      layerProgramSession.pendingSteerDirection = null;
+      layerProgramSession.pendingForcedRepairDoubt = doubt;
+      set({ steerEpoch: layerProgramSession.steerEpoch, groundingQuestion: null });
+      journal('plan', `Person requested repair for flagged issue: ${doubt.note}`);
+      if (disposed || epoch !== intentEpoch) return;
+      await begin();
     },
     async authorizeWholePhoto() {
       if (stopTeardown || taskRetired() || disposed || running || keeping || transition !== null) return;

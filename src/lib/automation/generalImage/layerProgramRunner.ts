@@ -662,7 +662,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       cacheMisses += 1;
       let next: Raster;
       let changedPixels: number;
-      if (layer.kind === 'adjust') {
+      if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0) {
+        // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
+        next = current;
+        changedPixels = 0;
+      } else if (layer.kind === 'adjust') {
         next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else {

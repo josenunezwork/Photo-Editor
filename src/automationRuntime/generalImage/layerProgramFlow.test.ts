@@ -566,4 +566,80 @@ describe('runLayerProgramFlow', () => {
     });
     expect(compoundVerdicts.some(v => v.doubts.some(d => d.layerId === 'l-badge' && d.primitive === 'edit-effect' && d.gating))).toBe(true);
   });
+
+  it('keeps uncalibrated non-generative review findings advisory (look) with 0 auto repairs, then runs repair when person chooses it', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
+    const advisoryDoubt: Doubt = {
+      layerId: 'l-badge',
+      primitive: 'seam',
+      about: 'what',
+      box: { left: 7187, top: 7187, right: 9375, bottom: 9375 },
+      from: 'review',
+      gating: false,
+      note: 'A faint halo remains along the badge edge.',
+    };
+
+    // 1. Initial run: advisory doubt produces 'look' with 0 automatic repairs (D4 calibration respected).
+    const first = await runLayerProgramFlow({
+      programId: 'prog-look-advisory',
+      sourceSha256: 'a'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'look', doubts: [advisoryDoubt] }),
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove badge.',
+      }),
+    });
+    expect(first.status).toBe('completed');
+    if (first.status !== 'completed') return;
+    expect(first.verdict.state).toBe('look');
+    expect(first.repairSteps).toBe(0);
+
+    // 2. Person explicitly chooses to repair the advisory doubt -> runs the monotonic host-first repair ladder and finishes clean!
+    const repaired = await runLayerProgramFlow({
+      programId: 'prog-look-advisory',
+      sourceSha256: 'a'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      existingProgram: first.program,
+      forcedRepairDoubt: advisoryDoubt,
+      steerEpoch: 1,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => {
+        throw new Error('Host-first $0 repair step should run before any model repair call.');
+      },
+    });
+    expect(repaired.status).toBe('completed');
+    if (repaired.status === 'completed') {
+      expect(repaired.repairSteps).toBe(1);
+      expect(repaired.verdict.state).toBe('clean');
+      expect(repaired.program.attempts).toHaveLength(1);
+    }
+  });
 });
