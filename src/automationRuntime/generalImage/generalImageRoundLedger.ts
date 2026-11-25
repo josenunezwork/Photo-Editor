@@ -76,6 +76,7 @@ export class GeneralImageRoundLedger {
   #pending: number | null = null;
   #findingSequence = 0;
   #attemptSequence = 0;
+  #missedStreak = 0;
   enabled = false;
   paused = false;
   personRequestedWork = false;
@@ -137,6 +138,7 @@ export class GeneralImageRoundLedger {
     this.#open = [];
     this.#candidateOpen.clear();
     this.#recent = [];
+    this.#missedStreak = 0;
     this.enabled = false;
     this.paused = false;
     this.personRequestedWork = false;
@@ -146,6 +148,7 @@ export class GeneralImageRoundLedger {
   resume(): void {
     this.paused = false;
     this.personRequestedWork = true;
+    this.#missedStreak = 0;
     const last = this.#forecasts.at(-1);
     if (last) this.#forecasts[this.#forecasts.length - 1] = Object.freeze({ ...last, personOverrode: true });
   }
@@ -199,6 +202,7 @@ export class GeneralImageRoundLedger {
     const kept = forecast.findingIds.every(id => closed.includes(id));
     const improved = improves(input.bestScore, prior?.bestScore ?? null);
     this.requiresNewStrategy = !kept && !improved;
+    this.#missedStreak = kept || improved ? 0 : this.#missedStreak + 1;
     this.#settle(kept ? 'kept' : improved ? 'improved' : 'missed', forecast.findingIds.filter(id => closed.includes(id)));
   }
 
@@ -217,6 +221,7 @@ export class GeneralImageRoundLedger {
       ...findings,
       ...(last ? [`Previous forecast: ${last.decision}, ${last.additionalRounds} more, ${last.findingIds.join(', ') || 'none'}; ${last.outcome}.`] : []),
       ...(this.requiresNewStrategy ? [`Use a different approach from the last two attempted strategies: ${this.#recent.join(', ')}.`] : []),
+      ...(this.#missedStreak >= 2 && !this.personRequestedWork ? [`${this.#missedStreak} consecutive forecasted rounds missed their target findings with no improvement to the best score. Only continue if a genuinely different offered tool or approach can fix what remains; otherwise return round-forecast stop and explain why.`] : []),
       ...(this.personRequestedWork ? [GENERAL_IMAGE_FORECAST_COPY.keepGoing] : []),
       ...lines,
     ].join('\n').slice(0, 4200);

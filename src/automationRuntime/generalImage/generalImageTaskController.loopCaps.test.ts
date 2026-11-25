@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { generalImageVerificationRubric } from '@/lib/automation/generalImage/boundedVerification';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { digestGeneralImageWorkingScope } from '@/lib/automation/generalImage/workingInputProtocol';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -510,5 +512,399 @@ describe('repeated consecutive region turn cap', () => {
     expect(plannerRequests[4]!.remainingRegionOperations).toBe(6);
     expect(worker.region).toHaveBeenCalledTimes(3);
     expect(snap).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+  });
+});
+
+describe('namedContinuation strategy-repeat guard, refusalGuard, and deferred repeat bounded verification', () => {
+  it('enforces roundLedger strategy-repeat blocking under namedContinuation and surfaces missed-streak guidance so the engine stops with a named reason', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'grounding.png', role: 'source', ...solidPixels(140, 145, 150) };
+    const plannerRequests: GeneralImageModelRequest[] = [];
+    let expCount = 0;
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-named-strat',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'test-model',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: null,
+        namedContinuation: true,
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerRequests.push(request);
+          const turn = plannerRequests.length;
+          if (turn === 1) {
+            return generalImageTestTurn(request, {
+              kind: 'experiment',
+              program: 'def edit(images, context):\n    return add_contact_shadow(images["source"], strength=0.35)',
+              explanation: 'Initial contact shadow.',
+            });
+          }
+          if (turn === 2) {
+            // Forecast 1: tweak constant in same helper -> executes and misses without improving bestScore.
+            return generalImageTestTurn(request, {
+              kind: 'round-forecast',
+              decision: 'continue',
+              base: 'ORIGINAL',
+              findingIds: ['req-1'],
+              additionalRounds: 1,
+              reason: 'Try stronger contact shadow.',
+              action: {
+                kind: 'experiment',
+                program: 'def edit(images, context):\n    return add_contact_shadow(images["source"], strength=0.45)',
+                explanation: 'Stronger contact shadow.',
+              },
+            });
+          }
+          if (turn === 3) {
+            // Forecast 2: tries same helper strategy AGAIN with a tweaked constant (0.55) -> previously bypassed strategyRepeats under namedContinuation!
+            return generalImageTestTurn(request, {
+              kind: 'round-forecast',
+              decision: 'continue',
+              base: 'ORIGINAL',
+              findingIds: ['req-1'],
+              additionalRounds: 1,
+              reason: 'Try slightly stronger contact shadow again.',
+              action: {
+                kind: 'experiment',
+                program: 'def edit(images, context):\n    return add_contact_shadow(images["source"], strength=0.55)',
+                explanation: 'Third contact shadow tweak.',
+              },
+            });
+          }
+          // Turn 4: after repeated strategy was blocked, planner stops cleanly with its own named reason.
+          return generalImageTestTurn(request, {
+            kind: 'round-forecast',
+            decision: 'stop',
+            reason: 'Further add_contact_shadow tweaks cannot eliminate the hard cutout seam without a new modality.',
+          });
+        }
+        return generalImageTestTurn(request, {
+          kind: 'critique',
+          verdict: 'revise',
+          summary: 'Contact shadow still reads as a cutout.',
+          issues: ['Hard floor seam remains.'],
+          metRequirementIds: [],
+          unmetRequirementIds: ['req-1'],
+        });
+      }),
+      experiment: vi.fn(async () => {
+        expCount += 1;
+        const bytes = decodeGeneralImagePixels(source)!;
+        for (let x = 0; x < 6; x += 1) bytes[((H - 1) * W + x) * 4] = 100 - expCount * 5;
+        return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(W, H, bytes)!, report: { summary: `Shadow ${expCount}`, measurements: {} } };
+      }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'task-named-strat',
+    });
+
+    await controller.start({
+      goal: 'Ground the lockers onto the warehouse floor.',
+      assets: [source],
+      binding: { documentId: 'doc-strat', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+
+    const snap = controller.getSnapshot();
+    controller.dispose();
+
+    // Turn 3's repeated add_contact_shadow tweak was blocked before executing a 3rd wasted experiment!
+    expect(worker.experiment).toHaveBeenCalledTimes(2);
+    expect(plannerRequests[3]!.feedback).toContain('repeats earlier work');
+    expect(snap).toMatchObject({
+      phase: 'partial',
+      terminalReason: 'planner-complete',
+      selectedCandidateId: 'candidate-1',
+    });
+    expect(snap.summary).toContain('Further add_contact_shadow tweaks cannot eliminate');
+  });
+
+  it('keeps refusalGuard active under namedContinuation so repeated pre-dispatch refusals disable image-edit', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'caption.png', role: 'source', ...solidPixels(235, 235, 235) };
+    const mask = alphaMaskAsset('mask', rectMaskAlpha([{ x: 2, y: 2, w: 6, h: 4 }]));
+    const plannerRequests: GeneralImageModelRequest[] = [];
+    const service = { provider: 'openai' as const, model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 500_000, executionRevision: 'fixed' };
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-named-refusal',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'test-model',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: service,
+        namedContinuation: true,
+        generativeReview: { version: 'general-image-generative-review-v1' as const, executionRevision: 'direct-expert-generative-review-v1' as const, ready: true },
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          plannerRequests.push(request);
+          if (request.imageServicesAllowed && plannerRequests.length <= 6) {
+            return generalImageTestTurn(request, {
+              kind: 'image-edit',
+              sourceAssetId: 'source',
+              maskAssetId: 'mask',
+              prompt: `Remove caption attempt ${plannerRequests.length}.`,
+              explanation: `Try image-edit ${plannerRequests.length}.`,
+            });
+          }
+          return generalImageTestTurn(request, {
+            kind: 'finish',
+            outcome: 'partial',
+            summary: 'Image editing disabled after repeated pre-dispatch refusals.',
+            unmet: ['Caption removal'],
+          });
+        }
+        return generalImageTestTurn(request, {
+          kind: 'critique',
+          verdict: 'revise',
+          summary: 'Still open.',
+          issues: ['Still open.'],
+          metRequirementIds: [],
+          unmetRequirementIds: ['req-1'],
+        });
+      }),
+      experiment: vi.fn(),
+      imageEdit: vi.fn(async () => {
+        throw new GeneralImageImageServiceError('unknown', 'notSent', 'No editable strokes found.', 'overlay-strokes-unavailable');
+      }),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'task-named-refusal',
+    });
+
+    await controller.start({
+      goal: 'Remove the margin caption.',
+      assets: [source, mask],
+      areaOrigin: 'person',
+      binding: { documentId: 'doc-refusal', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 2_000_000,
+      maxModelCostMicros: 5_000_000,
+    });
+
+    controller.dispose();
+    // Refusal guard disables image-edit after at most 3 pre-dispatch refusals even with namedContinuation enabled.
+    expect(vi.mocked(worker.imageEdit).mock.calls.length).toBeLessThanOrEqual(3);
+    expect(plannerRequests.at(-1)!.imageServicesAllowed).toBe(false);
+  });
+
+  it('skips repeat bounded verification on subsequent revise candidates while still gating accept verdicts', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'mailbox.png', role: 'source', ...solidPixels(150, 150, 150) };
+    let expCount = 0;
+    let bvCalls = 0;
+    let criticCalls = 0;
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-bv-skip',
+        runtime: 'ready' as const,
+        provider: 'openai',
+        model: 'test-model',
+        providerReady: true,
+        modelRouting: GENERAL_IMAGE_TEST_POLICY,
+        imageService: null,
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          return generalImageTestTurn(request, {
+            kind: 'experiment',
+            program: `def edit(images, context):\n    return images  # mailbox pass ${expCount + 1}`,
+            explanation: `Remove red text pass ${expCount + 1}.`,
+          });
+        }
+        if (request.verification) {
+          bvCalls += 1;
+          return generalImageTestTurn(request, {
+            kind: 'verification',
+            checks: generalImageVerificationRubric(request).map(({ id }) => ({
+              id,
+              result: 'pass' as const,
+              observation: 'Verified.',
+              defect: null,
+              alternateOperation: null,
+            })),
+          });
+        }
+        criticCalls += 1;
+        // Candidate 1 & 2 -> revise (unchanged residue); Candidate 3 -> accept (must trigger deferred BV!).
+        const accept = criticCalls === 3;
+        return generalImageTestTurn(request, {
+          kind: 'critique',
+          verdict: accept ? 'accept' : 'revise',
+          summary: accept ? 'Mailbox text cleanly removed.' : 'Faint grey shadow smudge remains on left side panel.',
+          issues: accept ? [] : ['Faint grey shadow smudge remains on left side panel.'],
+          metRequirementIds: accept ? ['req-1'] : [],
+          unmetRequirementIds: accept ? [] : ['req-1'],
+        });
+      }),
+      experiment: vi.fn(async () => {
+        expCount += 1;
+        const bytes = decodeGeneralImagePixels(source)!;
+        for (let y = 4; y < 10; y += 1) {
+          for (let x = 4; x < 10; x += 1) bytes[(y * W + x) * 4] = 150 - expCount * 20;
+        }
+        return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(W, H, bytes)!, report: { summary: `Pass ${expCount}`, measurements: {} } };
+      }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'task-bv-skip',
+      boundedVerifier: true,
+    });
+
+    await controller.start({
+      goal: 'Remove the red promotional text on the mailbox.',
+      assets: [source],
+      binding: { documentId: 'doc-bv', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+
+    const snap = controller.getSnapshot();
+    controller.dispose();
+
+    // 3 candidates reviewed by critic: Candidate 1 ran BV (1), Candidate 2 revise SKIPPED BV (0), Candidate 3 accept ran deferred BV (1) => 2 total BV calls instead of 3!
+    expect(criticCalls).toBe(3);
+    expect(bvCalls).toBe(2);
+    expect(snap).toMatchObject({ phase: 'ready', terminalReason: 'accepted' });
+  });
+
+  it('still vetoes a false accept on a subsequent candidate via deferred bounded verification when a gating check fails', async () => {
+    const source: GeneralImageAsset = { id: 'source', name: 'mailbox-gate.png', role: 'source', ...solidPixels(150, 150, 150) };
+    const calibratedPolicy = {
+      ...GENERAL_IMAGE_TEST_POLICY,
+      plannerProvider: 'codex-cli' as const,
+      plannerAdapterRevision: 'codex-cli-exec-json-v1' as const,
+      routine: { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 1_000 },
+      repair: { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 1_000 },
+      critic: { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 1_000 },
+      'expert-critic': { model: 'gpt-6.2-sol', maxCostMicrosPerCall: 1_000 },
+    };
+    const reply = (request: GeneralImageModelRequest, proposal: import('@/lib/automation/generalImage/types').GeneralImageProposal) => ({
+      proposal,
+      receipt: {
+        taskId: request.taskId,
+        intentEpoch: request.intentEpoch,
+        policyId: request.routingPolicyId,
+        provider: 'codex-cli' as const,
+        route: request.routing.route,
+        model: calibratedPolicy[request.routing.route].model,
+        reservedMicros: 1_000,
+        usage: { inputTokens: 1, outputTokens: 1, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 },
+      },
+    });
+    let expCount = 0;
+    let bvCalls = 0;
+    let criticCalls = 0;
+
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        version: GENERAL_IMAGE_PROTOCOL,
+        workerId: 'worker-bv-veto',
+        runtime: 'ready' as const,
+        provider: 'codex-cli',
+        model: 'gpt-6.2-sol',
+        providerReady: true,
+        modelRouting: calibratedPolicy,
+        imageService: null,
+      })),
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+        if (request.role === 'planner') {
+          if (expCount >= 2) {
+            return reply(request, { kind: 'finish', outcome: 'partial', summary: 'Stopped after deferred BV veto.', unmet: ['Product fidelity'] });
+          }
+          return reply(request, {
+            kind: 'experiment',
+            program: `def edit(images, context):\n    return images  # pass ${expCount + 1}`,
+            explanation: `Overlay pass ${expCount + 1}.`,
+          });
+        }
+        if (request.verification) {
+          bvCalls += 1;
+          // Candidate 1 passes BV; Candidate 2 fails calibrated overlay/product-faithful check on deferred BV!
+          const fail = bvCalls === 2;
+          return reply(request, {
+            kind: 'verification',
+            checks: generalImageVerificationRubric(request).map(({ id }) => ({
+              id,
+              result: fail && id === 'product-faithful' ? 'fail' as const : 'pass' as const,
+              observation: fail && id === 'product-faithful' ? 'Mailbox door border was smeared.' : 'Verified.',
+              defect: null,
+              alternateOperation: null,
+            })),
+          });
+        }
+        criticCalls += 1;
+        // Candidate 1 -> revise; Candidate 2 -> critic falsely says accept, deferred BV must veto it back to revise!
+        const accept = criticCalls === 2;
+        return reply(request, {
+          kind: 'critique',
+          verdict: accept ? 'accept' : 'revise',
+          summary: accept ? 'Looks clean.' : 'Still faint text.',
+          issues: accept ? [] : ['Still faint text.'],
+          metRequirementIds: accept ? ['req-1'] : [],
+          unmetRequirementIds: accept ? [] : ['req-1'],
+        });
+      }),
+      experiment: vi.fn(async () => {
+        expCount += 1;
+        const bytes = decodeGeneralImagePixels(source)!;
+        for (let y = 4; y < 10; y += 1) {
+          for (let x = 4; x < 10; x += 1) bytes[(y * W + x) * 4] = 150 - expCount * 20;
+        }
+        return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(W, H, bytes)!, report: { summary: `Pass ${expCount}`, measurements: {} } };
+      }),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => undefined),
+    };
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      now: () => 0,
+      createTaskId: () => 'task-bv-veto',
+      boundedVerifier: true,
+    });
+
+    await controller.start({
+      goal: 'Remove the red promotional text on the mailbox. Keep the mailbox unchanged.',
+      assets: [source],
+      binding: { documentId: 'doc-bv-veto', revision: 1, generation: 1 },
+      sourceKey: null,
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+
+    const snap = controller.getSnapshot();
+    controller.dispose();
+
+    expect(criticCalls).toBe(2);
+    expect(bvCalls).toBe(2);
+    expect(snap).toMatchObject({ phase: 'partial', terminalReason: 'planner-complete' });
+    expect(snap.candidates[1]).toMatchObject({ review: 'revise', reviewSummary: 'Mailbox door border was smeared.' });
   });
 });
