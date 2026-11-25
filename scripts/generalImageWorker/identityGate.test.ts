@@ -1061,4 +1061,131 @@ describe('identity gate', () => {
     expect(fullRes.measured).not.toContain('product-hue');
     expect(fullRes.metrics.unmeasured['product-hue']).toBe('protected product region is inside the edited area');
   });
+
+  it('excludes boundary-connected foreground occluders on coloured products during background isolation while still catching hue drift and non-background edits', () => {
+    const w = 160, h = 120, n = w * h;
+    const src = new Uint8Array(n * 4);
+    const cand = new Uint8Array(n * 4);
+    const product = new Uint8Array(n);
+    // Cluttered dark-tan room [115, 102, 86] behind a blue locker bank x=[30..130), y=[25..95) with dark stands
+    // occluding a 20% band along the lower edge y=[80..95), x=[50..110).
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const inProd = x >= 30 && x < 130 && y >= 25 && y < 95;
+      const inOccluder = x >= 50 && x < 110 && y >= 78 && y < 95;
+      product[i] = inProd ? 1 : 0;
+      const seam = inProd && (x % 12 === 0);
+      const prodRgb: [number, number, number] = seam ? [18, 48, 96] : [32, 86, 152];
+      if (inProd) {
+        src.set(inOccluder ? [24, 24, 26, 255] : [...prodRgb, 255], i * 4);
+        cand.set([...prodRgb, 255], i * 4);
+      } else {
+        src.set([115, 102, 86, 255], i * 4);
+        cand.set([255, 255, 255, 255], i * 4);
+      }
+    }
+    const inst: IdentityInstance[] = [{ kind: 'product', id: 'locker', mask: product }];
+
+    // 1. Clean isolation removing foreground stands while preserving blue locker hue -> MUST PASS.
+    const clean = evaluateIdentityGate({ source: src, candidate: cand, width: w, height: h, instances: inst });
+    expect(clean.pass).toBe(true);
+    expect(clean.failures).toEqual([]);
+    expect(clean.measured).toContain('product-hue');
+    expect(clean.metrics.products!.de_p95).toBeLessThan(IDENTITY_GATE_THRESHOLDS.productHueDeP95);
+
+    // 2. Same clean occluder removal WITHOUT background replacement must keep strict check and FAIL.
+    const noBgReplace = new Uint8Array(cand);
+    for (let i = 0; i < n; i++) if (!product[i]) noBgReplace.set(src.subarray(i * 4, i * 4 + 4), i * 4);
+    const strictRes = evaluateIdentityGate({ source: src, candidate: noBgReplace, width: w, height: h, instances: inst });
+    expect(strictRes.pass).toBe(false);
+    expect(strictRes.failures).toContain('product-hue');
+
+    // 3. Coloured-product hue drift during background isolation must STILL FAIL (never relaxed).
+    const hueDrifted = new Uint8Array(cand);
+    for (let i = 0; i < n; i++) {
+      if (!product[i]) continue;
+      hueDrifted[i * 4] = 52;
+      hueDrifted[i * 4 + 1] = 110;
+      hueDrifted[i * 4 + 2] = 132;
+    }
+    const driftedRes = evaluateIdentityGate({ source: src, candidate: hueDrifted, width: w, height: h, instances: inst });
+    expect(driftedRes.pass).toBe(false);
+    expect(driftedRes.failures).toContain('product-hue');
+
+    // 4. Interior patch recolour (not connected to silhouette) must STILL FAIL.
+    const interiorDamage = new Uint8Array(cand);
+    for (let y = 40; y < 60; y++) for (let x = 60; x < 100; x++) {
+      const p = (y * w + x) * 4;
+      interiorDamage[p] = 170; interiorDamage[p + 1] = 45; interiorDamage[p + 2] = 40;
+    }
+    const interiorRes = evaluateIdentityGate({ source: src, candidate: interiorDamage, width: w, height: h, instances: inst });
+    expect(interiorRes.pass).toBe(false);
+    expect(interiorRes.failures).toContain('product-hue');
+  });
+
+  it('allows neutral studio-lighting lift on achromatic white products during background isolation while blocking chromatic tinting and distortion', () => {
+    const w = 160, h = 120, n = w * h;
+    const src = new Uint8Array(n * 4);
+    const cand = new Uint8Array(n * 4);
+    const product = new Uint8Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const inProd = x >= 24 && x < 136 && y >= 24 && y < 96;
+      const inStand = x >= 44 && x < 116 && y >= 78 && y < 96;
+      product[i] = inProd ? 1 : 0;
+      const seam = inProd && (x % 14 === 0);
+      // Warm-dim room neutral light-grey locker [188, 189, 186] -> clean studio white-grey [206, 206, 207] (+6..8 dE L* only, dAB < 2).
+      const srcBase: [number, number, number] = seam ? [132, 133, 130] : [188, 189, 186];
+      const candBase: [number, number, number] = seam ? [146, 146, 147] : [206, 206, 207];
+      if (inProd) {
+        src.set(inStand ? [22, 22, 24, 255] : [...srcBase, 255], i * 4);
+        cand.set([...candBase, 255], i * 4);
+      } else {
+        src.set([108, 96, 82, 255], i * 4);
+        cand.set([255, 255, 255, 255], i * 4);
+      }
+    }
+    const inst: IdentityInstance[] = [{ kind: 'product', id: 'white-locker', mask: product }];
+
+    // 1. Clean studio isolation of white locker with stand removed and mild neutral brightness lift -> MUST PASS.
+    const clean = evaluateIdentityGate({ source: src, candidate: cand, width: w, height: h, instances: inst });
+    expect(clean.pass).toBe(true);
+    expect(clean.failures).toEqual([]);
+    expect(clean.measured).toContain('product-hue');
+    expect(clean.metrics.products!.de_p95).toBeGreaterThanOrEqual(IDENTITY_GATE_THRESHOLDS.productHueDeP95);
+    expect(clean.metrics.products!.de_p95).toBeLessThan(IDENTITY_GATE_THRESHOLDS.productHueAchromaticDeP95);
+
+    // 2. Subtle chromatic tinting of the white locker (total dE < 12, dE_med < 6, ssim > 0.9, but abDelta >= 5) -> MUST FAIL.
+    const tinted = new Uint8Array(cand);
+    for (let i = 0; i < n; i++) {
+      if (!product[i]) continue;
+      const seam = (i % w) % 14 === 0;
+      const base = seam ? 133 : 189;
+      tinted[i * 4] = base - 4;
+      tinted[i * 4 + 1] = base;
+      tinted[i * 4 + 2] = base + 8;
+    }
+    const tintedRes = evaluateIdentityGate({ source: src, candidate: tinted, width: w, height: h, instances: inst });
+    expect(tintedRes.metrics.products!.de_p95).toBeLessThan(IDENTITY_GATE_THRESHOLDS.productHueAchromaticDeP95);
+    expect(tintedRes.metrics.products!.de_median).toBeLessThan(IDENTITY_GATE_THRESHOLDS.productHueAchromaticMaxDeMedian);
+    expect(tintedRes.pass).toBe(false);
+    expect(tintedRes.failures).toContain('product-hue');
+
+    // 3. Heavy geometry/washout distortion (erasing locker doors to flat white) -> MUST FAIL.
+    const washed = new Uint8Array(cand);
+    for (let i = 0; i < n; i++) {
+      if (!product[i]) continue;
+      washed[i * 4] = 250; washed[i * 4 + 1] = 250; washed[i * 4 + 2] = 250;
+    }
+    const washedRes = evaluateIdentityGate({ source: src, candidate: washed, width: w, height: h, instances: inst });
+    expect(washedRes.pass).toBe(false);
+    expect(washedRes.failures).toContain('product-hue');
+
+    // 4. Same neutral lift WITHOUT background replacement -> MUST STILL FAIL strict threshold 5.
+    const noBg = new Uint8Array(cand);
+    for (let i = 0; i < n; i++) if (!product[i]) noBg.set(src.subarray(i * 4, i * 4 + 4), i * 4);
+    const noBgRes = evaluateIdentityGate({ source: src, candidate: noBg, width: w, height: h, instances: inst });
+    expect(noBgRes.pass).toBe(false);
+    expect(noBgRes.failures).toContain('product-hue');
+  });
 });
