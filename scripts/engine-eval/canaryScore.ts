@@ -8,7 +8,7 @@ import type { EvalQueueItem } from './evalPlan';
 import { applyArchiveMeasurements } from './measuredRubric';
 import type { EvalReportTrial } from './report';
 import { rubricReceiptDigest, scoreRubricReceipts } from './score';
-import { matchesScoreTrial, readDevScoreArchive, readScoreTrialImages, readScoreTrials } from './scoreArchive';
+import { matchesScoreTrial, readDevScoreArchive, readRetiredGlassReceipts, readScoreTrialImages, readScoreTrials } from './scoreArchive';
 import { resolvePrivateEvalFile } from './splitArtifacts';
 import { evalTaskSplit } from './taskSets';
 import { classifyTaskTier, type TaskPassCounts } from './taskTiers';
@@ -29,7 +29,14 @@ async function readHeldoutArm(arm: Arm, items: readonly EvalQueueItem[], geminiP
   }
   const trials = await readScoreTrials(items, () => root);
   const sol = scoreRubricReceipts(trials);
-  if (!trials.every(matchesScoreTrial) || rubricReceiptDigest(new Map([...arm.rubric, ...sol])) !== arm.receiptDigest) {
+  const retiredHeldout = arm.legacyGlassArchive ? await readRetiredGlassReceipts(root, 'heldout', false) : null;
+  const fullRubric = new Map([
+    ...arm.rubric,
+    ...(arm.legacyGlassDevRubric ?? []),
+    ...sol,
+    ...(retiredHeldout?.rubric ?? []),
+  ]);
+  if (!trials.every(matchesScoreTrial) || rubricReceiptDigest(fullRubric) !== arm.receiptDigest) {
     throw new Error('Held-out baseline receipts are incomplete or differ from score.json.');
   }
 

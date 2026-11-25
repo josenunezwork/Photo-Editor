@@ -92,9 +92,15 @@ function makeBenchPlannerRequest(
 }
 
 describe('bench planner policy contracts', () => {
-  it('requires the first paid call to edit the whole multi-instance set and forbids one-pane/one-word trials (T1-glass, T3-mailbox-text-02)', () => {
-    const t1 = prepareGeneralImageModelContract(makeBenchPlannerRequest('T1-glass', { width: 1380, height: 698 }));
+  it('requires the first paid call to edit the whole multi-instance set and forbids one-pane/one-word trials (multi-pane glass prompt, T3-mailbox-text-02)', () => {
     const t3 = prepareGeneralImageModelContract(makeBenchPlannerRequest('T3-mailbox-text-02', { width: 1000, height: 1000 }));
+    const glassPrompt = "The things inside the lockers look pasted in. Make what you see through the locker glass look real. Don't change the people or the room.";
+    const glassReq = makeBenchPlannerRequest('T2-composite', { width: 1380, height: 698 }, {
+      taskId: 'glass-multi-pane',
+      goal: glassPrompt,
+      requirements: [{ id: 'req-1', text: glassPrompt, status: 'open' }],
+    });
+    const t1 = prepareGeneralImageModelContract(glassReq);
 
     // Role-static instructions remain byte-identical across intents.
     expect(t1.instructions).toBe(t3.instructions);

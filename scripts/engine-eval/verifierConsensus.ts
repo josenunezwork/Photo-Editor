@@ -19,7 +19,6 @@ const rubricAliases: Readonly<Record<string, readonly string[]>> = {
   'badge/locker-unchanged': ['product preservation'],
   'badge/background-clean': ['cleanup quality'],
   'badge+framing/product-faithful': ['product preservation'],
-  'glass/people-room-preserved': ['outside preservation'],
   'overlay/text-removed': ['text removal'],
   'overlay/product-faithful': ['product preservation'],
   'overlay/hardware-and-labels': ['hardware detail'],
