@@ -2684,7 +2684,6 @@ export function createGeneralImageTaskController(
               source: serviceSource,
               mask: serviceMask,
               maskOrigin: effectiveAreaOrigin,
-              ...(wholePhotoRequested && activeWholePhoto ? { editScope: activeWholePhoto } : {}),
               maxCostMicros: reserved,
               imageService: activeImageService,
               ...(approvedRefsToSend.length === 1
@@ -3631,8 +3630,8 @@ export function createGeneralImageTaskController(
           set({
             partialPreview: Object.freeze({
               index: frame.index,
+              total: frame.total,
               pixels: frame.pixels,
-              receivedAt: now(),
             }),
           });
         },

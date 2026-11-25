@@ -225,11 +225,12 @@ describe('applyAdjustmentNodeToRaster', () => {
     expect(blurred.data[darkEdgeIdx]!).toBeGreaterThan(source.data[darkEdgeIdx]!);
     expect(blurred.data[brightEdgeIdx]!).toBeLessThan(source.data[brightEdgeIdx]!);
 
-    for (const node of [
+    const sharpNodes: readonly AdjustmentNodeValue[] = [
       { type: 'unsharp-mask', params: { stdDev: 2.0, scale: 1.0, threshold: 0 } },
       { type: 'sharpen', params: { stdDev: 1.5, scale: 1.0, threshold: 0 } },
       { type: 'clarity', params: { radius: 8, amount: 0.8 } },
-    ] satisfies readonly AdjustmentNodeValue[]) {
+    ];
+    for (const node of sharpNodes) {
       const out = applyAdjustmentNodeToRaster(source, roi, alpha, node);
       expect(maxOutsideMatteDelta(source, out, roi, alpha), `${node.type} bled outside matte`).toBe(0);
       // Edge contrast increases on the bright side right next to the dark half.

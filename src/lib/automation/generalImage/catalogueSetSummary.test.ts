@@ -64,7 +64,8 @@ function makeAtlas(width: number, height: number, subjectMask: Uint8Array | null
     nativeSize: { width, height },
     getMask: (ref) => ('part' in ref && ref.part === 'subject' ? subjectMask : null),
     isReliable: (ref) => ('part' in ref && ref.part === 'subject' ? reliable : false),
-    getRoleMask: (role) => (role === 'subject' ? subjectMask : null),
+    listPicks: () => [],
+    listParts: () => (subjectMask ? ['subject'] : []),
   };
 }
 
@@ -183,13 +184,13 @@ describe('catalogueSetSummary', () => {
         sourceSha256: '0'.repeat(64),
         measurement: makeCleanMeasurement('gating-only.jpg'),
         verdict: {
-          state: 'partial',
+          state: 'partial' as const,
           doubts: [{
             layerId: 'custom',
-            primitive: 'seam',
-            about: 'where',
+            primitive: 'seam' as const,
+            about: 'where' as const,
             box: null,
-            from: 'measured',
+            from: 'measured' as const,
             gating: true,
             note: 'Gating doubt from host.',
           }],

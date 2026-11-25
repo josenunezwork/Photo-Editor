@@ -2993,7 +2993,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       if (!regionChainAllowsImage(grant.regionChain, parsed)) { send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin); return; }
       const maskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
-      const registry = taskRegions(grant, parsed.taskId, [parsed.source, ...(maskOrigin === 'person' && parsed.mask ? [parsed.mask] : [])]);
+      const grantDeclaresMask = grant.assets.some(asset => asset.role === 'mask');
+      const registryAssets =
+        parsed.mask !== null && (grantDeclaresMask || maskOrigin === 'person')
+          ? [parsed.source, parsed.mask]
+          : [parsed.source];
+      const registry = taskRegions(grant, parsed.taskId, registryAssets);
       if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (registry && parsed.targetRegionId !== undefined && grant.unfinalizedEngineRegionIds?.has(parsed.targetRegionId)) {
         let finalized: readonly GeneralImageRegionResource[];

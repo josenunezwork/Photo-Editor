@@ -26,8 +26,8 @@ function makeSolidRgba(width: number, height: number, rgb: readonly [number, num
 function makeBinding(id = 'doc-1'): GeneralImageSourceBinding {
   return {
     documentId: id,
-    documentRevision: 'rev-1',
-    selectionRevision: 'sel-0',
+    revision: 1,
+    generation: 1,
   };
 }
 
@@ -37,14 +37,18 @@ function makeExecution(overrides?: Partial<LayerProgramExecutionResult>): LayerP
   const raster = { width, height, data: makeSolidRgba(width, height, [120, 130, 140]) };
   return {
     raster,
+    outputDigest: '0'.repeat(64),
+    steerEpoch: 0,
+    target: 'preview',
     preReframeRaster: raster,
     postReframeRaster: null,
     retainedPatches: [],
     retainedAdjustments: [],
     reframeFrame: null,
-    resolvedMattes: new Map(),
+    reframeFromCache: false,
     cacheHits: 0,
     cacheMisses: 0,
+    traces: [],
     aborted: false,
     ...overrides,
   };
@@ -117,7 +121,7 @@ describe('layerProgramKeep', () => {
       prePatchData[0] = 0;
       preMask[0] = 0;
       expect(first.patch.patch.data[0]).toBe(200);
-      expect(first.patch.mask[0]).toBe(255);
+      expect(first.patch.mask?.[0]).toBe(255);
     }
   });
 
@@ -154,6 +158,7 @@ describe('layerProgramKeep', () => {
           name: 'Warm pre',
           section: 'pre',
           node: { type: 'exposure', params: { exposure: 0.4 } },
+          roi: { x: 4, y: 4, width: 8, height: 8 },
           mask: preMask,
           maskSize: { width: 16, height: 16 },
         },
@@ -162,6 +167,7 @@ describe('layerProgramKeep', () => {
           name: 'Crisp post',
           section: 'post',
           node: { type: 'vibrance', params: { vibrance: 0.25 } },
+          roi: { x: 0, y: 0, width: 24, height: 24 },
           mask: postMask,
           maskSize: { width: 24, height: 24 },
         },
@@ -170,6 +176,7 @@ describe('layerProgramKeep', () => {
           name: 'Empty',
           section: 'post',
           node: { type: 'exposure', params: { exposure: 0.2 } },
+          roi: { x: 0, y: 0, width: 0, height: 0 },
           mask: emptyMask,
           maskSize: { width: 24, height: 24 },
         },
@@ -207,6 +214,7 @@ describe('layerProgramKeep', () => {
         name: 'Tone',
         section: 'pre',
         node: { type: 'exposure', params: { exposure: 0.3 } },
+        roi: { x: 0, y: 0, width: 16, height: 16 },
         mask: new Uint8Array(16 * 16).fill(255),
         maskSize: { width: 16, height: 16 },
       }],

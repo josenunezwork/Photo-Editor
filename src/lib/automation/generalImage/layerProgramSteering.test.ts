@@ -12,9 +12,10 @@ import type { LayerProgram } from './layerProgramTypes';
 
 function makeProgram(overrides?: Partial<LayerProgram>): LayerProgram {
   return {
-    version: 1,
+    programId: 'prog-steer-1',
     sourceSha256: 'a'.repeat(64),
     steerEpoch: 0,
+    intent: [],
     queries: [],
     pre: [
       {
@@ -56,6 +57,7 @@ function makeProgram(overrides?: Partial<LayerProgram>): LayerProgram {
         },
       },
     ],
+    attempts: [],
     ...overrides,
   };
 }
