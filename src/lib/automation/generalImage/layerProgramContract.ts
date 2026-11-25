@@ -299,7 +299,7 @@ export type GeneralImageLayerProgramReply =
   | GeneralImageLayerProgramCannotMeetReply;
 
 const LIMIT = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
-const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}$/;
+const ID_RE = /^[a-zA-Z0-9_][a-zA-Z0-9._:-]{0,79}$/;
 const SHA256_RE = /^[a-f0-9]{64}$/;
 const PRIMITIVES: readonly Primitive[] = ['edit-effect', 'seam', 'protected-detail', 'surface', 'composition', 'intent'];
 const DOUBT_ABOUTS: readonly DoubtAbout[] = ['where', 'what', 'intent'];
@@ -1144,7 +1144,7 @@ export function generalImageLayerProgramReplyAllowed(
     const preIds = new Set(reply.pre.map(l => l.id));
     if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
     if (!layersAdmitted(reply.post, preIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
-    const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe'] : [])]);
+    const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
     if (reply.intent.length === 0 || reply.intent.some(item => !allLayerIds.has(item.layerId))) return false;
     return true;
   }
@@ -1179,7 +1179,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
-    const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe'] : [])]);
+    const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
     if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
     return true;
   }

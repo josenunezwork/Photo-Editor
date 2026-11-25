@@ -14,6 +14,10 @@ import type {
 } from './layerProgramTypes';
 import type { GeneralImageLayerProgramDiffReply } from './layerProgramContract';
 
+import { REFRAME_LAYER_ID } from './measuredVerification';
+
+const isReframeLayerId = (layerId: string): boolean => layerId === 'reframe' || layerId === REFRAME_LAYER_ID;
+
 /** Canonical source kind label recorded in `Attempt.sourceKind` and `refusedRungs`. */
 export function describeLayerSourceKind(layer: Layer): string {
   if (layer.kind === 'adjust') return `adjust:${layer.node.type}`;
@@ -30,7 +34,7 @@ function findLayerLocation(program: LayerProgram, layerId: string): Readonly<{
   index: number;
   layer: Layer | null;
 }> | null {
-  if (layerId === 'reframe' && program.reframe !== null) {
+  if (isReframeLayerId(layerId) && program.reframe !== null) {
     return { section: 'reframe', index: -1, layer: null };
   }
   const preIdx = program.pre.findIndex(l => l.id === layerId);
@@ -45,7 +49,7 @@ export function partitionProgramAroundLayer(
   program: LayerProgram,
   targetLayerId: string,
 ): Readonly<{ section: 'pre' | 'post' | 'reframe'; frozenLayerIds: readonly string[]; replayLayerIds: readonly string[] }> {
-  if (targetLayerId === 'reframe') {
+  if (isReframeLayerId(targetLayerId)) {
     return Object.freeze({
       section: 'reframe',
       frozenLayerIds: Object.freeze(program.pre.map(l => l.id)),
@@ -173,10 +177,11 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
 
   // Geometry / reframe doubts.
   if (location.section === 'reframe' || (doubt.primitive === 'composition' && program.reframe !== null && location.layer === null)) {
+    const reframeId = doubt.layerId;
     if (!tried.has('host:reframe-snap')) {
       return Object.freeze({
         kind: 'host-step' as const,
-        layerId: 'reframe',
+        layerId: reframeId,
         action: 'reframe-snap' as const,
         patch: Object.freeze({}),
         rung: 'host:reframe-snap',
@@ -185,7 +190,7 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
     if (!tried.has('model:repair-layer')) {
       return Object.freeze({
         kind: 'model-prompt' as const,
-        layerId: 'reframe',
+        layerId: reframeId,
         mode: 'repair-layer' as const,
         doubt,
         rung: 'model:repair-layer',
@@ -367,7 +372,7 @@ export function applyHostRepairStep(
       : program.reframe;
     const attempt: Attempt = Object.freeze({
       attemptId,
-      layerId: 'reframe',
+      layerId: step.layerId,
       rung: step.rung,
       sourceKind: `reframe:${snapped.kind}`,
       outcome: 'applied',
@@ -471,7 +476,7 @@ export function spliceLayerProgramRepair(
   const mergedQueries = new Map<string, NamedPartQuery>(program.queries.map(q => [q.id, q]));
   for (const q of newQueries) mergedQueries.set(q.id, q);
 
-  if (targetLayerId === 'reframe') {
+  if (isReframeLayerId(targetLayerId)) {
     return Object.freeze({
       ...program,
       queries: Object.freeze([...mergedQueries.values()]),
