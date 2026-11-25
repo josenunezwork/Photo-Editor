@@ -117,6 +117,7 @@ export interface RecordedPlannerTurn {
   readonly model: string | null;
   readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
+  readonly layerProgramMode?: 'plan' | 'review' | 'repair' | 'diff' | 'point';
   readonly typedPlan?: true;
   readonly boundedVerification?: true;
   readonly operations?: readonly string[];
@@ -301,6 +302,45 @@ export interface CandidateJudgeCall {
   readonly checks: readonly Readonly<{ id: string; label: 'pass' | 'fail' | 'uncertain'; reason: string }>[];
 }
 
+export interface RecordedLayerProgramLayer {
+  readonly id: string;
+  readonly section: 'pre' | 'post';
+  readonly kind: 'adjust' | 'patch';
+  readonly sourceKind: string | null;
+  readonly adjustmentType: string | null;
+  readonly detail: string | null;
+}
+
+export interface RecordedLayerProgramAttempt {
+  readonly attemptId: string;
+  readonly layerId: string;
+  readonly rung: string;
+  readonly sourceKind: string;
+  readonly outcome: string;
+  readonly reason?: string;
+}
+
+export interface RecordedLayerProgramSummary {
+  readonly intentCount: number;
+  readonly layers: readonly RecordedLayerProgramLayer[];
+  readonly reframeKind: 'frame' | 'straighten' | 'upscale' | null;
+  readonly attempts: readonly RecordedLayerProgramAttempt[];
+}
+
+export interface RecordedLayerProgramDoubt {
+  readonly layerId: string;
+  readonly primitive: string;
+  readonly about: string;
+  readonly from: string;
+  readonly gating: boolean;
+  readonly note: string;
+}
+
+export interface RecordedLayerProgramVerdict {
+  readonly state: 'clean' | 'look' | 'partial';
+  readonly doubts: readonly RecordedLayerProgramDoubt[];
+}
+
 export interface EvalTaskRunRecord {
   readonly schemaVersion: 1;
   readonly runKey: string;
@@ -382,6 +422,8 @@ export interface EvalTaskRunRecord {
   readonly autonomousAnswers: readonly Readonly<{ atMs: number; question: string; answer: string }>[];
   readonly cappedReason: string | null;
   readonly plannerTurns: readonly RecordedPlannerTurn[];
+  readonly layerProgram?: RecordedLayerProgramSummary;
+  readonly layerProgramVerdict?: RecordedLayerProgramVerdict;
   readonly roundTrajectory?: GeneralImageRoundTrajectory;
   readonly roundDrafts?: readonly Readonly<{ round: number; candidateId: string; file: string; review: RecordedCandidate['review'] }>[];
   readonly experimentBranches?: readonly Readonly<{ intentEpoch: number; index: number; arrivedAtMs: number; outcomeKind: string; program: string }>[];

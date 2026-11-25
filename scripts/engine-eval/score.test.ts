@@ -7,13 +7,14 @@ import { expect, it, vi } from 'vitest';
 import { EvalBudgetTracker } from './budget';
 import { EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn } from './modelRefusals';
 import {
-  buildManagedEngineArgs, createEvalQuotaStop, groupEvalDispatch, isCompleteScoreReceipt, parseCliArgs,
-  planEvalQueueItems, projectDevBudget, recoverScoreDispatch, runTaskQueue,
+  buildManagedEngineArgs, createEvalQuotaStop, formatLayerProgramSourceKind, groupEvalDispatch, isCompleteScoreReceipt, parseCliArgs,
+  planEvalQueueItems, projectDevBudget, recoverScoreDispatch, resizeAlpha8Bilinear, runTaskQueue,
+  summarizeLayerProgramForReceipt, summarizeLayerProgramVerdictForReceipt,
 } from './run';
 import {
-  bootstrapPhotoDifferences, compareRubricScores, formatFamilyScores, formatPairedRubricScores, parseScoreBaseline,
-  rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts, summarizeCohortScores, summarizeFamilyScores,
-  type RubricObservation,
+  BENCH_COHORT_REVISION, bootstrapPhotoDifferences, compareRubricScores, formatFamilyScores, formatPairedRubricScores,
+  matchesBaselineProtocol, parseScoreBaseline, rubricReceiptDigest, scoreRefusalSummary, scoreRubricReceipts,
+  summarizeCohortScores, summarizeFamilyScores, type RubricObservation,
 } from './score';
 import {
   artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots, preparePrivateEvalScratch,
@@ -398,4 +399,87 @@ it('nests matched repeats, counts undelivered requests as zero, and excludes qua
   const formatted = formatPairedRubricScores(comparisons);
   expect(formatted).toContain('All requests | Delivered only');
   expect(formatted.indexOf('Approximate detectable')).toBeLessThan(formatted.indexOf('Verdict'));
+});
+
+it('supports informational --frontier-lite under protocol 5-neon and rejects invalid combinations', () => {
+  const base = [
+    '--score', '--dev-only', '--single-main', '--shared-baseline', '--frontier-lite',
+    '--extended-cohorts', '--removal-dev', '/tmp/removal-dev', '--agy-judge',
+    '--planner-provider', 'agy-cli', '--planner-model', 'gemini-4-neon-low',
+    '--critic-provider', 'agy-cli', '--critic-model', 'gemini-4-neon-low',
+    '--judge-provider', 'agy-cli', '--image-provider', 'openai',
+    '--docker-image', 'gimpshop/general-image-worker:cx-lama1-v4',
+    '--budget-micros', '2500000', '--settled-stop-micros', '2000000', '--image-cost-micros', '500000',
+    '--out', '/tmp/v3lite',
+  ];
+  expect(parseCliArgs(base)).toMatchObject({
+    score: true, singleMain: true, sharedBaseline: true, neonProtocol: true,
+    frontierLite: true, repeats: 1, split: 'dev', judgeProvider: 'agy-cli',
+  });
+  expect(() => parseCliArgs([...base, '--screen'])).toThrow();
+  expect(() => parseCliArgs([...base, '--scope-families', 'composite'])).toThrow();
+  expect(() => parseCliArgs(base.filter(arg => arg !== '--single-main'))).toThrow();
+});
+
+it('matches archived protocol with agy CLI patch drift only when allowAgyPatchDrift is enabled', () => {
+  const archived = JSON.stringify({
+    scoring: '5-neon', planner: 'gemini-4-neon-low', agy: '1.5.16', dockerImage: 'sha256:abc',
+  });
+  const current = JSON.stringify({
+    scoring: '5-neon', planner: 'gemini-4-neon-low', agy: '1.5.17', dockerImage: 'sha256:abc',
+    cohortRevision: BENCH_COHORT_REVISION,
+  });
+  expect(matchesBaselineProtocol(archived, current, true)).toBe(false);
+  expect(matchesBaselineProtocol(archived, current, true, { allowAgyPatchDrift: true })).toBe(true);
+  const wrongPlanner = JSON.stringify({
+    scoring: '5-neon', planner: 'gemini-4-neon-high', agy: '1.5.17', dockerImage: 'sha256:abc',
+    cohortRevision: BENCH_COHORT_REVISION,
+  });
+  expect(matchesBaselineProtocol(archived, wrongPlanner, true, { allowAgyPatchDrift: true })).toBe(false);
+});
+
+it('summarizes LayerProgram layers, sources, verdicts, and resizes retained alpha masks', () => {
+  expect(formatLayerProgramSourceKind({ fill: [255, 255, 255] })).toBe('fill:rgb');
+  expect(formatLayerProgramSourceKind({ fill: 'match-ring' })).toBe('fill:match-ring');
+  expect(formatLayerProgramSourceKind({ op: 'remove-mark', params: {} })).toBe('op:remove-mark');
+  expect(formatLayerProgramSourceKind({ inpaint: 'donor' })).toBe('inpaint:donor');
+  expect(formatLayerProgramSourceKind({ asset: 'logo', fit: 'contain' })).toBe('asset:contain');
+  expect(formatLayerProgramSourceKind({ generative: { prompt: 'fix shadow', refs: [] } })).toBe('generative');
+
+  const summary = summarizeLayerProgramForReceipt({
+    programId: 'lp-1',
+    sourceSha256: 'abc',
+    steerEpoch: 0,
+    intent: [{ id: 'i1', say: 'Remove badge and frame', layerId: 'l1' }],
+    queries: [],
+    pre: [
+      { id: 'l1', kind: 'patch', where: { pick: 1 }, source: { inpaint: 'lama' }, detail: 'preserve-hf' },
+      { id: 'l2', kind: 'adjust', where: { pick: 2 }, node: { type: 'exposure', params: { exposure: 0.4 } } },
+    ],
+    reframe: { kind: 'frame', width: 1000, height: 1000, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] },
+    post: [],
+    attempts: [{ attemptId: 'a1', layerId: 'l1', rung: 'inpaint:lama', sourceKind: 'inpaint:lama', outcome: 'applied' }],
+  });
+  expect(summary).toEqual({
+    intentCount: 1,
+    layers: [
+      { id: 'l1', section: 'pre', kind: 'patch', sourceKind: 'inpaint:lama', adjustmentType: null, detail: 'preserve-hf' },
+      { id: 'l2', section: 'pre', kind: 'adjust', sourceKind: null, adjustmentType: 'exposure', detail: null },
+    ],
+    reframeKind: 'frame',
+    attempts: [{ attemptId: 'a1', layerId: 'l1', rung: 'inpaint:lama', sourceKind: 'inpaint:lama', outcome: 'applied' }],
+  });
+
+  expect(summarizeLayerProgramVerdictForReceipt({
+    state: 'look',
+    doubts: [{ layerId: 'l1', primitive: 'seam', about: 'what', box: null, from: 'review', gating: true, note: 'faint seam' }],
+  })).toEqual({
+    state: 'look',
+    doubts: [{ layerId: 'l1', primitive: 'seam', about: 'what', from: 'review', gating: true, note: 'faint seam' }],
+  });
+
+  const resized = resizeAlpha8Bilinear(new Uint8Array([0, 255, 0, 255]), 2, 2, 4, 2);
+  expect(resized.length).toBe(8);
+  expect(resized[0]).toBe(0);
+  expect(resized[3]).toBe(255);
 });

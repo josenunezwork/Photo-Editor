@@ -3,7 +3,8 @@ import {
   parseGeneralImageTypedFamilyList,
   type GeneralImageTypedCoverageFamily,
 } from '@/lib/automation/generalImage/operationRegistry';
-import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import type { GeneralImageFrameKeep, GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import type { Layer, LayerProgram, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
@@ -143,6 +144,8 @@ import type {
   RecordedExperimentCall,
   RecordedImageEditCall,
   RecordedImagePricingBasis,
+  RecordedLayerProgramSummary,
+  RecordedLayerProgramVerdict,
   RecordedPlannerTurn,
   RecordedProviderUsageSummary,
   RecordedRegionCall,
@@ -361,6 +364,102 @@ export function classifyExperimentStart(request: {
   return 'source';
 }
 
+/** Formats a LayerProgram patch `Source` into a stable kind label for per-(layer kind × Source) reporting. */
+export function formatLayerProgramSourceKind(source: Source): string {
+  if ('fill' in source) return typeof source.fill === 'string' ? `fill:${source.fill}` : 'fill:rgb';
+  if ('op' in source) return `op:${source.op}`;
+  if ('inpaint' in source) return `inpaint:${source.inpaint}`;
+  if ('asset' in source) return `asset:${source.fit}`;
+  return 'generative';
+}
+
+function summarizeLayerEntry(section: 'pre' | 'post', layer: Layer): RecordedLayerProgramSummary['layers'][number] {
+  if (layer.kind === 'adjust') {
+    return {
+      id: layer.id,
+      section,
+      kind: 'adjust',
+      sourceKind: null,
+      adjustmentType: layer.node.type,
+      detail: null,
+    };
+  }
+  return {
+    id: layer.id,
+    section,
+    kind: 'patch',
+    sourceKind: formatLayerProgramSourceKind(layer.source),
+    adjustmentType: null,
+    detail: layer.detail,
+  };
+}
+
+/** Summarizes a `LayerProgram` into compact receipt metadata without large mask or raster payloads. */
+export function summarizeLayerProgramForReceipt(program: LayerProgram): RecordedLayerProgramSummary {
+  return {
+    intentCount: program.intent.length,
+    layers: [
+      ...program.pre.map(layer => summarizeLayerEntry('pre', layer)),
+      ...program.post.map(layer => summarizeLayerEntry('post', layer)),
+    ],
+    reframeKind: program.reframe?.kind ?? null,
+    attempts: program.attempts.map(attempt => ({
+      attemptId: attempt.attemptId,
+      layerId: attempt.layerId,
+      rung: attempt.rung,
+      sourceKind: attempt.sourceKind,
+      outcome: attempt.outcome,
+      ...(attempt.reason !== undefined ? { reason: attempt.reason } : {}),
+    })),
+  };
+}
+
+/** Summarizes a `LayerProgram` verdict into compact receipt metadata for clean/look/partial calibration checks. */
+export function summarizeLayerProgramVerdictForReceipt(verdict: Verdict): RecordedLayerProgramVerdict {
+  return {
+    state: verdict.state,
+    doubts: verdict.doubts.map(doubt => ({
+      layerId: doubt.layerId,
+      primitive: doubt.primitive,
+      about: doubt.about,
+      from: doubt.from,
+      gating: doubt.gating,
+      note: doubt.note,
+    })),
+  };
+}
+
+/** Bilinearly resamples an 8-bit alpha mask when native Keep dimensions differ from a retained adjustment mask. */
+export function resizeAlpha8Bilinear(
+  alpha: Uint8Array,
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number,
+): Uint8Array {
+  const out = new Uint8Array(dstW * dstH);
+  if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0) return out;
+  for (let dy = 0; dy < dstH; dy += 1) {
+    const sy = ((dy + 0.5) * srcH) / dstH - 0.5;
+    const y0 = Math.max(0, Math.min(srcH - 1, Math.floor(sy)));
+    const y1 = Math.max(0, Math.min(srcH - 1, y0 + 1));
+    const fy = Math.max(0, Math.min(1, sy - y0));
+    const row0 = y0 * srcW;
+    const row1 = y1 * srcW;
+    const dstRow = dy * dstW;
+    for (let dx = 0; dx < dstW; dx += 1) {
+      const sx = ((dx + 0.5) * srcW) / dstW - 0.5;
+      const x0 = Math.max(0, Math.min(srcW - 1, Math.floor(sx)));
+      const x1 = Math.max(0, Math.min(srcW - 1, x0 + 1));
+      const fx = Math.max(0, Math.min(1, sx - x0));
+      const top = alpha[row0 + x0]! * (1 - fx) + alpha[row0 + x1]! * fx;
+      const bottom = alpha[row1 + x0]! * (1 - fx) + alpha[row1 + x1]! * fx;
+      out[dstRow + dx] = Math.max(0, Math.min(255, Math.round(top * (1 - fy) + bottom * fy)));
+    }
+  }
+  return out;
+}
+
 export interface CliOptions {
   readonly tasksPath: string;
   readonly sets: readonly EvalTaskSet[];
@@ -393,6 +492,7 @@ export interface CliOptions {
   readonly scopeFamilies: readonly EvalFamily[] | null;
   readonly scopeFromDiff: boolean;
   readonly screen: boolean;
+  readonly frontierLite: boolean;
   readonly agyJudgeOnly: boolean;
   readonly candidateJudgeCache: string | null;
   readonly nearMissRoot: string | null;
@@ -461,6 +561,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     return collected;
   };
   const screen = args.includes('--screen');
+  const frontierLite = args.includes('--frontier-lite');
   const qualifyHeldout = args.includes('--qualify-heldout');
   if (qualifyHeldout && (screen || args.includes('--score'))) throw new Error('--qualify-heldout is a standalone score.');
   const score = args.includes('--score') || screen || qualifyHeldout;
@@ -600,6 +701,10 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (devOnlyScore && (!score || !usesCandidateBaseline || screen || qualifyHeldout || heldoutGeminiReplay)) {
     throw new Error('--dev-only requires paired sequential development scoring.');
   }
+  if (frontierLite && (!score || !devOnlyScore || !singleMain || screen || qualifyHeldout || canary
+    || registerMain !== null || hasScopeFamilies || scopeFromDiff)) {
+    throw new Error('--frontier-lite requires --score --dev-only --single-main with no --screen, --qualify-heldout, --register-main, or --scope-* flags.');
+  }
   const registeredSplit = qualifyHeldout ? 'heldout' : screen || removalMain || devOnlyScore ? 'dev' : 'all';
   const split = args.includes('--split') ? val('--split') : registered ? registeredSplit : 'dev';
   if (split !== 'dev' && split !== 'heldout' && split !== 'all') throw new Error('Invalid --split; choose dev, heldout, or all.');
@@ -625,7 +730,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   }
   const runTag = val('--run-tag');
   const runTagsRaw = collectCsv('--run-tags');
-  const rawRepeats = val('--repeats') ?? (screen || canary ? '1' : score ? '3' : null);
+  const rawRepeats = val('--repeats') ?? (screen || canary || frontierLite ? '1' : score ? '3' : null);
   const repeats = rawRepeats === null ? null : Number(rawRepeats);
   if (repeats !== null && (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10)) {
     throw new Error('Invalid --repeats value; integer 1..10 expected.');
@@ -701,7 +806,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   }
   if (neonProtocol) {
     if (split !== registeredSplit || canary || requestedSets.length > 0
-      || repeats !== (screen ? 1 : 3) || args.includes('--skip-judge')
+      || repeats !== (screen || frontierLite ? 1 : 3) || args.includes('--skip-judge')
       || ['--tasks', '--only', '--repeat-only'].some(flag => args.includes(flag))
       || args.includes('--force') || !val('--budget-micros') || !dockerImage
       || plannerExecutable !== null || criticExecutable !== null
@@ -710,7 +815,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
       throw new Error('Protocol 5-neon requires the registered cohorts and repeat schedule, agy Gemini gemini-4-neon for planner/critic, --agy-judge only, an OpenAI image service, a Docker image and an explicit budget cap.');
     }
   } else if (registered && (split !== registeredSplit || (!canary && requestedSets.length > 0)
-    || repeats !== (screen || canary ? 1 : 3) || args.includes('--skip-judge')
+    || repeats !== (screen || canary || frontierLite ? 1 : 3) || args.includes('--skip-judge')
     || ['--tasks', '--only', '--repeat-only'].some(flag => args.includes(flag))
     || args.includes('--force') || !val('--budget-micros') || !dockerImage
     || plannerExecutable !== null || criticExecutable !== null
@@ -779,6 +884,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     scopeFamilies,
     scopeFromDiff,
     screen,
+    frontierLite,
     agyJudgeOnly,
     candidateJudgeCache: agyJudge ? (canary ? join(resolvedOutRoot, 'canary-judge-cache') :
       resolve(judgeCachePath ?? join(dirname(resolvedOutRoot), '.engine-eval-judge-cache'))) : null,
@@ -1698,20 +1804,33 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               model: turn.receipt.model ?? null,
               usage: turn.receipt.usage ? { ...turn.receipt.usage } : null,
               proposalKind: p.kind,
+              ...(request.layerProgram ? { layerProgramMode: request.layerProgram.mode } : {}),
               ...(request.operationScene ? { typedPlan: true as const } : {}),
               ...(request.verification ? { boundedVerification: true as const } : {}),
               ...(p.kind === 'operation-plan' ? { operations: p.operations.map(operation => operation.kind) } : {}),
               explanation: 'explanation' in p && typeof p.explanation === 'string' ? p.explanation : null,
-              summary: 'summary' in p && typeof p.summary === 'string' ? p.summary : null,
+              summary: 'summary' in p && typeof p.summary === 'string'
+                ? p.summary
+                : p.kind === 'layer-program-cannot-meet'
+                  ? p.reason
+                  : null,
               prompt: 'prompt' in p && typeof p.prompt === 'string' ? p.prompt : null,
               program: 'program' in p && typeof p.program === 'string' ? p.program : null,
-              verdict: p.kind === 'critique' ? p.verdict : null,
+              verdict: p.kind === 'critique'
+                ? p.verdict
+                : p.kind === 'layer-program-review'
+                  ? (p.findings.length === 0 ? 'clean' : 'look')
+                  : null,
               ...(p.kind === 'verification' ? { verificationChecks: p.checks } : {}),
               ...(request.role === 'critic' ? {
                 reviewedCandidateIds,
                 criticCropViews: request.previews.flatMap(({ assetId, role, crop }) => crop ? [{ assetId, role, crop }] : []),
               } : {}),
-              issues: p.kind === 'critique' ? [...p.issues] : [],
+              issues: p.kind === 'critique'
+                ? [...p.issues]
+                : p.kind === 'layer-program-review'
+                  ? p.findings.map(finding => finding.note)
+                  : [],
               metRequirementIds: p.kind === 'critique' ? [...(p.metRequirementIds ?? [])] : [],
               unmetRequirementIds: p.kind === 'critique' ? [...(p.unmetRequirementIds ?? [])] : [],
               targetRegionId: 'targetRegionId' in p && typeof p.targetRegionId === 'string' ? p.targetRegionId : null,
@@ -1738,6 +1857,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               model: receipt?.model ?? null,
               usage: receipt?.usage ? { ...receipt.usage } : null,
               proposalKind: null,
+              ...(request.layerProgram ? { layerProgramMode: request.layerProgram.mode } : {}),
               ...(request.operationScene ? { typedPlan: true as const } : {}),
               ...(reviewedCandidateIds ? { reviewedCandidateIds } : {}),
               ...(request.verification ? { boundedVerification: true as const } : {}),
@@ -2202,9 +2322,24 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
 
   const framed = new WeakMap<object, GeneralImageRetainedFrame>();
   const canvasStub = createQualificationCanvasStub(sourceAsset);
+  let publishedFrameKeep: GeneralImageFrameKeep | null = null;
   const controllerTaskTimeoutMs = evalTaskTimeoutMs(input.taskTimeoutSec);
   const controller = createGeneralImageTaskController(wrappedWorker, {
     ...canvasStub.port,
+    async publish(publication) {
+      if (publication.binding.documentId === `eval-${runKey}`) {
+        publishedFrameKeep = publication.frameKeep ?? null;
+        return {
+          status: 'published' as const,
+          historyEntryId: `eval-history-${runKey}`,
+          layerId: `eval-layer-${runKey}`,
+          form: publication.form,
+          binding: publication.binding,
+          sourceKey: `eval-source-${runKey}-kept`,
+        };
+      }
+      return canvasStub.port.publish(publication);
+    },
     async readOperationCrop(binding, rect, signal) {
       if (signal.aborted || binding.documentId !== `eval-${runKey}` || binding.revision !== 1 || binding.generation !== 1
         || rect.x < 0 || rect.y < 0 || rect.x + rect.width > nativeSource.width || rect.y + rect.height > nativeSource.height) return null;
@@ -2222,16 +2357,35 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     const decoded = decodeGeneralImagePixels(candidate.pixels);
     if (!decoded) return null;
     const frame = framed.get(candidate.pixels);
-    if (candidate.frame && !frame) throw new Error('A framed result is missing its retained operation.');
+    if (candidate.frame && !frame && !candidate.layerProgram) throw new Error('A framed result is missing its retained operation.');
     if (frame) {
       const { width, height } = frame.requestedSize ?? nativeSource;
       if (frame.operationRaster) {
         const { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } = await import('@/lib/automation/generalImage/operationPlanRunner');
-        const result = renderRetainedOperationPreviewTone(renderRetainedOperationRaster(nativeSource, frame.operationRaster), frame.operationRaster.tone);
+        let result = renderRetainedOperationPreviewTone(renderRetainedOperationRaster(nativeSource, frame.operationRaster), frame.operationRaster.tone);
         const maskedTone = frame.operationRaster.maskedTone;
-        if (!maskedTone) return result;
-        const { renderLocalMaskedTone } = await import('@/lib/automation/generalImage/operationDeviceSkill');
-        return renderLocalMaskedTone(result, maskedTone.mask, maskedTone.size, maskedTone.exposureMilliEv);
+        if (maskedTone) {
+          const { renderLocalMaskedTone } = await import('@/lib/automation/generalImage/operationDeviceSkill');
+          result = renderLocalMaskedTone(result, maskedTone.mask, maskedTone.size, maskedTone.exposureMilliEv);
+        }
+        const adjustments = frame.operationRaster.adjustments;
+        if (adjustments && adjustments.length > 0) {
+          const { applyAdjustmentNodeToRaster } = await import('@/lib/automation/generalImage/layerProgramAdjustments');
+          for (const adjustment of adjustments) {
+            const alpha = adjustment.mask === null
+              ? new Uint8Array(result.width * result.height).fill(255)
+              : adjustment.maskSize.width === result.width && adjustment.maskSize.height === result.height
+                ? adjustment.mask
+                : resizeAlpha8Bilinear(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, result.width, result.height);
+            result = applyAdjustmentNodeToRaster(
+              result,
+              { x: 0, y: 0, width: result.width, height: result.height },
+              alpha,
+              adjustment.node,
+            );
+          }
+        }
+        return result;
       }
       const data = frame.localRaster
         ? (await import('@/lib/automation/generalImage/localFrameRunner')).renderRetainedLocalPhotoFrame(nativeSource, { width, height }, frame)
@@ -2442,6 +2596,31 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   }
 
   if (selected) {
+    // Capture LayerProgram's signed frameKeep via the controller's real Keep path so native reframes,
+    // detail-transferred patches, and live adjustment nodes replay identically to interactive Keep.
+    const needsLayerProgramKeep = selected.layerProgram === true
+      && !framed.get(selected.pixels)
+      && (selected.frame !== undefined
+        || (view.layerProgram?.pre.some(layer => layer.kind === 'adjust') ?? false)
+        || (view.layerProgram?.post.some(layer => layer.kind === 'adjust') ?? false));
+    if (needsLayerProgramKeep) {
+      publishedFrameKeep = null;
+      try {
+        await controller.keep(selected.review === 'accepted' ? undefined : 'human');
+      } catch {
+        // Fall back to the staged preview raster if Keep was declined (for example by a delivery gate veto).
+      }
+      if (publishedFrameKeep !== null) {
+        const kept: GeneralImageFrameKeep = publishedFrameKeep;
+        framed.set(selected.pixels, {
+          transform: kept.transform,
+          requestedSize: kept.requestedSize,
+          subjectMask: kept.subjectMask,
+          ...(kept.localRaster ? { localRaster: kept.localRaster } : {}),
+          ...(kept.operationRaster ? { operationRaster: kept.operationRaster } : {}),
+        });
+      }
+    }
     resultImage = await renderNativeCandidate(selected);
     if (resultImage) {
       resultFile = `runs/${runKey}/result.png`;
@@ -2609,6 +2788,8 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     autonomousAnswers,
     cappedReason,
     plannerTurns,
+    ...(view.layerProgram ? { layerProgram: summarizeLayerProgramForReceipt(view.layerProgram) } : {}),
+    ...(view.layerProgramVerdict ? { layerProgramVerdict: summarizeLayerProgramVerdictForReceipt(view.layerProgramVerdict) } : {}),
     ...(view.roundTrajectory ? { roundTrajectory: view.roundTrajectory } : {}),
     ...(roundDrafts.length > 0 ? { roundDrafts } : {}),
     ...(experimentBranches.length > 0 ? { experimentBranches } : {}),
@@ -3326,7 +3507,7 @@ async function executeEval(
   const removalTasks = options.removalDev ? await loadRemovalRouteTasks(options.removalDev) : [];
   const tasks = options.removalMain ? removalTasks : options.framingMain ? framingTasks
     : [...taskFile.tasks, ...(options.extendedCohorts || options.framingBaselines || includeFramingForOnly ? framingTasks : []), ...removalTasks];
-  const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary ? { ...options, repeats: 3 } : options);
+  const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary || options.frontierLite ? { ...options, repeats: 3 } : options);
   let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
   const standardDev = devArchiveItems.filter(item => !isSupplementalScoreTask(item.task));
@@ -3444,7 +3625,7 @@ async function executeEval(
     if (options.singleMain) {
       baselineA = await readDevScoreArchive(options.baseline!, baselineDev);
       const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
-      if (!matchesBaselineProtocol(baselineA.protocol, baselineProtocol, Boolean(baselineA.legacyGlassArchive))
+      if (!matchesBaselineProtocol(baselineA.protocol, baselineProtocol, Boolean(baselineA.legacyGlassArchive), { allowAgyPatchDrift: options.frontierLite })
         || !matchesBaselineCohortDigest(baselineA.devCohortDigest, devCohortDigest, Boolean(baselineA.legacyGlassArchive))) {
         throw new Error('The single main archive differs from the registered protocol or development fixtures.');
       }
@@ -3466,28 +3647,34 @@ async function executeEval(
       } else {
         devTierCounts = devTierRegistry(standardDev);
         devBaselineRubric = await scoreArchiveMeasurements(baselineA.trials, () => dirname(baselineA!.scoreFile));
-        const schedule = tieredCandidateItems(devArchiveItems, devTierCounts, []);
-        if (options.scopeFamilies || options.scopeFromDiff) {
-          scopeResolution = options.scopeFamilies
-            ? { mode: 'family-scoped', source: 'declared', families: options.scopeFamilies, reasons: ['explicit --scope-families'], engineWideFiles: [] }
-            : { ...(await inspectScoreScopeGitDiff(comparisonMain, head.trim())), source: 'diff' };
-          if (scopeResolution.mode === 'family-scoped') {
-            const canaryIds = new Set(schedule.assumedCanaries.map(row => row.taskId));
-            const canaryFamilyByTaskId = new Map(devArchiveItems.map(item => [item.task.id, item.task.category]));
-            const allNonCanary = devArchiveItems.filter(item => !canaryIds.has(item.task.id));
-            scopedDevPlan = planScopedDevItems(
-              allNonCanary, scopeResolution.families, schedule.assumedCanaries, canaryFamilyByTaskId,
-              options.screen ? 'screen' : 'sequential',
-            );
-          }
-        }
-        if (scopedDevPlan?.mode === 'family-scoped') {
-          plannedItems = scopedDevPlan.plannedItems;
-          const lookItems = scopedDevPlan.targetDistinctPhotos >= 2 ? scopedDevPlan.targetItems : scopedDevPlan.plannedItems;
-          pooledBaseline = singleMainBaseline(lookItems, devBaselineRubric, scopedDevPlan.targetAssumedCanaries);
+        if (options.frontierLite) {
+          plannedItems = standardDev.filter(item =>
+            item.runTag === 'r1' && classifyTaskTier(devTierCounts!.get(item.task.id)!) === 'frontier');
+          pooledBaseline = singleMainBaseline(plannedItems, devBaselineRubric, []);
         } else {
-          plannedItems = options.screen ? schedule.screen : schedule.sequential;
-          pooledBaseline = singleMainBaseline(plannedItems, devBaselineRubric, schedule.assumedCanaries);
+          const schedule = tieredCandidateItems(devArchiveItems, devTierCounts, []);
+          if (options.scopeFamilies || options.scopeFromDiff) {
+            scopeResolution = options.scopeFamilies
+              ? { mode: 'family-scoped', source: 'declared', families: options.scopeFamilies, reasons: ['explicit --scope-families'], engineWideFiles: [] }
+              : { ...(await inspectScoreScopeGitDiff(comparisonMain, head.trim())), source: 'diff' };
+            if (scopeResolution.mode === 'family-scoped') {
+              const canaryIds = new Set(schedule.assumedCanaries.map(row => row.taskId));
+              const canaryFamilyByTaskId = new Map(devArchiveItems.map(item => [item.task.id, item.task.category]));
+              const allNonCanary = devArchiveItems.filter(item => !canaryIds.has(item.task.id));
+              scopedDevPlan = planScopedDevItems(
+                allNonCanary, scopeResolution.families, schedule.assumedCanaries, canaryFamilyByTaskId,
+                options.screen ? 'screen' : 'sequential',
+              );
+            }
+          }
+          if (scopedDevPlan?.mode === 'family-scoped') {
+            plannedItems = scopedDevPlan.plannedItems;
+            const lookItems = scopedDevPlan.targetDistinctPhotos >= 2 ? scopedDevPlan.targetItems : scopedDevPlan.plannedItems;
+            pooledBaseline = singleMainBaseline(lookItems, devBaselineRubric, scopedDevPlan.targetAssumedCanaries);
+          } else {
+            plannedItems = options.screen ? schedule.screen : schedule.sequential;
+            pooledBaseline = singleMainBaseline(plannedItems, devBaselineRubric, schedule.assumedCanaries);
+          }
         }
       }
     } else if (options.baselineNoise && options.baseline) {
@@ -3602,6 +3789,7 @@ async function executeEval(
     resumeEngineRevision: _resumeEngineRevision,
     scopeFamilies,
     scopeFromDiff,
+    frontierLite,
     ...resumeOptions
   } = options;
   onStartupCheck?.('resume-checkpoint-bind');
@@ -3614,6 +3802,7 @@ async function executeEval(
       ...resumeOptions,
       ...(scopeFamilies ? { scopeFamilies } : {}),
       ...(scopeFromDiff ? { scopeFromDiff } : {}),
+      ...(frontierLite ? { frontierLite } : {}),
       attachOrigin: attachUri ? new URL(attachUri).origin : null,
       node: process.versions.node, protocol: scoreIdentity?.protocol, budgetLedgerPath,
     }),
@@ -3677,9 +3866,9 @@ async function executeEval(
       }
       return targetStages;
     }
-    return planScoreStages(devGroups, options.screen ? 'screen' : 'sequential', random);
+    return planScoreStages(devGroups, options.screen || options.frontierLite ? 'screen' : 'sequential', random);
   })() : [];
-  if (options.screen && devStages.reduce((total, stage) => total + stage.groups.reduce((n, group) => n + group.photos.length, 0), 0) !== devItems.length) {
+  if ((options.screen || options.frontierLite) && devStages.reduce((total, stage) => total + stage.groups.reduce((n, group) => n + group.photos.length, 0), 0) !== devItems.length) {
     throw new Error('Screen dispatch must cover every scheduled development repeat.');
   }
   const stages = heldoutItems.length && (sequential || options.qualifyHeldout)
@@ -3945,7 +4134,7 @@ async function executeEval(
             const rows = await readScoreTrials(items, outputFor);
             if (!rows.every(matchesScoreTrial)) throw new Error('A development stage has a missing or mismatched receipt.');
             devReceipts.push(...rows);
-            const look = options.screen ? index === devStages.length - 1 ? 'screen' : null : stage.look;
+            const look = options.screen || options.frontierLite ? index === devStages.length - 1 ? 'screen' : null : stage.look;
             if (!look) return 'continue';
             if (scoreRefusalSummary(devReceipts).invalid) {
               stopReason = `Development scoring exceeded the ${MAX_SCORE_REFUSAL_PERCENT}% model or transport refusal limit.`;
@@ -4365,7 +4554,7 @@ async function executeEval(
     const routed = framingDevReceipts.filter(row => row.record?.onDeviceFrame);
     const routedKeys = new Set(routed.map(row => row.item.runKey));
     const framingDevKeys = new Set(framingDevReceipts.map(row => row.item.runKey));
-    const outcome = stopReason ? 'invalid' : devDecision === 'efficacy' ? heldoutScoreOutcome(fresh, heldoutOpened) : devDecision;
+    const outcome = stopReason ? 'invalid' : options.frontierLite ? 'informational' : devDecision === 'efficacy' ? heldoutScoreOutcome(fresh, heldoutOpened) : devDecision;
     const devCandidateRubric = scoreRubricReceipts(devReceipts);
     const devDiagnostics = stopReason ? [] : compareRubricScores(
       devReceipts.map(row => row.item), devBaselineRubric!, devCandidateRubric,
@@ -4403,7 +4592,7 @@ async function executeEval(
     ) : undefined;
     const framingRefArms = framingArms ?? (options.extendedCohorts ? [baselineA!, ...(baselineB ? [baselineB] : [])] : undefined);
     sequentialResult = {
-      version: 2, mode: options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
+      version: 2, mode: options.frontierLite ? 'frontier-lite' : options.screen ? 'screen' : 'sequential', revision: scoreIdentity!.revision,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, ...(baselineB ? [baselineB.receiptDigest] : [])] },
       ...(options.comparisonMain ? { comparisonMain: options.comparisonMain } : {}),
       ...(removalArms ? { removalBaseline: { revision: removalArms[0].revision, receiptDigests: removalArms.map(arm => arm.receiptDigest) } } : {}),
@@ -4435,7 +4624,7 @@ async function executeEval(
       },
       heldout: heldoutComparison.map(({ familyRegressions: _familyRegressions, ...cohort }) => cohort),
     };
-    process.stdout.write(`[eval] ${options.screen ? 'Screen' : 'Sequential scoring'} outcome: ${outcome}.${stopReason ? ` ${stopReason}` : ''}\n`);
+    process.stdout.write(`[eval] ${options.frontierLite ? 'Frontier-lite check' : options.screen ? 'Screen' : 'Sequential scoring'} outcome: ${outcome}.${stopReason ? ` ${stopReason}` : ''}\n`);
     if (heldoutComparison.length) process.stdout.write(formatPairedRubricScores(heldoutComparison));
   } else if (options.qualifyHeldout) {
     const rows = await Promise.all(heldoutItems.map(async item => ({
