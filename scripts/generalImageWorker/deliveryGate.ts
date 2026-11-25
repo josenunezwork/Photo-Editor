@@ -165,7 +165,11 @@ export class GeneralImageDeliveryGateCache {
       return { id: instance.id, kind: instance.kind, mask: instance.mask, role: instance.kind === 'product' && !overlapsPerson && overlap >= instance.area * 0.5 ? 'target' : 'protected' };
     });
     // Equal byte counts do not prove equal grids; the core accepts only buffers and needs a size refusal here.
-    const comparison = evaluateIdentityGate({ source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: size.width, height: size.height, instances, targetMask: dimensionsMatch ? target : null }, aligned ? { hardRules: { ...IDENTITY_GATE_HARD_RULES, productLettering: true } } : undefined);
+    // Delivery gate hard-vetoes person-identity only; outside-matte equality is enforced by LayerProgram arithmetic.
+    const comparison = evaluateIdentityGate(
+      { source, candidate: dimensionsMatch ? candidate : new Uint8Array(), width: size.width, height: size.height, instances, targetMask: dimensionsMatch ? target : null },
+      { hardRules: IDENTITY_GATE_HARD_RULES },
+    );
     const result = clippedPerson && !comparison.failures.includes('person-identity')
       ? { ...comparison, pass: false, failures: [...comparison.failures, 'person-identity'], reasons: [...comparison.reasons, 'A detected person is clipped by the new frame.'] }
       : comparison;

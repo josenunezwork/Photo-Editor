@@ -4,8 +4,9 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as versionV2 } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { parseGeneralImageDeliveryGatePrepareResult, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
-import type { GeneralImageCandidate } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCanvasPort, GeneralImageCandidate } from '@/lib/automation/generalImage/types';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } from '@/lib/segmentation/sam31Protocol';
@@ -76,11 +77,11 @@ describe('delivery gate HTTP capability', () => {
     expect(r.status).toBe(200);
     const rawV1 = await r.json();
     expect(rawV1).not.toHaveProperty('failureReasons');
-    expect(parseGeneralImageDeliveryGateEvaluateResult(rawV1)).toMatchObject({ pass: false, failures: ['product-hue', 'person-identity'] });
+    expect(parseGeneralImageDeliveryGateEvaluateResult(rawV1)).toMatchObject({ pass: false, failures: ['person-identity'] });
     const rV2 = await f.call('delivery-gate/evaluate', { version: versionV2, taskId: 'task', sourceSha256: p!.sourceSha256, promptsSha256: p!.promptsSha256, candidate: encodeGeneralImagePixels(64, 64, changed)!, targetAlpha8Base64: null });
     expect(rV2.status).toBe(200);
     const rawV2 = await rV2.json();
-    expect(parseGeneralImageDeliveryGateEvaluateResult(rawV2)).toMatchObject({ version: versionV2, pass: false, failures: ['product-hue', 'person-identity'] });
+    expect(parseGeneralImageDeliveryGateEvaluateResult(rawV2)).toMatchObject({ version: versionV2, pass: false, failures: ['person-identity'] });
     expect(rawV2.failureReasons?.length).toBeGreaterThan(0);
     expect(f.sam31.segment).toHaveBeenCalledTimes(9);
   });
@@ -150,5 +151,154 @@ describe('delivery gate HTTP capability', () => {
     expect((await pending).status).toBe(409);
     expect((await f.call('turn', { ...turn, step: 2 })).status).toBe(409);
     expect((await f.call('delivery-gate/prepare', prepare)).status).toBe(200);
+  });
+
+  it('allows intentional LayerProgram recolour drafts on real HTTP worker with detected SAM products while still vetoing person damage', async () => {
+    const productAlpha = new Uint8Array(64 * 64);
+    for (let y = 16; y < 40; y++) productAlpha.fill(255, y * 64 + 16, y * 64 + 40);
+    let detectPerson = false;
+    const sam31: Sam31WorkerRunner = {
+      status: vi.fn(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive', 'text'] as const })),
+      segment: vi.fn(async input => ({
+        version: SAM31_VERSION,
+        requestId: input.requestId,
+        sourceSha256: input.source.sha256,
+        width: input.source.width,
+        height: input.source.height,
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps' as const,
+        mode: input.mode,
+        masks:
+          (input.mode === 'text' && input.text === 'mailbox')
+          || (detectPerson && input.mode === 'text' && input.text === 'person')
+            ? [{ alpha8Base64: Buffer.from(productAlpha).toString('base64'), score: 0.92, scoreKind: 'detector-confidence' as const }]
+            : [],
+        detectedCount: 1,
+        hasMore: false,
+        elapsedMs: { encode: 1, decode: 1 },
+      })),
+      close: vi.fn(async () => undefined),
+    };
+    const backend: GeneralImageWorkerBackend = {
+      status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'real-lp-gate', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
+      propose: async request => generalImageTestTurn(request, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-recolor', say: 'Recolour the mailbox green.', layerId: 'l-recolor' }],
+        queries: [],
+        pre: [{ id: 'l-recolor', kind: 'patch', where: { part: 'product' }, source: { fill: [20, 180, 40] }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Recoloured mailbox green.',
+      }),
+      imageEdit: vi.fn(),
+    };
+    const runner = { available: async () => true, experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
+    const port = await freePort();
+    const service = createGeneralImageWorkerService({ backend, runner, port, origin, token, sam31 });
+    services.push(service);
+    await service.listen();
+    const transportFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
+      const url = new URL(String(input));
+      url.port = String(port);
+      return transportFetch(url, { ...init, headers: { ...init?.headers, Origin: origin } });
+    }));
+    const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732/#${token}`);
+    const gate = createGeneralImageWorkerDeliveryGate(worker);
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(),
+      publish: vi.fn(async pub => ({ status: 'published' as const, historyEntryId: 'h-1', layerId: 'l-1', form: pub.form, binding: pub.binding, sourceKey: 'k-2' })),
+    };
+
+    // 1. Product-only detection: intentional LayerProgram recolour passes delivery gate and reaches ready!
+    const ctrl1 = createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => 'task-lp-product',
+      createPreview: async (p, assetId, role) => ({ assetId, role, width: p.width, height: p.height, dataUrl: 'data:image/png;base64,AA==' }),
+      deliveryPolicy: { gate, gateVetoesAccept: true },
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 64, height: 64 },
+            working: { width: 64, height: 64 },
+            backdrop: 'plain',
+            subject: { x: 16, y: 16, width: 24, height: 24 },
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            parts: [{ pick: 1, id: 'product', kind: 'product', label: 'Mailbox', box: { left: 2500, top: 2500, right: 6250, bottom: 6250 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 64, height: 64 },
+            nativeSize: { width: 64, height: 64 },
+            getMask: () => productAlpha,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['product'],
+          },
+        }),
+      },
+    });
+    const srcAsset = { id: 'source', name: 'Photo', role: 'source' as const, ...source };
+    await ctrl1.start({
+      goal: 'Recolour the mailbox green',
+      assets: [srcAsset],
+      binding: { documentId: 'doc', revision: 1, generation: 1 },
+      sourceKey: 'k-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+    expect(ctrl1.getSnapshot().phase).toBe('ready');
+    await expect(ctrl1.keep('human')).resolves.toMatchObject({ status: 'published' });
+    ctrl1.dispose();
+
+    // 2. When a detected person occupies the altered area, delivery gate STILL vetoes with person-identity!
+    detectPerson = true;
+    const altBytes = bytes.slice();
+    altBytes[0] = 199;
+    const altSource = { id: 'source', name: 'Photo2', role: 'source' as const, ...encodeGeneralImagePixels(64, 64, altBytes)! };
+    const ctrl2 = createGeneralImageTaskController(worker, canvas, {
+      createTaskId: () => 'task-lp-person',
+      createPreview: async (p, assetId, role) => ({ assetId, role, width: p.width, height: p.height, dataUrl: 'data:image/png;base64,AA==' }),
+      deliveryPolicy: { gate, gateVetoesAccept: true },
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 64, height: 64 },
+            working: { width: 64, height: 64 },
+            backdrop: 'plain',
+            subject: { x: 16, y: 16, width: 24, height: 24 },
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            parts: [{ pick: 1, id: 'product', kind: 'product', label: 'Mailbox', box: { left: 2500, top: 2500, right: 6250, bottom: 6250 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 64, height: 64 },
+            nativeSize: { width: 64, height: 64 },
+            getMask: () => productAlpha,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['product'],
+          },
+        }),
+      },
+    });
+    await ctrl2.start({
+      goal: 'Recolour the mailbox green',
+      assets: [altSource],
+      binding: { documentId: 'doc', revision: 1, generation: 1 },
+      sourceKey: 'k-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 5_000_000,
+    });
+    expect(ctrl2.getSnapshot().phase).toBe('partial');
+    expect(ctrl2.getSnapshot().unmet).toContain('person-identity');
+    await expect(ctrl2.keep('human')).resolves.toMatchObject({ status: 'invalid' });
+    ctrl2.dispose();
   });
 });

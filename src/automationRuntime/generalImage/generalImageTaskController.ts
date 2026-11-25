@@ -2888,6 +2888,51 @@ export function createGeneralImageTaskController(
       if (effectiveAreaMask) {
         candidateEffectiveMasks.set(candidate.id, effectiveAreaMask);
         candidateDeliveryTargets.set(candidate.id, effectiveAreaMask);
+      } else if (execution.raster.width === source.width && execution.raster.height === source.height) {
+        // Union all resolved LayerProgram mattes as the delivery-gate target so person surroundings-ring exclusion
+        // and target-includes-person notes see the exact edited area on non-generative drafts.
+        const unionRgba = new Uint8Array(source.width * source.height * 4);
+        let anyEdited = false;
+        for (const patch of execution.retainedPatches) {
+          if (patch.sourceSize.width !== source.width || patch.sourceSize.height !== source.height) continue;
+          for (let ry = 0; ry < patch.roi.height; ry += 1) {
+            const dstRow = (patch.roi.y + ry) * source.width + patch.roi.x;
+            const srcRow = ry * patch.roi.width;
+            for (let rx = 0; rx < patch.roi.width; rx += 1) {
+              const a = patch.alpha[srcRow + rx] ?? 0;
+              if (a === 0) continue;
+              const off = (dstRow + rx) * 4;
+              if (a > unionRgba[off + 3]!) {
+                unionRgba[off] = a;
+                unionRgba[off + 1] = a;
+                unionRgba[off + 2] = a;
+                unionRgba[off + 3] = a;
+                anyEdited = true;
+              }
+            }
+          }
+        }
+        for (const adj of execution.retainedAdjustments) {
+          if (adj.maskSize.width !== source.width || adj.maskSize.height !== source.height) continue;
+          for (let i = 0; i < adj.mask.length; i += 1) {
+            const a = adj.mask[i] ?? 0;
+            if (a === 0) continue;
+            const off = i * 4;
+            if (a > unionRgba[off + 3]!) {
+              unionRgba[off] = a;
+              unionRgba[off + 1] = a;
+              unionRgba[off + 2] = a;
+              unionRgba[off + 3] = a;
+              anyEdited = true;
+            }
+          }
+        }
+        if (anyEdited) {
+          const encodedTarget = encodeGeneralImagePixels(source.width, source.height, unionRgba);
+          if (encodedTarget) {
+            candidateDeliveryTargets.set(candidate.id, Object.freeze({ id: 'lp-target', name: 'Layer program target', role: 'mask' as const, ...encodedTarget }));
+          }
+        }
       }
       if (issuedFrameKeep) {
         framedCandidates.set(candidate.pixels, {
