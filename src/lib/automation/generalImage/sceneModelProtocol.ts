@@ -1,13 +1,11 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import { generalImageFramePreviewSize } from './framing';
 import {
-  SCENE_LIGHT_DIRECTIONS,
   SCENE_MODEL_GRID,
   SCENE_MODEL_LIMITS,
   SCENE_MODEL_VERSION,
   SCENE_PART_KINDS,
   SCENE_SURFACE_KINDS,
-  type SceneLightDirection,
   type SceneModelDescription,
   type SceneNormalizedBox,
   type ScenePartDescription,
@@ -52,10 +50,11 @@ function parseNormalizedBox(value: unknown): SceneNormalizedBox | null {
 
 function parsePartDescription(value: unknown): ScenePartDescription | null {
   const raw = readExactDataRecord(value, {
-    required: ['name', 'kind', 'label', 'bounds', 'coverage', 'surface', 'dominantRgb', 'confidence'],
+    required: ['pick', 'name', 'kind', 'label', 'bounds', 'coverage', 'surface', 'dominantRgb', 'confidence'],
     optional: ['periodic', 'reflective', 'unreliable'],
   });
   if (!raw) return null;
+  if (typeof raw.pick !== 'number' || !Number.isSafeInteger(raw.pick) || raw.pick < 1 || raw.pick > 256) return null;
   if (typeof raw.name !== 'string' || !PART_NAME_RE.test(raw.name)) return null;
   if (typeof raw.kind !== 'string' || !(SCENE_PART_KINDS as readonly string[]).includes(raw.kind)) return null;
   if (typeof raw.label !== 'string' || raw.label.length === 0 || raw.label.length > SCENE_MODEL_DESCRIPTION_LIMITS.maxLabelLength) return null;
@@ -69,6 +68,7 @@ function parsePartDescription(value: unknown): ScenePartDescription | null {
   if (raw.reflective !== undefined && raw.reflective !== true) return null;
   if (raw.unreliable !== undefined && raw.unreliable !== true) return null;
   return Object.freeze({
+    pick: raw.pick,
     name: raw.name,
     kind: raw.kind as ScenePartKind,
     label: raw.label,
@@ -88,7 +88,7 @@ export function parseSceneModelDescription(value: unknown): SceneModelDescriptio
     required: [
       'version', 'documentRevision', 'sourceSha256', 'native', 'working', 'backdrop', 'backdropRgb',
       'tiltDegrees', 'tiltAxis', 'axisDivergenceDegrees', 'hasPerspectiveSlope',
-      'lightDirection', 'lightAzimuthDegrees', 'glassPaneCount', 'parts', 'relations',
+      'glassPaneCount', 'parts', 'relations',
     ],
   });
   if (!raw || raw.version !== SCENE_MODEL_VERSION) return null;
@@ -106,8 +106,6 @@ export function parseSceneModelDescription(value: unknown): SceneModelDescriptio
   if (raw.tiltAxis !== null && raw.tiltAxis !== 'vertical' && raw.tiltAxis !== 'horizontal') return null;
   if (raw.axisDivergenceDegrees !== null && (typeof raw.axisDivergenceDegrees !== 'number' || !Number.isFinite(raw.axisDivergenceDegrees) || raw.axisDivergenceDegrees < 0 || raw.axisDivergenceDegrees > 90)) return null;
   if (typeof raw.hasPerspectiveSlope !== 'boolean') return null;
-  if (typeof raw.lightDirection !== 'string' || !(SCENE_LIGHT_DIRECTIONS as readonly string[]).includes(raw.lightDirection)) return null;
-  if (raw.lightAzimuthDegrees !== null && (typeof raw.lightAzimuthDegrees !== 'number' || !Number.isFinite(raw.lightAzimuthDegrees) || raw.lightAzimuthDegrees < -180 || raw.lightAzimuthDegrees > 360)) return null;
   if (raw.glassPaneCount !== null && (typeof raw.glassPaneCount !== 'number' || !Number.isSafeInteger(raw.glassPaneCount) || raw.glassPaneCount < 0 || raw.glassPaneCount > 512)) return null;
 
   const rawParts = readDenseDataArray(raw.parts, SCENE_MODEL_LIMITS.maxDescriptionParts);
@@ -115,10 +113,12 @@ export function parseSceneModelDescription(value: unknown): SceneModelDescriptio
   if (!rawParts || !rawRelations) return null;
   const parts: ScenePartDescription[] = [];
   const seenNames = new Set<string>();
+  const seenPicks = new Set<number>();
   for (const item of rawParts) {
     const part = parsePartDescription(item);
-    if (!part || seenNames.has(part.name)) return null;
+    if (!part || seenNames.has(part.name) || seenPicks.has(part.pick)) return null;
     seenNames.add(part.name);
+    seenPicks.add(part.pick);
     parts.push(part);
   }
   const relations: string[] = [];
@@ -139,8 +139,6 @@ export function parseSceneModelDescription(value: unknown): SceneModelDescriptio
     tiltAxis: raw.tiltAxis,
     axisDivergenceDegrees: raw.axisDivergenceDegrees,
     hasPerspectiveSlope: raw.hasPerspectiveSlope,
-    lightDirection: raw.lightDirection as SceneLightDirection,
-    lightAzimuthDegrees: raw.lightAzimuthDegrees,
     glassPaneCount: raw.glassPaneCount,
     parts: Object.freeze(parts),
     relations: Object.freeze(relations),
@@ -148,8 +146,8 @@ export function parseSceneModelDescription(value: unknown): SceneModelDescriptio
 }
 
 /**
- * Formats a SceneModelDescription into a compact, deterministic text block suitable for
- * planner and reviewer turns so subsequent turns avoid resending full-frame source images.
+ * Formats a SceneModelDescription into a compact, deterministic text block with 1-based pick numbers
+ * suitable for stateless Plan and Review turns.
  */
 export function formatSceneModelSummary(description: SceneModelDescription): string {
   const lines: string[] = [];
@@ -163,10 +161,10 @@ export function formatSceneModelSummary(description: SceneModelDescription): str
   const panes = description.glassPaneCount !== null ? ` glassPanes=${description.glassPaneCount}` : '';
   lines.push(
     `Scene ${description.native.width}x${description.native.height} (work ${description.working.width}x${description.working.height}) `
-    + `backdrop=${description.backdrop}${bgRgb} ${tilt}${persp} light=${description.lightDirection}${panes}`,
+    + `backdrop=${description.backdrop}${bgRgb} ${tilt}${persp}${panes}`,
   );
   if (description.parts.length > 0) {
-    lines.push('Parts (0..10000):');
+    lines.push('Parts (pick # and 0..10000 bounds):');
     for (const part of description.parts) {
       const b = part.bounds;
       const flags = [
@@ -176,7 +174,7 @@ export function formatSceneModelSummary(description: SceneModelDescription): str
         part.unreliable ? 'unreliable' : null,
       ].filter(Boolean).join(',');
       lines.push(
-        `- ${part.name} [${part.kind}] box=(${b.left},${b.top},${b.right},${b.bottom}) `
+        `- #${part.pick} ${part.name} [${part.kind}] box=(${b.left},${b.top},${b.right},${b.bottom}) `
         + `cov=${(part.coverage * 100).toFixed(1)}% surf=${flags} rgb=(${part.dominantRgb.join(',')}) conf=${part.confidence.toFixed(2)}`,
       );
     }

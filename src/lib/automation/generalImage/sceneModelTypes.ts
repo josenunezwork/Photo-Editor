@@ -1,4 +1,5 @@
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import type { PartAtlas, PartId, PartQuery, PartRef } from './layerProgramTypes';
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
 import type { GeneralImageCornerRepair } from './operationRaster';
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
@@ -29,6 +30,8 @@ export const SCENE_PART_KINDS = /*#__PURE__*/ Object.freeze([
   'backdrop',
   'cast-shadow',
   'contact-shadow',
+  'interior-hole',
+  'hardware',
   'text',
   'mark',
   'label',
@@ -65,22 +68,6 @@ export const SCENE_RELATION_KINDS = /*#__PURE__*/ Object.freeze([
 ] as const);
 
 export type SceneRelationKind = typeof SCENE_RELATION_KINDS[number];
-
-export const SCENE_LIGHT_DIRECTIONS = /*#__PURE__*/ Object.freeze([
-  'top-left',
-  'top',
-  'top-right',
-  'left',
-  'front',
-  'right',
-  'bottom-left',
-  'bottom',
-  'bottom-right',
-  'ambient',
-  'unknown',
-] as const);
-
-export type SceneLightDirection = typeof SCENE_LIGHT_DIRECTIONS[number];
 
 export interface ScenePixelBox {
   readonly x: number;
@@ -154,10 +141,15 @@ export interface ScenePartMaskHandle {
 export type ScenePartProvenance =
   | 'tier0-classical'
   | 'tier0-corner'
+  | 'tier0-hole'
+  | 'tier0-margin-mark'
   | 'tier0-plane'
   | 'tier1-sam'
   | 'tier1-pane-lattice'
   | 'tier1-mark-stroke'
+  | 'tier1-auto-hardware'
+  | 'tier1-person-selection'
+  | 'tier1-capability-mask'
   | 'tier1-delivery-gate'
   | 'derived';
 
@@ -178,6 +170,12 @@ export interface ScenePart {
   readonly mask: ScenePartMaskHandle;
   readonly parentName?: ScenePartName;
   readonly metadata?: Readonly<Record<string, string | number | boolean>>;
+}
+
+/** Stable 1-based numbered overlay entry pairing a pick number with its grounded ScenePart. */
+export interface NumberedScenePart {
+  readonly pick: number;
+  readonly part: ScenePart;
 }
 
 export interface ScenePartRelation {
@@ -213,14 +211,6 @@ export interface SceneGeometry {
   readonly tilt: SceneTiltGeometry;
   readonly perspective: ScenePerspectiveGeometry;
   readonly partBounds: Readonly<Record<ScenePartName, ScenePartBounds>>;
-}
-
-export interface SceneLightingEstimate {
-  readonly direction: SceneLightDirection;
-  readonly azimuthDegrees: number | null;
-  readonly elevation: 'overhead' | 'angled' | 'side' | 'ambient' | 'unknown';
-  readonly confidence: number;
-  readonly basis: 'cast-shadow' | 'shading-gradient' | 'combined' | 'none';
 }
 
 export interface SceneModelTierState {
@@ -262,16 +252,24 @@ export interface SceneModelTools {
   readonly segmentBox?: (box: SceneNormalizedBox, label: string | undefined, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
   readonly countGlassPanes?: (signal: AbortSignal) => Promise<SceneGlassPaneDetection | null>;
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;
+  readonly resolvePersonSelection?: (regionKey: string, signal: AbortSignal) => Promise<SceneRawSegmentMask | null>;
+  readonly resolveCapabilityMask?: (capabilityId: string, signal: AbortSignal) => Promise<SceneRawSegmentMask | null>;
 }
 
 export type ScenePartQuery =
-  | Readonly<{ kind: 'sam-text'; name: ScenePartName; partKind: ScenePartKind; text: string; exemplarBox?: SceneNormalizedBox; minScore?: number; maxInstances?: number }>
+  | Readonly<{ kind: 'sam-text'; name: ScenePartName; partKind: ScenePartKind; text: string; within?: PartRef; near?: SceneNormalizedBox; minScore?: number; maxInstances?: number }>
   | Readonly<{ kind: 'sam-box'; name: ScenePartName; partKind: ScenePartKind; box: SceneNormalizedBox; label?: string; minScore?: number }>
   | Readonly<{ kind: 'glass-panes' }>
   | Readonly<{ kind: 'people-and-products'; productPrompts?: readonly string[] }>
   | Readonly<{ kind: 'overlay-text'; texts: readonly string[]; permissionMask?: Uint8Array | null }>
   | Readonly<{ kind: 'mark-component'; name: ScenePartName; box: SceneNormalizedBox }>
-  | Readonly<{ kind: 'derive'; name: ScenePartName; partKind: ScenePartKind; operation: 'union' | 'intersect' | 'subtract' | 'invert' | 'dilate' | 'erode'; sourceParts: readonly ScenePartName[]; radiusPx?: number }>;
+  | Readonly<{ kind: 'derive'; name: ScenePartName; partKind: ScenePartKind; operation: 'union' | 'intersect' | 'subtract' | 'invert' | 'dilate' | 'erode' | 'ring' | 'holes-of'; sourceParts: readonly ScenePartName[]; radiusPx?: number }>;
+
+/** Outcome of grounding one `LayerProgram` `PartQuery` on the device or paired local worker. */
+export type PartGroundingResult =
+  | Readonly<{ status: 'resolved'; parts: readonly ScenePart[] }>
+  | Readonly<{ status: 'ambiguous'; candidates: readonly ScenePart[]; reason: string }>
+  | Readonly<{ status: 'missing'; reason: string }>;
 
 export interface ScenePixelOwnershipMap {
   readonly width: number;
@@ -282,26 +280,8 @@ export interface ScenePixelOwnershipMap {
   partAt(x: number, y: number): ScenePartName | null;
 }
 
-export interface SceneGateOwnershipRequest {
-  readonly targetParts?: readonly ScenePartName[];
-  readonly preserveParts?: readonly ScenePartName[];
-  readonly targetMask?: Uint8Array | null;
-  readonly grid?: 'working' | 'native';
-}
-
-export interface SceneGateOwnershipResult {
-  readonly width: number;
-  readonly height: number;
-  readonly targetMask: Uint8Array | null;
-  readonly protectedProductMasks: readonly Readonly<{ name: ScenePartName; mask: Uint8Array; isNeutral: boolean }>[];
-  readonly protectedPersonMasks: readonly Readonly<{ name: ScenePartName; mask: Uint8Array }>[];
-  readonly occludedProductMask: Uint8Array | null;
-  readonly overlayFootprint: Uint8Array | null;
-  readonly overlayStrokeCore: Uint8Array | null;
-  readonly ownership: ScenePixelOwnershipMap;
-}
-
 export interface ScenePartDescription {
+  readonly pick: number;
   readonly name: ScenePartName;
   readonly kind: ScenePartKind;
   readonly label: string;
@@ -327,8 +307,6 @@ export interface SceneModelDescription {
   readonly tiltAxis: 'vertical' | 'horizontal' | null;
   readonly axisDivergenceDegrees: number | null;
   readonly hasPerspectiveSlope: boolean;
-  readonly lightDirection: SceneLightDirection;
-  readonly lightAzimuthDegrees: number | null;
   readonly glassPaneCount: number | null;
   readonly parts: readonly ScenePartDescription[];
   readonly relations: readonly string[];
@@ -357,7 +335,7 @@ export interface SceneModelOperationSceneOptions {
 
 /**
  * Unified scene understanding built lazily in tiers and cached per document revision.
- * Every consumer—executors, gates, planner, and reviewer—reads through this single API.
+ * Exposes numbered classical parts, lazy Tier-1 grounding, and a `PartAtlas` view for `resolveMatte`.
  */
 export interface SceneModel {
   readonly version: typeof SCENE_MODEL_VERSION;
@@ -365,22 +343,25 @@ export interface SceneModel {
   readonly sourceSha256: string;
   readonly source: RgbaImage;
   readonly geometry: SceneGeometry;
-  readonly lighting: SceneLightingEstimate;
   readonly tierState: SceneModelTierState;
 
   listParts(): readonly ScenePart[];
+  listNumberedParts(): readonly NumberedScenePart[];
   getPart(name: ScenePartName): ScenePart | null;
+  getPartByPick(pick: number): ScenePart | null;
+  getPickForPart(name: ScenePartName): number | null;
   getPartsByKind(kind: ScenePartKind): readonly ScenePart[];
   hasPart(name: ScenePartName): boolean;
   listRelations(partName?: ScenePartName): readonly ScenePartRelation[];
 
   ensurePart(query: ScenePartQuery, signal?: AbortSignal): Promise<readonly ScenePart[]>;
-  ensurePartsForGoal(goal: string, signal?: AbortSignal): Promise<readonly ScenePart[]>;
+  groundPartQuery(id: PartId, query: PartQuery, signal?: AbortSignal): Promise<PartGroundingResult>;
   registerPart(part: ScenePart): ScenePart;
   attachTools(tools: SceneModelTools): void;
 
+  toPartAtlas(sourceNative?: RgbaImage): PartAtlas;
   resolvePartMask(
-    partNameOrBox: ScenePartName | SceneNormalizedBox,
+    partRef: ScenePartName | PartRef,
     targetSize?: Size,
     roi?: ScenePixelBox,
     sourceNativeCrop?: RgbaImage,
@@ -396,7 +377,6 @@ export interface SceneModel {
   partAtPixel(x: number, y: number, grid?: 'working' | 'native'): ScenePart | null;
   partsAtPixel(x: number, y: number, grid?: 'working' | 'native'): readonly ScenePart[];
   classifyPixels(grid?: 'working' | 'native'): ScenePixelOwnershipMap;
-  ownershipForGate(request?: SceneGateOwnershipRequest): SceneGateOwnershipResult;
 
   toCompactDescription(): SceneModelDescription;
   toSummaryText(): string;
