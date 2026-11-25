@@ -1,0 +1,435 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type {
+  Doubt,
+  PartAtlas,
+  Raster,
+  RgbCrop,
+  RunSourceFn,
+  Verdict,
+} from '@/lib/automation/generalImage/layerProgramTypes';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { runDeviceDonorInpaint, runSource, runSourceWithContext } from '@/lib/automation/generalImage/sources';
+import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
+import { computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
+
+const okGroundQuery: PartQueryResolver = entry => Object.freeze({
+  kind: 'resolved' as const,
+  id: entry.id,
+  reliable: true,
+  box: 'near' in entry.query && entry.query.near ? entry.query.near : Object.freeze({ left: 0, top: 0, right: 10_000, bottom: 10_000 }),
+});
+
+function makeSolidRaster(width: number, height: number, r: number, g: number, b: number): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+  }
+  return { width, height, data };
+}
+
+function paintBox(raster: Raster, x0: number, y0: number, x1: number, y1: number, r: number, g: number, b: number): Raster {
+  const data = raster.data.slice();
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const idx = (y * raster.width + x) * 4;
+      data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+    }
+  }
+  return { width: raster.width, height: raster.height, data };
+}
+
+function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: number, y1: number): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) mask[y * width + x] = 255;
+  }
+  return mask;
+}
+
+function makeAtlas(width: number, height: number, masks: Readonly<Record<string, Uint8Array>>, picks: Readonly<Record<number, Uint8Array>>): PartAtlas {
+  return {
+    workingSize: { width, height },
+    nativeSize: { width, height },
+    getMask(ref) {
+      if ('pick' in ref) return picks[ref.pick] ?? null;
+      return masks[ref.part] ?? null;
+    },
+    isReliable: () => true,
+    listPicks: () => Object.keys(picks).map(Number),
+    listParts: () => Object.keys(masks),
+  };
+}
+
+const baseScene: LayerProgramWireScene = {
+  native: { width: 64, height: 64 },
+  working: { width: 64, height: 64 },
+  backdrop: 'plain',
+  subject: { x: 8, y: 8, width: 32, height: 40 },
+  tilt: null,
+  corners: ['bottom-right'],
+  logoReference: false,
+  upscale: false,
+  inpaintDonorAvailable: true,
+  inpaintLamaAvailable: true,
+  generativeEditAvailable: true,
+  parts: [
+    { pick: 1, id: 'subject', kind: 'product', label: 'Product', box: { left: 1250, top: 1250, right: 6250, bottom: 7500 }, reliable: true },
+    { pick: 2, id: 'badge', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
+  ],
+};
+
+describe('runLayerProgramFlow', () => {
+  it('delivers keepable draft on arrival before async Review completes and fences late review by steerEpoch', async () => {
+    const truth = makeSolidRaster(64, 64, 240, 240, 240);
+    const source = paintBox(truth, 46, 46, 60, 60, 220, 30, 30);
+    const atlas = makeAtlas(64, 64, {
+      subject: makeBoxMask(64, 64, 8, 8, 40, 48),
+      badge: makeBoxMask(64, 64, 46, 46, 60, 60),
+    }, {
+      1: makeBoxMask(64, 64, 8, 8, 40, 48),
+      2: makeBoxMask(64, 64, 46, 46, 60, 60),
+    });
+
+    let liveEpoch = 0;
+    let draftArrivedBeforeReview = false;
+    let releaseReview!: (verdict: Verdict) => void;
+    const reviewPromise = new Promise<Verdict>(resolve => { releaseReview = resolve; });
+    const onVerdict = vi.fn();
+
+    const flowPromise = runLayerProgramFlow({
+      programId: 'prog-fence',
+      sourceSha256: 'c'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: epoch => epoch === liveEpoch,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => reviewPromise,
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the corner badge.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, protect: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove the badge.',
+      }),
+      onDraftArrived: () => {
+        draftArrivedBeforeReview = true;
+        // User steers while Review is still running!
+        liveEpoch = 1;
+        releaseReview({
+          state: 'look',
+          doubts: [{ layerId: 'l-badge', primitive: 'seam', about: 'what', box: null, from: 'review', gating: true, note: 'Late stale doubt.' }],
+        });
+      },
+      onVerdict,
+    });
+
+    const outcome = await flowPromise;
+    expect(draftArrivedBeforeReview).toBe(true);
+    expect(outcome.status).toBe('stale');
+    // Stale review never overwrote verdict state.
+    expect(onVerdict).not.toHaveBeenCalled();
+  });
+
+  it('proves on seeded forgeries that error to truth strictly falls after repair and never rises', async () => {
+    // Truth photo: clean 240,240,240 backdrop with a blue subject in top-left.
+    const truth = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 8, 8, 36, 44, 40, 80, 140);
+    // Source has a red corner badge at (46..60, 46..60) plus a faint 2 px halo border at (44..62, 44..62).
+    const sourceWithHalo = paintBox(paintBox(truth, 44, 44, 62, 62, 225, 200, 200), 46, 46, 60, 60, 220, 30, 30);
+
+    const subjectMask = makeBoxMask(64, 64, 8, 8, 36, 44);
+    // Initial badge mask is 2 px too tight (only covers 46..60), leaving a seeded faint-ghost/halo ring!
+    const tightBadgeMask = makeBoxMask(64, 64, 46, 46, 60, 60);
+    const atlas = makeAtlas(64, 64, {
+      subject: subjectMask,
+      badge: tightBadgeMask,
+    }, {
+      1: subjectMask,
+      2: tightBadgeMask,
+    });
+
+    // Source double: `fill: 'match-ring'` leaves a seeded reddish remnant on first try (210,80,80),
+    // while `inpaint: 'donor'` cleans the interior toward the surrounding ring (then 240,240,240 after ring-expand).
+    const repairableRunSource: RunSourceFn = (src, crop, alpha, ring): RgbCrop | Promise<RgbCrop> => {
+      if ('fill' in src) {
+        const data = new Uint8Array(crop.data);
+        for (let i = 0; i < crop.width * crop.height; i += 1) {
+          if (alpha[i]! > 0) {
+            data[i * 4] = 210; data[i * 4 + 1] = 80; data[i * 4 + 2] = 80; data[i * 4 + 3] = 255;
+          }
+        }
+        return { width: crop.width, height: crop.height, data, roi: crop.roi };
+      }
+      return runSourceWithContext(src, crop, alpha, ring, {
+        runWorkerLamaInpaint: async ({ rgbCrop, alpha: a }) => runDeviceDonorInpaint(rgbCrop, a, ring),
+      });
+    };
+
+    const observedErrors: number[] = [];
+    let reviewTurn = 0;
+
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-forge-repair',
+      sourceSha256: 'd'.repeat(64),
+      workingSource: sourceWithHalo,
+      scene: baseScene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource: repairableRunSource,
+      groundQuery: okGroundQuery,
+      onDraftArrived: ({ execution }) => {
+        observedErrors.push(computeRasterMeanAbsError(execution.raster, truth));
+      },
+      review: async ({ after }) => {
+        reviewTurn += 1;
+        const err = computeRasterMeanAbsError(after, truth);
+        if (reviewTurn === 1) {
+          // 1st draft: faint ghost inside badge -> `what` doubt -> escalates to donor inpaint ($0).
+          const doubt: Doubt = {
+            layerId: 'l-badge',
+            primitive: 'surface',
+            about: 'what',
+            box: null,
+            from: 'review',
+            gating: true,
+            note: 'Faint pinkish ghost remains inside the badge area.',
+          };
+          return { state: 'look', doubts: [doubt] };
+        }
+        if (reviewTurn === 2 && err > 0.5) {
+          // 2nd draft: donor cleaned the interior, 2 px halo rim remains -> `where` doubt -> host ring-expand ($0)!
+          const doubt: Doubt = {
+            layerId: 'l-badge',
+            primitive: 'seam',
+            about: 'where',
+            box: { left: 6875, top: 6875, right: 9687, bottom: 9687 },
+            from: 'review',
+            gating: true,
+            note: '2 px halo ring remains around the badge perimeter.',
+          };
+          return { state: 'look', doubts: [doubt] };
+        }
+        return { state: 'clean', doubts: [] };
+      },
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the corner badge cleanly.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, protect: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove the corner badge.',
+      }),
+    });
+
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    expect(outcome.verdict.state).toBe('clean');
+    expect(outcome.exitCode).toBe(0);
+    // Only 1 model Plan call; both repairs were $0 host steps (retry-source:inpaint:donor + adjust-matte:ring-expand)!
+    expect(outcome.modelCalls).toBe(1);
+    expect(outcome.repairSteps).toBe(2);
+    // Error to ground-truth strictly fell across every repair and never rose!
+    expect(observedErrors.length).toBe(3);
+    expect(observedErrors[1]!).toBeLessThan(observedErrors[0]!);
+    expect(observedErrors[2]!).toBeLessThan(observedErrors[1]!);
+    expect(observedErrors[2]!).toBe(0);
+  });
+
+  it('pauses interactive Ask for ambiguous grounding and runs one Point call when unattended', async () => {
+    const source = makeSolidRaster(64, 64, 240, 240, 240);
+    const atlas = makeAtlas(64, 64, {
+      subject: makeBoxMask(64, 64, 8, 8, 36, 44),
+    }, {
+      1: makeBoxMask(64, 64, 8, 8, 36, 44),
+      2: makeBoxMask(64, 64, 46, 46, 60, 60),
+    });
+
+    const planReply = {
+      kind: 'layer-program-plan' as const,
+      intent: [{ id: 'i-1', say: 'Remove the sticker.', layerId: 'l-1' }],
+      queries: [{ id: 'sticker', query: { kind: 'find' as const, noun: 'sticker', count: 'one' as const } }],
+      pre: [{ id: 'l-1', kind: 'patch' as const, where: { part: 'sticker' }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+      reframe: null,
+      post: [],
+      summary: 'Remove the sticker.',
+    };
+
+    // Interactive mode pauses with a grounding question.
+    const interactive = await runLayerProgramFlow({
+      programId: 'prog-amb-1',
+      sourceSha256: 'e'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: entry => ({
+        kind: 'ambiguous',
+        id: entry.id,
+        query: entry.query,
+        noun: 'sticker',
+        candidates: [
+          { pick: 1, label: 'Left mark', box: { left: 1000, top: 1000, right: 3000, bottom: 3000 } },
+          { pick: 2, label: 'Right mark', box: { left: 7000, top: 7000, right: 9000, bottom: 9000 } },
+        ],
+      }),
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => planReply,
+    });
+    expect(interactive.status).toBe('needs-input');
+    if (interactive.status === 'needs-input') {
+      expect(interactive.groundingQuestion?.picks).toHaveLength(2);
+    }
+
+    // Unattended mode calls Point once and completes cleanly.
+    const pointCalls: string[] = [];
+    const unattended = await runLayerProgramFlow({
+      programId: 'prog-amb-2',
+      sourceSha256: 'e'.repeat(64),
+      workingSource: paintBox(source, 46, 46, 60, 60, 200, 40, 40),
+      scene: baseScene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: entry => ({
+        kind: 'ambiguous',
+        id: entry.id,
+        query: entry.query,
+        noun: 'sticker',
+        candidates: [
+          { pick: 1, label: 'Left mark', box: { left: 1000, top: 1000, right: 3000, bottom: 3000 } },
+          { pick: 2, label: 'Right mark', box: { left: 7000, top: 7000, right: 9000, bottom: 9000 } },
+        ],
+      }),
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async ctx => {
+        pointCalls.push(ctx.mode);
+        if (ctx.mode === 'point') {
+          return { kind: 'layer-program-point', queryId: 'sticker', selectedPick: 2, near: null, summary: 'Pick 2.' };
+        }
+        return planReply;
+      },
+    });
+    expect(pointCalls).toEqual(['plan', 'point']);
+    expect(unattended.status).toBe('completed');
+  });
+
+  it('skips model Review when sharePreviews is false and stops with cannot-meet when repair ladder exhausts', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
+    const reviewSpy = vi.fn(async (): Promise<Verdict> => ({ state: 'clean', doubts: [] }));
+
+    // Privacy check: sharePreviews=false skips visual review and never sends previews.
+    const privateRes = await runLayerProgramFlow({
+      programId: 'prog-priv',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: reviewSpy,
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the badge.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove badge.',
+      }),
+    });
+    expect(privateRes.status).toBe('completed');
+    expect(reviewSpy).not.toHaveBeenCalled();
+
+    // Exhausted repair ladder returns cannot-meet (deliverBestDraft: true) with zero repeats.
+    const persistentDoubt: Doubt = {
+      layerId: 'l-badge',
+      primitive: 'surface',
+      about: 'what',
+      box: null,
+      from: 'review',
+      gating: true,
+      note: 'Texture mismatch persists.',
+    };
+    const exhausted = await runLayerProgramFlow({
+      programId: 'prog-exhaust',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'look', doubts: [persistentDoubt] }),
+      propose: async ctx => {
+        if (ctx.mode === 'plan') {
+          return {
+            kind: 'layer-program-plan',
+            intent: [{ id: 'i-1', say: 'Remove the badge.', layerId: 'l-badge' }],
+            queries: [],
+            pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+            reframe: null,
+            post: [],
+            summary: 'Remove badge.',
+          };
+        }
+        return {
+          kind: 'layer-program-cannot-meet',
+          layerId: 'l-badge',
+          reason: 'No remaining source can reconstruct the fine texture.',
+          deliverBestDraft: true,
+          summary: 'Best draft delivered.',
+        };
+      },
+    });
+    expect(exhausted.status).toBe('cannot-meet');
+    if (exhausted.status === 'cannot-meet') {
+      expect(exhausted.deliverBestDraft).toBe(true);
+      expect(exhausted.execution).not.toBeNull();
+      expect(exhausted.verdict.state).toBe('partial');
+    }
+  });
+});

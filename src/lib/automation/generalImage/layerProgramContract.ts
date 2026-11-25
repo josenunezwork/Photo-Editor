@@ -1,0 +1,1672 @@
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { isExactDataRecord } from '@/lib/automation/guards';
+import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
+import type { Size } from '@/lib/marketplace/types';
+import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type {
+  Attempt,
+  AttemptOutcome,
+  DetailTransferMode,
+  Doubt,
+  DoubtAbout,
+  DoubtOrigin,
+  Layer,
+  LayerIntent,
+  LayerProgram,
+  MatteExpr,
+  NamedPartQuery,
+  NormRect,
+  OperationKind,
+  PartId,
+  PartQuery,
+  PartRef,
+  PixelRect,
+  Primitive,
+  ReframeSpec,
+  Rgb,
+  Source,
+} from './layerProgramTypes';
+import {
+  GENERAL_IMAGE_OPERATION_CORNERS,
+  GENERAL_IMAGE_OPERATIONS,
+  GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
+  type OperationCorner,
+} from './operationRegistry';
+import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
+import {
+  parseReviewModelResponse,
+  REVIEW_PRIMITIVES,
+  type ReviewModelFinding,
+} from './reviewContract';
+import { UPSCALE_MODEL_SCALE } from './upscale';
+
+/** Feature header advertised on `/v1/status` by workers that support the LayerProgram contract. */
+export const GENERAL_IMAGE_LAYER_PROGRAM_HEADER = 'X-Gimpshop-Layer-Program' as const;
+export const GENERAL_IMAGE_LAYER_PROGRAM_FEATURE = 'layer-program-v1' as const;
+
+export const GENERAL_IMAGE_LAYER_PROGRAM_LIMITS = /*#__PURE__*/ Object.freeze({
+  maxIntents: 12,
+  maxIntentChars: 240,
+  maxQueries: 12,
+  maxNounChars: 120,
+  maxPreLayers: 8,
+  maxPostLayers: 8,
+  maxReplacementLayers: 4,
+  maxMatteDepth: 3,
+  maxMatteTerms: 6,
+  maxRingPx: 64,
+  maxAttempts: 32,
+  maxDoubts: 16,
+  maxGenerativePromptChars: 1600,
+  maxGenerativeRefs: 4,
+  maxSummaryChars: 400,
+  maxReasonChars: 400,
+  maxSceneParts: 32,
+  maxQualifiedMethods: 2,
+  maxPointCandidates: 8,
+  maxRefusedRungs: 32,
+});
+
+/** Tone-only adjustment subset used when KT5 narrowing is requested. */
+export const LAYER_PROGRAM_TONE_ADJUST_OPS = /*#__PURE__*/ Object.freeze([
+  'exposure',
+  'brightness-contrast',
+  'shadows-highlights',
+  'color-temperature',
+  'vibrance',
+] as const satisfies readonly AdjustmentOpType[]);
+
+/** Full non-destructive adjustment op set admitted in LayerProgram `adjust` layers. */
+export const LAYER_PROGRAM_ADJUST_OPS = /*#__PURE__*/ Object.freeze([
+  'exposure',
+  'brightness-contrast',
+  'shadows-highlights',
+  'color-temperature',
+  'vibrance',
+  'clarity',
+  'sharpen',
+  'unsharp-mask',
+  'gaussian-blur',
+  'vignette',
+  'black-white',
+  'sepia',
+  'desaturate',
+  'posterize',
+  'threshold',
+  'invert-perceptual',
+] as const satisfies readonly AdjustmentOpType[]);
+
+export type LayerProgramAdjustOp = typeof LAYER_PROGRAM_ADJUST_OPS[number];
+
+type ScalarParamRule =
+  | Readonly<{ kind: 'number'; min: number; max: number }>
+  | Readonly<{ kind: 'integer'; min: number; max: number }>
+  | Readonly<{ kind: 'choice'; values: readonly string[] }>;
+
+/** Exact parameter bounds mirrored from `src/engine/ops/registry.ts` (no engine/WebGL import in worker). */
+export const LAYER_PROGRAM_ADJUST_PARAM_RULES: Readonly<Record<LayerProgramAdjustOp, Readonly<Record<string, ScalarParamRule>>>> = /*#__PURE__*/ Object.freeze({
+  exposure: Object.freeze({
+    exposure: Object.freeze({ kind: 'number', min: -8, max: 8 }),
+    blackLevel: Object.freeze({ kind: 'number', min: -0.25, max: 0.95 }),
+  }),
+  'brightness-contrast': Object.freeze({
+    brightness: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    contrast: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+  }),
+  'shadows-highlights': Object.freeze({
+    shadows: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    highlights: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    radius: Object.freeze({ kind: 'number', min: 0, max: 1500 }),
+  }),
+  'color-temperature': Object.freeze({
+    temperature: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    tint: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+  }),
+  vibrance: Object.freeze({
+    vibrance: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    saturation: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+  }),
+  clarity: Object.freeze({
+    amount: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    radius: Object.freeze({ kind: 'number', min: 1, max: 64 }),
+  }),
+  sharpen: Object.freeze({
+    stdDev: Object.freeze({ kind: 'number', min: 0.24, max: 4 }),
+    scale: Object.freeze({ kind: 'number', min: 0, max: 3 }),
+    threshold: Object.freeze({ kind: 'number', min: 0, max: 1 }),
+  }),
+  'unsharp-mask': Object.freeze({
+    stdDev: Object.freeze({ kind: 'number', min: 0, max: 40 }),
+    scale: Object.freeze({ kind: 'number', min: 0, max: 10 }),
+    threshold: Object.freeze({ kind: 'number', min: 0, max: 1 }),
+  }),
+  'gaussian-blur': Object.freeze({
+    stdDevX: Object.freeze({ kind: 'number', min: 0, max: 300 }),
+    stdDevY: Object.freeze({ kind: 'number', min: 0, max: 300 }),
+  }),
+  vignette: Object.freeze({
+    amount: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    midpoint: Object.freeze({ kind: 'number', min: 0, max: 1 }),
+    roundness: Object.freeze({ kind: 'number', min: -1, max: 1 }),
+    feather: Object.freeze({ kind: 'number', min: 0, max: 1 }),
+  }),
+  'black-white': Object.freeze({
+    red: Object.freeze({ kind: 'number', min: -2, max: 3 }),
+    yellow: Object.freeze({ kind: 'number', min: -2, max: 3 }),
+    green: Object.freeze({ kind: 'number', min: -2, max: 3 }),
+    cyan: Object.freeze({ kind: 'number', min: -2, max: 3 }),
+    blue: Object.freeze({ kind: 'number', min: -2, max: 3 }),
+    magenta: Object.freeze({ kind: 'number', min: -2, max: 3 }),
+  }),
+  sepia: Object.freeze({
+    amount: Object.freeze({ kind: 'number', min: 0, max: 1 }),
+  }),
+  desaturate: Object.freeze({
+    mode: Object.freeze({ kind: 'choice', values: Object.freeze(['luminance', 'luma', 'lightness', 'average', 'value']) }),
+  }),
+  posterize: Object.freeze({
+    levels: Object.freeze({ kind: 'integer', min: 1, max: 64 }),
+  }),
+  threshold: Object.freeze({
+    low: Object.freeze({ kind: 'number', min: 0, max: 1 }),
+    high: Object.freeze({ kind: 'number', min: 0, max: 1 }),
+  }),
+  'invert-perceptual': Object.freeze({}),
+});
+
+export interface LayerProgramWirePart {
+  readonly pick?: number;
+  readonly id: PartId;
+  readonly kind: string;
+  readonly label: string;
+  readonly box: NormRect;
+  readonly reliable: boolean;
+  readonly surfaceKind?: string;
+}
+
+export interface LayerProgramWireQualifiedMethod {
+  readonly methodId: string;
+  readonly name: string;
+  readonly summary: string;
+}
+
+export interface LayerProgramWireScene {
+  readonly native: Size;
+  readonly working: Size;
+  readonly backdrop: 'plain' | 'transparent' | 'uncertain';
+  readonly subject: PixelRect | null;
+  readonly tilt: number | null;
+  readonly corners: readonly OperationCorner[];
+  readonly logoReference: boolean;
+  readonly upscale: boolean;
+  readonly hasUserMask?: true;
+  readonly markRemoval?: true;
+  readonly localSkills?: 'evaluation' | 'qualified';
+  readonly localSkillSegmentation?: true;
+  readonly semanticSegmentation?: true;
+  readonly inpaintDonorAvailable?: true;
+  readonly inpaintLamaAvailable?: true;
+  readonly generativeEditAvailable?: true;
+  readonly parts: readonly LayerProgramWirePart[];
+  readonly qualifiedMethods?: readonly LayerProgramWireQualifiedMethod[];
+}
+
+export interface LayerProgramPointCandidate {
+  readonly pick: number;
+  readonly label: string;
+  readonly box: NormRect;
+}
+
+export interface LayerProgramRepairContext {
+  readonly targetLayerId: string;
+  readonly doubt: Doubt;
+  readonly triedRungs: readonly string[];
+  readonly frozenLayerIds: readonly string[];
+  readonly replayLayerIds: readonly string[];
+}
+
+export interface LayerProgramPointContext {
+  readonly queryId: PartId;
+  readonly query: PartQuery;
+  readonly candidatePicks: readonly LayerProgramPointCandidate[];
+}
+
+export interface LayerProgramSteerContext {
+  readonly direction: string;
+  readonly steerEpoch: number;
+}
+
+export interface LayerProgramReviewContext {
+  readonly instructions: string;
+  readonly allowedLayerIds: readonly string[];
+}
+
+export type GeneralImageLayerProgramMode = 'plan' | 'point' | 'repair' | 'diff' | 'review';
+
+export interface GeneralImageLayerProgramContext {
+  readonly mode: GeneralImageLayerProgramMode;
+  readonly scene: LayerProgramWireScene;
+  readonly narrowAdjustSubset?: true;
+  readonly refusedRungs: readonly string[];
+  readonly currentProgram?: LayerProgram;
+  readonly repair?: LayerProgramRepairContext;
+  readonly point?: LayerProgramPointContext;
+  readonly steer?: LayerProgramSteerContext;
+  readonly review?: LayerProgramReviewContext;
+}
+
+export type GeneralImageLayerProgramPlanReply = Readonly<{
+  kind: 'layer-program-plan';
+  intent: readonly LayerIntent[];
+  queries: readonly NamedPartQuery[];
+  pre: readonly Layer[];
+  reframe: ReframeSpec | null;
+  post: readonly Layer[];
+  summary: string;
+}>;
+
+export type GeneralImageLayerProgramRepairReply = Readonly<{
+  kind: 'layer-program-repair';
+  targetLayerId: string;
+  queries: readonly NamedPartQuery[];
+  replacementLayers: readonly Layer[];
+  reframe: ReframeSpec | null;
+  summary: string;
+}>;
+
+export type GeneralImageLayerProgramDiffReply = Readonly<{
+  kind: 'layer-program-diff';
+  intent: readonly LayerIntent[];
+  queries: readonly NamedPartQuery[];
+  removeLayerIds: readonly string[];
+  upsertPre: readonly Layer[];
+  reframe: ReframeSpec | null;
+  keepReframe: boolean;
+  upsertPost: readonly Layer[];
+  summary: string;
+}>;
+
+export type GeneralImageLayerProgramPointReply = Readonly<{
+  kind: 'layer-program-point';
+  queryId: PartId;
+  selectedPick: number | null;
+  near: NormRect | null;
+  summary: string;
+}>;
+
+export type GeneralImageLayerProgramCannotMeetReply = Readonly<{
+  kind: 'layer-program-cannot-meet';
+  layerId: string | null;
+  reason: string;
+  deliverBestDraft: boolean;
+  summary: string;
+}>;
+
+export type GeneralImageLayerProgramReviewReply = Readonly<{
+  kind: 'layer-program-review';
+  findings: readonly ReviewModelFinding[];
+  summary: string;
+}>;
+
+export type GeneralImageLayerProgramReply =
+  | GeneralImageLayerProgramPlanReply
+  | GeneralImageLayerProgramRepairReply
+  | GeneralImageLayerProgramDiffReply
+  | GeneralImageLayerProgramPointReply
+  | GeneralImageLayerProgramReviewReply
+  | GeneralImageLayerProgramCannotMeetReply;
+
+const LIMIT = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
+const ID_RE = /^[a-zA-Z0-9_][a-zA-Z0-9._:-]{0,79}$/;
+const SHA256_RE = /^[a-f0-9]{64}$/;
+const PRIMITIVES: readonly Primitive[] = ['edit-effect', 'seam', 'protected-detail', 'surface', 'composition', 'intent'];
+const DOUBT_ABOUTS: readonly DoubtAbout[] = ['where', 'what', 'intent'];
+const DOUBT_ORIGINS: readonly DoubtOrigin[] = ['measured', 'review'];
+const ATTEMPT_OUTCOMES: readonly AttemptOutcome[] = ['applied', 'refused', 'superseded', 'cannot-meet'];
+const DETAIL_MODES: readonly DetailTransferMode[] = ['none', 'preserve-hf', 'match-grain'];
+const OPERATION_KINDS = Object.keys(GENERAL_IMAGE_OPERATIONS) as OperationKind[];
+
+const nonEmptyText = (v: unknown, max: number): v is string =>
+  typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+
+const safeId = (v: unknown): v is string => typeof v === 'string' && ID_RE.test(v);
+
+const safeInt = (v: unknown, min: number, max: number): v is number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
+
+const finiteNum = (v: unknown, min: number, max: number): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+
+function parseSize(value: unknown): Size | null {
+  const v = readExactDataRecord(value, { required: ['width', 'height'] });
+  if (!v || !safeInt(v.width, 1, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 1, MAX_PROJECT_DIMENSION)) return null;
+  return Object.freeze({ width: v.width, height: v.height });
+}
+
+function parsePixelRect(value: unknown): PixelRect | null {
+  const v = readExactDataRecord(value, { required: ['x', 'y', 'width', 'height'] });
+  if (!v || !safeInt(v.x, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.y, 0, MAX_PROJECT_DIMENSION)
+    || !safeInt(v.width, 1, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 1, MAX_PROJECT_DIMENSION)) return null;
+  return Object.freeze({ x: v.x, y: v.y, width: v.width, height: v.height });
+}
+
+export function parseNormRect(value: unknown): NormRect | null {
+  const v = readExactDataRecord(value, { required: ['left', 'top', 'right', 'bottom'] });
+  if (!v || !safeInt(v.left, 0, GENERAL_IMAGE_REMOVAL_GRID) || !safeInt(v.top, 0, GENERAL_IMAGE_REMOVAL_GRID)
+    || !safeInt(v.right, 0, GENERAL_IMAGE_REMOVAL_GRID) || !safeInt(v.bottom, 0, GENERAL_IMAGE_REMOVAL_GRID)) return null;
+  if (v.left >= v.right || v.top >= v.bottom) return null;
+  return Object.freeze({ left: v.left, top: v.top, right: v.right, bottom: v.bottom });
+}
+
+function parseRgb(value: unknown): Rgb | null {
+  const arr = readDenseDataArray(value, 3);
+  if (!arr || arr.length !== 3 || !safeInt(arr[0], 0, 255) || !safeInt(arr[1], 0, 255) || !safeInt(arr[2], 0, 255)) return null;
+  return Object.freeze([arr[0], arr[1], arr[2]] as const);
+}
+
+export function parsePartRef(value: unknown): PartRef | null {
+  if (!isExactDataRecord(value)) return null;
+  if (Object.hasOwn(value, 'pick')) {
+    const v = readExactDataRecord(value, { required: ['pick'] });
+    return v && safeInt(v.pick, 1, LIMIT.maxSceneParts) ? Object.freeze({ pick: v.pick }) : null;
+  }
+  const v = readExactDataRecord(value, { required: ['part'] });
+  return v && safeId(v.part) ? Object.freeze({ part: v.part }) : null;
+}
+
+export function parsePartQuery(value: unknown): PartQuery | null {
+  if (!isExactDataRecord(value)) return null;
+  switch (value.kind) {
+    case 'find': {
+      const v = readExactDataRecord(value, { required: ['kind', 'noun', 'count'], optional: ['within', 'near'] });
+      if (!v || !nonEmptyText(v.noun, LIMIT.maxNounChars) || (v.count !== 'one' && v.count !== 'all')) return null;
+      const within = v.within === undefined || v.within === null ? undefined : parsePartRef(v.within);
+      if (v.within !== undefined && v.within !== null && !within) return null;
+      const near = v.near === undefined || v.near === null ? undefined : parseNormRect(v.near);
+      if (v.near !== undefined && v.near !== null && !near) return null;
+      return Object.freeze({
+        kind: 'find' as const,
+        noun: v.noun,
+        count: v.count,
+        ...(within ? { within } : {}),
+        ...(near ? { near } : {}),
+      });
+    }
+    case 'mark-stroke': {
+      const v = readExactDataRecord(value, { required: ['kind', 'near'] });
+      const near = v ? parseNormRect(v.near) : null;
+      return v && near ? Object.freeze({ kind: 'mark-stroke' as const, near }) : null;
+    }
+    case 'auto-people': {
+      const v = readExactDataRecord(value, { required: ['kind'] });
+      return v ? Object.freeze({ kind: 'auto-people' as const }) : null;
+    }
+    case 'auto-hardware':
+    case 'interior-holes': {
+      const v = readExactDataRecord(value, { required: ['kind', 'inside'] });
+      const inside = v ? parsePartRef(v.inside) : null;
+      return v && inside ? Object.freeze({ kind: value.kind, inside }) : null;
+    }
+    case 'person-selection': {
+      const v = readExactDataRecord(value, { required: ['kind', 'regionKey'] });
+      return v && safeId(v.regionKey) ? Object.freeze({ kind: 'person-selection' as const, regionKey: v.regionKey }) : null;
+    }
+    case 'capability-mask': {
+      const v = readExactDataRecord(value, { required: ['kind', 'capabilityId'] });
+      return v && safeId(v.capabilityId) ? Object.freeze({ kind: 'capability-mask' as const, capabilityId: v.capabilityId }) : null;
+    }
+    default:
+      return null;
+  }
+}
+
+export function parseMatteExpr(value: unknown, depth = 0): MatteExpr | null {
+  if (depth > LIMIT.maxMatteDepth || !isExactDataRecord(value)) return null;
+  if (Object.hasOwn(value, 'pick') || Object.hasOwn(value, 'part')) return parsePartRef(value);
+  if (Object.hasOwn(value, 'union')) {
+    const v = readExactDataRecord(value, { required: ['union'] });
+    const items = v ? readDenseDataArray(v.union, LIMIT.maxMatteTerms) : null;
+    if (!items || items.length < 1) return null;
+    const parsed = items.map(item => parseMatteExpr(item, depth + 1));
+    return parsed.every(item => item !== null) ? Object.freeze({ union: Object.freeze(parsed as MatteExpr[]) }) : null;
+  }
+  if (Object.hasOwn(value, 'intersect')) {
+    const v = readExactDataRecord(value, { required: ['intersect'] });
+    const items = v ? readDenseDataArray(v.intersect, LIMIT.maxMatteTerms) : null;
+    if (!items || items.length < 1) return null;
+    const parsed = items.map(item => parseMatteExpr(item, depth + 1));
+    return parsed.every(item => item !== null) ? Object.freeze({ intersect: Object.freeze(parsed as MatteExpr[]) }) : null;
+  }
+  if (Object.hasOwn(value, 'minus')) {
+    const v = readExactDataRecord(value, { required: ['minus'] });
+    const pair = v ? readDenseDataArray(v.minus, 2) : null;
+    if (!pair || pair.length !== 2) return null;
+    const left = parseMatteExpr(pair[0], depth + 1);
+    const right = parseMatteExpr(pair[1], depth + 1);
+    return left && right ? Object.freeze({ minus: Object.freeze([left, right] as const) }) : null;
+  }
+  if (Object.hasOwn(value, 'ring')) {
+    const v = readExactDataRecord(value, { required: ['ring', 'px'] });
+    const inner = v ? parseMatteExpr(v.ring, depth + 1) : null;
+    return v && inner && safeInt(v.px, 1, LIMIT.maxRingPx) ? Object.freeze({ ring: inner, px: v.px }) : null;
+  }
+  if (Object.hasOwn(value, 'holesOf')) {
+    const v = readExactDataRecord(value, { required: ['holesOf'] });
+    const inner = v ? parseMatteExpr(v.holesOf, depth + 1) : null;
+    return inner ? Object.freeze({ holesOf: inner }) : null;
+  }
+  if (Object.hasOwn(value, 'not')) {
+    const v = readExactDataRecord(value, { required: ['not'] });
+    const inner = v ? parseMatteExpr(v.not, depth + 1) : null;
+    return inner ? Object.freeze({ not: inner }) : null;
+  }
+  return null;
+}
+
+function parseOperationParams(op: OperationKind, raw: unknown): Readonly<Record<string, unknown>> | null {
+  const def = GENERAL_IMAGE_OPERATIONS[op];
+  const keys = Object.keys(def.parameters);
+  const v = readExactDataRecord(raw, { required: keys });
+  if (!v) return null;
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    const rule = def.parameters[key as keyof typeof def.parameters] as
+      | { readonly type: 'integer' | 'number'; readonly minimum: number; readonly maximum: number }
+      | { readonly type: 'string'; readonly enum: readonly string[] }
+      | { readonly type: 'boolean' };
+    const val = v[key];
+    if (rule.type === 'integer') {
+      if (!safeInt(val, rule.minimum, rule.maximum)) return null;
+    } else if (rule.type === 'number') {
+      if (!finiteNum(val, rule.minimum, rule.maximum)) return null;
+    } else if (rule.type === 'boolean') {
+      if (typeof val !== 'boolean') return null;
+    } else if (rule.type === 'string') {
+      if (typeof val !== 'string' || !rule.enum.includes(val)) return null;
+    }
+    out[key] = val;
+  }
+  return Object.freeze(out);
+}
+
+export function parseSource(value: unknown): Source | null {
+  if (!isExactDataRecord(value)) return null;
+  if (Object.hasOwn(value, 'fill')) {
+    const v = readExactDataRecord(value, { required: ['fill'] });
+    if (!v) return null;
+    if (v.fill === 'transparent' || v.fill === 'match-ring') return Object.freeze({ fill: v.fill });
+    const color = parseRgb(v.fill);
+    return color ? Object.freeze({ fill: color }) : null;
+  }
+  if (Object.hasOwn(value, 'op')) {
+    const v = readExactDataRecord(value, { required: ['op', 'params'] });
+    if (!v || typeof v.op !== 'string' || !OPERATION_KINDS.includes(v.op as OperationKind)) return null;
+    const op = v.op as OperationKind;
+    const params = parseOperationParams(op, v.params);
+    return params ? Object.freeze({ op, params }) : null;
+  }
+  if (Object.hasOwn(value, 'inpaint')) {
+    const v = readExactDataRecord(value, { required: ['inpaint'] });
+    return v && (v.inpaint === 'donor' || v.inpaint === 'lama') ? Object.freeze({ inpaint: v.inpaint }) : null;
+  }
+  if (Object.hasOwn(value, 'asset')) {
+    const v = readExactDataRecord(value, { required: ['asset', 'fit'] });
+    if (!v || !safeId(v.asset) || (v.fit !== 'contain' && v.fit !== 'corner-inset')) return null;
+    return Object.freeze({ asset: v.asset, fit: v.fit });
+  }
+  if (Object.hasOwn(value, 'generative')) {
+    const v = readExactDataRecord(value, { required: ['generative'] });
+    const gen = v ? readExactDataRecord(v.generative, { required: ['prompt', 'refs'] }) : null;
+    const refs = gen ? readDenseDataArray(gen.refs, LIMIT.maxGenerativeRefs) : null;
+    if (!gen || !nonEmptyText(gen.prompt, LIMIT.maxGenerativePromptChars) || !refs || !refs.every(safeId)) return null;
+    return Object.freeze({ generative: Object.freeze({ prompt: gen.prompt, refs: Object.freeze([...refs]) }) });
+  }
+  return null;
+}
+
+function parseAdjustmentNodeValue(
+  value: unknown,
+  allowedOps: readonly LayerProgramAdjustOp[] = LAYER_PROGRAM_ADJUST_OPS,
+): Readonly<{ type: AdjustmentOpType; params: Readonly<Record<string, AdjustmentParamValue>>; opacity?: number }> | null {
+  const v = readExactDataRecord(value, { required: ['type', 'params'], optional: ['opacity'] });
+  if (!v || typeof v.type !== 'string' || !(allowedOps as readonly string[]).includes(v.type)) return null;
+  if (v.opacity !== undefined && v.opacity !== null && !finiteNum(v.opacity, 0, 1)) return null;
+  const op = v.type as LayerProgramAdjustOp;
+  const rules = LAYER_PROGRAM_ADJUST_PARAM_RULES[op];
+  const rawParams = readExactDataRecord(v.params, { required: [], optional: Object.keys(rules) });
+  if (!rawParams) return null;
+  const parsedParams: Record<string, AdjustmentParamValue> = {};
+  for (const [key, val] of Object.entries(rawParams)) {
+    const rule = rules[key];
+    if (!rule) return null;
+    if (rule.kind === 'number') {
+      if (!finiteNum(val, rule.min, rule.max)) return null;
+      parsedParams[key] = val;
+    } else if (rule.kind === 'integer') {
+      if (!safeInt(val, rule.min, rule.max)) return null;
+      parsedParams[key] = val;
+    } else {
+      if (typeof val !== 'string' || !rule.values.includes(val)) return null;
+      parsedParams[key] = val;
+    }
+  }
+  return Object.freeze({
+    type: op,
+    params: Object.freeze(parsedParams),
+    ...(typeof v.opacity === 'number' ? { opacity: v.opacity } : {}),
+  });
+}
+
+export function parseLayer(
+  value: unknown,
+  allowedAdjustOps: readonly LayerProgramAdjustOp[] = LAYER_PROGRAM_ADJUST_OPS,
+): Layer | null {
+  if (!isExactDataRecord(value)) return null;
+  if (value.kind === 'adjust') {
+    const v = readExactDataRecord(value, { required: ['id', 'kind', 'where', 'node'], optional: ['protect'] });
+    if (!v || !safeId(v.id)) return null;
+    const where = parseMatteExpr(v.where);
+    const protect = v.protect === undefined || v.protect === null ? undefined : parseMatteExpr(v.protect);
+    const node = parseAdjustmentNodeValue(v.node, allowedAdjustOps);
+    if (!where || (v.protect !== undefined && v.protect !== null && !protect) || !node) return null;
+    return Object.freeze({
+      id: v.id,
+      kind: 'adjust' as const,
+      where,
+      ...(protect ? { protect } : {}),
+      node,
+    });
+  }
+  if (value.kind === 'patch') {
+    const v = readExactDataRecord(value, { required: ['id', 'kind', 'where', 'source', 'detail'], optional: ['protect', 'over'] });
+    if (!v || !safeId(v.id)) return null;
+    const where = parseMatteExpr(v.where);
+    const protect = v.protect === undefined || v.protect === null ? undefined : parseMatteExpr(v.protect);
+    const over = v.over === undefined || v.over === null ? undefined : safeId(v.over) ? v.over : null;
+    const source = parseSource(v.source);
+    if (!where || (v.protect !== undefined && v.protect !== null && !protect) || over === null || !source
+      || typeof v.detail !== 'string' || !DETAIL_MODES.includes(v.detail as DetailTransferMode)) return null;
+    return Object.freeze({
+      id: v.id,
+      kind: 'patch' as const,
+      where,
+      ...(protect ? { protect } : {}),
+      ...(over ? { over } : {}),
+      source,
+      detail: v.detail as DetailTransferMode,
+    });
+  }
+  return null;
+}
+
+export function parseReframeSpec(value: unknown): ReframeSpec | null {
+  if (!isExactDataRecord(value)) return null;
+  switch (value.kind) {
+    case 'frame': {
+      const v = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'], optional: ['subject'] });
+      if (!v || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION) || typeof v.square !== 'boolean') return null;
+      const margin = v.margin === null ? null : finiteNum(v.margin, 0, 0.49) ? v.margin : undefined;
+      const marginPixels = v.marginPixels === null ? null : safeInt(v.marginPixels, 0, MAX_PROJECT_DIMENSION) ? v.marginPixels : undefined;
+      if (margin === undefined || marginPixels === undefined) return null;
+      const subject = v.subject === undefined || v.subject === null ? undefined : parseMatteExpr(v.subject);
+      if (v.subject !== undefined && v.subject !== null && !subject) return null;
+      const padding = v.padding === 'transparent' || v.padding === 'auto' ? v.padding : parseRgb(v.padding);
+      if (!padding) return null;
+      return Object.freeze({
+        kind: 'frame' as const,
+        width: v.width,
+        height: v.height,
+        square: v.square,
+        margin,
+        marginPixels,
+        ...(subject ? { subject } : {}),
+        padding,
+      });
+    }
+    case 'straighten': {
+      const v = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'rotationDegrees'] });
+      if (!v || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION)) return null;
+      const rotationDegrees = v.rotationDegrees === null
+        ? null
+        : finiteNum(v.rotationDegrees, -GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES)
+          ? v.rotationDegrees
+          : undefined;
+      if (rotationDegrees === undefined) return null;
+      return Object.freeze({ kind: 'straighten' as const, width: v.width, height: v.height, rotationDegrees });
+    }
+    case 'upscale': {
+      const v = readExactDataRecord(value, { required: ['kind', 'scale', 'width', 'height'] });
+      if (!v || !finiteNum(v.scale, 1, UPSCALE_MODEL_SCALE)
+        || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION)) return null;
+      return Object.freeze({ kind: 'upscale' as const, scale: v.scale, width: v.width, height: v.height });
+    }
+    default:
+      return null;
+  }
+}
+
+function parseLayerIntents(value: unknown): readonly LayerIntent[] | null {
+  const arr = readDenseDataArray(value, LIMIT.maxIntents);
+  if (!arr) return null;
+  const seen = new Set<string>();
+  const out: LayerIntent[] = [];
+  for (const item of arr) {
+    const v = readExactDataRecord(item, { required: ['id', 'say', 'layerId'] });
+    if (!v || !safeId(v.id) || seen.has(v.id) || !nonEmptyText(v.say, LIMIT.maxIntentChars) || !safeId(v.layerId)) return null;
+    seen.add(v.id);
+    out.push(Object.freeze({ id: v.id, say: v.say, layerId: v.layerId }));
+  }
+  return Object.freeze(out);
+}
+
+function parseNamedPartQueries(value: unknown): readonly NamedPartQuery[] | null {
+  const arr = readDenseDataArray(value, LIMIT.maxQueries);
+  if (!arr) return null;
+  const seen = new Set<string>();
+  const out: NamedPartQuery[] = [];
+  for (const item of arr) {
+    const v = readExactDataRecord(item, { required: ['id', 'query'] });
+    const query = v ? parsePartQuery(v.query) : null;
+    if (!v || !safeId(v.id) || seen.has(v.id) || !query) return null;
+    seen.add(v.id);
+    out.push(Object.freeze({ id: v.id, query }));
+  }
+  return Object.freeze(out);
+}
+
+function parseAttempts(value: unknown): readonly Attempt[] | null {
+  const arr = readDenseDataArray(value, LIMIT.maxAttempts);
+  if (!arr) return null;
+  const out: Attempt[] = [];
+  for (const item of arr) {
+    const v = readExactDataRecord(item, {
+      required: ['attemptId', 'layerId', 'rung', 'sourceKind', 'outcome'],
+      optional: ['reason', 'costMicros', 'inputDigest'],
+    });
+    if (!v || !safeId(v.attemptId) || !safeId(v.layerId) || !nonEmptyText(v.rung, 120) || !nonEmptyText(v.sourceKind, 80)
+      || typeof v.outcome !== 'string' || !ATTEMPT_OUTCOMES.includes(v.outcome as AttemptOutcome)) return null;
+    if (v.reason !== undefined && !nonEmptyText(v.reason, LIMIT.maxReasonChars)) return null;
+    if (v.costMicros !== undefined && !safeInt(v.costMicros, 0, 100_000_000)) return null;
+    if (v.inputDigest !== undefined && (typeof v.inputDigest !== 'string' || !SHA256_RE.test(v.inputDigest))) return null;
+    out.push(Object.freeze({
+      attemptId: v.attemptId,
+      layerId: v.layerId,
+      rung: v.rung,
+      sourceKind: v.sourceKind,
+      outcome: v.outcome as AttemptOutcome,
+      ...(typeof v.reason === 'string' ? { reason: v.reason } : {}),
+      ...(typeof v.costMicros === 'number' ? { costMicros: v.costMicros } : {}),
+      ...(typeof v.inputDigest === 'string' ? { inputDigest: v.inputDigest } : {}),
+    }));
+  }
+  return Object.freeze(out);
+}
+
+export function parseDoubt(value: unknown): Doubt | null {
+  const v = readExactDataRecord(value, { required: ['layerId', 'primitive', 'about', 'box', 'from', 'gating', 'note'] });
+  if (!v || !safeId(v.layerId)
+    || typeof v.primitive !== 'string' || !PRIMITIVES.includes(v.primitive as Primitive)
+    || typeof v.about !== 'string' || !DOUBT_ABOUTS.includes(v.about as DoubtAbout)
+    || typeof v.from !== 'string' || !DOUBT_ORIGINS.includes(v.from as DoubtOrigin)
+    || typeof v.gating !== 'boolean' || !nonEmptyText(v.note, LIMIT.maxReasonChars)) return null;
+  const box = v.box === null ? null : parseNormRect(v.box);
+  if (v.box !== null && !box) return null;
+  return Object.freeze({
+    layerId: v.layerId,
+    primitive: v.primitive as Primitive,
+    about: v.about as DoubtAbout,
+    box,
+    from: v.from as DoubtOrigin,
+    gating: v.gating,
+    note: v.note,
+  });
+}
+
+export function parseLayerProgram(value: unknown): LayerProgram | null {
+  const v = readExactDataRecord(value, {
+    required: ['programId', 'sourceSha256', 'steerEpoch', 'intent', 'queries', 'pre', 'reframe', 'post', 'attempts'],
+  });
+  if (!v || !safeId(v.programId) || typeof v.sourceSha256 !== 'string' || !SHA256_RE.test(v.sourceSha256)
+    || !safeInt(v.steerEpoch, 0, 10_000)) return null;
+  const intent = parseLayerIntents(v.intent);
+  const queries = parseNamedPartQueries(v.queries);
+  const rawPre = readDenseDataArray(v.pre, LIMIT.maxPreLayers);
+  const rawPost = readDenseDataArray(v.post, LIMIT.maxPostLayers);
+  const attempts = parseAttempts(v.attempts);
+  if (!intent || !queries || !rawPre || !rawPost || !attempts) return null;
+  const pre = rawPre.map(item => parseLayer(item));
+  const post = rawPost.map(item => parseLayer(item));
+  const reframe = v.reframe === null ? null : parseReframeSpec(v.reframe);
+  if (pre.some(l => l === null) || post.some(l => l === null) || (v.reframe !== null && !reframe)) return null;
+  return Object.freeze({
+    programId: v.programId,
+    sourceSha256: v.sourceSha256,
+    steerEpoch: v.steerEpoch,
+    intent,
+    queries,
+    pre: Object.freeze(pre as Layer[]),
+    reframe,
+    post: Object.freeze(post as Layer[]),
+    attempts,
+  });
+}
+
+function parseWireScene(value: unknown): LayerProgramWireScene | null {
+  const v = readExactDataRecord(value, {
+    required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale', 'parts'],
+    optional: [
+      'hasUserMask', 'markRemoval', 'localSkills', 'localSkillSegmentation', 'semanticSegmentation',
+      'inpaintDonorAvailable', 'inpaintLamaAvailable', 'generativeEditAvailable', 'qualifiedMethods',
+    ],
+  });
+  if (!v) return null;
+  const native = parseSize(v.native);
+  const working = parseSize(v.working);
+  if (!native || !working || !['plain', 'transparent', 'uncertain'].includes(String(v.backdrop))) return null;
+  const subject = v.subject === null ? null : parsePixelRect(v.subject);
+  if (v.subject !== null && !subject) return null;
+  if (v.tilt !== null && !finiteNum(v.tilt, -45, 45)) return null;
+  const rawCorners = readDenseDataArray(v.corners, GENERAL_IMAGE_OPERATION_CORNERS.length);
+  if (!rawCorners || !rawCorners.every((c): c is OperationCorner => typeof c === 'string' && (GENERAL_IMAGE_OPERATION_CORNERS as readonly string[]).includes(c))) return null;
+  if (typeof v.logoReference !== 'boolean' || typeof v.upscale !== 'boolean') return null;
+  if (v.hasUserMask !== undefined && v.hasUserMask !== true) return null;
+  if (v.markRemoval !== undefined && v.markRemoval !== true) return null;
+  if (v.localSkills !== undefined && v.localSkills !== 'evaluation' && v.localSkills !== 'qualified') return null;
+  if (v.localSkillSegmentation !== undefined && v.localSkillSegmentation !== true) return null;
+  if (v.semanticSegmentation !== undefined && v.semanticSegmentation !== true) return null;
+  if (v.inpaintDonorAvailable !== undefined && v.inpaintDonorAvailable !== true) return null;
+  if (v.inpaintLamaAvailable !== undefined && v.inpaintLamaAvailable !== true) return null;
+  if (v.generativeEditAvailable !== undefined && v.generativeEditAvailable !== true) return null;
+
+  const rawParts = readDenseDataArray(v.parts, LIMIT.maxSceneParts);
+  if (!rawParts) return null;
+  const seenIds = new Set<string>();
+  const seenPicks = new Set<number>();
+  const parts: LayerProgramWirePart[] = [];
+  for (const item of rawParts) {
+    const p = readExactDataRecord(item, { required: ['id', 'kind', 'label', 'box', 'reliable'], optional: ['pick', 'surfaceKind'] });
+    const box = p ? parseNormRect(p.box) : null;
+    if (!p || !safeId(p.id) || seenIds.has(p.id) || !nonEmptyText(p.kind, 48) || !nonEmptyText(p.label, 120)
+      || !box || typeof p.reliable !== 'boolean') return null;
+    if (p.pick !== undefined && (!safeInt(p.pick, 1, LIMIT.maxSceneParts) || seenPicks.has(p.pick))) return null;
+    if (p.surfaceKind !== undefined && !nonEmptyText(p.surfaceKind, 48)) return null;
+    seenIds.add(p.id);
+    if (typeof p.pick === 'number') seenPicks.add(p.pick);
+    parts.push(Object.freeze({
+      ...(typeof p.pick === 'number' ? { pick: p.pick } : {}),
+      id: p.id,
+      kind: p.kind,
+      label: p.label,
+      box,
+      reliable: p.reliable,
+      ...(typeof p.surfaceKind === 'string' ? { surfaceKind: p.surfaceKind } : {}),
+    }));
+  }
+
+  let qualifiedMethods: readonly LayerProgramWireQualifiedMethod[] | undefined;
+  if (v.qualifiedMethods !== undefined) {
+    const rawMethods = readDenseDataArray(v.qualifiedMethods, LIMIT.maxQualifiedMethods);
+    if (!rawMethods) return null;
+    const parsedMethods: LayerProgramWireQualifiedMethod[] = [];
+    for (const item of rawMethods) {
+      const m = readExactDataRecord(item, { required: ['methodId', 'name', 'summary'] });
+      if (!m || !safeId(m.methodId) || !nonEmptyText(m.name, 120) || !nonEmptyText(m.summary, 240)) return null;
+      parsedMethods.push(Object.freeze({ methodId: m.methodId, name: m.name, summary: m.summary }));
+    }
+    qualifiedMethods = Object.freeze(parsedMethods);
+  }
+
+  return Object.freeze({
+    native,
+    working,
+    backdrop: v.backdrop as LayerProgramWireScene['backdrop'],
+    subject,
+    tilt: v.tilt as number | null,
+    corners: Object.freeze([...rawCorners]),
+    logoReference: v.logoReference,
+    upscale: v.upscale,
+    ...(v.hasUserMask ? { hasUserMask: true as const } : {}),
+    ...(v.markRemoval ? { markRemoval: true as const } : {}),
+    ...(v.localSkills ? { localSkills: v.localSkills } : {}),
+    ...(v.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
+    ...(v.semanticSegmentation ? { semanticSegmentation: true as const } : {}),
+    ...(v.inpaintDonorAvailable ? { inpaintDonorAvailable: true as const } : {}),
+    ...(v.inpaintLamaAvailable ? { inpaintLamaAvailable: true as const } : {}),
+    ...(v.generativeEditAvailable ? { generativeEditAvailable: true as const } : {}),
+    parts: Object.freeze(parts),
+    ...(qualifiedMethods ? { qualifiedMethods } : {}),
+  });
+}
+
+export function parseGeneralImageLayerProgramContext(value: unknown): GeneralImageLayerProgramContext | null {
+  const v = readExactDataRecord(value, {
+    required: ['mode', 'scene', 'refusedRungs'],
+    optional: ['narrowAdjustSubset', 'currentProgram', 'repair', 'point', 'steer', 'review'],
+  });
+  if (!v || !['plan', 'point', 'repair', 'diff', 'review'].includes(String(v.mode))) return null;
+  const mode = v.mode as GeneralImageLayerProgramMode;
+  const scene = parseWireScene(v.scene);
+  const rawRefused = readDenseDataArray(v.refusedRungs, LIMIT.maxRefusedRungs);
+  if (!scene || !rawRefused || !rawRefused.every((item): item is string => nonEmptyText(item, 120))) return null;
+  if (v.narrowAdjustSubset !== undefined && v.narrowAdjustSubset !== true) return null;
+  const currentProgram = v.currentProgram === undefined ? undefined : parseLayerProgram(v.currentProgram);
+  if (v.currentProgram !== undefined && !currentProgram) return null;
+
+  let repair: LayerProgramRepairContext | undefined;
+  if (v.repair !== undefined) {
+    const r = readExactDataRecord(v.repair, { required: ['targetLayerId', 'doubt', 'triedRungs', 'frozenLayerIds', 'replayLayerIds'] });
+    const doubt = r ? parseDoubt(r.doubt) : null;
+    const tried = r ? readDenseDataArray(r.triedRungs, LIMIT.maxAttempts) : null;
+    const frozen = r ? readDenseDataArray(r.frozenLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers) : null;
+    const replay = r ? readDenseDataArray(r.replayLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers) : null;
+    if (!r || !safeId(r.targetLayerId) || !doubt || !tried || !tried.every((s): s is string => nonEmptyText(s, 120))
+      || !frozen || !frozen.every(safeId) || !replay || !replay.every(safeId)) return null;
+    repair = Object.freeze({
+      targetLayerId: r.targetLayerId,
+      doubt,
+      triedRungs: Object.freeze([...tried]),
+      frozenLayerIds: Object.freeze([...frozen]),
+      replayLayerIds: Object.freeze([...replay]),
+    });
+  }
+
+  let point: LayerProgramPointContext | undefined;
+  if (v.point !== undefined) {
+    const p = readExactDataRecord(v.point, { required: ['queryId', 'query', 'candidatePicks'] });
+    const query = p ? parsePartQuery(p.query) : null;
+    const rawCandidates = p ? readDenseDataArray(p.candidatePicks, LIMIT.maxPointCandidates) : null;
+    if (!p || !safeId(p.queryId) || !query || !rawCandidates || rawCandidates.length < 1) return null;
+    const candidates: LayerProgramPointCandidate[] = [];
+    for (const item of rawCandidates) {
+      const c = readExactDataRecord(item, { required: ['pick', 'label', 'box'] });
+      const box = c ? parseNormRect(c.box) : null;
+      if (!c || !safeInt(c.pick, 1, LIMIT.maxSceneParts) || !nonEmptyText(c.label, 120) || !box) return null;
+      candidates.push(Object.freeze({ pick: c.pick, label: c.label, box }));
+    }
+    point = Object.freeze({ queryId: p.queryId, query, candidatePicks: Object.freeze(candidates) });
+  }
+
+  let steer: LayerProgramSteerContext | undefined;
+  if (v.steer !== undefined) {
+    const s = readExactDataRecord(v.steer, { required: ['direction', 'steerEpoch'] });
+    if (!s || !nonEmptyText(s.direction, 1000) || !safeInt(s.steerEpoch, 1, 10_000)) return null;
+    steer = Object.freeze({ direction: s.direction, steerEpoch: s.steerEpoch });
+  }
+
+  let review: LayerProgramReviewContext | undefined;
+  if (v.review !== undefined) {
+    const rv = readExactDataRecord(v.review, { required: ['instructions', 'allowedLayerIds'] });
+    const rawIds = rv ? readDenseDataArray(rv.allowedLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers + 2) : null;
+    if (!rv || !nonEmptyText(rv.instructions, 4000) || !rawIds || !rawIds.every(safeId)) return null;
+    review = Object.freeze({ instructions: rv.instructions, allowedLayerIds: Object.freeze([...rawIds]) });
+  }
+
+  if (mode === 'repair' && (!repair || !currentProgram)) return null;
+  if (mode === 'point' && !point) return null;
+  if (mode === 'diff' && (!steer || !currentProgram)) return null;
+  if (mode === 'review' && !review) return null;
+
+  return Object.freeze({
+    mode,
+    scene,
+    ...(v.narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
+    refusedRungs: Object.freeze([...rawRefused]),
+    ...(currentProgram ? { currentProgram } : {}),
+    ...(repair ? { repair } : {}),
+    ...(point ? { point } : {}),
+    ...(steer ? { steer } : {}),
+    ...(review ? { review } : {}),
+  });
+}
+
+export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImageLayerProgramReply | null {
+  if (!isExactDataRecord(value)) return null;
+  switch (value.kind) {
+    case 'layer-program-plan': {
+      const v = readExactDataRecord(value, { required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'] });
+      if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const intent = parseLayerIntents(v.intent);
+      const queries = parseNamedPartQueries(v.queries);
+      const rawPre = readDenseDataArray(v.pre, LIMIT.maxPreLayers);
+      const rawPost = readDenseDataArray(v.post, LIMIT.maxPostLayers);
+      if (!intent || !queries || !rawPre || !rawPost) return null;
+      const pre = rawPre.map(item => parseLayer(item));
+      const post = rawPost.map(item => parseLayer(item));
+      const reframe = v.reframe === null ? null : parseReframeSpec(v.reframe);
+      if (pre.some(l => l === null) || post.some(l => l === null) || (v.reframe !== null && !reframe)) return null;
+      return Object.freeze({
+        kind: 'layer-program-plan' as const,
+        intent,
+        queries,
+        pre: Object.freeze(pre as Layer[]),
+        reframe,
+        post: Object.freeze(post as Layer[]),
+        summary: v.summary,
+      });
+    }
+    case 'layer-program-repair': {
+      const v = readExactDataRecord(value, { required: ['kind', 'targetLayerId', 'queries', 'replacementLayers', 'reframe', 'summary'] });
+      if (!v || !safeId(v.targetLayerId) || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const queries = parseNamedPartQueries(v.queries);
+      const rawLayers = readDenseDataArray(v.replacementLayers, LIMIT.maxReplacementLayers);
+      if (!queries || !rawLayers) return null;
+      const replacementLayers = rawLayers.map(item => parseLayer(item));
+      const reframe = v.reframe === null ? null : parseReframeSpec(v.reframe);
+      if (replacementLayers.some(l => l === null) || (v.reframe !== null && !reframe)) return null;
+      return Object.freeze({
+        kind: 'layer-program-repair' as const,
+        targetLayerId: v.targetLayerId,
+        queries,
+        replacementLayers: Object.freeze(replacementLayers as Layer[]),
+        reframe,
+        summary: v.summary,
+      });
+    }
+    case 'layer-program-diff': {
+      const v = readExactDataRecord(value, {
+        required: ['kind', 'intent', 'queries', 'removeLayerIds', 'upsertPre', 'reframe', 'keepReframe', 'upsertPost', 'summary'],
+      });
+      if (!v || typeof v.keepReframe !== 'boolean' || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const intent = parseLayerIntents(v.intent);
+      const queries = parseNamedPartQueries(v.queries);
+      const rawRemove = readDenseDataArray(v.removeLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers);
+      const rawPre = readDenseDataArray(v.upsertPre, LIMIT.maxPreLayers);
+      const rawPost = readDenseDataArray(v.upsertPost, LIMIT.maxPostLayers);
+      if (!intent || !queries || !rawRemove || !rawRemove.every(safeId) || !rawPre || !rawPost) return null;
+      const upsertPre = rawPre.map(item => parseLayer(item));
+      const upsertPost = rawPost.map(item => parseLayer(item));
+      const reframe = v.reframe === null ? null : parseReframeSpec(v.reframe);
+      if (upsertPre.some(l => l === null) || upsertPost.some(l => l === null) || (v.reframe !== null && !reframe)) return null;
+      return Object.freeze({
+        kind: 'layer-program-diff' as const,
+        intent,
+        queries,
+        removeLayerIds: Object.freeze([...rawRemove]),
+        upsertPre: Object.freeze(upsertPre as Layer[]),
+        reframe,
+        keepReframe: v.keepReframe,
+        upsertPost: Object.freeze(upsertPost as Layer[]),
+        summary: v.summary,
+      });
+    }
+    case 'layer-program-point': {
+      const v = readExactDataRecord(value, { required: ['kind', 'queryId', 'selectedPick', 'near', 'summary'] });
+      if (!v || !safeId(v.queryId) || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const selectedPick = v.selectedPick === null ? null : safeInt(v.selectedPick, 1, LIMIT.maxSceneParts) ? v.selectedPick : undefined;
+      const near = v.near === null ? null : parseNormRect(v.near);
+      if (selectedPick === undefined || (v.near !== null && !near)) return null;
+      if (selectedPick === null && near === null) return null;
+      return Object.freeze({ kind: 'layer-program-point' as const, queryId: v.queryId, selectedPick, near, summary: v.summary });
+    }
+    case 'layer-program-review': {
+      const v = readExactDataRecord(value, { required: ['kind', 'findings', 'summary'] });
+      if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      const findings = parseReviewModelResponse({ findings: v.findings });
+      if (!findings) return null;
+      return Object.freeze({
+        kind: 'layer-program-review' as const,
+        findings,
+        summary: v.summary,
+      });
+    }
+    case 'layer-program-cannot-meet': {
+      const v = readExactDataRecord(value, { required: ['kind', 'layerId', 'reason', 'deliverBestDraft', 'summary'] });
+      if (!v || (v.layerId !== null && !safeId(v.layerId)) || !nonEmptyText(v.reason, LIMIT.maxReasonChars)
+        || typeof v.deliverBestDraft !== 'boolean' || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
+      return Object.freeze({
+        kind: 'layer-program-cannot-meet' as const,
+        layerId: v.layerId,
+        reason: v.reason,
+        deliverBestDraft: v.deliverBestDraft,
+        summary: v.summary,
+      });
+    }
+    default:
+      return null;
+  }
+}
+
+function collectMatteRefs(expr: MatteExpr, picks: Set<number>, parts: Set<PartId>): void {
+  if ('pick' in expr) { picks.add(expr.pick); return; }
+  if ('part' in expr) { parts.add(expr.part); return; }
+  if ('union' in expr) { for (const child of expr.union) collectMatteRefs(child, picks, parts); return; }
+  if ('intersect' in expr) { for (const child of expr.intersect) collectMatteRefs(child, picks, parts); return; }
+  if ('minus' in expr) { collectMatteRefs(expr.minus[0], picks, parts); collectMatteRefs(expr.minus[1], picks, parts); return; }
+  if ('ring' in expr) { collectMatteRefs(expr.ring, picks, parts); return; }
+  if ('holesOf' in expr) { collectMatteRefs(expr.holesOf, picks, parts); return; }
+  if ('not' in expr) { collectMatteRefs(expr.not, picks, parts); }
+}
+
+function collectQueryRefs(query: PartQuery, picks: Set<number>, parts: Set<PartId>): void {
+  if (query.kind === 'find' && query.within) {
+    if ('pick' in query.within) picks.add(query.within.pick);
+    else parts.add(query.within.part);
+  } else if (query.kind === 'auto-hardware' || query.kind === 'interior-holes') {
+    if ('pick' in query.inside) picks.add(query.inside.pick);
+    else parts.add(query.inside.part);
+  }
+}
+
+function sourceAdmitted(source: Source, context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): boolean {
+  const { scene, refusedRungs } = context;
+  if ('fill' in source) return !refusedRungs.includes('source:fill');
+  if ('inpaint' in source) {
+    if (source.inpaint === 'donor') return scene.inpaintDonorAvailable === true && !refusedRungs.includes('source:inpaint:donor');
+    return scene.inpaintLamaAvailable === true && !refusedRungs.includes('source:inpaint:lama');
+  }
+  if ('asset' in source) return scene.logoReference && !refusedRungs.includes('source:asset');
+  if ('generative' in source) {
+    return imageServicesAllowed && scene.generativeEditAvailable === true && !refusedRungs.includes('source:generative');
+  }
+  // `{ op, params }` — check scene availability and refusal table.
+  // In a multi-layer LayerProgram, an attached logo reference never blocks unrelated ops like recolor or mark removal.
+  if (refusedRungs.includes(`source:op:${source.op}`)) return false;
+  const opScene = {
+    native: scene.native,
+    working: scene.working,
+    backdrop: scene.backdrop,
+    subject: scene.subject,
+    tilt: scene.tilt,
+    corners: scene.corners,
+    logoReference: source.op === 'replace-logo' ? scene.logoReference : false,
+    upscale: scene.upscale,
+    ...(scene.markRemoval ? { markRemoval: true as const } : {}),
+    ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
+    ...(scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
+  };
+  return GENERAL_IMAGE_OPERATIONS[source.op].available(opScene);
+}
+
+function layersAdmitted(
+  layers: readonly Layer[],
+  priorIds: ReadonlySet<string>,
+  knownPicks: ReadonlySet<number>,
+  knownParts: ReadonlySet<PartId>,
+  context: GeneralImageLayerProgramContext,
+  imageServicesAllowed: boolean,
+): boolean {
+  const allowedAdjustOps = context.narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
+  const seen = new Set<string>(priorIds);
+  for (const layer of layers) {
+    if (seen.has(layer.id)) return false;
+    const picks = new Set<number>();
+    const parts = new Set<PartId>();
+    collectMatteRefs(layer.where, picks, parts);
+    if (layer.protect) collectMatteRefs(layer.protect, picks, parts);
+    for (const pick of picks) if (!knownPicks.has(pick)) return false;
+    for (const part of parts) if (!knownParts.has(part)) return false;
+    if (layer.kind === 'adjust') {
+      if (!(allowedAdjustOps as readonly string[]).includes(layer.node.type)) return false;
+    } else {
+      if (layer.over !== undefined && !seen.has(layer.over)) return false;
+      if (!sourceAdmitted(layer.source, context, imageServicesAllowed)) return false;
+    }
+    seen.add(layer.id);
+  }
+  return true;
+}
+
+function reframeAdmitted(
+  reframe: ReframeSpec | null,
+  knownPicks: ReadonlySet<number>,
+  knownParts: ReadonlySet<PartId>,
+  scene: LayerProgramWireScene,
+): boolean {
+  if (reframe === null) return true;
+  if (reframe.kind === 'frame') {
+    if (reframe.subject) {
+      const picks = new Set<number>();
+      const parts = new Set<PartId>();
+      collectMatteRefs(reframe.subject, picks, parts);
+      for (const pick of picks) if (!knownPicks.has(pick)) return false;
+      for (const part of parts) if (!knownParts.has(part)) return false;
+    }
+    return scene.subject !== null || reframe.subject !== undefined;
+  }
+  if (reframe.kind === 'straighten') return scene.tilt !== null || reframe.rotationDegrees !== null;
+  return scene.upscale;
+}
+
+/**
+ * Authoritative client-and-worker admission check for every LayerProgram proposal.
+ * Ensures the model never exceeds offered parts, capabilities, or consent/imageServicesAllowed bounds.
+ */
+export function generalImageLayerProgramReplyAllowed(
+  proposal: { readonly kind: string },
+  context: GeneralImageLayerProgramContext | undefined,
+  imageServicesAllowed: boolean,
+): boolean {
+  const isLayerProgramReply = proposal.kind.startsWith('layer-program-');
+  if (!context) return !isLayerProgramReply;
+  if (proposal.kind === 'question') return context.mode === 'plan' || context.mode === 'diff';
+  const reply = parseGeneralImageLayerProgramReply(proposal);
+  if (!reply) return false;
+
+  const knownPicks = new Set<number>();
+  const knownParts = new Set<PartId>();
+  for (const part of context.scene.parts) {
+    knownParts.add(part.id);
+    if (part.pick !== undefined) knownPicks.add(part.pick);
+  }
+  if (context.currentProgram) {
+    for (const q of context.currentProgram.queries) knownParts.add(q.id);
+  }
+
+  const validateQueries = (queries: readonly NamedPartQuery[]): boolean => {
+    for (const q of queries) {
+      const picks = new Set<number>();
+      const parts = new Set<PartId>();
+      collectQueryRefs(q.query, picks, parts);
+      for (const pick of picks) if (!knownPicks.has(pick)) return false;
+      for (const part of parts) if (!knownParts.has(part)) return false;
+      knownParts.add(q.id);
+    }
+    return true;
+  };
+
+  if (reply.kind === 'layer-program-review') {
+    if (context.mode !== 'review' || !context.review) return false;
+    if (context.review.allowedLayerIds.length > 0) {
+      const allowed = new Set(context.review.allowedLayerIds);
+      if (reply.findings.some(f => !allowed.has(f.layerId))) return false;
+    }
+    return true;
+  }
+
+  if (reply.kind === 'layer-program-cannot-meet') {
+    if (context.mode === 'point' || context.mode === 'review') return false;
+    if (context.mode === 'repair' && reply.layerId !== null && reply.layerId !== context.repair?.targetLayerId) return false;
+    return true;
+  }
+
+  if (reply.kind === 'layer-program-point') {
+    if (context.mode !== 'point' || !context.point || reply.queryId !== context.point.queryId) return false;
+    if (reply.selectedPick !== null && !context.point.candidatePicks.some(c => c.pick === reply.selectedPick)) return false;
+    return true;
+  }
+
+  if (reply.kind === 'layer-program-plan') {
+    if (context.mode !== 'plan') return false;
+    if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
+    if (!validateQueries(reply.queries)) return false;
+    if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    const preIds = new Set(reply.pre.map(l => l.id));
+    if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
+    if (!layersAdmitted(reply.post, preIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
+    if (reply.intent.length === 0 || reply.intent.some(item => !allLayerIds.has(item.layerId))) return false;
+    return true;
+  }
+
+  if (reply.kind === 'layer-program-repair') {
+    if (context.mode !== 'repair' || !context.repair || !context.currentProgram) return false;
+    if (reply.targetLayerId !== context.repair.targetLayerId) return false;
+    if (reply.replacementLayers.length === 0 && reply.reframe === null) return false;
+    if (!validateQueries(reply.queries)) return false;
+    const frozenIds = new Set(context.repair.frozenLayerIds);
+    // Replacement may reuse targetLayerId or introduce fresh ids not colliding with frozen/replay ids.
+    const replayIds = new Set(context.repair.replayLayerIds);
+    for (const layer of reply.replacementLayers) {
+      if (frozenIds.has(layer.id) || replayIds.has(layer.id)) return false;
+    }
+    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
+    return true;
+  }
+
+  if (reply.kind === 'layer-program-diff') {
+    if (context.mode !== 'diff' || !context.currentProgram) return false;
+    if (!validateQueries(reply.queries)) return false;
+    const existingPre = context.currentProgram.pre.filter(l => !reply.removeLayerIds.includes(l.id));
+    const existingPost = context.currentProgram.post.filter(l => !reply.removeLayerIds.includes(l.id));
+    const upsertPreIds = new Set(reply.upsertPre.map(l => l.id));
+    const upsertPostIds = new Set(reply.upsertPost.map(l => l.id));
+    const keptPreIds = new Set(existingPre.filter(l => !upsertPreIds.has(l.id)).map(l => l.id));
+    if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
+    const effectiveReframe = reply.keepReframe ? context.currentProgram.reframe : reply.reframe;
+    if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
+    const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
+    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
+    if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
+    return true;
+  }
+
+  return false;
+}
+
+// --- Finite-depth JSON Schema generator (compatible with Gemini / OpenAI / agy structured outputs) ---
+
+const NORM_RECT_SCHEMA = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['left', 'top', 'right', 'bottom'],
+  properties: {
+    left: { type: 'integer', minimum: 0, maximum: GENERAL_IMAGE_REMOVAL_GRID },
+    top: { type: 'integer', minimum: 0, maximum: GENERAL_IMAGE_REMOVAL_GRID },
+    right: { type: 'integer', minimum: 0, maximum: GENERAL_IMAGE_REMOVAL_GRID },
+    bottom: { type: 'integer', minimum: 0, maximum: GENERAL_IMAGE_REMOVAL_GRID },
+  },
+});
+
+const RGB_SCHEMA = Object.freeze({
+  type: 'array',
+  minItems: 3,
+  maxItems: 3,
+  items: { type: 'integer', minimum: 0, maximum: 255 },
+});
+
+const PART_REF_SCHEMA = Object.freeze({
+  anyOf: [
+    { type: 'object', additionalProperties: false, required: ['pick'], properties: { pick: { type: 'integer', minimum: 1, maximum: LIMIT.maxSceneParts } } },
+    { type: 'object', additionalProperties: false, required: ['part'], properties: { part: { type: 'string' } } },
+  ],
+});
+
+function buildMatteExprSchema(depth: number): Record<string, unknown> {
+  if (depth <= 0) return PART_REF_SCHEMA;
+  const child = buildMatteExprSchema(depth - 1);
+  return {
+    anyOf: [
+      ...PART_REF_SCHEMA.anyOf,
+      { type: 'object', additionalProperties: false, required: ['union'], properties: { union: { type: 'array', minItems: 1, maxItems: LIMIT.maxMatteTerms, items: child } } },
+      { type: 'object', additionalProperties: false, required: ['intersect'], properties: { intersect: { type: 'array', minItems: 1, maxItems: LIMIT.maxMatteTerms, items: child } } },
+      { type: 'object', additionalProperties: false, required: ['minus'], properties: { minus: { type: 'array', minItems: 2, maxItems: 2, items: child } } },
+      { type: 'object', additionalProperties: false, required: ['ring', 'px'], properties: { ring: child, px: { type: 'integer', minimum: 1, maximum: LIMIT.maxRingPx } } },
+      { type: 'object', additionalProperties: false, required: ['holesOf'], properties: { holesOf: child } },
+      { type: 'object', additionalProperties: false, required: ['not'], properties: { not: child } },
+    ],
+  };
+}
+
+/**
+ * Finite depth-1 wire schema keeps the serialized LayerProgram schema well under the agy 65 KiB wire limit
+ * and the ~8k-token Plan budget; `protect` is a separate Layer field so `where - protect` needs no extra nesting,
+ * while `parseMatteExpr` still accepts up to depth 3 when composed programmatically.
+ */
+const MATTE_EXPR_SCHEMA = buildMatteExprSchema(1);
+
+const PART_QUERY_SCHEMA = Object.freeze({
+  anyOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'noun', 'count'],
+      properties: {
+        kind: { type: 'string', enum: ['find'] },
+        noun: { type: 'string' },
+        count: { type: 'string', enum: ['one', 'all'] },
+        within: { anyOf: [{ type: 'null' }, PART_REF_SCHEMA] },
+        near: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'near'],
+      properties: { kind: { type: 'string', enum: ['mark-stroke'] }, near: NORM_RECT_SCHEMA },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind'],
+      properties: { kind: { type: 'string', enum: ['auto-people'] } },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'inside'],
+      properties: { kind: { type: 'string', enum: ['auto-hardware', 'interior-holes'] }, inside: PART_REF_SCHEMA },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'regionKey'],
+      properties: { kind: { type: 'string', enum: ['person-selection'] }, regionKey: { type: 'string' } },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'capabilityId'],
+      properties: { kind: { type: 'string', enum: ['capability-mask'] }, capabilityId: { type: 'string' } },
+    },
+  ],
+});
+
+const NAMED_QUERY_SCHEMA = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'query'],
+  properties: { id: { type: 'string' }, query: PART_QUERY_SCHEMA },
+});
+
+const LAYER_INTENT_SCHEMA = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['id', 'say', 'layerId'],
+  properties: { id: { type: 'string' }, say: { type: 'string' }, layerId: { type: 'string' } },
+});
+
+function buildSourceSchema(context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): Record<string, unknown> {
+  const variants: Record<string, unknown>[] = [];
+  const { scene, refusedRungs } = context;
+  if (!refusedRungs.includes('source:fill')) {
+    variants.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['fill'],
+      properties: { fill: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'match-ring'] }] } },
+    });
+  }
+  const opScene = {
+    native: scene.native,
+    working: scene.working,
+    backdrop: scene.backdrop,
+    subject: scene.subject,
+    tilt: scene.tilt,
+    corners: scene.corners,
+    logoReference: scene.logoReference,
+    upscale: scene.upscale,
+    ...(scene.markRemoval ? { markRemoval: true as const } : {}),
+    ...(scene.localSkills ? { localSkills: scene.localSkills } : {}),
+    ...(scene.localSkillSegmentation ? { localSkillSegmentation: true as const } : {}),
+  };
+  for (const op of OPERATION_KINDS) {
+    if (refusedRungs.includes(`source:op:${op}`)) continue;
+    const perOpScene = op === 'replace-logo' ? opScene : { ...opScene, logoReference: false };
+    if (!GENERAL_IMAGE_OPERATIONS[op].available(perOpScene)) continue;
+    const paramDefs = GENERAL_IMAGE_OPERATIONS[op].parameters;
+    variants.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['op', 'params'],
+      properties: {
+        op: { type: 'string', enum: [op] },
+        params: {
+          type: 'object',
+          additionalProperties: false,
+          required: Object.keys(paramDefs),
+          properties: paramDefs,
+        },
+      },
+    });
+  }
+  const inpaints: ('donor' | 'lama')[] = [];
+  if (scene.inpaintDonorAvailable && !refusedRungs.includes('source:inpaint:donor')) inpaints.push('donor');
+  if (scene.inpaintLamaAvailable && !refusedRungs.includes('source:inpaint:lama')) inpaints.push('lama');
+  if (inpaints.length > 0) {
+    variants.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['inpaint'],
+      properties: { inpaint: { type: 'string', enum: inpaints } },
+    });
+  }
+  if (scene.logoReference && !refusedRungs.includes('source:asset')) {
+    variants.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['asset', 'fit'],
+      properties: { asset: { type: 'string' }, fit: { type: 'string', enum: ['contain', 'corner-inset'] } },
+    });
+  }
+  if (imageServicesAllowed && scene.generativeEditAvailable && !refusedRungs.includes('source:generative')) {
+    variants.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['generative'],
+      properties: {
+        generative: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['prompt', 'refs'],
+          properties: {
+            prompt: { type: 'string' },
+            refs: { type: 'array', maxItems: LIMIT.maxGenerativeRefs, items: { type: 'string' } },
+          },
+        },
+      },
+    });
+  }
+  return { anyOf: variants };
+}
+
+function buildAdjustNodeSchema(narrowAdjustSubset?: true): Record<string, unknown> {
+  const ops = narrowAdjustSubset ? LAYER_PROGRAM_TONE_ADJUST_OPS : LAYER_PROGRAM_ADJUST_OPS;
+  // Compact param-bag schema keeps the full serialized LayerProgram schema well below agyCliProtocol's 65 KiB cap;
+  // parseAdjustmentNodeValue enforces exact per-op parameter names and numeric/enum bounds on every reply.
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['type', 'params'],
+    properties: {
+      type: { type: 'string', enum: [...ops] },
+      params: {
+        type: 'object',
+        additionalProperties: { anyOf: [{ type: 'number' }, { type: 'string' }] },
+      },
+      opacity: { type: 'number', minimum: 0, maximum: 1 },
+    },
+  };
+}
+
+function buildLayerSchema(context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): Record<string, unknown> {
+  return {
+    anyOf: [
+      {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'kind', 'where', 'node'],
+        properties: {
+          id: { type: 'string' },
+          kind: { type: 'string', enum: ['adjust'] },
+          where: MATTE_EXPR_SCHEMA,
+          protect: { anyOf: [{ type: 'null' }, MATTE_EXPR_SCHEMA] },
+          node: buildAdjustNodeSchema(context.narrowAdjustSubset),
+        },
+      },
+      {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'kind', 'where', 'source', 'detail'],
+        properties: {
+          id: { type: 'string' },
+          kind: { type: 'string', enum: ['patch'] },
+          where: MATTE_EXPR_SCHEMA,
+          protect: { anyOf: [{ type: 'null' }, MATTE_EXPR_SCHEMA] },
+          over: { anyOf: [{ type: 'null' }, { type: 'string' }] },
+          source: buildSourceSchema(context, imageServicesAllowed),
+          detail: { type: 'string', enum: [...DETAIL_MODES] },
+        },
+      },
+    ],
+  };
+}
+
+function buildReframeSchema(scene: LayerProgramWireScene): Record<string, unknown> {
+  const variants: Record<string, unknown>[] = [{ type: 'null' }];
+  variants.push({
+    type: 'object',
+    additionalProperties: false,
+    required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'],
+    properties: {
+      kind: { type: 'string', enum: ['frame'] },
+      width: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
+      height: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
+      square: { type: 'boolean' },
+      margin: { anyOf: [{ type: 'null' }, { type: 'number', minimum: 0, maximum: 0.49 }] },
+      marginPixels: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION }] },
+      subject: { anyOf: [{ type: 'null' }, MATTE_EXPR_SCHEMA] },
+      padding: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'auto'] }] },
+    },
+  });
+  variants.push({
+    type: 'object',
+    additionalProperties: false,
+    required: ['kind', 'width', 'height', 'rotationDegrees'],
+    properties: {
+      kind: { type: 'string', enum: ['straighten'] },
+      width: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
+      height: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
+      rotationDegrees: {
+        anyOf: [
+          { type: 'null' },
+          { type: 'number', minimum: -GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES, maximum: GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES },
+        ],
+      },
+    },
+  });
+  if (scene.upscale) {
+    variants.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'scale', 'width', 'height'],
+      properties: {
+        kind: { type: 'string', enum: ['upscale'] },
+        scale: { type: 'number', minimum: 1, maximum: UPSCALE_MODEL_SCALE },
+        width: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
+        height: { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION },
+      },
+    });
+  }
+  return { anyOf: variants };
+}
+
+const CANNOT_MEET_SCHEMA = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['kind', 'layerId', 'reason', 'deliverBestDraft', 'summary'],
+  properties: {
+    kind: { type: 'string', enum: ['layer-program-cannot-meet'] },
+    layerId: { anyOf: [{ type: 'null' }, { type: 'string' }] },
+    reason: { type: 'string' },
+    deliverBestDraft: { type: 'boolean' },
+    summary: { type: 'string' },
+  },
+});
+
+const QUESTION_SCHEMA = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['kind', 'question', 'options'],
+  properties: {
+    kind: { type: 'string', enum: ['question'] },
+    question: { type: 'string' },
+    options: { type: 'array', maxItems: 4, items: { type: 'string' } },
+  },
+});
+
+/** Builds the strict provider-neutral JSON schema for a `LayerProgram` model turn (`{ proposal }`). */
+export function generalImageLayerProgramSchema(
+  context: GeneralImageLayerProgramContext,
+  imageServicesAllowed: boolean,
+): Record<string, unknown> {
+  const layerSchema = buildLayerSchema(context, imageServicesAllowed);
+  const reframeSchema = buildReframeSchema(context.scene);
+  const proposals: Record<string, unknown>[] = [];
+
+  if (context.mode === 'plan') {
+    proposals.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'],
+      properties: {
+        kind: { type: 'string', enum: ['layer-program-plan'] },
+        intent: { type: 'array', minItems: 1, maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+        pre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
+        reframe: reframeSchema,
+        post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
+        summary: { type: 'string' },
+      },
+    });
+    proposals.push(CANNOT_MEET_SCHEMA);
+    proposals.push(QUESTION_SCHEMA);
+  } else if (context.mode === 'repair') {
+    proposals.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'targetLayerId', 'queries', 'replacementLayers', 'reframe', 'summary'],
+      properties: {
+        kind: { type: 'string', enum: ['layer-program-repair'] },
+        targetLayerId: { type: 'string', enum: [context.repair?.targetLayerId ?? ''] },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+        replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
+        reframe: reframeSchema,
+        summary: { type: 'string' },
+      },
+    });
+    proposals.push(CANNOT_MEET_SCHEMA);
+  } else if (context.mode === 'diff') {
+    proposals.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'intent', 'queries', 'removeLayerIds', 'upsertPre', 'reframe', 'keepReframe', 'upsertPost', 'summary'],
+      properties: {
+        kind: { type: 'string', enum: ['layer-program-diff'] },
+        intent: { type: 'array', maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
+        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+        removeLayerIds: { type: 'array', maxItems: LIMIT.maxPreLayers + LIMIT.maxPostLayers, items: { type: 'string' } },
+        upsertPre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
+        reframe: reframeSchema,
+        keepReframe: { type: 'boolean' },
+        upsertPost: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
+        summary: { type: 'string' },
+      },
+    });
+    proposals.push(CANNOT_MEET_SCHEMA);
+    proposals.push(QUESTION_SCHEMA);
+  } else if (context.mode === 'point') {
+    const picks = context.point?.candidatePicks.map(c => c.pick) ?? [];
+    proposals.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'queryId', 'selectedPick', 'near', 'summary'],
+      properties: {
+        kind: { type: 'string', enum: ['layer-program-point'] },
+        queryId: { type: 'string', enum: [context.point?.queryId ?? ''] },
+        selectedPick: picks.length > 0 ? { anyOf: [{ type: 'null' }, { type: 'integer', enum: picks }] } : { type: 'null' },
+        near: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+        summary: { type: 'string' },
+      },
+    });
+  } else if (context.mode === 'review') {
+    const allowedIds = context.review?.allowedLayerIds ?? [];
+    proposals.push({
+      type: 'object',
+      additionalProperties: false,
+      required: ['kind', 'findings', 'summary'],
+      properties: {
+        kind: { type: 'string', enum: ['layer-program-review'] },
+        findings: {
+          type: 'array',
+          maxItems: 24,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
+            properties: {
+              layerId: allowedIds.length > 0 ? { type: 'string', enum: [...allowedIds] } : { type: 'string' },
+              primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
+              about: { type: 'string', enum: ['where', 'what', 'intent'] },
+              result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
+              box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+              preExisting: { type: 'boolean' },
+              matchesControl: { type: 'boolean' },
+              note: { type: 'string' },
+            },
+          },
+        },
+        summary: { type: 'string' },
+      },
+    });
+  }
+
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['proposal'],
+    properties: { proposal: proposals.length === 1 ? proposals[0] : { anyOf: proposals } },
+  };
+}

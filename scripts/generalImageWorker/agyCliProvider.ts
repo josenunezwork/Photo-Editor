@@ -219,6 +219,9 @@ export function resolveAgySessionKey(
   effort: AgyCliEffort,
   systemAppend: string,
 ): string | null {
+  // LayerProgram turns are strictly stateless (one Plan, one Review, small Repair/Point/Diff calls);
+  // never accumulate multi-turn append-only session history across them.
+  if (request.layerProgram !== undefined) return null;
   const sysHash = shortSha256(systemAppend);
   if (request.role === 'planner') {
     return `planner:${request.taskId}:${request.intentEpoch}:${model}:${effort}:${sysHash}`;
@@ -550,7 +553,9 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           // Close the session immediately once a critic emits a final verdict (preserving strict cross-candidate independence),
           // once the planner finishes the task, or after a one-shot typed operation plan; otherwise keep it warm for the next turn.
           const shouldCloseSession = (request.role === 'critic' && admission.proposal.kind !== 'inspect')
-            || (request.role === 'planner' && (admission.proposal.kind === 'finish' || request.operationScene !== undefined));
+            || (request.role === 'planner' && (admission.proposal.kind === 'finish'
+              || admission.proposal.kind === 'layer-program-cannot-meet'
+              || request.operationScene !== undefined || request.layerProgram !== undefined));
           if (sessionKey !== null) {
             if (shouldCloseSession) {
               await dropSession(sessionKey);

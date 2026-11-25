@@ -4,9 +4,17 @@ import { frameSubjectOnBackground } from '@/lib/selection/subjectBackgroundFill'
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { generalImageRetainedFrameMatte, measureGeneralImageFramingMargins } from './framingRaster';
 import { readLocalFrameRequest } from './localFrameRequest';
-import { executeLocalPhotoFrame, prepareLocalPhotoFrame, renderRetainedLocalPhotoFrame } from './localFrameRunner';
+import {
+  executeLocalPhotoFrame,
+  executeLocalPhotoFrameForMatte,
+  executeLocalPhotoFrameForPart,
+  prepareLocalPhotoFrame,
+  renderRetainedLocalPhotoFrame,
+} from './localFrameRunner';
 import { framingProductMatte, separateFramingCastShadow } from './localFrameSubject';
+import { resolveMatte } from './matteExpr';
 import { encodeGeneralImagePixels } from './pixels';
+import { buildTier0SceneModel } from './sceneModel';
 
 function studio(dx: number, dy: number, subject = [70, 32, 155, 255]) {
   const width = 220, height = 200;
@@ -192,4 +200,27 @@ it('uses visible studio paper to split an artificial bridge in a placement matte
   const placed = framingProductMatte(photo.alpha, photo, true);
   expect(placed[100 * photo.width + 170]).toBe(0);
   expect(placed[100 * photo.width + 130]).toBe(255);
+});
+
+it('frames with byte parity via SceneModel part and ResolvedMatte adapters', () => {
+  const photo = studio(-24, 8);
+  const encoded = encodeGeneralImagePixels(photo.width, photo.height, photo.data)!;
+  const scene = buildTier0SceneModel({
+    pixels: encoded,
+    nativeSize: { width: photo.width, height: photo.height },
+    documentRevision: 'frame-parity',
+  })!;
+  const goal = 'Make it 260 × 260 on white.';
+  const req = readLocalFrameRequest(goal)!;
+  const direct = prepareLocalPhotoFrame(goal, encoded)!;
+  const viaScene = prepareLocalPhotoFrame(goal, encoded, { width: photo.width, height: photo.height }, scene)!;
+  expect(viaScene.pixels.rgbaBase64).toBe(direct.pixels.rgbaBase64);
+
+  const viaPart = executeLocalPhotoFrameForPart(req, scene, 'product')!;
+  expect(viaPart.frame.transform).toEqual(direct.frame.transform);
+
+  const atlas = scene.toPartAtlas();
+  const resolvedMatte = resolveMatte({ pick: 1 }, undefined, atlas, 'working');
+  const viaMatte = executeLocalPhotoFrameForMatte(req, scene.source, scene.geometry.native, resolvedMatte)!;
+  expect(viaMatte.frame.requestedSize).toEqual({ width: 260, height: 260 });
 });

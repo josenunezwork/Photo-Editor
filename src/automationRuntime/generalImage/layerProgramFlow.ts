@@ -1,0 +1,873 @@
+import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
+import {
+  generalImageLayerProgramReplyAllowed,
+  parseGeneralImageLayerProgramReply,
+  type GeneralImageLayerProgramContext,
+  type LayerProgramWireScene,
+} from '@/lib/automation/generalImage/layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import {
+  applyPointDisambiguation,
+  filterSkippedLayers,
+  formatGroundingQuestion,
+  groundLayerProgramQueries,
+  type GroundedQueryOutcome,
+  type PartQueryResolver,
+} from '@/lib/automation/generalImage/layerProgramGrounding';
+import {
+  applyHostRepairStep,
+  applyLayerProgramDiff,
+  describeLayerSourceKind,
+  nextRepair as defaultNextRepair,
+  partitionProgramAroundLayer,
+  recordLayerProgramAttempt,
+  spliceLayerProgramRepair,
+  tryParametricFollowupDiff,
+} from '@/lib/automation/generalImage/layerProgramRepair';
+import {
+  createLayerRenderCache,
+  executeLayerProgram,
+  type LayerProgramExecutionResult,
+  type LayerProgramPartialListener,
+} from '@/lib/automation/generalImage/layerProgramRunner';
+import {
+  DEFAULT_MATTE_BAND_PX,
+  extractMatteCrop,
+  resolveMatte as defaultResolveMatte,
+} from '@/lib/automation/generalImage/matteExpr';
+import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
+import { runSource as defaultRunSource } from '@/lib/automation/generalImage/sources';
+import type {
+  Attempt,
+  DeriveChecksFn,
+  Doubt,
+  LayerProgram,
+  LayerRenderCache,
+  NextRepairFn,
+  PartAtlas,
+  RankCropsFn,
+  Raster,
+  ResolvedMatte,
+  ResolveMatteFn,
+  ReviewDraftFn,
+  RgbCrop,
+  RunSourceFn,
+  Verdict,
+} from '@/lib/automation/generalImage/layerProgramTypes';
+import {
+  deriveChecks as defaultDeriveChecks,
+  evaluateProgramMeasuredChecks,
+  type ProgramMeasuredLayerInput,
+} from '@/lib/automation/generalImage/measuredVerification';
+import {
+  shouldSkipReview,
+  synthesizeVerdict,
+  verdictToExternalOutcome,
+} from '@/lib/automation/generalImage/reviewContract';
+import type { Size } from '@/lib/marketplace/types';
+import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
+
+export interface LayerProgramFlowGroundingQuestion {
+  readonly text: string;
+  readonly options: readonly string[];
+  readonly queryId: string;
+  readonly noun: string;
+  readonly picks: readonly Readonly<{ pick: number; label: string; box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } }>[];
+}
+
+export interface LayerProgramDraftArrival {
+  readonly program: LayerProgram;
+  readonly execution: LayerProgramExecutionResult;
+  readonly verdict: Verdict | null;
+  readonly steerEpoch: number;
+}
+
+export type LayerProgramFlowOutcome =
+  | Readonly<{
+      status: 'completed';
+      program: LayerProgram;
+      execution: LayerProgramExecutionResult;
+      verdict: Verdict;
+      externalPhase: 'ready' | 'keepable-with-doubts' | 'partial';
+      exitCode: 0 | 2;
+      modelCalls: number;
+      reviewCalls: number;
+      repairSteps: number;
+    }>
+  | Readonly<{
+      status: 'needs-input';
+      program: LayerProgram | null;
+      question: Readonly<{ text: string; options: readonly string[] }>;
+      groundingQuestion: LayerProgramFlowGroundingQuestion | null;
+      modelCalls: number;
+    }>
+  | Readonly<{
+      status: 'cannot-meet';
+      program: LayerProgram | null;
+      execution: LayerProgramExecutionResult | null;
+      verdict: Verdict;
+      reason: string;
+      deliverBestDraft: boolean;
+      modelCalls: number;
+      reviewCalls: number;
+      repairSteps: number;
+    }>
+  | Readonly<{
+      status: 'stale' | 'aborted';
+      program: LayerProgram | null;
+      steerEpoch: number;
+      modelCalls: number;
+    }>;
+
+export interface LayerProgramFlowInput {
+  readonly programId: string;
+  readonly sourceSha256: string;
+  readonly workingSource: Raster;
+  readonly nativeSource?: Raster;
+  readonly scene: LayerProgramWireScene;
+  readonly atlas: PartAtlas;
+  readonly cache?: LayerRenderCache;
+  readonly pace: GeneralImagePace;
+  readonly sharePreviews: boolean;
+  readonly imageServicesAllowed: boolean;
+  readonly narrowAdjustSubset?: true;
+  readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
+  readonly personMask?: Uint8Array | null;
+  /** Optional existing program when resuming from grounding or applying a follow-up steer. */
+  readonly existingProgram?: LayerProgram | null;
+  /** Optional follow-up steer text applied as a 0-token parametric diff or 1-call model diff. */
+  readonly steerDirection?: string | null;
+  /** Current monotonic steerEpoch owned by the controller; any change fences off stale work. */
+  readonly steerEpoch: number;
+  readonly isSteerEpochCurrent: (epoch: number) => boolean;
+  readonly signal: AbortSignal;
+  /** Frozen §3 interfaces (L1, L2, L3, L4); resolveMatte and runSource default to real L1 modules. */
+  readonly resolveMatte?: ResolveMatteFn;
+  readonly runSource?: RunSourceFn;
+  readonly groundQuery: PartQueryResolver;
+  readonly review: ReviewDraftFn;
+  readonly deriveChecks?: DeriveChecksFn;
+  readonly rankCrops?: RankCropsFn;
+  readonly nextRepair?: NextRepairFn;
+  /** Stateless worker turn dispatch for Plan, Point, Repair, and Diff. */
+  readonly propose: (
+    context: GeneralImageLayerProgramContext,
+    draftRaster: Raster | null,
+    signal: AbortSignal,
+  ) => Promise<GeneralImageProposal | null>;
+  /** Optional progressive preview callback fenced by steerEpoch. */
+  readonly onPartialPreview?: LayerProgramPartialListener;
+  /** Live callbacks for controller/Ask state updates (never write History). */
+  readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
+  readonly onProgram?: (program: LayerProgram) => void;
+  readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void;
+  readonly onVerdict?: (verdict: Verdict) => void;
+}
+
+/**
+ * Bridges L1's working-grid `resolveMatte` (which returns tight `roi` with full-grid `alpha`/`band`)
+ * to L2's `executeLayerProgram` and L1's `runSource` (which require `alpha`/`band` to match `roi`
+ * and include the surround ring inside the crop).
+ */
+export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = defaultResolveMatte): ResolveMatteFn {
+  return (where, protect, atlas, grid) => {
+    const matte = baseResolveMatte(where, protect, atlas, grid);
+    const expectedRoiLen = matte.roi.width * matte.roi.height;
+    if (matte.alpha.length === expectedRoiLen && matte.band.length === expectedRoiLen) {
+      return matte;
+    }
+    const gridSize = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+    if (matte.roi.width === 0 || matte.roi.height === 0) {
+      return Object.freeze({
+        roi: Object.freeze({ x: 0, y: 0, width: 0, height: 0 }),
+        alpha: new Uint8Array(0),
+        band: new Uint8Array(0),
+        reliable: matte.reliable,
+      });
+    }
+    // Pad the tight ROI so the surround band (and local donor context) fits inside the sliced crop.
+    const pad = Math.max(DEFAULT_MATTE_BAND_PX, 12);
+    const x0 = Math.max(0, matte.roi.x - pad);
+    const y0 = Math.max(0, matte.roi.y - pad);
+    const x1 = Math.min(gridSize.width, matte.roi.x + matte.roi.width + pad);
+    const y1 = Math.min(gridSize.height, matte.roi.y + matte.roi.height + pad);
+    const paddedRoi = Object.freeze({ x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) });
+    const cropped = extractMatteCrop(matte, gridSize, paddedRoi);
+    return Object.freeze({
+      roi: paddedRoi,
+      alpha: cropped.alpha,
+      band: cropped.band,
+      reliable: matte.reliable,
+    });
+  };
+}
+
+function resolveAllProgramMattes(
+  program: LayerProgram,
+  atlas: PartAtlas,
+  resolveMatte: ResolveMatteFn,
+): readonly ProgramMeasuredLayerInput[] {
+  const entries: ProgramMeasuredLayerInput[] = [];
+  for (const layer of [...program.pre, ...program.post]) {
+    const matte: ResolvedMatte = resolveMatte(layer.where, layer.protect, atlas, 'working');
+    entries.push(Object.freeze({ layerId: layer.id, matte }));
+  }
+  return Object.freeze(entries);
+}
+
+function collectRefusedRungs(program: LayerProgram, imageServicesAllowed: boolean): readonly string[] {
+  const refused = new Set<string>();
+  if (!imageServicesAllowed) refused.add('source:generative');
+  for (const attempt of program.attempts) {
+    if (attempt.outcome === 'refused') {
+      refused.add(attempt.rung);
+      refused.add(attempt.sourceKind);
+    }
+  }
+  return Object.freeze([...refused]);
+}
+
+function buildErrorScore(a: Raster, b: Raster): number {
+  if (a.width !== b.width || a.height !== b.height || a.data.length !== b.data.length) return Number.POSITIVE_INFINITY;
+  let sum = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    sum += Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!);
+  }
+  return sum / Math.max(1, (a.data.length / 4) * 3);
+}
+
+/**
+ * Thin LayerProgram flow controller (§3 Flow):
+ * 1. Plan (or 0-token parametric / 1-call model Diff)
+ * 2. Ground queries ($0, pausing for Ask pick or 1 unattended Point call if ambiguous; missing -> skip with Doubt)
+ * 3. Render + $0 measured checks (cached layers by `(parentDigest, layerHash)`) -> **keepable on arrival**
+ * 4. Single-turn Review (skipped when deterministic-only or `!sharePreviews`), fenced by `steerEpoch`
+ * 5. Monotonic layer-scoped host-first Repair (`nextRepair`), stopping ONLY on engine judgement (`clean`, `look`, `cannot-meet`) or safety limits.
+ */
+export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgramFlowOutcome> {
+  const {
+    programId,
+    sourceSha256,
+    workingSource,
+    nativeSource,
+    scene,
+    atlas,
+    pace,
+    sharePreviews,
+    imageServicesAllowed,
+    narrowAdjustSubset,
+    userPermissionMask,
+    personMask,
+    steerEpoch,
+    isSteerEpochCurrent,
+    signal,
+    groundQuery,
+    review,
+    propose,
+    onPartialPreview,
+    onPhase,
+    onProgram,
+    onDraftArrived,
+    onVerdict,
+  } = input;
+  const resolveMatte = adaptResolveMatteForRunner(input.resolveMatte ?? defaultResolveMatte);
+  const runSource = input.runSource ?? defaultRunSource;
+  const cache = input.cache ?? createLayerRenderCache();
+  const rankCropsFn = input.rankCrops ?? rankCrops;
+  const nextRepairFn = input.nextRepair ?? defaultNextRepair;
+  // Touch deriveChecks contract so callers can inspect or override per-layer checks.
+  const deriveChecksFn = input.deriveChecks ?? defaultDeriveChecks;
+
+  const isLive = () => !signal.aborted && isSteerEpochCurrent(steerEpoch);
+  const checkLive = (program: LayerProgram | null): LayerProgramFlowOutcome | null => {
+    if (signal.aborted) return Object.freeze({ status: 'aborted' as const, program, steerEpoch, modelCalls });
+    if (!isSteerEpochCurrent(steerEpoch)) return Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
+    return null;
+  };
+
+  let modelCalls = 0;
+  let reviewCalls = 0;
+  let repairSteps = 0;
+  let attemptCounter = input.existingProgram?.attempts.length ?? 0;
+  const nextAttemptId = () => `att-${++attemptCounter}`;
+
+  // ── 1. Plan or Follow-up Diff ─────────────────────────────────────────────
+  let program: LayerProgram | null = input.existingProgram
+    ? (input.existingProgram.steerEpoch === steerEpoch
+        ? input.existingProgram
+        : Object.freeze({ ...input.existingProgram, steerEpoch }))
+    : null;
+
+  if (program && input.steerDirection) {
+    // Try 0-token parametric follow-up first (§3.1).
+    const parametric = tryParametricFollowupDiff(program, input.steerDirection, steerEpoch);
+    if (parametric) {
+      program = parametric;
+      onProgram?.(program);
+    } else {
+      onPhase?.('planning', COPY.planningStatus);
+      const diffCtx: GeneralImageLayerProgramContext = Object.freeze({
+        mode: 'diff',
+        scene,
+        ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
+        refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+        currentProgram: program,
+        steer: Object.freeze({ direction: input.steerDirection, steerEpoch }),
+      });
+      modelCalls += 1;
+      const reply = await propose(diffCtx, null, signal);
+      const halted = checkLive(program);
+      if (halted) return halted;
+      if (reply?.kind === 'question' && pace !== 'until-complete') {
+        return Object.freeze({
+          status: 'needs-input' as const,
+          program,
+          question: Object.freeze({ text: reply.question, options: reply.options }),
+          groundingQuestion: null,
+          modelCalls,
+        });
+      }
+      const parsed = parseGeneralImageLayerProgramReply(reply);
+      if (!parsed || !generalImageLayerProgramReplyAllowed(parsed, diffCtx, imageServicesAllowed)) {
+        const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+        return Object.freeze({
+          status: 'cannot-meet' as const,
+          program,
+          execution: null,
+          verdict,
+          reason: 'The planner did not return a valid follow-up program diff.',
+          deliverBestDraft: false,
+          modelCalls,
+          reviewCalls,
+          repairSteps,
+        });
+      }
+      if (parsed.kind === 'layer-program-cannot-meet') {
+        const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+        onVerdict?.(verdict);
+        return Object.freeze({
+          status: 'cannot-meet' as const,
+          program,
+          execution: null,
+          verdict,
+          reason: parsed.reason,
+          deliverBestDraft: parsed.deliverBestDraft,
+          modelCalls,
+          reviewCalls,
+          repairSteps,
+        });
+      }
+      if (parsed.kind === 'layer-program-diff') {
+        program = applyLayerProgramDiff(program, parsed, steerEpoch);
+        onProgram?.(program);
+      }
+    }
+  } else if (!program) {
+    onPhase?.('planning', COPY.planningStatus);
+    const planCtx: GeneralImageLayerProgramContext = Object.freeze({
+      mode: 'plan',
+      scene,
+      ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
+      refusedRungs: imageServicesAllowed ? Object.freeze([]) : Object.freeze(['source:generative']),
+    });
+    modelCalls += 1;
+    const reply = await propose(planCtx, null, signal);
+    const halted = checkLive(null);
+    if (halted) return halted;
+    if (reply?.kind === 'question' && pace !== 'until-complete') {
+      return Object.freeze({
+        status: 'needs-input' as const,
+        program: null,
+        question: Object.freeze({ text: reply.question, options: reply.options }),
+        groundingQuestion: null,
+        modelCalls,
+      });
+    }
+    const parsed = parseGeneralImageLayerProgramReply(reply);
+    if (!parsed || !generalImageLayerProgramReplyAllowed(parsed, planCtx, imageServicesAllowed)) {
+      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: null,
+        execution: null,
+        verdict,
+        reason: 'The planner did not return a valid layer program.',
+        deliverBestDraft: false,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+    if (parsed.kind === 'layer-program-cannot-meet') {
+      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+      onVerdict?.(verdict);
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: null,
+        execution: null,
+        verdict,
+        reason: parsed.reason,
+        deliverBestDraft: parsed.deliverBestDraft,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+    if (parsed.kind !== 'layer-program-plan') {
+      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: null,
+        execution: null,
+        verdict,
+        reason: 'The planner returned an unexpected reply for the initial plan.',
+        deliverBestDraft: false,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+    program = Object.freeze({
+      programId,
+      sourceSha256,
+      steerEpoch,
+      intent: parsed.intent,
+      queries: parsed.queries,
+      pre: parsed.pre,
+      reframe: parsed.reframe,
+      post: parsed.post,
+      attempts: Object.freeze([]),
+    });
+    onProgram?.(program);
+  }
+
+  let bestExecution: LayerProgramExecutionResult | null = null;
+  let bestProgram: LayerProgram = program;
+  let bestDoubtCount = Number.POSITIVE_INFINITY;
+  const pointedQueries = new Set<string>();
+
+  // ── 2–6. Ground -> Render + $0 checks -> Keepable on arrival -> Review -> Monotonic Repair ──
+  // Stops ONLY on engine judgement (`clean`, `look` without gating doubts, `cannot-meet`) or abort/steerEpoch fence.
+  for (;;) {
+    const preHalted = checkLive(program);
+    if (preHalted) return preHalted;
+
+    // ── Ground ($0) ──
+    onPhase?.('experimenting', COPY.groundingStatus);
+    const grounding = await groundLayerProgramQueries(program, groundQuery, signal);
+    const groundHalted = checkLive(program);
+    if (groundHalted) return groundHalted;
+
+    if (grounding.ambiguous !== null) {
+      const amb = grounding.ambiguous;
+      if (pace !== 'until-complete') {
+        const formatted = formatGroundingQuestion(amb);
+        return Object.freeze({
+          status: 'needs-input' as const,
+          program,
+          question: Object.freeze({ text: formatted.text, options: formatted.options }),
+          groundingQuestion: formatted,
+          modelCalls,
+        });
+      }
+      // Unattended mode: at most one small Point call per ambiguous query.
+      if (!pointedQueries.has(amb.id)) {
+        pointedQueries.add(amb.id);
+        const pointCtx: GeneralImageLayerProgramContext = Object.freeze({
+          mode: 'point',
+          scene,
+          refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+          currentProgram: program,
+          point: Object.freeze({
+            queryId: amb.id,
+            query: amb.query,
+            candidatePicks: amb.candidates,
+          }),
+        });
+        modelCalls += 1;
+        const pointReply = await propose(pointCtx, null, signal);
+        const pointHalted = checkLive(program);
+        if (pointHalted) return pointHalted;
+        const parsedPoint = parseGeneralImageLayerProgramReply(pointReply);
+        if (parsedPoint?.kind === 'layer-program-point' && generalImageLayerProgramReplyAllowed(parsedPoint, pointCtx, imageServicesAllowed)) {
+          program = applyPointDisambiguation(program, parsedPoint.queryId, parsedPoint.selectedPick, parsedPoint.near);
+          onProgram?.(program);
+          continue;
+        }
+      }
+      // If Point failed or already attempted, choose the highest-priority candidate pick or emit cannot-meet.
+      const fallbackPick = amb.candidates[0]?.pick ?? null;
+      if (fallbackPick !== null) {
+        program = applyPointDisambiguation(program, amb.id, fallbackPick, null);
+        onProgram?.(program);
+        continue;
+      }
+    }
+
+    const activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
+
+    // ── Render + $0 checks ──
+    onPhase?.('experimenting', COPY.renderingStatus);
+    const execution = await executeLayerProgram({
+      program: activeProgram,
+      atlas,
+      cache,
+      target: 'preview',
+      workingSource,
+      nativeSource,
+      resolveMatte,
+      runSource,
+      userPermissionMask,
+      onPartialPreview,
+      signal,
+      isSteerEpochCurrent,
+    });
+    const renderHalted = checkLive(program);
+    if (renderHalted || execution.aborted) {
+      return renderHalted ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
+    }
+
+    const mattes = resolveAllProgramMattes(activeProgram, atlas, resolveMatte);
+    const measured = evaluateProgramMeasuredChecks({
+      program: activeProgram,
+      before: workingSource,
+      after: execution.raster,
+      mattes,
+      personMask,
+    });
+    // Ensure custom deriveChecks overrides are respected if supplied.
+    const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
+    const openChecks = derivedLayerChecks.length > 0 ? measured.openChecks : [];
+
+    // ── Keepable on arrival (§1.6 / ADR 0107) ──
+    // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
+    if (!measured.fastFailed && isLive()) {
+      onDraftArrived?.(Object.freeze({ program, execution, verdict: null, steerEpoch }));
+    }
+
+    // Track best draft seen so far (never let a worse repair discard a better keepable draft).
+    const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...grounding.doubts, ...measured.doubts]);
+    if (bestExecution === null || (!measured.fastFailed && initialMeasuredDoubts.length <= bestDoubtCount)) {
+      bestExecution = execution;
+      bestProgram = program;
+      bestDoubtCount = initialMeasuredDoubts.length;
+    }
+
+    // ── Review (single stateless call, skipped for deterministic-only programs or !sharePreviews) ──
+    let verdict: Verdict;
+    const skipModelReview = measured.fastFailed
+      || !sharePreviews
+      || shouldSkipReview(activeProgram, openChecks);
+
+    if (skipModelReview) {
+      verdict = synthesizeVerdict({
+        measuredDoubts: initialMeasuredDoubts,
+        reviewDoubts: Object.freeze([]),
+      });
+    } else {
+      onPhase?.('reviewing', COPY.reviewingStatus);
+      const crops = rankCropsFn(workingSource, execution.raster, mattes, 4);
+      reviewCalls += 1;
+      const reviewVerdict = await review(
+        Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
+        crops,
+        activeProgram.intent,
+      );
+      // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
+      const reviewHalted = checkLive(program);
+      if (reviewHalted) return reviewHalted;
+
+      const combinedDoubts = Object.freeze([...initialMeasuredDoubts, ...reviewVerdict.doubts]);
+      verdict = synthesizeVerdict({
+        measuredDoubts: initialMeasuredDoubts,
+        reviewDoubts: reviewVerdict.doubts,
+        cannotMeet: reviewVerdict.state === 'partial',
+      });
+      if (combinedDoubts.length <= bestDoubtCount) {
+        bestExecution = execution;
+        bestProgram = program;
+        bestDoubtCount = combinedDoubts.length;
+      }
+    }
+
+    if (!isLive()) return checkLive(program)!;
+    onVerdict?.(verdict);
+
+    // ── Check if engine is done (`clean` or `look` with no gating doubts) ──
+    const gatingDoubt = verdict.doubts.find(d => d.gating) ?? null;
+    if (verdict.state === 'clean' || (verdict.state === 'look' && gatingDoubt === null)) {
+      const ext = verdictToExternalOutcome(verdict);
+      return Object.freeze({
+        status: 'completed' as const,
+        program,
+        execution,
+        verdict,
+        externalPhase: ext.phase,
+        exitCode: ext.exitCode,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+
+    if (gatingDoubt === null) {
+      // Partial with no actionable gating doubt -> deliver best draft.
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: bestProgram,
+        execution: bestExecution,
+        verdict: Object.freeze({ state: 'partial' as const, doubts: verdict.doubts }),
+        reason: verdict.doubts[0]?.note ?? 'Remaining issues could not be resolved automatically.',
+        deliverBestDraft: bestExecution !== null,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+
+    // ── 6. Monotonic Layer-Scoped Repair (`nextRepair`) ──
+    const step = nextRepairFn(program, gatingDoubt);
+    if (step.kind === 'cannot-meet') {
+      program = recordLayerProgramAttempt(program, {
+        attemptId: nextAttemptId(),
+        layerId: step.layerId,
+        rung: 'cannot-meet',
+        sourceKind: 'cannot-meet',
+        outcome: 'cannot-meet',
+        reason: step.reason,
+        costMicros: 0,
+      });
+      const finalVerdict: Verdict = Object.freeze({ state: 'partial', doubts: verdict.doubts });
+      onProgram?.(program);
+      onVerdict?.(finalVerdict);
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: bestProgram,
+        execution: bestExecution,
+        verdict: finalVerdict,
+        reason: step.reason,
+        deliverBestDraft: bestExecution !== null,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+
+    onPhase?.('experimenting', COPY.repairingStatus);
+    repairSteps += 1;
+
+    if (step.kind === 'host-step') {
+      program = applyHostRepairStep(program, step, gatingDoubt, nextAttemptId());
+      onProgram?.(program);
+      continue;
+    }
+
+    // `model-prompt` step:
+    if (step.mode === 'generative-source' && !imageServicesAllowed) {
+      // Consent/budget guard: record refusal monotonically so generative-source is never proposed again.
+      program = recordLayerProgramAttempt(program, {
+        attemptId: nextAttemptId(),
+        layerId: step.layerId,
+        rung: step.rung,
+        sourceKind: 'source:generative',
+        outcome: 'refused',
+        reason: 'Paid image service is unavailable or outside consent/allowance.',
+        costMicros: 0,
+      });
+      onProgram?.(program);
+      continue;
+    }
+
+    if (step.mode === 'point') {
+      const targetLayer = [...program.pre, ...program.post].find(l => l.id === step.layerId);
+      const queryPartId = targetLayer && 'part' in targetLayer.where ? targetLayer.where.part : null;
+      const queryEntry = queryPartId ? program.queries.find(q => q.id === queryPartId) : null;
+      const candidates = scene.parts
+        .filter((p): p is typeof p & { readonly pick: number } => p.pick !== undefined)
+        .slice(0, 8)
+        .map(p => Object.freeze({ pick: p.pick, label: p.label, box: p.box }));
+      if (!queryEntry || candidates.length === 0) {
+        program = recordLayerProgramAttempt(program, {
+          attemptId: nextAttemptId(),
+          layerId: step.layerId,
+          rung: step.rung,
+          sourceKind: 'model:point',
+          outcome: 'refused',
+          reason: 'No candidate picks available for re-grounding.',
+          costMicros: 0,
+        });
+        continue;
+      }
+      const pointCtx: GeneralImageLayerProgramContext = Object.freeze({
+        mode: 'point',
+        scene,
+        refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+        currentProgram: program,
+        point: Object.freeze({ queryId: queryEntry.id, query: queryEntry.query, candidatePicks: candidates }),
+      });
+      modelCalls += 1;
+      const pointReply = await propose(pointCtx, execution.raster, signal);
+      const pointHalted = checkLive(program);
+      if (pointHalted) return pointHalted;
+      const parsedPoint = parseGeneralImageLayerProgramReply(pointReply);
+      if (parsedPoint?.kind === 'layer-program-point' && generalImageLayerProgramReplyAllowed(parsedPoint, pointCtx, imageServicesAllowed)) {
+        program = applyPointDisambiguation(program, parsedPoint.queryId, parsedPoint.selectedPick, parsedPoint.near);
+        program = recordLayerProgramAttempt(program, {
+          attemptId: nextAttemptId(),
+          layerId: step.layerId,
+          rung: step.rung,
+          sourceKind: 'model:point',
+          outcome: 'applied',
+          costMicros: 0,
+        });
+      } else {
+        program = recordLayerProgramAttempt(program, {
+          attemptId: nextAttemptId(),
+          layerId: step.layerId,
+          rung: step.rung,
+          sourceKind: 'model:point',
+          outcome: 'refused',
+          reason: 'Point disambiguation did not return a valid pick.',
+          costMicros: 0,
+        });
+      }
+      onProgram?.(program);
+      continue;
+    }
+
+    // `repair-layer` or `generative-source`: one stateless layer-scoped repair call.
+    const partition = partitionProgramAroundLayer(program, step.layerId);
+    const triedRungs = program.attempts.filter(a => a.layerId === step.layerId).map(a => a.rung);
+    const repairCtx: GeneralImageLayerProgramContext = Object.freeze({
+      mode: 'repair',
+      scene,
+      ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
+      refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+      currentProgram: program,
+      repair: Object.freeze({
+        targetLayerId: step.layerId,
+        doubt: gatingDoubt,
+        triedRungs: Object.freeze(triedRungs),
+        frozenLayerIds: partition.frozenLayerIds,
+        replayLayerIds: partition.replayLayerIds,
+      }),
+    });
+
+    modelCalls += 1;
+    const repairReply = await propose(repairCtx, execution.raster, signal);
+    const repairHalted = checkLive(program);
+    if (repairHalted) return repairHalted;
+
+    const parsedRepair = parseGeneralImageLayerProgramReply(repairReply);
+    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, imageServicesAllowed)) {
+      program = recordLayerProgramAttempt(program, {
+        attemptId: nextAttemptId(),
+        layerId: step.layerId,
+        rung: step.rung,
+        sourceKind: step.mode === 'generative-source' ? 'source:generative' : 'model:repair-layer',
+        outcome: 'refused',
+        reason: 'Repair turn did not return an admitted layer replacement.',
+        costMicros: 0,
+      });
+      onProgram?.(program);
+      continue;
+    }
+
+    if (parsedRepair.kind === 'layer-program-cannot-meet') {
+      const finalVerdict: Verdict = Object.freeze({ state: 'partial', doubts: verdict.doubts });
+      onVerdict?.(finalVerdict);
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: bestProgram,
+        execution: parsedRepair.deliverBestDraft ? bestExecution : null,
+        verdict: finalVerdict,
+        reason: parsedRepair.reason,
+        deliverBestDraft: parsedRepair.deliverBestDraft && bestExecution !== null,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+
+    if (parsedRepair.kind === 'layer-program-repair') {
+      const sourceKind = parsedRepair.replacementLayers[0]
+        ? describeLayerSourceKind(parsedRepair.replacementLayers[0])
+        : parsedRepair.reframe
+          ? `reframe:${parsedRepair.reframe.kind}`
+          : 'model:repair-layer';
+      const attempt: Attempt = Object.freeze({
+        attemptId: nextAttemptId(),
+        layerId: step.layerId,
+        rung: step.rung,
+        sourceKind,
+        outcome: 'applied',
+        costMicros: 0,
+      });
+      program = spliceLayerProgramRepair(
+        program,
+        parsedRepair.targetLayerId,
+        parsedRepair.replacementLayers,
+        parsedRepair.queries,
+        parsedRepair.reframe,
+        attempt,
+      );
+      onProgram?.(program);
+    }
+  }
+}
+
+/** Computes mean absolute RGB error per channel between two same-size rasters. */
+export function computeRasterMeanAbsError(a: Raster, b: Raster): number {
+  return buildErrorScore(a, b);
+}
+
+/** Adapts L1's real `SceneModel.groundPartQuery` into L4's `PartQueryResolver` seam. */
+export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQueryResolver {
+  return async (entry, signal): Promise<GroundedQueryOutcome> => {
+    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal);
+    if (result.status === 'resolved') {
+      const first = result.parts[0];
+      return Object.freeze({
+        kind: 'resolved' as const,
+        id: entry.id,
+        reliable: first ? !first.unreliable : true,
+        box: first
+          ? Object.freeze({
+              left: first.bounds.normalized.left,
+              top: first.bounds.normalized.top,
+              right: first.bounds.normalized.right,
+              bottom: first.bounds.normalized.bottom,
+            })
+          : Object.freeze({ left: 0, top: 0, right: 10_000, bottom: 10_000 }),
+      });
+    }
+    if (result.status === 'ambiguous') {
+      const noun = entry.query.kind === 'find' ? entry.query.noun : entry.id;
+      const candidates = result.candidates.map((part, idx) => Object.freeze({
+        pick: sceneModel.getPickForPart(part.name) ?? idx + 1,
+        label: part.label,
+        box: Object.freeze({
+          left: part.bounds.normalized.left,
+          top: part.bounds.normalized.top,
+          right: part.bounds.normalized.right,
+          bottom: part.bounds.normalized.bottom,
+        }),
+      }));
+      return Object.freeze({
+        kind: 'ambiguous' as const,
+        id: entry.id,
+        query: entry.query,
+        noun,
+        candidates: Object.freeze(candidates),
+      });
+    }
+    const noun = entry.query.kind === 'find' ? entry.query.noun : entry.id;
+    return Object.freeze({
+      kind: 'missing' as const,
+      id: entry.id,
+      query: entry.query,
+      noun,
+      reason: result.reason,
+    });
+  };
+}
