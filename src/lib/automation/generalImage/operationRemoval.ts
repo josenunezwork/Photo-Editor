@@ -33,6 +33,12 @@ export type GeneralImageRemovalReceipt =
   | Readonly<{ method: 'unmix'; reason: 'fitted-opacity'; opacity: number }>
   | Readonly<{ method: 'lama'; reason: 'occluded-texture' }>;
 
+export interface GeneralImageRemovalMask {
+  readonly box: AreaEditRect;
+  readonly pixels: Uint8Array;
+  readonly tightened: boolean;
+}
+
 export interface GeneralImageRemovalPatch {
   readonly native: Size;
   readonly box: AreaEditRect;
@@ -70,6 +76,311 @@ function percentile(sorted: readonly number[], fraction: number): number {
   if (sorted.length === 0) return 0;
   const index = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * fraction)));
   return sorted[index]!;
+}
+
+const COLOR_GRID_BITS = 6;
+const COLOR_GRID_SIZE = 1 << COLOR_GRID_BITS;
+const COLOR_GRID_SHIFT = 8 - COLOR_GRID_BITS;
+const COLOR_GRID_LEN = COLOR_GRID_SIZE * COLOR_GRID_SIZE * COLOR_GRID_SIZE;
+
+function dilateColorGrid(occ: Uint8Array, radius: number): Uint8Array {
+  const N = COLOR_GRID_SIZE;
+  const tmp1 = new Uint8Array(COLOR_GRID_LEN);
+  const tmp2 = new Uint8Array(COLOR_GRID_LEN);
+  const out = new Uint8Array(COLOR_GRID_LEN);
+  for (let r = 0; r < N; r++) {
+    for (let g = 0; g < N; g++) {
+      const base = (r * N + g) * N;
+      let count = 0;
+      for (let b = 0; b <= Math.min(N - 1, radius); b++) count += occ[base + b]!;
+      for (let b = 0; b < N; b++) {
+        if (count > 0) tmp1[base + b] = 1;
+        const leave = b - radius;
+        if (leave >= 0) count -= occ[base + leave]!;
+        const enter = b + radius + 1;
+        if (enter < N) count += occ[base + enter]!;
+      }
+    }
+  }
+  for (let r = 0; r < N; r++) {
+    for (let b = 0; b < N; b++) {
+      let count = 0;
+      for (let g = 0; g <= Math.min(N - 1, radius); g++) count += tmp1[(r * N + g) * N + b]!;
+      for (let g = 0; g < N; g++) {
+        if (count > 0) tmp2[(r * N + g) * N + b] = 1;
+        const leave = g - radius;
+        if (leave >= 0) count -= tmp1[(r * N + leave) * N + b]!;
+        const enter = g + radius + 1;
+        if (enter < N) count += tmp1[(r * N + enter) * N + b]!;
+      }
+    }
+  }
+  for (let g = 0; g < N; g++) {
+    for (let b = 0; b < N; b++) {
+      let count = 0;
+      for (let r = 0; r <= Math.min(N - 1, radius); r++) count += tmp2[(r * N + g) * N + b]!;
+      for (let r = 0; r < N; r++) {
+        if (count > 0) out[(r * N + g) * N + b] = 1;
+        const leave = r - radius;
+        if (leave >= 0) count -= tmp2[(leave * N + g) * N + b]!;
+        const enter = r + radius + 1;
+        if (enter < N) count += tmp2[(enter * N + g) * N + b]!;
+      }
+    }
+  }
+  return out;
+}
+
+function dilateBinary8(src: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - 1), y1 = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x++) {
+      if (!src[y * w + x]) continue;
+      const x0 = Math.max(0, x - 1), x1 = Math.min(w - 1, x + 1);
+      for (let ny = y0; ny <= y1; ny++) {
+        const row = ny * w;
+        for (let nx = x0; nx <= x1; nx++) out[row + nx] = 1;
+      }
+    }
+  }
+  return out;
+}
+
+function erodeBinary8(src: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - 1), y1 = Math.min(h - 1, y + 1);
+    for (let x = 0; x < w; x++) {
+      if (!src[y * w + x]) continue;
+      const x0 = Math.max(0, x - 1), x1 = Math.min(w - 1, x + 1);
+      let all = 1;
+      for (let ny = y0; ny <= y1 && all; ny++) {
+        const row = ny * w;
+        for (let nx = x0; nx <= x1; nx++) {
+          if (!src[row + nx]) { all = 0; break; }
+        }
+      }
+      out[y * w + x] = all;
+    }
+  }
+  return out;
+}
+
+function fillEnclosedHoles(mask: Uint8Array, w: number, h: number): Uint8Array {
+  const exterior = new Uint8Array(w * h);
+  const queue = new Int32Array(w * h);
+  let head = 0, tail = 0;
+  const push = (idx: number) => {
+    if (!mask[idx] && !exterior[idx]) {
+      exterior[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    push(x);
+    push((h - 1) * w + x);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    push(y * w);
+    push(y * w + w - 1);
+  }
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const cx = cur % w, cy = (cur - cx) / w;
+    if (cx > 0) push(cur - 1);
+    if (cx + 1 < w) push(cur + 1);
+    if (cy > 0) push(cur - w);
+    if (cy + 1 < h) push(cur + w);
+  }
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) if (!exterior[i]) out[i] = 1;
+  return out;
+}
+
+/**
+ * Intersects a planner box with the connected opaque foreground mark component(s) inside it so
+ * non-rectangular stickers, price tags, and loose boxes never overwrite uncovered hinges, seams,
+ * keypads, or adjacent compartments. Returns null for translucent overlays, sparse multi-letter
+ * text, or faint specks so those keep their full refined box context.
+ */
+function tightenOpaqueMarkComponent(source: RgbaImage, box: AreaEditRect): { readonly box: AreaEditRect; readonly pixels: Uint8Array } | null {
+  const { width: w, height: h, data } = source;
+  const bx0 = box.x, by0 = box.y, bw = box.width, bh = box.height;
+  const bx1 = bx0 + bw, by1 = by0 + bh;
+  if (bw < 6 || bh < 6) return null;
+
+  const occ = new Uint8Array(COLOR_GRID_LEN);
+  let ringCount = 0;
+  for (let y = Math.max(0, by0 - 20); y < Math.min(h, by1 + 20); y++) {
+    for (let x = Math.max(0, bx0 - 20); x < Math.min(w, bx1 + 20); x++) {
+      const dx = x < bx0 ? bx0 - x : x >= bx1 ? x - bx1 + 1 : 0;
+      const dy = y < by0 ? by0 - y : y >= by1 ? y - by1 + 1 : 0;
+      const dist = Math.max(dx, dy);
+      if (dist < 2 || dist > 20) continue;
+      const p = (y * w + x) * 4;
+      if (data[p + 3] !== 255) continue;
+      const bin = (((data[p]! >> COLOR_GRID_SHIFT) * COLOR_GRID_SIZE + (data[p + 1]! >> COLOR_GRID_SHIFT)) * COLOR_GRID_SIZE)
+        + (data[p + 2]! >> COLOR_GRID_SHIFT);
+      occ[bin] = 1;
+      ringCount++;
+    }
+  }
+  if (ringCount < 32) return null;
+
+  const near24 = dilateColorGrid(occ, 6);
+  const cand = new Uint8Array(bw * bh);
+  const candR: number[] = [], candG: number[] = [], candB: number[] = [];
+  for (let ly = 0; ly < bh; ly++) {
+    const sy = by0 + ly;
+    for (let lx = 0; lx < bw; lx++) {
+      const p = (sy * w + bx0 + lx) * 4;
+      if (data[p + 3] !== 255) continue;
+      const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
+      const bin = (((r >> COLOR_GRID_SHIFT) * COLOR_GRID_SIZE + (g >> COLOR_GRID_SHIFT)) * COLOR_GRID_SIZE) + (b >> COLOR_GRID_SHIFT);
+      if (!near24[bin]) {
+        cand[ly * bw + lx] = 1;
+        candR.push(r); candG.push(g); candB.push(b);
+      }
+    }
+  }
+  const candCount = candR.length;
+  if (candCount < 32) return null;
+
+  candR.sort((a, b) => a - b);
+  candG.sort((a, b) => a - b);
+  candB.sort((a, b) => a - b);
+  const domR = percentile(candR, 0.5), domG = percentile(candG, 0.5), domB = percentile(candB, 0.5);
+
+  const coreSeed = new Uint8Array(bw * bh);
+  for (let ly = 0; ly < bh; ly++) {
+    const sy = by0 + ly;
+    for (let lx = 0; lx < bw; lx++) {
+      const li = ly * bw + lx;
+      if (!cand[li]) continue;
+      const p = (sy * w + bx0 + lx) * 4;
+      const d = Math.max(Math.abs(data[p]! - domR), Math.abs(data[p + 1]! - domG), Math.abs(data[p + 2]! - domB));
+      if (d <= 28) coreSeed[li] = 1;
+    }
+  }
+
+  const labels = new Int32Array(bw * bh);
+  const queue = new Int32Array(bw * bh);
+  const compSizes: number[] = [0];
+  let nextLabel = 0;
+  for (let i = 0; i < bw * bh; i++) {
+    if (!coreSeed[i] || labels[i]) continue;
+    nextLabel++;
+    let head = 0, tail = 0;
+    labels[i] = nextLabel;
+    queue[tail++] = i;
+    while (head < tail) {
+      const cur = queue[head++]!;
+      const cx = cur % bw, cy = (cur - cx) / bw;
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = cy + dy;
+        if (ny < 0 || ny >= bh) continue;
+        const row = ny * bw;
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const nx = cx + dx;
+          if (nx < 0 || nx >= bw) continue;
+          const ni = row + nx;
+          if (coreSeed[ni] && !labels[ni]) {
+            labels[ni] = nextLabel;
+            queue[tail++] = ni;
+          }
+        }
+      }
+    }
+    compSizes.push(tail);
+  }
+  if (nextLabel === 0) return null;
+
+  let maxSize = 0;
+  for (let id = 1; id <= nextLabel; id++) {
+    if (compSizes[id]! > maxSize) maxSize = compSizes[id]!;
+  }
+  if (maxSize < Math.max(24, Math.floor(bw * bh * 0.08))) return null;
+
+  const minKeep = Math.max(16, Math.floor(maxSize * 0.08));
+  const keep = new Uint8Array(bw * bh);
+  let growHead = 0, growTail = 0;
+  for (let i = 0; i < bw * bh; i++) {
+    const id = labels[i]!;
+    if (id > 0 && compSizes[id]! >= minKeep) {
+      keep[i] = 1;
+      queue[growTail++] = i;
+    }
+  }
+  // Absorb 8-connected distinct pixels touching the dominant body (captures two-tone stickers and printed borders).
+  while (growHead < growTail) {
+    const cur = queue[growHead++]!;
+    const cx = cur % bw, cy = (cur - cx) / bw;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= bh) continue;
+      const row = ny * bw;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx;
+        if (nx < 0 || nx >= bw) continue;
+        const ni = row + nx;
+        if (cand[ni] && !keep[ni]) {
+          keep[ni] = 1;
+          queue[growTail++] = ni;
+        }
+      }
+    }
+  }
+
+  // Close internal 1-2 px text/border gaps and fill enclosed interior holes (text printed inside the sticker).
+  const closed = erodeBinary8(erodeBinary8(dilateBinary8(dilateBinary8(keep, bw, bh), bw, bh), bw, bh), bw, bh);
+  const filled = fillEnclosedHoles(closed, bw, bh);
+  const near12 = dilateColorGrid(occ, 3);
+  const edgeZone = dilateBinary8(dilateBinary8(filled, bw, bh), bw, bh);
+  const grown = new Uint8Array(bw * bh);
+  for (let ly = 0; ly < bh; ly++) {
+    const sy = by0 + ly;
+    for (let lx = 0; lx < bw; lx++) {
+      const li = ly * bw + lx;
+      if (filled[li]) { grown[li] = 1; continue; }
+      if (!edgeZone[li]) continue;
+      const p = (sy * w + bx0 + lx) * 4;
+      if (data[p + 3] !== 255) continue;
+      const bin = (((data[p]! >> COLOR_GRID_SHIFT) * COLOR_GRID_SIZE + (data[p + 1]! >> COLOR_GRID_SHIFT)) * COLOR_GRID_SIZE)
+        + (data[p + 2]! >> COLOR_GRID_SHIFT);
+      if (!near12[bin]) grown[li] = 1;
+    }
+  }
+  const holeFilled = fillEnclosedHoles(grown, bw, bh);
+
+  let coveredCand = 0;
+  for (let i = 0; i < bw * bh; i++) {
+    if (cand[i] && holeFilled[i]) coveredCand++;
+  }
+  if (coveredCand / candCount < 0.70) return null;
+
+  const finalLocal = dilateBinary8(holeFilled, bw, bh);
+  let minX = bw, minY = bh, maxX = -1, maxY = -1;
+  let finalCount = 0;
+  const cropMask = new Uint8Array(w * h);
+  for (let ly = 0; ly < bh; ly++) {
+    const sy = by0 + ly;
+    for (let lx = 0; lx < bw; lx++) {
+      if (!finalLocal[ly * bw + lx]) continue;
+      finalCount++;
+      if (lx < minX) minX = lx;
+      if (lx > maxX) maxX = lx;
+      if (ly < minY) minY = ly;
+      if (ly > maxY) maxY = ly;
+      cropMask[sy * w + bx0 + lx] = 255;
+    }
+  }
+  if (maxX < minX || maxY < minY || finalCount < 24) return null;
+  const tightW = maxX - minX + 1, tightH = maxY - minY + 1;
+  if (tightW < 3 || tightH < 3) return null;
+  return { box: { x: bx0 + minX, y: by0 + minY, width: tightW, height: tightH }, pixels: cropMask };
 }
 
 /**
@@ -128,8 +439,9 @@ export function refineGeneralImageRemovalMask(source: RgbaImage, window: General
         for (let y = top; y < bottom; y++) worst = Math.max(worst, maxDiffAt(x, y));
         return worst;
       };
+      const cleanTolerance = Math.max(HALO_CLEAN_TOLERANCE, Math.ceil(span / 2) + 1);
       const canStep = (current: number, next: number) =>
-        current > HALO_CLEAN_TOLERANCE && current <= HALO_SURFACE_TOLERANCE && next <= HALO_SURFACE_TOLERANCE;
+        current > cleanTolerance && current <= HALO_SURFACE_TOLERANCE && next <= HALO_SURFACE_TOLERANCE;
       for (let step = 0; step < HALO_MAX_EXPAND && y0 > STROKE_MIN_CONTEXT; step++) {
         if (!canStep(rowWorst(y0 - 1, x0, x1), rowWorst(y0 - 2, x0, x1))) break;
         y0 -= 1;
@@ -252,8 +564,18 @@ export function refineGeneralImageRemovalMask(source: RgbaImage, window: General
     }
   }
   // Translucent overlays often carry a dark drop shadow offset 3–6 px from the coloured letter strokes.
-  // When aligned strokes sit within 6 px of a box edge (or crossed it), reserve 6 px of drop-shadow margin
-  // inside the already-granted crop so the shadow does not survive as an unmasked halo outside the tight box.
+  // Solid opaque stickers/tags do not carry an unmasked exterior drop shadow; expanding their box by 6 px
+  // on every side would needlessly swallow nearby hinges, seams, keypads, or vents. Reserve shadowMargin
+  // only when the box does not contain a solid opaque occluder component.
+  const isOpaqueOccluder = tightenOpaqueMarkComponent(source, currentBox()) !== null;
+  if (isOpaqueOccluder) {
+    const clipMargin = 1;
+    if (ex0 < x0) x0 = Math.max(minX, ex0 - clipMargin);
+    if (ey0 < y0) y0 = Math.max(minY, ey0 - clipMargin);
+    if (ex1 > x1) x1 = Math.min(maxX, ex1 + clipMargin);
+    if (ey1 > y1) y1 = Math.min(maxY, ey1 + clipMargin);
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  }
   const shadowMargin = 6;
   let nearLeft = false, nearRight = false, nearTop = false, nearBottom = false;
   for (let y = y0; y < y1; y++) {
@@ -273,6 +595,30 @@ export function refineGeneralImageRemovalMask(source: RgbaImage, window: General
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
+/**
+ * Resolves the exact per-pixel removal mask shared deterministically by client and worker.
+ * Opaque marks tighten to their connected foreground silhouette inside the refined planner box;
+ * translucent overlays, sparse lettering, and faint specks keep the full refined box.
+ */
+export function resolveGeneralImageRemovalMask(source: RgbaImage, window: GeneralImageRemovalWindow): GeneralImageRemovalMask {
+  const box = refineGeneralImageRemovalMask(source, window);
+  const { crop } = window;
+  if (!sameFrameSize(source, crop) || source.data.length !== crop.width * crop.height * 4) {
+    const pixels = new Uint8Array(crop.width * crop.height);
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let x = box.x; x < box.x + box.width; x++) pixels[y * crop.width + x] = 255;
+    }
+    return { box, pixels, tightened: false };
+  }
+  const tight = tightenOpaqueMarkComponent(source, box);
+  if (tight) return { box: tight.box, pixels: tight.pixels, tightened: true };
+  const pixels = new Uint8Array(crop.width * crop.height);
+  for (let y = box.y; y < box.y + box.height; y++) {
+    for (let x = box.x; x < box.x + box.width; x++) pixels[y * crop.width + x] = 255;
+  }
+  return { box, pixels, tightened: false };
+}
+
 export function readGeneralImageRemovalReceipt(measurements: Readonly<Record<string, number>>): GeneralImageRemovalReceipt | null {
   const { removalMethod, overlayAlpha } = measurements;
   if (removalMethod === 1) return { method: 'clean-sample-fill', reason: 'uniform-surround' };
@@ -283,23 +629,26 @@ export function readGeneralImageRemovalReceipt(measurements: Readonly<Record<str
 }
 
 export function checkedGeneralImageRemovalPatch(source: RgbaImage, output: RgbaImage, native: Size,
-  window: GeneralImageRemovalWindow, receipt: GeneralImageRemovalReceipt): GeneralImageRemovalPatch | null {
+  window: GeneralImageRemovalWindow, receipt: GeneralImageRemovalReceipt, maskPixels?: Uint8Array): GeneralImageRemovalPatch | null {
   const { crop, mask } = window;
   if (!sameFrameSize(source, crop) || !sameFrameSize(output, crop) || source.data.length !== crop.width * crop.height * 4
-    || output.data.length !== source.data.length) return null;
+    || output.data.length !== source.data.length
+    || maskPixels && maskPixels.length !== crop.width * crop.height) return null;
   const rgba = new Uint8Array(mask.width * mask.height * 4);
   const before = new Uint8Array(rgba.length);
   let changed = false;
   for (let y = 0; y < crop.height; y++) {
     for (let x = 0; x < crop.width; x++) {
-      const index = (y * crop.width + x) * 4;
-      const inside = generalImageRemovalContains(mask, x, y);
+      const pixelIndex = y * crop.width + x;
+      const index = pixelIndex * 4;
+      const inRect = generalImageRemovalContains(mask, x, y);
+      const inside = maskPixels ? maskPixels[pixelIndex] !== 0 : inRect;
       for (let channel = 0; channel < 4; channel++) {
         if (source.data[index + channel] === output.data[index + channel]) continue;
-        if (!inside || channel === 3) return null;
+        if (!inside || !inRect || channel === 3) return null;
         changed = true;
       }
-      if (inside) {
+      if (inRect) {
         const offset = ((y - mask.y) * mask.width + x - mask.x) * 4;
         rgba.set(output.data.subarray(index, index + 4), offset);
         before.set(source.data.subarray(index, index + 4), offset);
