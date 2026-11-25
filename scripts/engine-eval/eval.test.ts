@@ -102,17 +102,17 @@ it('only enables local skills for a paired registered score and accepts embedded
 it('parses --enable-typed-families and rejects unknown typed coverage families', () => {
   expect(parseCliArgs(['--out', '/tmp/eval']).enabledTypedFamilies).toEqual([]);
   expect(parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'old-badge,overlay-text']).enabledTypedFamilies)
-    .toEqual(['overlay-text', 'old-badge']);
+    .toEqual(['old-badge']);
   expect(parseCliArgs([
     '--out', '/tmp/eval', '--score', '--dev-only', '--single-main', '--shared-baseline',
     '--extended-cohorts', '--removal-dev', 'marked', '--agy-judge', '--docker-image', 'worker:candidate',
     '--budget-micros', '10000000', '--evaluate-local-skills', '--enable-typed-families', 'overlay-text,old-badge,color-variant',
-  ]).enabledTypedFamilies).toEqual(['overlay-text', 'color-variant', 'old-badge']);
+  ]).enabledTypedFamilies).toEqual(['color-variant', 'old-badge']);
   expect(parseCliArgs([
     '--out', '/tmp/eval/heldout', '--qualify-heldout', '--single-main', '--shared-baseline',
     '--extended-cohorts', '--removal-dev', 'marked', '--agy-judge', '--docker-image', 'worker:candidate',
     '--budget-micros', '10000000', '--evaluate-local-skills', '--enable-typed-families', 'overlay-text,old-badge,color-variant',
-  ]).enabledTypedFamilies).toEqual(['overlay-text', 'color-variant', 'old-badge']);
+  ]).enabledTypedFamilies).toEqual(['color-variant', 'old-badge']);
   expect(() => parseCliArgs(['--out', '/tmp/eval', '--enable-typed-families', 'not-a-family']))
     .toThrow('Invalid --enable-typed-families');
 });

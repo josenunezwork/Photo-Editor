@@ -52,7 +52,7 @@ describe('per-family typed coverage allowlist', () => {
       'mark-removal': true,
       catalogue: true,
       upscale: true,
-      'overlay-text': false,
+      'overlay-text': true,
       'color-variant': false,
       'old-badge': false,
       composite: false,
@@ -75,10 +75,10 @@ describe('per-family typed coverage allowlist', () => {
     ['Please remove the blue translucent SALE lettering across the mailboxes.', ['mark-removal'], true, ['remove-mark']],
     ['Remove the old logo badge. Keep the locker as it is.', ['old-badge'], false, []],
     ['Remove the logo printed in the bottom-right corner.', ['old-badge'], false, []],
-    ['Remove the red promotional text. Keep the mailbox unchanged.', ['overlay-text'], false, []],
-    ['Remove just the top red word “Custom” across the doors.', ['overlay-text'], false, []],
-    ['Remove the example engraving “234” from the green door panel.', ['overlay-text'], false, []],
-    ['Remove only the upper-left caption “displayed with optional side panel”.', ['overlay-text'], false, []],
+    ['Remove the red promotional text. Keep the mailbox unchanged.', ['overlay-text'], true, ['remove-mark']],
+    ['Remove just the top red word “Custom” across the doors.', ['overlay-text'], true, ['remove-mark']],
+    ['Remove the example engraving “234” from the green door panel.', ['overlay-text'], true, ['remove-mark']],
+    ['Remove only the upper-left caption “displayed with optional side panel”.', ['overlay-text'], true, ['remove-mark']],
     ['Make this locker dark blue. Keep everything else the same.', ['color-variant'], false, []],
     ['Make the tan locker paint read as slate blue #52677B with the original shading. Leave the recessed silver handles, white background and logo alone.', ['color-variant'], false, []],
     ['Turn the gray metal cover into matte charcoal #3A424A.', ['color-variant'], false, []],
@@ -103,13 +103,14 @@ describe('per-family typed coverage allowlist', () => {
     expect(generalImageOperationReplyAllowed(cornerReply, fullScene, badgeGoal, allEnabled)).toBe(true);
 
     const markReply = { kind: 'operation-plan', operations: [{ kind: 'remove-mark', parameters: { left: 1000, top: 1000, right: 2000, bottom: 2000 } }] };
-    const overlayGoal = 'Remove the red promotional text.';
-    expect(generalImageOperationAllowedForGoal('remove-mark', fullScene, overlayGoal)).toBe(false);
-    expect(generalImageOperationReplyAllowed(markReply, fullScene, overlayGoal)).toBe(false);
+    expect(generalImageOperationAllowedForGoal('remove-mark', fullScene, badgeGoal)).toBe(false);
+    expect(generalImageOperationReplyAllowed(markReply, fullScene, badgeGoal)).toBe(false);
+    expect(generalImageOperationAllowedForGoal('remove-mark', fullScene, 'Remove the red promotional text.')).toBe(true);
+    expect(generalImageOperationReplyAllowed(markReply, fullScene, 'Remove the red promotional text.')).toBe(true);
     expect(generalImageOperationReplyAllowed(markReply, fullScene, 'Remove the yellow price tag from the door.')).toBe(true);
   });
 
-  it('opts overlay-text, old-badge, and color-variant in through scene enabledTypedFamilies without altering the default table', () => {
+  it('opts old-badge and color-variant in through scene enabledTypedFamilies while allowing overlay-text multi-mark by default', () => {
     expect(parseGeneralImageTypedFamilyList(undefined)).toEqual([]);
     expect(parseGeneralImageTypedFamilyList('')).toEqual([]);
     expect(parseGeneralImageTypedFamilyList('old-badge, overlay-text')).toEqual(['overlay-text', 'old-badge']);
@@ -118,21 +119,20 @@ describe('per-family typed coverage allowlist', () => {
     expect(parseGeneralImageTypedFamilyList('color-variant,color-variant')).toBeNull();
     expect(parseGeneralImageTypedFamilyList('not-a-family')).toBeNull();
 
-    const optedInScene: GeneralImageOperationScene = { ...fullScene, enabledTypedFamilies: ['overlay-text', 'old-badge'] };
+    const optedInScene: GeneralImageOperationScene = { ...fullScene, enabledTypedFamilies: ['old-badge'] };
     expect(parseGeneralImageOperationScene(optedInScene)).toEqual(optedInScene);
     expect(parseGeneralImageOperationScene({ ...fullScene, enabledTypedFamilies: [] })).toBeNull();
     expect(parseGeneralImageOperationScene({ ...fullScene, enabledTypedFamilies: ['bogus'] })).toBeNull();
-    expect(resolveGeneralImageTypedFamilyAllowlist(['overlay-text', 'old-badge'])).toEqual({
+    expect(resolveGeneralImageTypedFamilyAllowlist(['old-badge'])).toEqual({
       ...GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST,
-      'overlay-text': true,
       'old-badge': true,
     });
-    expect(generalImageSceneAllowlist(optedInScene)).toEqual(resolveGeneralImageTypedFamilyAllowlist(['overlay-text', 'old-badge']));
+    expect(generalImageSceneAllowlist(optedInScene)).toEqual(resolveGeneralImageTypedFamilyAllowlist(['old-badge']));
 
     const overlayGoal = 'Remove the red promotional text. Keep the mailbox unchanged.';
     const badgeGoal = 'Remove the old logo badge. Keep the locker as it is.';
-    expect(generalImageTypedPlanCandidate(optedInScene, overlayGoal)).toBe(true);
-    expect(generalImageAdmissibleOperationKinds(optedInScene, overlayGoal)).toEqual(['remove-mark']);
+    expect(generalImageTypedPlanCandidate(fullScene, overlayGoal)).toBe(true);
+    expect(generalImageAdmissibleOperationKinds(fullScene, overlayGoal)).toEqual(['remove-mark']);
     expect(generalImageTypedPlanCandidate(optedInScene, badgeGoal)).toBe(true);
     expect(generalImageAdmissibleOperationKinds(optedInScene, badgeGoal)).toEqual(['remove-corner-mark', 'remove-mark']);
     expect(generalImageTypedPlanCandidate(optedInScene, 'Make this locker dark blue.')).toBe(false);
@@ -160,8 +160,8 @@ describe('per-family typed coverage allowlist', () => {
         { kind: 'remove-mark' as const, parameters: { left: 2000, top: 2000, right: 3400, bottom: 3400 } },
       ],
     };
-    expect(generalImageOperationReplyAllowed(twoDisjointMarks, optedInScene, overlayGoal)).toBe(true);
-    expect(generalImageOperationReplyAllowed(overlappingMarks, optedInScene, overlayGoal)).toBe(false);
+    expect(generalImageOperationReplyAllowed(twoDisjointMarks, fullScene, overlayGoal)).toBe(true);
+    expect(generalImageOperationReplyAllowed(overlappingMarks, fullScene, overlayGoal)).toBe(false);
     const mixedReply = {
       kind: 'operation-plan' as const,
       operations: [
@@ -169,6 +169,6 @@ describe('per-family typed coverage allowlist', () => {
         { kind: 'frame' as const, parameters: { width: 1000, height: 1000, square: true, margin: 0.1, marginPixels: 0 } },
       ],
     };
-    expect(generalImageOperationReplyAllowed(mixedReply, optedInScene, overlayGoal)).toBe(false);
+    expect(generalImageOperationReplyAllowed(mixedReply, fullScene, overlayGoal)).toBe(false);
   });
 });

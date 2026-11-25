@@ -127,7 +127,6 @@ it('discards a pane count that returns after Stop when upFrontGlassStop is opted
 
 it.each([
   'Remove the old logo badge. Keep the locker as it is.',
-  'Remove the red promotional text. Keep the mailbox unchanged.',
   'Make this locker dark blue. Keep everything else the same.',
   'Ground the full locker base with a subtle contact shadow and blend the cutout seam into the concrete.',
   'Isolate the blue locker bank on pure white.',
@@ -440,28 +439,27 @@ it('sends browserGeometry without a fake 0.00/255 delta on cross-grid framing an
   sameGridRun.controller.dispose();
 });
 
-it('opts overlay-text and old-badge into the typed route only when both worker status and controller enable them', async () => {
+it('admits overlay-text multi-mark by default and opts old-badge in only when both worker status and controller enable it', async () => {
   const overlayGoal = 'Remove the red promotional text. Keep the mailbox unchanged.';
+  const badgeGoal = 'Remove the old logo badge. Keep the locker as it is.';
   const markTwo = { kind: 'remove-mark' as const, parameters: { left: 7800, top: 8200, right: 9200, bottom: 9100 } };
   const multiPlan = { kind: 'operation-plan' as const, operations: [mark, markTwo] };
   const native = { width: 640, height: 600 };
 
-  // Controller opt-in alone without worker advertisement stays gated off.
-  const unadvertised = fixture(() => multiPlan, false, true, accept, undefined, { enabledTypedFamilies: ['overlay-text', 'old-badge'] });
-  await unadvertised.start(overlayGoal, { nativeSourceSize: native });
+  // Controller opt-in alone without worker advertisement keeps gated-off old-badge off the typed route.
+  const unadvertised = fixture(() => multiPlan, false, true, accept, undefined, { enabledTypedFamilies: ['old-badge'] });
+  await unadvertised.start(badgeGoal, { nativeSourceSize: native });
   expect(unadvertised.propose).toHaveBeenCalledOnce();
   expect(unadvertised.propose.mock.calls[0]![0].operationScene).toBeUndefined();
   unadvertised.controller.dispose();
 
-  // When both worker status and controller enable overlay-text, multi-mark remove-mark runs both crops and keeps atomically.
-  const optedIn = fixture(() => multiPlan, false, true, accept, undefined, { enabledTypedFamilies: ['overlay-text', 'old-badge'] });
-  const baseStatus = await optedIn.worker.status(new AbortController().signal);
-  vi.mocked(optedIn.worker.status).mockResolvedValue({ ...baseStatus, enabledTypedFamilies: ['overlay-text', 'old-badge'] });
+  // overlay-text is enabled in the default registry allowlist: multi-mark remove-mark runs both crops and keeps atomically.
+  const defaultOverlay = fixture(() => multiPlan, false, true, accept);
   const win1 = generalImageRemovalWindow(mark.parameters, native)!;
   const win2 = generalImageRemovalWindow(markTwo.parameters, native)!;
   const windows = [win1, win2];
   let callIndex = 0;
-  vi.mocked(optedIn.worker.experiment).mockImplementation(async ({ assets }) => {
+  vi.mocked(defaultOverlay.worker.experiment).mockImplementation(async ({ assets }) => {
     const win = windows[callIndex++]!;
     const crop = assets[0]!, after = decodeGeneralImagePixels(crop)!;
     const inside = (win.mask.y * crop.width + win.mask.x) * 4;
@@ -470,20 +468,39 @@ it('opts overlay-text and old-badge into the typed route only when both worker s
     return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(crop.width, crop.height, after)!,
       report: { summary: 'Removed overlay.', measurements: { removalMethod: 2, overlayAlpha: 0.55 } } };
   });
-  await optedIn.start(overlayGoal, { nativeSourceSize: native });
-  expect(optedIn.propose).toHaveBeenCalledTimes(2);
-  expect(optedIn.propose.mock.calls[0]![0].operationScene?.enabledTypedFamilies).toEqual(['overlay-text', 'old-badge']);
-  expect(optedIn.worker.experiment).toHaveBeenCalledTimes(2);
-  expect(optedIn.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
-  await optedIn.controller.keep('human');
-  expect(optedIn.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+  await defaultOverlay.start(overlayGoal, { nativeSourceSize: native });
+  expect(defaultOverlay.propose).toHaveBeenCalledTimes(2);
+  expect(defaultOverlay.propose.mock.calls[0]![0].operationScene?.enabledTypedFamilies).toBeUndefined();
+  expect(defaultOverlay.worker.experiment).toHaveBeenCalledTimes(2);
+  expect(defaultOverlay.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
+  await defaultOverlay.controller.keep('human');
+  expect(defaultOverlay.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     frameKeep: expect.objectContaining({
       operationRaster: expect.objectContaining({
         steps: [expect.objectContaining({ kind: 'mark' }), expect.objectContaining({ kind: 'mark' })],
       }),
     }),
   }));
-  optedIn.controller.dispose();
+  defaultOverlay.controller.dispose();
+
+  // When both worker status and controller enable old-badge, the typed route runs with enabledTypedFamilies advertised.
+  const optedInBadge = fixture(() => markPlan, false, true, accept, undefined, { enabledTypedFamilies: ['old-badge'] });
+  const baseStatus = await optedInBadge.worker.status(new AbortController().signal);
+  vi.mocked(optedInBadge.worker.status).mockResolvedValue({ ...baseStatus, enabledTypedFamilies: ['old-badge'] });
+  vi.mocked(optedInBadge.worker.experiment).mockImplementation(async ({ assets }) => {
+    const crop = assets[0]!, after = decodeGeneralImagePixels(crop)!;
+    const inside = (win1.mask.y * crop.width + win1.mask.x) * 4;
+    after.fill(210, inside, inside + 3);
+    after[inside + 4] = 210;
+    return { kind: 'candidate' as const, pixels: encodeGeneralImagePixels(crop.width, crop.height, after)!,
+      report: { summary: 'Removed badge.', measurements: { removalMethod: 1 } } };
+  });
+  await optedInBadge.start(badgeGoal, { nativeSourceSize: native });
+  expect(optedInBadge.propose).toHaveBeenCalledTimes(2);
+  expect(optedInBadge.propose.mock.calls[0]![0].operationScene?.enabledTypedFamilies).toEqual(['old-badge']);
+  expect(optedInBadge.worker.experiment).toHaveBeenCalledOnce();
+  expect(optedInBadge.controller.getSnapshot()).toMatchObject({ phase: 'ready', delivery: { basis: 'accepted' } });
+  optedInBadge.controller.dispose();
 });
 
 it('inherits the typed removal target mask when critic revise sends a repair to the legacy loop', async () => {

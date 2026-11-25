@@ -186,7 +186,7 @@ export const GENERAL_IMAGE_TYPED_FAMILY_ALLOWLIST: GeneralImageTypedFamilyAllowl
   'mark-removal': true,
   catalogue: true,
   upscale: true,
-  'overlay-text': false,
+  'overlay-text': true,
   'color-variant': false,
   'old-badge': false,
   composite: false,
