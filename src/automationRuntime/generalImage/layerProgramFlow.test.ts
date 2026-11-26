@@ -13,6 +13,7 @@ import type {
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
+import { ModelAdmissionError } from './generalImageModelTurns';
 import { computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
 
 const okGroundQuery: PartQueryResolver = entry => Object.freeze({
@@ -517,7 +518,7 @@ describe('runLayerProgramFlow', () => {
     expect(propose).toHaveBeenCalledTimes(sharePreviews ? 2 : 1);
   });
 
-  it('sends two grounding questions in the same review as a verified independent edit', async () => {
+  it.each([false, true])('batches grounding with a checked independent edit and propagates admission failures (%s)', async refuse => {
     const clean = makeSolidRaster(64, 64, 240, 240, 240);
     const source = paintBox(clean, 46, 46, 60, 60, 200, 40, 40);
     const atlas = makeAtlas(64, 64, {}, {
@@ -545,9 +546,10 @@ describe('runLayerProgramFlow', () => {
       expect(intent.map(item => item.layerId)).toEqual(['safe-edit']);
       expect(overview.after.data).toEqual(clean.data);
       expect(questions?.map(question => question.queryId)).toEqual(['mark', 'text']);
+      if (refuse) throw new ModelAdmissionError('No model allowance left.', 'model-allowance');
       return { state: 'clean', doubts: [], groundingPicks: [{ queryId: 'mark', selectedPick: null }, { queryId: 'text', selectedPick: null }] };
     });
-    const result = await runLayerProgramFlow({
+    const run = runLayerProgramFlow({
       programId: 'batched', sourceSha256: 'a'.repeat(64), workingSource: source, scene: baseScene,
       atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false, review,
       steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal, propose, runSource,
@@ -559,6 +561,12 @@ describe('runLayerProgramFlow', () => {
         ],
       }),
     });
+    if (refuse) {
+      await expect(run).rejects.toMatchObject({ reason: 'model-allowance' });
+      expect(review).toHaveBeenCalledTimes(1);
+      return;
+    }
+    const result = await run;
     expect(propose).toHaveBeenCalledTimes(1);
     expect(review).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, verdict: { state: 'partial' } });
@@ -1457,4 +1465,43 @@ describe('runLayerProgramFlow', () => {
     });
     expect(observedCropIds.some(id => id.startsWith('reframe-'))).toBe(true);
   });
+});
+
+it('scopes a follow-up to the new layer without retargeting the earlier door', async () => {
+  const size = { width: 64, height: 64 };
+  const source = makeSolidRaster(64, 64, 105, 105, 105);
+  const left = makeBoxMask(64, 64, 5, 20, 19, 40);
+  const right = makeBoxMask(64, 64, 42, 20, 56, 40);
+  const boxes = [{ left: 781, right: 2969, top: 3125, bottom: 6250 }, { left: 6562, right: 8750, top: 3125, bottom: 6250 }];
+  const parts = ['left', 'right'].map((id, i) => ({ id, pick: i + 1, kind: 'product-subpart' as const, label: 'Door',
+    box: boxes[i]!, reliable: true, coverage: 0.08, dominantRgb: [105, 105, 105] as const }));
+  const atlas: PartAtlas = {
+    ...makeAtlas(64, 64, { left, right }, { 1: left, 2: right }),
+    getPartMeta: ref => parts.find(part => 'pick' in ref ? part.pick === ref.pick : part.id === ref.part) ?? null,
+    listPartMeta: () => parts,
+  };
+  const existingProgram: LayerProgram = {
+    programId: 'steer-grounding', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [],
+    intent: [{ id: 'i-left', say: 'Paint the door blue.', layerId: 'left-edit' }],
+    pre: [{ id: 'left-edit', kind: 'patch', where: { pick: 1 }, source: { fill: [20, 50, 180] }, detail: 'none' }],
+    reframe: null, post: [], attempts: [],
+  };
+  const outcome = await runLayerProgramFlow({
+    programId: existingProgram.programId, sourceSha256: existingProgram.sourceSha256,
+    existingProgram, workingSource: source, scene: { ...baseScene, native: size, working: size, parts }, atlas,
+    goal: 'Paint the leftmost door blue.', steerDirection: 'Also paint the rightmost door red.',
+    pace: 'until-complete', sharePreviews: false, imageServicesAllowed: false, steerEpoch: 1,
+    isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery,
+    runSource, review: async () => ({ state: 'clean', doubts: [] }),
+    propose: async () => ({
+      kind: 'layer-program-diff', queries: [], removeLayerIds: [], keepReframe: true, reframe: null, upsertPost: [],
+      upsertPre: [{ id: 'right-edit', kind: 'patch', where: { pick: 1 }, source: { fill: [190, 20, 30] }, detail: 'none' }],
+      intent: [{ id: 'i-right', say: 'Paint the door red.', layerId: 'right-edit' }], summary: 'Paint another door red.',
+    }),
+  });
+  expect(outcome.status).toBe('completed');
+  if (outcome.status !== 'completed') throw new Error('Expected both grounded edits.');
+  const result = outcome.execution.raster.data;
+  expect(result[(30 * 64 + 10) * 4]).toBe(20);
+  expect(result[(30 * 64 + 50) * 4]).toBe(190);
 });

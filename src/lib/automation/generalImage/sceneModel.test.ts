@@ -542,6 +542,13 @@ describe('SceneModel numbered and grouped detector candidates', () => {
     if (result.status === 'resolved') expect(result.parts[0]!.mask.resolveWorkingMask()[100 * 240 + 100]).toBe(255);
   });
 
+  it('orders the numbered lattice without indexing filtered detections', async () => {
+    const result = await doorScene(false, true).groundPartQuery('door', { kind: 'find', noun: 'door', count: 'one' },
+      undefined, { goal: 'Paint the third door.' });
+    expect(result.status).toBe('resolved');
+    if (result.status === 'resolved') expect(result.parts[0]!.mask.resolveWorkingMask()[40 * 240 + 170]).toBe(255);
+  });
+
   it('retains every matching instance when the query explicitly requests all', async () => {
     const result = await doorScene(false).groundPartQuery('doors', { kind: 'find', noun: 'door', count: 'all' },
       undefined, { goal: 'Brighten the door.' });

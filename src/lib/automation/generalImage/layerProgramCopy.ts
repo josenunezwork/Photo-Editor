@@ -28,6 +28,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   rememberedEditsCount: (count: number) => `${countNoun(count, 'remembered edit')} for this project`,
   clearRememberedEdits: 'Clear remembered edits',
   groundingStatus: 'Finding the parts to edit…',
+  groundingDraftLook: 'Check the newly selected area before keeping this draft.',
   renderingStatus: 'Rendering the draft…',
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',

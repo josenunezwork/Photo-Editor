@@ -74,6 +74,12 @@ function queryNoun(query: PartQuery): string {
   }
 }
 
+type GroundingGoal = string | ((layerId: string) => string | undefined);
+
+function goalForGrounding(goal: GroundingGoal | undefined, layerId: string): string | undefined {
+  return typeof goal === 'function' ? goal(layerId) : goal;
+}
+
 /**
  * Evaluates every `PartQuery` in a `LayerProgram` at $0 before rendering (§3.3).
  * - Resolved queries register in the atlas.
@@ -84,7 +90,8 @@ export async function groundLayerProgramQueries(
   program: LayerProgram,
   resolver: PartQueryResolver,
   signal: AbortSignal,
-  goal?: string,
+  goal?: GroundingGoal,
+  reuseQuery?: (id: PartId, layers: readonly Layer[], framed: boolean) => boolean,
 ): Promise<GroundingResult> {
   const resolvedIds: PartId[] = [];
   const missingIds: PartId[] = [];
@@ -99,15 +106,20 @@ export async function groundLayerProgramQueries(
     const affected = allLayers.filter(layer => layerReferencesPart(layer, entry.id));
     const framed = program.reframe?.kind === 'frame' && program.reframe.subject
       && exprReferencesPart(program.reframe.subject, entry.id);
-    const isTarget = framed || affected.some(layer => {
+    const targets = affected.filter(layer => {
       const target = primaryGroundingRef(layer.where);
       return target && 'part' in target && target.part === entry.id;
     });
-    const intent = isTarget && affected.length === 1 ? program.intent.find(item => item.layerId === affected[0]!.id)?.say : undefined;
+    if (reuseQuery?.(entry.id, affected, Boolean(framed))) {
+      resolvedIds.push(entry.id);
+      continue;
+    }
+    const targetId = targets.length === 1 ? targets[0]!.id : framed ? 'reframe' : null;
+    const intent = targetId ? program.intent.find(item => item.layerId === targetId)?.say : undefined;
     const scope = 'within' in entry.query ? entry.query.within : 'inside' in entry.query ? entry.query.inside : undefined;
     const outcome = scope && 'part' in scope && ungrounded.has(scope.part)
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
-      : await resolver(entry, signal, { intent, goal: isTarget ? goal : undefined });
+      : await resolver(entry, signal, { intent, goal: targetId ? goalForGrounding(goal, targetId) : undefined });
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
       continue;
@@ -261,7 +273,8 @@ export function confirmLayerProgramMattes(
   resolveMatte: ResolveMatteFn,
   skipIds: readonly string[],
   confirmed: ReadonlyMap<string, PartRef>,
-  goal?: string,
+  goal?: GroundingGoal,
+  retainedLayers?: ReadonlySet<string>,
 ) {
   const ambiguous: LayerMatteAmbiguity[] = [];
   const skippedLayerIds: string[] = [];
@@ -273,12 +286,12 @@ export function confirmLayerProgramMattes(
     const target = primaryGroundingRef(layer.where);
     const approved = confirmed.get(layer.id);
     // Find queries have already checked the stated attributes on their detector candidates.
-    const confirmedQuery = Boolean(target && (
+    const confirmedQuery = retainedLayers?.has(layer.id) || Boolean(target && (
       'part' in target && namedQueries.has(target.part)
       || approved && ('pick' in target ? 'pick' in approved && target.pick === approved.pick
         : 'part' in approved && target.part === approved.part)
     ));
-    const result = resolveMatte(layer.where, layer.protect, atlas, 'working', { intent, goal, confirmedQuery });
+    const result = resolveMatte(layer.where, layer.protect, atlas, 'working', { intent, goal: goalForGrounding(goal, layer.id), confirmedQuery });
     const grounding = result.grounding;
     if (result.reliable && grounding?.status === 'resolved-on-device') {
       return { ...layer, where: replaceGroundingRef(layer.where, grounding.resolvedRef) };

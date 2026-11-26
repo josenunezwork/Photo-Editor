@@ -21,6 +21,8 @@ import type {
   LayerRenderCacheEntry,
   MatteGrid,
   PartAtlas,
+  PartAtlasPartMeta,
+  PartRef,
   PixelRect,
   Raster,
   ReframeSpec,
@@ -141,24 +143,57 @@ export interface LayerProgramRunnerDeps {
 export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
   const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
   const warped = new Map<string, Uint8Array | null>();
+  const getMask = (ref: PartRef, _grid: MatteGrid, roi?: PixelRect) => {
+    const key = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
+    if (!warped.has(key)) {
+      const sourceMask = atlas.getMask(ref, inputGrid);
+      warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, frame.transform, inputSize, size) : null);
+    }
+    const mask = warped.get(key) ?? null;
+    if (!mask || !roi) return mask;
+    const crop = new Uint8Array(roi.width * roi.height);
+    for (let row = 0; row < roi.height; row += 1) {
+      const offset = (roi.y + row) * size.width + roi.x;
+      crop.set(mask.subarray(offset, offset + roi.width), row * roi.width);
+    }
+    return crop;
+  };
+  const projectedMeta = new Map<string, PartAtlasPartMeta | null>();
+  const projectMeta = (part: PartAtlasPartMeta): PartAtlasPartMeta | null => {
+    if (projectedMeta.has(part.id)) return projectedMeta.get(part.id) ?? null;
+    const mask = getMask({ part: part.id }, inputGrid);
+    const bounds = mask && alphaBoundingBox(mask, size, 128);
+    let coverage = 0;
+    if (mask && bounds) for (const value of mask) if (value >= 128) coverage += 1;
+    const result = bounds ? { ...part, coverage: coverage / (size.width * size.height), box: {
+      left: Math.round(bounds.x * 10_000 / size.width),
+      right: Math.round((bounds.x + bounds.width) * 10_000 / size.width),
+      top: Math.round(bounds.y * 10_000 / size.height),
+      bottom: Math.round((bounds.y + bounds.height) * 10_000 / size.height),
+    } } : null;
+    projectedMeta.set(part.id, result);
+    return result;
+  };
+  const listGrids = () => (atlas.listGrids?.() ?? []).flatMap(grid => {
+    const cells = grid.cells.flatMap(cell => {
+      const part = atlas.getPartMeta?.({ part: cell.partId });
+      const projected = part && projectMeta(part);
+      return projected ? [{ ...cell, box: projected.box }] : [];
+    });
+    return cells.length === grid.cells.length ? [{ ...grid, cells }] : [];
+  });
   return {
     workingSize: size,
     nativeSize: size,
-    getMask(ref, _grid, roi) {
-      const key = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
-      if (!warped.has(key)) {
-        const sourceMask = atlas.getMask(ref, inputGrid);
-        warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, frame.transform, inputSize, size) : null);
-      }
-      const mask = warped.get(key) ?? null;
-      if (!mask || !roi) return mask;
-      const crop = new Uint8Array(roi.width * roi.height);
-      for (let row = 0; row < roi.height; row += 1) {
-        const offset = (roi.y + row) * size.width + roi.x;
-        crop.set(mask.subarray(offset, offset + roi.width), row * roi.width);
-      }
-      return crop;
+    getMask,
+    getPartMeta: ref => {
+      const part = atlas.getPartMeta?.(ref);
+      return part ? projectMeta(part) : null;
     },
+    listPartMeta: () => (atlas.listPartMeta?.() ?? []).flatMap(part => projectMeta(part) ?? []),
+    listGrids,
+    getGridCell: (row, col, gridId) => listGrids().find(grid => !gridId || grid.gridId === gridId)
+      ?.cells.find(cell => cell.row === row && cell.col === col) ?? null,
     isReliable: ref => atlas.isReliable(ref),
     listPicks: () => atlas.listPicks(),
     listParts: () => atlas.listParts(),

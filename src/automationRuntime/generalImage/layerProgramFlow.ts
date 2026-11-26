@@ -1,6 +1,5 @@
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
-import { ModelAdmissionError } from './generalImageModelTurns';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
 import { warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
@@ -198,6 +197,7 @@ export interface LayerProgramFlowInput {
   readonly onStartingProgramFailed?: (reason: string) => void;
   /** Optional follow-up steer text applied as a 0-token parametric diff or 1-call model diff. */
   readonly steerDirection?: string | null;
+  readonly previouslyGroundedLayerIds?: ReadonlySet<string>;
   /** Optional person-chosen advisory doubt to repair via the monotonic `nextRepair` ladder (never auto-gated). */
   readonly forcedRepairDoubt?: Doubt | null;
   /** Current monotonic steerEpoch owned by the controller; any change fences off stale work. */
@@ -697,6 +697,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     return null;
   };
 
+  const retainedLayerIds = new Set(input.previouslyGroundedLayerIds
+    ?? (input.steerDirection ? [...(input.existingProgram?.pre ?? []), ...(input.existingProgram?.post ?? [])].map(layer => layer.id) : []));
+  const retainedQueryIds = new Set((input.existingProgram?.queries ?? []).map(entry => entry.id));
+  const steeredLayerIds = new Set<string>();
   if (program && input.steerDirection) {
     // Try 0-token parametric follow-up first (§3.1).
     const parametric = tryParametricFollowupDiff(program, input.steerDirection, steerEpoch);
@@ -757,6 +761,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         });
       }
       if (parsed.kind === 'layer-program-diff') {
+        const directChanges = [...parsed.upsertPre, ...parsed.upsertPost].map(layer => layer.id);
+        const intentChanges = parsed.intent.map(entry => entry.layerId);
+        for (const id of [...directChanges, ...intentChanges]) {
+          retainedLayerIds.delete(id);
+          steeredLayerIds.add(id);
+        }
+        for (const query of parsed.queries) retainedQueryIds.delete(query.id);
+        if (!parsed.keepReframe) steeredLayerIds.add('reframe');
         program = applyLayerProgramDiff(program, parsed, steerEpoch);
         onProgram?.(program);
       }
@@ -786,6 +798,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let bestProgram: LayerProgram = program;
   let bestDoubtCount = Number.POSITIVE_INFINITY;
   let askedGrounding = false;
+  let groundingDraftReview: Verdict | null = null;
   const confirmedPicks = new Map<string, PartRef>();
   const competedLayerIds = new Set<string>();
   const competitionDefectBoxes = new Map<string, import('@/lib/automation/generalImage/layerProgramTypes').NormRect>();
@@ -835,7 +848,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     } else {
       // ── Ground ($0) ──
       onPhase?.('experimenting', COPY.groundingStatus);
-      const queryGrounding = await groundLayerProgramQueries(program, groundQuery, signal, input.goal);
+      const goalForLayer = (id: string) => steeredLayerIds.has(id) ? input.steerDirection ?? undefined
+        : activeOpenMemoryCandidate || retainedLayerIds.has(id) ? undefined : input.goal;
+      const queryGrounding = await groundLayerProgramQueries(program, groundQuery, signal, goalForLayer,
+        (id, layers, framed) => retainedQueryIds.has(id) && atlas.isReliable({ part: id })
+          && layers.every(layer => retainedLayerIds.has(layer.id)) && (!framed || !steeredLayerIds.has('reframe')));
       const groundHalted = checkLive(program);
       if (groundHalted) return groundHalted;
 
@@ -850,7 +867,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         });
       }
       const matteGrounding = confirmLayerProgramMattes(
-        program, atlas, baseResolveMatte, queryGrounding.skippedLayerIds, confirmedPicks, input.goal,
+        program, atlas, baseResolveMatte, queryGrounding.skippedLayerIds, confirmedPicks, goalForLayer, retainedLayerIds,
       );
       if (matteGrounding.program !== program) {
         program = matteGrounding.program;
@@ -921,7 +938,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         try {
           reply = parseGeneralImageLayerProgramReply(await propose(context, null, signal));
         } catch (error) {
-          if (!isLive() || error instanceof ModelAdmissionError || error instanceof GeneralImageModelTurnError) return current;
+          if (error instanceof GeneralImageModelTurnError) return current;
           throw error;
         }
         return isLive() && reply?.kind === 'layer-program-review'
@@ -1122,7 +1139,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     stage,
                     proposals,
                     sharePreviews,
-                    rankCandidates: input.rankLayerCandidates,
+                    rankCandidates: groundingDraftReview ? undefined : input.rankLayerCandidates,
                     personMask: sectionPersonMask && sectionPersonMask.length === runningBase.width * runningBase.height ? sectionPersonMask : null,
                     targetsPerson: matteExprTargetsPerson(layer.where, personPartIdsForCompete, personPicksForCompete),
                     userPermissionMask: sectionPermissionMask,
@@ -1488,7 +1505,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             program,
           );
         } else {
-          let reviewVerdict: Verdict | null = questions.length === 0 && lastReview?.digest === execution.outputDigest ? lastReview.verdict : null;
+          let reviewVerdict: Verdict | null = groundingDraftReview
+            ?? (questions.length === 0 && lastReview?.digest === execution.outputDigest ? lastReview.verdict : null);
+          groundingDraftReview = null;
           // Reuse visual findings for the same rendered pixels. Measured checks above still run on the new program.
           if (reviewVerdict === null) {
             onPhase?.('reviewing', COPY.reviewingStatus);
@@ -1529,7 +1548,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 questions.length ? questions : undefined,
               );
             } catch (error) {
-              if (!questions.length || !(error instanceof ModelAdmissionError || error instanceof GeneralImageModelTurnError)) throw error;
+              if (!questions.length || !(error instanceof GeneralImageModelTurnError)) throw error;
               reviewVerdict = { state: 'partial', doubts: [] };
             }
             // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
@@ -1538,6 +1557,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             lastReview = { digest: execution.outputDigest, verdict: reviewVerdict };
             const updated = applyChoices(program, reviewVerdict.groundingPicks ?? []);
             if (updated !== program) {
+              const selectedQuestions = questions.filter(question =>
+                reviewVerdict?.groundingPicks?.some(pick => pick.queryId === question.queryId && pick.selectedPick !== null));
+              // The critic saw the independent edits. Newly grounded edits still pass device checks,
+              // then stay advisory until the person sees the updated draft.
+              groundingDraftReview = {
+                state: 'look',
+                doubts: [...reviewVerdict.doubts, ...selectedQuestions.map(({ layerId }): Doubt => ({
+                  layerId, from: 'measured', primitive: 'intent', about: 'where', box: null,
+                  gating: false, note: COPY.groundingDraftLook,
+                }))],
+              };
               program = updated;
               onProgram?.(program);
               continue;

@@ -83,7 +83,7 @@ function measureRequest(text: string, noun: string | null) {
 
 export function parseGroundingAttributes(input: { noun: string; intent?: string; goal?: string }) {
   const noun = groundingNoun(input.noun);
-  const sources = [input.goal, input.intent, input.noun].flatMap(text => {
+  const sources = [input.noun, input.intent, input.goal].flatMap(text => {
     const request = text && noun ? measureRequest(text, noun) : null;
     return request ? [request] : [];
   });
@@ -479,7 +479,7 @@ export function confirmGroundingCandidates(
       const slot = indexedSlot(index, vertical ? grid.rows : grid.cols);
       pool = pool.filter(candidate => (vertical ? cells.get(candidate.id)?.row : cells.get(candidate.id)?.col) === slot);
     } else {
-      const ordered = [...pool].sort(grid ? (a, b) => {
+      const ordered = (grid ? pool.filter(item => cells.has(item.id)) : [...pool]).sort(grid ? (a, b) => {
         const aa = cells.get(a.id)!;
         const bb = cells.get(b.id)!;
         return aa.row - bb.row || aa.col - bb.col;

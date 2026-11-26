@@ -5,6 +5,7 @@ import {
   createLayerRenderCache,
   emitFencedPartialPreview,
   executeLayerProgram,
+  reframeLayerProgramAtlas,
 } from './layerProgramRunner';
 import {
   createSteerEpochFence,
@@ -500,4 +501,28 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect(smaller.raster.height).toBe(36);
     expect(smaller.retainedAdjustments[0]?.maskSize).toEqual({ width: 48, height: 36 });
   });
+});
+
+it('projects part metadata with the masks and withholds a grid cell cropped out by reframing', () => {
+  const source = { width: 50, height: 20 };
+  const output = { width: 25, height: 20 };
+  const base = makeTestAtlas(source, { left: { x: 3, y: 4, width: 7, height: 12 }, right: { x: 35, y: 4, width: 7, height: 12 } });
+  const parts = [
+    { id: 'left', pick: 1, box: { left: 600, right: 2000, top: 2000, bottom: 8000 } },
+    { id: 'right', pick: 2, box: { left: 7000, right: 8400, top: 2000, bottom: 8000 } },
+  ].map(part => ({ ...part, kind: 'product', label: 'Door', coverage: 0.084, dominantRgb: [80, 85, 80] as const, reliable: true }));
+  const atlas: PartAtlas = {
+    ...base,
+    getPartMeta: ref => parts.find(part => 'pick' in ref ? ref.pick === part.pick : ref.part === part.id) ?? null,
+    listPartMeta: () => parts,
+    listGrids: () => [{ gridId: 'doors', kind: 'door', rows: 1, cols: 2, cells: parts.map((part, i) => ({
+      partId: part.id, pick: part.pick, box: part.box, row: 1, col: i + 1, rows: 1, cols: 2,
+    })) }],
+  };
+  const reframed = reframeLayerProgramAtlas(atlas, { transform: {
+    source, output, centerX: 12.5, centerY: 10, scale: 1, rotation: 0,
+  }, requestedSize: null, subjectMask: null }, 'working');
+  expect(reframed.getPartMeta?.({ pick: 1 })).toMatchObject({ id: 'left', box: { left: 1200, right: 4000 } });
+  expect(reframed.getPartMeta?.({ pick: 2 })).toBeNull();
+  expect(reframed.listGrids?.()).toEqual([]);
 });

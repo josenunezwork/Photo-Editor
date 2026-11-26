@@ -144,6 +144,7 @@ export interface GeneralImageProgramSession {
   sceneModel: SceneModel | null;
   steerEpoch: number;
   pendingSteerDirection: string | null;
+  groundedDraftLayerIds?: ReadonlySet<string>;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
@@ -938,10 +939,10 @@ export function createGeneralImageProgramTask<RequestToken>(
     // ── 3. Review and draft retention ──────────────────────────────────
     const proposeReview = (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[]) => {
       const confirmsGrounding = Boolean(review.groundingQuestions?.length);
-      const criticRequirements = ports.view().requirements
+      const reviewRequirements = ports.view().requirements
         .filter(({ id }) => !id.startsWith('method-req-'))
         .slice(0, GENERAL_IMAGE_LIMITS.maxRequirements)
-        .map(({ id, text }) => ({ id, text }));
+        .map(({ id, text, status }) => confirmsGrounding ? { id, text, status } : { id, text });
       const lpRequest: GeneralImageModelRequest = {
         version: GENERAL_IMAGE_PROTOCOL,
         layerProgram: Object.freeze({
@@ -977,7 +978,9 @@ export function createGeneralImageProgramTask<RequestToken>(
         userDirections: [...ports.userDirections()],
         remainingExperiments: 0,
         remainingInspections: 0,
-        requirements: criticRequirements.length > 0 ? criticRequirements : [{ id: 'req-1', text: ports.view().goal }],
+        requirements: reviewRequirements.length > 0 ? reviewRequirements : [{
+          id: 'req-1', text: ports.view().goal, ...(confirmsGrounding ? { status: 'open' as const } : {}),
+        }],
         step: ports.view().step,
       };
       return ports.modelTurns.propose(runEpoch, lpRequest);
@@ -1440,7 +1443,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
         workingSource: workingRaster,
-        goal: steerDirection ?? ports.view().goal,
+        goal: ports.view().goal,
         scene: activeSession.scene,
         atlas: activeSession.atlas,
         cache: activeSession.cache,
@@ -1459,6 +1462,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         personMask: resolveSessionPersonMask(),
         resolvePersonMask: resolveSessionPersonMask,
         existingProgram: activeSession.program,
+        previouslyGroundedLayerIds: activeSession.groundedDraftLayerIds ?? new Set<string>(),
         openProgram: activeSession.openProgram,
         startingProgram: activeSession.startingProgram,
         ...(activeSession.startingProgramInfo ? { startingProgramInfo: activeSession.startingProgramInfo } : {}),
@@ -1734,6 +1738,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           return;
         }
         if (!await checkDelivery(candidate)) return;
+        activeSession.groundedDraftLayerIds = new Set(flowOutcome.execution.traces.map(trace => trace.layerId));
         ports.lifecycle.running = false;
         ports.endDeadline();
         const reviewed = ports.updateCandidate(candidate, 'revise', summaryText, []);
@@ -1768,6 +1773,7 @@ export function createGeneralImageProgramTask<RequestToken>(
 
     if (flowOutcome.status !== 'completed') return;
     activeSession.program = flowOutcome.program;
+    activeSession.groundedDraftLayerIds = new Set(flowOutcome.execution.traces.map(trace => trace.layerId));
     const finalCandidate = stagedCandidates.get(flowOutcome.execution)
       ?? await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program);
     if (!finalCandidate) {

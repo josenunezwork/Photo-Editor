@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
-import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -648,4 +649,70 @@ describe('generalImageTaskController LayerProgram integration', () => {
     }
     controller.dispose();
   });
+});
+
+it('admits one default review for a safe draft and its unresolved target', async () => {
+  const source = makeSourceAsset(64, 64);
+  const parts: LayerProgramWireScene['parts'] = [
+    { pick: 1, id: 'left', kind: 'mark', label: 'Left sticker', box: { left: 1250, top: 1250, right: 2500, bottom: 2500 }, reliable: true },
+    { pick: 2, id: 'right', kind: 'mark', label: 'Right sticker', box: { left: 3750, top: 1250, right: 5000, bottom: 2500 }, reliable: true },
+    { pick: 3, id: 'safe', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
+  ];
+  const scene: LayerProgramWireScene = {
+    native: { width: 64, height: 64 }, working: { width: 64, height: 64 }, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false, parts,
+  };
+  const masks = [makeBoxMask(64, 64, 8, 8, 16, 16), makeBoxMask(64, 64, 24, 8, 32, 16), makeBoxMask(64, 64, 46, 46, 60, 60)];
+  const atlas: PartAtlas = {
+    workingSize: source, nativeSize: source,
+    getMask: ref => masks[('pick' in ref ? ref.pick : 0) - 1] ?? null,
+    isReliable: ref => 'pick' in ref && ref.pick >= 1 && ref.pick <= 3,
+    listPicks: () => [1, 2, 3], listParts: () => parts.map(part => part.id),
+  };
+  const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => {
+    if (request.layerProgram?.mode === 'plan') return generalImageTestTurn(request, {
+      kind: 'layer-program-plan',
+      queries: [{ id: 'which', query: { kind: 'find', noun: 'sticker', count: 'one' } }],
+      intent: [{ id: 'i-safe', layerId: 'safe', say: 'Remove the badge.' }, { id: 'i-paint', layerId: 'paint', say: 'Paint the sticker blue.' }],
+      pre: [
+        { id: 'safe', kind: 'patch', where: { pick: 3 }, source: { fill: [240, 240, 240] }, detail: 'none' },
+        { id: 'paint', kind: 'patch', where: { part: 'which' }, source: { fill: [15, 88, 225] }, detail: 'none' },
+      ],
+      post: [], reframe: null, summary: 'Remove the badge and paint the sticker.',
+    });
+    return generalImageTestTurn(request, {
+      kind: 'layer-program-review', findings: [], summary: 'The safe edit is clean.',
+      ...(request.layerProgram?.review?.groundingQuestions ? { groundingPicks: [{ queryId: 'which', selectedPick: 2 }] } : {}),
+    });
+  });
+  const controller = createGeneralImageTaskController({
+    status: async () => ({ ...candidateFixtureStatus, layerProgram: true, imageService: null }),
+    propose, imageEdit: vi.fn(), experiment: vi.fn(), cancel: vi.fn(),
+  }, { capture: vi.fn(async () => null), publish: vi.fn() }, {
+    layerProgramHooks: {
+      buildSceneAndAtlas: () => ({ scene, atlas }),
+      groundQuery: entry => ({
+        kind: 'ambiguous', id: entry.id, query: entry.query, noun: 'sticker',
+        candidates: parts.slice(0, 2).flatMap(part => part.pick ? [{ pick: part.pick, label: part.label, box: part.box }] : []),
+      }),
+    },
+  });
+  try {
+    await controller.start({
+      goal: 'Remove the badge and paint the sticker blue.', assets: [source],
+      binding: { documentId: 'doc-batch', revision: 1, generation: 1 }, sourceKey: 'batch-fixture',
+      sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    });
+    const reviews = propose.mock.calls.map(([request]) => request).filter(request => request.layerProgram?.mode === 'review');
+    expect(parseGeneralImageModelRequest(reviews[0])).not.toBeNull();
+    expect(reviews).toHaveLength(1);
+    expect(reviews[0]?.layerProgram?.review?.groundingQuestions).toHaveLength(1);
+    const view = controller.getSnapshot();
+    expect(view.layerProgram?.pre.find(layer => layer.id === 'paint')?.where).toEqual({ pick: 2 });
+    const keptDraft = decodeGeneralImagePixels(view.candidates.at(-1)!.pixels)!;
+    expect([...keptDraft.subarray((10 * 64 + 27) * 4, (10 * 64 + 27) * 4 + 3)]).toEqual([15, 88, 225]);
+    expect([...keptDraft.subarray((10 * 64 + 10) * 4, (10 * 64 + 10) * 4 + 3)]).toEqual([240, 240, 240]);
+    expect(view.layerProgramVerdict?.state).toBe('look');
+  } finally {
+    controller.dispose();
+  }
 });

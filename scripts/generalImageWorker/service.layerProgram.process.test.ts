@@ -861,7 +861,7 @@ describe('worker HTTP LayerProgram contract', () => {
     expect(errBody.reason).toBe('invalid-proposal');
   });
 
-  it('keeps a calibrated Ask finding when the mapped $0 protect-ring repair leaves the same pixels', async () => {
+  it.each([false, true])('checks the production target before the calibrated protect-ring review (wrong pick: %s)', async wrongPick => {
     const width = 200;
     const height = 200;
     const photo = new Uint8Array(width * height * 4);
@@ -889,7 +889,7 @@ describe('worker HTTP LayerProgram contract', () => {
         return generalImageTestTurn(turn, {
           kind: 'layer-program-plan',
           intent: [
-            'Remove the red sticker and any residue left around its edges, covering the full footprint with same-photo donor material.',
+            wrongPick ? 'Remove the red sticker.' : 'Restore the cabinet finish with same-photo donor material over the marked and worn paint.',
             'Keep the original rectangular outline and the straight panel edges, including where the blue cabinet meets the light background.',
             'Keep the silver handle intact from top to bottom, checking that its edge remains straight and sharply separated from the blue panel.',
             'Preserve the cabinet’s original blue color outside the sticker area, with the same shading and highlights already present in the source.',
@@ -959,7 +959,8 @@ describe('worker HTTP LayerProgram contract', () => {
     const controller = createGeneralImageTaskController(connect(baseUrl), host.port);
     try {
       await controller.start({
-        goal: 'Remove the red sticker cleanly while keeping the silver handle intact.',
+        goal: wrongPick ? 'Remove the red sticker while keeping the silver handle intact.'
+          : 'Restore the cabinet finish while keeping the silver handle intact.',
         assets: [capture.asset],
         binding: capture.binding,
         sourceKey: capture.sourceKey,
@@ -971,6 +972,11 @@ describe('worker HTTP LayerProgram contract', () => {
       expect(snap.phase, snap.summary || snap.error || '').toBe('partial');
       expect(snap.imageCostMicros).toBe(0);
       expect(imageEdit).not.toHaveBeenCalled();
+      if (wrongPick) {
+        expect(reviewCount).toBe(0);
+        expect(snap.candidates).toHaveLength(0);
+        return;
+      }
       expect(reviewCount).toBe(1);
       const turns = propose.mock.calls.map(([req]) => req);
       expect(turns.filter(req => req.layerProgram?.mode === 'plan')).toHaveLength(1);
