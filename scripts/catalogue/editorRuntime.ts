@@ -35,6 +35,7 @@ import {
   type ImageToneAdjustment,
   type ProductToneSample,
 } from './toneMatch';
+import { runPresentationFrame } from './presentationFrameProgram';
 
 export interface AnalyzeSourceRequest {
   readonly blobUrl: string;
@@ -626,18 +627,36 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
 
     for (const target of request.sizes) {
       const targetSize: Size = { width: target.width, height: target.height };
-      const framed = frameSubjectOnBackground({
-        width,
-        height,
-        rgba: fullRgba,
-        subjectAlpha: fullAlpha,
+      const shadow = cached.segmentationStatus === 'ok' ? request.shadow : 'none';
+      const renderedProgram = await runPresentationFrame({
+        source: { width, height, data: fullRgba },
+        sourceSha256: request.cacheKey,
+        subject: fullAlpha,
+        width: target.width,
+        height: target.height,
+        margin: request.margin,
         background: backgroundRgb,
-        shadow: cached.segmentationStatus === 'ok' ? request.shadow : 'none',
-        sweep: cached.sweep,
-        toneLuts,
-        targetSize,
-        targetFill,
+        shadow: shadow === 'none' ? 'remove' : shadow === 'rebuild' ? 'add' : 'keep',
+        toneSync: request.toneAdjustment ? 'set-median' : 'preserve',
+        render(source, frame, policies) {
+          const padding = frame.padding;
+          if (typeof padding === 'string') throw new Error('Presentation background must be a colour.');
+          const evidence = frameSubjectOnBackground({
+            width: source.width,
+            height: source.height,
+            rgba: source.data,
+            subjectAlpha: fullAlpha,
+            background: padding,
+            shadow: policies.shadow === 'remove' ? 'none' : policies.shadow === 'add' ? 'rebuild' : 'keep',
+            sweep: cached.sweep,
+            toneLuts,
+            targetSize: { width: frame.width, height: frame.height },
+            targetFill: 1 - 2 * (frame.margin ?? request.margin),
+          });
+          return { raster: { width: evidence.width, height: evidence.height, data: evidence.rgba }, evidence };
+        },
       });
+      const framed = { ...renderedProgram.evidence, rgba: renderedProgram.raster.data };
 
       const profile = {
         ...MARKETPLACE_PROFILES.shopify,

@@ -24,6 +24,7 @@ import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } 
 import { encodeOutput, redecode } from './exportImage';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
+import type { runPresentationFrame } from '../catalogue/presentationFrameProgram';
 
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
 const INPUT_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png']);
@@ -34,6 +35,7 @@ export interface BatchDependencies {
   readonly python?: string;
   /** Test seam for SAM; the CLI builds a Sam31Runner from the arguments. */
   readonly samPorts?: SegmenterPorts;
+  readonly frameProgram?: typeof runPresentationFrame;
 }
 
 export interface BatchResult {
@@ -394,7 +396,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     const subject = measureSourceSubject(alpha, source, 1, { status, reason }, rgba);
     const subjectBase: SourceSubjectEvidence = { ...subject, ...(coarse.route === 'alpha-input' ? { borderContact: null } : {}), ...(coarse.local ? { separation: coarse.local.evidence } : {}) };
     const outputs: OutputWork[] = [];
-    for (const profile of input.profiles) outputs.push(await renderProfile({ ...input, profile, sourceRgba: rgba, sourceSize: source, foreground, alpha, bbox, subject: subjectBase, timings }));
+    for (const profile of input.profiles) outputs.push(await renderProfile({ ...input, profile, sourceSha256: digest, sourceRgba: rgba, sourceSize: source, foreground, alpha, bbox, subject: subjectBase, timings }));
     return { image: { stem, source: sourceRecord(source.width, source.height, source.orientation), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs };
   } catch (error) {
     return fail(error, segmentation);
@@ -403,6 +405,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
 
 interface RenderInput extends ProcessInput {
   readonly profile: MarketplaceProfile;
+  readonly sourceSha256: string;
   readonly sourceRgba: Uint8Array;
   readonly sourceSize: { readonly width: number; readonly height: number };
   readonly foreground: Uint8Array;
@@ -420,10 +423,35 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   // Per-image canvas between the profile's minimum and export size, so a small source is not
   // enlarged beyond the profile's enlargement limit where the minimum allows (reported per output).
   const choice = chooseExportCanvas(input.bbox, profile);
-  const layoutOptions = { mode: input.layoutMode, canvas: choice.canvas } as const;
-  const transform = planLayout(input.bbox, input.sourceSize, profile, layoutOptions);
-  const composite = resampleComposite({ foreground: { width: input.sourceSize.width, height: input.sourceSize.height, data: input.foreground }, alpha: input.alpha, transform });
-  const resampledSource = resampleSourceOpaque({ width: input.sourceSize.width, height: input.sourceSize.height, data: input.sourceRgba }, transform);
+  const nativeFrame = (source: { width: number; height: number; data: Uint8Array }, frameWidth: number, frameHeight: number, margin?: number) => {
+    const canvas = { width: frameWidth, height: frameHeight };
+    const boundProfile = margin === undefined ? profile : { ...profile, fill: { ...profile.fill, layoutTarget: 1 - 2 * margin } };
+    const transform = planLayout(input.bbox, input.sourceSize, boundProfile, { mode: input.layoutMode, canvas });
+    const composite = resampleComposite({ foreground: { width: input.sourceSize.width, height: input.sourceSize.height, data: input.foreground }, alpha: input.alpha, transform });
+    const resampledSource = resampleSourceOpaque(source, transform);
+    return { transform, composite, resampledSource };
+  };
+  const original = { width: input.sourceSize.width, height: input.sourceSize.height, data: input.sourceRgba };
+  const margin = (1 - profile.fill.layoutTarget) / 2;
+  const renderedProgram = input.deps.frameProgram ? await input.deps.frameProgram({
+    source: original,
+    sourceSha256: input.sourceSha256,
+    subject: Uint8Array.from(input.alpha, value => Math.round(value * 255)),
+    width: choice.canvas.width,
+    height: choice.canvas.height,
+    margin,
+    background: [255, 255, 255],
+    shadow: input.preset.id === 'none' ? 'remove' : 'add',
+    toneSync: 'preserve',
+    render(source, frame) {
+      const evidence = nativeFrame(source, frame.width, frame.height, frame.margin ?? margin);
+      return { raster: { ...evidence.composite.size, data: evidence.composite.rgba }, evidence };
+    },
+  }) : null;
+  const framed = renderedProgram
+    ? { ...renderedProgram.evidence, composite: { ...renderedProgram.evidence.composite, rgba: renderedProgram.raster.data } }
+    : nativeFrame(original, choice.canvas.width, choice.canvas.height);
+  const { transform, composite, resampledSource } = framed;
   const canvas = composite.size;
   step('layout', t0);
 

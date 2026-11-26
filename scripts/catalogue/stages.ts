@@ -24,6 +24,7 @@ import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
 import { renderPresentationMark } from './presentationMarkProgram';
+import { runPresentationFrame } from './presentationFrameProgram';
 
 export interface StageContext {
   source: string;
@@ -88,7 +89,7 @@ export const builtinStages: StageRegistry = {
           '--sam', 'none',
           '--format', 'png',
           '--concurrency', '1',
-        ]));
+        ]), { frameProgram: runPresentationFrame });
         const evidence = result.report.images[0];
         if (!evidence || evidence.error || !evidence.outputs[0]) {
           throw new StageFailure('marketplace', evidence?.error ?? 'no-output', { report: 'marketplace/report.json', image: evidence ?? null });
