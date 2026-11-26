@@ -223,22 +223,34 @@ export function buildReviewPromptPayload(
   const hasControl = attached.some(crop => crop.reason === 'control');
   const armGuidance = arm === 'matched-pairs-control'
     ? hasControl
-      ? 'Compare each matched before/after native crop pair against the layer intent. A control pair showing an unchanged area outside the edit is attached: ignore flaws already visible in before or matching the control crop (mark preExisting/matchesControl true rather than reporting them as edit defects).'
-      : 'Compare each matched before/after native crop pair against the layer intent. Ignore flaws already present in the before image (mark preExisting true rather than reporting them as edit defects).'
+      ? 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. An unchanged control crop outside the edit is attached: pre-existing flaws already visible in before or matching the control crop are NOT edit defects (mark preExisting/matchesControl true or pass).'
+      : 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. Ignore flaws already present identically in before (mark preExisting true or pass).'
     : arm === 'matched-pairs-only'
-      ? 'Compare each matched before/after native crop pair against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.'
+      ? 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.'
       : 'Inspect the 4-panel native strip alongside the before/after overview against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.';
 
+  const openVisualChecks = (options.checks ?? []).filter(check => !check.deterministic);
+  const checkLines = openVisualChecks.map(
+    check => `- [${check.layerId} / ${check.primitive}] ${check.description}`,
+  );
   const intentLines = intent.map(item => `- [${item.layerId}] ${item.say}`);
   const cropLines = attached.map(crop =>
     `- ${crop.id} (layer=${crop.layerId}, reason=${crop.reason}, box=${crop.normRect.left},${crop.normRect.top},${crop.normRect.right},${crop.normRect.bottom})`,
   );
   const instructions = [
-    'Single-turn visual review (no inspection calls).',
+    'Single-turn visual review (no inspection calls). Be strict on real introduced or missed defects at 1:1, and disciplined against false alarms on clean edits.',
     armGuidance,
-    `Primitives: ${REVIEW_PRIMITIVES.join(', ')}.`,
-    'Set about="where" for mask/placement faults, "what" for surface/colour/seam execution faults, or "intent" for missed requests.',
+    'Primitive rubric (report result="fail" ONLY for a clear visible defect, with a tight 0..10000 box):',
+    '- edit-effect: fail for skipped targets, faint mark/text/shadow ghosts, or unedited pockets inside the target (e.g. unrecolored vent/mesh patches).',
+    '- seam: fail for old-colour halos or fringes along edges or around hardware/locks/handles, jagged/aliased cutout edges, colour spill outside the target, or hard unfeathered tonal/shadow cutoff lines.',
+    '- protected-detail: fail for colour bleed, jagged mask bites, blur, or smearing on untouched hardware, handles, locks, labels, lettering, people, or background.',
+    '- surface: fail for blotchy/smeared inpainting, broken repeating textures, artificial speckles/banding/clipped white highlight streaks, or soft/blurry upscaled detail.',
+    '- composition: fail for visibly off-centre framing, uneven/clipped margins, residual vertical tilt, or broken cutout silhouettes.',
+    '- intent: fail when the visible edit applied the wrong colour/direction/padding or missed a requested clause.',
+    'Calibration discipline: Do NOT invent hypothetical flaws on clean edits—natural shading, original camera grain, pre-existing source imperfections, and requested colour/tone changes are PASS. Conversely, do NOT overlook localized 1:1 defects (2–4 px halos/fringes, faint ghost outlines, jagged handle edges, unrecolored pockets, blurry upscaled features) just because the overview looks acceptable.',
+    'Set about="where" for mask/boundary/halo/spill/placement faults, "what" for ghost/texture/speckle/blur/blending faults, or "intent" for wrong target/colour/direction or missed clauses.',
     ...(intentLines.length > 0 ? ['Layer intent:', ...intentLines] : []),
+    ...(checkLines.length > 0 ? ['Open checks:', ...checkLines] : []),
     ...(cropLines.length > 0 ? ['Attached native crops:', ...cropLines] : []),
   ].join('\n');
 
@@ -428,6 +440,7 @@ export interface PrimitiveCalibrationMetrics {
   readonly realSupport?: number;
   readonly forgedPrecision?: number;
   readonly forgedRecall?: number;
+  readonly forgedSupport?: number;
 }
 
 export interface PrimitiveCalibrationTable {

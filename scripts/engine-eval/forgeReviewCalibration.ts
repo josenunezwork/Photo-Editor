@@ -396,6 +396,11 @@ function findProtectedDetailBox(truth: Raster, truthMattes: ForgeTruthMattes, rn
   const editBounds = maskBounds(edit, width, height);
 
   // Prefer non-white protected interior pixels (handles, locks, plates, adjacent product edges) sitting near the edit.
+  // When `edit` covers almost the entire frame (e.g. `upscale-real`), lock onto the highest-gradient non-white subject feature.
+  let editPixels = 0;
+  for (let i = 0; i < edit.length; i += 1) if (edit[i]! > 0) editPixels += 1;
+  const fullFrameEdit = editPixels > width * height * 0.85 && !protect;
+
   const winW = Math.min(120, Math.max(48, Math.round(width * 0.12)));
   const winH = Math.min(120, Math.max(48, Math.round(height * 0.12)));
   let bestScore = -1;
@@ -412,7 +417,9 @@ function findProtectedDetailBox(truth: Raster, truthMattes: ForgeTruthMattes, rn
         const row = py * width;
         for (let px = x + 1; px < x + winW - 1; px += 2) {
           const i = row + px;
-          const isProt = protect ? protect[i]! > 0 && edit[i]! === 0 : edit[i]! === 0;
+          const isProt = fullFrameEdit
+            ? true
+            : protect ? protect[i]! > 0 && edit[i]! === 0 : edit[i]! === 0;
           if (!isProt) continue;
           const o = i * 4;
           const r = data[o]!;
@@ -424,9 +431,10 @@ function findProtectedDetailBox(truth: Raster, truthMattes: ForgeTruthMattes, rn
           const oy = (i + width) * 4;
           gradSum += Math.abs(r - data[ox]!) + Math.abs(g - data[ox + 1]!) + Math.abs(b - data[ox + 2]!)
             + Math.abs(r - data[oy]!) + Math.abs(g - data[oy + 1]!) + Math.abs(b - data[oy + 2]!);
-          // Bonus for sitting right beside the edit boundary.
-          const near = edit[i - 2]! > 0 || edit[i + 2]! > 0 || edit[i - width * 2]! > 0 || edit[i + width * 2]! > 0;
-          if (near) boundaryCount += 1;
+          if (!fullFrameEdit) {
+            const near = edit[i - 2]! > 0 || edit[i + 2]! > 0 || edit[i - width * 2]! > 0 || edit[i + width * 2]! > 0;
+            if (near) boundaryCount += 1;
+          }
         }
       }
       if (protNonWhite < 20) continue;
@@ -1060,10 +1068,17 @@ const CALIBRATION_MATRIX: readonly CalibrationSlotSpec[] = Object.freeze([
     defects: ['wrong-composition', 'seam', 'missed-intent'],
   },
   {
+    layerKind: 'reframe-frame',
+    forgeFamily: 'corner-badge-framing',
+    pool: 'lockers1000',
+    cleanCount: 4,
+    defects: ['wrong-composition', 'seam'],
+  },
+  {
     layerKind: 'reframe-straighten',
     forgeFamily: 'straighten',
     pool: 'hiRes',
-    cleanCount: 4,
+    cleanCount: 5,
     defects: ['wrong-composition'],
   },
   {
