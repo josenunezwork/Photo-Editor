@@ -434,7 +434,16 @@ it('supports informational --frontier-lite under protocol 5-neon and rejects inv
   expect(parseCliArgs([...noImage, '--only', 'H09,T2-composite'])).toMatchObject({
     only: ['H09', 'T2-composite'], repeats: 1,
   });
-  expect(() => parseCliArgs([...base, '--only', 'H09'])).toThrow();
+  expect(parseCliArgs([...base, '--only', 'H09,T2-composite'])).toMatchObject({
+    only: ['H09', 'T2-composite'], repeats: 1, split: 'dev', imageProvider: 'openai', budgetMicros: 2500000,
+  });
+  const zeroPaidBudget = base.filter(arg => arg !== '--settled-stop-micros' && arg !== '2000000')
+    .map(arg => arg === '2500000' ? '0' : arg);
+  expect(() => parseCliArgs([...zeroPaidBudget, '--only', 'H09'])).toThrow();
+  expect(() => parseCliArgs([...base, '--only', ''])).toThrow();
+  expect(() => parseCliArgs([...base, '--only', 'H09', '--split', 'heldout'])).toThrow();
+  expect(() => parseCliArgs([...base, '--only', 'H09', '--repeats', '2'])).toThrow();
+  expect(() => parseCliArgs([...base.filter(arg => arg !== '--frontier-lite'), '--only', 'H09'])).toThrow();
   // Official non-frontier-lite registered scores still refuse --image-provider none.
   expect(() => parseCliArgs(noImage.filter(arg => arg !== '--frontier-lite'))).toThrow();
   expect(buildManagedEngineArgs({ ...parsedNoImage, computeSlots: undefined })).toEqual(

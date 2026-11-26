@@ -808,10 +808,12 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('--require-ready-workers requires a live managed worker pool.');
   }
   if (neonProtocol) {
+    const scopedFrontier = frontierLite && onlyRaw.length > 0
+      && (imageProvider === 'none' ? budgetMicros === 0 : imageProvider === 'openai' && budgetMicros > 0);
     if (split !== registeredSplit || canary || requestedSets.length > 0
       || repeats !== (screen || frontierLite ? 1 : 3) || args.includes('--skip-judge')
       || ['--tasks', '--repeat-only'].some(flag => args.includes(flag))
-      || (args.includes('--only') && (!frontierLite || imageProvider !== 'none' || budgetMicros !== 0 || !onlyRaw.length))
+      || (args.includes('--only') && !scopedFrontier)
       || args.includes('--force') || !val('--budget-micros') || !dockerImage
       || plannerExecutable !== null || criticExecutable !== null
       || !isNeonGeminiModel(plannerModel) || !isNeonGeminiModel(criticModel)
