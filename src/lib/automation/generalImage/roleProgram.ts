@@ -1,0 +1,1879 @@
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Text } from '@/lib/automation/core/digest';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
+import type {
+  AdjustmentNodeValue,
+  Layer,
+  LayerIntent,
+  LayerProgram,
+  MatteExpr,
+  NamedPartQuery,
+  PartAtlas,
+  PartId,
+  PartQuery,
+  PartRef,
+  ReframeSpec,
+  Rgb,
+  Source,
+} from './layerProgramTypes';
+import type { LayerProgramWireScene } from './layerProgramContract';
+import type { SceneModel } from './sceneModelTypes';
+import {
+  GENERAL_IMAGE_METHOD_SCHEMA,
+  GENERAL_IMAGE_METHOD_SCHEMA_V2,
+  GENERAL_IMAGE_METHOD_SCHEMA_V3,
+  GENERAL_IMAGE_METHOD_SCHEMA_V4,
+  GENERAL_IMAGE_METHOD_SCHEMA_V5,
+  GENERAL_IMAGE_METHOD_SCHEMA_V6,
+  type GeneralImageMethodDefinition,
+  type GeneralImageMethodParameter,
+} from './methodTypes';
+import {
+  isMethodCapabilityBindingEnabled,
+  KEEP_SIZE_MIN_FILL,
+  resolveReplacementMarkInsets,
+  type GeneralImageMethodNumberBinding,
+} from './methodRecipeTypes';
+import { parseStoredGeneralImageMethodDefinition } from './methodProtocol';
+import {
+  ROLE_NAMES,
+  ROLE_PROGRAM_LIMITS,
+  ROLE_PROGRAM_SCHEMA,
+  type CatalogueSetSummary,
+  type NamedRoleQuery,
+  type RoleColorTarget,
+  type RoleLayer,
+  type RoleMatteExpr,
+  type RoleName,
+  type RoleProgram,
+  type RoleProgramCompileResult,
+  type RoleProgramDegradation,
+  type RoleProgramParameters,
+  type RoleProgramPolicies,
+  type RoleProgramReplacementAsset,
+  type RoleProgramRuntimeTier,
+  type RoleQuery,
+  type RoleRef,
+  type RoleReframeSpec,
+  type RoleToneSyncBinding,
+} from './roleProgramTypes';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Parsing and identity — Validate stored methods and the role-program schema.
+//   2. Catalogue templates — Build role programs from qualified methods or a framing request.
+//   3. Generalization — Map kept photo edits to reusable roles.
+//   4. Photo binding — Resolve roles and protection into an executable layer program.
+// Search for "── N." to jump.
+
+// ── 1. Parsing and identity ───────────────────────────────────────────
+const ROLE_NAME_SET = new Set<string>(ROLE_NAMES);
+
+const ROLE_JSON_BUDGET = {
+  maxDepth: 20,
+  maxNodes: 4_000,
+  maxStringCodeUnits: 120_000,
+  maxUtf8Bytes: ROLE_PROGRAM_LIMITS.maxJsonBytes,
+} as const;
+
+const validId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,80}$/.test(value);
+
+const validText = (value: unknown, max: number, allowEmpty = false): value is string =>
+  typeof value === 'string' && value.length <= max && (allowEmpty || value.trim().length > 0);
+
+const validInt = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+
+const validFinite = (value: unknown, min: number, max: number): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+
+const validRgb = (value: unknown): value is Rgb =>
+  Array.isArray(value)
+  && value.length === 3
+  && value.every(channel => validInt(channel, 0, 255));
+
+/** Returns true for legacy v1..v5 method schemas that remain strictly read-only. */
+export function isLegacyReadOnlyMethodSchema(schema: unknown): boolean {
+  // The image task and project method chunks can be entered in either order, so read these bindings at invocation.
+  return schema === GENERAL_IMAGE_METHOD_SCHEMA
+    || schema === GENERAL_IMAGE_METHOD_SCHEMA_V2
+    || schema === GENERAL_IMAGE_METHOD_SCHEMA_V3
+    || schema === GENERAL_IMAGE_METHOD_SCHEMA_V4
+    || schema === GENERAL_IMAGE_METHOD_SCHEMA_V5;
+}
+
+/**
+ * Verifies a stored method payload obeys the read-only contract for v1..v5 schemas:
+ * saved v1..v5 definitions parse without error for archival inspection and are never executed
+ * or mutated through the v6 / role-program local catalogue path.
+ */
+export function assertReadOnlyMethodV1ToV5(raw: unknown): GeneralImageMethodDefinition {
+  const parsed = parseStoredGeneralImageMethodDefinition(raw);
+  if (!parsed || !isLegacyReadOnlyMethodSchema(parsed.schema)) {
+    throw new Error('Expected a valid read-only general-image-method v1-v5 definition.');
+  }
+  return Object.freeze(parsed);
+}
+
+function parseParameter(value: unknown): GeneralImageMethodParameter | null {
+  const head = readExactDataRecord(value, { required: ['name', 'type', 'default'], optional: ['min', 'max', 'maxLength'] });
+  if (!head || !validId(head.name)) return null;
+  if (head.type === 'number') {
+    const v = readExactDataRecord(value, { required: ['name', 'type', 'min', 'max', 'default'] });
+    return v && validFinite(v.min, -1e9, 1e9) && validFinite(v.max, -1e9, 1e9)
+      && v.min <= v.max && validFinite(v.default, v.min, v.max)
+      ? { name: head.name, type: 'number', min: v.min, max: v.max, default: v.default }
+      : null;
+  }
+  if (head.type === 'boolean') {
+    return readExactDataRecord(value, { required: ['name', 'type', 'default'] }) && typeof head.default === 'boolean'
+      ? { name: head.name, type: 'boolean', default: head.default }
+      : null;
+  }
+  if (head.type === 'text') {
+    const v = readExactDataRecord(value, { required: ['name', 'type', 'maxLength', 'default'] });
+    return v && validInt(v.maxLength, 1, 500) && validText(v.default, v.maxLength, true)
+      ? { name: head.name, type: 'text', maxLength: v.maxLength, default: v.default }
+      : null;
+  }
+  return null;
+}
+
+function parseRoleMatteExpr(value: unknown, depth = 0): RoleMatteExpr | null {
+  if (depth > ROLE_PROGRAM_LIMITS.maxMatteDepth || !value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.includes('role')) {
+    if (obj.role === 'capability-mask') {
+      const cap = readExactDataRecord(value, { required: ['role', 'capabilityId'] });
+      return cap && validId(cap.capabilityId) ? { role: 'capability-mask', capabilityId: cap.capabilityId } : null;
+    }
+    const ref = readExactDataRecord(value, { required: ['role'], optional: ['selection'] });
+    if (!ref || typeof ref.role !== 'string' || !ROLE_NAME_SET.has(ref.role) || ref.role === 'capability-mask') return null;
+    if (ref.selection !== undefined && ref.selection !== 'one' && ref.selection !== 'all') return null;
+    return {
+      role: ref.role as Exclude<RoleName, 'capability-mask'>,
+      ...(ref.selection !== undefined ? { selection: ref.selection } : {}),
+    };
+  }
+  if (keys.includes('part')) {
+    const ref = readExactDataRecord(value, { required: ['part'] });
+    return ref && validId(ref.part) ? { part: ref.part } : null;
+  }
+  if (keys.includes('union')) {
+    const node = readExactDataRecord(value, { required: ['union'] });
+    const list = node ? readDenseDataArray(node.union, ROLE_PROGRAM_LIMITS.maxMatteTerms) : null;
+    if (!list || list.length === 0) return null;
+    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1));
+    return parsed.every(Boolean) ? { union: parsed as RoleMatteExpr[] } : null;
+  }
+  if (keys.includes('intersect')) {
+    const node = readExactDataRecord(value, { required: ['intersect'] });
+    const list = node ? readDenseDataArray(node.intersect, ROLE_PROGRAM_LIMITS.maxMatteTerms) : null;
+    if (!list || list.length === 0) return null;
+    const parsed = list.map(item => parseRoleMatteExpr(item, depth + 1));
+    return parsed.every(Boolean) ? { intersect: parsed as RoleMatteExpr[] } : null;
+  }
+  if (keys.includes('minus')) {
+    const node = readExactDataRecord(value, { required: ['minus'] });
+    const pair = node ? readDenseDataArray(node.minus, 2) : null;
+    if (!pair || pair.length !== 2) return null;
+    const left = parseRoleMatteExpr(pair[0], depth + 1);
+    const right = parseRoleMatteExpr(pair[1], depth + 1);
+    return left && right ? { minus: [left, right] } : null;
+  }
+  if (keys.includes('ring')) {
+    const node = readExactDataRecord(value, { required: ['ring', 'px'] });
+    if (!node || !validInt(node.px, 1, 256)) return null;
+    const inner = parseRoleMatteExpr(node.ring, depth + 1);
+    return inner ? { ring: inner, px: node.px } : null;
+  }
+  if (keys.includes('holesOf')) {
+    const node = readExactDataRecord(value, { required: ['holesOf'] });
+    const inner = node ? parseRoleMatteExpr(node.holesOf, depth + 1) : null;
+    return inner ? { holesOf: inner } : null;
+  }
+  if (keys.includes('not')) {
+    const node = readExactDataRecord(value, { required: ['not'] });
+    const inner = node ? parseRoleMatteExpr(node.not, depth + 1) : null;
+    return inner ? { not: inner } : null;
+  }
+  return null;
+}
+
+/**
+ * Local role-bound programs never admit paid/generative sources (fail-closed).
+ * Generative escalation goes through the explicit, cap-bounded escalation plan instead.
+ */
+function parseLocalSource(value: unknown): Source | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const obj = value as Record<string, unknown>;
+  if ('generative' in obj) return null;
+  if ('fill' in obj) {
+    const rec = readExactDataRecord(value, { required: ['fill'] });
+    if (!rec) return null;
+    if (rec.fill === 'transparent' || rec.fill === 'match-ring') return { fill: rec.fill };
+    if (validRgb(rec.fill)) return { fill: [rec.fill[0], rec.fill[1], rec.fill[2]] };
+    return null;
+  }
+  if ('inpaint' in obj) {
+    const rec = readExactDataRecord(value, { required: ['inpaint'] });
+    return rec && (rec.inpaint === 'donor' || rec.inpaint === 'lama') ? { inpaint: rec.inpaint } : null;
+  }
+  if ('asset' in obj) {
+    const rec = readExactDataRecord(value, { required: ['asset', 'fit'] });
+    return rec && validId(rec.asset) && (rec.fit === 'contain' || rec.fit === 'corner-inset')
+      ? { asset: rec.asset, fit: rec.fit }
+      : null;
+  }
+  if ('op' in obj) {
+    const rec = readExactDataRecord(value, { required: ['op', 'params'] });
+    if (!rec || typeof rec.op !== 'string' || !validId(rec.op)) return null;
+    return { op: rec.op as Extract<Source, { op: string }>['op'], params: rec.params };
+  }
+  return null;
+}
+
+function parseAdjustmentNode(value: unknown): AdjustmentNodeValue | null {
+  const rec = readExactDataRecord(value, { required: ['type', 'params'], optional: ['opacity'] });
+  if (!rec || typeof rec.type !== 'string' || !validId(rec.type)) return null;
+  if (!rec.params || typeof rec.params !== 'object' || Array.isArray(rec.params)) return null;
+  if (rec.opacity !== undefined && !validFinite(rec.opacity, 0, 1)) return null;
+  return {
+    type: rec.type as AdjustmentNodeValue['type'],
+    params: rec.params as AdjustmentNodeValue['params'],
+    ...(rec.opacity !== undefined ? { opacity: rec.opacity } : {}),
+  };
+}
+
+function parseToneSync(value: unknown): RoleToneSyncBinding | null {
+  const rec = readExactDataRecord(value, {
+    required: ['mode', 'maxExposureEv', 'matchWhiteBalance'],
+    optional: ['referenceLuminance', 'referenceLinearRgb', 'direction'],
+  });
+  if (!rec || (rec.mode !== 'set-median' && rec.mode !== 'reference')) return null;
+  if (!validFinite(rec.maxExposureEv, 0, ROLE_PROGRAM_LIMITS.maxToneEv) || typeof rec.matchWhiteBalance !== 'boolean') {
+    return null;
+  }
+  if (rec.referenceLuminance !== undefined && !validFinite(rec.referenceLuminance, 0, 1)) return null;
+  if (rec.referenceLinearRgb !== undefined && rec.referenceLinearRgb !== null) {
+    if (!Array.isArray(rec.referenceLinearRgb) || rec.referenceLinearRgb.length !== 3
+      || !rec.referenceLinearRgb.every(v => validFinite(v, 0, 1))) {
+      return null;
+    }
+  }
+  if (rec.direction !== undefined && rec.direction !== 'brighten' && rec.direction !== 'darken' && rec.direction !== 'neutral') {
+    return null;
+  }
+  return {
+    mode: rec.mode,
+    maxExposureEv: rec.maxExposureEv,
+    matchWhiteBalance: rec.matchWhiteBalance,
+    ...(rec.referenceLuminance !== undefined ? { referenceLuminance: rec.referenceLuminance } : {}),
+    ...(rec.referenceLinearRgb !== undefined
+      ? { referenceLinearRgb: rec.referenceLinearRgb as readonly [number, number, number] | null }
+      : {}),
+    ...(rec.direction !== undefined ? { direction: rec.direction } : {}),
+  };
+}
+
+function parseColorTarget(value: unknown): RoleColorTarget | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const kind = (value as { kind?: unknown }).kind;
+  if (kind === 'explicit') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'rgb'] });
+    return rec && validRgb(rec.rgb) ? { kind: 'explicit', rgb: [rec.rgb[0], rec.rgb[1], rec.rgb[2]] } : null;
+  }
+  if (kind === 'scene-role') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'role'] });
+    return rec && (rec.role === 'backdrop' || rec.role === 'surround')
+      ? { kind: 'scene-role', role: rec.role }
+      : null;
+  }
+  return null;
+}
+
+function parseRoleLayer(value: unknown): RoleLayer | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const kind = (value as { kind?: unknown }).kind;
+  if (kind === 'adjust') {
+    const rec = readExactDataRecord(value, {
+      required: ['id', 'kind', 'intent', 'where', 'node'],
+      optional: ['protect', 'toneSync', 'optional'],
+    });
+    if (!rec || !validId(rec.id) || !validText(rec.intent, 240)) return null;
+    const where = parseRoleMatteExpr(rec.where);
+    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect);
+    const node = parseAdjustmentNode(rec.node);
+    const toneSync = rec.toneSync === undefined ? undefined : parseToneSync(rec.toneSync);
+    if (!where || (rec.protect !== undefined && !protect) || !node || (rec.toneSync !== undefined && !toneSync)) return null;
+    if (rec.optional !== undefined && typeof rec.optional !== 'boolean') return null;
+    return {
+      id: rec.id,
+      kind: 'adjust',
+      intent: rec.intent,
+      where,
+      ...(protect ? { protect } : {}),
+      node,
+      ...(toneSync ? { toneSync } : {}),
+      ...(rec.optional ? { optional: true } : {}),
+    };
+  }
+  if (kind === 'patch') {
+    const rec = readExactDataRecord(value, {
+      required: ['id', 'kind', 'intent', 'where', 'source', 'detail'],
+      optional: ['protect', 'over', 'colorTarget', 'browserFallback', 'optional'],
+    });
+    if (!rec || !validId(rec.id) || !validText(rec.intent, 240)) return null;
+    if (rec.detail !== 'none' && rec.detail !== 'preserve-hf' && rec.detail !== 'match-grain') return null;
+    const where = parseRoleMatteExpr(rec.where);
+    const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect);
+    const source = parseLocalSource(rec.source);
+    const colorTarget = rec.colorTarget === undefined ? undefined : parseColorTarget(rec.colorTarget);
+    const browserFallback = rec.browserFallback === undefined ? undefined : parseLocalSource(rec.browserFallback);
+    if (!where || (rec.protect !== undefined && !protect) || !source
+      || (rec.colorTarget !== undefined && !colorTarget)
+      || (rec.browserFallback !== undefined && !browserFallback)) {
+      return null;
+    }
+    if (rec.over !== undefined && !validId(rec.over)) return null;
+    if (rec.optional !== undefined && typeof rec.optional !== 'boolean') return null;
+    return {
+      id: rec.id,
+      kind: 'patch',
+      intent: rec.intent,
+      where,
+      ...(protect ? { protect } : {}),
+      ...(rec.over !== undefined ? { over: rec.over } : {}),
+      source,
+      detail: rec.detail,
+      ...(colorTarget ? { colorTarget } : {}),
+      ...(browserFallback ? { browserFallback } : {}),
+      ...(rec.optional ? { optional: true } : {}),
+    };
+  }
+  return null;
+}
+
+function parseRoleReframe(value: unknown): RoleReframeSpec | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const kind = (value as { kind?: unknown }).kind;
+  if (kind === 'frame') {
+    const rec = readExactDataRecord(value, {
+      required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'],
+      optional: ['subject', 'maxEnlargement', 'whenTooSmall', 'keepSizeMinFill'],
+    });
+    if (!rec || !validInt(rec.width, 16, ROLE_PROGRAM_LIMITS.maxDimension)
+      || !validInt(rec.height, 16, ROLE_PROGRAM_LIMITS.maxDimension)
+      || typeof rec.square !== 'boolean') return null;
+    if (rec.margin !== null && !validFinite(rec.margin, ROLE_PROGRAM_LIMITS.minMargin, ROLE_PROGRAM_LIMITS.maxMargin)) return null;
+    if (rec.marginPixels !== null && !validInt(rec.marginPixels, 0, ROLE_PROGRAM_LIMITS.maxDimension)) return null;
+    const paddingValid = rec.padding === 'transparent' || rec.padding === 'auto' || validRgb(rec.padding);
+    if (!paddingValid) return null;
+    const subject = rec.subject === undefined ? undefined : parseRoleMatteExpr(rec.subject);
+    if (rec.subject !== undefined && !subject) return null;
+    if (rec.maxEnlargement !== undefined && !validFinite(rec.maxEnlargement, ROLE_PROGRAM_LIMITS.minEnlargement, ROLE_PROGRAM_LIMITS.maxEnlargement)) return null;
+    if (rec.whenTooSmall !== undefined && rec.whenTooSmall !== 'needs-check' && rec.whenTooSmall !== 'keep-size') return null;
+    if (rec.keepSizeMinFill !== undefined && !validFinite(rec.keepSizeMinFill, 0.1, 1)) return null;
+    return {
+      kind: 'frame',
+      width: rec.width,
+      height: rec.height,
+      square: rec.square,
+      margin: rec.margin,
+      marginPixels: rec.marginPixels,
+      ...(subject ? { subject } : {}),
+      padding: Array.isArray(rec.padding) ? [rec.padding[0], rec.padding[1], rec.padding[2]] as Rgb : rec.padding as 'transparent' | 'auto',
+      ...(rec.maxEnlargement !== undefined ? { maxEnlargement: rec.maxEnlargement } : {}),
+      ...(rec.whenTooSmall !== undefined ? { whenTooSmall: rec.whenTooSmall } : {}),
+      ...(rec.keepSizeMinFill !== undefined ? { keepSizeMinFill: rec.keepSizeMinFill } : {}),
+    };
+  }
+  if (kind === 'straighten') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'rotationDegrees'] });
+    if (!rec || !validInt(rec.width, 16, ROLE_PROGRAM_LIMITS.maxDimension)
+      || !validInt(rec.height, 16, ROLE_PROGRAM_LIMITS.maxDimension)) return null;
+    if (rec.rotationDegrees !== null && !validFinite(rec.rotationDegrees, -15, 15)) return null;
+    return { kind: 'straighten', width: rec.width, height: rec.height, rotationDegrees: rec.rotationDegrees };
+  }
+  if (kind === 'upscale') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'scale', 'width', 'height'] });
+    if (!rec || !validFinite(rec.scale, 1, 4)
+      || !validInt(rec.width, 16, ROLE_PROGRAM_LIMITS.maxDimension)
+      || !validInt(rec.height, 16, ROLE_PROGRAM_LIMITS.maxDimension)) return null;
+    return { kind: 'upscale', scale: rec.scale, width: rec.width, height: rec.height };
+  }
+  return null;
+}
+
+function parsePolicies(value: unknown): RoleProgramPolicies | null {
+  const rec = readExactDataRecord(value, {
+    required: ['personProtection', 'browserFallback'],
+    optional: ['shadow', 'logos', 'toneSync', 'maxEnlargement', 'whenTooSmall', 'keepSizeMinFill'],
+  });
+  if (!rec || rec.personProtection !== 'fail-closed' || rec.browserFallback !== 'degrade') return null;
+  if (rec.shadow !== undefined && rec.shadow !== 'keep' && rec.shadow !== 'remove' && rec.shadow !== 'add') return null;
+  if (rec.logos !== undefined && rec.logos !== 'keep' && rec.logos !== 'remove' && rec.logos !== 'replace') return null;
+  if (rec.toneSync !== undefined && rec.toneSync !== 'preserve' && rec.toneSync !== 'set-median' && rec.toneSync !== 'reference') return null;
+  if (rec.maxEnlargement !== undefined && !validFinite(rec.maxEnlargement, ROLE_PROGRAM_LIMITS.minEnlargement, ROLE_PROGRAM_LIMITS.maxEnlargement)) return null;
+  if (rec.whenTooSmall !== undefined && rec.whenTooSmall !== 'needs-check' && rec.whenTooSmall !== 'keep-size') return null;
+  if (rec.keepSizeMinFill !== undefined && !validFinite(rec.keepSizeMinFill, 0.1, 1)) return null;
+  return {
+    personProtection: 'fail-closed',
+    browserFallback: 'degrade',
+    ...(rec.shadow !== undefined ? { shadow: rec.shadow } : {}),
+    ...(rec.logos !== undefined ? { logos: rec.logos } : {}),
+    ...(rec.toneSync !== undefined ? { toneSync: rec.toneSync } : {}),
+    ...(rec.maxEnlargement !== undefined ? { maxEnlargement: rec.maxEnlargement } : {}),
+    ...(rec.whenTooSmall !== undefined ? { whenTooSmall: rec.whenTooSmall } : {}),
+    ...(rec.keepSizeMinFill !== undefined ? { keepSizeMinFill: rec.keepSizeMinFill } : {}),
+  };
+}
+
+function parseReplacementAsset(value: unknown): RoleProgramReplacementAsset | null {
+  const rec = readExactDataRecord(value, {
+    required: ['assetId', 'sha256', 'width', 'height', 'corner', 'size', 'insetX', 'insetY'],
+    optional: ['pngBase64'],
+  });
+  if (!rec || !validId(rec.assetId) || typeof rec.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(rec.sha256)) return null;
+  if (!validInt(rec.width, 1, 1024) || !validInt(rec.height, 1, 1024)) return null;
+  if (rec.corner !== 'top-left' && rec.corner !== 'top-right' && rec.corner !== 'bottom-left' && rec.corner !== 'bottom-right') return null;
+  if (!validFinite(rec.size, 0.05, 0.35) || !validFinite(rec.insetX, 0, 0.15) || !validFinite(rec.insetY, 0, 0.15)) return null;
+  if (rec.pngBase64 !== undefined && (typeof rec.pngBase64 !== 'string' || rec.pngBase64.length > 43_692)) return null;
+  return {
+    assetId: rec.assetId,
+    sha256: rec.sha256,
+    width: rec.width,
+    height: rec.height,
+    corner: rec.corner,
+    size: rec.size,
+    insetX: rec.insetX,
+    insetY: rec.insetY,
+    ...(rec.pngBase64 !== undefined ? { pngBase64: rec.pngBase64 } : {}),
+  };
+}
+
+function parseRoleRef(value: unknown): RoleRef | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const obj = value as Record<string, unknown>;
+  if ('role' in obj) {
+    if (obj.role === 'capability-mask') {
+      const cap = readExactDataRecord(value, { required: ['role', 'capabilityId'] });
+      return cap && validId(cap.capabilityId) ? { role: 'capability-mask', capabilityId: cap.capabilityId } : null;
+    }
+    const ref = readExactDataRecord(value, { required: ['role'], optional: ['selection'] });
+    if (!ref || typeof ref.role !== 'string' || !ROLE_NAME_SET.has(ref.role) || ref.role === 'capability-mask') return null;
+    if (ref.selection !== undefined && ref.selection !== 'one' && ref.selection !== 'all') return null;
+    return {
+      role: ref.role as Exclude<RoleName, 'capability-mask'>,
+      ...(ref.selection !== undefined ? { selection: ref.selection } : {}),
+    };
+  }
+  if ('part' in obj) {
+    const ref = readExactDataRecord(value, { required: ['part'] });
+    return ref && validId(ref.part) ? { part: ref.part } : null;
+  }
+  return null;
+}
+
+function parseRoleQuery(value: unknown): RoleQuery | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const kind = (value as { kind?: unknown }).kind;
+  if (kind === 'auto-people') {
+    const rec = readExactDataRecord(value, { required: ['kind'] });
+    return rec ? { kind: 'auto-people' } : null;
+  }
+  if (kind === 'auto-hardware' || kind === 'interior-holes') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'inside'] });
+    const inside = rec ? parseRoleRef(rec.inside) : null;
+    return rec && inside ? { kind, inside } : null;
+  }
+  if (kind === 'capability-mask') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'capabilityId'] });
+    return rec && validId(rec.capabilityId) ? { kind: 'capability-mask', capabilityId: rec.capabilityId } : null;
+  }
+  if (kind === 'find') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'noun', 'count'], optional: ['within'] });
+    if (!rec || !validText(rec.noun, 120) || (rec.count !== 'one' && rec.count !== 'all')) return null;
+    const within = rec.within === undefined ? undefined : parseRoleRef(rec.within);
+    if (rec.within !== undefined && !within) return null;
+    return { kind: 'find', noun: rec.noun, count: rec.count, ...(within ? { within } : {}) };
+  }
+  return null;
+}
+
+function parseNamedRoleQueries(value: unknown): readonly NamedRoleQuery[] | null {
+  const list = readDenseDataArray(value, ROLE_PROGRAM_LIMITS.maxQueries);
+  if (!list) return null;
+  const seen = new Set<string>();
+  const out: NamedRoleQuery[] = [];
+  for (const item of list) {
+    const rec = readExactDataRecord(item, { required: ['id', 'query'] });
+    const query = rec ? parseRoleQuery(rec.query) : null;
+    if (!rec || !validId(rec.id) || seen.has(rec.id) || !query) return null;
+    seen.add(rec.id);
+    out.push({ id: rec.id, query });
+  }
+  return out;
+}
+
+/** Structural fail-closed parser for a serialized `RoleProgram`. */
+export function parseRoleProgram(value: unknown): RoleProgram | null {
+  try {
+    canonicalStableJson(value, ROLE_JSON_BUDGET);
+  } catch {
+    return null;
+  }
+  const rec = readExactDataRecord(value, {
+    required: ['schema', 'templateId', 'name', 'description', 'execution', 'parameters', 'pre', 'reframe', 'post', 'policies'],
+    optional: ['queries', 'replacementAsset', 'sourceMethodDigest'],
+  });
+  if (!rec || rec.schema !== ROLE_PROGRAM_SCHEMA || rec.execution !== 'device-local') return null;
+  if (!validId(rec.templateId) || !validText(rec.name, ROLE_PROGRAM_LIMITS.maxNameLength)
+    || !validText(rec.description, ROLE_PROGRAM_LIMITS.maxDescriptionLength, true)) {
+    return null;
+  }
+  const paramsRaw = readDenseDataArray(rec.parameters, ROLE_PROGRAM_LIMITS.maxParameters);
+  const preRaw = readDenseDataArray(rec.pre, ROLE_PROGRAM_LIMITS.maxPreLayers);
+  const postRaw = readDenseDataArray(rec.post, ROLE_PROGRAM_LIMITS.maxPostLayers);
+  if (!paramsRaw || !preRaw || !postRaw) return null;
+  const parameters = paramsRaw.map(parseParameter);
+  const pre = preRaw.map(parseRoleLayer);
+  const post = postRaw.map(parseRoleLayer);
+  if (parameters.some(p => !p) || pre.some(l => !l) || post.some(l => !l)) return null;
+  const queries = rec.queries === undefined ? undefined : parseNamedRoleQueries(rec.queries);
+  if (rec.queries !== undefined && !queries) return null;
+  const paramNames = (parameters as GeneralImageMethodParameter[]).map(p => p.name);
+  const layerIds = [...(pre as RoleLayer[]), ...(post as RoleLayer[])].map(l => l.id);
+  if (new Set(paramNames).size !== paramNames.length || new Set(layerIds).size !== layerIds.length) return null;
+  const reframe = rec.reframe === null ? null : parseRoleReframe(rec.reframe);
+  if (rec.reframe !== null && !reframe) return null;
+  const policies = parsePolicies(rec.policies);
+  if (!policies) return null;
+  const replacementAsset = rec.replacementAsset === undefined ? undefined : parseReplacementAsset(rec.replacementAsset);
+  if (rec.replacementAsset !== undefined && !replacementAsset) return null;
+  if (rec.sourceMethodDigest !== undefined && (typeof rec.sourceMethodDigest !== 'string' || !/^[a-f0-9]{64}$/.test(rec.sourceMethodDigest))) {
+    return null;
+  }
+  return {
+    schema: ROLE_PROGRAM_SCHEMA,
+    templateId: rec.templateId,
+    name: rec.name,
+    description: rec.description,
+    execution: 'device-local',
+    parameters: parameters as GeneralImageMethodParameter[],
+    ...(queries && queries.length > 0 ? { queries } : {}),
+    pre: pre as RoleLayer[],
+    reframe,
+    post: post as RoleLayer[],
+    policies,
+    ...(replacementAsset ? { replacementAsset } : {}),
+    ...(rec.sourceMethodDigest !== undefined ? { sourceMethodDigest: rec.sourceMethodDigest } : {}),
+  };
+}
+
+export function digestRoleProgram(program: RoleProgram): Promise<string> {
+  return sha256Text(canonicalStableJson(program, ROLE_JSON_BUDGET), { domain: ROLE_PROGRAM_SCHEMA });
+}
+
+// ── 2. Catalogue templates ────────────────────────────────────────────
+function resolveNumberBinding(
+  binding: GeneralImageMethodNumberBinding,
+  parameters: readonly GeneralImageMethodParameter[],
+  overrides: RoleProgramParameters,
+): number {
+  if (typeof binding === 'number') return binding;
+  const spec = parameters.find(param => param.name === binding.parameter);
+  if (!spec || spec.type !== 'number') throw new Error(`Missing numeric parameter "${binding.parameter}".`);
+  const override = overrides[spec.name];
+  if (override !== undefined) {
+    if (typeof override !== 'number' || !Number.isFinite(override) || override < spec.min || override > spec.max) {
+      throw new Error(`Parameter "${spec.name}" is out of range.`);
+    }
+    return override;
+  }
+  return spec.default;
+}
+
+/**
+ * Compiles a saved `general-image-method-v6` (.look.json) into a role-bound `RoleProgram`.
+ * Refuses v1..v5 legacy schemas (those stay read-only via `assertReadOnlyMethodV1ToV5`).
+ */
+export function compileMethodV6ToRoleProgram(
+  rawMethod: unknown,
+  options?: {
+    readonly parameters?: RoleProgramParameters;
+    readonly sourceMethodDigest?: string;
+    readonly toneSync?: 'preserve' | 'set-median' | 'reference';
+  },
+): RoleProgram {
+  const parsed = parseStoredGeneralImageMethodDefinition(rawMethod);
+  if (!parsed) throw new Error('Invalid method definition.');
+  if (isLegacyReadOnlyMethodSchema(parsed.schema)) {
+    throw new Error(`Legacy schema (${parsed.schema}) is read-only and cannot compile to a RoleProgram.`);
+  }
+  if (parsed.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) {
+    throw new Error('Only general-image-method-v6 definitions compile to a RoleProgram.');
+  }
+
+  const overrides = options?.parameters ?? {};
+  const artifact = parsed.artifact;
+  let bgTuple: Rgb;
+  try {
+    const [r, g, b] = parseHexBackgroundColor(artifact.targetProfile.background);
+    bgTuple = [r, g, b];
+  } catch {
+    throw new Error('Method background colour must be a #RRGGBB hex value.');
+  }
+  const cloneRgb = (): Rgb => [bgTuple[0], bgTuple[1], bgTuple[2]];
+  const logosPolicy = artifact.logos?.policy ?? 'keep';
+  const shadowPolicy = artifact.targetProfile.shadow;
+  const pre: RoleLayer[] = [];
+  const post: RoleLayer[] = [];
+
+  // Active capability-js-v1 exclusion and subject masks stay bound as explicit capability roles.
+  const activeCapabilities = (artifact.capabilities ?? []).filter(isMethodCapabilityBindingEnabled);
+  const subjectCap = activeCapabilities.find(cap => cap.outputKind === 'subject-mask');
+  const exclusionCaps = activeCapabilities.filter(cap => cap.outputKind === 'exclusion-mask');
+
+  const makeSubjectWhere = (): RoleMatteExpr => {
+    const baseSubject: RoleMatteExpr = subjectCap
+      ? { role: 'capability-mask', capabilityId: subjectCap.capabilityId }
+      : { role: 'subject' };
+    return exclusionCaps.length > 0
+      ? {
+          minus: [
+            baseSubject,
+            exclusionCaps.length === 1
+              ? { role: 'capability-mask', capabilityId: exclusionCaps[0]!.capabilityId }
+              : { union: exclusionCaps.map(cap => ({ role: 'capability-mask' as const, capabilityId: cap.capabilityId })) },
+          ],
+        }
+      : baseSubject;
+  };
+
+  if (logosPolicy === 'remove' || logosPolicy === 'replace') {
+    const markWhere: RoleMatteExpr = {
+      union: [{ role: 'corner-marks', selection: 'all' }, { role: 'learned-brand-marks' }],
+    };
+    pre.push({
+      id: 'remove-corner-marks',
+      kind: 'patch',
+      intent: 'Remove old corner brand marks while keeping the product untouched.',
+      where: markWhere,
+      protect: { union: [makeSubjectWhere(), { role: 'person' }] },
+      source: { fill: 'match-ring' },
+      browserFallback: { fill: 'match-ring' },
+      detail: 'none',
+      optional: true,
+    });
+  }
+
+  const hasBackgroundFill = artifact.helpers.some(helper => helper.op === 'background-fill' || helper.op === 'cutout-subject');
+  if (hasBackgroundFill) {
+    const backdropWhere: RoleMatteExpr = shadowPolicy === 'keep'
+      ? { minus: [{ role: 'backdrop' }, { role: 'cast-shadow' }] }
+      : { role: 'backdrop' };
+    pre.push({
+      id: 'normalize-backdrop',
+      kind: 'patch',
+      intent: `Replace the backdrop with clean ${artifact.targetProfile.background.toLowerCase()} while preserving the product.`,
+      where: backdropWhere,
+      protect: { union: [makeSubjectWhere(), { role: 'person' }] },
+      source: { fill: cloneRgb() },
+      browserFallback: { fill: cloneRgb() },
+      detail: 'none',
+    });
+  }
+
+  const toneMode = options?.toneSync ?? (artifact.targetProfile.tone.mode === 'reference' ? 'reference' : 'preserve');
+  if (toneMode === 'set-median' || artifact.targetProfile.tone.mode === 'reference') {
+    const refTone = artifact.targetProfile.tone;
+    const maxEv = refTone.mode === 'reference'
+      ? Math.min(ROLE_PROGRAM_LIMITS.maxToneEv, 1.0)
+      : 0.5;
+    pre.push({
+      id: 'match-catalogue-tone',
+      kind: 'adjust',
+      intent: 'Match product exposure and neutral balance to the catalogue target without clipping highlights.',
+      where: makeSubjectWhere(),
+      protect: { union: [{ role: 'backdrop' }, { role: 'person' }] },
+      node: { type: 'exposure', params: { exposure: 0 } },
+      toneSync: {
+        mode: toneMode === 'reference' && refTone.mode === 'reference' ? 'reference' : 'set-median',
+        maxExposureEv: maxEv,
+        matchWhiteBalance: true,
+        ...(refTone.mode === 'reference' ? {
+          referenceLuminance: refTone.luminance,
+          referenceLinearRgb: refTone.linearRgb ? [...refTone.linearRgb] as readonly [number, number, number] : null,
+        } : {}),
+      },
+      optional: true,
+    });
+  }
+
+  const frameHelper = artifact.helpers.find((helper): helper is Extract<typeof helper, { op: 'frame-subject' }> =>
+    helper.op === 'frame-subject');
+  const margin = frameHelper ? resolveNumberBinding(frameHelper.margin, parsed.parameters, overrides) : null;
+  const width = artifact.targetProfile.width;
+  const height = artifact.targetProfile.height;
+  const reframe: RoleReframeSpec | null = frameHelper
+    ? {
+        kind: 'frame',
+        width,
+        height,
+        square: width === height,
+        margin,
+        marginPixels: null,
+        subject: makeSubjectWhere(),
+        padding: cloneRgb(),
+        maxEnlargement: artifact.maxEnlargement ?? 1.25,
+        whenTooSmall: artifact.whenTooSmall ?? 'needs-check',
+        keepSizeMinFill: artifact.keepSizeMinFill ?? KEEP_SIZE_MIN_FILL,
+      }
+    : null;
+
+  let replacementAsset: RoleProgramReplacementAsset | undefined;
+  if (artifact.logos?.policy === 'replace') {
+    const mark = artifact.logos.mark;
+    const { insetX, insetY } = resolveReplacementMarkInsets(mark);
+    const assetId = `brand-mark-${mark.sha256.slice(0, 12)}`;
+    replacementAsset = {
+      assetId,
+      sha256: mark.sha256,
+      width: mark.width,
+      height: mark.height,
+      corner: mark.corner,
+      size: mark.size,
+      insetX,
+      insetY,
+      pngBase64: mark.pngBase64,
+    };
+    post.push({
+      id: 'place-replacement-mark',
+      kind: 'patch',
+      intent: `Place the shop brand mark in the ${mark.corner} corner.`,
+      where: { role: 'brand-mark-slot' },
+      protect: { union: [makeSubjectWhere(), { role: 'person' }] },
+      source: { asset: assetId, fit: 'corner-inset' },
+      browserFallback: { asset: assetId, fit: 'corner-inset' },
+      detail: 'none',
+    });
+  }
+
+  return {
+    schema: ROLE_PROGRAM_SCHEMA,
+    templateId: `method-${parsed.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look'}`,
+    name: parsed.name,
+    description: parsed.purpose,
+    execution: 'device-local',
+    parameters: parsed.parameters,
+    pre,
+    reframe,
+    post,
+    policies: {
+      personProtection: 'fail-closed',
+      browserFallback: 'degrade',
+      shadow: shadowPolicy,
+      logos: logosPolicy,
+      toneSync: toneMode,
+      ...(artifact.maxEnlargement !== undefined ? { maxEnlargement: artifact.maxEnlargement } : {}),
+      ...(artifact.whenTooSmall !== undefined ? { whenTooSmall: artifact.whenTooSmall } : {}),
+      ...(artifact.keepSizeMinFill !== undefined ? { keepSizeMinFill: artifact.keepSizeMinFill } : {}),
+    },
+    ...(replacementAsset ? { replacementAsset } : {}),
+    ...(options?.sourceMethodDigest ? { sourceMethodDigest: options.sourceMethodDigest } : {}),
+  };
+}
+
+/** Builds a clean role-bound catalogue framing program directly from catalogue layout requirements. */
+export function buildCatalogueFramingRoleProgram(options: {
+  readonly templateId?: string;
+  readonly name: string;
+  readonly width: number;
+  readonly height: number;
+  readonly margin: number;
+  readonly background?: Rgb;
+  readonly removeCornerMarks?: boolean;
+  readonly shadow?: 'keep' | 'remove';
+  readonly toneSync?: 'preserve' | 'set-median';
+  readonly maxEnlargement?: number;
+}): RoleProgram {
+  const bg: Rgb = options.background ?? [255, 255, 255];
+  const cloneBg = (): Rgb => [bg[0], bg[1], bg[2]];
+  const shadow = options.shadow ?? 'remove';
+  const removeCornerMarks = options.removeCornerMarks ?? true;
+  const pre: RoleLayer[] = [];
+  if (removeCornerMarks) {
+    pre.push({
+      id: 'remove-corner-marks',
+      kind: 'patch',
+      intent: 'Remove any old corner brand badge while keeping the product intact.',
+      where: { union: [{ role: 'corner-marks', selection: 'all' }, { role: 'learned-brand-marks' }] },
+      protect: { union: [{ role: 'subject' }, { role: 'person' }] },
+      source: { fill: 'match-ring' },
+      browserFallback: { fill: 'match-ring' },
+      detail: 'none',
+      optional: true,
+    });
+  }
+  pre.push({
+    id: 'normalize-backdrop',
+    kind: 'patch',
+    intent: 'Normalize the backdrop to pure clean catalogue background while protecting the product.',
+    where: shadow === 'keep' ? { minus: [{ role: 'backdrop' }, { role: 'cast-shadow' }] } : { role: 'backdrop' },
+    protect: { union: [{ role: 'subject' }, { role: 'person' }] },
+    source: { fill: cloneBg() },
+    browserFallback: { fill: cloneBg() },
+    detail: 'none',
+  });
+  if (options.toneSync === 'set-median') {
+    pre.push({
+      id: 'match-set-tone',
+      kind: 'adjust',
+      intent: 'Match product exposure to the catalogue set median within bounded EV limits.',
+      where: { role: 'subject' },
+      protect: { union: [{ role: 'backdrop' }, { role: 'person' }] },
+      node: { type: 'exposure', params: { exposure: 0 } },
+      toneSync: { mode: 'set-median', maxExposureEv: 0.5, matchWhiteBalance: true },
+      optional: true,
+    });
+  }
+  return {
+    schema: ROLE_PROGRAM_SCHEMA,
+    templateId: options.templateId ?? 'catalogue-framing-v1',
+    name: options.name,
+    description: 'Role-bound catalogue framing and cleanup program compiled per photo at zero model tokens.',
+    execution: 'device-local',
+    parameters: [],
+    pre,
+    reframe: {
+      kind: 'frame',
+      width: options.width,
+      height: options.height,
+      square: options.width === options.height,
+      margin: options.margin,
+      marginPixels: null,
+      subject: { role: 'subject' },
+      padding: cloneBg(),
+      maxEnlargement: options.maxEnlargement ?? 4.0,
+      whenTooSmall: 'needs-check',
+      keepSizeMinFill: KEEP_SIZE_MIN_FILL,
+    },
+    post: [],
+    policies: {
+      personProtection: 'fail-closed',
+      browserFallback: 'degrade',
+      shadow,
+      logos: removeCornerMarks ? 'remove' : 'keep',
+      toneSync: options.toneSync ?? 'preserve',
+      maxEnlargement: options.maxEnlargement ?? 4.0,
+    },
+  };
+}
+
+// ── 3. Generalization ─────────────────────────────────────────────────
+/** Standard part IDs in a PartAtlas that correspond to each symbolic role. */
+const ROLE_TO_PART_CANDIDATES: Readonly<Record<Exclude<RoleName, 'capability-mask'>, readonly PartId[]>> = Object.freeze({
+  subject: ['subject', 'product', 'foreground'],
+  backdrop: ['backdrop', 'background', 'sweep'],
+  'cast-shadow': ['cast-shadow', 'shadow'],
+  'contact-shadow': ['contact-shadow'],
+  'interior-holes': ['interior-holes', 'holes:product', 'holes'],
+  hardware: ['hardware', 'auto-hardware', 'auto_hardware'],
+  'corner-marks': ['corner-marks', 'corner-mark', 'corner-badge', 'logo'],
+  'margin-text': ['margin-text', 'margin-mark:0', 'caption', 'text:overlay', 'text'],
+  floor: ['floor'],
+  wall: ['wall'],
+  'glass-pane': ['glass-pane:bank', 'glass-pane'],
+  person: ['person', 'people', 'auto-people'],
+  'learned-brand-marks': ['learned-brand-marks', 'learned-marks'],
+  'brand-mark-slot': ['brand-mark-slot'],
+  'full-frame': ['whole-photo', 'full-frame'],
+});
+
+/** Maps a concrete SceneModel/PartAtlas part id + kind to its canonical symbolic RoleName (or null if single-photo). */
+export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<RoleName, 'capability-mask'> | null {
+  if (partId === 'whole-photo' || partId === 'full-frame') return 'full-frame';
+  if (partId === 'brand-mark-slot') return 'brand-mark-slot';
+  if (partId === 'learned-brand-marks' || partId === 'learned-marks') return 'learned-brand-marks';
+  if (partId === 'product' || partId === 'subject' || partId === 'foreground' || partKind === 'product') return 'subject';
+  if (partId === 'backdrop' || partId === 'background' || partId === 'sweep' || partKind === 'backdrop') return 'backdrop';
+  if (partId === 'cast-shadow' || partKind === 'cast-shadow') return 'cast-shadow';
+  if (partId === 'contact-shadow' || partKind === 'contact-shadow') return 'contact-shadow';
+  if (partId === 'interior-holes' || partId.startsWith('holes:') || partKind === 'interior-hole') return 'interior-holes';
+  if (partId === 'hardware' || partId === 'auto-hardware' || partId === 'auto_hardware' || partKind === 'hardware') return 'hardware';
+  if (partId === 'floor' || partKind === 'floor') return 'floor';
+  if (partId === 'wall' || partKind === 'wall') return 'wall';
+  if (partId === 'person' || partId === 'people' || partId === 'auto-people' || partId.startsWith('person:') || partKind === 'person') {
+    return 'person';
+  }
+  if (partId === 'glass-pane' || partId.startsWith('glass-pane:') || partKind === 'glass-pane') return 'glass-pane';
+  if (
+    partId === 'corner-marks'
+    || partId.startsWith('corner-mark')
+    || partId.startsWith('corner_mark')
+    || partId.startsWith('corner-badge')
+    || partId === 'logo'
+    || partKind === 'logo'
+  ) {
+    return 'corner-marks';
+  }
+  if (
+    partId === 'margin-text'
+    || partId.startsWith('margin-mark')
+    || partId === 'text:overlay'
+    || partId === 'caption'
+    || partKind === 'text'
+  ) {
+    return 'margin-text';
+  }
+  return null;
+}
+
+const MULTI_INSTANCE_ROLES = new Set<RoleName>(['margin-text', 'corner-marks', 'interior-holes', 'glass-pane']);
+
+const EXPLICIT_NAMED_RGB: Readonly<Record<string, Rgb>> = Object.freeze({
+  white: [255, 255, 255],
+  'pure white': [255, 255, 255],
+  black: [18, 18, 20],
+  gray: [128, 128, 128],
+  grey: [128, 128, 128],
+  'light gray': [224, 224, 224],
+  'light grey': [224, 224, 224],
+  slate: [96, 112, 128],
+  'slate blue': [88, 108, 134],
+  navy: [32, 48, 86],
+  'navy blue': [32, 48, 86],
+  blue: [44, 96, 178],
+  red: [188, 42, 42],
+  green: [46, 130, 74],
+  'forest green': [36, 92, 56],
+  tan: [186, 162, 126],
+  beige: [210, 194, 164],
+  yellow: [224, 192, 52],
+  orange: [216, 116, 40],
+  charcoal: [56, 58, 62],
+});
+
+function extractExplicitGoalRgbs(goal: string): readonly Rgb[] {
+  const out: Rgb[] = [];
+  const hexRe = /#([0-9a-f]{6})\b/gi;
+  let hexMatch: RegExpExecArray | null;
+  while ((hexMatch = hexRe.exec(goal)) !== null) {
+    const hex = hexMatch[1]!;
+    out.push([
+      Number.parseInt(hex.slice(0, 2), 16),
+      Number.parseInt(hex.slice(2, 4), 16),
+      Number.parseInt(hex.slice(4, 6), 16),
+    ]);
+  }
+  const lower = goal.toLowerCase();
+  for (const [name, rgb] of Object.entries(EXPLICIT_NAMED_RGB)) {
+    const escaped = name.replace(/\s+/g, '\\s+');
+    if (new RegExp(`\\b${escaped}\\b`, 'i').test(lower)) out.push(rgb);
+  }
+  return out;
+}
+
+function rgbClose(a: Rgb, b: Rgb, maxDiff = 28): boolean {
+  return Math.abs(a[0] - b[0]) <= maxDiff
+    && Math.abs(a[1] - b[1]) <= maxDiff
+    && Math.abs(a[2] - b[2]) <= maxDiff;
+}
+
+function rgbMatchesExplicitGoal(rgb: Rgb, explicitRgbs: readonly Rgb[]): boolean {
+  return explicitRgbs.some(candidate => rgbClose(rgb, candidate, 32));
+}
+
+function hasExplicitNumericToneAmount(goal: string): boolean {
+  return /\b(?:[+-]?\d+(?:\.\d+)?\s*(?:ev|stops?|%))\b/i.test(goal);
+}
+
+/** Converts an 8-bit sRGB luma (0..255) to scene-linear luminance (0..1). */
+export function srgbLumaToLinear(luma255: number): number {
+  const c = Math.max(0, Math.min(1, luma255 / 255));
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function goalAsksForAllOfRole(goal: string, role: RoleName): boolean {
+  const lower = goal.toLowerCase();
+  if (/\b(?:all|both|every)\b/.test(lower)) return true;
+  if (role === 'margin-text' && /\b(?:captions|labels|watermarks)\b/.test(lower)) return true;
+  if (role === 'corner-marks' && /\b(?:badges|logos|marks|specks)\b/.test(lower)) return true;
+  return false;
+}
+
+function primaryRoleFromMatteExpr(expr: RoleMatteExpr): RoleName | null {
+  if ('role' in expr) return expr.role;
+  if ('part' in expr) return partToSymbolicRole(expr.part);
+  if ('union' in expr) {
+    for (const child of expr.union) {
+      const r = primaryRoleFromMatteExpr(child);
+      if (r && r !== 'full-frame') return r;
+    }
+    return expr.union[0] ? primaryRoleFromMatteExpr(expr.union[0]) : null;
+  }
+  if ('intersect' in expr) return expr.intersect[0] ? primaryRoleFromMatteExpr(expr.intersect[0]) : null;
+  if ('minus' in expr) return primaryRoleFromMatteExpr(expr.minus[0]);
+  if ('ring' in expr) return primaryRoleFromMatteExpr(expr.ring);
+  if ('holesOf' in expr) return primaryRoleFromMatteExpr(expr.holesOf);
+  return primaryRoleFromMatteExpr(expr.not);
+}
+
+function extractOpRgb(params: Record<string, unknown>): Rgb | null {
+  if (Array.isArray(params.targetRgb) && params.targetRgb.length === 3
+    && params.targetRgb.every(v => typeof v === 'number' && Number.isFinite(v))) {
+    return [Math.round(params.targetRgb[0]!), Math.round(params.targetRgb[1]!), Math.round(params.targetRgb[2]!)];
+  }
+  if (typeof params.red === 'number' && typeof params.green === 'number' && typeof params.blue === 'number') {
+    return [Math.round(params.red), Math.round(params.green), Math.round(params.blue)];
+  }
+  return null;
+}
+
+function generalizeSourceForRole(
+  source: Source,
+  where: RoleMatteExpr,
+  explicitRgbs: readonly Rgb[],
+  backdropRgb: Rgb | null,
+): { readonly source: Source; readonly colorTarget?: RoleColorTarget } | null {
+  if ('generative' in source) return null;
+  if ('fill' in source) {
+    if (Array.isArray(source.fill)) {
+      const rgb: Rgb = [source.fill[0], source.fill[1], source.fill[2]];
+      if (rgbMatchesExplicitGoal(rgb, explicitRgbs)) {
+        return {
+          source: { fill: [rgb[0], rgb[1], rgb[2]] },
+          colorTarget: { kind: 'explicit', rgb: [rgb[0], rgb[1], rgb[2]] },
+        };
+      }
+      const primaryRole = primaryRoleFromMatteExpr(where);
+      if (primaryRole === 'backdrop' || (backdropRgb !== null && rgbClose(rgb, backdropRgb, 36))) {
+        return { source: { fill: 'match-ring' }, colorTarget: { kind: 'scene-role', role: 'backdrop' } };
+      }
+      // Refuse to freeze an arbitrary literal RGB sampled from Photo 1 that was not named in the request.
+      return null;
+    }
+    return { source: { fill: source.fill } };
+  }
+  if ('inpaint' in source) return { source: { inpaint: source.inpaint } };
+  if ('asset' in source) return { source: { asset: source.asset, fit: source.fit } };
+  if ('op' in source) {
+    if (source.op === 'remove-corner-mark') {
+      // Corner marks vary by corner from photo to photo; match-ring fills whichever corners are grounded.
+      return { source: { fill: 'match-ring' } };
+    }
+    const rawParams = source.params && typeof source.params === 'object' && !Array.isArray(source.params)
+      ? { ...(source.params as Record<string, unknown>) }
+      : {};
+    // Strip single-photo normalized bounding boxes so remembered ops never reuse photo A's coordinates on photo B.
+    if ('left' in rawParams && 'top' in rawParams && 'right' in rawParams && 'bottom' in rawParams) {
+      rawParams.left = 0;
+      rawParams.top = 0;
+      rawParams.right = 10_000;
+      rawParams.bottom = 10_000;
+    }
+    if (source.op === 'replace-background' || source.op === 'cutout-background') {
+      const rgb = extractOpRgb(rawParams);
+      if (rgb && !rgbMatchesExplicitGoal(rgb, explicitRgbs)) {
+        delete rawParams.red;
+        delete rawParams.green;
+        delete rawParams.blue;
+        delete rawParams.targetRgb;
+        return { source: { op: source.op, params: rawParams }, colorTarget: { kind: 'scene-role', role: 'backdrop' } };
+      }
+      if (rgb) {
+        return { source: { op: source.op, params: rawParams }, colorTarget: { kind: 'explicit', rgb } };
+      }
+    }
+    if (source.op === 'recolor-surface') {
+      const rgb = extractOpRgb(rawParams);
+      if (rgb && !rgbMatchesExplicitGoal(rgb, explicitRgbs)) {
+        // Never freeze an unnamed target colour sampled from Photo 1.
+        return null;
+      }
+      if (rgb) {
+        return { source: { op: source.op, params: rawParams }, colorTarget: { kind: 'explicit', rgb } };
+      }
+    }
+    return { source: { op: source.op, params: rawParams } };
+  }
+  return null;
+}
+
+export interface GeneralizeLayerProgramInput {
+  readonly program: LayerProgram;
+  readonly scene: LayerProgramWireScene | SceneModel;
+  readonly goal: string;
+  readonly name?: string;
+  readonly templateId?: string;
+  /** Measured scene-linear luminance (0..1) per symbolic role from Photo 1 for relative tone normalization. */
+  readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
+  /** Measured backdrop RGB from Photo 1 so sampled backdrop fills generalize to a scene role rather than literal RGB. */
+  readonly backdropRgb?: Rgb | null;
+}
+
+/**
+ * Generalizes a kept `LayerProgram` into a photo-independent, role-bound `RoleProgram`.
+ * Replaces concrete pick numbers and part ids with symbolic roles (preserving single-instance vs all selection
+ * semantics), normalizes qualitative tone adjustments relative to measured luminance, converts sampled backdrop
+ * colours to scene roles instead of freezing Photo 1 RGB, strips single-photo pixel boxes, and fails closed
+ * (returns null) for generative, coordinate-only, or unnormalizable photo-specific programs.
+ */
+export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgramInput): RoleProgram | null {
+  const { program, scene, goal } = input;
+  if (program.pre.length === 0 && program.reframe === null && program.post.length === 0) return null;
+
+  const pickToRole = new Map<number, RoleRef>();
+  const partToRole = new Map<PartId, RoleRef>();
+  const measuredLumaByRole = new Map<RoleName, number>();
+  const explicitRgbs = extractExplicitGoalRgbs(goal);
+  const explicitToneAmount = hasExplicitNumericToneAmount(goal);
+  let backdropRgb: Rgb | null = input.backdropRgb ?? null;
+
+  if (input.partLuminanceByRole) {
+    for (const [role, luma] of Object.entries(input.partLuminanceByRole)) {
+      if (typeof luma === 'number' && Number.isFinite(luma) && luma > 0 && luma <= 1) {
+        measuredLumaByRole.set(role as RoleName, luma);
+      }
+    }
+  }
+
+  const isConcreteSingleInstancePart = (partId: PartId, role: Exclude<RoleName, 'capability-mask'>): boolean => {
+    if (!MULTI_INSTANCE_ROLES.has(role)) return false;
+    return partId !== 'corner-marks' && partId !== 'margin-text' && partId !== 'interior-holes' && partId !== 'glass-pane:bank';
+  };
+
+  if ('listNumberedParts' in scene) {
+    if (backdropRgb === null && scene.geometry.backdropRgb) {
+      backdropRgb = [scene.geometry.backdropRgb[0], scene.geometry.backdropRgb[1], scene.geometry.backdropRgb[2]];
+    }
+    for (const { pick, part } of scene.listNumberedParts()) {
+      const role = partToSymbolicRole(part.name, part.kind);
+      if (role) {
+        const single = isConcreteSingleInstancePart(part.name, role) && !goalAsksForAllOfRole(goal, role);
+        const ref: RoleRef = single ? { role, selection: 'one' } : { role };
+        pickToRole.set(pick, ref);
+        partToRole.set(part.name, ref);
+        if (!measuredLumaByRole.has(role) && Number.isFinite(part.surface.meanLuma)) {
+          measuredLumaByRole.set(role, Math.max(0.005, srgbLumaToLinear(part.surface.meanLuma)));
+        }
+      }
+    }
+    for (const part of scene.listParts()) {
+      const role = partToSymbolicRole(part.name, part.kind);
+      if (role && !measuredLumaByRole.has(role) && Number.isFinite(part.surface.meanLuma)) {
+        measuredLumaByRole.set(role, Math.max(0.005, srgbLumaToLinear(part.surface.meanLuma)));
+      }
+    }
+    partToRole.set('whole-photo', { role: 'full-frame' });
+    partToRole.set('full-frame', { role: 'full-frame' });
+  } else {
+    for (const part of scene.parts) {
+      const role = partToSymbolicRole(part.id, part.kind);
+      if (role) {
+        const single = isConcreteSingleInstancePart(part.id, role) && !goalAsksForAllOfRole(goal, role);
+        const ref: RoleRef = single ? { role, selection: 'one' } : { role };
+        if (part.pick !== undefined) pickToRole.set(part.pick, ref);
+        partToRole.set(part.id, ref);
+      }
+    }
+  }
+
+  const cloneRoleRef = (ref: RoleRef): RoleRef =>
+    'role' in ref
+      ? (ref.role === 'capability-mask'
+          ? { role: 'capability-mask', capabilityId: ref.capabilityId }
+          : { role: ref.role, ...(ref.selection !== undefined ? { selection: ref.selection } : {}) })
+      : { part: ref.part };
+
+  const mapPartRef = (ref: PartRef, liftedQueryIds: ReadonlySet<PartId>): RoleRef | null => {
+    if ('pick' in ref) {
+      const mapped = pickToRole.get(ref.pick);
+      if (!mapped) return null;
+      // A single `{ pick }` on a multi-instance role never widens into a union of all instances.
+      if ('role' in mapped && mapped.role !== 'capability-mask' && MULTI_INSTANCE_ROLES.has(mapped.role) && !goalAsksForAllOfRole(goal, mapped.role)) {
+        return { role: mapped.role, selection: 'one' };
+      }
+      return cloneRoleRef(mapped);
+    }
+    const known = partToRole.get(ref.part);
+    if (known) return cloneRoleRef(known);
+    if (liftedQueryIds.has(ref.part)) return { part: ref.part };
+    const inferred = partToSymbolicRole(ref.part);
+    if (!inferred) return null;
+    const single = isConcreteSingleInstancePart(ref.part, inferred) && !goalAsksForAllOfRole(goal, inferred);
+    return single ? { role: inferred, selection: 'one' } : { role: inferred };
+  };
+
+  // Lift generalizable queries (never storing single-photo `near` boxes, `mark-stroke`, or `person-selection`).
+  const liftedQueries: NamedRoleQuery[] = [];
+  const liftedQueryIds = new Set<PartId>();
+  const ungeneralizableQueryIds = new Set<PartId>();
+
+  for (const entry of program.queries) {
+    const q: PartQuery = entry.query;
+    if (q.kind === 'mark-stroke' || q.kind === 'person-selection') {
+      ungeneralizableQueryIds.add(entry.id);
+      continue;
+    }
+    if (q.kind === 'auto-people') {
+      partToRole.set(entry.id, { role: 'person' });
+      continue;
+    }
+    if (q.kind === 'auto-hardware' || q.kind === 'interior-holes') {
+      const inside = mapPartRef(q.inside, liftedQueryIds);
+      if (!inside) {
+        ungeneralizableQueryIds.add(entry.id);
+        continue;
+      }
+      liftedQueries.push({ id: entry.id, query: { kind: q.kind, inside } });
+      liftedQueryIds.add(entry.id);
+      continue;
+    }
+    if (q.kind === 'capability-mask') {
+      liftedQueries.push({ id: entry.id, query: { kind: 'capability-mask', capabilityId: q.capabilityId } });
+      liftedQueryIds.add(entry.id);
+      continue;
+    }
+    if (q.kind === 'find') {
+      // A `find` query with a single-photo `near` seed and `count: 'one'` may have been disambiguating
+      // one-off pixel coordinates unless its noun maps cleanly to a reusable role or `within` scope.
+      if (q.near !== undefined && q.count === 'one' && !q.within) {
+        const directRole = partToSymbolicRole(q.noun.toLowerCase().trim());
+        if (directRole) {
+          partToRole.set(entry.id, { role: directRole });
+          continue;
+        }
+        ungeneralizableQueryIds.add(entry.id);
+        continue;
+      }
+      const within = q.within ? mapPartRef(q.within, liftedQueryIds) : undefined;
+      if (q.within && !within) {
+        ungeneralizableQueryIds.add(entry.id);
+        continue;
+      }
+      liftedQueries.push({
+        id: entry.id,
+        query: { kind: 'find', noun: q.noun.trim(), count: q.count, ...(within ? { within } : {}) },
+      });
+      liftedQueryIds.add(entry.id);
+    }
+  }
+
+  const liftMatte = (expr: MatteExpr): RoleMatteExpr | null => {
+    if ('pick' in expr || 'part' in expr) {
+      if ('part' in expr && ungeneralizableQueryIds.has(expr.part)) return null;
+      return mapPartRef(expr, liftedQueryIds);
+    }
+    if ('union' in expr) {
+      const items = expr.union.map(liftMatte);
+      return items.every((c): c is RoleMatteExpr => c !== null) ? { union: items } : null;
+    }
+    if ('intersect' in expr) {
+      const items = expr.intersect.map(liftMatte);
+      return items.every((c): c is RoleMatteExpr => c !== null) ? { intersect: items } : null;
+    }
+    if ('minus' in expr) {
+      const left = liftMatte(expr.minus[0]);
+      const right = liftMatte(expr.minus[1]);
+      return left && right ? { minus: [left, right] } : null;
+    }
+    if ('ring' in expr) {
+      const inner = liftMatte(expr.ring);
+      return inner ? { ring: inner, px: expr.px } : null;
+    }
+    if ('holesOf' in expr) {
+      const inner = liftMatte(expr.holesOf);
+      return inner ? { holesOf: inner } : null;
+    }
+    const inner = liftMatte(expr.not);
+    return inner ? { not: inner } : null;
+  };
+
+  const intentByLayer = new Map<string, string>();
+  for (const item of program.intent) {
+    if (!intentByLayer.has(item.layerId)) intentByLayer.set(item.layerId, item.say);
+  }
+
+  const liftLayers = (layers: readonly Layer[]): RoleLayer[] | null => {
+    const out: RoleLayer[] = [];
+    for (const layer of layers) {
+      const where = liftMatte(layer.where);
+      if (!where) return null;
+      const protect = layer.protect ? liftMatte(layer.protect) : undefined;
+      if (layer.protect && !protect) return null;
+      const intent = ((intentByLayer.get(layer.id) ?? goal.trim()) || `Apply ${layer.id}`).slice(0, 240);
+      if (layer.kind === 'adjust') {
+        const { type, params } = layer.node;
+        // Unnormalizable curve/levels tables are fitted to Photo 1's histogram and cannot replay safely across photos.
+        if ((type === 'curves' || type === 'levels' || type === 'color-balance') && !explicitToneAmount) {
+          return null;
+        }
+        let normalizedNode = layer.node;
+        let toneSync: RoleToneSyncBinding | undefined;
+        if (!explicitToneAmount && (type === 'exposure' || type === 'brightness-contrast')) {
+          const ev = type === 'exposure'
+            ? (typeof params.exposure === 'number' ? params.exposure : 0)
+            : (typeof params.brightness === 'number' ? params.brightness * 1.5 : 0);
+          if (Math.abs(ev) > 0.02) {
+            const targetRole = primaryRoleFromMatteExpr(where) ?? 'subject';
+            const srcLinear = measuredLumaByRole.get(targetRole) ?? measuredLumaByRole.get('subject') ?? measuredLumaByRole.get('full-frame');
+            if (srcLinear === undefined) {
+              // Never freeze Photo 1's absolute EV/brightness without a measured luminance baseline.
+              return null;
+            }
+            const targetLinear = Math.max(0.02, Math.min(0.88, srcLinear * (2 ** ev)));
+            const direction: RoleToneSyncBinding['direction'] = ev > 0.05 ? 'brighten' : ev < -0.05 ? 'darken' : 'neutral';
+            toneSync = {
+              mode: 'reference',
+              referenceLuminance: Math.round(targetLinear * 10000) / 10000,
+              maxExposureEv: Math.round(Math.max(0.25, Math.min(ROLE_PROGRAM_LIMITS.maxToneEv, Math.abs(ev))) * 1000) / 1000,
+              matchWhiteBalance: false,
+              direction,
+            };
+            normalizedNode = {
+              ...layer.node,
+              params: type === 'exposure'
+                ? { ...params, exposure: 0 }
+                : { ...params, brightness: 0 },
+            };
+          }
+        }
+        out.push({
+          id: layer.id,
+          kind: 'adjust',
+          intent,
+          where,
+          ...(protect ? { protect } : {}),
+          node: normalizedNode,
+          ...(toneSync ? { toneSync } : {}),
+        });
+      } else {
+        const generalized = generalizeSourceForRole(layer.source, where, explicitRgbs, backdropRgb);
+        if (!generalized) return null;
+        const cleanSource = generalized.source;
+        out.push({
+          id: layer.id,
+          kind: 'patch',
+          intent,
+          where,
+          ...(protect ? { protect } : {}),
+          ...(layer.over !== undefined ? { over: layer.over } : {}),
+          source: cleanSource,
+          ...(generalized.colorTarget ? { colorTarget: generalized.colorTarget } : {}),
+          ...(sourcePrefersPairedWorker(cleanSource) ? { browserFallback: defaultBrowserFallbackFor(cleanSource) } : {}),
+          detail: layer.detail,
+        });
+      }
+    }
+    return out;
+  };
+
+  const pre = liftLayers(program.pre);
+  const post = liftLayers(program.post);
+  if (!pre || !post) return null;
+
+  let reframe: RoleReframeSpec | null = null;
+  if (program.reframe) {
+    if (program.reframe.kind === 'frame') {
+      const subject = program.reframe.subject ? liftMatte(program.reframe.subject) : { role: 'subject' as const };
+      if (!subject) return null;
+      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
+      reframe = {
+        kind: 'frame',
+        width: program.reframe.width,
+        height: program.reframe.height,
+        square: program.reframe.square,
+        margin: program.reframe.margin !== null ? Math.min(ROLE_PROGRAM_LIMITS.maxMargin, program.reframe.margin) : null,
+        marginPixels: program.reframe.marginPixels,
+        subject,
+        padding: Array.isArray(program.reframe.padding)
+          ? (() => {
+              const padRgb: Rgb = [program.reframe.padding[0], program.reframe.padding[1], program.reframe.padding[2]];
+              return rgbMatchesExplicitGoal(padRgb, explicitRgbs) ? padRgb : 'auto';
+            })()
+          : program.reframe.padding,
+      };
+    } else if (program.reframe.kind === 'straighten') {
+      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
+      reframe = {
+        kind: 'straighten',
+        width: program.reframe.width,
+        height: program.reframe.height,
+        // Never freeze one photo's measured roll angle across different photos; auto-straighten per photo.
+        rotationDegrees: null,
+      };
+    } else {
+      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
+      reframe = {
+        kind: 'upscale',
+        scale: program.reframe.scale,
+        width: program.reframe.width,
+        height: program.reframe.height,
+      };
+    }
+  }
+
+  const trimmedName = (input.name ?? goal.trim()).slice(0, ROLE_PROGRAM_LIMITS.maxNameLength) || 'Remembered edit';
+  const slug = trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'edit';
+  const candidate: RoleProgram = {
+    schema: ROLE_PROGRAM_SCHEMA,
+    templateId: input.templateId ?? `mem-${slug}`,
+    name: trimmedName,
+    description: goal.trim().slice(0, ROLE_PROGRAM_LIMITS.maxDescriptionLength) || trimmedName,
+    execution: 'device-local',
+    parameters: [],
+    ...(liftedQueries.length > 0 ? { queries: liftedQueries } : {}),
+    pre,
+    reframe,
+    post,
+    policies: {
+      personProtection: 'fail-closed',
+      browserFallback: 'degrade',
+    },
+  };
+
+  return parseRoleProgram(candidate);
+}
+
+function sourceKindTag(source: Source): string {
+  if ('fill' in source) return `fill:${Array.isArray(source.fill) ? 'rgb' : source.fill}`;
+  if ('inpaint' in source) return `inpaint:${source.inpaint}`;
+  if ('op' in source) return `op:${source.op}`;
+  if ('asset' in source) return `asset:${source.fit}`;
+  return 'generative';
+}
+
+function sourcePrefersPairedWorker(source: Source): boolean {
+  if ('inpaint' in source && source.inpaint === 'lama') return true;
+  if ('op' in source && (source.op === 'remove-mark' || source.op === 'recolor-surface')) return true;
+  return false;
+}
+
+function defaultBrowserFallbackFor(source: Source): Source {
+  if ('inpaint' in source && source.inpaint === 'lama') return { inpaint: 'donor' };
+  if ('op' in source && source.op === 'remove-mark') return { fill: 'match-ring' };
+  return { fill: 'match-ring' };
+}
+
+// ── 4. Photo binding ──────────────────────────────────────────────────
+function withFailClosedPersonProtection(protect: MatteExpr | undefined): MatteExpr {
+  const personRef: MatteExpr = { part: 'person' };
+  if (!protect) return personRef;
+  return { union: [protect, personRef] };
+}
+
+export interface RoleProgramCompileContext {
+  readonly sourceSha256: string;
+  readonly atlas: PartAtlas;
+  readonly tier: RoleProgramRuntimeTier;
+  readonly steerEpoch?: number;
+  readonly setSummary?: CatalogueSetSummary;
+  readonly photoExposureLog2?: number | null;
+  /** Measured scene-linear luminance (0..1) per symbolic role on the current photo. */
+  readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
+  /** Measured backdrop RGB on the current photo for resolving scene-role backdrop colours. */
+  readonly backdropRgb?: Rgb | null;
+  readonly parameters?: RoleProgramParameters;
+}
+
+/**
+ * Compiles a reusable `RoleProgram` into a concrete per-photo `LayerProgram` at 0 LLM tokens.
+ * Resolves symbolic roles against `atlas` (preserving single-instance vs all selection semantics),
+ * adapts scene-normalized tone and backdrop colour roles to the current photo, enforces fail-closed
+ * person protection on every layer, and degrades worker-preferred sources in `browser-only` mode.
+ */
+export function compileRoleProgramToLayerProgram(
+  template: RoleProgram,
+  context: RoleProgramCompileContext,
+): RoleProgramCompileResult {
+  const availableParts = new Set(context.atlas.listParts());
+  const boundRoles: Record<string, PartId> = {};
+  const queries: NamedPartQuery[] = [];
+  const addedQueryIds = new Set<string>();
+  const missingRequiredRoles = new Set<RoleName>();
+  const ambiguousRoles = new Set<RoleName>();
+  const incompatibleParameters: string[] = [];
+  const skippedOptionalLayerIds: string[] = [];
+  const degradations: RoleProgramDegradation[] = [];
+
+  const ensureQuery = (query: NamedPartQuery) => {
+    if (addedQueryIds.has(query.id)) return;
+    addedQueryIds.add(query.id);
+    queries.push(query);
+  };
+
+  // Person protection is always queried fail-closed.
+  ensureQuery({ id: 'person', query: { kind: 'auto-people' } });
+
+  const resolveRole = (role: RoleName, capabilityId?: string): PartId | null => {
+    if (role === 'capability-mask') {
+      if (!capabilityId) return null;
+      const partId = `capability:${capabilityId}`;
+      ensureQuery({ id: partId, query: { kind: 'capability-mask', capabilityId } });
+      if (availableParts.has(partId)) {
+        boundRoles[partId] = partId;
+        return partId;
+      }
+      return null;
+    }
+    if (role === 'full-frame') {
+      const resolved = availableParts.has('whole-photo') ? 'whole-photo' : 'full-frame';
+      boundRoles['full-frame'] = resolved;
+      return resolved;
+    }
+    if (role === 'brand-mark-slot') {
+      const resolved = availableParts.has('brand-mark-slot') ? 'brand-mark-slot' : 'full-frame';
+      boundRoles['brand-mark-slot'] = resolved;
+      return resolved;
+    }
+    const candidates = ROLE_TO_PART_CANDIDATES[role];
+    for (const candidate of candidates) {
+      if (availableParts.has(candidate)) {
+        boundRoles[role] = candidate;
+        return candidate;
+      }
+    }
+    // Check prefix matches for multi-part classical detections like corner-mark:bottom-right or margin-mark:0.
+    if (role === 'corner-marks') {
+      const cornerParts = [...availableParts].filter(id =>
+        id.startsWith('corner-mark') || id.startsWith('corner_mark') || id.startsWith('corner-badge') || id === 'logo');
+      if (cornerParts.length > 0) {
+        boundRoles[role] = cornerParts[0]!;
+        return cornerParts[0]!;
+      }
+    }
+    if (role === 'margin-text') {
+      const marginParts = [...availableParts].filter(id =>
+        id === 'margin-text' || id.startsWith('margin-mark') || id === 'text:overlay');
+      if (marginParts.length > 0) {
+        boundRoles[role] = marginParts[0]!;
+        return marginParts[0]!;
+      }
+    }
+    if (role === 'interior-holes') {
+      const holeParts = [...availableParts].filter(id => id === 'interior-holes' || id.startsWith('holes:'));
+      if (holeParts.length > 0) {
+        boundRoles[role] = holeParts[0]!;
+        return holeParts[0]!;
+      }
+    }
+    if (role === 'glass-pane') {
+      const paneParts = [...availableParts].filter(id => id === 'glass-pane:bank' || id.startsWith('glass-pane:'));
+      if (paneParts.length > 0) {
+        boundRoles[role] = paneParts[0]!;
+        return paneParts[0]!;
+      }
+    }
+    if (role === 'person') {
+      boundRoles.person = 'person';
+      return 'person';
+    }
+    return null;
+  };
+
+  // Compile role-bound Tier-1 queries (never storing single-photo pixel boxes).
+  const compiledQueryIds = new Set<PartId>();
+  for (const entry of template.queries ?? []) {
+    const q = entry.query;
+    if (q.kind === 'auto-people') {
+      ensureQuery({ id: entry.id, query: { kind: 'auto-people' } });
+      compiledQueryIds.add(entry.id);
+    } else if (q.kind === 'capability-mask') {
+      ensureQuery({ id: entry.id, query: { kind: 'capability-mask', capabilityId: q.capabilityId } });
+      compiledQueryIds.add(entry.id);
+    } else if (q.kind === 'auto-hardware' || q.kind === 'interior-holes') {
+      const insidePart = 'part' in q.inside
+        ? q.inside.part
+        : resolveRole(q.inside.role, q.inside.role === 'capability-mask' ? q.inside.capabilityId : undefined);
+      if (insidePart) {
+        ensureQuery({ id: entry.id, query: { kind: q.kind, inside: { part: insidePart } } });
+        compiledQueryIds.add(entry.id);
+      } else if ('role' in q.inside) {
+        missingRequiredRoles.add(q.inside.role);
+      }
+    } else if (q.kind === 'find') {
+      let withinRef: PartRef | undefined;
+      if (q.within) {
+        const resolvedWithin = 'part' in q.within
+          ? q.within.part
+          : resolveRole(q.within.role, q.within.role === 'capability-mask' ? q.within.capabilityId : undefined);
+        if (!resolvedWithin) {
+          if ('role' in q.within) missingRequiredRoles.add(q.within.role);
+          continue;
+        }
+        withinRef = { part: resolvedWithin };
+      }
+      ensureQuery({
+        id: entry.id,
+        query: { kind: 'find', noun: q.noun, count: q.count, ...(withinRef ? { within: withinRef } : {}) },
+      });
+      compiledQueryIds.add(entry.id);
+    }
+  }
+
+  const compileExpr = (
+    expr: RoleMatteExpr,
+    optional: boolean,
+  ): { readonly matte: MatteExpr | null; readonly missing: RoleName[] } => {
+    if ('part' in expr) {
+      if (availableParts.has(expr.part) || compiledQueryIds.has(expr.part)) {
+        return { matte: { part: expr.part }, missing: [] };
+      }
+      return { matte: null, missing: [] };
+    }
+    if ('role' in expr) {
+      const selection = expr.role === 'capability-mask' ? undefined : expr.selection;
+      if (expr.role === 'corner-marks') {
+        const cornerParts = [...availableParts].filter(id =>
+          id === 'corner-marks' || id.startsWith('corner-mark') || id.startsWith('corner_mark') || id.startsWith('corner-badge'));
+        const concreteCorners = cornerParts.filter(id => id !== 'corner-marks');
+        const effectiveCorners = concreteCorners.length > 0 ? concreteCorners : cornerParts;
+        if (effectiveCorners.length > 1) {
+          if (selection === 'one') {
+            ambiguousRoles.add('corner-marks');
+            return { matte: null, missing: optional ? [] : ['corner-marks'] };
+          }
+          boundRoles['corner-marks'] = effectiveCorners[0]!;
+          return { matte: { union: effectiveCorners.map(part => ({ part })) }, missing: [] };
+        }
+      }
+      if (expr.role === 'margin-text') {
+        const marginParts = [...availableParts].filter(id =>
+          id === 'margin-text' || id.startsWith('margin-mark') || id === 'text:overlay');
+        const concreteMargins = marginParts.filter(id => id !== 'margin-text');
+        const effectiveMargins = concreteMargins.length > 0 ? concreteMargins : marginParts;
+        if (effectiveMargins.length > 1) {
+          // Never widen a single picked margin caption into a union of all captions unless explicitly marked `selection: 'all'`.
+          if (selection !== 'all') {
+            ambiguousRoles.add('margin-text');
+            return { matte: null, missing: optional ? [] : ['margin-text'] };
+          }
+          boundRoles['margin-text'] = effectiveMargins[0]!;
+          return { matte: { union: effectiveMargins.map(part => ({ part })) }, missing: [] };
+        }
+      }
+      const bound = resolveRole(expr.role, expr.role === 'capability-mask' ? expr.capabilityId : undefined);
+      if (!bound) {
+        return { matte: null, missing: optional ? [] : [expr.role] };
+      }
+      return { matte: { part: bound }, missing: [] };
+    }
+    if ('union' in expr) {
+      const compiled = expr.union.map(item => compileExpr(item, optional));
+      const present = compiled.map(c => c.matte).filter((m): m is MatteExpr => m !== null);
+      if (present.length === 0) {
+        return { matte: null, missing: compiled.flatMap(c => c.missing) };
+      }
+      return {
+        matte: present.length === 1 ? present[0]! : { union: present },
+        missing: [],
+      };
+    }
+    if ('intersect' in expr) {
+      const compiled = expr.intersect.map(item => compileExpr(item, optional));
+      const missing = compiled.flatMap(c => c.missing);
+      if (compiled.some(c => c.matte === null)) return { matte: null, missing };
+      const list = compiled.map(c => c.matte!);
+      return { matte: list.length === 1 ? list[0]! : { intersect: list }, missing: [] };
+    }
+    if ('minus' in expr) {
+      const left = compileExpr(expr.minus[0], optional);
+      if (!left.matte) return left;
+      const right = compileExpr(expr.minus[1], true);
+      if (!right.matte) return { matte: left.matte, missing: [] };
+      return { matte: { minus: [left.matte, right.matte] }, missing: [] };
+    }
+    if ('ring' in expr) {
+      const inner = compileExpr(expr.ring, optional);
+      return inner.matte ? { matte: { ring: inner.matte, px: expr.px }, missing: [] } : inner;
+    }
+    if ('holesOf' in expr) {
+      const inner = compileExpr(expr.holesOf, optional);
+      return inner.matte ? { matte: { holesOf: inner.matte }, missing: [] } : inner;
+    }
+    const inner = compileExpr(expr.not, optional);
+    return inner.matte ? { matte: { not: inner.matte }, missing: [] } : inner;
+  };
+
+  const compileLayers = (roleLayers: readonly RoleLayer[]): { layers: Layer[]; intents: LayerIntent[] } => {
+    const layers: Layer[] = [];
+    const intents: LayerIntent[] = [];
+    for (const roleLayer of roleLayers) {
+      const optional = roleLayer.optional === true;
+      const whereCompiled = compileExpr(roleLayer.where, optional);
+      if (!whereCompiled.matte) {
+        if (optional) {
+          skippedOptionalLayerIds.push(roleLayer.id);
+        } else {
+          for (const missing of whereCompiled.missing) missingRequiredRoles.add(missing);
+        }
+        continue;
+      }
+      const protectCompiled = roleLayer.protect ? compileExpr(roleLayer.protect, true) : { matte: null, missing: [] };
+      const protect = withFailClosedPersonProtection(protectCompiled.matte ?? undefined);
+
+      if (roleLayer.kind === 'adjust') {
+        let node = roleLayer.node;
+        if (roleLayer.toneSync) {
+          const targetRole = primaryRoleFromMatteExpr(roleLayer.where) ?? 'subject';
+          const roleLinear = context.partLuminanceByRole?.[targetRole]
+            ?? context.partLuminanceByRole?.subject
+            ?? context.partLuminanceByRole?.['full-frame'];
+          const photoExpLog2 = roleLinear !== undefined && Number.isFinite(roleLinear) && roleLinear > 0
+            ? Math.log2(Math.max(0.001, roleLinear))
+            : context.photoExposureLog2 ?? null;
+          if (photoExpLog2 !== null) {
+            const targetExp = roleLayer.toneSync.mode === 'reference' && roleLayer.toneSync.referenceLuminance !== undefined
+              ? Math.log2(Math.max(0.001, roleLayer.toneSync.referenceLuminance))
+              : context.setSummary?.exposureLog2?.median ?? null;
+            if (targetExp !== null) {
+              const rawDeltaEv = targetExp - photoExpLog2;
+              const direction = roleLayer.toneSync.direction;
+              if (direction === 'brighten' && rawDeltaEv <= 0.05) {
+                // Photo is already at or brighter than Photo 1's achieved luminance; fall back to Plan instead of clipping or darkening.
+                incompatibleParameters.push(`${roleLayer.id}:tone-already-bright`);
+              } else if (direction === 'darken' && rawDeltaEv >= -0.05) {
+                incompatibleParameters.push(`${roleLayer.id}:tone-already-dark`);
+              }
+              const headroomEv = Math.log2(0.9) - photoExpLog2;
+              const maxAllowedEv = direction === 'brighten'
+                ? Math.min(roleLayer.toneSync.maxExposureEv, Math.max(0, headroomEv))
+                : roleLayer.toneSync.maxExposureEv;
+              const deltaEv = Math.max(
+                -roleLayer.toneSync.maxExposureEv,
+                Math.min(maxAllowedEv, rawDeltaEv),
+              );
+              if (Math.abs(deltaEv) < 0.03 && optional) {
+                skippedOptionalLayerIds.push(roleLayer.id);
+                continue;
+              }
+              node = node.type === 'brightness-contrast'
+                ? {
+                    ...node,
+                    params: { ...node.params, brightness: Math.round(Math.max(-1, Math.min(1, deltaEv / 1.5)) * 1000) / 1000 },
+                  }
+                : {
+                    ...node,
+                    params: { ...node.params, exposure: Math.round(deltaEv * 1000) / 1000 },
+                  };
+            } else if (optional) {
+              skippedOptionalLayerIds.push(roleLayer.id);
+              continue;
+            }
+          } else if (roleLayer.toneSync.mode === 'reference' && !optional) {
+            incompatibleParameters.push(`${roleLayer.id}:tone-unmeasured`);
+          } else if (optional) {
+            skippedOptionalLayerIds.push(roleLayer.id);
+            continue;
+          }
+        }
+        layers.push({
+          id: roleLayer.id,
+          kind: 'adjust',
+          where: whereCompiled.matte,
+          protect,
+          node,
+        });
+        intents.push({ id: `intent-${roleLayer.id}`, say: roleLayer.intent, layerId: roleLayer.id });
+      } else {
+        if ('generative' in roleLayer.source) {
+          throw new Error('Local role-bound programs cannot compile generative sources.');
+        }
+        let source: Source = roleLayer.source;
+        if (roleLayer.colorTarget?.kind === 'scene-role' && roleLayer.colorTarget.role === 'backdrop') {
+          if (context.backdropRgb) {
+            const rgb: Rgb = [context.backdropRgb[0], context.backdropRgb[1], context.backdropRgb[2]];
+            if ('fill' in source) {
+              source = { fill: rgb };
+            } else if ('op' in source && (source.op === 'replace-background' || source.op === 'cutout-background')) {
+              const prevParams = source.params && typeof source.params === 'object' && !Array.isArray(source.params)
+                ? source.params as Record<string, unknown>
+                : {};
+              source = { op: source.op, params: { ...prevParams, red: rgb[0], green: rgb[1], blue: rgb[2] } };
+            }
+          } else {
+            incompatibleParameters.push(`${roleLayer.id}:backdrop-rgb-missing`);
+          }
+        }
+        if (context.tier === 'browser-only' && sourcePrefersPairedWorker(source)) {
+          const fallback = roleLayer.browserFallback ?? defaultBrowserFallbackFor(source);
+          degradations.push({
+            layerId: roleLayer.id,
+            requestedSourceKind: sourceKindTag(source),
+            fallbackSourceKind: sourceKindTag(fallback),
+            note: `Degraded ${sourceKindTag(source)} to ${sourceKindTag(fallback)} in browser-only tier.`,
+          });
+          source = fallback;
+        }
+        layers.push({
+          id: roleLayer.id,
+          kind: 'patch',
+          where: whereCompiled.matte,
+          protect,
+          ...(roleLayer.over !== undefined ? { over: roleLayer.over } : {}),
+          source,
+          detail: roleLayer.detail,
+        });
+        intents.push({ id: `intent-${roleLayer.id}`, say: roleLayer.intent, layerId: roleLayer.id });
+      }
+    }
+    return { layers, intents };
+  };
+
+  const preCompiled = compileLayers(template.pre);
+  const postCompiled = compileLayers(template.post);
+
+  let reframe: ReframeSpec | null = null;
+  if (template.reframe) {
+    if (template.reframe.kind === 'frame') {
+      const subjectCompiled = template.reframe.subject
+        ? compileExpr(template.reframe.subject, false)
+        : compileExpr({ role: 'subject' }, false);
+      if (!subjectCompiled.matte) {
+        for (const missing of subjectCompiled.missing) missingRequiredRoles.add(missing);
+      }
+      reframe = {
+        kind: 'frame',
+        width: template.reframe.width,
+        height: template.reframe.height,
+        square: template.reframe.square,
+        margin: template.reframe.margin,
+        marginPixels: template.reframe.marginPixels,
+        ...(subjectCompiled.matte ? { subject: subjectCompiled.matte } : {}),
+        padding: template.reframe.padding,
+      };
+    } else {
+      reframe = template.reframe;
+    }
+  }
+
+  const program: LayerProgram = {
+    programId: `${template.templateId}:${context.sourceSha256.slice(0, 12)}`,
+    sourceSha256: context.sourceSha256,
+    steerEpoch: context.steerEpoch ?? 0,
+    intent: [...preCompiled.intents, ...postCompiled.intents],
+    queries,
+    pre: preCompiled.layers,
+    reframe,
+    post: postCompiled.layers,
+    attempts: [],
+  };
+
+  return {
+    program,
+    boundRoles,
+    skippedOptionalLayerIds,
+    missingRequiredRoles: [...missingRequiredRoles],
+    ...(ambiguousRoles.size > 0 ? { ambiguousRoles: [...ambiguousRoles] } : {}),
+    ...(incompatibleParameters.length > 0 ? { incompatibleParameters } : {}),
+    degradations,
+    tokensUsed: 0,
+    providerCalls: 0,
+  };
+}

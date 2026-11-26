@@ -23,7 +23,7 @@ import {
   fitImage,
 } from './sheet';
 import type { EvalReportTrial } from './report';
-import { compareRubricScores, formatPairedRubricScores, scoreRubricReceipts } from './score';
+import { compareRubricScores, formatPairedRubricScores, isRetiredGlassRunKey, isRetiredGlassTaskId, scoreRubricReceipts } from './score';
 import { evalTaskPhotoCount } from './taskSets';
 import { loadEvalTasks, loadEvalTaskSelection } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskDefinition, type EvalTaskRunRecord } from './types';
@@ -113,7 +113,7 @@ export interface RunSideMetrics {
 export interface RunComparisonEntry {
   readonly runKey: string;
   readonly taskId: string;
-  readonly category: EvalTaskDefinition['category'];
+  readonly category: EvalTaskRunRecord['category'];
   readonly baseline: RunSideMetrics;
   readonly combined: RunSideMetrics;
   readonly compareSheetFile: string;
@@ -394,7 +394,7 @@ function matchesNamedColourChroma(
 }
 
 export function detectNamedRemovalColour(
-  category: EvalTaskDefinition['category'],
+  category: EvalTaskRunRecord['category'],
   prompt: string,
 ): NamedRemovalColour | null {
   if (category !== 'overlay-text' && category !== 'old-badge') return null;
@@ -768,6 +768,10 @@ export async function buildComparisonSheetsAndMetrics(options: {
   for (const name of combRuns) {
     const baseRecord = JSON.parse(await readFile(join(options.baselineDir, 'runs', name), 'utf8')) as EvalTaskRunRecord;
     const combRecord = JSON.parse(await readFile(join(options.combinedDir, 'runs', name), 'utf8')) as EvalTaskRunRecord;
+    if ((isRetiredGlassTaskId(baseRecord.taskId) && baseRecord.category === 'glass')
+      || (isRetiredGlassTaskId(combRecord.taskId) && combRecord.category === 'glass')) {
+      continue;
+    }
     const task = taskMap.get(combRecord.taskId) ?? null;
     const baselineMetrics = await extractRunSideMetrics(options.baselineDir, baseRecord, task);
     const combinedMetrics = await extractRunSideMetrics(options.combinedDir, combRecord, task);
@@ -814,7 +818,8 @@ async function readDevRubricTrials(root: string, tasks: ReadonlyMap<string, Eval
   const taskIds = [...tasks.keys()];
   return (await Promise.all(names.map(async name => {
     const key = name.slice(0, -'.json'.length);
-    if (!taskIds.some(id => key === id || key.startsWith(`${id}__`))) {
+    const inManifest = taskIds.some(id => key === id || key.startsWith(`${id}__`));
+    if (!inManifest && !isRetiredGlassRunKey(key)) {
       throw new Error('A receipt is outside the development manifest.');
     }
     const path = join(runs, name);
@@ -822,6 +827,10 @@ async function readDevRubricTrials(root: string, tasks: ReadonlyMap<string, Eval
     assertDevPath(actual);
     if (actual !== path) throw new Error('Expected an ordinary DEV receipt.');
     const record = JSON.parse(await readFile(actual, 'utf8')) as EvalTaskRunRecord;
+    if (!inManifest) {
+      if (isRetiredGlassTaskId(record.taskId) && record.category === 'glass') return [];
+      throw new Error('A receipt is outside the development manifest.');
+    }
     const task = tasks.get(record.taskId);
     if (!task) throw new Error('A receipt is outside the development manifest.');
     if (task.status === 'quarantined') return [];

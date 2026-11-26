@@ -1,10 +1,18 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService } from './service';
 import { decodeImagePacket, encodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
+import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
+import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+
+async function v1Method(program: string) {
+  const definition: GeneralImageMethodDefinition = { schema: 'general-image-method-v1', name: 'Binary test', purpose: 'Local copy', appliesWhen: 'Always', excludes: '', guidance: '', parameters: [], referenceSlots: [], artifact: { kind: 'python', program } };
+  const invocation: GeneralImageMethodInvocation = { parameters: [], referenceBindings: [] };
+  return { definition, invocation, contentDigest: await digestGeneralImageMethodDefinition(definition), invocationDigest: await digestGeneralImageMethodInvocation(invocation) };
+}
 
 let service: GeneralImageWorkerService | null = null;
 afterEach(async () => { await service?.close(); service = null; });
@@ -14,7 +22,7 @@ it('authenticates versioned binary requests and refuses misses or mismatches bef
   const origin = 'http://127.0.0.1:36900';
   service = createGeneralImageWorkerService({ origin, port: 36902, token: 'a'.repeat(64), backend: {
     status: async () => ({ ...candidateFixtureStatus, imageService: null }),
-    propose: async request => generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Local' }),
+    propose: async request => generalImageTestTurn(request, { kind: 'question', question: 'Ready?', options: [] }),
     imageEdit: async () => { throw new Error('No provider calls'); },
   }, runner: { available: async () => true, experiment: run, cancel: async () => {} } });
   await service.listen();
@@ -25,7 +33,8 @@ it('authenticates versioned binary requests and refuses misses or mismatches bef
   const planner: GeneralImageModelRequest = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'binary-task', intentEpoch: 0, role: 'planner', routingPolicyId: candidateFixtureStatus.modelRouting.policyId, routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 1_500_000, planAllowed: true, goal: 'Local edit', assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }], journal: [], previews: [], feedback: '', previousProgram: null, shareEvidence: false, remainingExperiments: 8, remainingInspections: 4, observations: [], userDirections: [], imageServicesAllowed: false, maxImageCostMicros: 0, requirements: [{ id: 'req-1', text: 'Local edit', status: 'open' }], step: 1 };
   const turn = await encodeImagePacket(planner);
   expect((await request('turn', turn.bytes)).status).toBe(200);
-  const execution = { version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0, program: 'def edit(images, context): return images["source"]', assets: [source] };
+  const program = 'def edit(images, context): return images["source"]';
+  const execution = { version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0, program, assets: [source], method: await v1Method(program) };
   const packet = await encodeImagePacket(execution);
   const references = await encodeImagePacket(execution, packet.ids);
   expect((await request('experiment', packet.bytes, 'Bearer invalid')).status).toBe(403);
@@ -55,7 +64,7 @@ it('primes the raster cache via /v1/cache-asset so digest-only binary requests s
   const origin = 'http://127.0.0.1:36900';
   service = createGeneralImageWorkerService({ origin, port: 36903, token: 'a'.repeat(64), backend: {
     status: async () => ({ ...candidateFixtureStatus, imageService: null }),
-    propose: async request => generalImageTestTurn(request, { kind: 'experiment', program: 'def edit(images, context): return images["source"]', explanation: 'Local' }),
+    propose: async request => generalImageTestTurn(request, { kind: 'question', question: 'Ready?', options: [] }),
     imageEdit: async () => { throw new Error('No provider calls'); },
   }, runner: { available: async () => true, experiment: run, cancel: async () => {} } });
   await service.listen();
@@ -85,7 +94,8 @@ it('primes the raster cache via /v1/cache-asset so digest-only binary requests s
   const turn = await encodeImagePacket(planner);
   expect((await fetch('http://127.0.0.1:36903/v1/turn', { method: 'POST', headers: { ...authHeaders, 'Content-Type': IMAGE_PACKET_TYPE }, body: new Blob([turn.bytes as Uint8Array<ArrayBuffer>]) })).status).toBe(200);
 
-  const execution = { version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0, program: 'def edit(images, context): return images["source"]', assets: [source] };
+  const program = 'def edit(images, context): return images["source"]';
+  const execution = { version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0, program, assets: [source], method: await v1Method(program) };
   const referenceOnly = await encodeImagePacket(execution, [primedJson.sourceSha256]);
   const hit = await fetch('http://127.0.0.1:36903/v1/experiment', {
     method: 'POST',

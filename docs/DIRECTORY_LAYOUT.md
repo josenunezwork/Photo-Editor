@@ -105,6 +105,7 @@ src/
         selection/    # color-range and saved-selection proposals, brief bindings, and execution
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
+        sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
       benchmark/      # provider-free task-success fixtures, tasks, predicates, scoreboard schema
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy

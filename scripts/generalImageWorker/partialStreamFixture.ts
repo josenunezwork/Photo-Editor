@@ -38,9 +38,21 @@ export function partialStreamFixture(log: (stage: string) => void, maskAssetId: 
       version: GENERAL_IMAGE_PROTOCOL, workerId: 'partial-stream-fixture', runtime: 'ready', provider: 'openai',
       model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService,
     }),
-    propose: async request => generalImageTestTurn(request, request.role === 'planner'
-      ? { kind: 'image-edit', prompt: PARTIAL_STREAM_GOAL, sourceAssetId: request.assets.find(asset => asset.role === 'source')!.id, maskAssetId, explanation: 'Paint the balloon.', requirementIds: ['req-1'] }
-      : { kind: 'critique', verdict: 'accept', summary: 'Balloon added.', issues: [], metRequirementIds: ['req-1'] }),
+    propose: async request => generalImageTestTurn(request, request.layerProgram?.mode === 'review'
+      ? { kind: 'layer-program-review', findings: [], summary: 'Balloon added.' }
+      : request.layerProgram
+        ? {
+            kind: 'layer-program-plan',
+            intent: [{ id: 'int-1', say: 'Add a red balloon.', layerId: 'l-balloon' }],
+            queries: [],
+            pre: [{ id: 'l-balloon', kind: 'patch', where: { pick: 1 }, source: { generative: { prompt: PARTIAL_STREAM_GOAL, refs: [] } }, detail: 'none' }],
+            reframe: null,
+            post: [],
+            summary: 'Paint the balloon.',
+          }
+        : request.role === 'planner'
+          ? { kind: 'image-edit', prompt: PARTIAL_STREAM_GOAL, sourceAssetId: request.assets.find(asset => asset.role === 'source')!.id, maskAssetId, explanation: 'Paint the balloon.', requirementIds: ['req-1'] }
+          : { kind: 'critique', verdict: 'accept', summary: 'Balloon added.', issues: [], metRequirementIds: ['req-1'] }),
     imageEdit: (request, signal, onPartial) => provider.imageEdit(request, signal, onPartial && (partial => {
       log(`Provider decoded partial ${partial.index}`);
       onPartial(partial);

@@ -14,7 +14,7 @@ import type { CandidateJudgeCall, EvalTaskDefinition, EvalTaskSplit, JudgeCheckV
 // These are the known types below the ledger's provisional contested threshold.
 // Checks absent from the calibration pack also require a second opinion.
 const SINGLE_JUDGE_TYPES = new Set([
-  'badge removal', 'dimensions', 'framing', 'interior realism', 'outside preservation', 'sharpness',
+  'badge removal', 'dimensions', 'framing', 'outside preservation', 'sharpness',
 ]);
 const JUDGE_CACHE_PROTOCOL = 'engine-eval-candidate-v1';
 export const CANDIDATE_JUDGE_POLICY = `${JUDGE_CACHE_PROTOCOL}:${CALIBRATION_MODELS['agy-cli']}+${CODEX_JUDGE_MODEL}`;
@@ -193,7 +193,8 @@ export function createCandidateJudge(root: string, signal: AbortSignal, canary =
       async gemini(visual) {
         if (!preparedGemini) return gemini.judgeVisual(visual, split, onGeminiQuota);
         const answer = await preparedGemini;
-        if (answer?.evidenceKey !== judgeCacheIdentity(visual, '').key) throw new Error('Prepared Gemini verdict differs from the score evidence.');
+        if (answer === null) return gemini.judgeVisual(visual, split, onGeminiQuota);
+        if (answer.evidenceKey !== judgeCacheIdentity(visual, '').key) throw new Error('Prepared Gemini verdict differs from the score evidence.');
         return answer.verdict;
       },
       async sol(visual) {

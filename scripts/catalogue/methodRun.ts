@@ -493,6 +493,35 @@ export async function planMethodFiles(options: MethodRunOptions) {
   };
 }
 
+export async function runRoleProgramMethodFiles(
+  options: Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal'>,
+  dryRun = false,
+) {
+  const { input, destination, existing } = await resolveMethodPaths(options);
+  if (existing) throw new Error('Layer programs require a fresh --out directory.');
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
+  if (invocation.method.artifact.capabilities?.length || invocation.method.artifact.logos?.policy === 'replace') {
+    throw new Error('This layer program mode requires a look with built-in roles and no replacement asset.');
+  }
+  const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
+  const { runRoleProgramCatalogueDirectory } = await import('./roleProgramCatalogue');
+  const program = compileMethodV6ToRoleProgram(invocation.method, {
+    parameters: invocation.parameters,
+    sourceMethodDigest: invocation.methodDigest,
+  });
+  return runRoleProgramCatalogueDirectory({
+    programOrMethod: program,
+    input,
+    outDir: destination,
+    photoNames: options.sources,
+    parameters: invocation.parameters,
+    learnBrandMarks: options.brandMarks !== 'off',
+    signal: options.signal,
+    dryRun,
+    log: console.log,
+  });
+}
+
 export async function runMethodFiles(options: MethodRunOptions) {
   const jobs = methodWorkerCount(options.jobs);
   const workers: readonly MethodWorkerSlot[] = Array.from({ length: jobs }, () =>

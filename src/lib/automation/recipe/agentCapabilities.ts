@@ -160,6 +160,22 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
     cliRoute: 'npm run method -- run --method FILE --in DIR --out NEW_DIR',
   },
   {
+    command: 'compile-layer-program', browserMethod: 'compileLayerProgram(request)',
+    description: 'Compile a role-bound LayerProgram or saved v6 method against caller-normalized straight-alpha sRGB pixels at zero model tokens. Returns the bound LayerProgram, host-derived checks, and any browser-tier degradations without changing any document or contacting a provider.',
+    input: '{ roleProgramJson | methodJson, parameters?, tier?, source: { width, height, rgbaBase64, identity, revision, decoder, orientation, profile: "srgb" } }',
+    producesRunReport: false, recommendedFor: ['zero-token catalogue compilation', 'inspecting role-bound part grounding'], requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json', sideEffect: 'none', transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
+    command: 'run-layer-program', browserMethod: 'runLayerProgram(request)',
+    description: 'Compile and execute a device-local role-bound LayerProgram or saved v6 method on caller-normalized straight-alpha sRGB pixels at zero model tokens. Returns detached PNG bytes with hashes, measurements, and verdict; never mutates the document, writes History, or contacts a provider.',
+    input: '{ roleProgramJson | methodJson, parameters?, tier?, target?, source: { width, height, rgbaBase64, identity, revision, decoder, orientation, profile: "srgb" } }',
+    producesRunReport: false, recommendedFor: ['zero-token local catalogue execution', 'detached layer-program verification'], requiresOpenDocument: false,
+    schemaRef: 'schemas/visible-agent-command.schema.json', sideEffect: 'none', transports: ALL_AGENT_TRANSPORTS,
+    validatesWith: 'npm run automation:validate -- --command ./agent-command.json',
+  },
+  {
     command: 'correct-photo-tone',
     availability: 'reviewed-local',
     browserMethod: 'correctPhotoTone(policy)',

@@ -1,0 +1,238 @@
+import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
+import { renderLocalCutout, renderLocalMaskedTone, type CutoutSkill } from '@/lib/automation/generalImage/operationDeviceSkill';
+import { repairGeneralImageCorner, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
+import type { OperationCorner } from '@/lib/automation/generalImage/operationRegistry';
+import { executeLocalPhotoFrame } from '@/lib/automation/generalImage/localFrameRunner';
+import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
+import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
+import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { fillMatchRing } from './fillSource';
+import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
+
+function readRecord(value: unknown): Readonly<Record<string, unknown>> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Readonly<Record<string, unknown>>
+    : {};
+}
+
+function readNumber(rec: Readonly<Record<string, unknown>>, key: string, fallback: number): number {
+  const v = rec[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+function readRgb(rec: Readonly<Record<string, unknown>>): Rgb | null {
+  if (Array.isArray(rec.targetRgb) && rec.targetRgb.length === 3
+    && rec.targetRgb.every(v => typeof v === 'number' && Number.isFinite(v))) {
+    return [Math.round(rec.targetRgb[0]!), Math.round(rec.targetRgb[1]!), Math.round(rec.targetRgb[2]!)] as const;
+  }
+  if (typeof rec.red === 'number' && typeof rec.green === 'number' && typeof rec.blue === 'number') {
+    return [Math.round(rec.red), Math.round(rec.green), Math.round(rec.blue)] as const;
+  }
+  return null;
+}
+
+function isCorner(value: unknown): value is OperationCorner {
+  return value === 'top-left' || value === 'top-right' || value === 'bottom-left' || value === 'bottom-right';
+}
+
+function ringColorSpan(rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Array): number {
+  const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    if (ring[i]! < 128 || alpha[i]! > 0) continue;
+    const o = i * 4;
+    if (rgbCrop.data[o + 3]! !== 255) continue;
+    rs.push(rgbCrop.data[o]!);
+    gs.push(rgbCrop.data[o + 1]!);
+    bs.push(rgbCrop.data[o + 2]!);
+  }
+  if (rs.length < 16) return 255;
+  rs.sort((a, b) => a - b);
+  gs.sort((a, b) => a - b);
+  bs.sort((a, b) => a - b);
+  const p05 = Math.floor(rs.length * 0.05);
+  const p95 = Math.min(rs.length - 1, Math.floor(rs.length * 0.95));
+  return Math.max(rs[p95]! - rs[p05]!, gs[p95]! - gs[p05]!, bs[p95]! - bs[p05]!);
+}
+
+/**
+ * Wraps each existing typed operation (`GENERAL_IMAGE_OPERATIONS`) as a `Source` plug-in
+ * so today's deterministic device and worker executors run unchanged with byte parity.
+ */
+export const opSourcePlugin: SourcePlugin = Object.freeze({
+  id: 'builtin:op',
+  canHandle(source: Source): boolean {
+    return 'op' in source;
+  },
+  async execute(source: Source, rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Array, ctx: SourceExecutionContext) {
+    if (!('op' in source)) throw new TypeError('opSourcePlugin received a non-op Source.');
+    const params = readRecord(source.params);
+    const { width, height, roi } = rgbCrop;
+
+    switch (source.op) {
+      case 'remove-corner-mark':
+      case 'replace-logo': {
+        const corner = isCorner(params.corner) ? params.corner : null;
+        const sceneRepair = corner ? ctx.sceneModel?.getCornerRepair(corner) ?? null : null;
+        const replacement = source.op === 'replace-logo'
+          ? (ctx.sceneModel?.getReplacementLogo() ?? null)
+          : null;
+        if (sceneRepair) {
+          // Translate full-frame repair box into rgbCrop coordinates so repairGeneralImageCorner
+          // runs on the exact same pixels and produces byte-identical output.
+          const scaleX = (ctx.sceneModel?.source.width ?? width) / sceneRepair.grid.width;
+          const scaleY = (ctx.sceneModel?.source.height ?? height) / sceneRepair.grid.height;
+          const boxX = Math.floor(sceneRepair.box.x * scaleX) - roi.x;
+          const boxY = Math.floor(sceneRepair.box.y * scaleY) - roi.y;
+          const boxW = Math.ceil((sceneRepair.box.x + sceneRepair.box.width) * scaleX) - Math.floor(sceneRepair.box.x * scaleX);
+          const boxH = Math.ceil((sceneRepair.box.y + sceneRepair.box.height) * scaleY) - Math.floor(sceneRepair.box.y * scaleY);
+          const localRepair: GeneralImageCornerRepair = {
+            grid: { width, height },
+            box: {
+              x: Math.max(0, boxX),
+              y: Math.max(0, boxY),
+              width: Math.min(width - Math.max(0, boxX), boxW),
+              height: Math.min(height - Math.max(0, boxY), boxH),
+            },
+            background: sceneRepair.background,
+            replacement,
+          };
+          const repaired = repairGeneralImageCorner({ width, height, data: rgbCrop.data }, localRepair);
+          if (repaired) return { width, height, roi: { ...roi }, data: repaired.data };
+        }
+        if (source.op === 'remove-corner-mark') {
+          return fillMatchRing(rgbCrop, alpha, ring);
+        }
+        throw new SourceUnavailableError('op:replace-logo', 'Replacement logo or corner repair facts are unavailable.');
+      }
+
+      case 'masked-tone': {
+        const exposureMilliEv = readNumber(params, 'exposureMilliEv', 0);
+        const rendered = renderLocalMaskedTone({ width, height, data: rgbCrop.data }, alpha, { width, height }, exposureMilliEv);
+        return { width, height, roi: { ...roi }, data: rendered.data };
+      }
+
+      case 'adjust-tone-colour': {
+        const exposureMilliEv = Math.round(readNumber(params, 'exposureMilliEv', 0));
+        const temperaturePermille = Math.round(readNumber(params, 'temperaturePermille', 0));
+        const tintPermille = Math.round(readNumber(params, 'tintPermille', 0));
+        const saturationPermille = Math.round(readNumber(params, 'saturationPermille', 0));
+        const ops: CreativeAssignmentOperationValueV1[] = [];
+        if (exposureMilliEv !== 0) ops.push({ kind: 'exposure', exposureMilliEv });
+        if (temperaturePermille !== 0 || tintPermille !== 0) {
+          ops.push({ kind: 'temperature', temperaturePermille, tintPermille });
+        }
+        if (saturationPermille !== 0) {
+          ops.push({ kind: 'vibrance', saturationPermille, vibrancePermille: 0 });
+        }
+        const out = applyOperationsPreviewRgba(rgbCrop.data, width, height, ops);
+        return { width, height, roi: { ...roi }, data: out };
+      }
+
+      case 'replace-background': {
+        const mode = params.mode === 'transparent' ? 'transparent' : 'solid';
+        const rgb = readRgb(params) ?? ([255, 255, 255] as const);
+        // `alpha` here is the background matte to replace; subject matte is its complement.
+        const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
+        const sourceAlphaCutout = rgbCrop.data.some((v, idx) => idx % 4 === 3 && v < 255);
+        const framed = executeLocalPhotoFrame({
+          frame: false,
+          square: false,
+          ratio: null,
+          size: null,
+          margin: null,
+          marginPixels: null,
+          background: mode === 'transparent'
+            ? resolveBackgroundColourName('transparent')
+            : { kind: 'solid', rgb, label: '', isWhiteStudio: rgb[0] >= 250 && rgb[1] >= 250 && rgb[2] >= 250 },
+        }, { width, height, data: rgbCrop.data }, ctx.nativeSize ?? { width, height }, {
+          matte: subjectMatte,
+          working: localMethodWorkingSource({ width, height, rgba: rgbCrop.data }),
+          workingAlpha: null,
+          sourceAlphaCutout,
+          refractiveTrimap: false,
+        });
+        if (!framed) {
+          throw new SourceUnavailableError('op:replace-background', 'Background replacement could not frame the subject matte.');
+        }
+        return { width, height, roi: { ...roi }, data: framed.rgba };
+      }
+
+      case 'cutout-background': {
+        const mode = params.mode === 'transparent' ? 'transparent' : 'solid';
+        const rgb = readRgb(params) ?? ([255, 255, 255] as const);
+        const edgeSoftness = readNumber(params, 'edgeSoftness', 1);
+        const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
+        const op: CutoutSkill = {
+          kind: 'cutout-background',
+          parameters: { left: 0, top: 0, right: 10_000, bottom: 10_000, mode, red: rgb[0], green: rgb[1], blue: rgb[2] },
+          variants: [{ edgeSoftness }],
+        };
+        const cutout = renderLocalCutout(
+          { width, height, data: rgbCrop.data },
+          subjectMatte,
+          ctx.nativeSize ?? { width, height },
+          op,
+          { edgeSoftness },
+        );
+        if (!cutout) {
+          throw new SourceUnavailableError('op:cutout-background', 'Cutout background could not render the subject matte.');
+        }
+        return { width, height, roi: { ...roi }, data: cutout.image.data };
+      }
+
+      case 'recolor-surface': {
+        const targetRgb = readRgb(params);
+        if (!targetRgb) throw new TypeError('op:recolor-surface requires red, green, blue or targetRgb.');
+        if (!ctx.runWorkerRecolor) {
+          throw new SourceUnavailableError('op:recolor-surface', 'Paired local worker recolor solver is unavailable.');
+        }
+        const protect = params.protect instanceof Uint8Array ? params.protect : null;
+        return ctx.runWorkerRecolor({
+          rgbCrop,
+          alpha,
+          targetRgb,
+          protect,
+          strength: readNumber(params, 'strength', 1),
+          featherPx: readNumber(params, 'featherPx', 1),
+          protectHardware: params.protectHardware !== false,
+          unmixEdges: params.unmixEdges !== false,
+        });
+      }
+
+      case 'remove-mark': {
+        if (ringColorSpan(rgbCrop, alpha, ring) <= 12) {
+          return fillMatchRing(rgbCrop, alpha, ring);
+        }
+        if (ctx.runWorkerMarkRemoval) {
+          return ctx.runWorkerMarkRemoval({
+            rgbCrop,
+            alpha,
+            ring,
+            inpaintQualified: params.inpaintQualified !== false,
+            ventGuard: params.ventGuard === true,
+          });
+        }
+        throw new SourceUnavailableError('op:remove-mark', 'Paired local worker mark-removal solver is unavailable for textured regions.');
+      }
+
+      case 'ground-composite': {
+        if (!ctx.runWorkerGroundComposite) {
+          throw new SourceUnavailableError('op:ground-composite', 'Paired local worker composite-grounding solver is unavailable.');
+        }
+        return ctx.runWorkerGroundComposite({ rgbCrop, alpha, params: source.params });
+      }
+
+      case 'upscale': {
+        if (!ctx.runUpscale) {
+          throw new SourceUnavailableError('op:upscale', 'Upscale executor is unavailable.');
+        }
+        return ctx.runUpscale(rgbCrop, source.params);
+      }
+
+      case 'frame':
+      case 'straighten':
+        throw new SourceUnavailableError(`op:${source.op}`, `${source.op} is a geometry ReframeSpec executed by the program runner, not a pixel patch Source.`);
+    }
+  },
+});

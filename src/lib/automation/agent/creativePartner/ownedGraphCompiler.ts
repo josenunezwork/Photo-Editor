@@ -1,6 +1,7 @@
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from './orderedOperations';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
+import type { Layer, LayerProgram, NamedPartQuery } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -146,6 +147,18 @@ function mappedStage(
   return nodes;
 }
 
+type AdjustLayer = Extract<Layer, { kind: 'adjust' }>;
+
+function nativeAdjustment(layer: AdjustLayer, id: string): AdjustmentNode {
+  return {
+    id,
+    type: layer.node.type,
+    params: structuredClone(layer.node.params),
+    enabled: layer.node.enabled ?? true,
+    ...(layer.node.opacity === undefined ? {} : { opacity: layer.node.opacity }),
+  };
+}
+
 /**
  * `.codex/cp2-runtime-and-capabilities.md` § 10's S1 row, read off the release registry rather than restated
  * as a literal. Above the
@@ -227,38 +240,80 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     const locals = graph.operations.filter(operation => operation.scope.kind === 'region');
     const localAttempt = input.attemptOrigin === 'local';
     const documentScale = input.documentUnitInstanceIds !== undefined || localAttempt ? Math.max(source.width, source.height) / 1500 : 1;
-    const document = structuredClone(source);
-    document.revision = anchor.revision;
-    if (!ordered && ids.adjustmentLayerId === null) {
-      const globalEffects = mappedStage(globals, ids.globalEffects, false, false, documentScale, input.documentUnitInstanceIds, localAttempt, false);
-      if (!globalEffects) return refused('unsupported');
-      document.layers[0]!.effects = [...document.layers[0]!.effects, ...globalEffects];
-    }
-    const resourcePlan: CreativeAssignmentCompiledV1['resourcePlan'][number][] = [];
-    const proofStages: CreativeAssignmentCompiledV1['proofStages'][number][] = [];
-    const stages = ordered ? creativeAssignmentOperationStagesV1(graph) : [
-      ...(ids.adjustmentLayerId === null ? [] : [{ regionId: null, operations: globals }]),
+    const stageSpecs = ordered ? creativeAssignmentOperationStagesV1(graph) : [
+      ...(ids.adjustmentLayerId === null && !globals.length ? [] : [{ regionId: null, operations: globals }]),
       ...graph.regions.flatMap(region => {
         const operations = locals.filter(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId);
         return operations.length ? [{ regionId: region.regionId, operations }] : [];
       }),
     ];
     const adjustments = adjustmentIds(ids);
-    if (adjustments.length !== stages.length) return refused('ownership-changed');
-    for (const [index, stage] of stages.entries()) {
-      const adjustment = adjustments[index]!;
+    const baseStage = !ordered && ids.adjustmentLayerId === null && globals.length > 0;
+    if (adjustments.length + Number(baseStage) !== stageSpecs.length) return refused('ownership-changed');
+    const parts: NamedPartQuery[] = [];
+    for (const region of graph.regions) {
+      parts.push({ id: region.regionId, query: { kind: 'person-selection', regionKey: region.regionId } });
+    }
+    const adjustmentStages: { targetId: string; regionId: string | null; effects: readonly EffectId[]; layers: readonly AdjustLayer[] }[] = [];
+    for (const [index, stage] of stageSpecs.entries()) {
+      const onBase = baseStage && index === 0;
+      const adjustment = onBase
+        ? { regionId: null, layerId: ids.baseLayerId, effects: ids.globalEffects }
+        : adjustments[index - Number(baseStage)]!;
       if (stage.regionId !== adjustment.regionId) return refused('stale-region');
       const region = graph.regions.find(region => region.regionId === stage.regionId);
-      const localSubjectBackground = region !== undefined && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region);
-      const subjectSafeBlur = localSubjectBackground && region?.provenance === 'local-match';
-      const effects = mappedStage(stage.operations, adjustment.effects, region !== undefined, localSubjectBackground, documentScale, input.documentUnitInstanceIds, localAttempt, subjectSafeBlur);
-      if (!effects) return refused('unsupported');
-      const layer = createAdjustmentLayer({ id: adjustment.layerId, name: source.name, width: source.width, height: source.height, effects });
+      const subjectBackground = region !== undefined && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region);
+      const subjectSafeBlur = subjectBackground && region?.provenance === 'local-match';
+      const nodes = mappedStage(stage.operations, adjustment.effects, region !== undefined, subjectBackground, documentScale, input.documentUnitInstanceIds, localAttempt, subjectSafeBlur);
+      if (!nodes) return refused('unsupported');
+      const layers: AdjustLayer[] = nodes.map((node, nodeIndex) => ({
+        id: adjustment.effects[nodeIndex]!.instanceId,
+        kind: 'adjust',
+        where: { part: region?.regionId ?? 'whole-photo' },
+        ...(graph.protection ? { protect: { part: graph.protection.regionId } } : {}),
+        node: {
+          type: node.type,
+          params: node.params,
+          ...(node.enabled ? {} : { enabled: false }),
+          ...(node.opacity === undefined ? {} : { opacity: node.opacity }),
+        },
+      }));
+      adjustmentStages.push({ targetId: adjustment.layerId, regionId: stage.regionId, effects: adjustment.effects, layers });
+    }
+    const program: LayerProgram & Readonly<{ pre: readonly AdjustLayer[] }> = {
+      programId: 'ask-native-adjustments',
+      sourceSha256: graph.sourceDigest,
+      steerEpoch: anchor.revision,
+      intent: [],
+      queries: parts,
+      pre: adjustmentStages.flatMap(stage => stage.layers),
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+
+    const document = structuredClone(source);
+    document.revision = anchor.revision;
+    const resourcePlan: CreativeAssignmentCompiledV1['resourcePlan'][number][] = [];
+    const proofStages: CreativeAssignmentCompiledV1['proofStages'][number][] = [];
+    let layerOffset = 0;
+    for (const stage of adjustmentStages) {
+      const effects = stage.effects.map((id, index) => {
+        const layer = program.pre[layerOffset + index]!;
+        return nativeAdjustment(layer, id.effectId);
+      });
+      layerOffset += effects.length;
+      // Keep a mask around its stack so partial alpha is applied once, as in the native draft.
+      if (stage.targetId === ids.baseLayerId) {
+        document.layers[0]!.effects = [...document.layers[0]!.effects, ...effects];
+        continue;
+      }
+      const layer = createAdjustmentLayer({ id: stage.targetId, name: source.name, width: source.width, height: source.height, effects });
       document.layers.push(layer);
-      if (region) {
+      if (stage.regionId !== null) {
         layer.hasMask = true;
-        resourcePlan.push({ kind: 'mask-only', targetLayerId: layer.id, regionId: region.regionId });
-        proofStages.push({ regionId: region.regionId, adjustmentLayerId: layer.id });
+        resourcePlan.push({ kind: 'mask-only', targetLayerId: layer.id, regionId: stage.regionId });
+        proofStages.push({ regionId: stage.regionId, adjustmentLayerId: layer.id });
       }
     }
     if (graph.protection !== null && ids.protectionLayerId !== null) {
@@ -277,7 +332,7 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     }
     if (!isCanonicalAgentDocumentAfter(anchor, document)) return refused('invalid-input');
     const affectedLayerIds = ids.adjustmentLayerId === null && !ordered ? [ids.baseLayerId, ...layerIds] : layerIds;
-    return { code: 'compiled', strategy: ids.strategy, proofStages: Object.freeze(proofStages), document, resourcePlan: Object.freeze(resourcePlan), affectedLayerIds: Object.freeze(affectedLayerIds),
+    return { code: 'compiled', strategy: ids.strategy, program, proofStages: Object.freeze(proofStages), document, resourcePlan: Object.freeze(resourcePlan), affectedLayerIds: Object.freeze(affectedLayerIds),
       affectedEffectIds: Object.freeze(effectIds), nativeNodeCount: effectIds.length,
       proofRequirements: Object.freeze(graph.protection !== null ? ['whole-photo-exact', 'preserve-complement', 'protected-reference'] : locals.length > 0 ? ['whole-photo-exact', 'preserve-complement'] : ['whole-photo-exact']) };
   } catch { return refused('invalid-input'); }
@@ -355,6 +410,7 @@ export function creativeAssignmentPreparedGraphsMatchV1(
       if (a.regionId !== b.regionId || !pair(a.effects, b.effects)) return false;
       mapping.set(a.layerId, b.layerId);
     }
+    if (!sameModel(preview.program, committed.program)) return false;
     const normalized = structuredClone(preview.document);
     normalized.activeLayerId = normalized.activeLayerId === null ? null : mapping.get(normalized.activeLayerId) ?? normalized.activeLayerId;
     for (const layer of normalized.layers) {

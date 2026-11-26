@@ -61,6 +61,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Dropping a photo over the app header or Ask now uses the same import path as the canvas, with a window-wide drop hint that clears after dropping or cancelling.
 
 ### Changed
+- **The image engine now runs one unified layer program for every request.** Drafts are keepable on arrival with a clear three-state review verdict (**Ready to keep**, **Have a look before keeping**, or **Partially complete**), non-destructive adjustment layers stay editable after **Keep**, follow-up directions update the active layer program as a diff rather than flattening and starting over, and batch catalogue runs can compile and execute reusable layer programs deterministically.
 - **Ask** can draft an exact square crop with an editable mask, carry a draft to another open photo, and add a contact shadow as a separate editable treatment. Gentle exposure and warmth requests retain their amounts when combined with other edits.
 - The **image engine** shows what it is doing, elapsed time and **Stop**, with spending in **Details**. **Reconnect** keeps your request and reopens Send review so you can confirm sharing again.
 - Engine previews can appear during required photo checks. **Keep** becomes available when those checks pass, even while model review is running. If a measured photo defect sends the draft back for repair, the draft verdict explains what the check found.

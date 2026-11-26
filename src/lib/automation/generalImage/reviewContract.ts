@@ -1,0 +1,1172 @@
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import {
+  GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
+  GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
+  generalImageVerificationMaxCropPairs,
+} from './criticCoverageKernel';
+import type {
+  CandidateLabel,
+  CandidateRankDecision,
+  CandidateRankInput,
+  CandidateRankSummary,
+  Check,
+  CropPair,
+  Doubt,
+  DoubtAbout,
+  DoubtSuggestedFix,
+  Layer,
+  LayerIntent,
+  LayerProgram,
+  NormRect,
+  PixelRect,
+  Primitive,
+  Raster,
+  ReframeSpec,
+  ResolvedMatte,
+  ReviewDraftFn,
+  ReviewOverview,
+  Verdict,
+  VerdictState,
+} from './layerProgramTypes';
+import {
+  NORM_RECT_GRID,
+  REFRAME_LAYER_ID,
+  isDeterministicOnlyProgram,
+  normRectToPixelRect,
+  pixelRectToNormRect,
+} from './measuredVerification';
+
+/** Six-primitive review and calibration vocabulary (§3 / D4). */
+export const REVIEW_PRIMITIVES: readonly Primitive[] = Object.freeze([
+  'edit-effect',
+  'seam',
+  'protected-detail',
+  'surface',
+  'composition',
+  'intent',
+]);
+
+/** Layer kinds tracked for D4 per-(primitive × layer kind) calibration bars. */
+export type ReviewLayerKind =
+  | 'adjust'
+  | 'patch-fill'
+  | 'patch-op'
+  | 'patch-inpaint'
+  | 'patch-asset'
+  | 'patch-generative'
+  | 'reframe-frame'
+  | 'reframe-straighten'
+  | 'reframe-upscale'
+  | 'unknown';
+
+export const REVIEW_LAYER_KINDS: readonly ReviewLayerKind[] = Object.freeze([
+  'adjust',
+  'patch-fill',
+  'patch-op',
+  'patch-inpaint',
+  'patch-asset',
+  'patch-generative',
+  'reframe-frame',
+  'reframe-straighten',
+  'reframe-upscale',
+  'unknown',
+]);
+
+/** Three review prompt arms evaluated by KT4 (D5); `'matched-pairs-control'` is the default. */
+export type ReviewPromptArm = 'matched-pairs-control' | 'matched-pairs-only' | 'four-up-strip';
+export const DEFAULT_REVIEW_PROMPT_ARM: ReviewPromptArm = 'matched-pairs-control';
+
+/** D4 calibration gating thresholds. */
+export const D4_OVERALL_BAR = 0.85;
+export const D4_LAYER_KIND_BAR = 0.75;
+export const D4_FORGED_REAL_MAX_GAP = 0.10;
+export const D4_MIN_OVERALL_SUPPORT = 20;
+export const D4_MIN_KIND_SUPPORT = 5;
+
+/** D3 minimum consensus-pass coverage for three-state `clean` before falling back to binary. */
+export const D3_MIN_CLEAN_COVERAGE = 0.50;
+
+const CONTROL_UNCHANGED_MAX_DELTA = 3;
+const MAX_REVIEW_FINDINGS = 24;
+const MAX_NOTE_LENGTH = 400;
+
+export function isPrimitive(value: unknown): value is Primitive {
+  return typeof value === 'string' && (REVIEW_PRIMITIVES as readonly string[]).includes(value);
+}
+
+/** Classifies a `Layer` into its D4 calibration layer kind. */
+export function layerKindOf(layer: Layer): ReviewLayerKind {
+  if (layer.kind === 'adjust') return 'adjust';
+  if ('fill' in layer.source) return 'patch-fill';
+  if ('op' in layer.source) return 'patch-op';
+  if ('inpaint' in layer.source) return 'patch-inpaint';
+  if ('asset' in layer.source) return 'patch-asset';
+  return 'patch-generative';
+}
+
+/** Classifies a `ReframeSpec` into its D4 calibration layer kind. */
+export function reframeKindOf(reframe: ReframeSpec): ReviewLayerKind {
+  if (reframe.kind === 'frame') return 'reframe-frame';
+  if (reframe.kind === 'straighten') return 'reframe-straighten';
+  return 'reframe-upscale';
+}
+
+/** Builds a `layerId -> ReviewLayerKind` map covering `pre`, `reframe`, and `post`. */
+export function programLayerKindMap(program: LayerProgram): Readonly<Record<string, ReviewLayerKind>> {
+  const map: Record<string, ReviewLayerKind> = {};
+  for (const layer of program.pre) map[layer.id] = layerKindOf(layer);
+  if (program.reframe) map[REFRAME_LAYER_ID] = reframeKindOf(program.reframe);
+  for (const layer of program.post) map[layer.id] = layerKindOf(layer);
+  return Object.freeze(map);
+}
+
+/**
+ * True when visual model review can be skipped because the program is deterministic-only
+ * and every derived check has already been decided deterministically.
+ */
+export function shouldSkipReview(program: LayerProgram, openChecks: readonly Check[]): boolean {
+  if (openChecks.length === 0) return true;
+  return isDeterministicOnlyProgram(program) && openChecks.every(check => check.deterministic);
+}
+
+export interface ReviewCropDescriptor {
+  readonly id: string;
+  readonly layerId: string;
+  readonly reason: CropPair['reason'];
+  readonly normRect: NormRect;
+  readonly roi: CropPair['roi'];
+}
+
+export interface ReviewPromptPayload {
+  readonly arm: ReviewPromptArm;
+  readonly instructions: string;
+  readonly overview: Readonly<{
+    beforeWidth: number;
+    beforeHeight: number;
+    afterWidth: number;
+    afterHeight: number;
+    maxEdge: number;
+  }>;
+  readonly crops: readonly ReviewCropDescriptor[];
+  readonly intent: readonly LayerIntent[];
+  readonly checks: readonly Check[];
+  readonly previewCount: number;
+  readonly schema: Readonly<Record<string, unknown>>;
+}
+
+export interface BuildReviewPromptOptions {
+  readonly arm?: ReviewPromptArm;
+  readonly checks?: readonly Check[];
+  readonly hasReference?: boolean;
+}
+
+function buildReviewResponseSchema(): Readonly<Record<string, unknown>> {
+  const normCoord = { type: 'integer', minimum: 0, maximum: NORM_RECT_GRID };
+  return Object.freeze({
+    type: 'object',
+    additionalProperties: false,
+    required: ['findings'],
+    properties: {
+      findings: {
+        type: 'array',
+        maxItems: MAX_REVIEW_FINDINGS,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
+          properties: {
+            layerId: { type: 'string', minLength: 1, maxLength: 64 },
+            primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
+            about: { type: 'string', enum: ['where', 'what', 'intent'] },
+            result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
+            box: {
+              anyOf: [
+                { type: 'null' },
+                {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['left', 'top', 'right', 'bottom'],
+                  properties: { left: normCoord, top: normCoord, right: normCoord, bottom: normCoord },
+                },
+              ],
+            },
+            preExisting: { type: 'boolean' },
+            matchesControl: { type: 'boolean' },
+            note: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
+          },
+        },
+      },
+    },
+  });
+}
+
+/**
+ * Builds the single-turn review payload for one of the three D5/KT4 arms while enforcing the 10-preview cap.
+ */
+export function buildReviewPromptPayload(
+  overview: ReviewOverview,
+  crops: readonly CropPair[],
+  intent: readonly LayerIntent[],
+  options: BuildReviewPromptOptions = {},
+): ReviewPromptPayload {
+  const arm = options.arm ?? DEFAULT_REVIEW_PROMPT_ARM;
+  const maxPairs = generalImageVerificationMaxCropPairs(Boolean(options.hasReference));
+  const filtered = arm === 'matched-pairs-only'
+    ? crops.filter(crop => crop.reason !== 'control')
+    : crops;
+  const attached = filtered.slice(0, maxPairs);
+  const overviewCount = options.hasReference ? 3 : 2;
+  const previewCount = arm === 'four-up-strip'
+    ? Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + Math.min(4, attached.length))
+    : Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + attached.length * 2);
+
+  const hasControl = attached.some(crop => crop.reason === 'control');
+  const armGuidance = arm === 'matched-pairs-control'
+    ? hasControl
+      ? 'Compare each matched before/after native crop pair against the layer intent. A control pair showing an unchanged area outside the edit is attached: ignore flaws already visible in before or matching the control crop (mark preExisting/matchesControl true rather than reporting them as edit defects).'
+      : 'Compare each matched before/after native crop pair against the layer intent. Ignore flaws already present in the before image (mark preExisting true rather than reporting them as edit defects).'
+    : arm === 'matched-pairs-only'
+      ? 'Compare each matched before/after native crop pair against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.'
+      : 'Inspect the 4-panel native strip alongside the before/after overview against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.';
+
+  const intentLines = intent.map(item => `- [${item.layerId}] ${item.say}`);
+  const cropLines = attached.map(crop =>
+    `- ${crop.id} (layer=${crop.layerId}, reason=${crop.reason}, box=${crop.normRect.left},${crop.normRect.top},${crop.normRect.right},${crop.normRect.bottom})`,
+  );
+  const instructions = [
+    'Single-turn visual review (no inspection calls).',
+    armGuidance,
+    `Primitives: ${REVIEW_PRIMITIVES.join(', ')}.`,
+    'Set about="where" for mask/placement faults, "what" for surface/colour/seam execution faults, or "intent" for missed requests.',
+    ...(intentLines.length > 0 ? ['Layer intent:', ...intentLines] : []),
+    ...(cropLines.length > 0 ? ['Attached native crops:', ...cropLines] : []),
+  ].join('\n');
+
+  return Object.freeze({
+    arm,
+    instructions,
+    overview: Object.freeze({
+      beforeWidth: overview.before.width,
+      beforeHeight: overview.before.height,
+      afterWidth: overview.after.width,
+      afterHeight: overview.after.height,
+      maxEdge: Math.min(overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE),
+    }),
+    crops: Object.freeze(attached.map(crop => Object.freeze({
+      id: crop.id,
+      layerId: crop.layerId,
+      reason: crop.reason,
+      normRect: crop.normRect,
+      roi: crop.roi,
+    }))),
+    intent: Object.freeze([...intent]),
+    checks: Object.freeze([...(options.checks ?? [])]),
+    previewCount,
+    schema: buildReviewResponseSchema(),
+  });
+}
+
+export interface ReviewModelFinding {
+  readonly layerId: string;
+  readonly primitive: Primitive;
+  readonly about: DoubtAbout;
+  readonly result: 'pass' | 'fail' | 'unclear';
+  readonly box: NormRect | null;
+  readonly preExisting: boolean;
+  readonly matchesControl: boolean;
+  readonly note: string;
+}
+
+function parseNormRect(value: unknown): NormRect | null {
+  const raw = readExactDataRecord(value, { required: ['left', 'top', 'right', 'bottom'] });
+  if (!raw) return null;
+  const { left, top, right, bottom } = raw;
+  if (
+    typeof left !== 'number' || typeof top !== 'number' || typeof right !== 'number' || typeof bottom !== 'number'
+    || ![left, top, right, bottom].every(Number.isSafeInteger)
+    || left < 0 || top < 0 || right > NORM_RECT_GRID || bottom > NORM_RECT_GRID
+    || left >= right || top >= bottom
+  ) {
+    return null;
+  }
+  return Object.freeze({ left, top, right, bottom });
+}
+
+/** Strictly parses a single-turn model review response; returns `null` on any schema violation (fail-closed). */
+export function parseReviewModelResponse(
+  value: unknown,
+  allowedLayerIds?: readonly string[],
+): readonly ReviewModelFinding[] | null {
+  const envelope = readExactDataRecord(value, { required: ['findings'] });
+  if (!envelope) return null;
+  const rows = readDenseDataArray(envelope.findings, MAX_REVIEW_FINDINGS);
+  if (!rows) return null;
+  const allowedSet = allowedLayerIds ? new Set(allowedLayerIds) : null;
+  const parsed: ReviewModelFinding[] = [];
+  for (const entry of rows) {
+    const row = readExactDataRecord(entry, {
+      required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
+    });
+    if (!row) return null;
+    if (
+      typeof row.layerId !== 'string' || !row.layerId.trim() || row.layerId.length > 64
+      || (allowedSet && !allowedSet.has(row.layerId))
+      || !isPrimitive(row.primitive)
+      || (row.about !== 'where' && row.about !== 'what' && row.about !== 'intent')
+      || (row.result !== 'pass' && row.result !== 'fail' && row.result !== 'unclear')
+      || typeof row.preExisting !== 'boolean'
+      || typeof row.matchesControl !== 'boolean'
+      || typeof row.note !== 'string' || !row.note.trim() || row.note.length > MAX_NOTE_LENGTH
+    ) {
+      return null;
+    }
+    const box = row.box === null ? null : parseNormRect(row.box);
+    if (row.box !== null && !box) return null;
+    parsed.push(Object.freeze({
+      layerId: row.layerId.trim(),
+      primitive: row.primitive,
+      about: row.about,
+      result: row.result,
+      box,
+      preExisting: row.preExisting,
+      matchesControl: row.matchesControl,
+      note: row.note.trim(),
+    }));
+  }
+  return Object.freeze(parsed);
+}
+
+export type ControlSubtractionReason =
+  | 'model-preexisting'
+  | 'matches-control'
+  | 'unchanged-box'
+  | 'inside-control-crop';
+
+export interface ControlSubtractionResult {
+  readonly kept: readonly ReviewModelFinding[];
+  readonly dropped: readonly Readonly<{ finding: ReviewModelFinding; reason: ControlSubtractionReason }>[];
+}
+
+function normRectInside(inner: NormRect, outer: NormRect): boolean {
+  return inner.left >= outer.left && inner.top >= outer.top && inner.right <= outer.right && inner.bottom <= outer.bottom;
+}
+
+function maxPixelDeltaInBox(before: Raster, after: Raster, box: NormRect): number | null {
+  if (before.width !== after.width || before.height !== after.height) return null;
+  const pixelBox = normRectToPixelRect(box, before.width, before.height);
+  if (pixelBox.width < 1 || pixelBox.height < 1) return null;
+  let maxDelta = 0;
+  for (let y = pixelBox.y; y < pixelBox.y + pixelBox.height; y += 1) {
+    const row = y * before.width;
+    for (let x = pixelBox.x; x < pixelBox.x + pixelBox.width; x += 1) {
+      const o = (row + x) * 4;
+      const d = Math.max(
+        Math.abs(before.data[o]! - after.data[o]!),
+        Math.abs(before.data[o + 1]! - after.data[o + 1]!),
+        Math.abs(before.data[o + 2]! - after.data[o + 2]!),
+        Math.abs(before.data[o + 3]! - after.data[o + 3]!),
+      );
+      if (d > maxDelta) maxDelta = d;
+    }
+  }
+  return maxDelta;
+}
+
+/**
+ * Drops pre-existing photo flaws from reviewer findings (D5 control subtraction).
+ * Never drops `'edit-effect'` or `'intent'` failures because an unchanged region is a valid missed-edit defect.
+ */
+export function subtractControlFlaws(
+  findings: readonly ReviewModelFinding[],
+  input: Readonly<{ before?: Raster; after?: Raster; crops: readonly CropPair[] }>,
+): ControlSubtractionResult {
+  const controlCrops = input.crops.filter(crop => crop.reason === 'control');
+  const kept: ReviewModelFinding[] = [];
+  const dropped: { finding: ReviewModelFinding; reason: ControlSubtractionReason }[] = [];
+
+  for (const finding of findings) {
+    if (finding.result === 'pass') {
+      kept.push(finding);
+      continue;
+    }
+    const canBePreExisting = finding.primitive !== 'edit-effect' && finding.primitive !== 'intent';
+    if (canBePreExisting && finding.preExisting) {
+      dropped.push(Object.freeze({ finding, reason: 'model-preexisting' as const }));
+      continue;
+    }
+    if (canBePreExisting && finding.matchesControl) {
+      dropped.push(Object.freeze({ finding, reason: 'matches-control' as const }));
+      continue;
+    }
+    if (canBePreExisting && finding.box) {
+      if (controlCrops.some(crop => normRectInside(finding.box!, crop.normRect))) {
+        dropped.push(Object.freeze({ finding, reason: 'inside-control-crop' as const }));
+        continue;
+      }
+      if (input.before && input.after) {
+        const maxDelta = maxPixelDeltaInBox(input.before, input.after, finding.box);
+        if (maxDelta !== null && maxDelta <= CONTROL_UNCHANGED_MAX_DELTA) {
+          dropped.push(Object.freeze({ finding, reason: 'unchanged-box' as const }));
+          continue;
+        }
+      }
+    }
+    kept.push(finding);
+  }
+
+  return Object.freeze({ kept: Object.freeze(kept), dropped: Object.freeze(dropped) });
+}
+
+/** Precision/recall calibration record for one primitive or `(primitive × layerKind)` cell (D4). */
+export interface PrimitiveCalibrationMetrics {
+  readonly precision: number;
+  readonly recall: number;
+  readonly support: number;
+  /** Optional real-only vs forged-only metrics to enforce D4's >10 pp disagreement reverse rule. */
+  readonly realPrecision?: number;
+  readonly realRecall?: number;
+  readonly realSupport?: number;
+  readonly forgedPrecision?: number;
+  readonly forgedRecall?: number;
+}
+
+export interface PrimitiveCalibrationTable {
+  readonly overall: Readonly<Partial<Record<Primitive, PrimitiveCalibrationMetrics>>>;
+  readonly byLayerKind: Readonly<Partial<Record<ReviewLayerKind, Readonly<Partial<Record<Primitive, PrimitiveCalibrationMetrics>>>>>>;
+  /** Share of consensus-pass drafts marked `clean`; if below `D3_MIN_CLEAN_COVERAGE` (0.50), D3 reverses to binary. */
+  readonly cleanCoverageRate?: number;
+}
+
+/** Fail-closed default calibration table (all review primitives advisory until KT4 populates proven cells). */
+export const EMPTY_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Object.freeze({
+  overall: Object.freeze({}),
+  byLayerKind: Object.freeze({}),
+});
+
+/**
+ * Archived two-family consensus calibration over 217 unique DEV drafts (1,578 Sol + Gemini rejudges,
+ * real consensus labels only per KT0). Only `surface × patch-generative` clears both D4 bars
+ * (overall >= 85% P/R and kind >= 75% P/R); all other cells remain advisory until KT4 live replay.
+ */
+export const ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Object.freeze({
+  overall: Object.freeze({
+    'edit-effect': Object.freeze({ precision: 8 / 16, recall: 8 / 8, support: 48, realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48 }),
+    seam: Object.freeze({ precision: 15 / 18, recall: 15 / 15, support: 32, realPrecision: 15 / 18, realRecall: 15 / 15, realSupport: 32 }),
+    'protected-detail': Object.freeze({ precision: 56 / 68, recall: 56 / 56, support: 229, realPrecision: 56 / 68, realRecall: 56 / 56, realSupport: 229 }),
+    surface: Object.freeze({ precision: 52 / 55, recall: 52 / 53, support: 61, realPrecision: 52 / 55, realRecall: 52 / 53, realSupport: 61 }),
+  }),
+  byLayerKind: Object.freeze({
+    'patch-inpaint': Object.freeze({
+      'edit-effect': Object.freeze({ precision: 8 / 16, recall: 8 / 8, support: 48, realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48 }),
+      'protected-detail': Object.freeze({ precision: 39 / 47, recall: 39 / 39, support: 92, realPrecision: 39 / 47, realRecall: 39 / 39, realSupport: 92 }),
+      seam: Object.freeze({ precision: 7 / 10, recall: 7 / 7, support: 24, realPrecision: 7 / 10, realRecall: 7 / 7, realSupport: 24 }),
+    }),
+    'patch-generative': Object.freeze({
+      'protected-detail': Object.freeze({ precision: 1 / 2, recall: 1 / 1, support: 50, realPrecision: 1 / 2, realRecall: 1 / 1, realSupport: 50 }),
+      seam: Object.freeze({ precision: 8 / 8, recall: 8 / 8, support: 8, realPrecision: 8 / 8, realRecall: 8 / 8, realSupport: 8 }),
+      surface: Object.freeze({ precision: 45 / 45, recall: 45 / 46, support: 46, realPrecision: 45 / 45, realRecall: 45 / 46, realSupport: 46 }),
+    }),
+    'patch-op': Object.freeze({
+      'protected-detail': Object.freeze({ precision: 10 / 12, recall: 10 / 10, support: 38, realPrecision: 10 / 12, realRecall: 10 / 10, realSupport: 38 }),
+      surface: Object.freeze({ precision: 5 / 8, recall: 5 / 5, support: 13, realPrecision: 5 / 8, realRecall: 5 / 5, realSupport: 13 }),
+    }),
+    'reframe-frame': Object.freeze({
+      'protected-detail': Object.freeze({ precision: 6 / 7, recall: 6 / 6, support: 48, realPrecision: 6 / 7, realRecall: 6 / 6, realSupport: 48 }),
+    }),
+    'reframe-upscale': Object.freeze({
+      surface: Object.freeze({ precision: 2 / 2, recall: 2 / 2, support: 2, realPrecision: 2 / 2, realRecall: 2 / 2, realSupport: 2 }),
+    }),
+  }),
+  cleanCoverageRate: 27 / 33,
+});
+
+/**
+ * KT0 found forged executor ranking diverged from real consensus replay, so D4 gating defaults to real consensus labels
+ * whenever real metrics are supplied alongside forged metrics.
+ */
+export const KT0_REAL_ONLY_GATING = true;
+
+export interface PrimitiveGatingDecision {
+  readonly gating: boolean;
+  readonly usedRealOnly: boolean;
+  readonly reason: string;
+}
+
+function effectiveMetrics(
+  metrics: PrimitiveCalibrationMetrics,
+  preferRealOnly = KT0_REAL_ONLY_GATING,
+): Readonly<{
+  precision: number;
+  recall: number;
+  support: number;
+  usedRealOnly: boolean;
+}> {
+  if (preferRealOnly && metrics.realPrecision !== undefined && metrics.realRecall !== undefined) {
+    return {
+      precision: metrics.realPrecision,
+      recall: metrics.realRecall,
+      support: metrics.realSupport ?? metrics.support,
+      usedRealOnly: true,
+    };
+  }
+  const hasGapCheck = metrics.realPrecision !== undefined
+    && metrics.realRecall !== undefined
+    && metrics.forgedPrecision !== undefined
+    && metrics.forgedRecall !== undefined;
+  if (hasGapCheck) {
+    const precisionGap = Math.abs(metrics.forgedPrecision! - metrics.realPrecision!);
+    const recallGap = Math.abs(metrics.forgedRecall! - metrics.realRecall!);
+    if (precisionGap > D4_FORGED_REAL_MAX_GAP || recallGap > D4_FORGED_REAL_MAX_GAP) {
+      return {
+        precision: metrics.realPrecision!,
+        recall: metrics.realRecall!,
+        support: metrics.realSupport ?? metrics.support,
+        usedRealOnly: true,
+      };
+    }
+  }
+  return {
+    precision: metrics.precision,
+    recall: metrics.recall,
+    support: metrics.support,
+    usedRealOnly: false,
+  };
+}
+
+/**
+ * Evaluates D4 gating eligibility for one `(primitive, layerKind)` pair:
+ * requires >= 85% precision and recall overall AND >= 75% precision and recall for that layer kind.
+ * If forged and real negatives disagree by > 10 points, gates on real labels only.
+ */
+export function isPrimitiveGatingForKind(
+  primitive: Primitive,
+  layerKind: ReviewLayerKind,
+  table: PrimitiveCalibrationTable,
+): PrimitiveGatingDecision {
+  const overallRaw = table.overall[primitive];
+  if (!overallRaw) {
+    return Object.freeze({ gating: false, usedRealOnly: false, reason: `Primitive ${primitive} has no overall calibration.` });
+  }
+  const overall = effectiveMetrics(overallRaw);
+  if (overall.support < D4_MIN_OVERALL_SUPPORT) {
+    return Object.freeze({
+      gating: false,
+      usedRealOnly: overall.usedRealOnly,
+      reason: `Primitive ${primitive} support (${overall.support}) is below ${D4_MIN_OVERALL_SUPPORT}.`,
+    });
+  }
+  if (overall.precision < D4_OVERALL_BAR || overall.recall < D4_OVERALL_BAR) {
+    return Object.freeze({
+      gating: false,
+      usedRealOnly: overall.usedRealOnly,
+      reason: `Primitive ${primitive} overall P=${(overall.precision * 100).toFixed(1)}% R=${(overall.recall * 100).toFixed(1)}% is below 85%.`,
+    });
+  }
+
+  const kindRaw = table.byLayerKind[layerKind]?.[primitive];
+  if (!kindRaw) {
+    return Object.freeze({
+      gating: false,
+      usedRealOnly: overall.usedRealOnly,
+      reason: `Primitive ${primitive} has no calibration for layer kind ${layerKind}.`,
+    });
+  }
+  const kind = effectiveMetrics(kindRaw);
+  const usedRealOnly = overall.usedRealOnly || kind.usedRealOnly;
+  if (kind.support < D4_MIN_KIND_SUPPORT) {
+    return Object.freeze({
+      gating: false,
+      usedRealOnly,
+      reason: `Layer kind ${layerKind}/${primitive} support (${kind.support}) is below ${D4_MIN_KIND_SUPPORT}.`,
+    });
+  }
+  if (kind.precision < D4_LAYER_KIND_BAR || kind.recall < D4_LAYER_KIND_BAR) {
+    return Object.freeze({
+      gating: false,
+      usedRealOnly,
+      reason: `Layer kind ${layerKind}/${primitive} P=${(kind.precision * 100).toFixed(1)}% R=${(kind.recall * 100).toFixed(1)}% is below 75%.`,
+    });
+  }
+
+  return Object.freeze({
+    gating: true,
+    usedRealOnly,
+    reason: `Cleared D4 bars (${layerKind}/${primitive}).`,
+  });
+}
+
+/** Converts non-passing reviewer findings into calibration-gated `Doubt` entries. */
+export function reviewFindingsToDoubts(
+  findings: readonly ReviewModelFinding[],
+  layerKinds: Readonly<Record<string, ReviewLayerKind>>,
+  calibration: PrimitiveCalibrationTable,
+): readonly Doubt[] {
+  const doubts: Doubt[] = [];
+  for (const finding of findings) {
+    if (finding.result === 'pass') continue;
+    const layerKind = layerKinds[finding.layerId] ?? 'unknown';
+    const decision = finding.result === 'fail'
+      ? isPrimitiveGatingForKind(finding.primitive, layerKind, calibration)
+      : { gating: false, usedRealOnly: false, reason: 'Unclear findings advise rather than gate.' };
+    doubts.push(Object.freeze({
+      layerId: finding.layerId,
+      primitive: finding.primitive,
+      about: finding.about,
+      box: finding.box,
+      from: 'review' as const,
+      gating: decision.gating,
+      note: finding.note,
+    }));
+  }
+  return Object.freeze(doubts);
+}
+
+/**
+ * Synthesizes the internal three-state D3 `Verdict` (`clean` | `look` | `partial`) from measured and reviewer doubts.
+ * When `binaryFallback` is enabled (D3 reverse condition: `clean` coverage < 50% of consensus passes),
+ * advisory-only doubts do not block `clean`.
+ */
+export function synthesizeVerdict(input: Readonly<{
+  measuredDoubts: readonly Doubt[];
+  reviewDoubts: readonly Doubt[];
+  cannotMeet?: boolean;
+  calibration?: PrimitiveCalibrationTable;
+  binaryFallback?: boolean;
+}>): Verdict {
+  const allDoubts = Object.freeze([...input.measuredDoubts, ...input.reviewDoubts]);
+  if (input.cannotMeet) {
+    return Object.freeze({ state: 'partial' as const, doubts: allDoubts });
+  }
+  const useBinary = input.binaryFallback
+    ?? (input.calibration?.cleanCoverageRate !== undefined && input.calibration.cleanCoverageRate < D3_MIN_CLEAN_COVERAGE);
+  if (useBinary) {
+    const hasGating = allDoubts.some(doubt => doubt.gating);
+    return Object.freeze({
+      state: hasGating ? ('partial' as const) : ('clean' as const),
+      doubts: allDoubts,
+    });
+  }
+  const state: VerdictState = allDoubts.length === 0 ? 'clean' : 'look';
+  return Object.freeze({ state, doubts: allDoubts });
+}
+
+/** Maps the internal three-state `Verdict` to the unchanged external Ready / CLI exit-code contract (D3). */
+export function verdictToExternalOutcome(
+  verdict: Verdict,
+): Readonly<{ phase: 'ready' | 'keepable-with-doubts' | 'partial'; exitCode: 0 | 2 }> {
+  if (verdict.state === 'clean') return Object.freeze({ phase: 'ready' as const, exitCode: 0 as const });
+  if (verdict.state === 'partial') return Object.freeze({ phase: 'partial' as const, exitCode: 2 as const });
+  return Object.freeze({ phase: 'keepable-with-doubts' as const, exitCode: 2 as const });
+}
+
+export type ReviewModelTransport = (payload: ReviewPromptPayload) => Promise<unknown>;
+
+export interface ReviewDraftOptions {
+  readonly arm?: ReviewPromptArm;
+  readonly checks?: readonly Check[];
+  readonly measuredDoubts?: readonly Doubt[];
+  readonly layerKinds?: Readonly<Record<string, ReviewLayerKind>>;
+  readonly calibration?: PrimitiveCalibrationTable;
+  readonly hasReference?: boolean;
+  readonly cannotMeet?: boolean;
+  readonly binaryFallback?: boolean;
+}
+
+/**
+ * Runs one stateless single-turn review over `overview`, `crops`, and `intent` through the supplied `transport`,
+ * applies strict schema parsing, control subtraction (D5), D4 calibration gating, and D3 verdict synthesis.
+ */
+export async function reviewDraft(
+  overview: ReviewOverview,
+  crops: readonly CropPair[],
+  intent: readonly LayerIntent[],
+  transport: ReviewModelTransport,
+  options: ReviewDraftOptions = {},
+): Promise<Verdict> {
+  const measuredDoubts = options.measuredDoubts ?? [];
+  const layerKinds = options.layerKinds ?? {};
+  const calibration = options.calibration ?? EMPTY_PRIMITIVE_CALIBRATION;
+  const payload = buildReviewPromptPayload(overview, crops, intent, {
+    arm: options.arm,
+    checks: options.checks,
+    hasReference: options.hasReference,
+  });
+
+  const allowedLayerIds = [
+    ...new Set([
+      ...intent.map(entry => entry.layerId),
+      ...crops.map(crop => crop.layerId),
+      ...(options.checks ?? []).map(check => check.layerId),
+    ]),
+  ];
+
+  let rawResponse: unknown;
+  try {
+    rawResponse = await transport(payload);
+  } catch {
+    return synthesizeVerdict({
+      measuredDoubts,
+      reviewDoubts: Object.freeze([{
+        layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
+        primitive: 'intent',
+        about: 'intent',
+        box: null,
+        from: 'review',
+        gating: false,
+        note: 'Visual review could not complete; inspect the draft before keeping.',
+      }]),
+      cannotMeet: options.cannotMeet,
+      calibration,
+      binaryFallback: options.binaryFallback,
+    });
+  }
+
+  const parsed = parseReviewModelResponse(rawResponse, allowedLayerIds.length > 0 ? allowedLayerIds : undefined);
+  if (!parsed) {
+    return synthesizeVerdict({
+      measuredDoubts,
+      reviewDoubts: Object.freeze([{
+        layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
+        primitive: 'intent',
+        about: 'intent',
+        box: null,
+        from: 'review',
+        gating: false,
+        note: 'Visual review returned an invalid response; inspect the draft before keeping.',
+      }]),
+      cannotMeet: options.cannotMeet,
+      calibration,
+      binaryFallback: options.binaryFallback,
+    });
+  }
+
+  const subtracted = payload.arm === 'matched-pairs-control'
+    ? subtractControlFlaws(parsed, { before: overview.before, after: overview.after, crops })
+    : { kept: parsed, dropped: [] };
+
+  const reviewDoubts = reviewFindingsToDoubts(subtracted.kept, layerKinds, calibration);
+  return synthesizeVerdict({
+    measuredDoubts,
+    reviewDoubts,
+    cannotMeet: options.cannotMeet,
+    calibration,
+    binaryFallback: options.binaryFallback,
+  });
+}
+
+/** Creates a §3 `ReviewDraftFn` bound to a model transport and calibration/arm options. */
+export function createReviewer(
+  transport: ReviewModelTransport,
+  options: ReviewDraftOptions = {},
+): ReviewDraftFn {
+  return (overview, crops, intent) => reviewDraft(overview, crops, intent, transport, options);
+}
+
+// ── Single-call contact-sheet candidate ranking & concrete `'look'` fixes ──
+
+export const CANDIDATE_LABELS: readonly CandidateLabel[] = Object.freeze(['A', 'B', 'C', 'D']);
+
+const CONTACT_TILE_MAX_EDGE = 384;
+const CONTACT_BORDER_PX = 8;
+const CONTACT_BADGE_PAD = 4;
+
+/** Maximum native 1:1 edge of a 3×2 candidate contact sheet (shared by sheet builder, client, and worker protocol). */
+export const CANDIDATE_CONTACT_SHEET_MAX_EDGE = 3 * CONTACT_TILE_MAX_EDGE + 4 * CONTACT_BORDER_PX;
+
+// Minimal 5x7 uppercase glyphs for tile badges (`BEFORE`, `A`, `B`, `C`, `D`).
+const SHEET_GLYPHS: Readonly<Record<string, readonly string[]>> = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+};
+
+function drawSheetBadge(
+  data: Uint8Array,
+  sheetW: number,
+  sheetH: number,
+  x0: number,
+  y0: number,
+  text: string,
+): void {
+  const scale = 2;
+  const charW = 6 * scale;
+  const textW = Math.max(1, text.length * charW - scale);
+  const textH = 7 * scale;
+  const bgW = textW + CONTACT_BADGE_PAD * 2;
+  const bgH = textH + CONTACT_BADGE_PAD * 2;
+  for (let y = y0; y < Math.min(sheetH, y0 + bgH); y += 1) {
+    for (let x = x0; x < Math.min(sheetW, x0 + bgW); x += 1) {
+      const o = (y * sheetW + x) * 4;
+      data[o] = 18;
+      data[o + 1] = 22;
+      data[o + 2] = 28;
+      data[o + 3] = 255;
+    }
+  }
+  for (let ci = 0; ci < text.length; ci += 1) {
+    const glyph = SHEET_GLYPHS[text[ci]!] ?? null;
+    if (!glyph) continue;
+    const gx = x0 + CONTACT_BADGE_PAD + ci * charW;
+    const gy = y0 + CONTACT_BADGE_PAD;
+    for (let ry = 0; ry < 7; ry += 1) {
+      const row = glyph[ry]!;
+      for (let rx = 0; rx < 5; rx += 1) {
+        if (row[rx] !== '1') continue;
+        for (let sy = 0; sy < scale; sy += 1) {
+          for (let sx = 0; sx < scale; sx += 1) {
+            const px = gx + rx * scale + sx;
+            const py = gy + ry * scale + sy;
+            if (px < 0 || py < 0 || px >= sheetW || py >= sheetH) continue;
+            const o = (py * sheetW + px) * 4;
+            data[o] = 248;
+            data[o + 1] = 250;
+            data[o + 2] = 252;
+            data[o + 3] = 255;
+          }
+        }
+      }
+    }
+  }
+}
+
+function selectPeakDisagreementCrop(
+  before: Raster,
+  candidates: readonly Raster[],
+  matte: ResolvedMatte,
+  tileMaxEdge: number,
+): PixelRect {
+  const { width, height } = before;
+  const pad = 20;
+  const baseX0 = Math.max(0, matte.roi.x - pad);
+  const baseY0 = Math.max(0, matte.roi.y - pad);
+  const baseX1 = Math.min(width, matte.roi.x + matte.roi.width + pad);
+  const baseY1 = Math.min(height, matte.roi.y + matte.roi.height + pad);
+  const baseW = Math.max(1, baseX1 - baseX0);
+  const baseH = Math.max(1, baseY1 - baseY0);
+  if (baseW <= tileMaxEdge && baseH <= tileMaxEdge) {
+    return Object.freeze({ x: baseX0, y: baseY0, width: baseW, height: baseH });
+  }
+
+  // Find the highest-density disagreement window on a coarse grid so perimeter differences
+  // (e.g. lock bezel, bevel highlight, base seam) lock onto the real hotspot rather than averaging to an empty center.
+  const winW = Math.min(tileMaxEdge, width);
+  const winH = Math.min(tileMaxEdge, height);
+  const cell = 16;
+  const gw = Math.max(1, Math.ceil(baseW / cell));
+  const gh = Math.max(1, Math.ceil(baseH / cell));
+  const grid = new Float64Array(gw * gh);
+  let totalWeight = 0;
+
+  for (let gy = 0; gy < gh; gy += 1) {
+    const py0 = baseY0 + gy * cell;
+    const py1 = Math.min(baseY1, py0 + cell);
+    for (let gx = 0; gx < gw; gx += 1) {
+      const px0 = baseX0 + gx * cell;
+      const px1 = Math.min(baseX1, px0 + cell);
+      let cellSum = 0;
+      for (let y = py0; y < py1; y += 2) {
+        for (let x = px0; x < px1; x += 2) {
+          const o = (y * width + x) * 4;
+          let maxDiff = 0;
+          for (let i = 0; i < candidates.length; i += 1) {
+            const ci = candidates[i]!;
+            for (let j = i + 1; j < candidates.length; j += 1) {
+              const cj = candidates[j]!;
+              const d = Math.abs(ci.data[o]! - cj.data[o]!) + Math.abs(ci.data[o + 1]! - cj.data[o + 1]!) + Math.abs(ci.data[o + 2]! - cj.data[o + 2]!);
+              if (d > maxDiff) maxDiff = d;
+            }
+          }
+          if (maxDiff > 6) cellSum += maxDiff;
+        }
+      }
+      grid[gy * gw + gx] = cellSum;
+      totalWeight += cellSum;
+    }
+  }
+
+  if (totalWeight <= 0) {
+    const cx = Math.round((baseX0 + baseX1) / 2);
+    const cy = Math.round((baseY0 + baseY1) / 2);
+    return Object.freeze({
+      x: Math.max(0, Math.min(width - winW, cx - Math.floor(winW / 2))),
+      y: Math.max(0, Math.min(height - winH, cy - Math.floor(winH / 2))),
+      width: winW,
+      height: winH,
+    });
+  }
+
+  // 2D integral image over the coarse disagreement grid to locate the exact peak window in O(gw * gh).
+  const stride = gw + 1;
+  const integral = new Float64Array((gw + 1) * (gh + 1));
+  for (let y = 0; y < gh; y += 1) {
+    let rowSum = 0;
+    for (let x = 0; x < gw; x += 1) {
+      rowSum += grid[y * gw + x]!;
+      integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1]! + rowSum;
+    }
+  }
+  const spanX = Math.max(1, Math.min(gw, Math.round(winW / cell)));
+  const spanY = Math.max(1, Math.min(gh, Math.round(winH / cell)));
+  let bestSum = -1;
+  let bestGx = 0;
+  let bestGy = 0;
+  for (let gy = 0; gy <= gh - spanY; gy += 1) {
+    for (let gx = 0; gx <= gw - spanX; gx += 1) {
+      const s = integral[(gy + spanY) * stride + gx + spanX]!
+        - integral[gy * stride + gx + spanX]!
+        - integral[(gy + spanY) * stride + gx]!
+        + integral[gy * stride + gx]!;
+      if (s > bestSum) {
+        bestSum = s;
+        bestGx = gx;
+        bestGy = gy;
+      }
+    }
+  }
+
+  const x = Math.max(0, Math.min(width - winW, baseX0 + bestGx * cell));
+  const y = Math.max(0, Math.min(height - winH, baseY0 + bestGy * cell));
+  return Object.freeze({ x, y, width: winW, height: winH });
+}
+
+export interface ContactSheetTile {
+  readonly label: 'BEFORE' | CandidateLabel;
+  readonly candidateId: string | null;
+  readonly rect: PixelRect;
+}
+
+export interface CandidateContactSheetResult {
+  readonly sheet: Raster;
+  readonly cropRoi: PixelRect;
+  readonly cropNormRect: NormRect;
+  readonly tiles: readonly ContactSheetTile[];
+}
+
+/**
+ * Renders ONE native-crop contact sheet containing `BEFORE` plus 2–4 labeled candidates (`A`–`D`)
+ * centered on their peak disagreement window so the reviewer ranks all candidates in one single call.
+ */
+export function buildCandidateContactSheet(input: Readonly<{
+  before: Raster;
+  matte: ResolvedMatte;
+  candidates: readonly Readonly<{ id: string; label: CandidateLabel; raster: Raster }>[];
+  tileMaxEdge?: number;
+}>): CandidateContactSheetResult {
+  const limited = input.candidates.slice(0, CANDIDATE_LABELS.length);
+  const tileCap = Math.max(64, Math.min(CONTACT_TILE_MAX_EDGE, Math.floor(input.tileMaxEdge ?? CONTACT_TILE_MAX_EDGE)));
+  const cropRoi = selectPeakDisagreementCrop(
+    input.before,
+    limited.map(c => c.raster),
+    input.matte,
+    tileCap,
+  );
+  const tileW = cropRoi.width;
+  const tileH = cropRoi.height;
+  const entries: readonly { readonly label: 'BEFORE' | CandidateLabel; readonly candidateId: string | null; readonly raster: Raster }[] = [
+    { label: 'BEFORE', candidateId: null, raster: input.before },
+    ...limited.map(c => ({ label: c.label, candidateId: c.id, raster: c.raster })),
+  ];
+  const cols = entries.length <= 3 ? entries.length : 3;
+  const rows = Math.ceil(entries.length / cols);
+  const sheetW = cols * tileW + (cols + 1) * CONTACT_BORDER_PX;
+  const sheetH = rows * tileH + (rows + 1) * CONTACT_BORDER_PX;
+  const data = new Uint8Array(sheetW * sheetH * 4);
+  for (let i = 0; i < sheetW * sheetH; i += 1) {
+    const o = i * 4;
+    data[o] = 28;
+    data[o + 1] = 31;
+    data[o + 2] = 36;
+    data[o + 3] = 255;
+  }
+
+  const tiles: ContactSheetTile[] = [];
+  for (let idx = 0; idx < entries.length; idx += 1) {
+    const entry = entries[idx]!;
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const dstX = CONTACT_BORDER_PX + col * (tileW + CONTACT_BORDER_PX);
+    const dstY = CONTACT_BORDER_PX + row * (tileH + CONTACT_BORDER_PX);
+    const rowBytes = tileW * 4;
+    for (let ty = 0; ty < tileH; ty += 1) {
+      const srcOff = ((cropRoi.y + ty) * entry.raster.width + cropRoi.x) * 4;
+      const dstOff = ((dstY + ty) * sheetW + dstX) * 4;
+      data.set(entry.raster.data.subarray(srcOff, srcOff + rowBytes), dstOff);
+    }
+    drawSheetBadge(data, sheetW, sheetH, dstX + 4, dstY + 4, entry.label);
+    tiles.push(Object.freeze({
+      label: entry.label,
+      candidateId: entry.candidateId,
+      rect: Object.freeze({ x: dstX, y: dstY, width: tileW, height: tileH }),
+    }));
+  }
+
+  return Object.freeze({
+    sheet: Object.freeze({ width: sheetW, height: sheetH, data }),
+    cropRoi,
+    cropNormRect: pixelRectToNormRect(cropRoi, input.before.width, input.before.height),
+    tiles: Object.freeze(tiles),
+  });
+}
+
+export interface CandidateRankPromptPayload {
+  readonly instructions: string;
+  readonly layerId: string;
+  readonly intent: string;
+  readonly cropNormRect: NormRect;
+  readonly candidates: readonly CandidateRankSummary[];
+  readonly previewCount: 1;
+  readonly schema: Readonly<Record<string, unknown>>;
+}
+
+export const CANDIDATE_CONTACT_SHEET_ID = 'layer-candidate-contact-sheet';
+
+export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
+  const normCoord = { type: 'integer', minimum: 0, maximum: NORM_RECT_GRID };
+  return Object.freeze({
+    type: 'object',
+    additionalProperties: false,
+    required: ['winner', 'ranking', 'reason', 'defectBox'],
+    properties: {
+      winner: { type: 'string', enum: [...labels] },
+      ranking: {
+        type: 'array',
+        minItems: 1,
+        maxItems: labels.length,
+        items: { type: 'string', enum: [...labels] },
+      },
+      reason: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
+      defectBox: {
+        anyOf: [
+          { type: 'null' },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['left', 'top', 'right', 'bottom'],
+            properties: { left: normCoord, top: normCoord, right: normCoord, bottom: normCoord },
+          },
+        ],
+      },
+    },
+  });
+}
+
+/** Builds the single-call reviewer payload and strict JSON schema to rank 2–4 candidates on one contact sheet. */
+export function buildCandidateRankPromptPayload(input: CandidateRankInput): CandidateRankPromptPayload {
+  const candidateLines = input.candidates.map(
+    c => `- ${c.label} (${c.sourceKind}, measured=${c.measuredScore.toFixed(3)}): ${c.summary}`,
+  );
+  const instructions = [
+    'Rank the rendered on-device layer candidates shown in the single attached native-crop contact sheet (BEFORE plus labeled tiles A..D).',
+    'Choose the candidate that best fulfills the layer intent with the cleanest edges, fewest speckles/halos, and most natural texture/shading.',
+    `Layer [${input.layerId}] intent: ${input.intent}`,
+    `Crop region (0..10000): ${input.cropNormRect.left},${input.cropNormRect.top},${input.cropNormRect.right},${input.cropNormRect.bottom}`,
+    'Measured $0 candidate summaries:',
+    ...candidateLines,
+    'Return winner (best tile letter), ranking (best to worst), a short reason, and defectBox (0..10000) if even the winner still has a localized flaw.',
+  ].join('\n');
+
+  return Object.freeze({
+    instructions,
+    layerId: input.layerId,
+    intent: input.intent,
+    cropNormRect: input.cropNormRect,
+    candidates: Object.freeze([...input.candidates]),
+    previewCount: 1 as const,
+    schema: candidateRankResponseSchema(input.candidates.map(candidate => candidate.label)),
+  });
+}
+
+/** Fail-closed parser for a single-call contact-sheet candidate ranking response. */
+export function parseCandidateRankResponse(
+  value: unknown,
+  allowedLabels: readonly CandidateLabel[],
+): CandidateRankDecision | null {
+  const row = readExactDataRecord(value, { required: ['winner', 'ranking', 'reason', 'defectBox'] });
+  if (!row) return null;
+  const allowedSet = new Set<string>(allowedLabels);
+  if (typeof row.winner !== 'string' || !allowedSet.has(row.winner)) return null;
+  const rawRanking = readDenseDataArray(row.ranking, allowedLabels.length);
+  if (!rawRanking || rawRanking.length === 0) return null;
+  const seen = new Set<string>();
+  const ranking: CandidateLabel[] = [];
+  for (const item of rawRanking) {
+    if (typeof item !== 'string' || !allowedSet.has(item) || seen.has(item)) return null;
+    seen.add(item);
+    ranking.push(item as CandidateLabel);
+  }
+  if (ranking[0] !== row.winner) return null;
+  if (typeof row.reason !== 'string' || !row.reason.trim() || row.reason.length > MAX_NOTE_LENGTH) return null;
+  const defectBox = row.defectBox === null ? null : parseNormRect(row.defectBox);
+  if (row.defectBox !== null && !defectBox) return null;
+  return Object.freeze({
+    winner: row.winner as CandidateLabel,
+    ranking: Object.freeze(ranking),
+    reason: row.reason.trim(),
+    defectBox,
+  });
+}
+
+export type CandidateRankTransport = (
+  payload: CandidateRankPromptPayload,
+  contactSheet: Raster,
+) => Promise<unknown>;
+
+/**
+ * Ranks 2–4 rendered candidates using ONE contact-sheet reviewer call; fails safe to the top measured-score
+ * candidate on any transport error or malformed model reply.
+ */
+export async function rankCandidatesWithReviewer(
+  input: CandidateRankInput,
+  transport: CandidateRankTransport,
+): Promise<Readonly<{ decision: CandidateRankDecision; usedReviewer: boolean }>> {
+  const allowedLabels = input.candidates.map(c => c.label);
+  const byMeasured = [...input.candidates].sort((a, b) => b.measuredScore - a.measuredScore);
+  const fallbackDecision: CandidateRankDecision = Object.freeze({
+    winner: byMeasured[0]!.label,
+    ranking: Object.freeze(byMeasured.map(c => c.label)),
+    reason: 'Selected highest $0 measured-score candidate.',
+    defectBox: null,
+  });
+  if (allowedLabels.length <= 1) {
+    return Object.freeze({ decision: fallbackDecision, usedReviewer: false });
+  }
+  const payload = buildCandidateRankPromptPayload(input);
+  try {
+    const raw = await transport(payload, input.contactSheet);
+    const parsed = parseCandidateRankResponse(raw, allowedLabels);
+    if (parsed) {
+      return Object.freeze({ decision: parsed, usedReviewer: true });
+    }
+  } catch {
+    // Fail safe to measured winner.
+  }
+  return Object.freeze({ decision: fallbackDecision, usedReviewer: false });
+}
+
+/**
+ * Ensures every doubt on a `'look'` verdict carries a concrete, person-choosable `suggestedFix`.
+ * Preserves any existing `suggestedFix` and populates missing ones through `resolveFix`.
+ */
+export function attachConcreteFixesToVerdict(
+  verdict: Verdict,
+  resolveFix: (doubt: Doubt) => DoubtSuggestedFix,
+): Verdict {
+  if (verdict.doubts.length === 0) return verdict;
+  const enriched = verdict.doubts.map(doubt =>
+    doubt.suggestedFix
+      ? doubt
+      : Object.freeze({
+          ...doubt,
+          suggestedFix: resolveFix(doubt),
+        }),
+  );
+  return Object.freeze({
+    ...verdict,
+    doubts: Object.freeze(enriched),
+  });
+}

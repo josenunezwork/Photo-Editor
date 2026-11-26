@@ -14,9 +14,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '5687dac529cd0b731ab602c350afa71867e41b210fd4699051e19b28bf132a88',
   }],
   ['scripts/catalogue/methodRun.ts', {
-    // An explicit source list opts into a bound collection journal. Directory runs keep their qualified outputs and journal format.
+    // Source lists bind collection journals. The opt-in role-program runner leaves ordinary directory runs and their journals intact.
     qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
-    equivalent: '54c9692464b366fda8c835b6896b2913ada6b93881793eea3c2d3b976eb6e8e2',
+    equivalent: '6aa461a73af8d4d04b0f232f017788bf1196ad07f2e6716ed52c304a20b07a90',
   }],
   ['src/lib/export/pngWriter.ts', {
     // The writer comment names the raster finalizer. The encoded bytes are identical.

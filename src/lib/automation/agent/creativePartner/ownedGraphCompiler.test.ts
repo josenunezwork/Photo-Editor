@@ -121,6 +121,14 @@ describe('Creative Partner owned graph compiler', () => {
    */
   it('stacks the area treatment over the global result as one masked adjustment', () => {
     const result = compile(input(true));
+    expect(result.program).toMatchObject({
+      queries: [{ id: 'area', query: { kind: 'person-selection', regionKey: 'area' } }],
+      pre: [
+        { kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure' } },
+        { kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'color-temperature' } },
+        { kind: 'adjust', where: { part: 'area' }, node: { type: 'color-temperature' } },
+      ],
+    });
     expect(result.document.layers[0]!.effects.map(effect => [effect.type, effect.params])).toEqual([
       ['exposure', { exposure: .25, blackLevel: 0 }],
       ['color-temperature', { temperature: .18, tint: 0 }],

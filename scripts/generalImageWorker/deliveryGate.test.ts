@@ -54,17 +54,21 @@ describe('worker delivery identity gate', () => {
     expect(p.instances.filter(instance => instance.kind === 'product')).toHaveLength(12);
     await expect(fixture(text => text === 'mailbox' ? [...twelve, mask(square(8, 48, 48))] : []).cache.prepare(request(), signal)).rejects.toBeInstanceOf(DeliveryGateUnavailableError);
   });
-  it('fails product hue drift inside the mask and passes a change outside every mask', async () => {
+  it('measures product hue without hard-vetoing intentional edits and passes changes outside every mask', async () => {
     const f = fixture(), p = await f.cache.prepare(request(), signal);
-    expect(measured(f.evaluate(p))).toMatchObject({ pass: false, failures: ['product-hue'], measured: ['product-hue'] });
+    const productChange = measured(f.evaluate(p));
+    expect(productChange).toMatchObject({ pass: true, failures: [], measured: ['product-hue'] });
+    expect(productChange.products!.dePixelP95).toBeGreaterThan(5);
     expect(measured(f.evaluate(p, pixels([20, 180, 40], square(8, 0, 0))))).toMatchObject({ pass: true, failures: [] });
   });
-  it('marks a half-covered instance as target, with alpha greater than zero, and protects below half', async () => {
+  it('marks a half-covered instance as target, with alpha greater than zero, and leaves below half as protected telemetry', async () => {
     const f = fixture(), p = await f.cache.prepare(request(), signal), target = square();
     for (let y = 16; y < 40; y++) for (let x = 16; x < 40; x++) target[y * width + x] = x < 28 ? 1 : 0;
     expect(measured(f.evaluate(p, undefined, Buffer.from(target).toString('base64')))).toMatchObject({ pass: true, targetInstanceIds: ['product-0'] });
     target[16 * width + 16] = 0;
-    expect(measured(f.evaluate(p, undefined, Buffer.from(target).toString('base64')))).toMatchObject({ pass: false, targetInstanceIds: [] });
+    const belowHalf = measured(f.evaluate(p, undefined, Buffer.from(target).toString('base64')));
+    expect(belowHalf).toMatchObject({ pass: true, failures: [], targetInstanceIds: [] });
+    expect(belowHalf.measured).toContain('product-hue');
   });
   it('fails an obvious changed person and never exempts a person even when covered by target alpha', async () => {
     const f = fixture(text => text === 'person' ? [mask()] : []), p = await f.cache.prepare(request(), signal);
@@ -254,24 +258,24 @@ describe('worker delivery identity gate', () => {
     expect(rBoth.targetInstanceIds).toEqual([]);
   });
 
-  it('does not veto product-hue for edits wholly inside a sub-target (< 50% of product), while still catching untargeted product drift', async () => {
+  it('measures sub-target product telemetry without vetoing intentional LayerProgram edits', async () => {
     const f = fixture(), p = await f.cache.prepare(request(), signal);
     // Product is 24x24 at (16..39, 16..39) = 576 px; target is an 8x8 patch (~11% < 50%) inside it.
     const subTarget = square(8, 20, 20);
     const subTargetB64 = Buffer.from(subTarget).toString('base64');
 
-    // Edit wholly inside subTarget: product-hue measures only untargeted product pixels and passes.
     const cleanEdit = measured(f.evaluate(p, pixels([20, 180, 40], subTarget), subTargetB64));
     expect(cleanEdit.pass).toBe(true);
     expect(cleanEdit.failures).toEqual([]);
     expect(cleanEdit.measured).toContain('product-hue');
+    expect(cleanEdit.products!.dePixelP95).toBeLessThan(5);
 
-    // Drift on the untargeted part of the same product still fails product-hue.
     const drifted = square(8, 20, 20);
     for (let y = 32; y < 39; y++) for (let x = 32; x < 39; x++) drifted[y * width + x] = 255;
     const driftedEdit = measured(f.evaluate(p, pixels([20, 180, 40], drifted), subTargetB64));
-    expect(driftedEdit.pass).toBe(false);
-    expect(driftedEdit.failures).toContain('product-hue');
+    expect(driftedEdit.pass).toBe(true);
+    expect(driftedEdit.failures).toEqual([]);
+    expect(driftedEdit.products!.dePixelP95).toBeGreaterThan(5);
   });
 
   it('passes product-hue when editing non-person pixels of a product that overlaps a person, while still failing if the person changes', async () => {
@@ -303,7 +307,7 @@ describe('worker delivery identity gate', () => {
     expect(damaged.failures).toContain('person-identity');
   });
 
-  it('passes whole-photo background isolation of an occluded neutral product through deliveryGate while still vetoing tinted or shifted products', async () => {
+  it('does not veto product background-isolation edits when no person is affected', async () => {
     const rw = 128, rh = 96, rn = rw * rh;
     const prodMask = new Uint8Array(rn);
     const srcBytes = new Uint8Array(rn * 4);
@@ -332,7 +336,7 @@ describe('worker delivery identity gate', () => {
     const f = fixture(text => text === 'locker' ? [prodSam] : []);
     const prepared = await f.cache.prepare({ version, taskId: 'task', source: srcImg, productPrompts: [] }, signal);
     expect(measured(f.evaluate(prepared, cleanImg, null))).toMatchObject({ pass: true, failures: [], measured: expect.arrayContaining(['product-hue']) });
-    expect(measured(f.evaluate(prepared, tintedImg, null))).toMatchObject({ pass: false, failures: ['product-hue'] });
+    expect(measured(f.evaluate(prepared, tintedImg, null))).toMatchObject({ pass: true, failures: [], measured: expect.arrayContaining(['product-hue']) });
   });
 });
 
@@ -379,13 +383,14 @@ describe('framed identity checks', () => {
     expect(evaluate(edited())).toMatchObject({ pass: true, products: { dePixelP95: 0, edgeF1: 1 }, people: { dePixelP95: 0 } });
   });
 
-  it.each([
-    ['lettering', (x: number, y: number) => x > 30 && x < 72 && y > 31 && y < 59 && (x % 7 <= 1 || y % 13 <= 1) ? [28, 62, 120, 255] : null, 'product-lettering'],
-    ['hardware', (x: number, y: number) => x >= 46 && x < 70 && y >= 70 && y < 95 ? [28, 62, 120, 255] : null, 'product-hue'],
-    ['face', (x: number, y: number) => x >= 113 && x < 130 && y >= 40 && y < 63 ? [194, 124, 96, 255] : null, 'person-identity'],
-  ] as const)('flags damaged %s under the same transform', async (_part, damage, failure) => {
+  it('flags damaged faces as person-identity under the same transform while keeping product metrics non-vetoing', async () => {
     const { evaluate } = await framingFixture();
-    expect(evaluate(edited(damage))).toMatchObject({ pass: false, failures: expect.arrayContaining([failure]) });
+    const faceDamage = (x: number, y: number) => x >= 113 && x < 130 && y >= 40 && y < 63 ? [194, 124, 96, 255] : null;
+    expect(evaluate(edited(faceDamage))).toMatchObject({ pass: false, failures: ['person-identity'] });
+    const hardwareChange = (x: number, y: number) => x >= 46 && x < 70 && y >= 70 && y < 95 ? [28, 62, 120, 255] : null;
+    const hardwareRes = evaluate(edited(hardwareChange));
+    expect(hardwareRes).toMatchObject({ pass: true, failures: [] });
+    expect(hardwareRes.products!.dePixelP95).toBeGreaterThan(5);
   });
 
   it('refuses a changed grid without a transform and a crop that leaves a person off-canvas', async () => {

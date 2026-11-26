@@ -1,4 +1,3 @@
-import type { GeneralImagePreservationCheckResult } from '@/lib/automation/generalImage/preservationRubric';
 import type { GeneralImagePreview, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
@@ -48,7 +47,7 @@ export interface EvalTaskDefinition {
   readonly id: string;
   readonly status: 'frontier' | 'quarantined';
   readonly quarantineReason?: string;
-  readonly category: 'glass' | 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
+  readonly category: 'composite' | 'overlay-text' | 'old-badge' | 'upscale' | 'color-variant'
     | 'background' | 'framing' | 'exposure' | 'straighten' | 'catalogue' | 'mark-removal';
   readonly set?: EvalTaskSet;
   readonly split?: EvalTaskSplit;
@@ -118,6 +117,19 @@ export interface RecordedPlannerTurn {
   readonly model: string | null;
   readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
+  readonly layerProgramMode?: 'plan' | 'review' | 'repair' | 'diff' | 'point';
+  readonly layerProgramRank?: Readonly<{
+    winner: string;
+    ranking: readonly string[];
+    reason: string;
+    candidateLabels: readonly string[];
+    instructions: string | null;
+  }>;
+  readonly startingProgram?: Readonly<{
+    templateId: string;
+    name: string;
+    matchScore: number;
+  }>;
   readonly typedPlan?: true;
   readonly boundedVerification?: true;
   readonly operations?: readonly string[];
@@ -125,7 +137,6 @@ export interface RecordedPlannerTurn {
   readonly summary: string | null;
   readonly prompt: string | null;
   readonly program: string | null;
-  readonly preservationChecks?: readonly GeneralImagePreservationCheckResult[];
   readonly verificationChecks?: readonly import('@/lib/automation/generalImage/boundedVerification').GeneralImageVerificationCheck[];
   readonly reviewedCandidateIds?: readonly string[];
   readonly criticCropViews?: readonly Readonly<{
@@ -303,13 +314,54 @@ export interface CandidateJudgeCall {
   readonly checks: readonly Readonly<{ id: string; label: 'pass' | 'fail' | 'uncertain'; reason: string }>[];
 }
 
+export interface RecordedLayerProgramLayer {
+  readonly id: string;
+  readonly section: 'pre' | 'post';
+  readonly kind: 'adjust' | 'patch';
+  readonly sourceKind: string | null;
+  readonly sourceParams?: unknown;
+  readonly adjustmentType: string | null;
+  readonly detail: string | null;
+}
+
+export interface RecordedLayerProgramAttempt {
+  readonly attemptId: string;
+  readonly layerId: string;
+  readonly rung: string;
+  readonly sourceKind: string;
+  readonly outcome: string;
+  readonly reason?: string;
+}
+
+export interface RecordedLayerProgramSummary {
+  readonly intentCount: number;
+  readonly layers: readonly RecordedLayerProgramLayer[];
+  readonly reframeKind: 'frame' | 'straighten' | 'upscale' | null;
+  readonly attempts: readonly RecordedLayerProgramAttempt[];
+}
+
+export interface RecordedLayerProgramDoubt {
+  readonly layerId: string;
+  readonly primitive: string;
+  readonly about: string;
+  readonly from: string;
+  readonly gating: boolean;
+  readonly note: string;
+}
+
+export interface RecordedLayerProgramVerdict {
+  readonly state: 'clean' | 'look' | 'partial';
+  readonly doubts: readonly RecordedLayerProgramDoubt[];
+}
+
 export interface EvalTaskRunRecord {
   readonly schemaVersion: 1;
   readonly runKey: string;
   readonly modelRefusal?: Readonly<{ role: 'planner' | 'critic' | 'judge'; kind: 'transient' | 'refused' }>;
   readonly taskId: string;
   readonly runTag: string | null;
-  readonly category: EvalTaskDefinition['category'];
+  /** Archived pre-no-glass receipts may carry the retired "glass" category until dropped on load. */
+  readonly category: EvalTaskDefinition['category'] | 'glass';
   readonly set?: EvalTaskSet;
   readonly difficulty?: EvalTaskDefinition['difficulty'];
   readonly batchMember?: number;
@@ -383,6 +435,8 @@ export interface EvalTaskRunRecord {
   readonly autonomousAnswers: readonly Readonly<{ atMs: number; question: string; answer: string }>[];
   readonly cappedReason: string | null;
   readonly plannerTurns: readonly RecordedPlannerTurn[];
+  readonly layerProgram?: RecordedLayerProgramSummary;
+  readonly layerProgramVerdict?: RecordedLayerProgramVerdict;
   readonly roundTrajectory?: GeneralImageRoundTrajectory;
   readonly roundDrafts?: readonly Readonly<{ round: number; candidateId: string; file: string; review: RecordedCandidate['review'] }>[];
   readonly experimentBranches?: readonly Readonly<{ intentEpoch: number; index: number; arrivedAtMs: number; outcomeKind: string; program: string }>[];

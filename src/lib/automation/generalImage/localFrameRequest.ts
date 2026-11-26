@@ -1,7 +1,6 @@
 import { readBackgroundReplacementRequestV1, readProductFramingRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { Size } from '@/lib/marketplace/types';
-import { requestContract } from './requestContract';
 
 type Background = NonNullable<ReturnType<typeof readBackgroundReplacementRequestV1>>;
 
@@ -25,12 +24,9 @@ const extendSquare = /^(?:extend|pad|expand) (?:the )?(?:background|backdrop) to
 const marginClause = /^(?:(?:with|add|leave|give it) )?(?:about )?(\d+(?:\.\d+)?)\s*(%|px|pixels?)(?:\s+(?:of\s+)?(?:even |equal |balanced )?(?:padding|margins?))?(?:\s+(?:on|at)\s+(?:each|both)\s+(?:side|end)s?(?:\s+of\s+(?:its|the)\s+longest\s+(?:side|axis|dimension))?)?$/iu;
 const protectedSubject = /^(?:keep|preserve|retain|leave) (?:the )?(?:original |existing |same |product(?:'s)? |subject(?:'s)? )?(?:proportions|perspective|finish|hardware|details?|aspect ratio)(?:,?\s+(?:and\s+)?(?:proportions|perspective|finish|hardware|details?|aspect ratio))*(?: (?:unchanged|intact|as is))?$/iu;
 
-/** The preservation contract can omit an unrecognized edit. Require each clause to be executable locally. */
+/** Every clause must map directly to a deterministic local framing or background action. */
 export function readLocalFrameRequest(goal: string): LocalFrameRequest | null {
   const clauses = goal.trim().split(/[.!?;]+(?=\s|$)|\n+|,\s*(?=(?:and |then |with |keep |preserve |retain |cent(?:er|re) ))|\s+(?:and|then|then also)\s+(?=(?:make|set|put|place|change|replace|swap|crop|resize|reframe|frame|fit|cent(?:er|re)|add|keep|preserve|retain|leave)\s)/iu);
-  const contract = requestContract(clauses.map(clause => extendSquare.test(clause.trim()) ? 'Make it square'
-    : readBackgroundReplacementRequestV1(clause.trim()) ? 'Replace the background' : clause).join('. '));
-  if (contract.families.some(family => family !== 'framing' && family !== 'background')) return null;
   let frame = false, square = false;
   let size: Size | null = null, background: Background | null = null;
   let ratio: Size | null = null;
@@ -90,8 +86,7 @@ export function readLocalFrameRequest(goal: string): LocalFrameRequest | null {
     }
     return null;
   }
-  if ((!frame && !background) || (contract.families.includes('background') && !background)
-    || (contract.families.includes('framing') && !frame)
+  if ((!frame && !background)
     || (ratio && (square || (size && size.width * ratio.height !== size.height * ratio.width)))
     || (size && (size.width < 1 || size.height < 1 || square && size.width !== size.height))
     || (margin !== null && (margin < 0 || margin >= 0.5)) || (marginPixels !== null && !Number.isFinite(marginPixels))) return null;

@@ -148,7 +148,7 @@ export function createVerdictReuseStore(options: { readonly baselineEntries?: re
   addBaselineEntries(options.baselineEntries ?? []);
 
   const completedRepeats = new Map<string, { readonly runKey: string; readonly verdict: JudgeResult }>();
-  const inFlightRepeats = new Map<string, Promise<{ readonly runKey: string; readonly verdict: JudgeResult | null }>>();
+  const inFlightRepeats = new Map<string, { readonly runKey: string; readonly promise: Promise<{ readonly runKey: string; readonly verdict: JudgeResult | null }> }>();
   let reusedFromBaseline = 0;
   let reusedFromRepeat = 0;
   let liveJudged = 0;
@@ -248,7 +248,8 @@ export function createVerdictReuseStore(options: { readonly baselineEntries?: re
     },
     async hasReusable(input: VerdictReuseLookupInput): Promise<boolean> {
       const identity = identityOf(input);
-      if (completedRepeats.has(identity.key) || inFlightRepeats.has(identity.key)) return true;
+      const inFlight = inFlightRepeats.get(identity.key);
+      if (completedRepeats.has(identity.key) || (inFlight !== undefined && inFlight.runKey !== input.runKey)) return true;
       return (await findReusable(input)) !== null;
     },
 
@@ -268,7 +269,7 @@ export function createVerdictReuseStore(options: { readonly baselineEntries?: re
 
       const pending = inFlightRepeats.get(identity.key);
       if (pending) {
-        const settled = await pending;
+        const settled = await pending.promise;
         if (settled.verdict && hasCompleteChecks(input.task, settled.verdict)) {
           bump(input.task.category, 'repeat');
           return cloneReusedVerdict(settled.verdict, 'repeat', settled.runKey, identity.imageHash, input.mode, input.measured ?? []);
@@ -279,7 +280,8 @@ export function createVerdictReuseStore(options: { readonly baselineEntries?: re
         const verdict = await dispatch();
         return { runKey: input.runKey, verdict };
       })();
-      inFlightRepeats.set(identity.key, work);
+      const entry = { runKey: input.runKey, promise: work };
+      inFlightRepeats.set(identity.key, entry);
       try {
         const settled = await work;
         if (settled.verdict && hasCompleteChecks(input.task, settled.verdict)) {
@@ -288,7 +290,7 @@ export function createVerdictReuseStore(options: { readonly baselineEntries?: re
         if (settled.verdict !== null) bump(input.task.category, 'live');
         return settled.verdict;
       } finally {
-        if (inFlightRepeats.get(identity.key) === work) inFlightRepeats.delete(identity.key);
+        if (inFlightRepeats.get(identity.key) === entry) inFlightRepeats.delete(identity.key);
       }
     },
 

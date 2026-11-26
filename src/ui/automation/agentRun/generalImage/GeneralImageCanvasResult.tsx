@@ -91,6 +91,8 @@ export interface GeneralImageCanvasResultProps {
   readonly onTryAgain: (reason: string) => void;
   readonly onRequestRetry?: () => void;
   readonly onDiscard: () => void;
+  /** Optional normalized (0..10000) doubt highlight pinned over the draft photo. */
+  readonly focusedDoubt?: Readonly<{ box: import('@/lib/automation/generalImage/layerProgramTypes').NormRect; note: string }> | null;
   /** Reports the result owning canvas controls; narrow sheets leave those controls in the panel. */
   readonly onPresentedChange?: (candidateId: string | null) => void;
   readonly onSwapPendingChange?: (pending: boolean) => void;
@@ -368,7 +370,7 @@ function CanvasResultPicture({ picture, shown, before, split, viewport, bounds, 
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange, onSwapPendingChange }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ options, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, keepDescriptionId, busy, keeping = false, advice, criticWarning = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onRequestRetry, onDiscard, onPresentedChange, onSwapPendingChange }: GeneralImageCanvasResultProps) {
   const id = useId();
   const layerRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
@@ -497,6 +499,18 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown}
         before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} />)}
       {showKeepProgress && !reducedMotion ? <div aria-hidden="true" data-general-image-keep-sheen="true" className={areaFrame ? 'engine-photo-sheen pointer-events-none absolute overflow-hidden' : 'engine-photo-sheen pointer-events-none absolute inset-0 overflow-hidden'} style={areaFrame ?? undefined}><div className="engine-photo-sheen-band absolute inset-y-0 -inset-x-1/3" /></div> : null}
+      {focusedDoubt && !before ? <div
+        data-general-image-doubt-focus-box="true"
+        role="img"
+        aria-label={focusedDoubt.note}
+            className="pointer-events-none absolute rounded-sm border-2 border-warn shadow-[0_0_0_2px_rgba(0,0,0,0.75)]"
+        style={{
+          left: `${String(Math.max(0, Math.min(100, focusedDoubt.box.left / 100)))}%`,
+          top: `${String(Math.max(0, Math.min(100, focusedDoubt.box.top / 100)))}%`,
+          width: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.right - focusedDoubt.box.left) / 100)))}%`,
+          height: `${String(Math.max(1, Math.min(100, (focusedDoubt.box.bottom - focusedDoubt.box.top) / 100)))}%`,
+        }}
+      /> : null}
       {comparing && canReview ? <><div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `${String(split)}%` }} />
       <span aria-hidden="true" className="absolute left-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.before}</span>
       <span aria-hidden="true" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-[11px] font-medium text-white">{COPY.after}</span>

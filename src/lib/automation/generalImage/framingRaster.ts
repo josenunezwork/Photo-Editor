@@ -9,12 +9,12 @@ function rotationComponents(rotation: number) {
   return { cos: Math.cos(radians), sin: Math.sin(radians) };
 }
 
-export function planGeneralImageFrame(source: Size, output: Size, operation: GeneralImageFrameOperation, subject: Uint8Array | null): GeneralImageFrameTransform | null {
+export function planGeneralImageFrame(source: Size, output: Size, operation: GeneralImageFrameOperation, subject: Uint8Array | null, native = false): GeneralImageFrameTransform | null {
   if (operation.kind === 'product') {
     const box = subject && alphaBoundingBox(subject, source, 128);
     if (!box) return null;
     const scale = operation.fill * Math.min(output.width / box.width, output.height / box.height);
-    return parseGeneralImageFrameTransform({ source, output, centerX: box.x + box.width / 2, centerY: box.y + box.height / 2, scale, rotation: 0 });
+    return parseGeneralImageFrameTransform({ source, output, centerX: box.x + box.width / 2, centerY: box.y + box.height / 2, scale, rotation: 0 }, native);
   }
   const { cos, sin } = rotationComponents(operation.rotation);
   const spanX = Math.abs(cos) * output.width + Math.abs(sin) * output.height;
@@ -23,7 +23,7 @@ export function planGeneralImageFrame(source: Size, output: Size, operation: Gen
   const halfX = spanX / (2 * scale), halfY = spanY / (2 * scale);
   const centerX = Math.max(halfX, Math.min(source.width - halfX, operation.centerX * source.width));
   const centerY = Math.max(halfY, Math.min(source.height - halfY, operation.centerY * source.height));
-  return parseGeneralImageFrameTransform({ source, output, centerX, centerY, scale, rotation: operation.rotation });
+  return parseGeneralImageFrameTransform({ source, output, centerX, centerY, scale, rotation: operation.rotation }, native);
 }
 
 function inverse(transform: GeneralImageFrameTransform, source: Size, output: Size) {
@@ -87,8 +87,10 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
   return result;
 }
 
-export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): { mask: Uint8Array; retained: number } {
-  const { source, output } = transform;
+export function warpGeneralImageFrameMaskOnto(
+  mask: Uint8Array, transform: GeneralImageFrameTransform, source: Size, output: Size,
+): Uint8Array {
+  if (mask.length !== source.width * source.height) throw new Error('The mask does not match the frame source.');
   const out = new Uint8Array(output.width * output.height);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
   for (let row = 0; row < output.height; row++) {
@@ -98,6 +100,12 @@ export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralIm
       if (u >= 0 && v >= 0 && u < source.width && v < source.height) out[row * output.width + col] = mask[v * source.width + u]!;
     }
   }
+  return out;
+}
+
+export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): { mask: Uint8Array; retained: number } {
+  const { source, output, centerX: x, centerY: y } = transform;
+  const out = warpGeneralImageFrameMaskOnto(mask, transform, source, output);
   const { cos, sin } = rotationComponents(transform.rotation);
   let covered = 0, kept = 0;
   for (let index = 0; index < mask.length; index++) {
@@ -109,6 +117,25 @@ export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralIm
     if (u >= 0 && v >= 0 && u < output.width && v < output.height) kept++;
   }
   return { mask: out, retained: covered === 0 ? 1 : kept / covered };
+}
+
+/** Maps a mask from the framed grid back to the original photo for a source-bound worker call. */
+export function unwarpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): Uint8Array {
+  const { source, output, centerX, centerY, scale, rotation } = transform;
+  const { cos, sin } = rotationComponents(rotation);
+  const result = new Uint8Array(source.width * source.height);
+  for (let y = 0; y < source.height; y += 1) {
+    for (let x = 0; x < source.width; x += 1) {
+      const dx = (x + 0.5 - centerX) * scale;
+      const dy = (y + 0.5 - centerY) * scale;
+      const u = Math.floor(cos * dx - sin * dy + output.width / 2);
+      const v = Math.floor(sin * dx + cos * dy + output.height / 2);
+      if (u >= 0 && u < output.width && v >= 0 && v < output.height) {
+        result[y * source.width + x] = mask[v * output.width + u]!;
+      }
+    }
+  }
+  return result;
 }
 
 export function measureGeneralImageFramingMargins(subject: Uint8Array, transform: GeneralImageFrameTransform): Record<string, number> {

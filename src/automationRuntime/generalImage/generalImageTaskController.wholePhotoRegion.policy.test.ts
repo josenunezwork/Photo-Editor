@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
-import { sha256Bytes } from '@/lib/automation/core/digest';
 import { createCanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageRegionResource } from '@/lib/automation/generalImage/regionTypes';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { createDocument, setDocumentSelection, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
@@ -76,30 +76,69 @@ function createHost(base: Uint8Array) {
   return { port };
 }
 
-async function makeRegion(source: GeneralImageAsset, id: string, alpha: Uint8Array, taskId: string): Promise<GeneralImageRegionResource> {
-  let covered = 0;
-  for (const v of alpha) if (v > 0) covered += 1;
+function makeEnginePartHooks(
+  width: number,
+  height: number,
+  parts: Readonly<Record<string, Uint8Array>>,
+): Readonly<{ buildSceneAndAtlas: () => Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }> }> {
+  const partIds = Object.keys(parts);
   return {
-    id,
-    taskId,
-    intentEpoch: 0,
-    sourceAssetId: source.id,
-    sourceSha256: await sha256Bytes(decodeGeneralImagePixels(source)!),
-    maskSha256: await sha256Bytes(alpha),
-    width: W,
-    height: H,
-    provenance: 'model',
-    modelId: 'sam3.1-multiplex',
-    checkpointSha256: 'c'.repeat(64),
-    version: 1,
-    bounds: { x: 0, y: 0, width: W, height: H },
-    coverage: covered / alpha.length,
-    score: 0.94,
-    scoreKind: 'detector-confidence',
-    parentIds: [],
-    overlayPreviewId: null,
-    alpha8Base64: Buffer.from(alpha).toString('base64'),
+    buildSceneAndAtlas: () => ({
+      scene: {
+        native: { width, height },
+        working: { width, height },
+        backdrop: 'uncertain' as const,
+        subject: null,
+        tilt: null,
+        corners: [],
+        logoReference: false,
+        upscale: false,
+        generativeEditAvailable: true as const,
+        parts: partIds.map(id => ({
+          id,
+          kind: 'region',
+          label: id,
+          box: { left: 0, top: 0, right: 10_000, bottom: 10_000 },
+          reliable: true,
+        })),
+      },
+      atlas: {
+        workingSize: { width, height },
+        nativeSize: { width, height },
+        getMask: ref => {
+          if ('part' in ref && ref.part === 'whole-photo') return new Uint8Array(width * height).fill(255);
+          if ('part' in ref && ref.part in parts) return parts[ref.part]!.slice();
+          return null;
+        },
+        isReliable: () => true,
+        listPicks: () => [],
+        listParts: () => [...partIds, 'whole-photo'],
+      },
+    }),
   };
+}
+
+function makeGenerativePlanPropose(where: import('@/lib/automation/generalImage/layerProgramTypes').MatteExpr, prompt: string) {
+  return vi.fn(async (req: import('@/lib/automation/generalImage/types').GeneralImageModelRequest) => {
+    if (req.layerProgram?.mode === 'review') {
+      return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Ready.' });
+    }
+    return generalImageTestTurn(req, {
+      kind: 'layer-program-plan',
+      intent: [{ id: 'int-1', say: prompt, layerId: 'l-1' }],
+      queries: [],
+      pre: [{
+        id: 'l-1',
+        kind: 'patch',
+        where,
+        source: { generative: { prompt, refs: [] } },
+        detail: 'none',
+      }],
+      reframe: null,
+      post: [],
+      summary: prompt,
+    });
+  });
 }
 
 afterEach(() => {
@@ -116,10 +155,6 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     const capture = await port.capture(signal, { selection: 'ignore' });
     expect(capture).not.toBeNull();
 
-    const left = await makeRegion(capture!.asset, 'r-left', makeCountAlpha(50, 0), 'task-r2-ctrl');
-    const right = await makeRegion(capture!.asset, 'r-right', makeCountAlpha(50, 50), 'task-r2-ctrl');
-    const union = await makeRegion(capture!.asset, 'r-union', makeCountAlpha(100, 0), 'task-r2-ctrl');
-
     const imageEdit = vi.fn();
     const authorizeWholePhoto = vi.fn();
     const worker: GeneralImageWorkerPort = {
@@ -132,40 +167,8 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 100, executionRevision: 'fixture-v1' },
-        regionCapabilities: [{
-          modelId: 'sam3.1-multiplex',
-          checkpointSha256: 'c'.repeat(64),
-          scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }],
-        }],
       })),
-      region: vi.fn()
-        .mockResolvedValueOnce({ regions: [left], outcome: { kind: 'instances', matchedCount: 1, returnedCount: 1, hasMore: false } })
-        .mockResolvedValueOnce({ regions: [right], outcome: { kind: 'instances', matchedCount: 1, returnedCount: 1, hasMore: false } })
-        .mockResolvedValueOnce({ regions: [union], outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false } }),
-      propose: vi.fn()
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'region',
-          operation: { kind: 'segment', sourceAssetId: capture!.asset.id, modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'left', exemplarBox: null } },
-          explanation: 'Left half.',
-        }))
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'region',
-          operation: { kind: 'segment', sourceAssetId: capture!.asset.id, modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'right', exemplarBox: null } },
-          explanation: 'Right half.',
-        }))
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'region',
-          operation: { kind: 'derive', operation: 'union', regionIds: ['r-left', 'r-right'] },
-          explanation: 'Union both halves.',
-        }))
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'image-edit',
-          sourceAssetId: capture!.asset.id,
-          maskAssetId: null,
-          targetRegionId: 'r-union',
-          prompt: 'Re-render everything.',
-          explanation: 'Edit union.',
-        })),
+      propose: makeGenerativePlanPropose({ union: [{ part: 'r-left' }, { part: 'r-right' }] }, 'Re-render everything.'),
       experiment: vi.fn(),
       imageEdit,
       authorizeWholePhoto,
@@ -175,6 +178,10 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     const controller = createGeneralImageTaskController(worker, port, {
       createTaskId: () => 'task-r2-ctrl',
       createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+      layerProgramHooks: makeEnginePartHooks(W, H, {
+        'r-left': makeCountAlpha(50, 0),
+        'r-right': makeCountAlpha(50, 50),
+      }),
     });
 
     await controller.start({
@@ -270,7 +277,6 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     const capture = await port.capture(signal, { selection: 'ignore' });
     expect(capture).not.toBeNull();
 
-    const r89 = await makeRegion(capture!.asset, 'r-89', makeCountAlpha(89, 0), 'task-r2-89');
     const edited = base.slice();
     for (let i = 0; i < 89; i += 1) edited[i * 4] = Math.min(255, edited[i * 4]! + 25);
     const editedPixels = encodeGeneralImagePixels(W, H, edited)!;
@@ -292,30 +298,8 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 100, executionRevision: 'fixture-v1' },
-        regionCapabilities: [{
-          modelId: 'sam3.1-multiplex',
-          checkpointSha256: 'c'.repeat(64),
-          scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }],
-        }],
       })),
-      region: vi.fn().mockResolvedValueOnce({
-        regions: [r89],
-        outcome: { kind: 'instances', matchedCount: 1, returnedCount: 1, hasMore: false },
-      }),
-      propose: vi.fn()
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'region',
-          operation: { kind: 'segment', sourceAssetId: capture!.asset.id, modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'wall', exemplarBox: null } },
-          explanation: 'Locate 89% region.',
-        }))
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'image-edit',
-          sourceAssetId: capture!.asset.id,
-          maskAssetId: null,
-          targetRegionId: 'r-89',
-          prompt: 'Edit 89% region.',
-          explanation: 'Edit 89% area.',
-        })),
+      propose: makeGenerativePlanPropose({ part: 'r-89' }, 'Edit 89% region.'),
       experiment: vi.fn(),
       imageEdit,
       cancel: vi.fn(async () => undefined),
@@ -324,6 +308,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     const controller = createGeneralImageTaskController(worker, port, {
       createTaskId: () => 'task-r2-89',
       createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+      layerProgramHooks: makeEnginePartHooks(W, H, { 'r-89': makeCountAlpha(89, 0) }),
     });
 
     await controller.start({
@@ -396,27 +381,6 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     expect(cap1).not.toBeNull();
     const alpha3900 = new Uint8Array(W64 * H64);
     for (let i = 0; i < 3900; i += 1) alpha3900[i] = 255;
-    const r3900: GeneralImageRegionResource = {
-      id: 'r-3900',
-      taskId: 'task-turn-1',
-      intentEpoch: 0,
-      sourceAssetId: cap1!.asset.id,
-      sourceSha256: await sha256Bytes(decodeGeneralImagePixels(cap1!.asset)!),
-      maskSha256: await sha256Bytes(alpha3900),
-      width: W64,
-      height: H64,
-      provenance: 'model',
-      modelId: 'sam3.1-multiplex',
-      checkpointSha256: 'c'.repeat(64),
-      version: 1,
-      bounds: { x: 0, y: 0, width: W64, height: H64 },
-      coverage: 3900 / (W64 * H64),
-      score: 0.94,
-      scoreKind: 'detector-confidence',
-      parentIds: [],
-      overlayPreviewId: null,
-      alpha8Base64: Buffer.from(alpha3900).toString('base64'),
-    };
     const edited1 = base64.slice();
     for (let i = 0; i < 3900; i += 1) edited1[i * 4] = Math.min(255, edited1[i * 4]! + 20);
     const edited1Pixels = encodeGeneralImagePixels(W64, H64, edited1)!;
@@ -445,30 +409,8 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 100, executionRevision: 'fixture-v1' },
-        regionCapabilities: [{
-          modelId: 'sam3.1-multiplex',
-          checkpointSha256: 'c'.repeat(64),
-          scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }],
-        }],
       })),
-      region: vi.fn().mockResolvedValueOnce({
-        regions: [r3900],
-        outcome: { kind: 'instances', matchedCount: 1, returnedCount: 1, hasMore: false },
-      }),
-      propose: vi.fn()
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'region',
-          operation: { kind: 'segment', sourceAssetId: cap1!.asset.id, modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'scene', exemplarBox: null } },
-          explanation: 'Locate scene.',
-        }))
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'image-edit',
-          sourceAssetId: cap1!.asset.id,
-          maskAssetId: null,
-          targetRegionId: 'r-3900',
-          prompt: 'Edit scene.',
-          explanation: 'Edit scene.',
-        })),
+      propose: makeGenerativePlanPropose({ part: 'r-3900' }, 'Edit scene.'),
       experiment: vi.fn(),
       imageEdit: imageEdit1,
       authorizeWholePhoto: authorizeWholePhoto1,
@@ -478,6 +420,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     const ctrl1 = createGeneralImageTaskController(worker1, port, {
       createTaskId: () => 'task-turn-1',
       createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+      layerProgramHooks: makeEnginePartHooks(W64, H64, { 'r-3900': alpha3900 }),
     });
     await ctrl1.start({
       goal: 'Warm the whole scene.',
@@ -513,13 +456,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     const authorizeWholePhoto2 = vi.fn();
     const worker2: GeneralImageWorkerPort = {
       status: worker1.status,
-      propose: vi.fn().mockImplementationOnce(async req => generalImageTestTurn(req, {
-        kind: 'image-edit',
-        sourceAssetId: cap2!.asset.id,
-        maskAssetId: cap2!.selectionMask?.id ?? null,
-        prompt: 'Re-render next turn.',
-        explanation: 'Edit next turn.',
-      })),
+      propose: makeGenerativePlanPropose({ part: 'whole-photo' }, 'Re-render next turn.'),
       experiment: vi.fn(),
       imageEdit: imageEdit2,
       authorizeWholePhoto: authorizeWholePhoto2,
@@ -594,13 +531,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
       const directImageEdit = vi.fn();
       const directWorker: GeneralImageWorkerPort = {
         status: worker1.status,
-        propose: vi.fn().mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'image-edit',
-          sourceAssetId: cap2!.asset.id,
-          maskAssetId: mask3900Asset.id,
-          prompt: 'Edit carried engine mask.',
-          explanation: 'Edit mask.',
-        })),
+        propose: makeGenerativePlanPropose({ part: 'whole-photo' }, 'Edit carried engine mask.'),
         experiment: vi.fn(),
         imageEdit: directImageEdit,
         cancel: vi.fn(async () => undefined),
@@ -662,13 +593,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 100, executionRevision: 'fixture-v1' },
       })),
-      propose: vi.fn().mockImplementationOnce(async req => generalImageTestTurn(req, {
-        kind: 'image-edit',
-        sourceAssetId: capture!.asset.id,
-        maskAssetId: capture!.selectionMask!.id,
-        prompt: 'Edit person mask.',
-        explanation: 'Edit person mask.',
-      })),
+      propose: makeGenerativePlanPropose({ part: 'whole-photo' }, 'Edit person mask.'),
       experiment: vi.fn(),
       imageEdit,
       authorizeWholePhoto,
@@ -708,7 +633,6 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     const cap1 = await port.capture(signal, { selection: 'ignore' });
     expect(cap1).not.toBeNull();
 
-    const r40 = await makeRegion(cap1!.asset, 'r-40', makeCountAlpha(40, 0), 'task-carry-40-1');
     const edited1 = base.slice();
     for (let i = 0; i < 40; i += 1) edited1[i * 4] = Math.min(255, edited1[i * 4]! + 20);
     const worker1: GeneralImageWorkerPort = {
@@ -721,30 +645,8 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
         providerReady: true,
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 100, executionRevision: 'fixture-v1' },
-        regionCapabilities: [{
-          modelId: 'sam3.1-multiplex',
-          checkpointSha256: 'c'.repeat(64),
-          scoreModes: [{ promptKind: 'text' as const, scoreKind: 'detector-confidence' as const }],
-        }],
       })),
-      region: vi.fn().mockResolvedValueOnce({
-        regions: [r40],
-        outcome: { kind: 'instances', matchedCount: 1, returnedCount: 1, hasMore: false },
-      }),
-      propose: vi.fn()
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'region',
-          operation: { kind: 'segment', sourceAssetId: cap1!.asset.id, modelId: 'sam3.1-multiplex', prompt: { kind: 'text', text: 'wall', exemplarBox: null } },
-          explanation: 'Locate 40% wall.',
-        }))
-        .mockImplementationOnce(async req => generalImageTestTurn(req, {
-          kind: 'image-edit',
-          sourceAssetId: cap1!.asset.id,
-          maskAssetId: null,
-          targetRegionId: 'r-40',
-          prompt: 'Warm wall.',
-          explanation: 'Warm wall.',
-        })),
+      propose: makeGenerativePlanPropose({ part: 'r-40' }, 'Warm wall.'),
       experiment: vi.fn(),
       imageEdit: vi.fn(async () => ({
         pixels: encodeGeneralImagePixels(W, H, edited1)!,
@@ -758,6 +660,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     const ctrl1 = createGeneralImageTaskController(worker1, port, {
       createTaskId: () => 'task-carry-40-1',
       createPreview: async (img, assetId, role) => ({ assetId, role, width: img.width, height: img.height, dataUrl: 'data:image/png;base64,AA==' }),
+      layerProgramHooks: makeEnginePartHooks(W, H, { 'r-40': makeCountAlpha(40, 0) }),
     });
     await ctrl1.start({
       goal: 'Warm the wall.',
@@ -792,13 +695,7 @@ describe('App controller + Canvas host whole-photo region scope (>= 90% engine r
     }));
     const worker2: GeneralImageWorkerPort = {
       status: worker1.status,
-      propose: vi.fn().mockImplementationOnce(async req => generalImageTestTurn(req, {
-        kind: 'image-edit',
-        sourceAssetId: cap2!.asset.id,
-        maskAssetId: cap2!.selectionMask!.id,
-        prompt: 'Adjust carried 40% wall.',
-        explanation: 'Adjust wall.',
-      })),
+      propose: makeGenerativePlanPropose({ part: 'whole-photo' }, 'Adjust carried 40% wall.'),
       experiment: vi.fn(),
       imageEdit: imageEdit2,
       cancel: vi.fn(async () => undefined),

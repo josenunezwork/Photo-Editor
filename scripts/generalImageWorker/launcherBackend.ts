@@ -133,10 +133,12 @@ export function generalImageLauncherBackendConfiguration(args: readonly string[]
   const singleImageProvider = stringArgument('--image-provider');
   const rawImageProviders = stringArgument('--image-providers');
   if (singleImageProvider !== null && rawImageProviders !== null) throw new Error('Choose --image-provider or --image-providers.');
+  const imageServiceDisabled = singleImageProvider === 'none';
   const imageProviders = rawImageProviders === null ? undefined : parseImageProviderOrder(rawImageProviders);
-  const imageProvider = imageProviders?.[0] ?? singleImageProvider ?? 'openai';
+  const imageProvider = imageServiceDisabled ? 'openai' : (imageProviders?.[0] ?? singleImageProvider ?? 'openai');
   if (imageProvider !== 'openai' && imageProvider !== 'gemini') throw new Error('Invalid --image-provider value.');
   const rawCost = stringArgument('--image-cost-micros'); const imageCost = rawCost === null ? null : Number(rawCost);
+  if (imageServiceDisabled && imageCost !== null) throw new Error('Cannot set --image-cost-micros when --image-provider none is selected.');
   if (imageCost !== null && (!Number.isSafeInteger(imageCost) || imageCost < 1 || imageCost > 100_000_000 || (imageProviders ?? [imageProvider]).includes('gemini') && imageCost < GEMINI_IMAGE_MIN_RESERVATION_MICROS)) throw new Error('Invalid --image-cost-micros value.');
   if (plannerProvider !== 'openai' && imageCost !== null && singleImageProvider === null && imageProviders === undefined) throw new Error('Select --image-provider openai or gemini explicitly when enabling image edits with this planner.');
   const originalReference = stringArgument('--image-original-reference') ?? 'disabled';

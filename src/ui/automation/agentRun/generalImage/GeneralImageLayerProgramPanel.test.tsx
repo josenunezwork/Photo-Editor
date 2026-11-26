@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import type { Doubt, LayerProgram, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
+
+afterEach(cleanup);
+
+const sampleProgram: LayerProgram = {
+  programId: 'prog-ui-1',
+  sourceSha256: 'a'.repeat(64),
+  steerEpoch: 0,
+  intent: [
+    { id: 'i-1', say: 'Remove the corner badge cleanly.', layerId: 'l-badge' },
+    { id: 'i-2', say: 'Center the locker in a square frame.', layerId: 'reframe' },
+  ],
+  queries: [],
+  pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+  reframe: { kind: 'frame', width: 1000, height: 1000, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] },
+  post: [],
+  attempts: [],
+};
+
+describe('GeneralImageLayerProgramPanel', () => {
+  it('renders plain-language intent statements and a Ready badge for a clean verdict', () => {
+    const verdict: Verdict = { state: 'clean', doubts: [] };
+    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} />);
+
+    expect(screen.getByText(COPY.planTitle)).toBeTruthy();
+    expect(screen.getByText(COPY.verdictClean)).toBeTruthy();
+    expect(screen.getByText('Remove the corner badge cleanly.')).toBeTruthy();
+    expect(screen.getByText('Center the locker in a square frame.')).toBeTruthy();
+    expect(screen.queryByText(COPY.doubtsHeading)).toBeNull();
+  });
+
+  it('renders pinned doubts with keyboard-accessible area focus buttons for a look verdict', () => {
+    const doubt: Doubt = {
+      layerId: 'l-badge',
+      primitive: 'seam',
+      about: 'what',
+      box: { left: 7800, top: 8200, right: 9400, bottom: 9600 },
+      from: 'review',
+      gating: false,
+      note: 'A faint shadow remains near the right edge.',
+    };
+    const verdict: Verdict = { state: 'look', doubts: [doubt] };
+    const onFocus = vi.fn();
+    const onRepair = vi.fn();
+
+    render(
+      <GeneralImageLayerProgramPanel
+        program={sampleProgram}
+        verdict={verdict}
+        onFocusDoubtBox={onFocus}
+        onRepairDoubt={onRepair}
+      />,
+    );
+
+    expect(screen.getByText(COPY.verdictLook)).toBeTruthy();
+    expect(screen.getByText(COPY.lookExplanation)).toBeTruthy();
+    expect(screen.getByText(COPY.doubtsHeading)).toBeTruthy();
+    expect(screen.getByText(doubt.note)).toBeTruthy();
+
+    const focusBtn = screen.getByRole('button', { name: `${COPY.doubtLocationCue(1)}: ${doubt.note}` });
+    fireEvent.click(focusBtn);
+    expect(onFocus).toHaveBeenCalledWith(doubt.box, doubt);
+
+    const repairBtn = screen.getByRole('button', { name: `${COPY.repairDoubtAction}: ${doubt.note}` });
+    fireEvent.click(repairBtn);
+    expect(onRepair).toHaveBeenCalledWith(doubt);
+  });
+
+  it('renders zero-token steering controls and dispatches ProgramSteerEdit on slider changes', () => {
+    const adjustProgram: LayerProgram = {
+      ...sampleProgram,
+      pre: [
+        { id: 'l-exp', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { blackLevel: 0, exposure: 0.5 }, opacity: 0.8 } },
+      ],
+    };
+    const onSteer = vi.fn();
+    render(<GeneralImageLayerProgramPanel program={adjustProgram} verdict={{ state: 'clean', doubts: [] }} onSteer={onSteer} />);
+
+    expect(screen.getByText(COPY.steerHeading)).toBeTruthy();
+    const marginSlider = screen.getByRole('slider', { name: 'Margin' });
+    fireEvent.change(marginSlider, { target: { value: '0.12' } });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'reframe-margin', margin: 0.12 });
+
+    const strengthSlider = screen.getByRole('slider', { name: 'Strength' });
+    fireEvent.change(strengthSlider, { target: { value: '0.5' } });
+    expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0.5 });
+  });
+
+  it('renders nothing when no program is active', () => {
+    const { container } = render(<GeneralImageLayerProgramPanel program={null} verdict={null} />);
+    expect(container.firstChild).toBeNull();
+  });
+});

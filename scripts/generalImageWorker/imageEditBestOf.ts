@@ -738,7 +738,7 @@ export function createImageEditBestOfService(options: ImageEditBestOfServiceOpti
       if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < arm.maxCostMicrosPerCall) {
         throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(arm.maxCostMicrosPerCall)} micro-dollars; the remaining allowance is ${String(request.maxCostMicros)}.`);
       }
-      if (request.singlePaneCrop || request.maxCostMicros < bundle.maxCostMicrosPerCall) {
+      if (request.maxCostMicros < bundle.maxCostMicrosPerCall) {
         return await options.arm.imageEdit({
           ...request,
           maxCostMicros: arm.maxCostMicrosPerCall,

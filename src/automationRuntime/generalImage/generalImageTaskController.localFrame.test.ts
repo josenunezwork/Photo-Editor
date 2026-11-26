@@ -59,7 +59,14 @@ describe('local photo framing', () => {
     await start(goal);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0, pendingPaidTurn: null,
       delivery: { basis: 'best-effort' }, candidates: [{ review: 'unreviewed', pixels: { width, height } }] });
+    expect(controller.getSnapshot().layerProgram).toMatchObject({
+      sourceSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      pre: [],
+      reframe: { kind: 'frame', width, height },
+      post: [],
+    });
     const candidate = controller.getSnapshot().candidates[0]!;
+    expect(candidate.layerProgram).toBe(true);
     const rgba = decodeGeneralImagePixels(candidate.pixels)!;
     expect(Array.from(rgba.slice(0, 3))).toEqual(corner);
     if (goal === background) expect(Array.from(rgba.slice((90 * width + 90) * 4, (90 * width + 90) * 4 + 4))).toEqual([40, 65, 110, 255]);
@@ -93,15 +100,10 @@ describe('local photo framing', () => {
     controller.dispose();
   });
 
-  it('reviews the device frame with one ordinary critic turn when sharing is allowed', async () => {
+  it('delivers the verified deterministic frame without invoking a legacy critic turn when sharing is allowed', async () => {
     const { controller, worker, start, publish } = fixture();
     await start(framing, photo(), false, true);
-    expect(worker.propose).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      role: 'critic', shareEvidence: true, imageServicesAllowed: false, remainingInspections: 0,
-      assignmentId: expect.any(String), assignmentAllowanceMicros: 0,
-      routing: { route: 'critic', reason: 'critic' },
-      previews: expect.arrayContaining([expect.objectContaining({ role: 'source' }), expect.objectContaining({ role: 'candidate' })]),
-    }), expect.any(AbortSignal));
+    expect(worker.propose).not.toHaveBeenCalled();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ review: 'accepted' }], delivery: { basis: 'accepted' } });
     expect(publish).not.toHaveBeenCalled();
     controller.dispose();

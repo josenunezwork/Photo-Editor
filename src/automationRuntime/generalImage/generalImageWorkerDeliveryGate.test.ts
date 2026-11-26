@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { parseGeneralImageDeliveryGateEvaluateRequest } from '@/lib/automation/generalImage/deliveryGateProtocol';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as version2, type GeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateTypes';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -124,5 +125,28 @@ describe('browser worker delivery gate', () => {
     expect(Object.keys(out).sort()).toEqual(['failures', 'measured', 'pass']);
     expect(readGeneralImageDeliveryGateNotes(out)).toEqual(['people in the edited area were changed with it']);
     expect(readGeneralImageDeliveryGateNotes(checkedGeneralImageDeliveryGateResult(out))).toEqual(['people in the edited area were changed with it']);
+  });
+
+  it('omits targetAlpha8Base64 for framed candidates even when reframed output matches source dimensions', async () => {
+    const f = fixture();
+    const target: GeneralImageAsset = { ...source, id: 'lp-target', role: 'mask', ...encodeGeneralImagePixels(2, 1, new Uint8Array([255, 255, 255, 255, 0, 0, 0, 255]))! };
+    const framedCandidate = {
+      ...candidate,
+      frame: {
+        source: { width: 2, height: 1 },
+        output: { width: 2, height: 1 },
+        centerX: 1,
+        centerY: 0.5,
+        scale: 1,
+        rotation: 0,
+      },
+    } as GeneralImageCandidate;
+    f.worker.evaluateDeliveryGate.mockResolvedValueOnce({ ...result, version: version2 });
+    const out = await f.gate(framedCandidate, { ...context(), target });
+    expect(out.pass).toBe(true);
+    const sent = f.worker.evaluateDeliveryGate.mock.calls[0]![0];
+    expect(sent.targetAlpha8Base64).toBeNull();
+    expect(sent.frame).toEqual(framedCandidate.frame);
+    expect(parseGeneralImageDeliveryGateEvaluateRequest(sent)).not.toBeNull();
   });
 });

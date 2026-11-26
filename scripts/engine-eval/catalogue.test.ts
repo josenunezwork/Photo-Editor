@@ -11,7 +11,6 @@ import { EvalBudgetTracker } from './budget';
 import { digest, loadDevOutputs, loadJudgeInput } from './calibrationData';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
 import { readImageRgba } from './imageIo';
-import { replayDevReport } from './replayMeasuredPreservation';
 import { groupEvalDispatch, parseCliArgs, planEvalQueueItems, recordCataloguePhoto } from './run';
 import { loadEvalTaskSelection } from './tasks';
 import { summarizeEvalBatches } from './report';
@@ -268,7 +267,6 @@ it('replays a judged local method output in the photo archive without a planner 
   const { outputs } = await loadDevOutputs([out], options.tasksPath);
   const { result } = await loadJudgeInput(outputs[0]!);
   expect(result).toEqual(await readImageRgba(join(out, methodResultFile), digest(pixels)));
-  expect(await replayDevReport(out)).toMatchObject({ judged: 1, beforeAgreement: 1, afterAgreement: 1 });
 });
 
 it('counts a judge failure on a locally accepted image as a missed exception', async () => {

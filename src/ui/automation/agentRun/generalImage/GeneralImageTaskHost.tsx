@@ -12,6 +12,11 @@ import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/genera
 import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { readGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
+import {
+  createLocalStorageProgramMemoryStore,
+  programMemoryStorageKeyForProject,
+  type ProgramMemoryStore,
+} from '@/lib/automation/generalImage/roleProgramMemory';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
@@ -20,6 +25,17 @@ import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/
 import { useEditorStore } from '@/state/editorStore';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
+const projectProgramMemories = new Map<string, ProgramMemoryStore>();
+
+function getProjectProgramMemory(projectId: string | null): ProgramMemoryStore {
+  const key = programMemoryStorageKeyForProject(projectId);
+  let store = projectProgramMemories.get(key);
+  if (!store) {
+    store = createLocalStorageProgramMemoryStore(key);
+    projectProgramMemories.set(key, store);
+  }
+  return store;
+}
 
 export interface GeneralImageTaskHostProps {
   readonly initialGoal: string;
@@ -80,6 +96,10 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     setHandoff(null); setLearningPairingAddress(''); setCollectionHistoryRefreshToken(value => value + 1);
     if (kind === 'develop-method') setMethodLibraryRefreshToken(value => value + 1);
   }
+  const [memoryVersion, setMemoryVersion] = useState(0);
+  const effectiveProjectId = handoff?.source.context.projectId ?? projectId;
+  const activeProgramMemory = getProjectProgramMemory(effectiveProjectId);
+  void memoryVersion;
   return <div className="flex h-full min-h-0 flex-1 flex-col">
     {collection ? <div className="h-full min-h-0 flex-1" hidden={handoff !== null} aria-hidden={handoff ? true : undefined} ref={element => { if (element) element.toggleAttribute('inert', handoff !== null); }}><Suspense fallback={<p className="text-[12px] text-secondary">{COLLECTION_COPY.loading}</p>}><CollectionTask initialGoal={collection.goal} initialStatus={collection.status} initialProjectId={collection.projectId} projects={projects} pairingAddress={collection.pairingAddress} actions={actions} inactive={handoff !== null} methodLibraryRefreshToken={methodLibraryRefreshToken} collectionHistoryRefreshToken={collectionHistoryRefreshToken} onDevelopMethod={(seed, address) => {
       if (parkedHandoff.current || !seed.isCurrent()) return;
@@ -101,7 +121,14 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     autoStartLocalUpscale={autoStartLocalUpscale && !handoff}
     localFrameCapture={handoff ? undefined : localFrameCapture}
     onLocalUpscaleChange={onLocalUpscaleChange}
-    createLocalUpscaleController={actions?.generalImage && !handoff ? () => createGeneralImageTaskController(localOnlyWorker, actions.generalImage!) : undefined}
+    rememberedEditCount={activeProgramMemory.list().length}
+    onClearRememberedEdits={() => {
+      activeProgramMemory.clear();
+      setMemoryVersion(value => value + 1);
+    }}
+    createLocalUpscaleController={actions?.generalImage && !handoff
+      ? () => createGeneralImageTaskController(localOnlyWorker, actions.generalImage!, { programMemory: activeProgramMemory })
+      : undefined}
     confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
@@ -139,9 +166,8 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       // finding ends the task instead of buying another critic cycle (delivered 11 of 12 live, no hard-check failure).
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
-      const plannerDifficultyTrigger = import.meta.env.VITE_GENERAL_IMAGE_PLANNER_DIFFICULTY_TRIGGER === 'true';
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
-        plannerDifficultyTrigger, boundedVerifier: import.meta.env.DEV && import.meta.env.VITE_GENERAL_IMAGE_BOUNDED_VERIFIER === 'true',
+        programMemory: activeProgramMemory,
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };

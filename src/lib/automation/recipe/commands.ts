@@ -1,4 +1,10 @@
 import { parseLocalMethodRequest, type AutomationLocalMethodRequest } from './localMethodCommand';
+import {
+  parseCompileLayerProgramRequest,
+  parseRunLayerProgramRequest,
+  type AutomationCompileLayerProgramRequest,
+  type AutomationRunLayerProgramRequest,
+} from './layerProgramCommand';
 import { parseProjectManagementRequest, isProjectManagementCommand, type ProjectManagementPanelCommand } from './projectManagement';
 import { parseTonePolicy, type TonePolicy } from './tonePolicySchema';
 import { errorMessage } from '@/lib/platform/errors';
@@ -71,6 +77,8 @@ export interface AutomationRunOpenAiEditPayload {
 
 export type AutomationPanelCommand =
   | { command: 'run-local-method'; request: AutomationLocalMethodRequest }
+  | { command: 'compile-layer-program'; request: AutomationCompileLayerProgramRequest }
+  | { command: 'run-layer-program'; request: AutomationRunLayerProgramRequest }
   | ProjectManagementPanelCommand
   | { command: 'create-and-run-recipe-json'; document: AutomationCreateBlankDocumentPayload; json: string; variables: AutomationRecipeVariables }
   | { command: 'create-and-run-recipe-json-variants'; document: AutomationCreateBlankDocumentPayload; jobs: AutomationVariantJob[]; json: string }
@@ -724,6 +732,16 @@ export function parseAutomationCommand(value: unknown): { command: AutomationPan
     case 'local-method': {
       try { return { command: { command: descriptor.command, request: parseLocalMethodRequest(payload) }, errors: [] }; }
       catch { return { command: null, errors: ['Invalid local method request.'] }; }
+    }
+
+    case 'layer-program-compile': {
+      try { return { command: { command: descriptor.command, request: parseCompileLayerProgramRequest(payload) }, errors: [] }; }
+      catch { return { command: null, errors: ['Invalid layer program compile request.'] }; }
+    }
+
+    case 'layer-program-run': {
+      try { return { command: { command: descriptor.command, request: parseRunLayerProgramRequest(payload) }, errors: [] }; }
+      catch { return { command: null, errors: ['Invalid layer program run request.'] }; }
     }
 
     case 'tone-policy': {

@@ -83,20 +83,26 @@ describe('pixel-lock result summary and changed-area mask payload', () => {
         generativeReview: { version: 'general-image-generative-review-v1', executionRevision: 'direct-expert-generative-review-v1', ready: true },
         imageService: { provider: 'gemini', model: 'gemini-nano-banana-2.1', maxCostMicrosPerCall: 1_500_000 },
       }),
-      propose: vi.fn()
-        .mockImplementationOnce(async request => generalImageTestTurn(request, {
-          kind: 'image-edit',
-          prompt: 'LOCAL EDIT: Re-render items inside the locker glass.',
-          sourceAssetId: 'source',
-          maskAssetId: 'mask',
-          explanation: 'Edit masked panes.',
-        }))
-        .mockImplementationOnce(async request => generalImageTestTurn(request, {
-          kind: 'critique',
-          verdict: 'accept',
-          summary: 'Improved contents inside the panes.',
-          issues: [],
-        })),
+      propose: vi.fn().mockImplementation(async request => generalImageTestTurn(
+        request,
+        request.layerProgram?.mode === 'review'
+          ? { kind: 'layer-program-review', findings: [], summary: 'Improved contents inside the panes.' }
+          : {
+              kind: 'layer-program-plan',
+              intent: [{ id: 'int-1', say: 'Edit masked panes.', layerId: 'l-1' }],
+              queries: [],
+              pre: [{
+                id: 'l-1',
+                kind: 'patch',
+                where: { part: 'whole-photo' },
+                source: { generative: { prompt: 'LOCAL EDIT: Re-render items inside the locker glass.', refs: [] } },
+                detail: 'none',
+              }],
+              reframe: null,
+              post: [],
+              summary: 'Edit masked panes.',
+            },
+      )),
       experiment: vi.fn(),
       imageEdit: vi.fn().mockResolvedValue({
         pixels: encodeGeneralImagePixels(width, height, candBytes)!,

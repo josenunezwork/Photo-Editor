@@ -63,18 +63,6 @@ describe('Gemini focus window service option', () => {
 });
 
 describe('Gemini focus window edits', () => {
-  it('requires the focus carrier for a single-cubby edit and never falls back to the full frame', async () => {
-    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
-      if (init?.method === 'POST') throw new Error('A whole-frame send is forbidden.');
-      return catalog();
-    });
-    const adapter = createExperimentalGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher, focusWindow: 'off' });
-    const identity = await adapter.status(signal());
-    await expect(adapter.imageEdit({ ...base, imageService: identity, singlePaneCrop: true }, signal()))
-      .rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
-    expect(fetcher.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
-  });
-
   it('sends only the magnified window on the same carrier with a crop disclosure, in one call', async () => {
     const window = planGeminiFocusWindow(stripMask, width, height, carrier, carrier)!;
     const { body } = await run('auto', stripMask, reply(true, stripMask));

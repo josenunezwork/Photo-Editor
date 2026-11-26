@@ -76,7 +76,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   let publishAbort: AbortController | null = null;
   const emit = () => { for (const listener of listeners) listener(); };
   const record = () => {
-    if (disposed) return;
+    if (disposed || publishing) return;
     const view = active.getSnapshot();
     if (view.terminalReason === 'invalid-receipt') invalidReceipt = true;
     const previous = steps.at(-1);
@@ -105,6 +105,13 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
           last.areaOrigin = last.areaOrigin === 'engine' ? 'engine' : stepAreaOrigin;
           last.isPaidImageCandidate = stepIsPaidImageCandidate;
           last.isGenerativeDerived = stepIsGenerativeDerived;
+        } else if (
+          last.candidate.layerProgram === true
+          && candidate.layerProgram === true
+          && last.candidate.reviewRevision !== candidate.reviewRevision
+        ) {
+          steps.push({ candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived });
+          selected = steps.length;
         } else {
           steps[steps.length - 1] = { candidate, request, source: view.source, strength: 1, pixels: generalImageFollowupPreview(candidate.pixels), owner: active, mask: stepMask, canonicalRegionKey: stepCanonicalRegionKey, areaEdit: stepAreaEdit, areaOrigin: stepAreaOrigin, isPaidImageCandidate: stepIsPaidImageCandidate, isGenerativeDerived: stepIsGenerativeDerived };
           selected = steps.length;
@@ -145,14 +152,21 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   }
   let sourceChanged = false;
   function keepViaOwner(step: Step, view: GeneralImageTaskView): boolean {
-    return isNative(step) || (step.owner === active && step.strength === 1 && steps.length === 1 && view.phase !== 'published');
+    if (isNative(step)) return true;
+    if (step.owner !== active || step.strength !== 1 || view.phase === 'published') return false;
+    if (steps.length === 1) return true;
+    // Multi-step unkept LayerProgram diffs share one active owner whose retained patches and live adjustments live on its frameKeep receipt.
+    return step.candidate.layerProgram === true
+      && view.candidates.some(entry => entry.id === step.candidate.id && entry.pixels === step.candidate.pixels);
   }
   function stepKeepCheck(step: Step, activeView: GeneralImageTaskView): GeneralImageTaskView['selectedKeepCheck'] {
     if (keepViaOwner(step, activeView)) {
       const ownerView = step.owner === active ? activeView : step.owner.getSnapshot();
       // A stopped owner may have cleared its selection while the wrapper retained its last picture.
-      const ownerSelection = ownerView.candidates.find(entry => entry.id === ownerView.selectedCandidateId);
-      return ownerSelection?.id === step.candidate.id && ownerSelection.pixels === step.candidate.pixels
+      const ownerSelection = ownerView.candidates.find(entry => entry.id === step.candidate.id);
+      const selectedMatches = ownerView.selectedCandidateId === step.candidate.id
+        || (step.candidate.layerProgram === true && step.owner === active);
+      return selectedMatches && ownerSelection?.id === step.candidate.id && ownerSelection.pixels === step.candidate.pixels
         ? ownerView.selectedKeepCheck : 'failed';
     }
     const check = step.owner.followupCandidateGate?.(step.candidate, 'keep');
@@ -171,7 +185,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const waitingForInput = !pending && !publishing && !kept && view.phase === 'needs-input' && view.question !== null;
     const activeWorking = !kept && !stoppedByKeep && ['planning', 'experimenting', 'reviewing'].includes(view.phase);
     const activeStopped = !kept && !stoppedByKeep && !pending && !publishing && view.phase === 'stopped';
-    const fallback = !activeRefreshing && !waitingForInput && !activeWorking && !activeStopped && steps.length > 0 && (step?.owner !== active || !view.selectedCandidateId);
+    const fallback = !activeRefreshing && !waitingForInput && !activeWorking && !activeStopped && steps.length > 0
+      && (step?.owner !== active || !view.selectedCandidateId || ((view.phase === 'failed' || view.phase === 'unsupported') && notice === COPY.unsupported));
     const candidate = !activeRefreshing && step ? { ...step.candidate, pixels: step.candidate.pixels, measurement: { ...step.candidate.measurement, changedPixels: step.strength === 1 ? changed(step.candidate.pixels, step) : step.strength === 0 ? changed(original!.assets.find(asset => asset.role === 'source')!) : Math.max(1, step.candidate.measurement.changedPixels) } } : null;
     const originalCandidate = selected === 0 && steps.length > 0 && original ? { ...steps[0]!.candidate, id: 'followup-original', pixels: original.assets.find(asset => asset.role === 'source')!, measurement: { ...steps[0]!.candidate.measurement, changedPixels: changed(original.assets.find(asset => asset.role === 'source')!) } } : null;
     const showing = candidate ?? originalCandidate;
@@ -205,15 +220,25 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   }
   function matchesKeptCapture(capture: GeneralImageCapture | null): capture is GeneralImageCapture {
     if (!capture || capture.binding.documentId !== original?.binding?.documentId) return false;
-    const framedKeep = steps.some(step => step.candidate.frame && step.candidate.pixels === keptPixels);
+    const framedKeep = steps.some(step => (step.candidate.frame || step.candidate.layerProgram) && step.candidate.pixels === keptPixels);
     if (keptSourceKey !== null && framedKeep) return capture.sourceKey === keptSourceKey;
     return (keptSourceKey !== null ? capture.sourceKey === keptSourceKey : capture.asset.rgbaBase64 === keptPixels?.rgbaBase64)
       && capture.asset.width === keptPixels?.width && capture.asset.height === keptPixels?.height;
+  }
+  function keptFrameStep(): Step | undefined {
+    return kept ? steps.find(step => step.candidate.frame !== undefined && step.candidate.pixels === keptPixels) : undefined;
+  }
+  function frameRequiresFreshArea(step: Step | undefined): boolean {
+    return step !== undefined && Boolean(step.areaEdit || step.mask || step.canonicalRegionKey
+      || original?.areaEdit || original?.canonicalRegionKey || original?.assets.some(asset => asset.role === 'mask'));
   }
   async function send(text: string) {
     const words = text.trim();
     if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
     const action = classifyGeneralImageFollowup(words);
+    const continuingAfterKeep = kept;
+    const publishedFrame = keptFrameStep();
+    if (frameRequiresFreshArea(publishedFrame)) { notice = COPY.frameAreaMoved; emit(); return; }
     if (action.kind === 'undo') { if (kept && isNative(steps[selected - 2])) { notice = COPY.nativeUnavailable; emit(); return; } if (await prepareKept()) { selected = Math.max(0, selected - 1); notice = null; emit(); } return; }
     const step = chosen();
     if (step?.candidate.upscale && !kept) {
@@ -232,6 +257,31 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const imageRemainder = original.maxImageCostMicros - priorImageMicros - view.imageCostMicros;
     const modelRemainder = original.maxModelCostMicros - spentModel - view.modelCostMicros;
     if (passes >= GENERAL_IMAGE_LIMITS.maxAssignmentTasks || imageRemainder < 0 || modelRemainder < minimumModelCostMicros) { notice = COPY.limit; emit(); return; }
+    const canLayerProgramDiff =
+      !kept
+      && action.kind === 'refine'
+      && step !== null
+      && step.owner === active
+      && step.strength === 1
+      && selected === steps.length
+      && step.candidate.layerProgram === true
+      && view.layerProgram != null;
+    if (canLayerProgramDiff) {
+      pending = true; notice = null; const ticket = ++generation; const prevCandidateId = step.candidate.id;
+      passes += 1; request = words; stoppedByKeep = false; emit();
+      try {
+        await active.correct(words);
+        if (disposed || ticket !== generation) return;
+        const next = active.getSnapshot();
+        if (next.phase === 'needs-input' && next.question !== null) notice = null;
+        else if (next.phase === 'stopped') notice = null;
+        else if (next.phase === 'failed' || next.phase === 'unsupported' || !next.candidates.some(item => item.id !== prevCandidateId && item.hardChecks === 'passed')) {
+          notice = COPY.unsupported;
+        }
+      } catch { if (!disposed && ticket === generation) notice = COPY.unsupported; }
+      finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
+      return;
+    }
     const replanFrame = !kept && step?.candidate.operationPlan === true && step.candidate.frame !== undefined;
     const nextRequest = replanFrame && action.kind !== 'retry'
       ? COPY.replanFrame(step.request, words)
@@ -270,7 +320,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       }
       const baseline = original.assets.find(asset => asset.role === 'source')!;
       // The saved plan can replay against the bound original. A stretched draft cannot be used as that native source.
-      const source = replanFrame ? baseline
+      const source = continuingAfterKeep || replanFrame ? baseline
         : action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
       sharedAssignmentId = sharedAssignmentId ?? view.assignmentId;
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
@@ -318,6 +368,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   async function prepareKept(): Promise<boolean> {
     if (!kept) return !disposed;
     if (!original || uncertain || invalidReceipt || pending || publishing || disposed) return false;
+    if (frameRequiresFreshArea(keptFrameStep())) { notice = COPY.frameAreaMoved; emit(); return false; }
     pending = true; const ticket = ++generation; emit();
     try {
       const capture = await canvas.capture(new AbortController().signal, { selection: 'ignore' });
@@ -372,6 +423,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         publishing = true; const ticket = ++generation; emit();
         try {
           if (step.owner !== active) active.stop();
+          else if (activeView.selectedCandidateId !== step.candidate.id) active.selectCandidate(step.candidate.id);
           const rawResult = await step.owner.keep(review);
           const result = rawResult.status === 'failed' && step.owner.getSnapshot().error === 'Publication failed.'
             ? ({ status: 'uncertain' } as const)
@@ -458,9 +510,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         if (!disposed && ticket === generation && pass === active) emit();
       }
     },
-    retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
-    tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
-    continueWithThreeOptions: direction => active.continueWithThreeOptions?.(direction) ?? Promise.resolve(),
+    steerLayerProgram: edit => active.steerLayerProgram?.(edit) ?? Promise.resolve(false),
+    repairLayerProgramDoubt: doubt => active.repairLayerProgramDoubt?.(doubt) ?? Promise.resolve(),
     clearUnconfirmedHold: (reservationId, assignmentId) => active.clearUnconfirmedHold?.(reservationId, assignmentId) ?? Promise.resolve(false),
     setAssignmentAllowance: allowanceMicros => active.setAssignmentAllowance?.(allowanceMicros) ?? Promise.resolve(false),
     resetUnreadableSpendLedger: () => active.resetUnreadableSpendLedger?.() ?? Promise.resolve(false),

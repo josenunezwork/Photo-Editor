@@ -2,7 +2,6 @@ import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions'
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageByteLength } from './pixels';
-import type { GeneralImageRequestContract } from './requestContract';
 import { GENERAL_IMAGE_LIMITS, type GeneralImagePixels, type GeneralImageSourceBinding } from './types';
 
 export const GENERAL_IMAGE_FRAME_PROGRAM_PREFIX = 'frame-photo:';
@@ -25,10 +24,13 @@ function bounded(value: unknown, low: number, high: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 }
 
-function frameSize(value: unknown): Size | null {
+function frameSize(value: unknown, native: boolean): Size | null {
   const size = readExactDataRecord(value, { required: ['width', 'height'] });
-  return size && typeof size.width === 'number' && typeof size.height === 'number'
-    && generalImageByteLength(size.width, size.height) !== null ? { width: size.width, height: size.height } : null;
+  if (!size || typeof size.width !== 'number' || typeof size.height !== 'number') return null;
+  const { width, height } = size;
+  const admissible = native ? generalImageFramePreviewSize({ width, height }) !== null
+    : generalImageByteLength(width, height) !== null;
+  return admissible ? { width, height } : null;
 }
 
 export function parseGeneralImageFrameOperation(program: string): GeneralImageFrameOperation | null {
@@ -44,16 +46,12 @@ export function parseGeneralImageFrameOperation(program: string): GeneralImageFr
     ? { kind: 'crop', centerX: crop.centerX, centerY: crop.centerY, zoom: crop.zoom, rotation: crop.rotation } : null;
 }
 
-export function parseGeneralImageFrameTransform(value: unknown): GeneralImageFrameTransform | null {
+export function parseGeneralImageFrameTransform(value: unknown, native = false): GeneralImageFrameTransform | null {
   const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'] });
-  const source = v && frameSize(v.source), output = v && frameSize(v.output);
+  const source = v && frameSize(v.source, native), output = v && frameSize(v.output, native);
   return v && source && output && bounded(v.centerX, 0, source.width) && bounded(v.centerY, 0, source.height)
     && bounded(v.scale, 0.25 / Math.max(source.width, source.height), 4 * Math.max(output.width, output.height)) && bounded(v.rotation, -45, 45)
     ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation }) : null;
-}
-
-export function requestedGeneralImageFrameSize(contract: GeneralImageRequestContract): Size | null {
-  return contract.families.includes('framing') || contract.replacesBackground ? contract.targetSize : null;
 }
 
 export interface GeneralImageRetainedFrame {
@@ -61,6 +59,8 @@ export interface GeneralImageRetainedFrame {
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
   readonly operationRaster?: import('./operationPlanRunner').GeneralImageRetainedOperationRaster;
+  /** The issued LayerProgram receipt separates generative approval from the all-steps pixel-lock witness. */
+  readonly generativeRegionScope?: Readonly<{ canonicalRegionKey: string; requiresWholePhotoGrant: boolean }>;
   readonly localRaster?: Readonly<{
     background: readonly [number, number, number] | 'transparent' | null;
     padding: readonly [number, number, number] | null;
@@ -106,13 +106,6 @@ export function isIdentityGeneralImageFrameTransform(transform: GeneralImageFram
     && Math.abs(transform.rotation) < 1e-6
     && Math.abs(transform.centerX - transform.source.width / 2) < 0.5
     && Math.abs(transform.centerY - transform.source.height / 2) < 0.5;
-}
-
-export function generalImageFrameAllowed(contract: GeneralImageRequestContract, operation: GeneralImageFrameOperation, instructions: readonly string[]): boolean {
-  if (!contract.families.includes('framing') && !contract.replacesBackground) return false;
-  if (operation.kind === 'crop') return contract.families.includes('framing');
-  return (contract.replacesBackground || !contract.protected.some(text => /^(?:the |this |current |original |existing )*(?:background|backdrop)\b/iu.test(text)))
-    && instructions.some(text => /\b(?:on|against|to)\s+(?:(?:a|an|the|pure|plain|clean|solid|opaque)\s+)*white\b|\bwhite\s+(?:background|backdrop|margins)\b/iu.test(text));
 }
 
 /** Large requested canvases have a bounded working image and retain their exact dimensions for Keep. */

@@ -56,6 +56,8 @@ import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetry
 import { GeneralImageActionBar, canKeepGeneralImageSelection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
+import { GeneralImageLayerProgramPanel } from './GeneralImageLayerProgramPanel';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageServiceName } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { COLLECTION_COPY } from './collection/collectionCopy';
@@ -88,8 +90,6 @@ import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpe
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
-import { GeneralImageDiagnosticObservation } from './GeneralImageDiagnosticObservation';
-import { GeneralImageDiagnosticCandidateObservation } from './GeneralImageDiagnosticCandidateObservation';
 import type { SetupProps } from './generalImageWorkspaceTypes';
 import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralImagePaidEntryPointId } from './generalImagePaidDisclosure';
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageServiceHoldCopy, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -130,6 +130,10 @@ export interface GeneralImageTaskPanelProps {
    * A request sent straight to a connected engine shows it until the engine's first image arrives.
    */
   readonly renderQuickVersion?: (text: string, longEdge: number, signal: AbortSignal) => Promise<string | null>;
+  /** Count of active remembered edits scoped to the current project (on-device only). */
+  readonly rememberedEditCount?: number;
+  /** Clears all remembered edits for the current project without affecting other projects. */
+  readonly onClearRememberedEdits?: () => void;
 }
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. State, limits and helpers — Panel state shape, allowance defaults and capture helpers.
@@ -191,7 +195,7 @@ function writeTaskDetailsOpen(open: boolean): void {
 
 // ── 2. Task panel ────────────────────────────────────────
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, rememberedEditCount = 0, onClearRememberedEdits }: GeneralImageTaskPanelProps) {
   const [dismissed, setDismissed] = useState(false);
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
@@ -231,6 +235,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const id = useId();
   const focus = useFocusHandoffs<'question'>();
   const [pairing, setPairing] = useState(false);
+  const [focusedDoubt, setFocusedDoubt] = useState<Readonly<{ box: import('@/lib/automation/generalImage/layerProgramTypes').NormRect; note: string; candidateId: string | null }> | null>(null);
   const [methodsOpen, setMethodsOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState<'automatic' | 'manual'>('automatic');
   const [admittedMethods, setAdmittedMethods] = useState<readonly GeneralImageMethodVersion[]>([]);
@@ -1760,6 +1765,20 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             </div>
           </details> : null}
           {!locked ? <div className="border-t border-border pt-2"><GeneralImageCandidateOptions ceiling={state.worker?.imageService?.maxCostMicrosPerCall} disabled={starting || pairing} /></div> : null}
+          {rememberedEditCount > 0 && onClearRememberedEdits ? (
+            <div data-general-image-remembered-memory="true" className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
+              <span className="text-[12px] leading-4 text-secondary">{LAYER_PROGRAM_COPY.rememberedEditsCount(rememberedEditCount)}</span>
+              <button
+                type="button"
+                data-general-image-clear-memory="true"
+                className={`${ASK_CONTROL_CLASS} min-h-9`}
+                disabled={starting || pairing || !!view?.transitionPending}
+                onClick={onClearRememberedEdits}
+              >
+                {LAYER_PROGRAM_COPY.clearRememberedEdits}
+              </button>
+            </div>
+          ) : null}
           {taskError && !view?.taskId ? <p className="rounded border border-danger bg-danger-surface p-2 text-[12px] leading-5 text-primary">{state.error ?? (view?.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : view?.ledgerState === 'unreadable' ? COPY.spendLedgerUnreadable : RECOVERY_COPY.safeError)}</p> : null}
           {hasPreStartSpendDetails ? (
             <details data-general-image-details="true" open className="border-t border-border pt-1">
@@ -1823,6 +1842,27 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 </section>
               ) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary, selected.localFallback)}</p> : null}
+              {view.layerProgram ? <GeneralImageLayerProgramPanel
+                program={view.layerProgram}
+                verdict={view.layerProgramVerdict}
+                checking={view.phase === 'reviewing' || view.phase === 'experimenting'}
+                focusedDoubtBox={focusedDoubt && focusedDoubt.candidateId === (selected?.id ?? null) ? focusedDoubt.box : null}
+                onFocusDoubtBox={(box, doubt) => setFocusedDoubt(prev => (
+                  prev && prev.candidateId === (selected?.id ?? null) && prev.box.left === box.left && prev.box.top === box.top && prev.box.right === box.right && prev.box.bottom === box.bottom
+                    ? null
+                    : { box, note: doubt.note, candidateId: selected?.id ?? null }
+                ))}
+                onRepairDoubt={doubt => {
+                  setFocusedDoubt(null);
+                  void state.controller?.repairLayerProgramDoubt?.(doubt);
+                }}
+                repairDisabled={loadingAsset || pairing || starting || !!view.transitionPending || ACTIVE.has(view.phase) || view.phase === 'published'}
+                onSteer={edit => {
+                  setFocusedDoubt(null);
+                  void state.controller?.steerLayerProgram?.(edit);
+                }}
+                steeringDisabled={loadingAsset || pairing || starting || !!view.transitionPending || view.phase === 'publishing' || view.phase === 'published'}
+              /> : null}
               {upscaleAdvice ? <p data-general-image-upscale-advice="true" role="status" className="text-[12px] leading-5 text-secondary">{upscaleAdvice}</p> : null}
               {view.humanCandidates && view.humanCandidateBatch?.failures?.length && view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) ? <GeneralImageFailedOptions failures={view.humanCandidateBatch.failures} cost={state.worker?.imageService?.maxCostMicrosPerCall} remaining={(allowance ?? 0) - view.imageCostMicros} busy={!!view.transitionPending} onRetry={option => void state.controller?.retryFailedOption?.(option)} /> : null}
               {retryOpen && (view.phase === 'ready' || view.phase === 'partial') && selected ? <GeneralImageRetry busy={!!view.transitionPending} imageHoldNotice={canvasCorrectionHoldSummary ?? imageHoldCopy} blockedReason={continuationDisabledReason} onCorrection={text => { sendDirection(text); setRetryOpen(false); }} /> : null}
@@ -2002,8 +2042,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 activeRequirementIds={view.activeRequirementIds} candidates={view.candidates}
                 selectedCandidate={selected} incumbentCandidateId={view.incumbentCandidateId} steps={view.steps} intentRevision={view.intentRevision}
                 pendingDirection={view.pendingDirection} /> : null}
-              <GeneralImageDiagnosticObservation view={view} />
-              <GeneralImageDiagnosticCandidateObservation view={view} />
               {view.observations.length ? (
                 <section aria-label={COPY.localFindings} className="grid gap-2 border-t border-border py-2">
                   <h4 className="text-[12px] font-medium text-primary">{COPY.localFindings}</h4>
@@ -2041,6 +2079,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         candidateId={selected.id} framed={selected.frame !== undefined} pixels={selected.upscale || selected.frame ? selected.pixels : (sourceCapture.areaEdit || sourceCapture.scaledPhoto?.downscaled ? followups?.pixels() : followups?.preview()) ?? selected.pixels} documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
         holdReveal={holdReveal}
+        focusedDoubt={focusedDoubt && focusedDoubt.candidateId === selected.id ? focusedDoubt : null}
         keeping={view.phase === 'publishing'}
         onPresentedChange={setResultLayerId}
         onSwapPendingChange={setResultSwapPending}

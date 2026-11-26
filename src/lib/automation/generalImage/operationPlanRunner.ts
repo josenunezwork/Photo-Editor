@@ -1,7 +1,10 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import { compositeDetailTransferPatch } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
 import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
+import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import type { AdjustmentNodeValue, DetailTransferMode, PixelRect } from './layerProgramTypes';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { LocalFrameRequest } from './localFrameRequest';
 import { executeLocalPhotoFrame, readLocalPhotoFrameFacts, renderRetainedLocalPhotoFrame, type LocalPhotoFrameDraft } from './localFrameRunner';
@@ -14,38 +17,199 @@ import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type Gene
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
 
+export interface GeneralImageMaskedPatchStep {
+  readonly sourceSize: Size;
+  readonly roi?: PixelRect;
+  readonly patch: RgbaImage;
+  readonly workingSource?: RgbaImage | null;
+  readonly mask: Uint8Array | null;
+  readonly band?: Uint8Array | null;
+  readonly featherPx: number;
+  readonly detail: DetailTransferMode;
+}
+
+export interface GeneralImageRetainedMaskedAdjustment {
+  readonly id: string;
+  readonly name: string;
+  readonly node: AdjustmentNodeValue;
+  readonly mask: Uint8Array | null;
+  readonly maskSize: Size;
+  readonly roi?: PixelRect;
+}
+
 type RasterStep =
   | Readonly<{ kind: 'corner'; repair: GeneralImageCornerRepair }>
   | Readonly<{ kind: 'mark'; patch: GeneralImageRemovalPatch }>
   | Readonly<{ kind: 'local-skill'; patch: GeneralImageNativeSkillPatch }>
-  | Readonly<{ kind: 'frame'; frame: GeneralImageRetainedFrame }>;
+  | Readonly<{ kind: 'frame'; frame: GeneralImageRetainedFrame }>
+  | Readonly<{ kind: 'masked-patch'; patch: GeneralImageMaskedPatchStep }>;
 
 type Tone = Extract<CreativeAssignmentOperationValueV1, { kind: 'exposure' | 'temperature' | 'vibrance' }>;
+export type GeneralImageRetainedLayerStep =
+  | Extract<RasterStep, { kind: 'frame' | 'masked-patch' }>
+  | Readonly<{ kind: 'adjust'; adjustment: GeneralImageRetainedMaskedAdjustment }>;
 export interface GeneralImageRetainedOperationRaster {
   readonly steps: readonly RasterStep[];
   readonly tone: readonly Tone[];
   readonly maskedTone?: Readonly<{ mask: Uint8Array; size: Size; exposureMilliEv: number }>;
+  readonly adjustments?: readonly GeneralImageRetainedMaskedAdjustment[];
+  readonly programSteps?: readonly GeneralImageRetainedLayerStep[];
 }
 
 const BACKGROUND_MATCH_TOLERANCE = 8;
 const RESIDUAL_TILT_DEGREES = 1;
 
-function renderFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame) {
+export function renderRetainedOperationFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): RgbaImage {
   const data = frame.localRaster
     ? renderRetainedLocalPhotoFrame(source, output, frame)
     : renderGeneralImageFrame(source, output, frame.transform, null);
   return { width: output.width, height: output.height, data };
 }
 
+export function resampleRetainedMask(
+  mask: Uint8Array,
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number,
+): Uint8Array {
+  if (srcW === dstW && srcH === dstH) return mask;
+  const out = new Uint8Array(dstW * dstH);
+  const xMap = new Int32Array(dstW);
+  for (let x = 0; x < dstW; x += 1) {
+    xMap[x] = Math.min(srcW - 1, Math.floor(((x + 0.5) * srcW) / dstW));
+  }
+  for (let y = 0; y < dstH; y += 1) {
+    const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) * srcH) / dstH));
+    const srcRow = sy * srcW;
+    const dstRow = y * dstW;
+    for (let x = 0; x < dstW; x += 1) {
+      out[dstRow + x] = mask[srcRow + xMap[x]!]!;
+    }
+  }
+  return out;
+}
+
+/**
+ * Composites a retained masked patch step onto `current` at native resolution using linear-light
+ * clamped Catmull-Rom resampling and detail transfer. Pixels outside the matte stay byte-exact.
+ */
+export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageMaskedPatchStep, permission?: Uint8Array): RgbaImage {
+  const workingRoi: PixelRect = step.roi ?? { x: 0, y: 0, width: step.sourceSize.width, height: step.sourceSize.height };
+  const sameGrid = sameFrameSize(current, step.sourceSize);
+  let nativeRoi: PixelRect;
+  if (sameGrid) {
+    nativeRoi = workingRoi;
+  } else {
+    const x0 = Math.max(0, Math.floor((workingRoi.x * current.width) / step.sourceSize.width));
+    const y0 = Math.max(0, Math.floor((workingRoi.y * current.height) / step.sourceSize.height));
+    const x1 = Math.min(current.width, Math.ceil(((workingRoi.x + workingRoi.width) * current.width) / step.sourceSize.width));
+    const y1 = Math.min(current.height, Math.ceil(((workingRoi.y + workingRoi.height) * current.height) / step.sourceSize.height));
+    nativeRoi = {
+      x: x0,
+      y: y0,
+      width: Math.max(1, x1 - x0),
+      height: Math.max(1, y1 - y0),
+    };
+  }
+
+  // Use the photo grid, as canonical permissions do. Resizing each rounded crop independently
+  // can move an edge pixel outside the original mask on a large photo.
+  const project = (mask: Uint8Array): Uint8Array => {
+    if (sameGrid) return mask;
+    const out = new Uint8Array(nativeRoi.width * nativeRoi.height);
+    const xs = new Int32Array(nativeRoi.width);
+    for (let x = 0; x < xs.length; x += 1) {
+      xs[x] = Math.floor((nativeRoi.x + x + 0.5) * step.sourceSize.width / current.width) - workingRoi.x;
+    }
+    for (let y = 0; y < nativeRoi.height; y += 1) {
+      const sy = Math.floor((nativeRoi.y + y + 0.5) * step.sourceSize.height / current.height) - workingRoi.y;
+      if (sy < 0 || sy >= workingRoi.height) continue;
+      for (let x = 0; x < xs.length; x += 1) {
+        const sx = xs[x]!;
+        if (sx >= 0 && sx < workingRoi.width) out[y * nativeRoi.width + x] = mask[sy * workingRoi.width + sx]!;
+      }
+    }
+    return out;
+  };
+  let nativeAlpha = step.mask ? project(step.mask) : null;
+  if (permission) {
+    nativeAlpha = nativeAlpha?.slice() ?? new Uint8Array(nativeRoi.width * nativeRoi.height).fill(255);
+    for (let y = 0; y < nativeRoi.height; y += 1) {
+      const row = (nativeRoi.y + y) * current.width + nativeRoi.x;
+      for (let x = 0; x < nativeRoi.width; x += 1) {
+        const index = y * nativeRoi.width + x;
+        nativeAlpha[index] = Math.min(nativeAlpha[index]!, permission[row + x]!);
+      }
+    }
+  }
+  const nativeBand = step.band ? project(step.band) : null;
+
+  return compositeDetailTransferPatch({
+    destination: current,
+    roi: nativeRoi,
+    alpha: nativeAlpha,
+    band: nativeBand,
+    patch: step.patch,
+    workingSource: step.workingSource ?? null,
+    detail: step.detail,
+    inwardFeatherPx: step.featherPx,
+  }).raster;
+}
+
+/** Projects the adjustment once so the native replay and the editable node use the same mask. */
+export function nativeRetainedAdjustmentMask(
+  adjustment: GeneralImageRetainedMaskedAdjustment, size: Size, permission?: Uint8Array,
+): Uint8Array {
+  const mask = adjustment.mask
+    ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, size.width, size.height)
+    : new Uint8Array(size.width * size.height).fill(255);
+  if (!permission) return mask;
+  return Uint8Array.from(mask, (value, index) => Math.min(value, permission[index]!));
+}
+
+export function applyNativeRetainedAdjustment(
+  current: RgbaImage, step: GeneralImageRetainedMaskedAdjustment, mask: Uint8Array,
+): RgbaImage {
+  const { width, height } = current;
+  const roi = step.roi;
+  if (!roi) return applyAdjustmentNodeToRaster(current, { x: 0, y: 0, width, height }, mask, step.node);
+  if (roi.width === 0 || roi.height === 0) return current;
+  const x = Math.floor(roi.x * width / step.maskSize.width);
+  const y = Math.floor(roi.y * height / step.maskSize.height);
+  const w = Math.ceil((roi.x + roi.width) * width / step.maskSize.width) - x;
+  const h = Math.ceil((roi.y + roi.height) * height / step.maskSize.height) - y;
+  const alpha = new Uint8Array(w * h);
+  for (let row = 0; row < h; row += 1) {
+    const offset = (y + row) * width + x;
+    alpha.set(mask.subarray(offset, offset + w), row * w);
+  }
+  return applyAdjustmentNodeToRaster(current, { x, y, width: w, height: h }, alpha, step.node);
+}
+
 /** Keep replays host-issued raster steps at native size. Its editable tone nodes are applied by the canvas. */
 export function renderRetainedOperationRaster(source: RgbaImage, raster: GeneralImageRetainedOperationRaster): RgbaImage {
   let current = source;
+  if (raster.programSteps) {
+    for (const step of raster.programSteps) {
+      if (step.kind === 'frame') {
+        current = renderRetainedOperationFrame(current, step.frame.requestedSize ?? step.frame.transform.output, step.frame);
+      } else if (step.kind === 'masked-patch') {
+        current = applyRetainedMaskedPatch(current, step.patch);
+      } else {
+        current = applyNativeRetainedAdjustment(current, step.adjustment, nativeRetainedAdjustmentMask(step.adjustment, current));
+      }
+    }
+    return current;
+  }
   for (const step of raster.steps) {
     if (step.kind === 'frame') {
-      current = renderFrame(current, step.frame.requestedSize ?? step.frame.transform.output, step.frame);
+      current = renderRetainedOperationFrame(current, step.frame.requestedSize ?? step.frame.transform.output, step.frame);
     } else if (step.kind === 'mark' || step.kind === 'local-skill') {
       if (!sameFrameSize(current, step.patch.native)) throw new Error('The native patch grid changed.');
       current = applyGeneralImageRemovalPatch(current, step.patch);
+    } else if (step.kind === 'masked-patch') {
+      current = applyRetainedMaskedPatch(current, step.patch);
     } else {
       const repaired = repairGeneralImageCorner(current, step.repair);
       if (!repaired) throw new Error('The native corner no longer matches its measured backdrop.');
@@ -208,7 +372,7 @@ export function executeGeneralImageOperationPlan(plan: Extract<GeneralImageOpera
         const transform = preview && planGeneralImageFrame(size, preview, { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation }, null);
         if (!transform) return null;
         const frame = { transform, requestedSize, subjectMask: null };
-        const output = renderFrame(image, transform.output, frame);
+        const output = renderRetainedOperationFrame(image, transform.output, frame);
         const residual = measureGeneralImageTilt(output, facts.tiltAxis ?? undefined);
         const maxResidual = Math.abs(rotation) < 0.25
           ? RESIDUAL_TILT_DEGREES

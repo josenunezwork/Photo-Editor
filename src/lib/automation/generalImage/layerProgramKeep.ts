@@ -1,0 +1,263 @@
+import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import {
+  issueGeneralImageFrameKeep,
+  parseGeneralImageFrameTransform,
+  type GeneralImageFrameKeep,
+} from './framing';
+import { unwarpGeneralImageFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { unionLayerProgramPatchMask, type LayerProgramExecutionResult } from './layerProgramRunner';
+import {
+  applyNativeRetainedAdjustment,
+  applyRetainedMaskedPatch,
+  nativeRetainedAdjustmentMask,
+  renderRetainedOperationFrame,
+  type GeneralImageRetainedLayerStep,
+  type GeneralImageRetainedMaskedAdjustment,
+  type GeneralImageRetainedOperationRaster,
+} from './operationPlanRunner';
+import { encodeGeneralImagePixels } from './pixels';
+import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
+
+export interface IssueLayerProgramFrameKeepInput {
+  readonly binding: GeneralImageSourceBinding;
+  /** Captured working-resolution source pixels bound to `binding`. */
+  readonly sourcePixels: GeneralImagePixels;
+  /** Executed preview-target result from `executeLayerProgram`. */
+  readonly execution: LayerProgramExecutionResult;
+  /** Target native canvas dimensions (`target.width x target.height` when un-reframed). */
+  readonly nativeSize?: Size;
+  /** Optional strictly inward feather radius in native pixels for retained patch steps (default `0`). */
+  readonly patchFeatherPx?: number;
+}
+
+export interface IssuedLayerProgramKeep {
+  readonly pixels: GeneralImagePixels;
+  readonly frameKeep: GeneralImageFrameKeep;
+  readonly operationRaster: GeneralImageRetainedOperationRaster;
+}
+
+/**
+ * Translates an executed `LayerProgram` into a `GeneralImageRetainedOperationRaster`
+ * whose pixel patches replay at native resolution with detail transfer and whose
+ * `adjust` layers commit as live non-destructive editor adjustment layers with native masks.
+ */
+export function buildLayerProgramOperationRaster(
+  execution: LayerProgramExecutionResult,
+  patchFeatherPx = 0,
+): GeneralImageRetainedOperationRaster {
+  const patches = new Map(execution.retainedPatches.map(patch => [patch.layerId, Object.freeze({
+    kind: 'masked-patch' as const,
+    patch: Object.freeze({
+      sourceSize: Object.freeze({ ...patch.sourceSize }),
+      roi: Object.freeze({ ...patch.roi }),
+      patch: { width: patch.patch.width, height: patch.patch.height, data: patch.patch.data.slice() },
+      workingSource: patch.workingSource
+        ? { width: patch.workingSource.width, height: patch.workingSource.height, data: patch.workingSource.data.slice() }
+        : null,
+      mask: patch.alpha.slice(),
+      band: patch.band.slice(),
+      featherPx: patchFeatherPx,
+      detail: patch.detail,
+    }),
+  })]));
+  const adjusted = new Map(execution.retainedAdjustments.map(adj => [adj.layerId, Object.freeze({
+    id: adj.layerId,
+    name: adj.name,
+    node: adj.node,
+    roi: adj.roi,
+    mask: adj.mask.slice(),
+    maskSize: Object.freeze({ ...adj.maskSize }),
+  })]));
+
+  const programSteps: GeneralImageRetainedLayerStep[] = [];
+  const adjustments: GeneralImageRetainedMaskedAdjustment[] = [];
+  for (const section of ['pre', 'post'] as const) {
+    if (section === 'post' && execution.reframeFrame) {
+      programSteps.push(Object.freeze({ kind: 'frame', frame: execution.reframeFrame }));
+    }
+    const traces = execution.traces.filter(trace => trace.section === section);
+    const layerIds = traces.length > 0
+      ? traces.map(trace => trace.layerId)
+      : [...execution.retainedPatches, ...execution.retainedAdjustments]
+          .filter(layer => layer.section === section).map(layer => layer.layerId);
+    for (const id of layerIds) {
+      const patch = patches.get(id);
+      if (patch) programSteps.push(patch);
+      const adj = adjusted.get(id);
+      if (!adj || !adj.mask.some(value => value !== 0)) continue;
+      programSteps.push(Object.freeze({ kind: 'adjust', adjustment: adj }));
+      const frame = section === 'pre' ? execution.reframeFrame : null;
+      const mask = frame ? warpGeneralImageFrameMask(adj.mask, frame.transform).mask : adj.mask;
+      if (mask.some(value => value !== 0)) {
+        adjustments.push(Object.freeze({ ...adj, mask, maskSize: frame?.transform.output ?? adj.maskSize }));
+      }
+    }
+  }
+
+  return Object.freeze({
+    steps: Object.freeze(programSteps.filter(step => step.kind !== 'adjust')),
+    programSteps: Object.freeze(programSteps),
+    tone: Object.freeze([]),
+    ...(adjustments.length > 0 ? { adjustments: Object.freeze(adjustments) } : {}),
+  });
+}
+
+/**
+ * Issues a signed `GeneralImageFrameKeep` receipt from an executed preview `LayerProgram`
+ * so `GeneralImageCanvasPort.publish` replays raster patches at native size and commits
+ * live masked adjustment nodes in one atomic History command with exact Undo.
+ */
+export function issueLayerProgramFrameKeep(input: IssueLayerProgramFrameKeepInput): IssuedLayerProgramKeep | null {
+  const { binding, sourcePixels, execution, nativeSize } = input;
+  if (execution.aborted) return null;
+  const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
+  if (!encoded) return null;
+  const pixels = Object.freeze(encoded);
+  const operationRaster = buildLayerProgramOperationRaster(execution, input.patchFeatherPx ?? 0);
+
+  const requestedSize = execution.reframeFrame?.requestedSize ?? nativeSize ?? null;
+  const transform = execution.reframeFrame?.transform ?? parseGeneralImageFrameTransform({
+    source: { width: sourcePixels.width, height: sourcePixels.height },
+    output: { width: pixels.width, height: pixels.height },
+    centerX: sourcePixels.width / 2,
+    centerY: sourcePixels.height / 2,
+    scale: Math.min(pixels.width / sourcePixels.width, pixels.height / sourcePixels.height),
+    rotation: 0,
+  });
+  if (!transform) return null;
+
+  const frameKeep = issueGeneralImageFrameKeep({
+    binding,
+    source: sourcePixels,
+    pixels,
+    transform,
+    requestedSize: requestedSize ? Object.freeze({ ...requestedSize }) : null,
+    subjectMask: null,
+    operationRaster,
+  });
+
+  return Object.freeze({ pixels, frameKeep, operationRaster });
+}
+
+/** Covers the retained edits, or just the specified patches when checking generative scope. */
+export function layerProgramKeepRegion(execution: LayerProgramExecutionResult, source: Size, patchIds?: ReadonlySet<string>): Uint8Array {
+  const alpha = new Uint8Array(source.width * source.height);
+  const frame = execution.reframeFrame;
+  const postAlpha = frame ? new Uint8Array(frame.transform.output.width * frame.transform.output.height) : alpha;
+  for (const patch of execution.retainedPatches) {
+    if (patchIds && !patchIds.has(patch.layerId)) continue;
+    const output = patch.section === 'post' ? postAlpha : alpha;
+    unionLayerProgramPatchMask(output, patch.sourceSize.width, patch.roi, patch.alpha);
+  }
+  for (const adjustment of patchIds ? [] : execution.retainedAdjustments) {
+    const output = adjustment.section === 'post' ? postAlpha : alpha;
+    for (let index = 0; index < output.length; index += 1) {
+      output[index] = Math.max(output[index]!, adjustment.mask[index]!);
+    }
+  }
+  if (frame) {
+    const original = unwarpGeneralImageFrameMask(postAlpha, frame.transform);
+    for (let index = 0; index < alpha.length; index += 1) alpha[index] = Math.max(alpha[index]!, original[index]!);
+  }
+  return alpha;
+}
+
+type RetainedPublicationLayer =
+  | Readonly<{ kind: 'adjust'; adjustment: GeneralImageRetainedMaskedAdjustment }>
+  | Readonly<{ kind: 'raster'; raster: RgbaImage; x: number; y: number; erase: boolean }>;
+
+function patchLayers(before: RgbaImage, after: RgbaImage): readonly RetainedPublicationLayer[] {
+  const { width, height } = before;
+  let left = width, top = height, right = -1, bottom = -1;
+  const changed = (offset: number) =>
+    before.data[offset] !== after.data[offset] || before.data[offset + 1] !== after.data[offset + 1]
+    || before.data[offset + 2] !== after.data[offset + 2] || before.data[offset + 3] !== after.data[offset + 3];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!changed((y * width + x) * 4)) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < left) return [];
+  const w = right - left + 1, h = bottom - top + 1;
+  const data = new Uint8Array(w * h * 4);
+  let erase: Uint8Array | null = null;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const from = ((top + y) * width + left + x) * 4;
+      const to = (y * w + x) * 4;
+      if (!changed(from)) continue;
+      data[to] = after.data[from]!;
+      data[to + 1] = after.data[from + 1]!;
+      data[to + 2] = after.data[from + 2]!;
+      data[to + 3] = after.data[from + 3]!;
+      if (before.data[from + 3]! > 0 && after.data[from + 3]! < 255) {
+        erase ??= new Uint8Array(data.length);
+        erase[to + 3] = 255;
+      }
+    }
+  }
+  // The patch carries the already composited pixel. Erase under translucent pixels so alpha
+  // is replaced exactly and earlier editable adjustments still see their complete inputs.
+  const at = (bytes: Uint8Array, isErase: boolean) => ({
+    kind: 'raster' as const, raster: { width: w, height: h, data: bytes }, x: left, y: top, erase: isErase,
+  });
+  return erase ? [at(erase, true), at(data, false)] : [at(data, false)];
+}
+
+/** Builds native raster resources and live adjustment layers in their original execution order. */
+export function renderLayerProgramPublication(
+  source: RgbaImage,
+  steps: readonly GeneralImageRetainedLayerStep[],
+  permission?: Uint8Array,
+) {
+  const frame = steps.find(step => step.kind === 'frame')?.frame;
+  const framedSize = frame?.requestedSize ?? frame?.transform.output;
+  const frameRaster = (raster: RgbaImage) =>
+    frame && framedSize ? renderRetainedOperationFrame(raster, framedSize, frame) : raster;
+  const frameMask = (mask: Uint8Array) =>
+    frame && framedSize ? warpGeneralImageFrameMaskOnto(mask, frame.transform, source, framedSize) : mask;
+  let base = source, current = source;
+  let preReframe = source;
+  let postReframe: RgbaImage | null = null;
+  let postPermission: Uint8Array | undefined;
+  let activePermission = permission;
+  let hasAdjustment = false;
+  const layers: RetainedPublicationLayer[] = [];
+  for (const step of steps) {
+    if (step.kind === 'frame') {
+      preReframe = current;
+      current = frameRaster(current);
+      base = base === preReframe ? current : frameRaster(base);
+      postReframe = current;
+      postPermission = permission ? frameMask(permission) : undefined;
+      activePermission = postPermission;
+    } else if (step.kind === 'adjust') {
+      const mask = nativeRetainedAdjustmentMask(step.adjustment, current, activePermission);
+      if (!mask.some(Boolean)) continue;
+      current = applyNativeRetainedAdjustment(current, step.adjustment, mask);
+      const projection = postReframe ? mask : frameMask(mask);
+      if (projection.some(Boolean)) {
+        layers.push({
+          kind: 'adjust',
+          adjustment: { ...step.adjustment, mask: projection, maskSize: framedSize ?? source },
+        });
+        hasAdjustment = true;
+      }
+    } else {
+      const before = current;
+      current = applyRetainedMaskedPatch(current, step.patch, activePermission);
+      if (!hasAdjustment) base = current;
+      else if (postReframe) layers.push(...patchLayers(before, current));
+      else layers.push(...patchLayers(frameRaster(before), frameRaster(current)));
+    }
+  }
+  return {
+    base, layers,
+    sourceAfter: postReframe ? preReframe : current,
+    postReframe, postPermission, after: current,
+  };
+}

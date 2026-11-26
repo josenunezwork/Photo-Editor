@@ -14,11 +14,8 @@ import {
   AGY_ACP_ID_SET_MODEL,
   admitAgyStream,
   agyCliModelUsage,
-  countSupersededAgySessionImages,
   extractAgyJsonText,
-  initialAgySessionPromptState,
   projectAgyRequest,
-  projectAgySessionContinuation,
 } from './agyCliProtocol';
 
 const request: GeneralImageModelRequest = {
@@ -413,83 +410,6 @@ describe('Agy ACP protocol projection and admission', () => {
     // Leading blocks [0..4] (stableMetadata + source meta/image + candidate meta/image) stay byte-identical on Turn 2.
     expect(c2.promptBlocks.slice(0, 5)).toEqual(c1.promptBlocks.slice(0, 5));
     expect(c2.turnMetadata).toContain('2'.repeat(64));
-  });
-
-  it('omits unchanged stable metadata, previews, guidance, and schema in warm-session continuation deltas and re-emits when changed', () => {
-    const sourcePreview = { assetId: 'source', role: 'source' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,c291cmNl' };
-    const candPreview = { assetId: 'previous-candidate', role: 'candidate' as const, width: 100, height: 100, dataUrl: 'data:image/png;base64,Y2FuZDE=' };
-    const toolkit = qualifiedGeneralImagePythonTools({ imageId: `sha256:${'e'.repeat(64)}`, revision: GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION });
-    const req1 = {
-      ...request,
-      assets: [{ id: 'source', name: 'source', role: 'source' as const, width: 100, height: 100 }],
-      shareEvidence: true,
-      planAllowed: false,
-      previews: [sourcePreview],
-      step: 2,
-    };
-    bindGeneralImagePythonToolContext(req1, toolkit, () => true);
-    const turn1 = projectAgyRequest(req1);
-    const state1 = initialAgySessionPromptState(turn1);
-
-    const req2 = {
-      ...req1,
-      step: 3,
-      feedback: 'Continue from previous candidate.',
-      previews: [sourcePreview, candPreview],
-    };
-    bindGeneralImagePythonToolContext(req2, toolkit, () => true);
-    const turn2 = projectAgyRequest(req2);
-    const cont2 = projectAgySessionContinuation(turn2, state1);
-
-    expect(cont2.omittedImages).toBe(1);
-    const cont2Images = cont2.promptBlocks.filter(b => b.type === 'image');
-    expect(cont2Images).toEqual([{ type: 'image', mimeType: 'image/png', data: 'Y2FuZDE=' }]);
-    const cont2Text = cont2.promptBlocks.filter((b): b is { type: 'text'; text: string } => b.type === 'text').map(b => b.text).join('\n');
-    expect(cont2Text).toContain('Task-stable metadata');
-    expect(cont2Text).not.toContain('defringe_subject_edges');
-    expect(cont2Text).toContain('exact same JSON Schema from the previous turn');
-    expect(cont2Text).toContain('Allowed proposal shapes:');
-    expect(cont2Text).toContain('- experiment:');
-    expect(cont2Text).toContain('- finish:');
-    expect(cont2Text).toContain('Continue from previous candidate.');
-    const fullBytes = turn2.promptBlocks.reduce((sum, b) => sum + (b.type === 'text' ? b.text.length : b.data.length), 0);
-    const deltaBytes = cont2.promptBlocks.reduce((sum, b) => sum + (b.type === 'text' ? b.text.length : b.data.length), 0);
-    expect(deltaBytes).toBeLessThan(fullBytes * 0.1);
-
-    // When the schema changes (e.g. planAllowed flips), schemaLead is sent in full again.
-    const req3 = { ...req2, step: 4, planAllowed: true };
-    bindGeneralImagePythonToolContext(req3, toolkit, () => true);
-    const turn3 = projectAgyRequest(req3);
-    const cont3 = projectAgySessionContinuation(turn3, cont2.nextState);
-    expect(cont3.omittedImages).toBe(2);
-    expect(cont3.promptBlocks.filter(b => b.type === 'image')).toEqual([]);
-    const lastBlock3 = cont3.promptBlocks.at(-1);
-    expect(lastBlock3?.type).toBe('text');
-    expect((lastBlock3 as { text: string }).text).toContain(turn3.schemaText);
-  });
-
-  it('counts superseded images across planner session turns by image content digest', () => {
-    const src = { assetId: 'source', role: 'source' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,c291cmNl' };
-    const cand1 = { assetId: 'previous-candidate', role: 'candidate' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,Y2FuZDE=' };
-    const cand2 = { assetId: 'previous-candidate', role: 'candidate' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,Y2FuZDI=' };
-    const cand3 = { assetId: 'previous-candidate', role: 'candidate' as const, width: 10, height: 10, dataUrl: 'data:image/png;base64,Y2FuZDM=' };
-
-    const t1 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: false, previews: [src], step: 1 });
-    const s1 = initialAgySessionPromptState(t1);
-
-    // Adding cand1 supersedes nothing.
-    const t2 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: false, previews: [src, cand1], step: 2 });
-    expect(countSupersededAgySessionImages(t2, s1)).toBe(0);
-    const s2 = projectAgySessionContinuation(t2, s1).nextState;
-
-    // Replacing cand1 with cand2 leaves 1 superseded image (cand1).
-    const t3 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: false, previews: [src, cand2], step: 3 });
-    expect(countSupersededAgySessionImages(t3, s2)).toBe(1);
-    const s3 = projectAgySessionContinuation(t3, s2).nextState;
-
-    // Replacing cand2 with cand3 leaves 2 superseded images (cand1 and cand2) in the session.
-    const t4 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: false, previews: [src, cand3], step: 4 });
-    expect(countSupersededAgySessionImages(t4, s3)).toBe(2);
   });
 
   it('parses recorded live agy 1.5.13 gemini-4-carbon-low warm-session cachedReadTokens usage accurately across cold and cached turns', () => {

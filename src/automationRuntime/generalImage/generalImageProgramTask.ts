@@ -1,0 +1,1752 @@
+import { GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import {
+  type PartQueryResolver,
+} from '@/lib/automation/generalImage/layerProgramGrounding';
+import { issueLayerProgramFrameKeep, layerProgramKeepRegion } from '@/lib/automation/generalImage/layerProgramKeep';
+import {
+  createLayerRenderCache,
+  executeLayerProgram,
+  resolveGenerativeProgramRegion,
+  type LayerProgramExecutionResult,
+} from '@/lib/automation/generalImage/layerProgramRunner';
+import { resamplePermissionMaskAlpha8 } from '@/lib/automation/generalImage/wholePhotoScale';
+import { steerProgramParam, type ProgramSteerEdit } from '@/lib/automation/generalImage/layerProgramSteering';
+import {
+  ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+  attachConcreteFixesToVerdict,
+  buildCandidateRankPromptPayload,
+  CANDIDATE_CONTACT_SHEET_ID,
+  CANDIDATE_CONTACT_SHEET_MAX_EDGE,
+  programLayerKindMap,
+  reviewDraft,
+  synthesizeVerdict,
+} from '@/lib/automation/generalImage/reviewContract';
+import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layerProgramRepair';
+import type {
+  CandidateRankerFn,
+  LayerProgram,
+  LayerRenderCache,
+  PartAtlas,
+  ReviewDraftFn,
+  Rgb,
+} from '@/lib/automation/generalImage/layerProgramTypes';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { buildTier0SceneModel, type SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
+import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
+import {
+  GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
+  type LayerProgramReviewContext,
+  type LayerProgramStartingProgramInfo,
+  type LayerProgramWireScene,
+} from '@/lib/automation/generalImage/layerProgramContract';
+import { adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow } from './layerProgramFlow';
+import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
+import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
+import { type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import { renderGeneralImageFrame, unwarpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
+import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import type { createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import {
+  generalImageDeliveryGateVetoCopy,
+} from './generalImageWorkerDeliveryGate';
+import {
+  ordinaryGeneralImageReferenceCapability,
+  ordinaryGeneralImageSupportSetCapability,
+} from './generalImagePreparedReference';
+import {
+  GENERAL_IMAGE_LIMITS,
+  GENERAL_IMAGE_PROTOCOL,
+  type GeneralImageApprovedReference,
+  type GeneralImageAsset,
+  type GeneralImageCandidate,
+  type GeneralImageCanvasPort,
+  type GeneralImageDelivery,
+  type GeneralImageDeliveryGateResult,
+  type GeneralImageJournalEntry,
+  type GeneralImageMeasurement,
+  type GeneralImageModelRequest,
+  type GeneralImageRequirement,
+  type GeneralImagePixels,
+  type GeneralImagePreview,
+  type GeneralImageTaskInput,
+  type GeneralImageTaskPhase,
+  type GeneralImageTaskTerminalReason,
+  type GeneralImageTaskView,
+  type GeneralImageWorkerPort,
+  type GeneralImageWorkerStatus,
+} from '@/lib/automation/generalImage/types';
+import {
+  generalImageDeliveryStaticIneligibility,
+} from './generalImageBestEffortDelivery';
+import {
+  decodeGeneralImagePixels,
+  encodeGeneralImagePixels,
+  measureGeneralImageCandidate,
+} from '@/lib/automation/generalImage/pixels';
+import {
+  imageServiceSupportsApprovedReferences,
+} from '@/lib/automation/generalImage/approvedReferences';
+import {
+  isWholePhotoEngineRegionCoverage,
+  measureMaskEditableFraction,
+  resolveGeneralImageAreaOrigin,
+  type GeneralImageAreaOrigin,
+} from '@/lib/automation/generalImage/editScope';
+import { buildGeneralImagePixelLockSummary, createCanonicalApprovedRegion, enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { createGeneralImageModelTurns, ModelAdmissionError } from './generalImageModelTurns';
+import {
+  hasKnownImageMethodStructuralIncompatibility,
+  rankImageMethods,
+} from '@/lib/automation/generalImage/methodRetrieval';
+import { parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
+import { parseGeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
+import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/methodTypes';
+import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram, partToSymbolicRole, srgbLumaToLinear } from '@/lib/automation/generalImage/roleProgram';
+import type { RoleName } from '@/lib/automation/generalImage/roleProgramTypes';
+import { createProgramMemoryStore, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
+import { renderNumberedPartsOverlayPreview } from '@/lib/automation/generalImage/layerProgramOverlay';
+import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+
+import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
+import type { GeneralImageTaskLifecycle, ProgramMemoryDraft } from './generalImageTaskKeep';
+import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
+import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
+import type { createGeneralImageClickScope } from './generalImageClickScope';
+import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Task ports and scene preparation — Capture the source, ground its parts, and retrieve a remembered program.
+//   2. Source dispatch — Bind the registry to local worker Sources and paid image admission.
+//   3. Review and draft retention — Build review evidence and attach the data Keep needs to each candidate.
+//   4. Steering and bounded execution — Run the flow, fence late turns, and settle delivery.
+// Search for "── N." to jump.
+
+// ── 1. Task ports and scene preparation ────────────────────────────────
+export interface GeneralImageProgramSession {
+  taskId: string;
+  program: LayerProgram | null;
+  openProgram: LayerProgram | null;
+  openProgramEntryId: string | null;
+  startingProgram: LayerProgram | null;
+  startingProgramEntryId: string | null;
+  startingProgramInfo: LayerProgramStartingProgramInfo | null;
+  partLuminanceByRole: Readonly<Partial<Record<RoleName, number>>>;
+  backdropRgb: Rgb | null;
+  cache: LayerRenderCache;
+  scene: LayerProgramWireScene;
+  atlas: PartAtlas;
+  sceneModel: SceneModel | null;
+  steerEpoch: number;
+  pendingSteerDirection: string | null;
+  localFrame?: GeneralImageFrameHandoff;
+  pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
+  steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
+}
+
+export interface GeneralImageFrameHandoff {
+  readonly program: LayerProgram;
+  readonly frame: GeneralImageRetainedFrame;
+  readonly direction: string;
+}
+
+interface ProgramTaskPorts<RequestToken> {
+  readonly lifecycle: GeneralImageTaskLifecycle;
+  readonly spend: ReturnType<typeof createGeneralImageSpendLedger>;
+  readonly modelTurns: Pick<ReturnType<typeof createGeneralImageModelTurns>, 'propose' | 'budgetFields' | 'invalidReceipt'>;
+  readonly clickScope: Pick<ReturnType<typeof createGeneralImageClickScope>, 'currentWholePhotoScope'>;
+  readonly modelCallCapField: Readonly<{ maxModelCalls?: number }>;
+  readonly deliveryGate: NonNullable<GeneralImageTaskControllerOptions['deliveryPolicy']>['gate'];
+  readonly candidatePrograms: Map<string, string | null>;
+  readonly candidateOrigins: Map<string, Readonly<{ taskId: string; intentRevision: number }>>;
+  readonly candidateEffectiveMasks: Map<string, GeneralImageAsset | null>;
+  readonly candidateDeliveryTargets: Map<string, GeneralImageAsset>;
+  readonly paidImageCandidateIds: Set<string>;
+  readonly framedCandidates: WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>;
+  readonly memoryDrafts: WeakMap<GeneralImagePixels, ProgramMemoryDraft>;
+  readonly input: () => GeneralImageTaskInput | null;
+  readonly status: () => GeneralImageWorkerStatus | null;
+  readonly view: () => GeneralImageTaskView;
+  readonly session: () => GeneralImageProgramSession | null;
+  readonly saveSession: (session: GeneralImageProgramSession) => void;
+  readonly now: () => number;
+  readonly disposed: () => boolean;
+  readonly stopping: () => boolean;
+  readonly hasPendingDirection: () => boolean;
+  readonly consumePendingDirection: (run: number) => boolean;
+  readonly userDirections: () => readonly string[];
+  readonly approvedReferences: () => readonly (GeneralImageApprovedReference & { readonly pixelSha256: string })[];
+  readonly live: (run: number) => boolean;
+  readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial', cause?: GeneralImageModelRefusalCause | null) => void;
+  readonly imageServiceCapacity: () => boolean;
+  readonly waitBeforeReview: (run: number, current: () => boolean) => Promise<boolean>;
+  readonly beginRequest: (kind: 'image-edit', extra: { reservedMicros: number }) => RequestToken;
+  readonly endRequest: (request: RequestToken) => void;
+  readonly set: (next: Partial<GeneralImageTaskView>) => void;
+  readonly journal: (kind: GeneralImageJournalEntry['stage'], text: string, candidateId?: string, measurement?: GeneralImageMeasurement) => void;
+  readonly endDeadline: () => void;
+  readonly recordTask: (outcome: GeneralImageTaskPhase) => void;
+  readonly abortWorker: () => void;
+  readonly updateCandidate: (candidate: GeneralImageCandidate, review: GeneralImageCandidate['review'], summary: string, metIds: readonly string[]) => GeneralImageCandidate;
+  readonly candidateRequirements: (met: readonly string[], candidateId: string) => readonly GeneralImageRequirement[];
+  readonly deliveryGateDisposition: (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult) => 'fail' | 'pass' | 'hold-people-unchecked';
+  readonly gateOf: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
+  readonly deliveryOf: (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: { rank: readonly number[]; gate: GeneralImageDeliveryGateResult }) => GeneralImageDelivery;
+  readonly settledGate: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult;
+  readonly holdUncheckedPeople: (candidate: GeneralImageCandidate, options: { endDeadlineTimer: boolean; current: () => boolean }) => void;
+  readonly nextCandidateNumber: () => number;
+  readonly retainDeadlineDelivery: (taskId: string, candidateId: string) => void;
+}
+
+function measureMaskMeanLinearLuminance(
+  raster: Readonly<{ width: number; height: number; data: Uint8Array }>,
+  mask: Uint8Array | null,
+): number | null {
+  const total = raster.width * raster.height;
+  if (mask && mask.length !== total) return null;
+  const stride = Math.max(1, Math.floor(Math.sqrt(total / 16_384)));
+  let sum = 0;
+  let count = 0;
+  for (let y = 0; y < raster.height; y += stride) {
+    for (let x = 0; x < raster.width; x += stride) {
+      const idx = y * raster.width + x;
+      if (mask && (mask[idx] ?? 0) < 128) continue;
+      const o = idx * 4;
+      if ((raster.data[o + 3] ?? 0) < 128) continue;
+      const luma = 0.2126 * raster.data[o]! + 0.7152 * raster.data[o + 1]! + 0.0722 * raster.data[o + 2]!;
+      sum += srgbLumaToLinear(luma);
+      count += 1;
+    }
+  }
+  return count > 0 ? Math.max(0.005, Math.min(1, sum / count)) : null;
+}
+
+function measureSceneRoleMetrics(
+  sceneModel: SceneModel | null,
+  raster: Readonly<{ width: number; height: number; data: Uint8Array }>,
+  atlas: PartAtlas,
+): Readonly<{ partLuminanceByRole: Readonly<Partial<Record<RoleName, number>>>; backdropRgb: Rgb | null }> {
+  const luma: Partial<Record<RoleName, number>> = {};
+  let backdropRgb: Rgb | null = null;
+  if (sceneModel) {
+    if (sceneModel.geometry.backdropRgb) {
+      backdropRgb = Object.freeze([
+        sceneModel.geometry.backdropRgb[0],
+        sceneModel.geometry.backdropRgb[1],
+        sceneModel.geometry.backdropRgb[2],
+      ] as const);
+    }
+    for (const part of sceneModel.listParts()) {
+      const role = partToSymbolicRole(part.name, part.kind);
+      if (role && luma[role] === undefined && Number.isFinite(part.surface.meanLuma)) {
+        luma[role] = Math.max(0.005, srgbLumaToLinear(part.surface.meanLuma));
+      }
+    }
+  }
+  for (const partId of atlas.listParts()) {
+    const role = partToSymbolicRole(partId);
+    if (!role || luma[role] !== undefined) continue;
+    const mask = atlas.getMask({ part: partId }, 'working');
+    const measured = measureMaskMeanLinearLuminance(raster, mask);
+    if (measured !== null) luma[role] = measured;
+  }
+  if (luma['full-frame'] === undefined) {
+    const whole = measureMaskMeanLinearLuminance(raster, null);
+    if (whole !== null) luma['full-frame'] = whole;
+  }
+  return Object.freeze({ partLuminanceByRole: Object.freeze(luma), backdropRgb });
+}
+
+function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
+  return new Set([...program.pre, ...program.post]
+    .filter(layer => layer.kind === 'patch' && 'generative' in layer.source)
+    .map(layer => layer.id));
+}
+
+function namesSelectedMethod(goal: string, name: string): boolean {
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
+  const request = normalize(goal).replace(/[.!?]$/u, '');
+  const methodName = normalize(name);
+  if (request === methodName) return true;
+  const application = /^(?:apply|use)\s+(?:the\s+)?(.+)$/u.exec(request);
+  if (!application) return false;
+  const target = application[1]!.replace(/\s+to\s+(?:this|the)\s+(?:product\s+)?(?:photo|image)$/u, '');
+  return target === methodName || target.replace(/\s+(?:look|method|style)$/u, '') === methodName;
+}
+
+export function createGeneralImageProgramTask<RequestToken>(
+  worker: GeneralImageWorkerPort,
+  canvas: GeneralImageCanvasPort,
+  options: GeneralImageTaskControllerOptions,
+  ports: ProgramTaskPorts<RequestToken>,
+) {
+  return async function runLayerProgram(runEpoch: number, localFrame?: GeneralImageFrameHandoff): Promise<void> {
+    const captured = ports.input();
+    const status = ports.status();
+    if (!captured || !status) return;
+    const taskId = ports.view().taskId;
+    const source = sourceAsset(captured.assets);
+    if (!source) {
+      ports.fail(runEpoch, 'internal', 'No source photo is bound to this task.', 'failed');
+      return;
+    }
+    const reference = captured.assets.find(asset => asset.role === 'reference');
+    const userMask = maskAsset(captured.assets);
+    const signal = ports.lifecycle.abort!.signal;
+    const revision = ports.view().intentRevision;
+    const current = () => ports.live(runEpoch) && ports.input() === captured && ports.view().intentRevision === revision && !ports.hasPendingDirection();
+
+    const workingBytes = decodeGeneralImagePixels(source);
+    if (!workingBytes) {
+      ports.fail(runEpoch, 'internal', 'Could not decode the source photo.', 'failed');
+      return;
+    }
+    const workingRaster = Object.freeze({ width: source.width, height: source.height, data: workingBytes });
+    const sourceSha256 = await sha256Bytes(workingBytes);
+    if (!current()) return;
+
+    const nativeGrid = captured.nativeSourceSize ?? captured.canonicalRegion ?? source;
+    const nativeSize = { width: nativeGrid.width, height: nativeGrid.height };
+    let session = ports.session();
+    if (session?.taskId !== taskId) session = null;
+    if (!session) {
+      let scene: LayerProgramWireScene;
+      let atlas: PartAtlas;
+      let sceneModel: SceneModel | null = null;
+      if (options.layerProgramHooks?.buildSceneAndAtlas) {
+        const built = await options.layerProgramHooks.buildSceneAndAtlas(source, nativeSize);
+        if (!current()) return;
+        scene = built.scene;
+        atlas = built.atlas;
+      } else {
+        const hasWorkerSam = Boolean(worker.sceneSamQuery && status.regionCapabilities && status.regionCapabilities.length > 0);
+        const samSourcePixels = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 };
+        const userMaskDecoded = userMask ? decodeGeneralImagePixels(userMask) : null;
+        const sceneTools: import('@/lib/automation/generalImage/sceneModelTypes').SceneModelTools = Object.freeze({
+          ...(captured.sharePreviews && worker.prewarmPhoto
+            ? {
+                prewarm: async (toolSignal: AbortSignal) => {
+                  await worker.prewarmPhoto!(source, toolSignal).catch(() => undefined);
+                },
+              }
+            : {}),
+          ...(hasWorkerSam
+            ? {
+                segmentText: async (text: string, toolSignal: AbortSignal) => {
+                  const res = await worker.sceneSamQuery!(
+                    {
+                      version: GENERAL_IMAGE_PROTOCOL,
+                      kind: 'segment-text',
+                      source: samSourcePixels,
+                      sourceSha256,
+                      text,
+                    },
+                    toolSignal,
+                  ).catch(() => null);
+                  if (!res || res.kind !== 'masks' || res.masks.length === 0) return null;
+                  const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
+                  for (const m of res.masks) {
+                    const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
+                    if (!alpha) continue;
+                    out.push(Object.freeze({
+                      alpha,
+                      width: m.width,
+                      height: m.height,
+                      score: m.score,
+                      scoreKind: m.scoreKind,
+                      ...(m.label ? { label: m.label } : {}),
+                    }));
+                  }
+                  return out.length > 0 ? Object.freeze(out) : null;
+                },
+                segmentBox: async (
+                  box: import('@/lib/automation/generalImage/sceneModelTypes').SceneNormalizedBox,
+                  label: string | undefined,
+                  toolSignal: AbortSignal,
+                ) => {
+                  const res = await worker.sceneSamQuery!(
+                    {
+                      version: GENERAL_IMAGE_PROTOCOL,
+                      kind: 'segment-box',
+                      source: samSourcePixels,
+                      sourceSha256,
+                      box,
+                      ...(label ? { label } : {}),
+                    },
+                    toolSignal,
+                  ).catch(() => null);
+                  if (!res || res.kind !== 'masks' || res.masks.length === 0) return null;
+                  const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
+                  for (const m of res.masks) {
+                    const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
+                    if (!alpha) continue;
+                    out.push(Object.freeze({
+                      alpha,
+                      width: m.width,
+                      height: m.height,
+                      score: m.score,
+                      scoreKind: m.scoreKind,
+                      ...(m.label ? { label: m.label } : {}),
+                    }));
+                  }
+                  return out.length > 0 ? Object.freeze(out) : null;
+                },
+                countGlassPanes: async (toolSignal: AbortSignal) => {
+                  const res = await worker.sceneSamQuery!(
+                    {
+                      version: GENERAL_IMAGE_PROTOCOL,
+                      kind: 'count-glass-panes',
+                      source: samSourcePixels,
+                      sourceSha256,
+                    },
+                    toolSignal,
+                  ).catch(() => null);
+                  if (!res || res.kind !== 'glass-panes' || !res.panes) return null;
+                  const bankAlpha = decodeGeneralImageBytes(res.panes.bankAlpha8Base64, res.panes.width * res.panes.height);
+                  if (!bankAlpha) return null;
+                  return Object.freeze({
+                    paneCount: res.panes.paneCount,
+                    detectedCount: res.panes.detectedCount,
+                    inferredCount: res.panes.inferredCount,
+                    bankAlpha,
+                    paneBoxes: res.panes.paneBoxes,
+                    width: res.panes.width,
+                    height: res.panes.height,
+                  });
+                },
+              }
+            : {}),
+          ...(userMask && userMaskDecoded
+            ? {
+                resolvePersonSelection: async () => {
+                  const alpha = new Uint8Array(userMask.width * userMask.height);
+                  for (let i = 0; i < alpha.length; i += 1) alpha[i] = userMaskDecoded[i * 4 + 3]!;
+                  return Object.freeze({
+                    alpha,
+                    width: userMask.width,
+                    height: userMask.height,
+                    score: 1,
+                    scoreKind: 'predicted-iou' as const,
+                    label: userMask.name,
+                  });
+                },
+              }
+            : {}),
+        });
+        sceneModel = buildTier0SceneModel({
+          pixels: source,
+          nativeSize,
+          documentRevision: `${captured.binding?.documentId ?? 'doc'}:${captured.binding?.revision ?? 0}`,
+          sourceSha256,
+          logo: reference,
+          upscaleAvailable: !!options.upscale || typeof document !== 'undefined',
+          tools: sceneTools,
+        });
+        if (!current()) return;
+        const workerLayerSources = new Set(worker.runLayerSource ? (status.layerSources ?? []) : []);
+        const hasWorkerMarkRemoval = workerLayerSources.has('remove-mark');
+        const hasWorkerLocalSkills = workerLayerSources.has('recolor-surface') || workerLayerSources.has('ground-composite');
+        const effectiveLocalSkills = status.localSkills ?? (hasWorkerLocalSkills ? 'qualified' : undefined);
+        const hasWorkerLama = workerLayerSources.has('lama');
+        const opScene =
+          sceneModel?.toOperationScene({
+            markRemoval: hasWorkerMarkRemoval,
+            localSkills: hasWorkerLocalSkills ? effectiveLocalSkills : undefined,
+            localSkillSegmentation: hasWorkerSam,
+          }) ?? null;
+        const numberedParts = sceneModel?.listNumberedParts() ?? [];
+        const parts: LayerProgramWireScene['parts'][number][] = numberedParts.map(({ pick, part }) =>
+          Object.freeze({
+            pick,
+            id: part.name,
+            kind: part.kind,
+            label: part.label,
+            box: Object.freeze({
+              left: part.bounds.normalized.left,
+              top: part.bounds.normalized.top,
+              right: part.bounds.normalized.right,
+              bottom: part.bounds.normalized.bottom,
+            }),
+            reliable: !part.unreliable,
+            surfaceKind: part.surface.kind,
+          }),
+        );
+        if (!parts.some(part => part.id === 'whole-photo')) {
+          parts.push(
+            Object.freeze({
+              ...(parts.length === 0 ? { pick: 1 } : {}),
+              id: 'whole-photo',
+              kind: 'backdrop',
+              label: 'Whole photo',
+              box: { left: 0, top: 0, right: 10_000, bottom: 10_000 },
+              reliable: true,
+            }),
+          );
+        }
+        const selectedMethodsList = captured.selectedMethods ?? [];
+        const selectedEvidenceList = captured.selectedMethodEvidence ?? [];
+        const parsedSupportSetCap = parseGeneralImageMethodSupportSetCapability(
+          ordinaryGeneralImageSupportSetCapability(status, captured.assets),
+        );
+        const parsedPreparedRefCap = parseGeneralImageMethodPreparedReferenceCapability(
+          ordinaryGeneralImageReferenceCapability(status, captured.assets),
+        );
+        const retrievalContext = {
+          goal: ports.view().goal,
+          referenceCount: captured.assets.filter(asset => asset.role === 'reference').length,
+          supportsRegions: hasWorkerSam,
+          ...(parsedSupportSetCap ? { methodSupportSet: parsedSupportSetCap } : {}),
+          ...(parsedPreparedRefCap ? { methodPreparedReference: parsedPreparedRefCap } : {}),
+        };
+        const qualifiedCandidates = selectedMethodsList.filter(method => {
+          const isV6Recipe = method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6;
+          if (!isV6Recipe && hasKnownImageMethodStructuralIncompatibility(method, retrievalContext)) return false;
+          const hasQualifiedEvidence = selectedEvidenceList.some(
+            ev => ev.methodId === method.methodId && ev.contentDigest === method.contentDigest && ev.qualification !== undefined,
+          );
+          return hasQualifiedEvidence || isV6Recipe;
+        });
+        const rankedQualifiedMethods = qualifiedCandidates.length > 0
+          ? rankImageMethods(qualifiedCandidates, retrievalContext)
+          : [];
+        const wireQualifiedMethods = rankedQualifiedMethods
+          .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxQualifiedMethods)
+          .map(method =>
+            Object.freeze({
+              methodId: method.methodId,
+              name: method.definition.name.trim().slice(0, 120) || method.methodId,
+              summary: (method.definition.purpose.trim() || method.definition.name.trim()).slice(0, 240),
+            }),
+          );
+        scene = Object.freeze({
+          native: opScene?.native ?? nativeSize,
+          working: opScene?.working ?? { width: source.width, height: source.height },
+          backdrop: opScene?.backdrop ?? 'uncertain',
+          subject: opScene?.subject ?? null,
+          tilt: opScene?.tilt ?? null,
+          corners: opScene?.corners ?? Object.freeze([]),
+          logoReference: Boolean(reference),
+          upscale: opScene?.upscale ?? false,
+          ...(userMask ? { hasUserMask: true as const } : {}),
+          ...(hasWorkerMarkRemoval ? { markRemoval: true as const } : {}),
+          ...(hasWorkerLocalSkills && effectiveLocalSkills ? { localSkills: effectiveLocalSkills } : {}),
+          ...(hasWorkerSam ? { localSkillSegmentation: true as const, semanticSegmentation: true as const } : {}),
+          ...(status.imageService !== null ? { generativeEditAvailable: true as const } : {}),
+          inpaintDonorAvailable: true as const,
+          ...(hasWorkerLama ? { inpaintLamaAvailable: true as const } : {}),
+          parts: Object.freeze(parts),
+          ...(wireQualifiedMethods.length > 0 ? { qualifiedMethods: Object.freeze(wireQualifiedMethods) } : {}),
+        });
+        const baseAtlas = sceneModel?.toPartAtlas() ?? null;
+        const hasNumberedParts = numberedParts.length > 0;
+        const fullMask = () => new Uint8Array(source.width * source.height).fill(255);
+        atlas = {
+          workingSize: baseAtlas?.workingSize ?? { width: source.width, height: source.height },
+          nativeSize: baseAtlas?.nativeSize ?? nativeSize,
+          getMask: (ref, grid) => {
+            if ('part' in ref && ref.part === 'whole-photo') return fullMask();
+            if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask();
+            return baseAtlas ? baseAtlas.getMask(ref, grid) : fullMask();
+          },
+          isReliable: ref => {
+            if ('part' in ref && ref.part === 'whole-photo') return true;
+            if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return true;
+            return baseAtlas ? baseAtlas.isReliable(ref) : true;
+          },
+          listPicks: () => (hasNumberedParts && baseAtlas ? baseAtlas.listPicks() : [1]),
+          listParts: () => {
+            const listed = baseAtlas ? baseAtlas.listParts() : [];
+            return listed.includes('whole-photo') ? listed : [...listed, 'whole-photo'];
+          },
+        };
+        const memoryTier = workerLayerSources.size > 0 || hasWorkerSam ? 'paired-worker' : 'browser-only';
+        const personProtectionResolvable =
+          hasWorkerSam || atlas.isReliable({ part: 'person' }) || Boolean(options.layerProgramHooks?.groundQuery);
+        const sceneMetrics = measureSceneRoleMetrics(sceneModel, workingRaster, atlas);
+        let compiledOpenProgram: LayerProgram | null = null;
+        let openProgramEntryId: string | null = null;
+        let startingProgram: LayerProgram | null = null;
+        let startingProgramEntryId: string | null = null;
+        let startingProgramInfo: LayerProgramStartingProgramInfo | null = null;
+        const goal = ports.view().goal;
+        const hasV6Selected = rankedQualifiedMethods.some(m => m.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6);
+        if (options.programMemory || hasV6Selected) {
+          const retrievalStore = createProgramMemoryStore(options.programMemory?.snapshot());
+          for (const method of rankedQualifiedMethods) {
+            if (method.definition.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) continue;
+            await retrievalStore.admitCatalogueMethod({
+              methodVersion: method,
+              qualified: true,
+              nowMs: ports.now(),
+            });
+            if (!current()) return;
+          }
+          const sceneSignature = extractSceneSignature(sceneModel ?? scene, {
+            hasReferenceAsset: Boolean(reference),
+          });
+          const retrieval = retrievalStore.retrieve({
+            goal,
+            sceneSignature,
+            atlas,
+            tier: memoryTier,
+            sourceSha256,
+            steerEpoch: 0,
+            partLuminanceByRole: sceneMetrics.partLuminanceByRole,
+            backdropRgb: sceneMetrics.backdropRgb,
+          });
+          const methodWasSelected = (entry: NonNullable<typeof retrieval.exactMatch>['entry']) =>
+            entry.sourceKind === 'catalogue-method' && rankedQualifiedMethods.some(method =>
+              method.methodId === entry.methodId && method.contentDigest === entry.roleProgram.sourceMethodDigest);
+          const bindRetrievedProgram = (match: NonNullable<typeof retrieval.exactMatch>) => methodWasSelected(match.entry)
+            ? match.compiled.program
+            : projectRememberedLayerProgram(match.compiled.program, taskId!, goal);
+          const exact = retrieval.exactMatch;
+          const exactMissingAsset = Boolean(
+            exact?.entry.roleProgram.replacementAsset
+            && !exact.entry.roleProgram.replacementAsset.pngBase64
+            && !reference,
+          );
+          if (exact && personProtectionResolvable && !exactMissingAsset) {
+            compiledOpenProgram = bindRetrievedProgram(exact);
+            if (compiledOpenProgram && options.programMemory?.get(exact.entry.entryId)) openProgramEntryId = exact.entry.entryId;
+          }
+          const nearMatches = [...retrieval.nearMatches, ...(!compiledOpenProgram && exact && !exactMissingAsset ? [exact] : [])];
+          for (const near of nearMatches) {
+            startingProgram = bindRetrievedProgram(near);
+            if (!startingProgram) continue;
+            if (options.programMemory?.get(near.entry.entryId)) startingProgramEntryId = near.entry.entryId;
+            const remembered = !methodWasSelected(near.entry);
+            startingProgramInfo = Object.freeze({
+              templateId: remembered ? 'remembered-edit' : near.entry.roleProgram.templateId,
+              name: remembered ? LAYER_PROGRAM_COPY.rememberedEdit : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
+              summary: remembered
+                ? LAYER_PROGRAM_COPY.rememberedStepsSummary
+                : (near.entry.roleProgram.description.trim() || near.entry.roleProgram.name.trim() || near.entry.entryId).slice(0, 240),
+              matchScore: Math.round(near.score * 1000) / 1000,
+              matchedRoles: Object.freeze([...near.matchedRoles]),
+            });
+            break;
+          }
+        }
+        // Applying a selected method by name keeps its saved settings. Additional directions go through Plan.
+        const namedMethod = rankedQualifiedMethods.find(method =>
+          method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6 && namesSelectedMethod(goal, method.definition.name));
+        if (!compiledOpenProgram && namedMethod && personProtectionResolvable) {
+          try {
+            const roleProgram = compileMethodV6ToRoleProgram(namedMethod.definition, {
+              sourceMethodDigest: namedMethod.contentDigest,
+            });
+            const missingAsset = Boolean(roleProgram.replacementAsset && !roleProgram.replacementAsset.pngBase64 && !reference);
+            if (!missingAsset) {
+              const compiled = compileRoleProgramToLayerProgram(roleProgram, {
+                sourceSha256,
+                atlas,
+                tier: memoryTier,
+                steerEpoch: 0,
+              });
+              const hasCompiledWork =
+                compiled.program.pre.length > 0 || compiled.program.reframe !== null || compiled.program.post.length > 0;
+              if (compiled.missingRequiredRoles.length === 0 && hasCompiledWork) {
+                compiledOpenProgram = compiled.program;
+              }
+            }
+          } catch {
+            compiledOpenProgram = null;
+          }
+        }
+        session = {
+          taskId: ports.view().taskId!,
+          program: null,
+          openProgram: compiledOpenProgram,
+          openProgramEntryId,
+          startingProgram,
+          startingProgramEntryId,
+          startingProgramInfo,
+          partLuminanceByRole: sceneMetrics.partLuminanceByRole,
+          backdropRgb: sceneMetrics.backdropRgb,
+          cache: createLayerRenderCache(),
+          scene,
+          atlas,
+          sceneModel,
+          steerEpoch: 0,
+          pendingSteerDirection: null,
+        };
+        ports.saveSession(session);
+      }
+      if (!session) {
+        const fallbackMetrics = measureSceneRoleMetrics(sceneModel, workingRaster, atlas);
+        session = {
+          taskId: ports.view().taskId!,
+          program: null,
+          openProgram: null,
+          openProgramEntryId: null,
+          startingProgram: null,
+          startingProgramEntryId: null,
+          startingProgramInfo: null,
+          partLuminanceByRole: fallbackMetrics.partLuminanceByRole,
+          backdropRgb: fallbackMetrics.backdropRgb,
+          cache: createLayerRenderCache(),
+          scene,
+          atlas,
+          sceneModel,
+          steerEpoch: 0,
+          pendingSteerDirection: null,
+        };
+        ports.saveSession(session);
+      }
+      if (localFrame) {
+        session.localFrame = localFrame;
+        session.program = localFrame.program;
+        session.steerEpoch = revision;
+        session.pendingSteerDirection = localFrame.direction;
+      }
+    }
+
+    const activeSession = session;
+    const retainedReframe = (reframe: NonNullable<LayerProgram['reframe']>) =>
+      reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
+    const flowEpoch = activeSession.steerEpoch;
+    const steerDirection = activeSession.pendingSteerDirection;
+    activeSession.pendingSteerDirection = null;
+    const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
+    activeSession.pendingForcedRepairDoubt = null;
+    const resolveMatteFn = options.layerProgramHooks?.resolveMatte ?? resolveMatte;
+    const groundQueryFn: PartQueryResolver =
+      options.layerProgramHooks?.groundQuery
+      ?? (activeSession.sceneModel
+        ? createSceneModelQueryResolver(activeSession.sceneModel)
+        : entry =>
+            Object.freeze({
+              kind: 'missing' as const,
+              id: entry.id,
+              query: entry.query,
+              noun: entry.query.kind === 'find' ? entry.query.noun : entry.id,
+              reason: 'Scene model unavailable for query grounding.',
+            }));
+    // ── 2. Source dispatch ────────────────────────────────────────────
+    const canUseImageService = () => status !== null && status.imageService !== null && ports.imageServiceCapacity();
+    const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
+    const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
+      if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;
+      if (source.width === nativeSize.width && source.height === nativeSize.height) return false;
+      const nativeAlpha = resamplePermissionMaskAlpha8(alpha, source.width, source.height, nativeSize.width, nativeSize.height);
+      return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(nativeAlpha, nativeSize.width * nativeSize.height));
+    };
+
+    // Paid `{ generative }` Sources route through the existing reservation, spending-limit, Stop-settlement, and pixel-lock pipeline.
+    class WholePhotoScopeRequiredError extends Error {
+      constructor() {
+        super(PIXEL_LOCK_COPY.showAreaHeadline);
+      }
+    }
+    let lastGenerativePixelLock: import('@/lib/automation/generalImage/pixelLock').GeneralImagePixelLockSummary | null = null;
+    let lastGenerativeApprovedDigests: readonly string[] = [];
+    const dispatchGenerativeSource = async (
+      req: Readonly<{
+        prompt: string;
+        refs: readonly string[];
+        rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
+        alpha: Uint8Array;
+        ring: Uint8Array;
+      }>,
+      frame: GeneralImageRetainedFrame | null,
+    ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
+      const { prompt, rgbCrop: crop, alpha: matte } = req;
+      const activeImageService = status?.imageService;
+      const serviceCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
+      if (!activeImageService || !ports.imageServiceCapacity() || serviceCeiling <= 0) {
+        throw new SourceUnavailableError(
+          'source:generative',
+          'Generative image service is not allowed within the current consent or spending limit.',
+        );
+      }
+      const stageSize = frame?.transform.output ?? source;
+      const stageAlpha = new Uint8Array(stageSize.width * stageSize.height);
+      for (let ry = 0; ry < crop.height; ry += 1) {
+        const dstRow = (crop.roi.y + ry) * stageSize.width;
+        const srcRow = ry * crop.width;
+        stageAlpha.set(matte.subarray(srcRow, srcRow + crop.width), dstRow + crop.roi.x);
+      }
+      const fullFrameAlpha = frame ? unwarpGeneralImageFrameMask(stageAlpha, frame.transform) : stageAlpha;
+      const fullFrameMaskRgba = new Uint8Array(source.width * source.height * 4);
+      for (let index = 0; index < fullFrameAlpha.length; index += 1) {
+        const rawA = fullFrameAlpha[index]!;
+        const a = userPermissionMask ? Math.min(rawA, userPermissionMask.alpha[index] ?? 0) : rawA;
+        fullFrameAlpha[index] = a;
+        fullFrameMaskRgba.fill(a, index * 4, index * 4 + 4);
+      }
+      if (!fullFrameAlpha.some(alpha => alpha > 0)) {
+        throw new SourceUnavailableError('source:generative', 'The layer has no permitted pixels on the original photo.');
+      }
+      const effectiveAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
+      const matteCoverage = measureMaskEditableFraction(fullFrameMaskRgba, source.width * source.height);
+      const wholePhotoRequested = effectiveAreaOrigin !== 'person' && isWholePhotoEngineRegionCoverage(matteCoverage);
+      const activeWholePhoto = ports.clickScope.currentWholePhotoScope();
+      if (wholePhotoRequested && activeWholePhoto === null) {
+        throw new WholePhotoScopeRequiredError();
+      }
+      const maskPixels = encodeGeneralImagePixels(source.width, source.height, fullFrameMaskRgba);
+      if (!maskPixels) throw new Error('Could not encode generative layer mask.');
+      const serviceSource: GeneralImageAsset = source;
+      const serviceMask: GeneralImageAsset | null = wholePhotoRequested
+        ? null
+        : { id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels };
+      const approvedReferences = ports.approvedReferences();
+      const approvedRefsToSend =
+        approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
+          ? approvedReferences
+          : [];
+      const approvedReferenceDigests = approvedRefsToSend.map(ref => ref.pixelSha256);
+
+      const attemptImageEditOnce = () => ports.spend.dispatchImageEdit(
+        {
+          version: GENERAL_IMAGE_PROTOCOL,
+          taskId: ports.view().taskId!,
+          intentEpoch: revision,
+          prompt,
+          source: serviceSource,
+          mask: serviceMask,
+          maskOrigin: effectiveAreaOrigin,
+          maxCostMicros: serviceCeiling,
+          imageService: activeImageService,
+          ...(approvedRefsToSend.length === 1
+            ? { approvedReference: approvedRefsToSend[0], approvedReferenceDigests }
+            : approvedRefsToSend.length > 1
+              ? { approvedReferences: approvedRefsToSend, approvedReferenceDigests }
+              : {}),
+        },
+        {
+          signal,
+          live: () => ports.live(runEpoch),
+          begin: reservedMicros => ports.beginRequest('image-edit', { reservedMicros }),
+          end: ports.endRequest,
+          onDelivered: service => {
+            lastGenerativeApprovedDigests = approvedReferenceDigests;
+            const sliceResultCrop = (fullPixels: GeneralImagePixels): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
+              let decoded = decodeGeneralImagePixels(fullPixels);
+              if (!decoded) throw new Error('Could not decode generative result.');
+              if (frame) decoded = renderGeneralImageFrame({ ...fullPixels, data: decoded }, stageSize, frame.transform, null);
+              if (stageSize.width === crop.width && stageSize.height === crop.height && crop.roi.x === 0 && crop.roi.y === 0) {
+                return Object.freeze({ width: crop.width, height: crop.height, data: decoded, roi: crop.roi });
+              }
+              const out = new Uint8Array(crop.width * crop.height * 4);
+              const rowBytes = crop.width * 4;
+              for (let ry = 0; ry < crop.height; ry += 1) {
+                const srcStart = ((crop.roi.y + ry) * stageSize.width + crop.roi.x) * 4;
+                out.set(decoded.subarray(srcStart, srcStart + rowBytes), ry * rowBytes);
+              }
+              return Object.freeze({ width: crop.width, height: crop.height, data: out, roi: crop.roi });
+            };
+            if (serviceMask) {
+              const locked = enforceServiceCandidatePixelLock(serviceSource, service.pixels, serviceMask, { mutate: true });
+              if (!locked.ok) throw new Error(locked.message);
+              lastGenerativePixelLock = buildGeneralImagePixelLockSummary(
+                workingBytes,
+                locked.composite.pixels,
+                fullFrameMaskRgba,
+                source.width,
+                source.height,
+                locked.composite.inwardFeatherPx,
+              );
+              return sliceResultCrop(locked.pixels);
+            }
+            return sliceResultCrop(service.pixels);
+          },
+        },
+      );
+
+      try {
+        return await attemptImageEditOnce();
+      } catch (firstError) {
+        const classified = firstError instanceof GeneralImageImageServiceError ? firstError : null;
+        const budgetAllowsRetry =
+          status?.runtime === 'ready'
+          && ports.spend.state.imageServiceBlocked === null
+          && serviceCeiling > 0
+          && ports.spend.state.assignmentAllowance - ports.spend.state.assignmentReserved >= serviceCeiling
+          && (ports.input()?.maxImageCostMicros ?? 0) - ports.spend.state.taskImageCeilings >= serviceCeiling
+          && ports.spend.state.taskImageCalls < GENERAL_IMAGE_LIMITS.maxExperiments;
+        const blockReason = classified?.receipt?.upstreamFailure?.blockReason?.toUpperCase() ?? '';
+        const isPolicyBlock =
+          blockReason.includes('SAFETY')
+          || blockReason.includes('PROHIBITED')
+          || blockReason.includes('BLOCKLIST')
+          || blockReason.includes('POLICY');
+        const canRetryTransient =
+          classified !== null
+          && classified.dispatch === 'sent'
+          && !classified.imageProviderRefusal
+          && !classified.reason
+          && (classified.kind === 'unknown' || classified.kind === 'rate' || classified.kind === 'invalid')
+          && (classified.receipt?.usageStatus === 'not-billed-provider-docs'
+            || classified.receipt?.usageStatus === 'estimated-failed-no-image')
+          && !classified.receipt?.usage
+          && !isPolicyBlock
+          && (classified.receipt?.upstreamFailure?.httpStatus === undefined || classified.receipt.upstreamFailure.httpStatus >= 500)
+          && budgetAllowsRetry
+          && ports.live(runEpoch);
+        if (!canRetryTransient) {
+          if (classified !== null) {
+            throw new SourceUnavailableError(
+              'source:generative',
+              classified.message || 'Paid image service refused the request.',
+            );
+          }
+          throw firstError;
+        }
+        if (classified.receipt?.usageStatus === 'estimated-failed-no-image') {
+          ports.spend.reusePaidTurnSlot();
+        }
+        ports.journal('experiment', 'Retrying once automatically after a transient upstream failure.');
+        try {
+          return await attemptImageEditOnce();
+        } catch (retryError) {
+          if (retryError instanceof GeneralImageImageServiceError) {
+            throw new SourceUnavailableError(
+              'source:generative',
+              retryError.message || 'Paid image service refused the request.',
+            );
+          }
+          throw retryError;
+        }
+      }
+    };
+
+    const runSourceFn = options.layerProgramHooks?.runSource ?? createGeneralImageProgramWorkerSources(worker, {
+      source,
+      workingBytes,
+      nativeSize,
+      assets: captured.assets,
+      layerSources: status.layerSources ?? [],
+      sceneModel: activeSession.sceneModel,
+      taskId: ports.view().taskId!,
+      signal,
+      upscale: options.upscale,
+      dispatchGenerativeSource,
+    });
+
+    // ── 3. Review and draft retention ──────────────────────────────────
+    const proposeReview = (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[]) => {
+      // Bill contact-sheet candidate ranking and visual review under the critic role/route so they never eat planner limits.
+      const criticRequirements = ports.view().requirements
+        .filter(({ id }) => !id.startsWith('method-req-'))
+        .map(({ id, text }) => ({ id, text }));
+      const lpRequest: GeneralImageModelRequest = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        layerProgram: Object.freeze({
+          mode: 'review' as const,
+          scene: activeSession.scene,
+          refusedRungs: Object.freeze([]),
+          review,
+        }),
+        taskId: ports.view().taskId!,
+        assignmentId: ports.view().assignmentId!,
+        assignmentAllowanceMicros: ports.spend.state.assignmentAllowance,
+        ...(captured.assignmentModelAllowanceMicros === undefined ? {} : { assignmentModelAllowanceMicros: captured.assignmentModelAllowanceMicros }),
+        ...(captured.assignmentTotalAllowanceMicros === undefined ? {} : { assignmentTotalAllowanceMicros: captured.assignmentTotalAllowanceMicros }),
+        ...ports.modelCallCapField,
+        intentEpoch: revision,
+        role: 'critic',
+        routingPolicyId: status!.modelRouting.policyId,
+        routing: { route: 'critic', reason: 'critic' },
+        maxModelCostMicros: captured.maxModelCostMicros,
+        maxImageCostMicros: captured.maxImageCostMicros,
+        imageServicesAllowed: canUseImageService(),
+        ...(status!.imageService ? { imageService: status!.imageService } : {}),
+        shareEvidence: captured.sharePreviews,
+        planAllowed: false,
+        goal: ports.view().goal,
+        assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
+        previews: reviewPreviews,
+        journal: [],
+        feedback: '',
+        previousProgram: null,
+        observations: [],
+        userDirections: [...ports.userDirections()],
+        remainingExperiments: 0,
+        remainingInspections: 0,
+        requirements: criticRequirements.length > 0 ? criticRequirements : [{ id: 'req-1', text: ports.view().goal }],
+        step: ports.view().step,
+      };
+      return ports.modelTurns.propose(runEpoch, lpRequest);
+    };
+
+    const rankLayerCandidates: CandidateRankerFn = async input => {
+      const budget = ports.modelTurns.budgetFields(false);
+      const remainingCalls = budget.modelCallCapacity?.remainingGlobalCalls ?? budget.remainingModelCalls;
+      if (!current() || remainingCalls <= 1) return null;
+      const { width, height, data } = input.contactSheet;
+      const payload = buildCandidateRankPromptPayload(input);
+      // Preserve native 1:1 contact-sheet resolution (up to 1184×792) instead of downscaling to 1024 px.
+      const nativeContactEdge = Math.min(CANDIDATE_CONTACT_SHEET_MAX_EDGE, Math.max(width, height));
+      const reply = await proposeReview({
+        instructions: payload.instructions,
+        allowedLayerIds: [input.layerId],
+        candidateLabels: input.candidates.map(candidate => candidate.label),
+      }, [
+        renderGeneralImagePreviewFromBytes(width, height, data, CANDIDATE_CONTACT_SHEET_ID, 'candidate', nativeContactEdge),
+      ]);
+      return reply?.kind === 'layer-program-rank' ? reply.decision : null;
+    };
+
+    const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent) => {
+      const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
+      const allowedLayerIds = [
+        ...new Set([...intent.map(item => item.layerId), ...crops.map(crop => crop.layerId)]),
+      ];
+      let caughtAdmissionError: ModelAdmissionError | null = null;
+      const result = await reviewDraft(
+        overview,
+        crops,
+        intent,
+        async payload => {
+          const reviewPreviews: GeneralImagePreview[] = [];
+          if (captured.sharePreviews) {
+            const edge = Math.min(payload.overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE);
+            reviewPreviews.push(
+              renderGeneralImagePreviewFromBytes(overview.before.width, overview.before.height, overview.before.data, 'overview-before', 'source', edge),
+              renderGeneralImagePreviewFromBytes(overview.after.width, overview.after.height, overview.after.data, 'overview-after', 'candidate', edge),
+            );
+            for (const pair of crops.slice(0, payload.crops.length)) {
+              if (reviewPreviews.length + 2 > 10) break;
+              reviewPreviews.push(
+                renderGeneralImagePreviewFromBytes(
+                  pair.before.width,
+                  pair.before.height,
+                  pair.before.data,
+                  `${pair.id}-before`,
+                  'source',
+                  Math.max(pair.before.width, pair.before.height),
+                ),
+                renderGeneralImagePreviewFromBytes(
+                  pair.after.width,
+                  pair.after.height,
+                  pair.after.data,
+                  `${pair.id}-after`,
+                  'candidate',
+                  Math.max(pair.after.width, pair.after.height),
+                ),
+              );
+            }
+          }
+          try {
+            const reply = await proposeReview({ instructions: payload.instructions, allowedLayerIds }, reviewPreviews);
+            if (reply && reply.kind === 'layer-program-review') {
+              return { findings: reply.findings };
+            }
+          } catch (error) {
+            if (error instanceof ModelAdmissionError) {
+              caughtAdmissionError = error;
+            }
+            throw error;
+          }
+          throw new Error('Reviewer did not return a layer-program-review reply.');
+        },
+        {
+          calibration: ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+          layerKinds,
+          hasReference: Boolean(reference),
+        },
+      );
+      if (caughtAdmissionError) throw caughtAdmissionError;
+      return result;
+    };
+    const reviewFn: ReviewDraftFn = options.layerProgramHooks?.review ?? defaultReviewFn;
+
+    const userMaskBytes = userMask ? decodeGeneralImagePixels(userMask) : null;
+    const userPermissionMask =
+      userMask && userMaskBytes
+        ? Object.freeze({
+            alpha: (() => {
+              const out = new Uint8Array(userMask.width * userMask.height);
+              for (let i = 0; i < out.length; i += 1) out[i] = userMaskBytes[i * 4 + 3]!;
+              return out;
+            })(),
+            size: Object.freeze({ width: userMask.width, height: userMask.height }),
+          })
+        : null;
+
+    let latestCandidate: GeneralImageCandidate | null = null;
+    const stageLayerProgramDraft = async (
+      execution: LayerProgramExecutionResult,
+      prog: LayerProgram,
+      measuredChecksPassed = false,
+      stageCurrent = current,
+    ): Promise<GeneralImageCandidate | null> => {
+      const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
+      if (!encoded) return null;
+      const pixels = Object.freeze(encoded);
+      const measurement =
+        execution.raster.width === source.width && execution.raster.height === source.height
+          ? measureGeneralImageCandidate(source, pixels, userMask)
+          : Object.freeze({
+              changedPixels: execution.raster.width * execution.raster.height,
+              totalPixels: execution.raster.width * execution.raster.height,
+              meanAbsoluteDelta: 0,
+              maxOutsideMaskDelta: 0,
+              opaquePixels: execution.raster.width * execution.raster.height,
+            });
+      const candidateId = `candidate-${ports.nextCandidateNumber()}`;
+      const summary = prog.intent.map(i => i.say).join(' ') || LAYER_PROGRAM_COPY.draftReadyOnArrival;
+      const activeWholePhoto = ports.clickScope.currentWholePhotoScope();
+      const paidLayerIds = generativeLayerIds(prog);
+      const generative = paidLayerIds.size > 0;
+      const candidateAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
+      const union = layerProgramKeepRegion(execution, source);
+      const unionBytes = new Uint8Array(union.length * 4);
+      for (let index = 0; index < union.length; index += 1) {
+        unionBytes[index * 4 + 3] = union[index]!;
+      }
+      const unionPixels = encodeGeneralImagePixels(source.width, source.height, unionBytes);
+      const targetMask = unionPixels && union.some(Boolean)
+        ? Object.freeze({ id: 'lp-target', name: 'Layer program target', role: 'mask' as const, ...unionPixels })
+        : null;
+      const effectiveAreaMask = userMask ?? (generative ? targetMask : null);
+      let effectiveCanonicalKey = captured.canonicalRegionKey;
+      const hasAreaScope = Boolean(userMask || captured.areaEdit || effectiveCanonicalKey || generative);
+      if (!effectiveCanonicalKey && effectiveAreaMask && captured.binding && canvas.registerCanonicalRegion) {
+        const alpha = userPermissionMask?.alpha ?? union;
+        const canonical = await createCanonicalApprovedRegion(alpha, source.width, source.height);
+        if (!stageCurrent()) return null;
+        effectiveCanonicalKey = await canvas.registerCanonicalRegion({
+          binding: captured.binding, region: canonical, origin: candidateAreaOrigin,
+          workingCoordinates: true, isCurrent: stageCurrent,
+        });
+      }
+      if (!stageCurrent()) return null;
+      const canIssueLayerProgramKeep = Boolean(captured.binding)
+        && (execution.reframeFrame !== null || execution.retainedAdjustments.length > 0 || execution.retainedPatches.length > 0);
+      const issuedFrameKeep = canIssueLayerProgramKeep
+        ? issueLayerProgramFrameKeep({
+            binding: captured.binding!,
+            sourcePixels: source,
+            execution,
+            nativeSize: captured.nativeSourceSize ?? captured.canonicalRegion ?? undefined,
+          })
+        : null;
+      const candidate: GeneralImageCandidate = Object.freeze({
+        id: candidateId,
+        layerProgram: true as const,
+        pixels,
+        summary,
+        measurement:
+          measurement
+          ?? Object.freeze({
+            changedPixels: 0,
+            totalPixels: pixels.width * pixels.height,
+            meanAbsoluteDelta: 0,
+            maxOutsideMaskDelta: 0,
+            opaquePixels: pixels.width * pixels.height,
+          }),
+        hardChecks: 'passed' as const,
+        review: 'pending' as const,
+        reviewSummary: LAYER_PROGRAM_COPY.draftReadyOnArrival,
+        reviewRevision: revision,
+        requirementIds: Object.freeze(prog.intent.map(i => i.id)),
+        metRequirementIds: Object.freeze([]),
+        ...(issuedFrameKeep && execution.reframeFrame !== null ? { frame: issuedFrameKeep.frameKeep.transform } : {}),
+        ...(generative && lastGenerativePixelLock ? { pixelLock: lastGenerativePixelLock } : {}),
+        ...(activeWholePhoto
+          ? { editScope: activeWholePhoto }
+          : hasAreaScope
+            ? { editScope: Object.freeze({ kind: 'region' as const }) }
+            : {}),
+        ...(hasAreaScope
+          ? {
+              areaEdit: true,
+              canonicalRegionKey: effectiveCanonicalKey ?? null,
+              areaOrigin: candidateAreaOrigin,
+            }
+          : {}),
+      });
+      ports.candidateOrigins.set(candidate.id, Object.freeze({ taskId: ports.view().taskId!, intentRevision: revision }));
+      if (generative) {
+        ports.paidImageCandidateIds.add(candidate.id);
+      } else {
+        ports.candidatePrograms.set(candidate.id, JSON.stringify(prog));
+        if (options.programMemory && measuredChecksPassed && !hasAreaScope && captured.sharePreviews) {
+          ports.memoryDrafts.set(pixels, {
+            program: prog,
+            scene: activeSession.sceneModel ?? activeSession.scene,
+            goal: ports.view().goal,
+            outsideMatteMaxDelta: Math.max(0, ...execution.traces.map(trace => trace.outsideMatteMaxDelta)),
+            measuredChecksPassed: true,
+            sharePreviews: captured.sharePreviews,
+            verdictState: 'pending',
+            partLuminanceByRole: activeSession.partLuminanceByRole,
+            backdropRgb: activeSession.backdropRgb,
+          });
+        }
+      }
+      if (effectiveAreaMask) ports.candidateEffectiveMasks.set(candidate.id, effectiveAreaMask);
+      if (targetMask) ports.candidateDeliveryTargets.set(candidate.id, targetMask);
+      if (issuedFrameKeep) {
+        const generativeRegionScope = inferGenerativeRegion && generative && effectiveCanonicalKey
+          ? Object.freeze({
+              canonicalRegionKey: effectiveCanonicalKey,
+              requiresWholePhotoGrant: generativeRegionRequiresGrant(layerProgramKeepRegion(execution, source, paidLayerIds)),
+            })
+          : undefined;
+        const retainedFrame: GeneralImageRetainedFrame = {
+          transform: issuedFrameKeep.frameKeep.transform,
+          requestedSize: issuedFrameKeep.frameKeep.requestedSize,
+          subjectMask: null,
+          operationRaster: issuedFrameKeep.operationRaster,
+          ...(generativeRegionScope ? { generativeRegionScope } : {}),
+        };
+        ports.framedCandidates.set(candidate.pixels, retainedFrame);
+        options.onRetainedFrame?.(candidate.pixels, retainedFrame);
+      }
+      const nextCandidates = [...ports.view().candidates.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1)), candidate];
+      const nextAttempts =
+        generative && lastGenerativeApprovedDigests.length > 0
+          ? Object.freeze([
+              ...ports.view().attempts,
+              Object.freeze({
+                sequence: ports.view().attempts.length + 1,
+                at: ports.now(),
+                kind: 'image-edit' as const,
+                requirementIds: Object.freeze(prog.intent.map(i => i.id)),
+                outcome: 'candidate' as const,
+                candidateId: candidate.id,
+                repeatOf: null,
+                changedPixels: candidate.measurement.changedPixels,
+                outsideMaskDelta: candidate.measurement.maxOutsideMaskDelta,
+                verdict: null,
+                note: summary,
+                approvedReferenceDigests: Object.freeze([...lastGenerativeApprovedDigests]),
+              }),
+            ])
+          : ports.view().attempts;
+      ports.set({
+        candidates: Object.freeze(nextCandidates),
+        attempts: nextAttempts,
+        selectedCandidateId: candidate.id,
+        incumbentCandidateId: candidate.id,
+        layerProgram: prog,
+        steerEpoch: prog.steerEpoch,
+        partialPreview: null,
+        groundingQuestion: null,
+        experiments: ports.view().experiments + 1,
+      });
+      if (!stageCurrent()) return candidate;
+      if (ports.deliveryGate && generalImageDeliveryStaticIneligibility(candidate) === null) void ports.gateOf(candidate);
+      latestCandidate = candidate;
+      return candidate;
+    };
+
+    const resolveSessionPersonMask = (): Uint8Array | null => {
+      const total = source.width * source.height;
+      let union: Uint8Array | null = null;
+      const merge = (mask: Uint8Array | null | undefined) => {
+        if (!mask || mask.length !== total) return;
+        for (let i = 0; i < total; i += 1) {
+          if (mask[i]! > 0) {
+            if (!union) union = new Uint8Array(total);
+            union[i] = 255;
+          }
+        }
+      };
+      merge(options.layerProgramHooks?.personMask);
+      if (activeSession.sceneModel) {
+        for (const personPart of activeSession.sceneModel.getPartsByKind('person')) {
+          merge(personPart.mask.resolveWorkingMask());
+        }
+      }
+      for (const part of activeSession.scene.parts) {
+        if (part.kind === 'person') {
+          merge(activeSession.atlas.getMask({ part: part.id }, 'working'));
+          if (part.pick !== undefined) merge(activeSession.atlas.getMask({ pick: part.pick }, 'working'));
+        }
+      }
+      return union;
+    };
+
+    // ── 4. Steering and bounded execution ──────────────────────────────
+    activeSession.steerProgram = async (edit: ProgramSteerEdit): Promise<boolean> => {
+      if (ports.disposed() || ports.stopping() || ports.lifecycle.keeping || ports.lifecycle.transition !== null || !activeSession.program || ports.input() !== captured) {
+        return false;
+      }
+      const previousProgram = activeSession.program;
+      const steered = steerProgramParam(previousProgram, edit);
+      if (!steered) return false;
+      // Preserve prior visual review doubts so a slider nudge never turns `'look'` into `'clean'` without fresh review.
+      const priorReviewDoubts = Object.freeze(
+        (ports.view().layerProgramVerdict?.doubts ?? []).filter(doubt => doubt.from === 'review'),
+      );
+      activeSession.program = steered;
+      activeSession.steerEpoch = steered.steerEpoch;
+      const steerEpochAtStart = steered.steerEpoch;
+      if (ports.lifecycle.running) {
+        ports.lifecycle.running = false;
+        ports.endDeadline();
+        ports.abortWorker();
+      }
+      const steerAbort = new AbortController();
+      const execution = await executeLayerProgram({
+        program: steered,
+        atlas: activeSession.atlas,
+        cache: activeSession.cache,
+        target: 'preview',
+        workingSource: workingRaster,
+        resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
+        runSource: runSourceFn,
+        userPermissionMask,
+        retainedReframe,
+        signal: steerAbort.signal,
+        isSteerEpochCurrent: ep => !ports.disposed() && activeSession.steerEpoch === ep,
+      });
+      if (ports.disposed() || execution.aborted || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured) {
+        return false;
+      }
+      const { measured } = measureLayerProgramExecution({
+        program: steered,
+        execution,
+        workingSource: workingRaster,
+        scene: activeSession.scene,
+        atlas: activeSession.atlas,
+        resolveMatte: resolveMatteFn,
+        userPermissionMask,
+        personMask: resolveSessionPersonMask(),
+      });
+      const steerCurrent = () =>
+        !ports.disposed() && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
+      const rawVerdict = synthesizeVerdict({
+        measuredDoubts: measured.doubts,
+        reviewDoubts: priorReviewDoubts,
+        cannotMeet: measured.fastFailed || measured.doubts.some(doubt => doubt.gating),
+      });
+      const verdict = rawVerdict.state === 'look' || rawVerdict.doubts.length > 0
+        ? attachConcreteFixesToVerdict(rawVerdict, doubt =>
+            describeConcreteFixForDoubt(steered, doubt, { imageServicesAllowed: canUseImageService() }))
+        : rawVerdict;
+      if ((measured.measurements.outsideMatte?.violatedPixels ?? 0) > 0
+        || (measured.measurements.personProtection?.violatedPixels ?? 0) > 0) {
+        // Keep the last safe draft and advance the epoch so an abandoned review cannot publish its result.
+        const safeProgram = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
+        activeSession.program = safeProgram;
+        ports.set({
+          phase: 'partial',
+          summary: measured.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook,
+          unmet: Object.freeze(measured.doubts.map(doubt => doubt.note)),
+          layerProgram: safeProgram,
+          layerProgramVerdict: verdict,
+          steerEpoch: steerEpochAtStart,
+          partialPreview: null,
+        });
+        return true;
+      }
+      const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
+      const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent);
+      if (!candidate) return false;
+      if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
+        ports.memoryDrafts.delete(candidate.pixels);
+      }
+      if (ports.deliveryGate) {
+        const rawGate = ports.gateOf(candidate);
+        const settled = rawGate instanceof Promise ? await rawGate : rawGate;
+        if (!steerCurrent()) return false;
+        const disposition = ports.deliveryGateDisposition(candidate, settled);
+        if (disposition === 'hold-people-unchecked') {
+          ports.memoryDrafts.delete(candidate.pixels);
+          ports.holdUncheckedPeople(candidate, { endDeadlineTimer: true, current: steerCurrent });
+          return true;
+        }
+        if (disposition === 'fail') {
+          ports.memoryDrafts.delete(candidate.pixels);
+          const vetoSummary = generalImageDeliveryGateVetoCopy(settled);
+          const vetoVerdict = verdict.state === 'clean'
+            ? Object.freeze({ state: 'partial' as const, doubts: verdict.doubts })
+            : verdict;
+          const reviewed = ports.updateCandidate(candidate, 'revise', vetoSummary, []);
+          ports.set({
+            phase: 'partial',
+            terminalReason: 'planner-complete',
+            summary: vetoSummary,
+            unmet: Object.freeze([...settled.failures]),
+            layerProgram: steered,
+            layerProgramVerdict: vetoVerdict,
+            steerEpoch: steerEpochAtStart,
+            partialPreview: null,
+            delivery: null,
+            requirements: ports.candidateRequirements([], reviewed.id),
+            selectedCandidateId: reviewed.id,
+          });
+          return true;
+        }
+      }
+      const isClean = verdict.state === 'clean' && verdict.doubts.length === 0;
+      const headline = isClean
+        ? LAYER_PROGRAM_COPY.verdictClean
+        : (verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+      const metIds = isClean ? steered.intent.map(item => item.id) : [];
+      const reviewed = ports.updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
+      ports.set({
+        phase: isClean ? 'ready' : 'partial',
+        terminalReason: isClean ? 'accepted' : 'budget-minor',
+        summary: headline,
+        unmet: Object.freeze(verdict.doubts.map(d => d.note)),
+        layerProgram: steered,
+        layerProgramVerdict: verdict,
+        steerEpoch: steerEpochAtStart,
+        partialPreview: null,
+        requirements: ports.candidateRequirements(metIds, reviewed.id),
+        delivery: ports.deliveryOf(reviewed, isClean ? 'accepted' : 'minor', isClean ? null : 'look', {
+          gate: ports.settledGate(reviewed),
+          rank: [],
+        }),
+        selectedCandidateId: reviewed.id,
+      });
+      return true;
+    };
+
+    let flowOutcome;
+    try {
+      flowOutcome = await runLayerProgramFlow({
+        programId: `lp-${ports.view().taskId}`,
+        sourceSha256,
+        workingSource: workingRaster,
+        scene: activeSession.scene,
+        atlas: activeSession.atlas,
+        cache: activeSession.cache,
+        pace: ports.view().pace,
+        sharePreviews: captured.sharePreviews,
+        imageServicesAllowed: canUseImageService(),
+        userPermissionMask,
+        retainedReframe,
+        checkGenerativeScope: (prog, groundedAtlas, resolve) => {
+          if (!inferGenerativeRegion || !canUseImageService() || ports.clickScope.currentWholePhotoScope()) return;
+          const region = resolveGenerativeProgramRegion(prog, workingRaster, groundedAtlas, resolve, retainedReframe);
+          if (region && generativeRegionRequiresGrant(region)) throw new WholePhotoScopeRequiredError();
+        },
+        hasImageServiceCapacity: canUseImageService,
+        waitBeforeReview: () => ports.waitBeforeReview(runEpoch, current),
+        personMask: resolveSessionPersonMask(),
+        resolvePersonMask: resolveSessionPersonMask,
+        existingProgram: activeSession.program,
+        openProgram: activeSession.openProgram,
+        startingProgram: activeSession.startingProgram,
+        ...(activeSession.startingProgramInfo ? { startingProgramInfo: activeSession.startingProgramInfo } : {}),
+        onOpenProgramFallback: reason => {
+          if (!current()) return;
+          const entryId = activeSession.openProgramEntryId;
+          activeSession.openProgram = null;
+          activeSession.openProgramEntryId = null;
+          if (entryId && options.programMemory) {
+            options.programMemory.recordFailure(entryId, reason, ports.now());
+          }
+        },
+        onOpenProgramSucceeded: () => {
+          if (!current()) return;
+          const entryId = activeSession.openProgramEntryId;
+          activeSession.openProgram = null;
+          activeSession.openProgramEntryId = null;
+          if (entryId && options.programMemory) {
+            options.programMemory.recordSuccess(entryId, ports.now());
+          }
+        },
+        onStartingProgramFailed: reason => {
+          if (!current()) return;
+          const entryId = activeSession.startingProgramEntryId;
+          activeSession.startingProgram = null;
+          activeSession.startingProgramEntryId = null;
+          activeSession.startingProgramInfo = null;
+          if (entryId && options.programMemory) {
+            options.programMemory.recordFailure(entryId, reason, ports.now());
+          }
+        },
+        steerDirection,
+        forcedRepairDoubt,
+        steerEpoch: flowEpoch,
+        isSteerEpochCurrent: ep => current() && activeSession.steerEpoch === ep,
+        signal,
+        resolveMatte: resolveMatteFn,
+        runSource: runSourceFn,
+        groundQuery: groundQueryFn,
+        review: reviewFn,
+        deriveChecks: options.layerProgramHooks?.deriveChecks,
+        rankCrops: options.layerProgramHooks?.rankCrops,
+        rankLayerCandidates: captured.sharePreviews && status.layerCandidateRanking ? rankLayerCandidates : undefined,
+        nextRepair: options.layerProgramHooks?.nextRepair,
+        propose: async (lpContext, draftRaster) => {
+          const overlayPreview =
+            captured.sharePreviews && (lpContext.mode === 'plan' || lpContext.mode === 'point')
+              ? renderNumberedPartsOverlayPreview(
+                  workingRaster,
+                  lpContext.mode === 'point' && lpContext.point?.candidatePicks.length
+                    ? lpContext.point.candidatePicks
+                    : lpContext.scene.parts,
+                  { sceneModel: activeSession.sceneModel },
+                )
+              : null;
+          const previews = captured.sharePreviews
+            ? [
+                renderGeneralImagePreviewFromBytes(
+                  source.width,
+                  source.height,
+                  workingBytes,
+                  source.id,
+                  'source',
+                  GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
+                ),
+                ...(overlayPreview ? [overlayPreview] : []),
+                ...(draftRaster
+                  ? [
+                      renderGeneralImagePreviewFromBytes(
+                        draftRaster.width,
+                        draftRaster.height,
+                        draftRaster.data,
+                        'candidate-draft',
+                        'candidate',
+                        GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
+                      ),
+                    ]
+                  : []),
+              ]
+            : [];
+          const lpRequest: GeneralImageModelRequest = {
+            version: GENERAL_IMAGE_PROTOCOL,
+            layerProgram: lpContext,
+            taskId: ports.view().taskId!,
+            assignmentId: ports.view().assignmentId!,
+            assignmentAllowanceMicros: ports.spend.state.assignmentAllowance,
+            ...(captured.assignmentModelAllowanceMicros === undefined ? {} : { assignmentModelAllowanceMicros: captured.assignmentModelAllowanceMicros }),
+            ...(captured.assignmentTotalAllowanceMicros === undefined ? {} : { assignmentTotalAllowanceMicros: captured.assignmentTotalAllowanceMicros }),
+            ...ports.modelCallCapField,
+            ...ports.modelTurns.budgetFields(lpContext.mode === 'repair'),
+            intentEpoch: revision,
+            role: 'planner',
+            routingPolicyId: status!.modelRouting.policyId,
+            routing: {
+              route: lpContext.mode === 'repair' ? 'repair' : 'routine',
+              reason: lpContext.mode === 'repair' ? 'candidate-revision' : 'routine',
+            },
+            maxModelCostMicros: captured.maxModelCostMicros,
+            maxImageCostMicros: captured.maxImageCostMicros,
+            imageServicesAllowed: canUseImageService(),
+            ...(status!.imageService ? { imageService: status!.imageService } : {}),
+            shareEvidence: captured.sharePreviews,
+            planAllowed: false,
+            goal: ports.view().goal,
+            assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
+            previews,
+            journal: [],
+            feedback: '',
+            previousProgram: null,
+            observations: [],
+            userDirections: [...ports.userDirections()],
+            remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments,
+            remainingInspections: 0,
+            requirements: ports.view().requirements.map(({ id, text, status: reqStatus }) => ({ id, text, status: reqStatus })),
+            step: ports.view().step,
+          };
+          return ports.modelTurns.propose(runEpoch, lpRequest);
+        },
+        onPartialPreview: frame => {
+          if (!current() || activeSession.steerEpoch !== frame.steerEpoch) return;
+          ports.set({
+            partialPreview: Object.freeze({
+              index: frame.index,
+              total: frame.total,
+              pixels: frame.pixels,
+            }),
+          });
+        },
+        onPhase: (phase, summary) => {
+          if (current()) ports.set({ phase, summary });
+        },
+        onProgram: prog => {
+          activeSession.program = prog;
+          if (current()) {
+            const reqs: GeneralImageRequirement[] = prog.intent.map(item =>
+              Object.freeze({
+                id: item.id,
+                text: item.say,
+                status: 'open' as const,
+                step: null,
+                basis: null,
+              }),
+            );
+            ports.set({
+              layerProgram: prog,
+              steerEpoch: prog.steerEpoch,
+              ...(reqs.length > 0 ? { requirements: Object.freeze(reqs) } : {}),
+            });
+          }
+        },
+        onDraftArrived: async arrival => {
+          if (!current()) return;
+          await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed);
+        },
+        onVerdict: verdict => {
+          if (latestCandidate) {
+            if (verdict.state === 'clean' && verdict.doubts.length === 0 && captured.sharePreviews) {
+              const draft = ports.memoryDrafts.get(latestCandidate.pixels);
+              if (draft) {
+                ports.memoryDrafts.set(latestCandidate.pixels, { ...draft, verdictState: 'clean' });
+              }
+            } else {
+              ports.memoryDrafts.delete(latestCandidate.pixels);
+            }
+          }
+          if (current()) ports.set({ layerProgramVerdict: verdict });
+        },
+      });
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof WholePhotoScopeRequiredError) {
+        ports.lifecycle.running = false;
+        ports.journal('question', PIXEL_LOCK_COPY.showAreaHeadline);
+        ports.set({
+          phase: 'needs-input',
+          terminalReason: 'needs-input',
+          question: Object.freeze({
+            text: PIXEL_LOCK_COPY.showAreaHeadline,
+            detail: PIXEL_LOCK_COPY.showAreaBody,
+            options: Object.freeze([]),
+            needsArea: true,
+            canAuthorizeWholePhoto: true,
+          }),
+        });
+        return;
+      }
+      if (error instanceof ModelAdmissionError) {
+        ports.fail(runEpoch, error.reason, error.message, latestCandidate ? 'partial' : 'failed', error.refusalCause);
+        return;
+      }
+      ports.fail(
+        runEpoch,
+        'provider-unavailable',
+        error instanceof Error ? error.message : MODEL_COPY.providerUnavailable,
+        latestCandidate ? 'partial' : 'failed',
+      );
+      return;
+    }
+
+    if (flowOutcome.status === 'aborted') return;
+    if (flowOutcome.status === 'stale') {
+      if (ports.consumePendingDirection(runEpoch)) await runLayerProgram(runEpoch);
+      return;
+    }
+    if (!current()) return;
+    if (ports.modelTurns.invalidReceipt) {
+      ports.fail(runEpoch, 'invalid-receipt', MODEL_COPY.invalidReceipt, latestCandidate ? 'partial' : 'failed');
+      return;
+    }
+
+    if (flowOutcome.status === 'needs-input') {
+      activeSession.program = flowOutcome.program;
+      ports.lifecycle.running = false;
+      ports.journal('question', flowOutcome.question.text);
+      ports.set({
+        phase: 'needs-input',
+        terminalReason: 'needs-input',
+        question: Object.freeze({ text: flowOutcome.question.text, options: flowOutcome.question.options }),
+        groundingQuestion: flowOutcome.groundingQuestion,
+        layerProgram: flowOutcome.program,
+      });
+      return;
+    }
+
+    if (flowOutcome.status === 'cannot-meet') {
+      activeSession.program = flowOutcome.program;
+      ports.lifecycle.running = false;
+      ports.endDeadline();
+      const primaryDoubtNote = flowOutcome.verdict.doubts[0]?.note;
+      const summaryText = primaryDoubtNote && primaryDoubtNote.trim().length > 0
+        ? primaryDoubtNote
+        : LAYER_PROGRAM_COPY.cannotMeetSummary(flowOutcome.reason);
+      const unmet = Object.freeze(flowOutcome.verdict.doubts.map(d => d.note));
+      if (flowOutcome.deliverBestDraft && latestCandidate) {
+        const reviewed = ports.updateCandidate(latestCandidate, 'revise', summaryText, []);
+        ports.retainDeadlineDelivery(ports.view().taskId!, reviewed.id);
+        ports.set({
+          phase: 'partial',
+          terminalReason: 'planner-complete',
+          summary: summaryText,
+          unmet,
+          layerProgramVerdict: flowOutcome.verdict,
+          delivery: ports.deliveryOf(reviewed, 'best-effort', 'cannot-meet', { gate: ports.settledGate(reviewed), rank: [] }),
+          selectedCandidateId: reviewed.id,
+          activeRequirementIds: [],
+        });
+        ports.recordTask('partial');
+      } else {
+        ports.set({
+          phase: 'unsupported',
+          terminalReason: 'planner-unsupported',
+          summary: summaryText,
+          unmet: unmet.length > 0 ? unmet : Object.freeze([flowOutcome.reason]),
+          layerProgramVerdict: flowOutcome.verdict,
+          activeRequirementIds: [],
+        });
+        ports.recordTask('unsupported');
+      }
+      return;
+    }
+
+    if (flowOutcome.status !== 'completed') return;
+    activeSession.program = flowOutcome.program;
+    const finalCandidate = latestCandidate ?? await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program);
+    if (!finalCandidate) {
+      ports.fail(runEpoch, 'internal', 'Could not stage the final draft.', 'failed');
+      return;
+    }
+    if (ports.deliveryGate) {
+      const rawGate = ports.gateOf(finalCandidate);
+      const settled = rawGate instanceof Promise ? await rawGate : rawGate;
+      if (!current()) return;
+      const disposition = ports.deliveryGateDisposition(finalCandidate, settled);
+      if (disposition === 'hold-people-unchecked') {
+        ports.holdUncheckedPeople(finalCandidate, { endDeadlineTimer: true, current });
+        return;
+      }
+      if (disposition === 'fail') {
+        ports.lifecycle.running = false;
+        ports.endDeadline();
+        const vetoSummary = generalImageDeliveryGateVetoCopy(settled);
+        const reviewed = ports.updateCandidate(finalCandidate, 'revise', vetoSummary, []);
+        ports.set({
+          phase: 'partial',
+          terminalReason: 'planner-complete',
+          summary: vetoSummary,
+          unmet: Object.freeze([...settled.failures]),
+          layerProgram: flowOutcome.program,
+          layerProgramVerdict: flowOutcome.verdict,
+          delivery: null,
+          selectedCandidateId: reviewed.id,
+          activeRequirementIds: [],
+        });
+        ports.recordTask('partial');
+        return;
+      }
+    }
+    ports.lifecycle.running = false;
+    ports.endDeadline();
+    const isClean = flowOutcome.verdict.state === 'clean';
+    const headline = isClean ? LAYER_PROGRAM_COPY.verdictClean : (flowOutcome.verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+    const metIds = isClean ? flowOutcome.program.intent.map(i => i.id) : [];
+    const reviewed = ports.updateCandidate(finalCandidate, isClean ? 'accepted' : 'revise', headline, metIds);
+    const finalPhase: GeneralImageTaskPhase = isClean ? 'ready' : 'partial';
+    ports.set({
+      phase: finalPhase,
+      terminalReason: isClean ? 'accepted' : 'budget-minor',
+      summary: headline,
+      unmet: Object.freeze(flowOutcome.verdict.doubts.map(d => d.note)),
+      layerProgram: flowOutcome.program,
+      layerProgramVerdict: flowOutcome.verdict,
+      requirements: ports.candidateRequirements(metIds, reviewed.id),
+      delivery: ports.deliveryOf(reviewed, isClean ? 'accepted' : 'minor', isClean ? null : 'look', {
+        gate: ports.settledGate(reviewed),
+        rank: [],
+      }),
+      selectedCandidateId: reviewed.id,
+      activeRequirementIds: [],
+    });
+    ports.recordTask(finalPhase);
+  };
+
+}

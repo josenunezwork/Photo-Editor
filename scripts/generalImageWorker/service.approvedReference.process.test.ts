@@ -167,19 +167,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
       requirements: [{ id: 'req-1', text: 'Make glass look real', status: 'open' }],
       step: 1,
     } satisfies GeneralImageModelRequest;
-    const turnRes = await call('turn', { ...modelRequest, glassFallbackPending: true });
-    expect(turnRes.status).toBe(200);
-    expect(vi.mocked(backend.propose).mock.calls.at(-1)?.[0].imageServicesAllowed).toBe(false);
-
-    const earlyPaneRes = await call('image-edit', {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-ref-1', intentEpoch: 0,
-      prompt: 'Relight the contents.', source, mask, maskOrigin: 'person',
-      imageService: descriptor, maxCostMicros: 1_500_000,
-    });
-    expect(earlyPaneRes.status).toBe(422);
-    expect(await earlyPaneRes.json()).toMatchObject({ dispatch: 'notSent' });
-    expect(received).toHaveLength(0);
-
     expect((await call('turn', modelRequest)).status).toBe(200);
     expect(vi.mocked(backend.propose).mock.calls.at(-1)?.[0].imageServicesAllowed).toBe(true);
 
@@ -252,32 +239,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     });
     expect(tamperedRes.status).toBe(422);
     expect(await tamperedRes.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
-    expect(received).toHaveLength(1);
-
-    const broadPaneRes = await call('image-edit', {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-ref-1', intentEpoch: 0,
-      prompt: 'Relight the contents of one cubby.', source, mask, maskOrigin: 'person',
-      singlePaneCrop: true, imageService: descriptor, maxCostMicros: 1_500_000,
-    });
-    expect(broadPaneRes.status).toBe(422);
-    expect(await broadPaneRes.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
-    expect(received).toHaveLength(1);
-
-    const glassPlan = { ...modelRequest, taskId: 'task-glass', goal: 'Make what you see through the locker glass look real.' };
-    const glassEdit = {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: glassPlan.taskId, intentEpoch: 0,
-      prompt: 'Relight the contents.', source, mask, maskOrigin: 'person',
-      imageService: descriptor, maxCostMicros: 1_500_000,
-    };
-    expect((await call('turn', { ...glassPlan, glassFallbackPending: true })).status).toBe(200);
-    const deferred = await call('image-edit', { ...glassEdit, singlePaneCrop: true });
-    expect(deferred.status).toBe(422);
-    expect(await deferred.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
-
-    expect((await call('turn', glassPlan)).status).toBe(200);
-    const uncropped = await call('image-edit', glassEdit);
-    expect(uncropped.status).toBe(422);
-    expect(await uncropped.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
     expect(received).toHaveLength(1);
   });
 });

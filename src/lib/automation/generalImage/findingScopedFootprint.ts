@@ -1,4 +1,3 @@
-import { requestContract } from './requestContract';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import type { GeneralImageQualityFinding } from './qualityEvidenceTypes';
 import type { GeneralImageRegionResource } from './regionTypes';
@@ -594,7 +593,9 @@ export function expandCompositeGroundingFindingBoxes(input: CompositeGroundingRe
   const marginPx = personMarginPx ?? GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX;
   const trimIfNeeded = (rects: readonly GeneralImageInspectionRect[]) =>
     personMasks?.length ? trimRectsOutsidePersonMasks(rects, personMasks, width, height, marginPx) : rects;
-  if (!requestContract(goal, userDirections).families.includes('composite') || citedBoxes.length === 0 || !regions?.length) return citedBoxes;
+  if (citedBoxes.length === 0 || !regions?.length) return citedBoxes;
+  void goal;
+  void userDirections;
   const openFindings = (findings ?? []).filter(finding => finding.disposition !== 'nonissue' && finding.severity !== 'none');
   const hasSeamFinding = openFindings.some(finding =>
     COMPOSITE_SEAM_CATEGORIES.has(finding.category)

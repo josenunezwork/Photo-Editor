@@ -7,6 +7,8 @@ export interface Options extends Selection { listings: string; assets: string; s
 export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR --spec FILE --out DIR
   --local-only --on-error report-and-continue [--shard i/n] [--resume] [--only ID …] [--dry-run]
   [--tone-scope=whole-set]
+npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-only
+  [--photo FILENAME …] [--dry-run]
 Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
 export function parseArgs(argv: string[]): Options {
   const values = new Map<string, string>(), flags = new Set<string>(), only: string[] = [];
@@ -39,4 +41,41 @@ export function parseArgs(argv: string[]): Options {
   return { listings: resolve(values.get('--listings')!), assets: resolve(values.get('--assets')!), spec: resolve(values.get('--spec')!), out: resolve(values.get('--out')!),
     resume: flags.has('--resume'), dryRun: flags.has('--dry-run'), toneScope: flags.has('--tone-scope=whole-set') ? 'whole-set' : 'product-groups',
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
+}
+
+export interface RoleCatalogueOptions {
+  readonly program: string;
+  readonly assets: string;
+  readonly out: string;
+  readonly photos: readonly string[];
+  readonly dryRun: boolean;
+}
+
+export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOptions {
+  const values = new Map<string, string>();
+  const flags = new Set<string>();
+  const photos: string[] = [];
+  for (let index = 0; index < argv.length; index++) {
+    const key = argv[index]!;
+    if (key === '--') continue;
+    if (key === '--local-only' || key === '--dry-run') {
+      if (flags.has(key)) throw new CatalogueUsageError('Repeated argument ' + key);
+      flags.add(key);
+      continue;
+    }
+    const value = argv[index + 1];
+    if (!value || value.startsWith('--')) throw new CatalogueUsageError('Missing value for ' + key);
+    index++;
+    if (key === '--photo') {
+      photos.push(value);
+    } else {
+      if (!['--program', '--assets', '--out'].includes(key) || values.has(key)) throw new CatalogueUsageError('Unknown or repeated argument ' + key);
+      values.set(key, value);
+    }
+  }
+  if (!flags.has('--local-only')) throw new CatalogueUsageError('--local-only is required; this command has no provider route');
+  for (const flag of ['--program', '--assets', '--out']) {
+    if (!values.has(flag)) throw new CatalogueUsageError(flag + ': required');
+  }
+  return { program: resolve(values.get('--program')!), assets: resolve(values.get('--assets')!), out: resolve(values.get('--out')!), photos, dryRun: flags.has('--dry-run') };
 }

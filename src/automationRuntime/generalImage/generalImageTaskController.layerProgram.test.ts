@@ -1,0 +1,588 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
+import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { createGeneralImageTaskController } from './generalImageTaskController';
+
+function makeSourceAsset(width: number, height: number): GeneralImageAsset {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 240; data[i + 1] = 240; data[i + 2] = 240; data[i + 3] = 255;
+  }
+  // Red corner badge in bottom-right.
+  for (let y = 46; y < 60; y += 1) {
+    for (let x = 46; x < 60; x += 1) {
+      const idx = (y * width + x) * 4;
+      data[idx] = 220; data[idx + 1] = 30; data[idx + 2] = 30; data[idx + 3] = 255;
+    }
+  }
+  const encoded = encodeGeneralImagePixels(width, height, data)!;
+  return { id: 'source', name: 'Product', role: 'source', ...encoded };
+}
+
+function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: number, y1: number): Uint8Array {
+  const m = new Uint8Array(width * height);
+  for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) m[y * width + x] = 255;
+  return m;
+}
+
+describe('generalImageTaskController LayerProgram integration', () => {
+  it('runs Plan -> Ground -> Render -> Keepable on arrival -> Review -> Keep and supports 0-token parametric follow-up', async () => {
+    const source = makeSourceAsset(64, 64);
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+      status: 'published',
+      historyEntryId: 'hist-1',
+      layerId: 'layer-1',
+      form: 'replacement',
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+    }));
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish,
+    };
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
+      expect(req.layerProgram?.mode).toBe('plan');
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-plan',
+        intent: [
+          { id: 'int-1', say: 'Remove the corner badge cleanly.', layerId: 'l-badge' },
+          { id: 'int-2', say: 'Brighten the photo slightly.', layerId: 'l-exp' },
+        ],
+        queries: [],
+        pre: [
+          { id: 'l-badge', kind: 'patch', where: { pick: 2 }, protect: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' },
+          { id: 'l-exp', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.3 }, opacity: 1 } },
+        ],
+        reframe: null,
+        post: [],
+        summary: 'Remove the corner badge and brighten the photo.',
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({ ...candidateFixtureStatus, layerProgram: true as const })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => {}),
+    };
+
+    const scene: LayerProgramWireScene = {
+      native: { width: 64, height: 64 },
+      working: { width: 64, height: 64 },
+      backdrop: 'plain',
+      subject: { x: 8, y: 8, width: 30, height: 36 },
+      tilt: null,
+      corners: ['bottom-right'],
+      logoReference: false,
+      upscale: false,
+      parts: [
+        { pick: 1, id: 'subject', kind: 'product', label: 'Product', box: { left: 1250, top: 1250, right: 5937, bottom: 6875 }, reliable: true },
+        { pick: 2, id: 'badge', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
+      ],
+    };
+    const atlas: PartAtlas = {
+      workingSize: { width: 64, height: 64 },
+      nativeSize: { width: 64, height: 64 },
+      getMask: ref => ('pick' in ref && ref.pick === 2) || ('part' in ref && ref.part === 'badge')
+        ? makeBoxMask(64, 64, 46, 46, 60, 60)
+        : makeBoxMask(64, 64, 8, 8, 38, 44),
+      isReliable: () => true,
+      listPicks: () => [1, 2],
+      listParts: () => ['subject', 'badge'],
+    };
+
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({ scene, atlas }),
+        review: async () => ({ state: 'clean', doubts: [] }),
+      },
+    });
+
+    await controller.start({
+      goal: 'Remove the corner badge and brighten the product.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('ready');
+    expect(snap.layerProgram?.pre).toHaveLength(2);
+    expect(snap.layerProgramVerdict?.state).toBe('clean');
+    expect(propose).toHaveBeenCalledTimes(1);
+    // Nothing published to canvas before Keep!
+    expect(publish).not.toHaveBeenCalled();
+
+    // Parametric follow-up ("make it a bit brighter") executes at 0 additional model calls and bumps steerEpoch!
+    await controller.correct('make it a bit brighter');
+    const steered = controller.getSnapshot();
+    expect(steered.phase).toBe('ready');
+    expect(steered.steerEpoch).toBe(1);
+    expect(propose).toHaveBeenCalledTimes(1);
+
+    // Keep publishes once with a retained frameKeep receipt.
+    const pub = await controller.keep();
+    expect(pub.status).toBe('published');
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0]?.[0].frameKeep?.operationRaster?.adjustments).toHaveLength(1);
+    controller.dispose();
+  });
+
+  it('pauses on ambiguous grounding and resumes cleanly when the person answers with a pick', async () => {
+    const source = makeSourceAsset(64, 64);
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, {
+      kind: 'layer-program-plan',
+      intent: [{ id: 'int-1', say: 'Remove the sticker.', layerId: 'l-sticker' }],
+      queries: [{ id: 'sticker', query: { kind: 'find', noun: 'sticker', count: 'one' } }],
+      pre: [{ id: 'l-sticker', kind: 'patch', where: { part: 'sticker' }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null,
+      post: [],
+      summary: 'Remove the sticker.',
+    }));
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({ ...candidateFixtureStatus, layerProgram: true as const })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => {}),
+    };
+
+    const scene: LayerProgramWireScene = {
+      native: { width: 64, height: 64 },
+      working: { width: 64, height: 64 },
+      backdrop: 'plain',
+      subject: null,
+      tilt: null,
+      corners: ['bottom-right'],
+      logoReference: false,
+      upscale: false,
+      parts: [
+        { pick: 1, id: 'm1', kind: 'mark', label: 'Top sticker', box: { left: 1000, top: 1000, right: 2500, bottom: 2500 }, reliable: true },
+        { pick: 2, id: 'm2', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
+      ],
+    };
+    const atlas: PartAtlas = {
+      workingSize: { width: 64, height: 64 },
+      nativeSize: { width: 64, height: 64 },
+      getMask: ref => ('pick' in ref && ref.pick === 2) ? makeBoxMask(64, 64, 46, 46, 60, 60) : makeBoxMask(64, 64, 6, 6, 16, 16),
+      isReliable: () => true,
+      listPicks: () => [1, 2],
+      listParts: () => ['m1', 'm2'],
+    };
+
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({ scene, atlas }),
+        groundQuery: entry => ({
+          kind: 'ambiguous',
+          id: entry.id,
+          query: entry.query,
+          noun: 'sticker',
+          candidates: [
+            { pick: 1, label: 'Top sticker', box: { left: 1000, top: 1000, right: 2500, bottom: 2500 } },
+            { pick: 2, label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 } },
+          ],
+        }),
+        review: async () => ({ state: 'clean', doubts: [] }),
+      },
+    });
+
+    await controller.start({
+      goal: 'Remove the sticker.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+
+    const paused = controller.getSnapshot();
+    expect(paused.phase).toBe('needs-input');
+    expect(paused.groundingQuestion?.picks).toHaveLength(2);
+
+    await controller.answer('2. Corner badge');
+    const resolved = controller.getSnapshot();
+    expect(resolved.phase).toBe('ready');
+    expect(resolved.groundingQuestion).toBeNull();
+    // Resumed without making a second Plan model call!
+    expect(propose).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
+  it('routes paid generative Sources through worker.imageEdit with pixel lock and runs default L3 review over stateless mode=review', async () => {
+    const source = makeSourceAsset(64, 64);
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async req => {
+      // Return a hostile full-crop edit (mutating everything to 235) — device pixel lock must keep outside pixels identical!
+      const out = new Uint8Array(req.source.width * req.source.height * 4);
+      for (let i = 0; i < out.length; i += 4) {
+        out[i] = 235; out[i + 1] = 235; out[i + 2] = 235; out[i + 3] = 255;
+      }
+      return {
+        pixels: encodeGeneralImagePixels(req.source.width, req.source.height, out)!,
+        summary: 'Generated replacement.',
+        measurements: {},
+        chargedMicros: 50_000,
+        reservedMicros: req.maxCostMicros,
+        costStatus: 'actual' as const,
+        usage: { textInputTokens: 10, imageInputTokens: 10, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 10 },
+      };
+    });
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
+      if (req.layerProgram?.mode === 'plan') {
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Replace the corner badge seamlessly.', layerId: 'l-gen' }],
+          queries: [],
+          pre: [{ id: 'l-gen', kind: 'patch', where: { pick: 2 }, source: { generative: { prompt: 'Clean studio background', refs: [] } }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Replace the corner badge seamlessly.',
+        });
+      }
+      expect(req.layerProgram?.mode).toBe('review');
+      expect(req.previews.length).toBeGreaterThanOrEqual(2);
+      expect(req.previews.length).toBeLessThanOrEqual(10);
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-review',
+        findings: [{
+          layerId: 'l-gen',
+          primitive: 'surface',
+          about: 'what',
+          result: 'pass',
+          box: null,
+          preExisting: false,
+          matchesControl: false,
+          note: 'Clean seamless replacement.',
+        }],
+        summary: 'Clean.',
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        ...candidateFixtureStatus,
+        layerProgram: true as const,
+        imageService: {
+          provider: 'openai' as const,
+          model: 'gpt-image-1',
+          executionRevision: 'openai-v1',
+          maxCostMicrosPerCall: 500_000,
+          recipientLabel: 'OpenAI',
+        },
+      })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit,
+      cancel: vi.fn(async () => {}),
+    };
+    const scene: LayerProgramWireScene = {
+      native: { width: 64, height: 64 },
+      working: { width: 64, height: 64 },
+      backdrop: 'plain',
+      subject: { x: 8, y: 8, width: 24, height: 24 },
+      tilt: null,
+      corners: ['bottom-right'],
+      logoReference: false,
+      upscale: false,
+      generativeEditAvailable: true,
+      parts: [
+        { pick: 1, id: 'subject', kind: 'product', label: 'Product', box: { left: 1250, top: 1250, right: 5000, bottom: 5000 }, reliable: true },
+        { pick: 2, id: 'badge', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
+      ],
+    };
+    const atlas: PartAtlas = {
+      workingSize: { width: 64, height: 64 },
+      nativeSize: { width: 64, height: 64 },
+      getMask: ref => ('pick' in ref && ref.pick === 2) ? makeBoxMask(64, 64, 46, 46, 60, 60) : makeBoxMask(64, 64, 8, 8, 32, 32),
+      isReliable: () => true,
+      listPicks: () => [1, 2],
+      listParts: () => ['subject', 'badge'],
+    };
+
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({ scene, atlas }),
+        // Intentionally NO custom runSource or review hooks: exercises real generative Source bridge + real L3 default reviewer!
+      },
+    });
+
+    await controller.start({
+      goal: 'Replace the corner badge seamlessly.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: true,
+      maxImageCostMicros: 500_000,
+      maxModelCostMicros: 400_000,
+    });
+
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('ready');
+    expect(imageEdit).toHaveBeenCalledTimes(1);
+    expect(snap.imageCostMicros).toBe(50_000);
+    expect(propose).toHaveBeenCalledTimes(2); // 1 Plan + 1 stateless L3 Review
+    controller.dispose();
+  });
+
+  it('builds real Tier-0 SceneModel and PartAtlas via L1 when no custom buildSceneAndAtlas hook is supplied', async () => {
+    const source = makeSourceAsset(64, 64);
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
+      const lp = req.layerProgram!;
+      expect(lp.mode).toBe('plan');
+      expect(lp.scene.parts.length).toBeGreaterThanOrEqual(1);
+      const firstPick = lp.scene.parts[0]!.pick!;
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'int-1', say: 'Brighten the scene.', layerId: 'l-exp' }],
+        queries: [],
+        pre: [{ id: 'l-exp', kind: 'adjust', where: { pick: firstPick }, node: { type: 'exposure', params: { exposure: 0.4 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Brighten the scene.',
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({ ...candidateFixtureStatus, layerProgram: true as const })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      cancel: vi.fn(async () => {}),
+    };
+
+    const controller = createGeneralImageTaskController(worker, canvas, {
+    });
+    await controller.start({
+      goal: 'Brighten the scene.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    const snap = controller.getSnapshot();
+    expect(snap.phase).toBe('ready');
+    expect(snap.layerProgram?.pre[0]?.id).toBe('l-exp');
+    expect(propose).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
+  it('routes a billing-refused generative Source into a monotonic refused attempt and on-device repair instead of failing', async () => {
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const source = makeSourceAsset(64, 64);
+    let firstPick = 1;
+    const propose = vi.fn(async (req: GeneralImageModelRequest) => {
+      const lp = req.layerProgram!;
+      if (lp.mode === 'plan') {
+        expect(req.imageServicesAllowed).toBe(true);
+        firstPick = lp.scene.parts[0]!.pick!;
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Replace background with solid white.', layerId: 'l-bg' }],
+          queries: [],
+          pre: [{ id: 'l-bg', kind: 'patch', where: { pick: firstPick }, source: { generative: { prompt: 'White studio backdrop', refs: [] } }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Try generative backdrop.',
+        });
+      }
+      expect(lp.mode).toBe('repair');
+      expect(req.imageServicesAllowed).toBe(false);
+      expect(lp.refusedRungs).toContain('source:generative');
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-repair',
+        targetLayerId: 'l-bg',
+        queries: [],
+        replacementLayers: [
+          { id: 'l-bg', kind: 'patch', where: { pick: firstPick }, source: { fill: [255, 255, 255] }, detail: 'none' },
+        ],
+        reframe: null,
+        summary: 'Switched to on-device solid white fill.',
+      });
+    });
+    const imageEdit = vi.fn(async () => {
+      throw new GeneralImageImageServiceError('billing', 'sent', undefined, undefined, {
+        chargedMicros: 500_000,
+        costStatus: 'upper-bound',
+        reservedMicros: 500_000,
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        ...candidateFixtureStatus,
+        layerProgram: true as const,
+        imageService: { provider: 'openai', model: 'gpt-image-2.6-sunburst', maxCostMicrosPerCall: 500_000, executionRevision: 'rev-1' },
+      })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit,
+      cancel: vi.fn(async () => {}),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas);
+    await controller.start({
+      goal: 'Replace background with solid white.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: false,
+      maxImageCostMicros: 1_000_000,
+      maxModelCostMicros: 400_000,
+    });
+    // Authorize whole-photo scope so the generative Source reaches worker.imageEdit and hits the billing refusal.
+    if (controller.getSnapshot().phase === 'needs-input') {
+      await controller.authorizeWholePhoto?.();
+    }
+    const snap = controller.getSnapshot();
+    expect(imageEdit).toHaveBeenCalledTimes(1);
+    expect(snap.phase).toBe('ready');
+    expect(snap.layerProgram?.attempts.some(a => a.outcome === 'refused' && a.sourceKind === 'source:generative')).toBe(true);
+    controller.dispose();
+  });
+
+  it('ends as unsupported naming the criterion without calling imageEdit when imageService is off', async () => {
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const source = makeSourceAsset(64, 64);
+    const propose = vi.fn(async (req: GeneralImageModelRequest) => {
+      expect(req.imageServicesAllowed).toBe(false);
+      expect(req.layerProgram?.scene.generativeEditAvailable).toBeUndefined();
+      expect(req.layerProgram?.refusedRungs).toContain('source:generative');
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-cannot-meet',
+        layerId: null,
+        reason: 'Replacing the background with a sunlit coastal scene requires a generative image service.',
+        deliverBestDraft: false,
+        summary: 'Requires a generative image service.',
+      });
+    });
+    const imageEdit = vi.fn();
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({ ...candidateFixtureStatus, layerProgram: true as const, imageService: null })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit,
+      cancel: vi.fn(async () => {}),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas);
+    await controller.start({
+      goal: 'Replace the studio backdrop with a sunlit coastal beach.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    const snap = controller.getSnapshot();
+    expect(imageEdit).not.toHaveBeenCalled();
+    expect(snap.phase).toBe('unsupported');
+    expect(snap.summary).toContain('generative image service');
+    controller.dispose();
+  });
+
+  it('advertises worker recolor-surface/ground-composite without legacy localSkills and pads worker source context crops', async () => {
+    const canvas: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => null),
+      publish: vi.fn(),
+    };
+    const width = 160;
+    const height = 160;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = (y * width + x) * 4;
+        data[idx] = (x * 3) % 256;
+        data[idx + 1] = (y * 3) % 256;
+        data[idx + 2] = 160;
+        data[idx + 3] = 255;
+      }
+    }
+    const source: GeneralImageAsset = {
+      id: 'source',
+      name: 'Textured',
+      role: 'source',
+      ...encodeGeneralImagePixels(width, height, data)!,
+    };
+    const observedCropSizes: { kind: string; width: number; height: number }[] = [];
+    let advertisedLocalSkills: string | undefined;
+    const runLayerSource = vi.fn(async (req: Parameters<NonNullable<GeneralImageWorkerPort['runLayerSource']>>[0]) => {
+      if (req.kind === 'lama') {
+        observedCropSizes.push({ kind: req.kind, width: req.crop.width, height: req.crop.height });
+        return { kind: 'pixels' as const, pixels: req.crop, summary: 'Inpainted with context.', measurements: {} };
+      }
+      return { kind: 'refused' as const, sourceKind: `worker:${req.kind}`, reason: 'Unused in test.' };
+    });
+    const propose = vi.fn(async (req: GeneralImageModelRequest) => {
+      const lp = req.layerProgram!;
+      if (lp.mode === 'plan') {
+        advertisedLocalSkills = lp.scene.localSkills;
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Inpaint center mark.', layerId: 'l-mark' }],
+          queries: [{ id: 'q-mark', query: { kind: 'mark-stroke', near: { left: 4500, top: 4500, right: 5500, bottom: 5500 } } }],
+          pre: [{ id: 'l-mark', kind: 'patch', where: { part: 'q-mark' }, source: { inpaint: 'lama' }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Inpaint center mark with LaMa.',
+        });
+      }
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-review',
+        findings: [],
+        summary: 'Clean.',
+      });
+    });
+    const worker: GeneralImageWorkerPort = {
+      status: vi.fn(async () => ({
+        ...candidateFixtureStatus,
+        layerProgram: true as const,
+        imageService: null,
+        // Intentionally omit legacy `localSkills`: worker advertises runnable `layerSources` directly.
+        layerSources: ['recolor-surface', 'remove-mark', 'donor', 'lama', 'ground-composite'] as const,
+      })),
+      propose,
+      experiment: vi.fn(),
+      imageEdit: vi.fn(),
+      runLayerSource,
+      cancel: vi.fn(async () => {}),
+    };
+    const controller = createGeneralImageTaskController(worker, canvas);
+    await controller.start({
+      goal: 'Remove the mark.',
+      assets: [source],
+      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
+      sourceKey: 'src-key-1',
+      sharePreviews: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    expect(advertisedLocalSkills).toBe('qualified');
+    // The 16x16 mark box (plus 12 px runner band = 40x40) must receive 48 px worker context padding (> 100x100).
+    expect(observedCropSizes).toHaveLength(1);
+    expect(observedCropSizes[0]!.width).toBeGreaterThanOrEqual(112);
+    expect(observedCropSizes[0]!.height).toBeGreaterThanOrEqual(112);
+    controller.dispose();
+  });
+});

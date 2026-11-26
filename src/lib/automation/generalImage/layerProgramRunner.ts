@@ -1,0 +1,1006 @@
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import type { LayoutTransform } from '@/lib/marketplace/layout';
+import { alphaBoundingBox } from '@/lib/marketplace/layout';
+import { resampleFramingRgba } from '@/lib/marketplace/resample';
+import type { Size } from '@/lib/marketplace/types';
+import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTransfer';
+import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import { planGeneralImageFrame, renderGeneralImageFrame, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
+import { encodeGeneralImagePixels } from './pixels';
+import { SourceUnavailableError } from './sources/types';
+import type {
+  AdjustmentNodeValue,
+  DetailTransferMode,
+  Layer,
+  LayerProgram,
+  LayerRenderCache,
+  LayerRenderCacheEntry,
+  MatteGrid,
+  PartAtlas,
+  PixelRect,
+  Raster,
+  ReframeSpec,
+  RenderProgramFn,
+  RenderTarget,
+  ResolvedMatte,
+  ResolveMatteFn,
+  Rgb,
+  RgbCrop,
+  RunSourceFn,
+} from './layerProgramTypes';
+import type { GeneralImagePixels } from './types';
+
+export interface LayerProgramPartialFrame {
+  readonly layerId: string;
+  readonly steerEpoch: number;
+  readonly index: number;
+  readonly total: number;
+  readonly pixels: GeneralImagePixels;
+}
+
+export type LayerProgramPartialListener = (partial: LayerProgramPartialFrame) => void;
+
+/** Carries layer attribution when a patch layer's Source is unavailable or refuses the region. */
+export class LayerSourceRefusedError extends SourceUnavailableError {
+  readonly layerId: string;
+
+  constructor(layerId: string, sourceKind: string, message: string) {
+    super(sourceKind, message);
+    this.name = 'LayerSourceRefusedError';
+    this.layerId = layerId;
+  }
+}
+
+export interface LayerExecutionTrace {
+  readonly section: 'pre' | 'post';
+  readonly layerId: string;
+  readonly kind: Layer['kind'];
+  readonly parentDigest: string;
+  readonly layerHash: string;
+  readonly outputDigest: string;
+  readonly fromCache: boolean;
+  readonly roi: PixelRect;
+  readonly matteReliable: boolean;
+  readonly changedPixels: number;
+  readonly outsideMatteMaxDelta: number;
+}
+
+export interface RetainedProgramPatchLayer {
+  readonly section: 'pre' | 'post';
+  readonly layerId: string;
+  readonly roi: PixelRect;
+  readonly sourceSize: Size;
+  readonly patch: Raster;
+  readonly workingSource: Raster | null;
+  readonly alpha: Uint8Array;
+  readonly band: Uint8Array;
+  readonly detail: DetailTransferMode;
+}
+
+export interface RetainedProgramAdjustmentLayer {
+  readonly section: 'pre' | 'post';
+  readonly layerId: string;
+  readonly name: string;
+  readonly node: AdjustmentNodeValue;
+  readonly roi: PixelRect;
+  readonly mask: Uint8Array;
+  readonly maskSize: Size;
+}
+
+export interface LayerProgramExecutionResult {
+  readonly raster: Raster;
+  readonly outputDigest: string;
+  readonly steerEpoch: number;
+  readonly target: RenderTarget;
+  readonly cacheHits: number;
+  readonly cacheMisses: number;
+  readonly traces: readonly LayerExecutionTrace[];
+  readonly reframeFromCache: boolean;
+  readonly reframeFrame: GeneralImageRetainedFrame | null;
+  /** Snapshot immediately before `program.reframe` on the source grid (null when `program.reframe === null`). */
+  readonly preReframeRaster?: Raster | null;
+  /** Snapshot immediately after `program.reframe` on the output grid (null when `program.reframe === null`). */
+  readonly postReframeRaster?: Raster | null;
+  readonly retainedPatches: readonly RetainedProgramPatchLayer[];
+  readonly retainedAdjustments: readonly RetainedProgramAdjustmentLayer[];
+  readonly aborted: boolean;
+}
+
+export interface LayerProgramRunnerDeps {
+  /** Working-resolution source raster used for `target === 'preview'`. */
+  readonly workingSource: Raster;
+  /** Native-resolution source raster used for `target === 'native-keep'`; defaults to `workingSource`. */
+  readonly nativeSource?: Raster;
+  /** Local geometry executors can supply a source-bound reframe with a retained native recipe. */
+  readonly executeReframe?: (
+    source: Raster,
+    reframe: ReframeSpec,
+  ) => Promise<Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>>;
+  readonly retainedReframe?: (reframe: ReframeSpec) => GeneralImageRetainedFrame | undefined;
+  /** Optional post-reframe atlas when `program.reframe !== null` and `program.post.length > 0`. */
+  readonly postAtlas?: PartAtlas | ((reframed: Raster, target: RenderTarget) => PartAtlas);
+  /** Device matte evaluator (`L1` production implementation or test double). */
+  readonly resolveMatte: ResolveMatteFn;
+  /** Plug-in pixel producer (`L1` production implementation or test double). */
+  readonly runSource: RunSourceFn;
+  /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
+  readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
+  /** Optional display-only progressive frame listener fenced by `steerEpoch`; never cached or written to History. */
+  readonly onPartialPreview?: LayerProgramPartialListener;
+  /** Optional abort signal cancelling async source execution cleanly. */
+  readonly signal?: AbortSignal;
+  /** Optional live epoch check returning false if the person steered past `program.steerEpoch`. */
+  readonly isSteerEpochCurrent?: (epoch: number) => boolean;
+}
+
+export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
+  const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
+  const warped = new Map<string, Uint8Array | null>();
+  return {
+    workingSize: size,
+    nativeSize: size,
+    getMask(ref, _grid, roi) {
+      const key = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
+      if (!warped.has(key)) {
+        const sourceMask = atlas.getMask(ref, inputGrid);
+        warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, frame.transform, inputSize, size) : null);
+      }
+      const mask = warped.get(key) ?? null;
+      if (!mask || !roi) return mask;
+      const crop = new Uint8Array(roi.width * roi.height);
+      for (let row = 0; row < roi.height; row += 1) {
+        const offset = (roi.y + row) * size.width + roi.x;
+        crop.set(mask.subarray(offset, offset + roi.width), row * roi.width);
+      }
+      return crop;
+    },
+    isReliable: ref => atlas.isReliable(ref),
+    listPicks: () => atlas.listPicks(),
+    listParts: () => atlas.listParts(),
+  };
+}
+
+export function reframeLayerProgramPermission(
+  permission: LayerProgramRunnerDeps['userPermissionMask'],
+  frame: GeneralImageRetainedFrame,
+  output = frame.transform.output,
+): LayerProgramRunnerDeps['userPermissionMask'] {
+  if (!permission) return null;
+  return Object.freeze({ alpha: warpGeneralImageFrameMaskOnto(permission.alpha, frame.transform, permission.size, output), size: output });
+}
+
+export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
+  readonly program: LayerProgram;
+  readonly atlas: PartAtlas;
+  readonly cache: LayerRenderCache;
+  readonly target: RenderTarget;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`;
+}
+
+/** Computes a collision-free SHA-256 digest over a raster's dimensions and exact straight-RGBA bytes. */
+export async function computeRasterDigest(raster: Raster): Promise<string> {
+  const header = new Uint8Array(8);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, raster.width, false);
+  view.setUint32(4, raster.height, false);
+  const combined = new Uint8Array(8 + raster.data.byteLength);
+  combined.set(header, 0);
+  combined.set(raster.data, 8);
+  return sha256Bytes(combined);
+}
+
+/** Computes a SHA-256 digest over a resolved matte's ROI and alpha bytes so matte refinements bust cache. */
+export async function computeMatteDigest(matte: ResolvedMatte): Promise<string> {
+  const header = new Uint8Array(17);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, matte.roi.x, false);
+  view.setUint32(4, matte.roi.y, false);
+  view.setUint32(8, matte.roi.width, false);
+  view.setUint32(12, matte.roi.height, false);
+  header[16] = matte.reliable ? 1 : 0;
+  const combined = new Uint8Array(17 + matte.alpha.byteLength);
+  combined.set(header, 0);
+  combined.set(matte.alpha, 17);
+  return sha256Bytes(combined);
+}
+
+/** Stable cache key hash for one layer definition, its resolved matte digest, and target grid. */
+export function computeLayerHash(layer: Layer, matteDigest: string, target: RenderTarget): string {
+  return canonicalJson({
+    v: 1,
+    target,
+    layer,
+    matteDigest,
+  });
+}
+
+/** Stable cache key hash for one `ReframeSpec`, optional subject matte digest, and target grid. */
+export function computeReframeHash(
+  reframe: ReframeSpec,
+  subjectMatteDigest: string | null,
+  target: RenderTarget,
+): string {
+  return canonicalJson({
+    v: 1,
+    target,
+    reframe,
+    subjectMatteDigest,
+  });
+}
+
+/**
+ * Bounded LRU implementation of the frozen `LayerRenderCache` contract keyed by `(parentDigest, layerHash)`.
+ * Always clones buffers on write and read so callers can never corrupt cached snapshots.
+ */
+export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Readonly<{ size: () => number; clear: () => void }> {
+  const limit = Math.max(1, Math.floor(maxEntries));
+  const store = new Map<string, LayerRenderCacheEntry>();
+  const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
+  const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
+  const copyEntry = ({ raster, patch }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+    raster: copyRaster(raster),
+    ...(patch ? { patch: copyRaster(patch) } : {}),
+  });
+
+  return Object.freeze({
+    get(parentDigest: string, layerHash: string): LayerRenderCacheEntry | null {
+      const key = keyOf(parentDigest, layerHash);
+      const hit = store.get(key);
+      if (!hit) return null;
+      store.delete(key);
+      store.set(key, hit);
+      return copyEntry(hit);
+    },
+    set(parentDigest: string, layerHash: string, entry: LayerRenderCacheEntry): void {
+      const key = keyOf(parentDigest, layerHash);
+      if (store.has(key)) store.delete(key);
+      store.set(key, copyEntry(entry));
+      while (store.size > limit) {
+        const oldest = store.keys().next().value;
+        if (oldest === undefined) break;
+        store.delete(oldest);
+      }
+    },
+    size: () => store.size,
+    clear: () => store.clear(),
+  });
+}
+
+function sliceRgbCrop(raster: Raster, roi: PixelRect): RgbCrop {
+  const data = new Uint8Array(roi.width * roi.height * 4);
+  const rowBytes = roi.width * 4;
+  for (let row = 0; row < roi.height; row += 1) {
+    const srcStart = ((roi.y + row) * raster.width + roi.x) * 4;
+    data.set(raster.data.subarray(srcStart, srcStart + rowBytes), row * rowBytes);
+  }
+  return { width: roi.width, height: roi.height, data, roi };
+}
+
+function clampMatteToUserMask(
+  matte: ResolvedMatte,
+  rasterSize: Size,
+  userMask: Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined,
+): ResolvedMatte {
+  if (!userMask) return matte;
+  const clamped = new Uint8Array(matte.alpha.length);
+  const scaleX = userMask.size.width / rasterSize.width;
+  const scaleY = userMask.size.height / rasterSize.height;
+  for (let ry = 0; ry < matte.roi.height; ry += 1) {
+    const uy = Math.min(userMask.size.height - 1, Math.floor((matte.roi.y + ry + 0.5) * scaleY));
+    const uRow = uy * userMask.size.width;
+    const mRow = ry * matte.roi.width;
+    for (let rx = 0; rx < matte.roi.width; rx += 1) {
+      const ux = Math.min(userMask.size.width - 1, Math.floor((matte.roi.x + rx + 0.5) * scaleX));
+      const allowed = userMask.alpha[uRow + ux] ?? 0;
+      const desired = matte.alpha[mRow + rx] ?? 0;
+      clamped[mRow + rx] = allowed < desired ? allowed : desired;
+    }
+  }
+  return Object.freeze({ ...matte, alpha: clamped });
+}
+
+function estimateBorderRgb(raster: Raster): Rgb {
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  const stepX = Math.max(1, Math.floor(raster.width / 64));
+  const stepY = Math.max(1, Math.floor(raster.height / 64));
+  const push = (x: number, y: number) => {
+    const p = (y * raster.width + x) * 4;
+    if (raster.data[p + 3]! < 200) return;
+    rs.push(raster.data[p]!);
+    gs.push(raster.data[p + 1]!);
+    bs.push(raster.data[p + 2]!);
+  };
+  for (let x = 0; x < raster.width; x += stepX) {
+    push(x, 0);
+    push(x, raster.height - 1);
+  }
+  for (let y = 0; y < raster.height; y += stepY) {
+    push(0, y);
+    push(raster.width - 1, y);
+  }
+  if (rs.length === 0) return [255, 255, 255];
+  rs.sort((a, b) => a - b);
+  gs.sort((a, b) => a - b);
+  bs.sort((a, b) => a - b);
+  const mid = rs.length >> 1;
+  return [rs[mid]!, gs[mid]!, bs[mid]!];
+}
+
+function expandRoiMatteToFull(matte: ResolvedMatte, fullSize: Size): Uint8Array {
+  if (
+    matte.roi.x === 0
+    && matte.roi.y === 0
+    && matte.roi.width === fullSize.width
+    && matte.roi.height === fullSize.height
+  ) {
+    return matte.alpha.slice();
+  }
+  const full = new Uint8Array(fullSize.width * fullSize.height);
+  for (let ry = 0; ry < matte.roi.height; ry += 1) {
+    const srcStart = ry * matte.roi.width;
+    const dstStart = (matte.roi.y + ry) * fullSize.width + matte.roi.x;
+    full.set(matte.alpha.subarray(srcStart, srcStart + matte.roi.width), dstStart);
+  }
+  return full;
+}
+
+/** Plans the retained frame metadata for `reframe` without running pixel resampling. */
+function planLayerReframeFrame(
+  source: Raster,
+  reframe: ReframeSpec,
+  subjectMatte: ResolvedMatte | null,
+  target: RenderTarget,
+): GeneralImageRetainedFrame | null {
+  const sourceSize: Size = { width: source.width, height: source.height };
+  if (reframe.kind === 'upscale') {
+    const requestedSize: Size = { width: reframe.width, height: reframe.height };
+    const outputSize = target === 'preview'
+      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+      : requestedSize;
+    const transform = parseGeneralImageFrameTransform({
+      source: sourceSize,
+      output: outputSize,
+      centerX: sourceSize.width / 2,
+      centerY: sourceSize.height / 2,
+      scale: Math.min(outputSize.width / sourceSize.width, outputSize.height / sourceSize.height),
+      rotation: 0,
+    }, target === 'native-keep');
+    return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
+  }
+  if (reframe.kind === 'straighten') {
+    const requestedSize: Size = {
+      width: reframe.width > 0 ? reframe.width : sourceSize.width,
+      height: reframe.height > 0 ? reframe.height : sourceSize.height,
+    };
+    const outputSize = target === 'preview'
+      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+      : requestedSize;
+    const transform = planGeneralImageFrame(
+      sourceSize,
+      outputSize,
+      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
+      null,
+      target === 'native-keep',
+    );
+    return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
+  }
+  const requestedSize: Size = reframe.width > 0 && reframe.height > 0
+    ? { width: reframe.width, height: reframe.height }
+    : reframe.square
+      ? { width: Math.max(sourceSize.width, sourceSize.height), height: Math.max(sourceSize.width, sourceSize.height) }
+      : sourceSize;
+  const outputSize = target === 'preview'
+    ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+    : requestedSize;
+  const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
+  const box = (fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null)
+    ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
+  const limitingEdge = requestedSize.width / box.width <= requestedSize.height / box.height ? requestedSize.width : requestedSize.height;
+  const margin = reframe.margin !== null
+    ? reframe.margin
+    : reframe.marginPixels !== null
+      ? Math.min(0.45, Math.max(0, reframe.marginPixels / Math.max(1, limitingEdge)))
+      : 0.075;
+  let scale = Math.min(Math.max(1, outputSize.width * (1 - 2 * margin)) / box.width, Math.max(1, outputSize.height * (1 - 2 * margin)) / box.height);
+  if (Math.abs(scale - 1) < 1e-4) scale = 1;
+  let translateX = outputSize.width / 2 - (box.x + box.width / 2) * scale;
+  let translateY = outputSize.height / 2 - (box.y + box.height / 2) * scale;
+  if (scale === 1) {
+    translateX = Math.round(translateX);
+    translateY = Math.round(translateY);
+  }
+  const paddingRgb: Rgb | undefined = reframe.padding === 'transparent'
+    ? undefined
+    : reframe.padding === 'auto'
+      ? estimateBorderRgb(source)
+      : reframe.padding;
+  const transform = parseGeneralImageFrameTransform({
+    source: sourceSize,
+    output: outputSize,
+    centerX: Math.max(0, Math.min(sourceSize.width, (outputSize.width / 2 - translateX) / scale)),
+    centerY: Math.max(0, Math.min(sourceSize.height, (outputSize.height / 2 - translateY) / scale)),
+    scale,
+    rotation: 0,
+  }, target === 'native-keep');
+  return transform
+    ? Object.freeze({
+        transform,
+        requestedSize,
+        subjectMask: null,
+        localRaster: Object.freeze({
+          background: null,
+          padding: paddingRgb ? Object.freeze([...paddingRgb] as const) : null,
+          sourceAlphaCutout: false,
+          refractiveTrimap: false,
+        }),
+      })
+    : null;
+}
+
+/** Resolves the source-grid union of paid patch masks before any Source can spend. */
+export function resolveGenerativeProgramRegion(
+  program: LayerProgram,
+  source: Raster,
+  atlas: PartAtlas,
+  resolveMatte: ResolveMatteFn,
+  retainedReframe?: LayerProgramRunnerDeps['retainedReframe'],
+): Uint8Array | null {
+  const isGenerative = (layer: Layer) => layer.kind === 'patch' && 'generative' in layer.source;
+  const pre = program.pre.filter(isGenerative), post = program.post.filter(isGenerative);
+  if (pre.length === 0 && post.length === 0) return null;
+  const union = (layers: readonly Layer[], sectionAtlas: PartAtlas): Uint8Array => {
+    const alpha = new Uint8Array(sectionAtlas.workingSize.width * sectionAtlas.workingSize.height);
+    for (const layer of layers) {
+      const matte = resolveMatte(layer.where, layer.protect, sectionAtlas, 'working');
+      unionLayerProgramPatchMask(alpha, sectionAtlas.workingSize.width, matte.roi, matte.alpha);
+    }
+    return alpha;
+  };
+  const alpha = union(pre, atlas);
+  if (post.length === 0) return alpha;
+  const spec = program.reframe;
+  const frame = spec && (retainedReframe?.(spec) ?? planLayerReframeFrame(source, spec,
+    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview'));
+  if (spec && !frame) throw new Error('Post-frame layers require a retained framing transform.');
+  const postAlpha = frame
+    ? unwarpGeneralImageFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working')), frame.transform)
+    : union(post, atlas);
+  for (let index = 0; index < alpha.length; index += 1) alpha[index] = Math.max(alpha[index]!, postAlpha[index]!);
+  return alpha;
+}
+
+export function unionLayerProgramPatchMask(output: Uint8Array, stride: number, roi: PixelRect, matte: Uint8Array): void {
+  const { x, y, width, height } = roi;
+  for (let row = 0; row < height; row += 1) {
+    const offset = (y + row) * stride + x;
+    for (let col = 0; col < width; col += 1) {
+      output[offset + col] = Math.max(output[offset + col]!, matte[row * width + col]!);
+    }
+  }
+}
+
+/**
+ * Applies the single geometric `ReframeSpec` between `pre` and `post` layers.
+ * Guarantees at most one linear-light resample and integer translation snapping at unit scale.
+ */
+export function applyLayerReframe(
+  source: Raster,
+  reframe: ReframeSpec,
+  subjectMatte: ResolvedMatte | null,
+  target: RenderTarget,
+): Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }> {
+  const sourceSize: Size = { width: source.width, height: source.height };
+
+  if (reframe.kind === 'upscale') {
+    const requestedSize: Size = { width: reframe.width, height: reframe.height };
+    const outputSize = target === 'preview'
+      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+      : requestedSize;
+    const resampled = resampleRgbaCatmullRom(source, outputSize.width, outputSize.height);
+    const transform = parseGeneralImageFrameTransform({
+      source: sourceSize,
+      output: outputSize,
+      centerX: sourceSize.width / 2,
+      centerY: sourceSize.height / 2,
+      scale: Math.min(outputSize.width / sourceSize.width, outputSize.height / sourceSize.height),
+      rotation: 0,
+    }, target === 'native-keep');
+    return {
+      raster: resampled,
+      frame: transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null,
+    };
+  }
+
+  if (reframe.kind === 'straighten') {
+    const requestedSize: Size = {
+      width: reframe.width > 0 ? reframe.width : sourceSize.width,
+      height: reframe.height > 0 ? reframe.height : sourceSize.height,
+    };
+    const outputSize = target === 'preview'
+      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+      : requestedSize;
+    const rotation = reframe.rotationDegrees ?? 0;
+    const transform = planGeneralImageFrame(
+      sourceSize,
+      outputSize,
+      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation },
+      null,
+      target === 'native-keep',
+    );
+    if (!transform) {
+      throw new Error('Could not plan straighten transform for requested dimensions.');
+    }
+    const data = renderGeneralImageFrame(source, outputSize, transform, null);
+    return {
+      raster: { width: outputSize.width, height: outputSize.height, data },
+      frame: Object.freeze({ transform, requestedSize, subjectMask: null }),
+    };
+  }
+
+  // `reframe.kind === 'frame'`
+  const requestedSize: Size = reframe.width > 0 && reframe.height > 0
+    ? { width: reframe.width, height: reframe.height }
+    : reframe.square
+      ? { width: Math.max(sourceSize.width, sourceSize.height), height: Math.max(sourceSize.width, sourceSize.height) }
+      : sourceSize;
+  const outputSize = target === 'preview'
+    ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+    : requestedSize;
+
+  const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
+  const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
+  const box = subjectBox ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
+
+  const requestedLimitingEdge = requestedSize.width / box.width <= requestedSize.height / box.height
+    ? requestedSize.width
+    : requestedSize.height;
+  const margin = reframe.margin !== null
+    ? reframe.margin
+    : reframe.marginPixels !== null
+      ? Math.min(0.45, Math.max(0, reframe.marginPixels / Math.max(1, requestedLimitingEdge)))
+      : 0.075;
+  const availW = Math.max(1, outputSize.width * (1 - 2 * margin));
+  const availH = Math.max(1, outputSize.height * (1 - 2 * margin));
+  let scale = Math.min(availW / box.width, availH / box.height);
+  if (Math.abs(scale - 1) < 1e-4) scale = 1;
+
+  const boxCenterX = box.x + box.width / 2;
+  const boxCenterY = box.y + box.height / 2;
+  let translateX = outputSize.width / 2 - boxCenterX * scale;
+  let translateY = outputSize.height / 2 - boxCenterY * scale;
+
+  // At unit scale, snap translation to integer pixels so resampleFramingRgba copies pixels byte-exact.
+  if (scale === 1) {
+    translateX = Math.round(translateX);
+    translateY = Math.round(translateY);
+  }
+
+  const layout: LayoutTransform = {
+    scale,
+    translateX,
+    translateY,
+    canvas: outputSize,
+    mode: 'centre',
+    placedBox: {
+      left: box.x * scale + translateX,
+      top: box.y * scale + translateY,
+      right: (box.x + box.width) * scale + translateX,
+      bottom: (box.y + box.height) * scale + translateY,
+    },
+  };
+
+  const paddingRgb: Rgb | undefined = reframe.padding === 'transparent'
+    ? undefined
+    : reframe.padding === 'auto'
+      ? estimateBorderRgb(source)
+      : reframe.padding;
+
+  const data = resampleFramingRgba(source, layout, paddingRgb);
+  const centerX = Math.max(0, Math.min(sourceSize.width, (outputSize.width / 2 - translateX) / scale));
+  const centerY = Math.max(0, Math.min(sourceSize.height, (outputSize.height / 2 - translateY) / scale));
+  const transform = parseGeneralImageFrameTransform({
+    source: sourceSize,
+    output: outputSize,
+    centerX,
+    centerY,
+    scale,
+    rotation: 0,
+  }, target === 'native-keep');
+
+  return {
+    raster: { width: outputSize.width, height: outputSize.height, data },
+    frame: transform
+      ? Object.freeze({
+          transform,
+          requestedSize,
+          subjectMask: null,
+          localRaster: Object.freeze({
+            background: null,
+            padding: paddingRgb ? Object.freeze([...paddingRgb] as const) : null,
+            sourceAlphaCutout: false,
+            refractiveTrimap: false,
+          }),
+        })
+      : null,
+  };
+}
+
+function countChangedPixels(before: Raster, after: Raster, roi: PixelRect): number {
+  let changed = 0;
+  for (let ry = 0; ry < roi.height; ry += 1) {
+    const row = (roi.y + ry) * before.width + roi.x;
+    for (let rx = 0; rx < roi.width; rx += 1) {
+      const p = (row + rx) * 4;
+      if (
+        before.data[p] !== after.data[p]
+        || before.data[p + 1] !== after.data[p + 1]
+        || before.data[p + 2] !== after.data[p + 2]
+        || before.data[p + 3] !== after.data[p + 3]
+      ) {
+        changed += 1;
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * Executes a `LayerProgram` (`pre` -> optional `reframe` -> `post`) with `(parentDigest, layerHash)` caching,
+ * strict device-owned matte clamping, user-mask preservation, detail transfer, and `steerEpoch` fencing.
+ */
+export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
+  const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
+  const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
+  const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
+
+  let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
+  let parentDigest = await computeRasterDigest(current);
+  let cacheHits = 0;
+  let cacheMisses = 0;
+  const traces: LayerExecutionTrace[] = [];
+  const retainedPatches: RetainedProgramPatchLayer[] = [];
+  const retainedAdjustments: RetainedProgramAdjustmentLayer[] = [];
+
+  const isStale = () => Boolean(signal?.aborted) || (isSteerEpochCurrent !== undefined && !isSteerEpochCurrent(program.steerEpoch));
+  const totalPartialSteps = program.pre.length + (program.reframe ? 1 : 0) + program.post.length;
+  let completedSteps = 0;
+  const emitStepPartial = (layerId: string, raster: Raster) => {
+    const stepIndex = completedSteps;
+    completedSteps += 1;
+    if (target !== 'preview' || !input.onPartialPreview || isStale()) return;
+    const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
+    if (!encoded) return;
+    emitFencedPartialPreview(
+      input.onPartialPreview,
+      {
+        layerId,
+        steerEpoch: program.steerEpoch,
+        index: stepIndex,
+        total: totalPartialSteps,
+        pixels: encoded,
+      },
+      {
+        expectedSize: { width: raster.width, height: raster.height },
+        signal,
+        isSteerEpochCurrent,
+      },
+    );
+  };
+
+  const runLayerList = async (
+    layers: readonly Layer[],
+    section: 'pre' | 'post',
+    sectionAtlas: PartAtlas,
+    permission: LayerProgramRunnerDeps['userPermissionMask'],
+    frame: GeneralImageRetainedFrame | null = null,
+  ): Promise<boolean> => {
+    for (const layer of layers) {
+      if (isStale()) return false;
+
+      const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, matteGrid);
+      const effectiveMatte = clampMatteToUserMask(rawMatte, { width: current.width, height: current.height }, permission);
+      const matteDigest = await computeMatteDigest(effectiveMatte);
+      const layerHash = computeLayerHash(layer, matteDigest, target);
+
+      const intentEntry = program.intent.find(item => item.layerId === layer.id);
+      const layerName = intentEntry?.say ?? layer.id;
+
+      if (layer.kind === 'adjust') {
+        retainedAdjustments.push(Object.freeze({
+          section,
+          layerId: layer.id,
+          name: layerName,
+          node: layer.node,
+          roi: effectiveMatte.roi,
+          mask: expandRoiMatteToFull(effectiveMatte, { width: current.width, height: current.height }),
+          maskSize: { width: current.width, height: current.height },
+        }));
+      }
+
+      const cached = cache.get(parentDigest, layerHash);
+      if (cached) {
+        const outputDigest = await computeRasterDigest(cached.raster);
+        if (layer.kind === 'patch' && cached.patch) {
+          const workingCrop = sliceRgbCrop(current, effectiveMatte.roi);
+          retainedPatches.push(Object.freeze({
+            section,
+            layerId: layer.id,
+            roi: effectiveMatte.roi,
+            sourceSize: { width: current.width, height: current.height },
+            patch: cached.patch,
+            workingSource: cached.patch.width === workingCrop.width && cached.patch.height === workingCrop.height ? workingCrop : null,
+            alpha: effectiveMatte.alpha.slice(),
+            band: effectiveMatte.band.slice(),
+            detail: layer.detail,
+          }));
+        }
+        traces.push(Object.freeze({
+          section,
+          layerId: layer.id,
+          kind: layer.kind,
+          parentDigest,
+          layerHash,
+          outputDigest,
+          fromCache: true,
+          roi: effectiveMatte.roi,
+          matteReliable: effectiveMatte.reliable,
+          changedPixels: countChangedPixels(current, cached.raster, effectiveMatte.roi),
+          outsideMatteMaxDelta: 0,
+        }));
+        cacheHits += 1;
+        current = cached.raster;
+        parentDigest = outputDigest;
+        emitStepPartial(layer.id, current);
+        continue;
+      }
+
+      cacheMisses += 1;
+      let next: Raster;
+      let changedPixels: number;
+      let retainedPatch: Raster | undefined;
+      if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0) {
+        // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
+        next = current;
+        changedPixels = 0;
+      } else if (layer.kind === 'adjust') {
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node);
+        changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
+      } else {
+        const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
+        let produced: RgbCrop;
+        try {
+          produced = await runSource(layer.source, rgbCrop, effectiveMatte.alpha, effectiveMatte.band, {
+            raster: current, atlas: sectionAtlas, grid: matteGrid, frame,
+          });
+        } catch (error) {
+          if (error instanceof SourceUnavailableError) {
+            throw new LayerSourceRefusedError(layer.id, error.sourceKind, error.message);
+          }
+          throw error;
+        }
+        if (isStale()) return false;
+
+        // Device owns where: every patch composites strictly through `effectiveMatte.alpha`.
+        const composited = compositeDetailTransferPatch({
+          destination: current,
+          roi: effectiveMatte.roi,
+          alpha: effectiveMatte.alpha,
+          band: effectiveMatte.band,
+          patch: produced,
+          workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
+          detail: layer.detail,
+        });
+        next = composited.raster;
+        changedPixels = composited.changedPixels;
+        retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
+        retainedPatches.push(Object.freeze({
+          section,
+          layerId: layer.id,
+          roi: effectiveMatte.roi,
+          sourceSize: { width: current.width, height: current.height },
+          patch: retainedPatch,
+          workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
+          alpha: effectiveMatte.alpha.slice(),
+          band: effectiveMatte.band.slice(),
+          detail: layer.detail,
+        }));
+      }
+
+      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch } : {}) });
+      const outputDigest = await computeRasterDigest(next);
+      traces.push(Object.freeze({
+        section,
+        layerId: layer.id,
+        kind: layer.kind,
+        parentDigest,
+        layerHash,
+        outputDigest,
+        fromCache: false,
+        roi: effectiveMatte.roi,
+        matteReliable: effectiveMatte.reliable,
+        changedPixels,
+        outsideMatteMaxDelta: 0,
+      }));
+      current = next;
+      parentDigest = outputDigest;
+      emitStepPartial(layer.id, current);
+    }
+    return true;
+  };
+
+  if (!(await runLayerList(program.pre, 'pre', atlas, input.userPermissionMask))) {
+    return Object.freeze({
+      raster: current,
+      outputDigest: parentDigest,
+      steerEpoch: program.steerEpoch,
+      target,
+      cacheHits,
+      cacheMisses,
+      traces: Object.freeze(traces),
+      reframeFromCache: false,
+      reframeFrame: null,
+      retainedPatches: Object.freeze(retainedPatches),
+      retainedAdjustments: Object.freeze(retainedAdjustments),
+      aborted: true,
+    });
+  }
+
+  let reframeFromCache = false;
+  let reframeFrame: GeneralImageRetainedFrame | null = null;
+  let preReframeRaster: Raster | null = null;
+  let postReframeRaster: Raster | null = null;
+  if (program.reframe !== null) {
+    if (isStale()) {
+      return Object.freeze({
+        raster: current,
+        outputDigest: parentDigest,
+        steerEpoch: program.steerEpoch,
+        target,
+        cacheHits,
+        cacheMisses,
+        traces: Object.freeze(traces),
+        reframeFromCache: false,
+        reframeFrame: null,
+        preReframeRaster: null,
+        postReframeRaster: null,
+        retainedPatches: Object.freeze(retainedPatches),
+        retainedAdjustments: Object.freeze(retainedAdjustments),
+        aborted: true,
+      });
+    }
+    const preReframe = current;
+    preReframeRaster = Object.freeze({ width: preReframe.width, height: preReframe.height, data: preReframe.data.slice() });
+    const retained = input.retainedReframe?.(program.reframe);
+    const subjectMatte = !retained && !input.executeReframe && program.reframe.kind === 'frame' && program.reframe.subject
+      ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
+      : null;
+    const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
+    const reframeHash = computeReframeHash(program.reframe, subjectMatteDigest, target);
+    const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
+    if (cachedReframe) {
+      reframeFromCache = true;
+      cacheHits += 1;
+      // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
+      reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target);
+      current = cachedReframe.raster;
+      parentDigest = await computeRasterDigest(current);
+    } else {
+      cacheMisses += 1;
+      let reframed: Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>;
+      if (retained) {
+        const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
+        const output = target === 'preview' ? retained.transform.output : retained.requestedSize ?? retained.transform.output;
+        reframed = { raster: renderRetainedOperationFrame(preReframe, output, retained), frame: retained };
+      } else {
+        reframed = input.executeReframe
+          ? await input.executeReframe(preReframe, program.reframe)
+          : applyLayerReframe(preReframe, program.reframe, subjectMatte, target);
+      }
+      reframeFrame = reframed.frame;
+      if (!input.executeReframe && !retained && !isStale()) cache.set(parentDigest, reframeHash, { raster: reframed.raster });
+      current = reframed.raster;
+      parentDigest = await computeRasterDigest(current);
+    }
+    postReframeRaster = Object.freeze({ width: current.width, height: current.height, data: current.data.slice() });
+    emitStepPartial('__reframe__', current);
+  }
+
+  if (program.post.length > 0) {
+    if (program.reframe && !reframeFrame && (!input.postAtlas || input.userPermissionMask)) {
+      throw new Error('Post-frame layers require a retained framing transform.');
+    }
+    const postAtlas = typeof input.postAtlas === 'function'
+      ? input.postAtlas(current, target)
+      : input.postAtlas ?? (reframeFrame ? reframeLayerProgramAtlas(atlas, reframeFrame, matteGrid, current) : atlas);
+    const postPermission = reframeFrame ? reframeLayerProgramPermission(input.userPermissionMask, reframeFrame, current) : input.userPermissionMask;
+    if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame))) {
+      return Object.freeze({
+        raster: current,
+        outputDigest: parentDigest,
+        steerEpoch: program.steerEpoch,
+        target,
+        cacheHits,
+        cacheMisses,
+        traces: Object.freeze(traces),
+        reframeFromCache,
+        reframeFrame,
+        preReframeRaster,
+        postReframeRaster,
+        retainedPatches: Object.freeze(retainedPatches),
+        retainedAdjustments: Object.freeze(retainedAdjustments),
+        aborted: true,
+      });
+    }
+  }
+
+  return Object.freeze({
+    raster: current,
+    outputDigest: parentDigest,
+    steerEpoch: program.steerEpoch,
+    target,
+    cacheHits,
+    cacheMisses,
+    traces: Object.freeze(traces),
+    reframeFromCache,
+    reframeFrame,
+    preReframeRaster,
+    postReframeRaster,
+    retainedPatches: Object.freeze(retainedPatches),
+    retainedAdjustments: Object.freeze(retainedAdjustments),
+    aborted: false,
+  });
+}
+
+/**
+ * Emits a display-only progressive partial preview frame fenced by `steerEpoch` and `signal`.
+ * Partial frames are never cached, never keepable, and never touch History.
+ */
+export function emitFencedPartialPreview(
+  listener: LayerProgramPartialListener | undefined,
+  frame: LayerProgramPartialFrame,
+  options: Readonly<{
+    expectedSize: Size;
+    signal?: AbortSignal;
+    isSteerEpochCurrent?: (epoch: number) => boolean;
+  }>,
+): boolean {
+  if (!listener || options.signal?.aborted) return false;
+  if (options.isSteerEpochCurrent && !options.isSteerEpochCurrent(frame.steerEpoch)) return false;
+  if (frame.pixels.width !== options.expectedSize.width || frame.pixels.height !== options.expectedSize.height) return false;
+  listener(Object.freeze({
+    layerId: frame.layerId,
+    steerEpoch: frame.steerEpoch,
+    index: frame.index,
+    total: frame.total,
+    pixels: Object.freeze({
+      width: frame.pixels.width,
+      height: frame.pixels.height,
+      rgbaBase64: frame.pixels.rgbaBase64,
+    }),
+  }));
+  return true;
+}
+
+/**
+ * Factory returning a `RenderProgramFn` strictly conforming to the frozen `layerProgramTypes.ts` signature:
+ * `render(program, atlas, cache, target: 'preview' | 'native-keep') => Promise<Raster>`.
+ */
+export function createLayerProgramRenderer(deps: LayerProgramRunnerDeps): RenderProgramFn {
+  return async (program, atlas, cache, target) => {
+    const result = await executeLayerProgram({ ...deps, program, atlas, cache, target });
+    if (result.aborted) {
+      throw new Error('LayerProgram render was superseded or aborted.');
+    }
+    return result.raster;
+  };
+}

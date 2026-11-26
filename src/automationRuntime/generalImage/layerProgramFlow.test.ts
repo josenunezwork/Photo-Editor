@@ -1,0 +1,1128 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type {
+  CandidateRankInput,
+  Doubt,
+  LayerProgram,
+  PartAtlas,
+  Raster,
+  RgbCrop,
+  RunSourceFn,
+  Verdict,
+} from '@/lib/automation/generalImage/layerProgramTypes';
+import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { runDeviceDonorInpaint, runSource, runSourceWithContext } from '@/lib/automation/generalImage/sources';
+import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
+import { computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
+
+const okGroundQuery: PartQueryResolver = entry => Object.freeze({
+  kind: 'resolved' as const,
+  id: entry.id,
+  reliable: true,
+  box: 'near' in entry.query && entry.query.near ? entry.query.near : Object.freeze({ left: 0, top: 0, right: 10_000, bottom: 10_000 }),
+});
+
+function makeSolidRaster(width: number, height: number, r: number, g: number, b: number): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+  }
+  return { width, height, data };
+}
+
+function paintBox(raster: Raster, x0: number, y0: number, x1: number, y1: number, r: number, g: number, b: number): Raster {
+  const data = raster.data.slice();
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) {
+      const idx = (y * raster.width + x) * 4;
+      data[idx] = r; data[idx + 1] = g; data[idx + 2] = b; data[idx + 3] = 255;
+    }
+  }
+  return { width: raster.width, height: raster.height, data };
+}
+
+function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: number, y1: number): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  for (let y = y0; y < y1; y += 1) {
+    for (let x = x0; x < x1; x += 1) mask[y * width + x] = 255;
+  }
+  return mask;
+}
+
+function makeAtlas(width: number, height: number, masks: Readonly<Record<string, Uint8Array>>, picks: Readonly<Record<number, Uint8Array>>): PartAtlas {
+  return {
+    workingSize: { width, height },
+    nativeSize: { width, height },
+    getMask(ref) {
+      if ('pick' in ref) return picks[ref.pick] ?? null;
+      return masks[ref.part] ?? null;
+    },
+    isReliable: () => true,
+    listPicks: () => Object.keys(picks).map(Number),
+    listParts: () => Object.keys(masks),
+  };
+}
+
+const baseScene: LayerProgramWireScene = {
+  native: { width: 64, height: 64 },
+  working: { width: 64, height: 64 },
+  backdrop: 'plain',
+  subject: { x: 8, y: 8, width: 32, height: 40 },
+  tilt: null,
+  corners: ['bottom-right'],
+  logoReference: false,
+  upscale: false,
+  inpaintDonorAvailable: true,
+  inpaintLamaAvailable: true,
+  generativeEditAvailable: true,
+  parts: [
+    { pick: 1, id: 'subject', kind: 'product', label: 'Product', box: { left: 1250, top: 1250, right: 6250, bottom: 7500 }, reliable: true },
+    { pick: 2, id: 'badge', kind: 'mark', label: 'Corner badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true },
+  ],
+};
+
+describe('runLayerProgramFlow', () => {
+  it('delivers keepable draft on arrival before async Review completes and fences late review by steerEpoch', async () => {
+    const truth = makeSolidRaster(64, 64, 240, 240, 240);
+    const source = paintBox(truth, 46, 46, 60, 60, 220, 30, 30);
+    const atlas = makeAtlas(64, 64, {
+      subject: makeBoxMask(64, 64, 8, 8, 40, 48),
+      badge: makeBoxMask(64, 64, 46, 46, 60, 60),
+    }, {
+      1: makeBoxMask(64, 64, 8, 8, 40, 48),
+      2: makeBoxMask(64, 64, 46, 46, 60, 60),
+    });
+
+    let liveEpoch = 0;
+    let draftArrivedBeforeReview = false;
+    let releaseReview!: (verdict: Verdict) => void;
+    const reviewPromise = new Promise<Verdict>(resolve => { releaseReview = resolve; });
+    const onVerdict = vi.fn();
+
+    const flowPromise = runLayerProgramFlow({
+      programId: 'prog-fence',
+      sourceSha256: 'c'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: epoch => epoch === liveEpoch,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => reviewPromise,
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the corner badge.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, protect: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove the badge.',
+      }),
+      onDraftArrived: () => {
+        draftArrivedBeforeReview = true;
+        // User steers while Review is still running!
+        liveEpoch = 1;
+        releaseReview({
+          state: 'look',
+          doubts: [{ layerId: 'l-badge', primitive: 'seam', about: 'what', box: null, from: 'review', gating: true, note: 'Late stale doubt.' }],
+        });
+      },
+      onVerdict,
+    });
+
+    const outcome = await flowPromise;
+    expect(draftArrivedBeforeReview).toBe(true);
+    expect(outcome.status).toBe('stale');
+    // Stale review never overwrote verdict state.
+    expect(onVerdict).not.toHaveBeenCalled();
+  });
+
+  it('proves on seeded forgeries that error to truth strictly falls after repair and never rises', async () => {
+    // Truth photo: clean 240,240,240 backdrop with a blue subject in top-left.
+    const truth = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 8, 8, 36, 44, 40, 80, 140);
+    // Source has a red corner badge at (46..60, 46..60) plus a faint 2 px halo border at (44..62, 44..62).
+    const sourceWithHalo = paintBox(paintBox(truth, 44, 44, 62, 62, 225, 200, 200), 46, 46, 60, 60, 220, 30, 30);
+
+    const subjectMask = makeBoxMask(64, 64, 8, 8, 36, 44);
+    // Initial badge mask is 2 px too tight (only covers 46..60), leaving a seeded faint-ghost/halo ring!
+    const tightBadgeMask = makeBoxMask(64, 64, 46, 46, 60, 60);
+    const atlas = makeAtlas(64, 64, {
+      subject: subjectMask,
+      badge: tightBadgeMask,
+    }, {
+      1: subjectMask,
+      2: tightBadgeMask,
+    });
+
+    // Source double: `fill: 'match-ring'` leaves a seeded reddish remnant on first try (210,80,80),
+    // while `inpaint: 'donor'` cleans the interior toward the surrounding ring (then 240,240,240 after ring-expand).
+    const repairableRunSource: RunSourceFn = (src, crop, alpha, ring): RgbCrop | Promise<RgbCrop> => {
+      if ('fill' in src) {
+        const data = new Uint8Array(crop.data);
+        for (let i = 0; i < crop.width * crop.height; i += 1) {
+          if (alpha[i]! > 0) {
+            data[i * 4] = 210; data[i * 4 + 1] = 80; data[i * 4 + 2] = 80; data[i * 4 + 3] = 255;
+          }
+        }
+        return { width: crop.width, height: crop.height, data, roi: crop.roi };
+      }
+      return runSourceWithContext(src, crop, alpha, ring, {
+        runWorkerLamaInpaint: async ({ rgbCrop, alpha: a }) => runDeviceDonorInpaint(rgbCrop, a, ring),
+      });
+    };
+
+    const observedErrors: number[] = [];
+    let reviewTurn = 0;
+
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-forge-repair',
+      sourceSha256: 'd'.repeat(64),
+      workingSource: sourceWithHalo,
+      scene: baseScene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource: repairableRunSource,
+      competitionConfig: { enabledKinds: { removal: false } },
+      groundQuery: okGroundQuery,
+      onDraftArrived: ({ execution }) => {
+        observedErrors.push(computeRasterMeanAbsError(execution.raster, truth));
+      },
+      review: async ({ after }) => {
+        reviewTurn += 1;
+        const err = computeRasterMeanAbsError(after, truth);
+        if (reviewTurn === 1) {
+          // 1st draft: faint ghost inside badge -> `what` doubt -> escalates to donor inpaint ($0).
+          const doubt: Doubt = {
+            layerId: 'l-badge',
+            primitive: 'surface',
+            about: 'what',
+            box: null,
+            from: 'review',
+            gating: true,
+            note: 'Faint pinkish ghost remains inside the badge area.',
+          };
+          return { state: 'look', doubts: [doubt] };
+        }
+        if (reviewTurn === 2 && err > 0.5) {
+          // 2nd draft: donor cleaned the interior, 2 px halo rim remains -> `where` doubt -> host ring-expand ($0)!
+          const doubt: Doubt = {
+            layerId: 'l-badge',
+            primitive: 'seam',
+            about: 'where',
+            box: { left: 6875, top: 6875, right: 9687, bottom: 9687 },
+            from: 'review',
+            gating: true,
+            note: '2 px halo ring remains around the badge perimeter.',
+          };
+          return { state: 'look', doubts: [doubt] };
+        }
+        return { state: 'clean', doubts: [] };
+      },
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the corner badge cleanly.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, protect: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove the corner badge.',
+      }),
+    });
+
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    expect(outcome.verdict.state).toBe('clean');
+    expect(outcome.exitCode).toBe(0);
+    // Only 1 model Plan call; both repairs were $0 host steps (retry-source:inpaint:donor + adjust-matte:ring-expand)!
+    expect(outcome.modelCalls).toBe(1);
+    expect(outcome.repairSteps).toBe(2);
+    // Error to ground-truth strictly fell across every repair and never rose!
+    expect(observedErrors.length).toBe(3);
+    expect(observedErrors[1]!).toBeLessThan(observedErrors[0]!);
+    expect(observedErrors[2]!).toBeLessThan(observedErrors[1]!);
+    expect(observedErrors[2]!).toBe(0);
+  });
+
+  it('pauses interactive Ask for ambiguous grounding and runs one Point call when unattended', async () => {
+    const source = makeSolidRaster(64, 64, 240, 240, 240);
+    const atlas = makeAtlas(64, 64, {
+      subject: makeBoxMask(64, 64, 8, 8, 36, 44),
+    }, {
+      1: makeBoxMask(64, 64, 8, 8, 36, 44),
+      2: makeBoxMask(64, 64, 46, 46, 60, 60),
+    });
+
+    const planReply = {
+      kind: 'layer-program-plan' as const,
+      intent: [{ id: 'i-1', say: 'Remove the sticker.', layerId: 'l-1' }],
+      queries: [{ id: 'sticker', query: { kind: 'find' as const, noun: 'sticker', count: 'one' as const } }],
+      pre: [{ id: 'l-1', kind: 'patch' as const, where: { part: 'sticker' }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+      reframe: null,
+      post: [],
+      summary: 'Remove the sticker.',
+    };
+
+    // Interactive mode pauses with a grounding question.
+    const interactive = await runLayerProgramFlow({
+      programId: 'prog-amb-1',
+      sourceSha256: 'e'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: entry => ({
+        kind: 'ambiguous',
+        id: entry.id,
+        query: entry.query,
+        noun: 'sticker',
+        candidates: [
+          { pick: 1, label: 'Left mark', box: { left: 1000, top: 1000, right: 3000, bottom: 3000 } },
+          { pick: 2, label: 'Right mark', box: { left: 7000, top: 7000, right: 9000, bottom: 9000 } },
+        ],
+      }),
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => planReply,
+    });
+    expect(interactive.status).toBe('needs-input');
+    if (interactive.status === 'needs-input') {
+      expect(interactive.groundingQuestion?.picks).toHaveLength(2);
+    }
+
+    // Unattended mode calls Point once and completes cleanly.
+    const pointCalls: string[] = [];
+    const unattended = await runLayerProgramFlow({
+      programId: 'prog-amb-2',
+      sourceSha256: 'e'.repeat(64),
+      workingSource: paintBox(source, 46, 46, 60, 60, 200, 40, 40),
+      scene: baseScene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: entry => ({
+        kind: 'ambiguous',
+        id: entry.id,
+        query: entry.query,
+        noun: 'sticker',
+        candidates: [
+          { pick: 1, label: 'Left mark', box: { left: 1000, top: 1000, right: 3000, bottom: 3000 } },
+          { pick: 2, label: 'Right mark', box: { left: 7000, top: 7000, right: 9000, bottom: 9000 } },
+        ],
+      }),
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async ctx => {
+        pointCalls.push(ctx.mode);
+        if (ctx.mode === 'point') {
+          return { kind: 'layer-program-point', queryId: 'sticker', selectedPick: 2, near: null, summary: 'Pick 2.' };
+        }
+        return planReply;
+      },
+    });
+    expect(pointCalls).toEqual(['plan', 'point']);
+    expect(unattended.status).toBe('completed');
+  });
+
+  it('skips model Review when sharePreviews is false and stops with cannot-meet when repair ladder exhausts', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
+    const reviewSpy = vi.fn(async (): Promise<Verdict> => ({ state: 'clean', doubts: [] }));
+
+    // Privacy check: sharePreviews=false skips visual review and never sends previews.
+    const privateRes = await runLayerProgramFlow({
+      programId: 'prog-priv',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: reviewSpy,
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the badge.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove badge.',
+      }),
+    });
+    expect(privateRes.status).toBe('completed');
+    expect(reviewSpy).not.toHaveBeenCalled();
+
+    // Exhausted repair ladder returns cannot-meet (deliverBestDraft: true) with zero repeats.
+    const persistentDoubt: Doubt = {
+      layerId: 'l-badge',
+      primitive: 'surface',
+      about: 'what',
+      box: null,
+      from: 'review',
+      gating: true,
+      note: 'Texture mismatch persists.',
+    };
+    const exhausted = await runLayerProgramFlow({
+      programId: 'prog-exhaust',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-complete',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'look', doubts: [persistentDoubt] }),
+      propose: async ctx => {
+        if (ctx.mode === 'plan') {
+          return {
+            kind: 'layer-program-plan',
+            intent: [{ id: 'i-1', say: 'Remove the badge.', layerId: 'l-badge' }],
+            queries: [],
+            pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+            reframe: null,
+            post: [],
+            summary: 'Remove badge.',
+          };
+        }
+        return {
+          kind: 'layer-program-cannot-meet',
+          layerId: 'l-badge',
+          reason: 'No remaining source can reconstruct the fine texture.',
+          deliverBestDraft: true,
+          summary: 'Best draft delivered.',
+        };
+      },
+    });
+    expect(exhausted.status).toBe('cannot-meet');
+    if (exhausted.status === 'cannot-meet') {
+      expect(exhausted.deliverBestDraft).toBe(true);
+      expect(exhausted.execution).not.toBeNull();
+      expect(exhausted.verdict.state).toBe('partial');
+    }
+  });
+
+  it('completes high-MP downscaled reframes (2400x2400) cleanly by passing requestedOutputSize into measured checks', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 255, 255, 255), 16, 16, 48, 48, 40, 80, 120);
+    const atlas = makeAtlas(64, 64, { subject: makeBoxMask(64, 64, 16, 16, 48, 48) }, { 1: makeBoxMask(64, 64, 16, 16, 48, 48) });
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-reframe-2400',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Center on a 2400x2400 white square.', layerId: '__reframe__' }],
+        queries: [],
+        pre: [],
+        reframe: { kind: 'frame', width: 2400, height: 2400, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255], subject: { pick: 1 } },
+        post: [],
+        summary: 'Frame 2400x2400.',
+      }),
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status === 'completed') {
+      expect(outcome.verdict.state).toBe('clean');
+      expect(outcome.execution.reframeFrame?.requestedSize).toEqual({ width: 2400, height: 2400 });
+      expect(outcome.execution.raster.width).toBeLessThan(2400);
+      expect(outcome.execution.raster.height).toBeLessThan(2400);
+    }
+  });
+
+  it('catches person-mask violations and skipped pre-layers on compound reframed programs during flow execution', async () => {
+    // 1. Person mask present in scene/atlas: mutating pixels over the person triggers person-protected fast-fail.
+    const source = makeSolidRaster(64, 64, 220, 220, 220);
+    const personMask = makeBoxMask(64, 64, 8, 8, 28, 28);
+    const editMask = makeBoxMask(64, 64, 16, 16, 40, 40); // overlaps personMask!
+    const sceneWithPerson: LayerProgramWireScene = {
+      ...baseScene,
+      parts: [
+        ...baseScene.parts,
+        { pick: 3, id: 'person:0', kind: 'person', label: 'Person', box: { left: 1250, top: 1250, right: 4375, bottom: 4375 }, reliable: true },
+      ],
+    };
+    const atlas = makeAtlas(64, 64, { badge: editMask, 'person:0': personMask }, { 2: editMask, 3: personMask });
+    const personVerdicts: Verdict[] = [];
+    const personOutcome = await runLayerProgramFlow({
+      programId: 'prog-person-guard',
+      sourceSha256: 'c'.repeat(64),
+      workingSource: source,
+      scene: sceneWithPerson,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      onVerdict: v => { personVerdicts.push(v); },
+      propose: async ctx => {
+        if (ctx.mode === 'plan') {
+          return {
+            kind: 'layer-program-plan',
+            intent: [{ id: 'i-1', say: 'Fill badge area.', layerId: 'l-1' }],
+            queries: [],
+            pre: [{ id: 'l-1', kind: 'patch', where: { pick: 2 }, source: { fill: [40, 80, 160] }, detail: 'none' }],
+            reframe: null,
+            post: [],
+            summary: 'Fill badge.',
+          };
+        }
+        return { kind: 'layer-program-cannot-meet', layerId: 'l-1', reason: 'Overlaps person.', deliverBestDraft: false, summary: 'Overlaps person.' };
+      },
+    });
+    expect(personVerdicts.some(v => v.doubts.some(d => d.primitive === 'protected-detail' && d.gating && /person mask/i.test(d.note)))).toBe(true);
+    expect(personOutcome.status).toBe('cannot-meet');
+
+    // 2. Compound reframed program where pre layer is a no-op (same colour as source) must fast-fail effect-present!
+    const compoundVerdicts: Verdict[] = [];
+    const compoundSource = paintBox(makeSolidRaster(64, 64, 255, 255, 255), 16, 16, 48, 48, 40, 80, 120);
+    const compoundAtlas = makeAtlas(
+      64,
+      64,
+      { subject: makeBoxMask(64, 64, 16, 16, 48, 48), badge: makeBoxMask(64, 64, 50, 50, 62, 62) },
+      { 1: makeBoxMask(64, 64, 16, 16, 48, 48), 2: makeBoxMask(64, 64, 50, 50, 62, 62) },
+    );
+    await runLayerProgramFlow({
+      programId: 'prog-compound-noop',
+      sourceSha256: 'd'.repeat(64),
+      workingSource: compoundSource,
+      scene: baseScene,
+      atlas: compoundAtlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      onVerdict: v => { compoundVerdicts.push(v); },
+      propose: async ctx => {
+        if (ctx.mode === 'plan') {
+          return {
+            kind: 'layer-program-plan',
+            intent: [
+              { id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' },
+              { id: 'i-2', say: 'Frame 100x100.', layerId: '__reframe__' },
+            ],
+            queries: [],
+            pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: [255, 255, 255] }, detail: 'none' }],
+            reframe: { kind: 'frame', width: 100, height: 100, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255], subject: { pick: 1 } },
+            post: [],
+            summary: 'Remove badge and frame.',
+          };
+        }
+        return { kind: 'layer-program-cannot-meet', layerId: 'l-badge', reason: 'No change in badge.', deliverBestDraft: true, summary: 'No change.' };
+      },
+    });
+    expect(compoundVerdicts.some(v => v.doubts.some(d => d.layerId === 'l-badge' && d.primitive === 'edit-effect' && d.gating))).toBe(true);
+  });
+
+  it('keeps uncalibrated non-generative review findings advisory (look) with 0 auto repairs, then runs repair when person chooses it', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
+    const advisoryDoubt: Doubt = {
+      layerId: 'l-badge',
+      primitive: 'seam',
+      about: 'what',
+      box: { left: 7187, top: 7187, right: 9375, bottom: 9375 },
+      from: 'review',
+      gating: false,
+      note: 'A faint halo remains along the badge edge.',
+    };
+
+    // 1. Initial run: advisory doubt produces 'look' with 0 automatic repairs (D4 calibration respected).
+    const first = await runLayerProgramFlow({
+      programId: 'prog-look-advisory',
+      sourceSha256: 'a'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'look', doubts: [advisoryDoubt] }),
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' }],
+        queries: [],
+        pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove badge.',
+      }),
+    });
+    expect(first.status).toBe('completed');
+    if (first.status !== 'completed') return;
+    expect(first.verdict.state).toBe('look');
+    expect(first.repairSteps).toBe(0);
+
+    // 2. Person explicitly chooses to repair the advisory doubt -> runs the monotonic host-first repair ladder and finishes clean!
+    const repaired = await runLayerProgramFlow({
+      programId: 'prog-look-advisory',
+      sourceSha256: 'a'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      existingProgram: first.program,
+      forcedRepairDoubt: advisoryDoubt,
+      steerEpoch: 1,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => {
+        throw new Error('Host-first $0 repair step should run before any model repair call.');
+      },
+    });
+    expect(repaired.status).toBe('completed');
+    if (repaired.status === 'completed') {
+      expect(repaired.repairSteps).toBe(1);
+      expect(repaired.verdict.state).toBe('clean');
+      expect(repaired.program.attempts).toHaveLength(first.program.attempts.length + 1);
+      expect(repaired.program.attempts.some(a => a.outcome === 'applied')).toBe(true);
+    }
+    // Every `'look'` verdict emitted by the flow must carry a concrete, person-choosable fix on every doubt.
+    expect(first.verdict.doubts[0]?.suggestedFix).toBeDefined();
+    expect(first.verdict.doubts[0]?.suggestedFix?.onDevice).toBe(true);
+    expect(first.verdict.doubts[0]?.suggestedFix?.label.length).toBeGreaterThan(4);
+  });
+
+  it('competes on-device layer candidates in one contact-sheet call, persists the winner for Keep, and respects sharePreviews=false', async () => {
+    const w = 96;
+    const h = 80;
+    const truthData = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      const v = (y % 10) < 4 ? 195 : 85;
+      for (let x = 0; x < w; x += 1) {
+        const o = (y * w + x) * 4;
+        truthData[o] = v; truthData[o + 1] = v; truthData[o + 2] = v; truthData[o + 3] = 255;
+      }
+    }
+    const sourceData = truthData.slice();
+    const markMask = makeBoxMask(w, h, 36, 28, 56, 48);
+    for (let i = 0; i < markMask.length; i += 1) {
+      if (markMask[i]! > 0) {
+        sourceData[i * 4] = 225; sourceData[i * 4 + 1] = 24; sourceData[i * 4 + 2] = 30;
+      }
+    }
+    const source: Raster = { width: w, height: h, data: sourceData };
+    const truth: Raster = { width: w, height: h, data: truthData };
+    const atlas = makeAtlas(w, h, { mark: markMask }, { 1: markMask });
+    const stripeScene: LayerProgramWireScene = {
+      ...baseScene,
+      native: { width: w, height: h },
+      working: { width: w, height: h },
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: undefined,
+      markRemoval: undefined,
+      parts: [{ pick: 1, id: 'mark', kind: 'mark', label: 'Red mark', box: { left: 3750, top: 3500, right: 5833, bottom: 6000 }, reliable: true }],
+    };
+
+    const rankSpy = vi.fn(async (input: CandidateRankInput) => {
+      expect(input.candidates.length).toBe(2);
+      const donorTile = input.candidates.find(c => c.sourceKind === 'inpaint:donor')!;
+      const otherTile = input.candidates.find(c => c.label !== donorTile.label)!;
+      return {
+        winner: donorTile.label,
+        ranking: [donorTile.label, otherTile.label],
+        reason: 'Donor tile matches the louver stripes.',
+        defectBox: null,
+      };
+    });
+
+    const fullPhotoRunSource: RunSourceFn = (src, crop, alpha, ring) =>
+      runSourceWithContext(src, crop, alpha, ring, { fullPhoto: source });
+
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-compete-flow',
+      sourceSha256: 'e'.repeat(64),
+      workingSource: source,
+      scene: stripeScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource: fullPhotoRunSource,
+      groundQuery: okGroundQuery,
+      rankLayerCandidates: rankSpy,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the red mark.', layerId: 'l-mark' }],
+        queries: [],
+        pre: [{ id: 'l-mark', kind: 'patch', where: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove mark.',
+      }),
+    });
+
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    // Exactly ONE contact-sheet ranking call (not one per candidate!), plus 1 final review call.
+    expect(rankSpy).toHaveBeenCalledTimes(1);
+    expect(outcome.reviewCalls).toBe(2);
+    // Winning Source (`inpaint:donor`) is persisted on the program layer for native Keep and hit the cache during render!
+    const winningLayer = outcome.program.pre[0]!;
+    expect(winningLayer.kind === 'patch' && winningLayer.source).toEqual({ inpaint: 'donor' });
+    expect(outcome.execution.cacheHits).toBeGreaterThanOrEqual(1);
+    expect(computeRasterMeanAbsError(outcome.execution.raster, truth)).toBeLessThan(1.5);
+
+    // Consent guard: when sharePreviews=false, rankLayerCandidates is NEVER called, yet $0 measured competition still picks donor!
+    const privateRankSpy = vi.fn(async () => null);
+    const privateOutcome = await runLayerProgramFlow({
+      programId: 'prog-compete-private',
+      sourceSha256: 'e'.repeat(64),
+      workingSource: source,
+      scene: stripeScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource: fullPhotoRunSource,
+      groundQuery: okGroundQuery,
+      rankLayerCandidates: privateRankSpy,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the red mark.', layerId: 'l-mark' }],
+        queries: [],
+        pre: [{ id: 'l-mark', kind: 'patch', where: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove mark.',
+      }),
+    });
+    expect(privateRankSpy).not.toHaveBeenCalled();
+    expect(privateOutcome.status).toBe('completed');
+    if (privateOutcome.status === 'completed') {
+      expect(privateOutcome.program.pre[0]?.kind === 'patch' && privateOutcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
+    }
+  });
+
+  it('runs exact-match openProgram at 0 Plan calls and falls back cleanly to Plan when a measured check fails', async () => {
+    const cleanSource = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
+    const openProgram = {
+      programId: 'lp-open-exact',
+      sourceSha256: 'f'.repeat(64),
+      intent: [{ id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' }],
+      queries: [],
+      pre: [{ id: 'l-badge', kind: 'patch' as const, where: { pick: 2 }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+      reframe: null,
+      post: [],
+      attempts: [],
+      steerEpoch: 0,
+    };
+
+    // 1. Passing openProgram finishes at 0 model calls and invokes onOpenProgramSucceeded.
+    const onSucceeded = vi.fn();
+    const onFallback1 = vi.fn();
+    const propose1 = vi.fn(async () => {
+      throw new Error('Plan should not be called when exact openProgram passes checks.');
+    });
+    const ok = await runLayerProgramFlow({
+      programId: 'prog-open-ok',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: cleanSource,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      openProgram,
+      onOpenProgramSucceeded: onSucceeded,
+      onOpenProgramFallback: onFallback1,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: propose1,
+    });
+    expect(ok.status).toBe('completed');
+    expect(propose1).not.toHaveBeenCalled();
+    expect(onSucceeded).toHaveBeenCalledOnce();
+    expect(onFallback1).not.toHaveBeenCalled();
+
+    // 2. Failing measured check (solid source where fill=match-ring makes 0 pixel change) falls back to Plan and records failure!
+    const flatSource = makeSolidRaster(64, 64, 240, 240, 240);
+    const onFallback2 = vi.fn();
+    const propose2 = vi.fn(async ctx => {
+      expect(ctx.mode).toBe('plan');
+      return {
+        kind: 'layer-program-plan' as const,
+        intent: [{ id: 'i-1', say: 'Darken badge area.', layerId: 'l-adj' }],
+        queries: [],
+        pre: [{ id: 'l-adj', kind: 'adjust' as const, where: { pick: 2 }, node: { type: 'exposure' as const, params: { exposure: -0.6 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Fallback plan after memory check failed.',
+      };
+    });
+    const fellBack = await runLayerProgramFlow({
+      programId: 'prog-open-fallback',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: flatSource,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      openProgram,
+      onOpenProgramFallback: onFallback2,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: propose2,
+    });
+    expect(fellBack.status).toBe('completed');
+    expect(onFallback2).toHaveBeenCalledOnce();
+    expect(propose2).toHaveBeenCalledOnce();
+  });
+
+  it('keeps ranking active on an openProgram memory candidate without retiring it after a clean review', async () => {
+    // Periodic striped raster with a red mark in the post layer so match-ring and donor produce distinct outputs.
+    const width = 96;
+    const height = 80;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const v = (y % 8) < 4 ? 190 : 90;
+      for (let x = 0; x < width; x += 1) {
+        const o = (y * width + x) * 4;
+        data[o] = v;
+        data[o + 1] = v;
+        data[o + 2] = v;
+        data[o + 3] = 255;
+      }
+    }
+    const marked = paintBox({ width, height, data }, 40, 32, 50, 42, 220, 26, 28);
+    const atlas = makeAtlas(width, height, { badge: makeBoxMask(width, height, 40, 32, 50, 42) }, { 2: makeBoxMask(width, height, 40, 32, 50, 42) });
+    const rankSpy = vi.fn(async () => ({
+      winner: 'B' as const,
+      ranking: ['B' as const, 'A' as const],
+      reason: 'Donor keeps stripes intact; minor edge speck remains.',
+      defectBox: { left: 3750, top: 3500, right: 5833, bottom: 6000 },
+    }));
+    const onFallback = vi.fn();
+    const onSucceeded = vi.fn();
+    const openProgram: LayerProgram = {
+      programId: 'prog-open-post-compete',
+      sourceSha256: '1'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-post', say: 'Remove the red mark on the stripes.', layerId: 'l-post-mark' }],
+      queries: [],
+      pre: [],
+      reframe: null,
+      post: [{ id: 'l-post-mark', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      attempts: [],
+    };
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-open-post-compete',
+      sourceSha256: '1'.repeat(64),
+      workingSource: marked,
+      scene: { ...baseScene, working: { width, height }, native: { width, height }, inpaintDonorAvailable: true },
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      openProgram,
+      onOpenProgramFallback: onFallback,
+      onOpenProgramSucceeded: onSucceeded,
+      rankLayerCandidates: rankSpy,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => { throw new Error('Should not call planner for openProgram.'); },
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    // Ranking ran on the post layer EVEN THOUGH openProgram was active!
+    expect(rankSpy).toHaveBeenCalledTimes(1);
+    expect(outcome.program.post[0]?.kind === 'patch' && outcome.program.post[0].source).toEqual({ inpaint: 'donor' });
+    expect(outcome.verdict).toEqual({ state: 'clean', doubts: [] });
+    expect(onFallback).not.toHaveBeenCalled();
+    expect(onSucceeded).toHaveBeenCalledOnce();
+  });
+
+  it('escalates past a skipped mark-stroke touch-up on soft seams without re-reviewing cached identical pixels', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 40, 40, 56, 56, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 40, 40, 56, 56) }, { 2: makeBoxMask(64, 64, 40, 40, 56, 56) });
+    const existingProgram: LayerProgram = {
+      programId: 'prog-touchup-skip',
+      sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' }],
+      queries: [],
+      pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+    const softSeamDoubt: Doubt = {
+      layerId: 'l-badge',
+      primitive: 'seam',
+      about: 'what',
+      box: { left: 6000, top: 6000, right: 8800, bottom: 8800 },
+      from: 'review',
+      gating: true,
+      note: 'Soft ghost seam remains along the edge.',
+    };
+    const reviewSpy = vi.fn(async () => ({ state: 'clean' as const, doubts: [] }));
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-touchup-skip',
+      sourceSha256: 'a'.repeat(64),
+      workingSource: source,
+      scene: { ...baseScene, inpaintDonorAvailable: true },
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      existingProgram,
+      forcedRepairDoubt: softSeamDoubt,
+      steerEpoch: 1,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      // Simulate mark-stroke returning 'missing' on a soft seam.
+      groundQuery: async entry => ({
+        kind: 'missing',
+        id: entry.id,
+        query: entry.query,
+        noun: entry.id,
+        reason: 'No high-contrast stroke on soft seam.',
+      }),
+      review: reviewSpy,
+      propose: async () => ({ kind: 'layer-program-cannot-meet', layerId: 'l-badge', reason: 'stop', deliverBestDraft: true, summary: 'stop' }),
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    // Touch-up rung was marked refused without wasting a review on unchanged pixels, and repair escalated to donor inpaint!
+    expect(outcome.program.attempts.some(a => a.rung === 'host:touch-up-over' && a.outcome === 'refused')).toBe(true);
+    expect(outcome.program.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
+    expect(reviewSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onStartingProgramFailed and falls back to fresh Plan when a near-match diff fails admission', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 40, 40, 56, 56, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 40, 40, 56, 56) }, { 2: makeBoxMask(64, 64, 40, 40, 56, 56) });
+    const startingProgram: LayerProgram = {
+      programId: 'prog-near-start',
+      sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-s', say: 'Remove old badge.', layerId: 'remembered-layer-1' }],
+      queries: [],
+      pre: [{ id: 'remembered-layer-1', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+    const onStartingFailed = vi.fn();
+    const proposeSpy = vi.fn(async ctx => {
+      if (ctx.startingProgram) {
+        // Invalid diff with empty intent -> rejected by generalImageLayerProgramReplyAllowed!
+        return {
+          kind: 'layer-program-diff' as const,
+          intent: [],
+          queries: [],
+          removeLayerIds: [],
+          upsertPre: [],
+          reframe: null,
+          keepReframe: true,
+          upsertPost: [],
+          summary: 'Empty intent diff.',
+        };
+      }
+      return {
+        kind: 'layer-program-plan' as const,
+        intent: [{ id: 'i-fresh', say: 'Remove the badge cleanly.', layerId: 'l-fresh' }],
+        queries: [],
+        pre: [{ id: 'l-fresh', kind: 'patch' as const, where: { pick: 2 }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+        reframe: null,
+        post: [],
+        summary: 'Fresh plan.',
+      };
+    });
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-near-fallback',
+      sourceSha256: 'a'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      startingProgram,
+      onStartingProgramFailed: onStartingFailed,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: proposeSpy,
+    });
+    expect(outcome.status).toBe('completed');
+    expect(onStartingFailed).toHaveBeenCalledTimes(1);
+    expect(proposeSpy).toHaveBeenCalledTimes(2);
+    expect(outcome.status === 'completed' && outcome.program.pre[0]?.id).toBe('l-fresh');
+  });
+
+  it('verifies post-reframe adjustments on the reframed grid without false outside-matte violations after upscale', async () => {
+    const striped = makeSolidRaster(64, 64, 245, 245, 245);
+    for (let y = 10; y < 54; y += 1) {
+      for (let x = 10; x < 54; x += 1) {
+        const o = (y * 64 + x) * 4;
+        const v = (x + y) % 2 === 0 ? 50 : 200;
+        striped.data[o] = v;
+        striped.data[o + 1] = v;
+        striped.data[o + 2] = v;
+      }
+    }
+    const subjectMask = new Uint8Array(64 * 64);
+    for (let y = 10; y < 54; y += 1) {
+      for (let x = 10; x < 54; x += 1) {
+        subjectMask[y * 64 + x] = 255;
+      }
+    }
+    const backdropMask = Uint8Array.from(subjectMask, v => (v > 0 ? 0 : 255));
+    const atlas = makeAtlas(
+      64,
+      64,
+      { product: subjectMask, backdrop: backdropMask },
+      { 1: subjectMask, 2: backdropMask },
+    );
+    const propose = vi.fn(async ctx => {
+      expect(ctx.mode).toBe('plan');
+      return {
+        kind: 'layer-program-plan' as const,
+        intent: [
+          { id: 'i-1', say: 'Upscale to 160x160.', layerId: 'reframe' },
+          { id: 'i-2', say: 'Sharpen subject details after upscale.', layerId: 'sharpen-details' },
+        ],
+        queries: [],
+        pre: [],
+        reframe: { kind: 'upscale' as const, scale: 2.5, width: 160, height: 160 },
+        post: [{
+          id: 'sharpen-details',
+          kind: 'adjust' as const,
+          where: { pick: 1 },
+          protect: { pick: 2 },
+          node: { type: 'unsharp-mask' as const, params: { stdDev: 0.8, scale: 0.7, threshold: 0.01 }, opacity: 1 },
+        }],
+        summary: 'Upscale and sharpen subject.',
+      };
+    });
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-upscale-post-flow',
+      sourceSha256: 'c'.repeat(64),
+      workingSource: striped,
+      scene: { ...baseScene, upscale: true },
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose,
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status === 'completed') {
+      expect(outcome.verdict.state).toBe('clean');
+      expect(outcome.verdict.doubts).toEqual([]);
+      expect(outcome.execution.raster.width).toBe(160);
+      expect(outcome.execution.raster.height).toBe(160);
+      expect(outcome.modelCalls).toBe(1);
+    }
+    expect(propose).toHaveBeenCalledOnce();
+  });
+});

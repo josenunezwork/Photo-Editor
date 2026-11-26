@@ -1,0 +1,464 @@
+import type { RgbaImage, Size } from '@/lib/marketplace/types';
+import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { GeneralImageOperationKind } from './operationRegistry';
+
+/** Stable identifier for a named scene part or resolved query result. */
+export type PartId = string;
+
+/** 8-bit sRGB colour triple `[red, green, blue]` with each channel in `0..255`. */
+export type Rgb = readonly [number, number, number];
+
+/**
+ * Axis-aligned box on the normalized `0..10000` grid shared by SceneModel and mark removal.
+ * Used as a detector seed or diagnostic location; `resolveMatte` never rasterises a rectangle as a mask.
+ */
+export interface NormRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** Integer pixel-grid rectangle `(x, y, width, height)` in working or native coordinates. */
+export interface PixelRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Reference to either a numbered Tier-0 overlay pick or a named part id. */
+export type PartRef =
+  | Readonly<{ pick: number }>
+  | Readonly<{ part: PartId }>;
+
+/**
+ * Closed part-grounding queries evaluated on the device or paired local worker.
+ * `near` is an optional detector seed only; never a mask rectangle.
+ */
+export type PartQuery =
+  | Readonly<{ kind: 'find'; noun: string; count: 'one' | 'all'; within?: PartRef; near?: NormRect }>
+  | Readonly<{ kind: 'mark-stroke'; near: NormRect }>
+  | Readonly<{ kind: 'auto-people' }>
+  | Readonly<{ kind: 'auto-hardware' | 'interior-holes'; inside: PartRef }>
+  | Readonly<{ kind: 'person-selection'; regionKey: string }>
+  | Readonly<{ kind: 'capability-mask'; capabilityId: string }>;
+
+/**
+ * Set algebra evaluated by `resolveMatte` over grounded parts.
+ * Every layer composites through `clamp01(where - max(protect))` so outside-matte bytes are equal by arithmetic.
+ */
+export type MatteExpr =
+  | PartRef
+  | Readonly<{ union: readonly MatteExpr[] }>
+  | Readonly<{ intersect: readonly MatteExpr[] }>
+  | Readonly<{ minus: readonly [MatteExpr, MatteExpr] }>
+  | Readonly<{ ring: MatteExpr; px: number }>
+  | Readonly<{ holesOf: MatteExpr }>
+  | Readonly<{ not: MatteExpr }>;
+
+/** Alias of the registered typed operation kinds wrapped by `{ op }` Sources. */
+export type OperationKind = GeneralImageOperationKind;
+
+/** Non-destructive adjustment payload committed directly as an editor adjustment node on Keep. */
+export interface AdjustmentNodeValue {
+  readonly type: AdjustmentOpType;
+  readonly params: Readonly<Record<string, AdjustmentParamValue>>;
+  readonly opacity?: number;
+  /** Local native drafts can retain a disabled steering slot at its neutral value. */
+  readonly enabled?: boolean;
+}
+
+/** High-frequency detail restoration mode when compositing a working-resolution patch at native size. */
+export type DetailTransferMode = 'none' | 'preserve-hf' | 'match-grain';
+
+/**
+ * Plug-in pixel producer seam. The device composites the returned crop through the layer's resolved matte;
+ * a Source has no path to write pixels outside `alpha`.
+ */
+export type Source =
+  | Readonly<{ fill: Rgb | 'transparent' | 'match-ring' }>
+  | Readonly<{ op: OperationKind; params: unknown }>
+  | Readonly<{ inpaint: 'donor' | 'lama' }>
+  | Readonly<{ asset: string; fit: 'contain' | 'corner-inset' }>
+  | Readonly<{ generative: Readonly<{ prompt: string; refs: readonly string[] }> }>;
+
+/** Single layer in a `LayerProgram`: either a live adjustment node or a matte-clamped pixel patch. */
+export type Layer =
+  | Readonly<{
+      id: string;
+      kind: 'adjust';
+      where: MatteExpr;
+      protect?: MatteExpr;
+      node: AdjustmentNodeValue;
+    }>
+  | Readonly<{
+      id: string;
+      kind: 'patch';
+      where: MatteExpr;
+      protect?: MatteExpr;
+      over?: string;
+      source: Source;
+      detail: DetailTransferMode;
+    }>;
+
+/** Single geometry resample between `pre` (source grid) and `post` (output grid) layers. */
+export type ReframeSpec =
+  | Readonly<{
+      kind: 'frame';
+      width: number;
+      height: number;
+      square: boolean;
+      margin: number | null;
+      marginPixels: number | null;
+      subject?: MatteExpr;
+      padding: Rgb | 'transparent' | 'auto';
+    }>
+  | Readonly<{
+      kind: 'straighten';
+      width: number;
+      height: number;
+      rotationDegrees: number | null;
+    }>
+  | Readonly<{
+      kind: 'upscale';
+      scale: number;
+      width: number;
+      height: number;
+    }>;
+
+/** Plain-language intent statement tied to a specific layer; the host derives all checks from the layers. */
+export interface LayerIntent {
+  readonly id: string;
+  readonly say: string;
+  readonly layerId: string;
+}
+
+/** Named grounding query resolved before rendering. */
+export interface NamedPartQuery {
+  readonly id: PartId;
+  readonly query: PartQuery;
+}
+
+/** Outcome of one attempted execution or repair rung so tried and refused options never repeat. */
+export type AttemptOutcome = 'applied' | 'refused' | 'superseded' | 'cannot-meet';
+
+/** Monotonic record of one layer attempt inside a `LayerProgram`. */
+export interface Attempt {
+  readonly attemptId: string;
+  readonly layerId: string;
+  readonly rung: string;
+  readonly sourceKind: string;
+  readonly outcome: AttemptOutcome;
+  readonly reason?: string;
+  readonly costMicros?: number;
+  readonly inputDigest?: string;
+}
+
+/** Unified non-destructive edit program shared by Ask, the engine, follow-ups, Keep, and CLI catalogues. */
+export interface LayerProgram {
+  readonly programId: string;
+  readonly sourceSha256: string;
+  readonly steerEpoch: number;
+  readonly intent: readonly LayerIntent[];
+  readonly queries: readonly NamedPartQuery[];
+  readonly pre: readonly Layer[];
+  readonly reframe: ReframeSpec | null;
+  readonly post: readonly Layer[];
+  readonly attempts: readonly Attempt[];
+}
+
+/** Six-primitive review and calibration vocabulary. */
+export type Primitive =
+  | 'edit-effect'
+  | 'seam'
+  | 'protected-detail'
+  | 'surface'
+  | 'composition'
+  | 'intent';
+
+export type DoubtAbout = 'where' | 'what' | 'intent';
+export type DoubtOrigin = 'measured' | 'review';
+
+/** Concrete, person-choosable fix carried by every doubt on a `'look'` verdict. */
+export interface DoubtSuggestedFix {
+  readonly id: string;
+  readonly layerId: string;
+  readonly label: string;
+  readonly description: string;
+  readonly action: 'touch-up-over' | 'adjust-matte' | 'retry-source' | 'reframe-snap' | 'repair-layer' | 'generative-source';
+  readonly rung: string;
+  readonly box: NormRect | null;
+  readonly onDevice: boolean;
+}
+
+/** Single measured or reviewer doubt pinned to a layer and optional defect box. */
+export interface Doubt {
+  readonly layerId: string;
+  readonly primitive: Primitive;
+  readonly about: DoubtAbout;
+  readonly box: NormRect | null;
+  readonly from: DoubtOrigin;
+  readonly gating: boolean;
+  readonly note: string;
+  /** Concrete, person-choosable fix populated on `'look'` verdicts (omitted from worker wire payloads). */
+  readonly suggestedFix?: DoubtSuggestedFix;
+}
+
+/** Internal three-state draft verdict (`clean` -> Ready, `look` -> keepable with pinned doubts, `partial` -> cannot-meet). */
+export type VerdictState = 'clean' | 'look' | 'partial';
+
+export interface Verdict {
+  readonly state: VerdictState;
+  readonly doubts: readonly Doubt[];
+}
+
+/** Grid resolution requested when materialising a `MatteExpr`. */
+export type MatteGrid = 'working' | 'native-roi';
+
+/** Resolved effective matte `clamp01(where - max(protect))` and its boundary ring band. */
+export interface ResolvedMatte {
+  readonly roi: PixelRect;
+  readonly alpha: Uint8Array;
+  readonly band: Uint8Array;
+  readonly reliable: boolean;
+}
+
+/** Part lookup interface exposed by the device scene atlas to `resolveMatte` and `render`. */
+export interface PartAtlas {
+  readonly workingSize: Size;
+  readonly nativeSize: Size;
+  getMask(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
+  isReliable(ref: PartRef): boolean;
+  listPicks(): readonly number[];
+  listParts(): readonly PartId[];
+}
+
+/** Straight-RGBA pixel crop passed to and returned from a `Source`. */
+export interface RgbCrop extends RgbaImage {
+  readonly roi: PixelRect;
+}
+
+/** Full-frame straight-RGBA raster produced by `render`. */
+export type Raster = RgbaImage;
+
+/** Cache keyed by `(parentDigest, layerHash)` for incremental layer replay and repair. */
+export interface LayerRenderCache {
+  get(parentDigest: string, layerHash: string): LayerRenderCacheEntry | null;
+  set(parentDigest: string, layerHash: string, entry: LayerRenderCacheEntry): void;
+}
+
+export interface LayerRenderCacheEntry {
+  readonly raster: Raster;
+  /** Keep replays the raw Source output through the matte at native size. */
+  readonly patch?: Raster;
+}
+
+export type RenderTarget = 'preview' | 'native-keep';
+
+/** Host-derived check produced deterministically from a `Layer` without model-written GoalSpecs. */
+export interface Check {
+  readonly id: string;
+  readonly layerId: string;
+  readonly primitive: Primitive;
+  readonly kind:
+    | 'outside-matte-exact'
+    | 'output-size'
+    | 'margins'
+    | 'tilt'
+    | 'person-protected'
+    | 'effect-present'
+    | 'seam-clean'
+    | 'protected-detail-intact'
+    | 'surface-faithful'
+    | 'intent-met';
+  readonly deterministic: boolean;
+  readonly description: string;
+}
+
+/** Matched before/after native crop pair selected by `rankCrops` for single-turn review. */
+export interface CropPair {
+  readonly id: string;
+  readonly layerId: string;
+  readonly roi: PixelRect;
+  readonly normRect: NormRect;
+  readonly reason: 'peak-change' | 'unchanged-target' | 'seam-ring' | 'protected-detail' | 'control';
+  readonly score: number;
+  readonly before: RgbCrop;
+  readonly after: RgbCrop;
+}
+
+/** Whole-frame overview pair sent to the reviewer alongside `rankCrops` native pairs. */
+export interface ReviewOverview {
+  readonly before: Raster;
+  readonly after: Raster;
+  readonly maxEdge: number;
+}
+
+/** Next action selected by `nextRepair` for a gating doubt. */
+export type HostStep = Readonly<{
+  kind: 'host-step';
+  layerId: string;
+  action: 'adjust-matte' | 'retry-source' | 'touch-up-over' | 'reframe-snap';
+  patch: Partial<Layer>;
+  rung: string;
+}>;
+
+export type ModelPrompt = Readonly<{
+  kind: 'model-prompt';
+  layerId: string;
+  mode: 'point' | 'repair-layer' | 'generative-source';
+  doubt: Doubt;
+  rung: string;
+}>;
+
+export type CannotMeet = Readonly<{
+  kind: 'cannot-meet';
+  layerId: string;
+  doubt: Doubt;
+  reason: string;
+}>;
+
+export type RepairStep = HostStep | ModelPrompt | CannotMeet;
+
+/** Families supported by the offline Truth Factory (`scripts/engine-eval/forge*`). */
+export type ForgeFamily =
+  | 'corner-badge'
+  | 'opaque-mark'
+  | 'periodic-mark'
+  | 'overlay-text'
+  | 'margin-caption'
+  | 'corner-specks'
+  | 'recolor-variant'
+  | 'framing'
+  | 'corner-badge-framing'
+  | 'straighten'
+  | 'cutout-background'
+  | 'masked-tone';
+
+/** Seeded defect kinds injected by the Truth Factory for verifier/repair calibration. */
+export type ForgeSeededDefectKind =
+  | 'faint-ghost'
+  | 'outside-spill-2px'
+  | 'skipped-target'
+  | 'rim-bleed'
+  | 'wrong-margin';
+
+export interface ForgeSeededDefect {
+  readonly kind: ForgeSeededDefectKind;
+  readonly primitive: Primitive;
+  readonly box: NormRect;
+  readonly raster: Raster;
+  readonly description: string;
+}
+
+export interface ForgeRecipe {
+  readonly id: string;
+  readonly family: ForgeFamily;
+  readonly seed: number;
+  readonly photoPath: string;
+  readonly params: Readonly<Record<string, unknown>>;
+  readonly seedDefect?: ForgeSeededDefectKind;
+}
+
+export interface ForgeTruthMattes {
+  readonly edit: Uint8Array;
+  readonly protect: Uint8Array | null;
+  readonly editBox: NormRect;
+  readonly size: Size;
+}
+
+/** Ground-truth test case synthesized by `forge(photo, recipe)` from a real development photograph. */
+export interface ForgedCase {
+  readonly id: string;
+  readonly family: ForgeFamily;
+  readonly photoPath: string;
+  readonly source: Raster;
+  readonly request: string;
+  readonly truth: Raster;
+  readonly truthMattes: ForgeTruthMattes;
+  readonly seeded?: ForgeSeededDefect;
+  readonly metadata: Readonly<Record<string, unknown>>;
+}
+
+// --- Core module function-signature contracts (§3) ---
+
+export type ResolveMatteFn = (
+  where: MatteExpr,
+  protect: MatteExpr | undefined,
+  atlas: PartAtlas,
+  grid: MatteGrid,
+) => ResolvedMatte;
+
+export type RunSourceFn = (
+  source: Source,
+  rgbCrop: RgbCrop,
+  alpha: Uint8Array,
+  ring: Uint8Array,
+  stage?: Readonly<{
+    raster: Raster;
+    atlas: PartAtlas;
+    grid: MatteGrid;
+    frame: import('./framing').GeneralImageRetainedFrame | null;
+  }>,
+) => RgbCrop | Promise<RgbCrop>;
+
+export type RenderProgramFn = (
+  program: LayerProgram,
+  atlas: PartAtlas,
+  cache: LayerRenderCache,
+  target: RenderTarget,
+) => Raster | Promise<Raster>;
+
+export type DeriveChecksFn = (layer: Layer) => readonly Check[];
+
+export type RankCropsFn = (
+  before: Raster,
+  after: Raster,
+  mattes: readonly Readonly<{ layerId: string; matte: ResolvedMatte }>[],
+  k: number,
+) => readonly CropPair[];
+
+export type ReviewDraftFn = (
+  overview: ReviewOverview,
+  crops: readonly CropPair[],
+  intent: readonly LayerIntent[],
+) => Promise<Verdict>;
+
+/** Candidate letter assigned to each tile in a single-call competition contact sheet. */
+export type CandidateLabel = 'A' | 'B' | 'C' | 'D';
+
+/** Summary of one rendered candidate passed to a single-call contact-sheet ranker. */
+export interface CandidateRankSummary {
+  readonly label: CandidateLabel;
+  readonly candidateId: string;
+  readonly sourceKind: string;
+  readonly measuredScore: number;
+  readonly summary: string;
+}
+
+/** Single-call contact-sheet ranking input for per-layer candidate competition. */
+export interface CandidateRankInput {
+  readonly layerId: string;
+  readonly intent: string;
+  readonly contactSheet: Raster;
+  readonly cropNormRect: NormRect;
+  readonly candidates: readonly CandidateRankSummary[];
+}
+
+/** Reviewer ranking decision returned from one contact-sheet call. */
+export interface CandidateRankDecision {
+  readonly winner: CandidateLabel;
+  readonly ranking: readonly CandidateLabel[];
+  readonly reason: string;
+  readonly defectBox: NormRect | null;
+}
+
+/** Single-call reviewer callback that ranks 2–4 rendered layer candidates from one contact sheet. */
+export type CandidateRankerFn = (
+  input: CandidateRankInput,
+) => Promise<CandidateRankDecision | null>;
+
+export type NextRepairFn = (program: LayerProgram, doubt: Doubt) => RepairStep;
+
+export type ForgeFn = (photo: Raster, recipe: ForgeRecipe) => ForgedCase;

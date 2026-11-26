@@ -1,0 +1,503 @@
+import { describe, expect, it, vi } from 'vitest';
+import { measureOutsideMatteMaxDelta } from './detailTransfer';
+import {
+  createLayerProgramRenderer,
+  createLayerRenderCache,
+  emitFencedPartialPreview,
+  executeLayerProgram,
+} from './layerProgramRunner';
+import {
+  createSteerEpochFence,
+  diffLayerPrograms,
+  listSteerableControls,
+  steerProgramParam,
+  steerProgramStrengthFromBase,
+} from './layerProgramSteering';
+import type {
+  LayerProgram,
+  MatteExpr,
+  PartAtlas,
+  PartRef,
+  PixelRect,
+  Raster,
+  ResolveMatteFn,
+  RunSourceFn,
+} from './layerProgramTypes';
+import { encodeGeneralImagePixels } from './pixels';
+import { extractMatteCrop, resolveMatte } from './matteExpr';
+import { runSource } from './sources';
+
+function makePhoto(width: number, height: number): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const p = (y * width + x) * 4;
+      data[p] = 70 + ((x * 3) % 80);
+      data[p + 1] = 85 + ((y * 2) % 70);
+      data[p + 2] = 100 + (((x + y) * 2) % 60);
+      data[p + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+function rectMask(width: number, height: number, rect: PixelRect): Uint8Array {
+  const mask = new Uint8Array(width * height);
+  for (let y = rect.y; y < rect.y + rect.height; y += 1) {
+    for (let x = rect.x; x < rect.x + rect.width; x += 1) {
+      if (x >= 0 && x < width && y >= 0 && y < height) mask[y * width + x] = 255;
+    }
+  }
+  return mask;
+}
+
+function makeTestAtlas(size: { width: number; height: number }, parts: Readonly<Record<string, PixelRect>>): PartAtlas {
+  const pickList = Object.keys(parts);
+  const lookup = (ref: PartRef): PixelRect | null => {
+    if ('part' in ref) return parts[ref.part] ?? null;
+    const key = pickList[ref.pick - 1];
+    return key ? parts[key] ?? null : null;
+  };
+  return {
+    workingSize: size,
+    nativeSize: size,
+    getMask(ref) {
+      const box = lookup(ref);
+      return box ? rectMask(size.width, size.height, box) : null;
+    },
+    isReliable(ref) {
+      return lookup(ref) !== null;
+    },
+    listPicks: () => pickList.map((_, idx) => idx + 1),
+    listParts: () => pickList,
+  };
+}
+
+function evalExprMask(expr: MatteExpr, atlas: PartAtlas): Uint8Array {
+  const { width, height } = atlas.workingSize;
+  const full = new Uint8Array(width * height);
+  if ('pick' in expr || 'part' in expr) {
+    return atlas.getMask(expr, 'working') ?? full;
+  }
+  if ('union' in expr) {
+    for (const child of expr.union) {
+      const m = evalExprMask(child, atlas);
+      for (let i = 0; i < full.length; i += 1) if (m[i]! > full[i]!) full[i] = m[i]!;
+    }
+    return full;
+  }
+  if ('minus' in expr) {
+    const a = evalExprMask(expr.minus[0], atlas);
+    const b = evalExprMask(expr.minus[1], atlas);
+    for (let i = 0; i < full.length; i += 1) full[i] = Math.max(0, a[i]! - b[i]!);
+    return full;
+  }
+  if ('not' in expr) {
+    const a = evalExprMask(expr.not, atlas);
+    for (let i = 0; i < full.length; i += 1) full[i] = 255 - a[i]!;
+    return full;
+  }
+  return full;
+}
+
+const resolveTestMatte: ResolveMatteFn = (where, protect, atlas) => {
+  const { width, height } = atlas.workingSize;
+  const wMask = evalExprMask(where, atlas);
+  const pMask = protect ? evalExprMask(protect, atlas) : null;
+  const effective = new Uint8Array(width * height);
+  for (let i = 0; i < effective.length; i += 1) {
+    effective[i] = Math.max(0, wMask[i]! - (pMask ? pMask[i]! : 0));
+  }
+  const band = new Uint8Array(width * height);
+  return {
+    roi: { x: 0, y: 0, width, height },
+    alpha: effective,
+    band,
+    reliable: true,
+  };
+};
+
+describe('LayerProgram runner, cache, and slider steering', () => {
+  it('retains native framing geometry for a post layer past the working-image limit', async () => {
+    const native = makePhoto(2600, 2000);
+    const program: LayerProgram = {
+      programId: 'native-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [], pre: [],
+      reframe: { kind: 'frame', width: 2700, height: 2000, square: false, margin: 0, marginPixels: null, padding: 'auto' },
+      post: [{ id: 'patch', kind: 'patch', where: { pick: 1 }, source: { fill: [80, 120, 180] }, detail: 'none' }],
+    };
+    const execution = await executeLayerProgram({
+      program, atlas: makeTestAtlas(native, { badge: { x: 40, y: 50, width: 30, height: 30 } }),
+      cache: createLayerRenderCache(), target: 'native-keep', workingSource: native,
+      resolveMatte: (where, protect, atlas, grid) => {
+        const matte = resolveMatte(where, protect, atlas, grid);
+        return { ...matte, ...extractMatteCrop(matte, atlas.nativeSize, matte.roi) };
+      },
+      runSource,
+    });
+    expect(execution.reframeFrame?.transform.output).toEqual({ width: 2700, height: 2000 });
+    const offset = (60 * 2700 + 100) * 4;
+    expect([...execution.raster.data.subarray(offset, offset + 4)]).toEqual([80, 120, 180, 255]);
+    expect(execution.traces[0]?.outsideMatteMaxDelta).toBe(0);
+  });
+  const size = { width: 96, height: 72 };
+  const source = makePhoto(size.width, size.height);
+  const atlas = makeTestAtlas(size, {
+    badge: { x: 64, y: 48, width: 20, height: 16 },
+    subject: { x: 16, y: 12, width: 40, height: 40 },
+    logo: { x: 24, y: 20, width: 12, height: 12 },
+  });
+
+  const sampleProgram: LayerProgram = {
+    programId: 'prog-1',
+    sourceSha256: 'a'.repeat(64),
+    steerEpoch: 0,
+    intent: [
+      { id: 'i1', say: 'Remove corner badge', layerId: 'remove-badge' },
+      { id: 'i2', say: 'Brighten subject', layerId: 'brighten-subject' },
+    ],
+    queries: [],
+    pre: [
+      {
+        id: 'remove-badge',
+        kind: 'patch',
+        where: { part: 'badge' },
+        source: { fill: [240, 240, 240] },
+        detail: 'none',
+      },
+      {
+        id: 'brighten-subject',
+        kind: 'adjust',
+        where: { part: 'subject' },
+        protect: { part: 'logo' },
+        node: { type: 'exposure', params: { blackLevel: 0, exposure: 0.6 }, opacity: 1 },
+      },
+    ],
+    reframe: null,
+    post: [],
+    attempts: [],
+  };
+
+  const stubRunSource: RunSourceFn = (src, crop) => {
+    const out = new Uint8Array(crop.data.length);
+    const fill = 'fill' in src && Array.isArray(src.fill) ? src.fill : [255, 0, 255];
+    for (let i = 0; i < out.length; i += 4) {
+      // Deliberately write across the entire crop to prove device-side matte clamping.
+      out[i] = fill[0]!;
+      out[i + 1] = fill[1]!;
+      out[i + 2] = fill[2]!;
+      out[i + 3] = 255;
+    }
+    return { ...crop, data: out };
+  };
+
+  it('produces byte-identical output between cold render and cached replay, and isolates hostile Sources', async () => {
+    const coldCache = createLayerRenderCache();
+    const cold = await executeLayerProgram({
+      program: sampleProgram,
+      atlas,
+      cache: coldCache,
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+    });
+    expect(cold.aborted).toBe(false);
+    expect(cold.cacheHits).toBe(0);
+    expect(cold.cacheMisses).toBe(2);
+    expect(cold.traces.every(trace => trace.outsideMatteMaxDelta === 0)).toBe(true);
+
+    // Protected logo pixel inside subject must stay byte-identical to source.
+    const logoP = (26 * size.width + 28) * 4;
+    expect(cold.raster.data.slice(logoP, logoP + 4)).toEqual(source.data.slice(logoP, logoP + 4));
+
+    // Unrelated background pixel must stay byte-identical even though stubRunSource painted the whole crop.
+    const bgP = (4 * size.width + 4) * 4;
+    expect(cold.raster.data.slice(bgP, bgP + 4)).toEqual(source.data.slice(bgP, bgP + 4));
+
+    // Badge pixel is filled with [240, 240, 240, 255].
+    const badgeP = (54 * size.width + 72) * 4;
+    expect(Array.from(cold.raster.data.slice(badgeP, badgeP + 4))).toEqual([240, 240, 240, 255]);
+
+    // Warm replay hits cache for every layer and returns byte-identical pixels without invoking runSource.
+    const spySource = vi.fn(stubRunSource);
+    const warm = await executeLayerProgram({
+      program: sampleProgram,
+      atlas,
+      cache: coldCache,
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: spySource,
+    });
+    expect(spySource).not.toHaveBeenCalled();
+    expect(warm.cacheHits).toBe(2);
+    expect(warm.cacheMisses).toBe(0);
+    expect(warm.raster.data).toEqual(cold.raster.data);
+    expect(warm.outputDigest).toBe(cold.outputDigest);
+    expect(warm.retainedPatches).toEqual(cold.retainedPatches);
+
+    // Conforms to the frozen RenderProgramFn signature.
+    const render = createLayerProgramRenderer({
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+    });
+    const rendered = await render(sampleProgram, atlas, createLayerRenderCache(), 'preview');
+    expect(rendered.data).toEqual(cold.raster.data);
+  });
+
+  it('reuses cached upstream prefix when slider steering adjusts a downstream layer and fences stale epochs', async () => {
+    const cache = createLayerRenderCache();
+    const runSourceSpy = vi.fn(stubRunSource);
+    const baseRun = await executeLayerProgram({
+      program: sampleProgram,
+      atlas,
+      cache,
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: runSourceSpy,
+    });
+    expect(runSourceSpy).toHaveBeenCalledTimes(1);
+
+    const controls = listSteerableControls(sampleProgram);
+    expect(controls.some(c => c.kind === 'adjust-param' && c.layerId === 'brighten-subject' && c.paramName === 'exposure')).toBe(true);
+    expect(controls.some(c => c.kind === 'adjust-opacity' && c.layerId === 'brighten-subject')).toBe(true);
+
+    // Invalid param edit fails closed.
+    expect(steerProgramParam(sampleProgram, { kind: 'adjust-param', layerId: 'brighten-subject', paramName: 'nonexistent', value: 1 })).toBeNull();
+    expect(steerProgramParam(sampleProgram, { kind: 'adjust-opacity', layerId: 'brighten-subject', opacity: 2 })).toBeNull();
+
+    const steered = steerProgramParam(sampleProgram, {
+      kind: 'adjust-param',
+      layerId: 'brighten-subject',
+      paramName: 'exposure',
+      value: 1.2,
+    })!;
+    expect(steered.steerEpoch).toBe(1);
+    const diff = diffLayerPrograms(sampleProgram, steered);
+    expect(diff).toMatchObject({ earliestStage: 'pre', earliestLayerIndex: 1, changedLayerIds: ['brighten-subject'], steerEpochDelta: 1 });
+
+    // Upstream patch layer hits cache; runSource is NOT re-invoked!
+    const steeredRun = await executeLayerProgram({
+      program: steered,
+      atlas,
+      cache,
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: runSourceSpy,
+    });
+    expect(runSourceSpy).toHaveBeenCalledTimes(1);
+    expect(steeredRun.cacheHits).toBe(1);
+    expect(steeredRun.cacheMisses).toBe(1);
+    expect(steeredRun.raster.data).not.toEqual(baseRun.raster.data);
+
+    // Cold render of the steered program equals the partial-cache steered replay byte-for-byte.
+    const coldSteered = await executeLayerProgram({
+      program: steered,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+    });
+    expect(steeredRun.raster.data).toEqual(coldSteered.raster.data);
+
+    // Strength steering anchored to base does not compound rounding drift.
+    const half = steerProgramStrengthFromBase(sampleProgram, 1, 0.5)!;
+    const restored = steerProgramStrengthFromBase(sampleProgram, half.steerEpoch, 1.0)!;
+    expect((restored.pre[1] as Extract<LayerProgram['pre'][number], { kind: 'adjust' }>).node.params.exposure).toBeCloseTo(0.6, 6);
+
+    // Epoch fence rejects stale renders and stale partial preview frames.
+    const fence = createSteerEpochFence(steered.steerEpoch);
+    const staleRun = await executeLayerProgram({
+      program: sampleProgram, // steerEpoch 0 < fence 1
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+      isSteerEpochCurrent: fence.isCurrent,
+    });
+    expect(staleRun.aborted).toBe(true);
+
+    const received: number[] = [];
+    const previewPixels = encodeGeneralImagePixels(size.width, size.height, source.data)!;
+    expect(emitFencedPartialPreview(
+      frame => received.push(frame.index),
+      { layerId: 'remove-badge', steerEpoch: 0, index: 1, total: 3, pixels: previewPixels },
+      { expectedSize: size, isSteerEpochCurrent: fence.isCurrent },
+    )).toBe(false);
+    expect(emitFencedPartialPreview(
+      frame => received.push(frame.index),
+      { layerId: 'remove-badge', steerEpoch: 1, index: 2, total: 3, pixels: previewPixels },
+      { expectedSize: size, isSteerEpochCurrent: fence.isCurrent },
+    )).toBe(true);
+    expect(received).toEqual([2]);
+  });
+
+  it('enforces user-drawn permission masks on pre layers and snaps unit-scale reframes to integer shifts', async () => {
+    const userRect = { x: 64, y: 48, width: 10, height: 10 };
+    const userMask = rectMask(size.width, size.height, userRect);
+    const run = await executeLayerProgram({
+      program: sampleProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+      userPermissionMask: { alpha: userMask, size },
+    });
+    expect(measureOutsideMatteMaxDelta(source, run.raster, { x: 0, y: 0, ...size }, userMask)).toBe(0);
+
+    // Reframe with unit scale on an integer margin copies pixels byte-exact inside the placed frame.
+    const reframedProgram: LayerProgram = {
+      ...sampleProgram,
+      pre: [],
+      reframe: {
+        kind: 'frame',
+        width: 116,
+        height: 92,
+        square: false,
+        margin: null,
+        marginPixels: 10,
+        padding: [255, 255, 255],
+      },
+    };
+    const reframed = await executeLayerProgram({
+      program: reframedProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'native-keep',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+    });
+    expect(reframed.raster.width).toBe(116);
+    expect(reframed.raster.height).toBe(92);
+    // Top-left padding pixel is pure white.
+    expect(Array.from(reframed.raster.data.slice(0, 4))).toEqual([255, 255, 255, 255]);
+    // Interior pixel at (10 + 12, 10 + 14) matches source (12, 14) byte-for-byte.
+    const dstP = (24 * 116 + 22) * 4;
+    const srcP = (14 * size.width + 12) * 4;
+    expect(reframed.raster.data.slice(dstP, dstP + 4)).toEqual(source.data.slice(srcP, srcP + 4));
+  });
+
+  it('emits fenced partial previews from executeLayerProgram and suppresses frames when steerEpoch is stale', async () => {
+    const seen: string[] = [];
+    const liveExec = await executeLayerProgram({
+      program: sampleProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+      onPartialPreview: frame => { seen.push(`${frame.layerId}:${frame.index}/${frame.total}@${frame.steerEpoch}`); },
+      isSteerEpochCurrent: ep => ep === sampleProgram.steerEpoch,
+    });
+    expect(liveExec.aborted).toBe(false);
+    expect(seen).toEqual(['remove-badge:0/2@0', 'brighten-subject:1/2@0']);
+
+    const staleSeen: string[] = [];
+    const staleExec = await executeLayerProgram({
+      program: sampleProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: source,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+      onPartialPreview: frame => { staleSeen.push(frame.layerId); },
+      isSteerEpochCurrent: () => false,
+    });
+    expect(staleExec.aborted).toBe(true);
+    expect(staleSeen).toEqual([]);
+  });
+
+  it('projects the source atlas onto the output grid for post layers after upscale and smaller frame reframes', async () => {
+    const stripedData = new Uint8Array(size.width * size.height * 4);
+    for (let y = 0; y < size.height; y += 1) {
+      for (let x = 0; x < size.width; x += 1) {
+        const o = (y * size.width + x) * 4;
+        const inSubject = x >= 16 && x < 80 && y >= 12 && y < 60;
+        const even = (x + y) % 2 === 0;
+        stripedData[o] = inSubject ? (even ? 40 : 210) : 250;
+        stripedData[o + 1] = inSubject ? (even ? 60 : 190) : 250;
+        stripedData[o + 2] = inSubject ? (even ? 90 : 170) : 250;
+        stripedData[o + 3] = 255;
+      }
+    }
+    const striped = { width: size.width, height: size.height, data: stripedData };
+    const upscaledPostProgram: LayerProgram = {
+      programId: 'prog-upscale-post',
+      sourceSha256: 'e'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i1', say: 'Upscale and sharpen subject.', layerId: 'post-sharpen' }],
+      queries: [],
+      pre: [],
+      reframe: { kind: 'upscale', scale: 2, width: 192, height: 144 },
+      post: [{
+        id: 'post-sharpen',
+        kind: 'adjust',
+        where: { part: 'subject' },
+        node: { type: 'unsharp-mask', params: { stdDev: 1, scale: 0.8, threshold: 0 }, opacity: 1 },
+      }],
+      attempts: [],
+    };
+    const upscaled = await executeLayerProgram({
+      program: upscaledPostProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: striped,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+    });
+    expect(upscaled.aborted).toBe(false);
+    expect(upscaled.raster.width).toBe(192);
+    expect(upscaled.raster.height).toBe(144);
+    expect(upscaled.retainedAdjustments[0]?.maskSize).toEqual({ width: 192, height: 144 });
+    // Sharpening must reach the upscaled subject beyond source width (x >= 96), while outer backdrop stays byte-exact.
+    let changedBeyondSource = 0;
+    for (let y = 72; y < 120; y += 1) {
+      for (let x = 96; x < 160; x += 1) {
+        const o = (y * 192 + x) * 4;
+        if (
+          upscaled.raster.data[o] !== upscaled.postReframeRaster!.data[o]
+          || upscaled.raster.data[o + 1] !== upscaled.postReframeRaster!.data[o + 1]
+          || upscaled.raster.data[o + 2] !== upscaled.postReframeRaster!.data[o + 2]
+        ) {
+          changedBeyondSource += 1;
+        }
+      }
+    }
+    expect(changedBeyondSource).toBeGreaterThan(0);
+    expect(Array.from(upscaled.raster.data.slice(0, 4))).toEqual(Array.from(upscaled.postReframeRaster!.data.slice(0, 4)));
+
+    // Downscaling via `frame` below source size must also project the post atlas without throwing RangeError.
+    const smallerFrameProgram: LayerProgram = {
+      ...upscaledPostProgram,
+      programId: 'prog-smaller-frame-post',
+      reframe: { kind: 'frame', width: 48, height: 36, square: false, margin: 0.1, marginPixels: null, padding: [255, 255, 255] },
+    };
+    const smaller = await executeLayerProgram({
+      program: smallerFrameProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: striped,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+    });
+    expect(smaller.aborted).toBe(false);
+    expect(smaller.raster.width).toBe(48);
+    expect(smaller.raster.height).toBe(36);
+    expect(smaller.retainedAdjustments[0]?.maskSize).toEqual({ width: 48, height: 36 });
+  });
+});

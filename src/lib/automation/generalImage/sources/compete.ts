@@ -1,0 +1,552 @@
+import { compositeDetailTransferPatch } from '@/lib/automation/generalImage/detailTransfer';
+import type {
+  CandidateLabel,
+  CandidateRankDecision,
+  CandidateRankerFn,
+  CandidateRankSummary,
+  DetailTransferMode,
+  Layer,
+  PixelRect,
+  Raster,
+  ResolvedMatte,
+  Rgb,
+  RgbCrop,
+  RunSourceFn,
+  Source,
+} from '@/lib/automation/generalImage/layerProgramTypes';
+import {
+  scoreLayerCandidate,
+  type CandidateCompetitionKind,
+  type CandidateMeasuredScore,
+} from '@/lib/automation/generalImage/measuredVerification';
+import {
+  buildCandidateContactSheet,
+  CANDIDATE_LABELS,
+  type CandidateContactSheetResult,
+} from '@/lib/automation/generalImage/reviewContract';
+import { describeSourceKind, SourceUnavailableError } from './types';
+
+export interface CompetitionKindCalibrationEntry {
+  readonly enabled: boolean;
+  readonly forgedCases: number;
+  readonly singleSourceMedianError: number | null;
+  readonly competedMedianError: number | null;
+  readonly singleSourceMeanError: number | null;
+  readonly competedMeanError: number | null;
+  readonly winRate: number | null;
+  readonly note: string;
+}
+
+/**
+ * Per-kind calibration gate: a kind is enabled by default ONLY after forged-truth calibration proves
+ * per-layer competition strictly beats the single-Source baseline on forged error.
+ * Measured on real development shop photos through the real Python worker (`recolorToTarget.py`,
+ * `donorInpaint.py`, `measuredMarkRemoval.py`, `contactShadow.py`, `harmonizeSubject.py`, `defringeSubjectEdges.py`).
+ */
+export const COMPETITION_KIND_CALIBRATION: Readonly<Record<CandidateCompetitionKind, CompetitionKindCalibrationEntry>> = Object.freeze({
+  recolor: Object.freeze({
+    enabled: true,
+    forgedCases: 16,
+    singleSourceMedianError: 4.205,
+    competedMedianError: 3.844,
+    singleSourceMeanError: 4.355,
+    competedMeanError: 3.892,
+    winRate: 10 / 12,
+    note: 'Enabled: beats single-Source on forged recolor-variant (median 4.205 → 3.844, mean 4.355 → 3.892, W/T/L 10/4/2, oracle 3.780).',
+  }),
+  removal: Object.freeze({
+    enabled: true,
+    forgedCases: 52,
+    singleSourceMedianError: 40.0,
+    competedMedianError: 8.896,
+    singleSourceMeanError: 31.637,
+    competedMeanError: 12.399,
+    winRate: 39 / 42,
+    note: 'Enabled: beats single-Source across periodic-mark, opaque-mark, overlay-text, margin-caption, corner-badge (delivery 16/52 → 52/52, median 40.000 → 8.896, mean 31.637 → 12.399, W/T/L 39/10/3).',
+  }),
+  composite: Object.freeze({
+    enabled: true,
+    forgedCases: 10,
+    singleSourceMedianError: 7.198,
+    competedMedianError: 5.006,
+    singleSourceMeanError: 6.936,
+    competedMeanError: 4.833,
+    winRate: 1.0,
+    note: 'Enabled: beats single-Source on forged composite grounding (median 7.198 → 5.006, mean 6.936 → 4.833, W/T/L 10/0/0, oracle 2.007).',
+  }),
+  cutout: Object.freeze({
+    enabled: false,
+    forgedCases: 0,
+    singleSourceMedianError: null,
+    competedMedianError: null,
+    singleSourceMeanError: null,
+    competedMeanError: null,
+    winRate: null,
+    note: 'Disabled (fail-closed): cutout-background did not clear forged-truth calibration over single-Source.',
+  }),
+});
+
+export interface LayerCompetitionConfig {
+  /** Override per-kind enablement (used by calibration runners and tests). */
+  readonly enabledKinds?: Readonly<Partial<Record<CandidateCompetitionKind, boolean>>>;
+  /** Maximum number of candidates per layer, clamped to 2..4. */
+  readonly maxCandidates?: number;
+  /** Optional plan-proposed on-device alternative Sources per layerId. */
+  readonly planCandidatesByLayerId?: Readonly<Record<string, readonly Source[]>>;
+}
+
+export interface ProposedLayerCandidate {
+  readonly id: string;
+  readonly label: CandidateLabel;
+  readonly source: Source;
+  readonly detail: DetailTransferMode;
+  readonly sourceKind: string;
+  readonly rationale: string;
+}
+
+export interface RenderedLayerCandidate {
+  readonly proposal: ProposedLayerCandidate;
+  readonly raster: Raster;
+  readonly crop: RgbCrop;
+  readonly score: CandidateMeasuredScore;
+}
+
+export interface RefusedLayerCandidate {
+  readonly proposal: ProposedLayerCandidate;
+  readonly sourceKind: string;
+  readonly reason: string;
+}
+
+export interface LayerCompetitionResult {
+  readonly layerId: string;
+  readonly kind: CandidateCompetitionKind;
+  readonly winner: RenderedLayerCandidate;
+  readonly candidates: readonly RenderedLayerCandidate[];
+  readonly refused: readonly RefusedLayerCandidate[];
+  readonly usedReviewer: boolean;
+  readonly contactSheet: CandidateContactSheetResult | null;
+  readonly rankDecision: CandidateRankDecision | null;
+}
+
+/** True strictly for on-device Sources (never paid generative image-service Sources). */
+export function isOnDeviceSource(source: Source): boolean {
+  return !('generative' in source);
+}
+
+/** Maps an on-device `Source` to its competition kind, or `null` if not eligible for competition. */
+export function classifyCompetitionKind(source: Source): CandidateCompetitionKind | null {
+  if (!isOnDeviceSource(source)) return null;
+  if ('inpaint' in source) return 'removal';
+  if ('fill' in source) return source.fill === 'match-ring' ? 'removal' : null;
+  if ('op' in source) {
+    switch (source.op) {
+      case 'recolor-surface':
+        return 'recolor';
+      case 'remove-mark':
+      case 'remove-corner-mark':
+        return 'removal';
+      case 'ground-composite':
+        return 'composite';
+      case 'cutout-background':
+      case 'replace-background':
+        return 'cutout';
+      default:
+        return null;
+    }
+  }
+  return null;
+}
+
+/** Checks whether competition is enabled for `kind` under the calibration table and optional overrides. */
+export function isCompetitionEnabledForKind(
+  kind: CandidateCompetitionKind,
+  config?: LayerCompetitionConfig,
+): boolean {
+  const override = config?.enabledKinds?.[kind];
+  if (override !== undefined) return override;
+  return COMPETITION_KIND_CALIBRATION[kind].enabled;
+}
+
+function readParams(params: unknown): Readonly<Record<string, unknown>> {
+  return params && typeof params === 'object' && !Array.isArray(params)
+    ? (params as Readonly<Record<string, unknown>>)
+    : {};
+}
+
+function extractTargetRgb(source: Source): Rgb | null {
+  if (!('op' in source) || source.op !== 'recolor-surface') return null;
+  const p = readParams(source.params);
+  if (Array.isArray(p.targetRgb) && p.targetRgb.length === 3 && p.targetRgb.every(v => typeof v === 'number' && Number.isFinite(v))) {
+    return [Math.round(p.targetRgb[0]!), Math.round(p.targetRgb[1]!), Math.round(p.targetRgb[2]!)] as const;
+  }
+  if (typeof p.red === 'number' && typeof p.green === 'number' && typeof p.blue === 'number') {
+    return [Math.round(p.red), Math.round(p.green), Math.round(p.blue)] as const;
+  }
+  return null;
+}
+
+function sourceFingerprint(source: Source, detail: DetailTransferMode): string {
+  const normalize = (value: unknown): unknown => {
+    if (value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(normalize);
+    const rec = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(rec).sort()) {
+      out[key] = normalize(rec[key]);
+    }
+    return out;
+  };
+  return JSON.stringify({ source: normalize(source), detail });
+}
+
+export interface ProposeCandidatesOptions {
+  readonly inpaintDonorAvailable?: boolean;
+  readonly inpaintLamaAvailable?: boolean;
+  readonly markRemovalAvailable?: boolean;
+  readonly refusedSourceKinds?: ReadonlySet<string>;
+  readonly planCandidates?: readonly Source[];
+  readonly maxCandidates?: number;
+}
+
+/**
+ * Proposes 2–4 distinct on-device candidate Sources for a patch layer from the plan's baseline,
+ * any plan-proposed variants, and the per-kind competition table. Never admits generative Sources.
+ */
+export function proposeLayerCandidates(
+  layer: Extract<Layer, { kind: 'patch' }>,
+  options: ProposeCandidatesOptions = {},
+): readonly ProposedLayerCandidate[] {
+  const kind = classifyCompetitionKind(layer.source);
+  if (!kind) return Object.freeze([]);
+  const cap = Math.max(2, Math.min(CANDIDATE_LABELS.length, Math.floor(options.maxCandidates ?? 4)));
+  const refused = options.refusedSourceKinds ?? new Set<string>();
+  const seen = new Set<string>();
+  const out: ProposedLayerCandidate[] = [];
+
+  const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
+    if (out.length >= cap) return;
+    if (!isOnDeviceSource(source)) return;
+    const sk = describeSourceKind(source);
+    if (refused.has(sk) || refused.has(`source:${sk}`)) return;
+    const fp = sourceFingerprint(source, detail);
+    if (seen.has(fp)) return;
+    seen.add(fp);
+    const label = CANDIDATE_LABELS[out.length]!;
+    out.push(Object.freeze({
+      id: `${layer.id}:${idSuffix}`,
+      label,
+      source,
+      detail,
+      sourceKind: sk,
+      rationale,
+    }));
+  };
+
+  // Candidate A is always the planned baseline Source and detail mode.
+  pushCandidate('baseline', layer.source, 'Planned baseline Source.', layer.detail);
+
+  // Incorporate any plan-proposed on-device candidate variants first.
+  for (let i = 0; i < (options.planCandidates?.length ?? 0); i += 1) {
+    pushCandidate(`plan-${i + 1}`, options.planCandidates![i]!, 'Plan-proposed on-device variant.', layer.detail);
+  }
+
+  // Fill remaining slots (up to 4) from the per-kind table, also testing `detail: 'none'` when `preserve-hf` could re-inject highlights or marks.
+  if (kind === 'recolor' && 'op' in layer.source && layer.source.op === 'recolor-surface') {
+    const p = readParams(layer.source.params);
+    if (layer.detail !== 'none') {
+      pushCandidate(
+        'no-hf-detail',
+        layer.source,
+        'Recolour with detail=none so high-frequency transfer does not re-inject original specular speckles.',
+        'none',
+      );
+    }
+    pushCandidate(
+      'rim-sharp',
+      Object.freeze({
+        op: 'recolor-surface' as const,
+        params: Object.freeze({ ...p, protectHardware: true, unmixEdges: true, featherPx: 0 }),
+      }),
+      'Recolour with sharp rim unmixing (featherPx=0) and detail=none to cut hardware/vent halos and speckles.',
+      'none',
+    );
+    pushCandidate(
+      'no-unmix',
+      Object.freeze({
+        op: 'recolor-surface' as const,
+        params: Object.freeze({ ...p, protectHardware: true, unmixEdges: false, featherPx: 1 }),
+      }),
+      'Recolour without rim unmixing and detail=none to avoid bevel highlight speckles.',
+      'none',
+    );
+    pushCandidate(
+      'no-unmix-sharp',
+      Object.freeze({
+        op: 'recolor-surface' as const,
+        params: Object.freeze({ ...p, protectHardware: true, unmixEdges: false, featherPx: 0 }),
+      }),
+      'Recolour without rim unmixing, zero feathering, and detail=none.',
+      'none',
+    );
+  } else if (kind === 'removal') {
+    if (layer.detail !== 'none') {
+      pushCandidate('no-hf-detail', layer.source, 'Removal with detail=none so high-frequency transfer does not re-inject erased strokes.', 'none');
+    }
+    if (options.inpaintDonorAvailable !== false) {
+      pushCandidate('donor', Object.freeze({ inpaint: 'donor' as const }), 'Same-photo periodic/texture donor patch.', 'none');
+    }
+    if (options.inpaintLamaAvailable === true) {
+      pushCandidate('lama', Object.freeze({ inpaint: 'lama' as const }), 'Local LaMa inpainting.', 'none');
+    }
+    if (options.markRemovalAvailable !== false) {
+      const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
+        ? readParams(layer.source.params)
+        : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
+      pushCandidate(
+        'remove-mark',
+        Object.freeze({
+          op: 'remove-mark' as const,
+          params: Object.freeze({ ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
+        }),
+        'Measured mark removal / overlay unmix.',
+        'none',
+      );
+    }
+    pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.', 'none');
+  } else if (kind === 'composite' && 'op' in layer.source && layer.source.op === 'ground-composite') {
+    const p = readParams(layer.source.params);
+    if (layer.detail !== 'none') {
+      pushCandidate('no-hf-detail', layer.source, 'Composite grounding with detail=none.', 'none');
+    }
+    pushCandidate(
+      'shadow-only',
+      Object.freeze({
+        op: 'ground-composite' as const,
+        params: Object.freeze({ ...p, harmonize: 0, contact: 0.65 }),
+      }),
+      'Contact shadow only (harmonize=0) to prevent mid-frame tonal seams.',
+      'none',
+    );
+    pushCandidate(
+      'gentle-ground',
+      Object.freeze({
+        op: 'ground-composite' as const,
+        params: Object.freeze({ ...p, harmonize: 0.25, contact: 0.65 }),
+      }),
+      'Gentle lighting match (harmonize=0.25) with crisp base contact shadow.',
+      'none',
+    );
+    pushCandidate(
+      'soft-contact',
+      Object.freeze({
+        op: 'ground-composite' as const,
+        params: Object.freeze({ ...p, harmonize: 0.4, contact: 0.35 }),
+      }),
+      'Moderate tone match with softer base shadow.',
+      'none',
+    );
+  } else if (kind === 'cutout' && 'op' in layer.source && (layer.source.op === 'cutout-background' || layer.source.op === 'replace-background')) {
+    const p = readParams(layer.source.params);
+    const baseCutoutParams = layer.source.op === 'cutout-background'
+      ? p
+      : { left: 0, top: 0, right: 10_000, bottom: 10_000, ...p };
+    pushCandidate(
+      'cutout-crisp',
+      Object.freeze({
+        op: 'cutout-background' as const,
+        params: Object.freeze({ ...baseCutoutParams, edgeSoftness: 0 }),
+      }),
+      'Crisp hard-edge cutout (edgeSoftness=0).',
+      'none',
+    );
+    pushCandidate(
+      'cutout-soft',
+      Object.freeze({
+        op: 'cutout-background' as const,
+        params: Object.freeze({ ...baseCutoutParams, edgeSoftness: 2 }),
+      }),
+      'Softer anti-aliased cutout edge (edgeSoftness=2).',
+      'none',
+    );
+  }
+
+  return Object.freeze(out);
+}
+
+function sliceCrop(raster: Raster, roi: PixelRect): RgbCrop {
+  const data = new Uint8Array(roi.width * roi.height * 4);
+  const rowBytes = roi.width * 4;
+  for (let row = 0; row < roi.height; row += 1) {
+    const srcStart = ((roi.y + row) * raster.width + roi.x) * 4;
+    data.set(raster.data.subarray(srcStart, srcStart + rowBytes), row * rowBytes);
+  }
+  return Object.freeze({ width: roi.width, height: roi.height, roi: Object.freeze({ ...roi }), data });
+}
+
+function rastersIdenticalInRoi(a: Raster, b: Raster, roi: PixelRect): boolean {
+  if (a.width !== b.width || a.height !== b.height) return false;
+  for (let ry = 0; ry < roi.height; ry += 1) {
+    const start = ((roi.y + ry) * a.width + roi.x) * 4;
+    const end = start + roi.width * 4;
+    for (let i = start; i < end; i += 1) {
+      if (a.data[i] !== b.data[i]) return false;
+    }
+  }
+  return true;
+}
+
+export interface RunLayerCompetitionInput {
+  readonly layer: Extract<Layer, { kind: 'patch' }>;
+  readonly intent: string;
+  readonly baseRaster: Raster;
+  readonly matte: ResolvedMatte;
+  readonly runSource: RunSourceFn;
+  readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
+  readonly proposals: readonly ProposedLayerCandidate[];
+  readonly sharePreviews: boolean;
+  readonly rankCandidates?: CandidateRankerFn;
+  readonly personMask?: Uint8Array | null;
+  readonly targetsPerson?: boolean;
+  readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * Executes 2–4 on-device candidate Sources for one patch layer through the device pixel-lock composite,
+ * scores them with `$0` measured checks, optionally ranks distinct passing candidates with ONE contact-sheet
+ * reviewer call, and returns the winning candidate.
+ */
+export async function runLayerCompetition(
+  input: RunLayerCompetitionInput,
+): Promise<LayerCompetitionResult | null> {
+  const kind = classifyCompetitionKind(input.layer.source);
+  if (!kind || input.proposals.length === 0 || input.matte.roi.width === 0 || input.matte.roi.height === 0) {
+    return null;
+  }
+
+  const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
+  const stage = input.stage ? { ...input.stage, raster: input.baseRaster } : undefined;
+  const rendered: RenderedLayerCandidate[] = [];
+  const refused: RefusedLayerCandidate[] = [];
+
+  for (const proposal of input.proposals) {
+    if (input.signal?.aborted) return null;
+    if (!isOnDeviceSource(proposal.source)) continue;
+    let produced: RgbCrop;
+    try {
+      produced = await input.runSource(proposal.source, rgbCrop, input.matte.alpha, input.matte.band, stage);
+    } catch (error) {
+      if (error instanceof SourceUnavailableError) {
+        refused.push(Object.freeze({
+          proposal,
+          sourceKind: error.sourceKind,
+          reason: error.message,
+        }));
+        continue;
+      }
+      throw error;
+    }
+    if (input.signal?.aborted) return null;
+
+    // Device arithmetic pixel lock: every candidate composites strictly through `input.matte.alpha`.
+    const composited = compositeDetailTransferPatch({
+      destination: input.baseRaster,
+      roi: input.matte.roi,
+      alpha: input.matte.alpha,
+      band: input.matte.band,
+      patch: produced,
+      workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
+      detail: proposal.detail,
+    });
+    const score = scoreLayerCandidate({
+      kind,
+      before: input.baseRaster,
+      after: composited.raster,
+      matte: input.matte,
+      targetRgb: extractTargetRgb(proposal.source),
+      personMask: input.personMask,
+      targetsPerson: input.targetsPerson,
+      userPermissionMask: input.userPermissionMask,
+    });
+    rendered.push(Object.freeze({
+      proposal,
+      raster: composited.raster,
+      crop: produced,
+      score,
+    }));
+  }
+
+  if (rendered.length === 0) return null;
+
+  const passing = rendered.filter(c => c.score.passedHardChecks);
+  const pool = passing.length > 0 ? passing : rendered;
+
+  // Deduplicate byte-identical passing candidates so we never spend a reviewer call comparing identical pixels.
+  const distinct: RenderedLayerCandidate[] = [];
+  for (const cand of pool) {
+    if (!distinct.some(prev => rastersIdenticalInRoi(prev.raster, cand.raster, input.matte.roi))) {
+      distinct.push(cand);
+    }
+  }
+
+  // Default winner: highest `$0` measured composite score (tie-breaking in proposal order so baseline wins exact ties).
+  const byMeasured = [...distinct].sort((a, b) => b.score.compositeScore - a.score.compositeScore);
+  let winner = byMeasured[0]!;
+  let usedReviewer = false;
+  let contactSheet: CandidateContactSheetResult | null = null;
+  let rankDecision: CandidateRankDecision | null = null;
+
+  // When >= 2 distinct passing candidates survive and previews may be shared, show the reviewer ONE contact sheet.
+  if (passing.length >= 2 && distinct.length >= 2 && input.sharePreviews && input.rankCandidates) {
+    const labeled = distinct.slice(0, CANDIDATE_LABELS.length).map((cand, idx) => ({
+      label: CANDIDATE_LABELS[idx]!,
+      cand,
+    }));
+    contactSheet = buildCandidateContactSheet({
+      before: input.baseRaster,
+      matte: input.matte,
+      candidates: labeled.map(item => ({
+        id: item.cand.proposal.id,
+        label: item.label,
+        raster: item.cand.raster,
+      })),
+    });
+    const summaries: CandidateRankSummary[] = labeled.map(item => Object.freeze({
+      label: item.label,
+      candidateId: item.cand.proposal.id,
+      sourceKind: item.cand.proposal.sourceKind,
+      measuredScore: item.cand.score.compositeScore,
+      summary: item.cand.score.summary,
+    }));
+    try {
+      const decision = await input.rankCandidates(Object.freeze({
+        layerId: input.layer.id,
+        intent: input.intent,
+        contactSheet: contactSheet.sheet,
+        cropNormRect: contactSheet.cropNormRect,
+        candidates: Object.freeze(summaries),
+      }));
+      if (decision) {
+        const picked = labeled.find(item => item.label === decision.winner);
+        if (picked && picked.cand.score.passedHardChecks) {
+          winner = picked.cand;
+          usedReviewer = true;
+          rankDecision = decision;
+        }
+      }
+    } catch {
+      // Fail safe to the highest measured-score passing candidate.
+    }
+  }
+
+  return Object.freeze({
+    layerId: input.layer.id,
+    kind,
+    winner,
+    candidates: Object.freeze(rendered),
+    refused: Object.freeze(refused),
+    usedReviewer,
+    contactSheet,
+    rankDecision,
+  });
+}

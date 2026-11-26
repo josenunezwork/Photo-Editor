@@ -48,11 +48,10 @@ it('rejects a crop past the source boundary instead of snapping it to a differen
 
 it('parses dedicated regions for all committed tasks and allows older manifests to omit them', () => {
   const parsed = parseEvalTaskFile(manifest);
-  expect(parsed.tasks).toHaveLength(13);
+  expect(parsed.tasks).toHaveLength(11);
   for (const entry of parsed.tasks) {
     expect(entry.preservationCrops?.length).toBeGreaterThan(0);
   }
-  expect(parsed.tasks[12]!.preservationCrops).toEqual(parsed.tasks[0]!.preservationCrops);
 
   const legacy = parseEvalTaskFile({ ...manifest, tasks: [{ ...task, preservationCrops: undefined }] }).tasks[0]!;
   const source = pixelGrid(4, 3, 0);

@@ -1,0 +1,405 @@
+import { describe, expect, it, vi } from 'vitest';
+import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
+import type { Layer, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import {
+  COMPETITION_KIND_CALIBRATION,
+  classifyCompetitionKind,
+  isCompetitionEnabledForKind,
+  isOnDeviceSource,
+  proposeLayerCandidates,
+  runLayerCompetition,
+  runSource,
+  SourceUnavailableError,
+} from './index';
+
+function makePeriodicStripedRaster(width: number, height: number): {
+  readonly truth: Raster;
+  readonly marked: Raster;
+  readonly matte: ResolvedMatte;
+} {
+  const truthData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    const v = (y % 10) < 4 ? 195 : 85;
+    for (let x = 0; x < width; x += 1) {
+      const o = (y * width + x) * 4;
+      truthData[o] = v;
+      truthData[o + 1] = v;
+      truthData[o + 2] = v;
+      truthData[o + 3] = 255;
+    }
+  }
+  const markedData = truthData.slice();
+  const alpha = new Uint8Array(width * height);
+  for (let y = 34; y < 58; y += 1) {
+    for (let x = 44; x < 68; x += 1) {
+      alpha[y * width + x] = 255;
+      const o = (y * width + x) * 4;
+      markedData[o] = 225;
+      markedData[o + 1] = 28;
+      markedData[o + 2] = 32;
+    }
+  }
+  const band = computeRing(alpha, width, height, 6);
+  return {
+    truth: { width, height, data: truthData },
+    marked: { width, height, data: markedData },
+    matte: { roi: { x: 0, y: 0, width, height }, alpha, band, reliable: true },
+  };
+}
+
+describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it('enforces calibration enablement gate and never admits generative Sources', () => {
+    expect(isOnDeviceSource({ fill: 'match-ring' })).toBe(true);
+    expect(isOnDeviceSource({ inpaint: 'donor' })).toBe(true);
+    expect(isOnDeviceSource({ op: 'recolor-surface', params: {} })).toBe(true);
+    expect(isOnDeviceSource({ generative: { prompt: 'paint sky', refs: [] } })).toBe(false);
+    expect(classifyCompetitionKind({ generative: { prompt: 'paint sky', refs: [] } })).toBeNull();
+
+    // Every enabled kind in COMPETITION_KIND_CALIBRATION must strictly beat single-Source on forged error.
+    for (const entry of Object.values(COMPETITION_KIND_CALIBRATION)) {
+      if (entry.enabled) {
+        expect(entry.forgedCases).toBeGreaterThan(0);
+        expect(entry.competedMedianError!).toBeLessThan(entry.singleSourceMedianError!);
+        expect(entry.competedMeanError!).toBeLessThan(entry.singleSourceMeanError!);
+      }
+    }
+    // Uncalibrated cutout stays disabled by default (fail-closed) unless explicitly overridden.
+    expect(isCompetitionEnabledForKind('cutout')).toBe(false);
+    expect(isCompetitionEnabledForKind('cutout', { enabledKinds: { cutout: true } })).toBe(true);
+    expect(isCompetitionEnabledForKind('recolor')).toBe(true);
+    expect(isCompetitionEnabledForKind('removal')).toBe(true);
+    expect(isCompetitionEnabledForKind('composite')).toBe(true);
+  });
+
+  it('proposes 2-4 deduplicated on-device candidates from plan variants and per-kind table while filtering refused/generative Sources', () => {
+    const recolorLayer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'l-rec',
+      kind: 'patch',
+      where: { pick: 1 },
+      source: { op: 'recolor-surface', params: { red: 28, green: 52, blue: 96, protectHardware: true, unmixEdges: true, featherPx: 1 } },
+      detail: 'none',
+    };
+    const proposals = proposeLayerCandidates(recolorLayer, {
+      planCandidates: [
+        { generative: { prompt: 'must be ignored', refs: [] } },
+        { op: 'recolor-surface', params: { red: 28, green: 52, blue: 96, protectHardware: true, unmixEdges: false, featherPx: 0.5 } },
+      ],
+      maxCandidates: 4,
+    });
+    expect(proposals.length).toBe(4);
+    expect(proposals.map(p => p.label)).toEqual(['A', 'B', 'C', 'D']);
+    expect(proposals.every(p => isOnDeviceSource(p.source))).toBe(true);
+    expect(proposals[1]!.id).toBe('l-rec:plan-2');
+
+    const removalLayer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'l-rem',
+      kind: 'patch',
+      where: { part: 'mark' },
+      source: { op: 'remove-mark', params: { inpaintQualified: false, ventGuard: false } },
+      detail: 'none',
+    };
+    const removalProps = proposeLayerCandidates(removalLayer, {
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: true,
+      refusedSourceKinds: new Set(['source:inpaint:lama']),
+    });
+    expect(removalProps.some(p => p.sourceKind === 'inpaint:lama')).toBe(false);
+    expect(removalProps.map(p => p.sourceKind)).toContain('inpaint:donor');
+    expect(removalProps.map(p => p.sourceKind)).toContain('fill:match-ring');
+  });
+
+  it('ranks donor above flat match-ring on periodic stripes at $0, skips unavailable candidates, and calls contact-sheet reviewer at most once', async () => {
+    const { truth, marked, matte } = makePeriodicStripedRaster(120, 96);
+    const layer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'l-stripe-mark',
+      kind: 'patch',
+      where: { part: 'mark' },
+      source: { fill: 'match-ring' },
+      detail: 'none',
+    };
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: true,
+      markRemovalAvailable: false,
+    });
+    expect(proposals.map(p => p.sourceKind)).toEqual(['fill:match-ring', 'inpaint:donor', 'inpaint:lama']);
+
+    // `runSource` runs real on-device `fill:match-ring` and real on-device `inpaint:donor`; `inpaint:lama` throws SourceUnavailableError.
+    const measuredOnly = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark from the striped louvers.',
+      baseRaster: marked,
+      matte,
+      runSource,
+      proposals,
+      sharePreviews: false,
+    });
+    expect(measuredOnly).not.toBeNull();
+    expect(measuredOnly!.refused.map(r => r.sourceKind)).toEqual(['inpaint:lama']);
+    expect(measuredOnly!.candidates).toHaveLength(2);
+    expect(measuredOnly!.winner.proposal.sourceKind).toBe('inpaint:donor');
+    expect(measuredOnly!.usedReviewer).toBe(false);
+
+    // Verify winner beats single-Source fill:match-ring against ground truth with 0 outside-matte delta.
+    const mae = (raster: Raster) => {
+      let err = 0;
+      let n = 0;
+      let maxOutside = 0;
+      for (let i = 0; i < matte.alpha.length; i += 1) {
+        const o = i * 4;
+        if (matte.alpha[i] === 0) {
+          maxOutside = Math.max(
+            maxOutside,
+            Math.abs(raster.data[o]! - marked.data[o]!),
+            Math.abs(raster.data[o + 1]! - marked.data[o + 1]!),
+            Math.abs(raster.data[o + 2]! - marked.data[o + 2]!),
+          );
+        } else {
+          err += Math.abs(raster.data[o]! - truth.data[o]!) + Math.abs(raster.data[o + 1]! - truth.data[o + 1]!) + Math.abs(raster.data[o + 2]! - truth.data[o + 2]!);
+          n += 1;
+        }
+      }
+      return { insideMae: err / (n * 3), maxOutside };
+    };
+    const baseMetrics = mae(measuredOnly!.candidates.find(c => c.proposal.sourceKind === 'fill:match-ring')!.raster);
+    const winMetrics = mae(measuredOnly!.winner.raster);
+    expect(winMetrics.maxOutside).toBe(0);
+    expect(winMetrics.insideMae).toBeLessThan(baseMetrics.insideMae);
+    expect(winMetrics.insideMae).toBeLessThan(3);
+
+    // With sharePreviews=true and rankCandidates wired, reviewer gets ONE contact sheet (1 call, not N).
+    const rankSpy = vi.fn(async input => {
+      expect(input.candidates.length).toBe(2);
+      expect(input.contactSheet.width).toBeGreaterThan(0);
+      expect(input.contactSheet.height).toBeGreaterThan(0);
+      return {
+        winner: 'B' as const,
+        ranking: ['B' as const, 'A' as const],
+        reason: 'Candidate B preserves the periodic louver stripes cleanly.',
+        defectBox: null,
+      };
+    });
+    const ranked = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark from the striped louvers.',
+      baseRaster: marked,
+      matte,
+      runSource,
+      proposals,
+      sharePreviews: true,
+      rankCandidates: rankSpy,
+    });
+    expect(rankSpy).toHaveBeenCalledTimes(1);
+    expect(ranked!.usedReviewer).toBe(true);
+    expect(ranked!.contactSheet).not.toBeNull();
+    expect(ranked!.winner.proposal.sourceKind).toBe('inpaint:donor');
+
+    // Consent guard: when sharePreviews=false, rankCandidates is NEVER called.
+    const blockedRankSpy = vi.fn(async () => null);
+    await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark.',
+      baseRaster: marked,
+      matte,
+      runSource,
+      proposals,
+      sharePreviews: false,
+      rankCandidates: blockedRankSpy,
+    });
+    expect(blockedRankSpy).not.toHaveBeenCalled();
+
+    // Fail-safe: a throwing reviewer falls back cleanly to the highest $0 measured-score candidate.
+    const failingRanker = vi.fn(async () => { throw new Error('offline'); });
+    const safeRes = await runLayerCompetition({
+      layer,
+      intent: 'Remove the red mark.',
+      baseRaster: marked,
+      matte,
+      runSource,
+      proposals,
+      sharePreviews: true,
+      rankCandidates: failingRanker,
+    });
+    expect(failingRanker).toHaveBeenCalledTimes(1);
+    expect(safeRes!.usedReviewer).toBe(false);
+    expect(safeRes!.winner.proposal.sourceKind).toBe('inpaint:donor');
+  });
+
+  it('guarantees zero outside-matte delta even when a competing Source returns corrupted exterior pixels', async () => {
+    const { marked, matte } = makePeriodicStripedRaster(80, 64);
+    const layer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'l-lock',
+      kind: 'patch',
+      where: { part: 'mark' },
+      source: { fill: 'match-ring' },
+      detail: 'none',
+    };
+    const hostileRunSource: RunSourceFn = (src: Source, crop: RgbCrop) => {
+      const data = new Uint8Array(crop.data.length);
+      const fillVal = 'inpaint' in src ? 140 : 190;
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = fillVal;
+        data[i + 1] = fillVal;
+        data[i + 2] = fillVal;
+        data[i + 3] = 255;
+      }
+      return { width: crop.width, height: crop.height, roi: crop.roi, data };
+    };
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: false });
+    const res = await runLayerCompetition({
+      layer,
+      intent: 'Clean mark.',
+      baseRaster: marked,
+      matte,
+      runSource: hostileRunSource,
+      proposals,
+      sharePreviews: false,
+    });
+    expect(res).not.toBeNull();
+    for (const cand of res!.candidates) {
+      expect(cand.score.outsideMatte.violatedPixels).toBe(0);
+      expect(cand.score.passedHardChecks).toBe(true);
+    }
+
+    // All-unavailable competition returns null cleanly instead of throwing.
+    const allFail = await runLayerCompetition({
+      layer,
+      intent: 'Clean mark.',
+      baseRaster: marked,
+      matte,
+      runSource: () => { throw new SourceUnavailableError('test:none', 'unavailable'); },
+      proposals,
+      sharePreviews: false,
+    });
+    expect(allFail).toBeNull();
+  });
+
+  it('varies layer detail in recolour competition so detail=none avoids preserve-hf specular speckle re-injection', async () => {
+    const width = 48;
+    const height = 48;
+    const baseData = new Uint8Array(width * height * 4);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const o = (y * width + x) * 4;
+        const inSubject = x >= 8 && x < 40 && y >= 8 && y < 40;
+        if (inSubject) {
+          alpha[y * width + x] = 255;
+          // Macro shading preserved by recolorToTarget + bright 1px specular speckles that preserve-hf re-injects.
+          const macro = Math.round(((x - 8) / 32) * 32);
+          const isSpeckle = (x === 18 && y === 18) || (x === 24 && y === 24) || (x === 30 && y === 30);
+          baseData[o] = isSpeckle ? 252 : 112 + macro;
+          baseData[o + 1] = isSpeckle ? 244 : 112 + macro;
+          baseData[o + 2] = isSpeckle ? 216 : 112 + macro;
+          baseData[o + 3] = 255;
+        } else {
+          baseData[o] = 245;
+          baseData[o + 1] = 245;
+          baseData[o + 2] = 245;
+          baseData[o + 3] = 255;
+        }
+      }
+    }
+    const matte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width, height },
+      alpha,
+      band: computeRing(alpha, width, height, 4),
+      reliable: true,
+    };
+    const recolorLayer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'l-recolor-hf',
+      kind: 'patch',
+      where: { pick: 1 },
+      source: { op: 'recolor-surface', params: { red: 36, green: 58, blue: 98, protectHardware: true, unmixEdges: true, featherPx: 1 } },
+      detail: 'preserve-hf',
+    };
+    const proposals = proposeLayerCandidates(recolorLayer, { maxCandidates: 4 });
+    expect(proposals[0]?.detail).toBe('preserve-hf');
+    expect(proposals.some(p => p.detail === 'none')).toBe(true);
+
+    // Clean working-res navy patch (half of native 48x48 ROI) preserving macro shading without speckles.
+    const cleanNavySource: RunSourceFn = (_src, crop) => {
+      const pw = Math.max(1, Math.floor(crop.width / 2));
+      const ph = Math.max(1, Math.floor(crop.height / 2));
+      const out = new Uint8Array(pw * ph * 4);
+      for (let py = 0; py < ph; py += 1) {
+        for (let px = 0; px < pw; px += 1) {
+          const i = (py * pw + px) * 4;
+          const shade = Math.round((px / pw) * 18);
+          out[i] = 36 + shade;
+          out[i + 1] = 58 + shade;
+          out[i + 2] = 98 + shade;
+          out[i + 3] = 255;
+        }
+      }
+      return { width: pw, height: ph, roi: crop.roi, data: out };
+    };
+    const res = await runLayerCompetition({
+      layer: recolorLayer,
+      intent: 'Recolour the cover to slate navy.',
+      baseRaster: { width, height, data: baseData },
+      matte,
+      runSource: cleanNavySource,
+      proposals,
+      sharePreviews: false,
+    });
+    expect(res).not.toBeNull();
+    const hfCand = res!.candidates.find(c => c.proposal.detail === 'preserve-hf')!;
+    const noneCand = res!.candidates.find(c => c.proposal.detail === 'none')!;
+    // At a specular speckle pixel (18, 18), preserve-hf re-injects high-frequency brightness while detail=none stays cleanly navy.
+    const speckOff = (18 * width + 18) * 4;
+    const hfSum = hfCand.raster.data[speckOff]! + hfCand.raster.data[speckOff + 1]! + hfCand.raster.data[speckOff + 2]!;
+    const noneSum = noneCand.raster.data[speckOff]! + noneCand.raster.data[speckOff + 1]! + noneCand.raster.data[speckOff + 2]!;
+    expect(hfCand.raster.data[speckOff + 2]!).toBeGreaterThan(noneCand.raster.data[speckOff + 2]! + 8);
+    expect(hfSum).toBeGreaterThan(noneSum + 15);
+    expect(res!.winner.proposal.detail).toBe('none');
+  });
+
+  it('proposes competition candidates whose sources all survive parseSource wire round-trips', () => {
+    const layers: readonly Extract<Layer, { kind: 'patch' }>[] = [
+      {
+        id: 'l-rec',
+        kind: 'patch',
+        where: { pick: 1 },
+        source: { op: 'recolor-surface', params: { left: 100, top: 100, right: 9000, bottom: 9000, red: 28, green: 52, blue: 96 } },
+        detail: 'preserve-hf',
+      },
+      {
+        id: 'l-rem-fill',
+        kind: 'patch',
+        where: { part: 'mark' },
+        source: { fill: 'match-ring' },
+        detail: 'none',
+      },
+      {
+        id: 'l-comp',
+        kind: 'patch',
+        where: { pick: 1 },
+        source: {
+          op: 'ground-composite',
+          params: { left: 0, top: 850, right: 6080, bottom: 10000, floorLeft: 2100, floorTop: 5500, floorRight: 10000, floorBottom: 10000 },
+        },
+        detail: 'preserve-hf',
+      },
+      {
+        id: 'l-cut',
+        kind: 'patch',
+        where: { pick: 1 },
+        source: { op: 'replace-background', params: { mode: 'solid', red: 255, green: 255, blue: 255 } },
+        detail: 'none',
+      },
+    ];
+    for (const layer of layers) {
+      const proposals = proposeLayerCandidates(layer, {
+        inpaintDonorAvailable: true,
+        inpaintLamaAvailable: true,
+        markRemovalAvailable: true,
+      });
+      expect(proposals.length).toBeGreaterThanOrEqual(2);
+      for (const proposal of proposals) {
+        expect(parseSource(proposal.source)).not.toBeNull();
+      }
+    }
+  });
+});

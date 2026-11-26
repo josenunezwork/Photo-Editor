@@ -1,0 +1,431 @@
+import { describe, expect, it } from 'vitest';
+import { generalImageFramePreviewSize } from './framing';
+import type {
+  Layer,
+  LayerProgram,
+  Raster,
+  ReframeSpec,
+  ResolvedMatte,
+} from './layerProgramTypes';
+import {
+  REFRAME_LAYER_ID,
+  deriveChecks,
+  deriveProgramChecks,
+  deriveReframeChecks,
+  evaluateProgramMeasuredChecks,
+  isDeterministicOnlyProgram,
+  measureAddedSpeckleEnergy,
+  measureCompositeGroundingQuality,
+  measureGeneralImageVerticalTiltDegrees,
+  measureRecolorFidelity,
+  measureRingContrastMatch,
+  measureSeamDiscontinuity,
+  normRectToPixelRect,
+  pixelRectToNormRect,
+  scoreLayerCandidate,
+} from './measuredVerification';
+
+function solidRaster(width: number, height: number, rgb: readonly [number, number, number], alpha = 255): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    const o = i * 4;
+    data[o] = rgb[0];
+    data[o + 1] = rgb[1];
+    data[o + 2] = rgb[2];
+    data[o + 3] = alpha;
+  }
+  return { width, height, data };
+}
+
+function stripeRaster(width: number, height: number, tiltDegrees: number): Raster {
+  const data = new Uint8Array(width * height * 4);
+  const rad = (tiltDegrees * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const cx = width / 2;
+  const cy = height / 2;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const rx = (x - cx) * cos + (y - cy) * sin + cx;
+      const envelope = 0.55 + 0.45 * Math.sin(((x + y) * Math.PI) / Math.max(width, height));
+      const v = Math.round(128 + 100 * envelope * Math.sin((rx * Math.PI) / 16));
+      const o = (y * width + x) * 4;
+      data[o] = v;
+      data[o + 1] = v;
+      data[o + 2] = v;
+      data[o + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+function rectMatte(width: number, height: number, x0: number, y0: number, rw: number, rh: number): ResolvedMatte {
+  const alpha = new Uint8Array(width * height);
+  for (let y = y0; y < y0 + rh; y += 1) {
+    for (let x = x0; x < x0 + rw; x += 1) {
+      alpha[y * width + x] = 255;
+    }
+  }
+  return {
+    roi: { x: x0, y: y0, width: rw, height: rh },
+    alpha,
+    band: new Uint8Array(width * height),
+    reliable: true,
+  };
+}
+
+function makeProgram(overrides: Partial<LayerProgram> = {}): LayerProgram {
+  return {
+    programId: 'prog-1',
+    sourceSha256: 'a'.repeat(64),
+    steerEpoch: 0,
+    intent: [],
+    queries: [],
+    pre: [],
+    reframe: null,
+    post: [],
+    attempts: [],
+    ...overrides,
+  };
+}
+
+describe('deriveChecks and LayerProgram check derivation (zero goal regexes)', () => {
+  it('derives deterministic and visual checks purely from Layer structure', () => {
+    const adjust: Layer = {
+      id: 'adj-1',
+      kind: 'adjust',
+      where: { pick: 1 },
+      protect: { part: 'shadow' },
+      node: { type: 'exposure', params: { exposure: 0.4 } },
+    };
+    const adjustChecks = deriveChecks(adjust);
+    expect(adjustChecks.map(c => [c.kind, c.deterministic])).toEqual([
+      ['outside-matte-exact', true],
+      ['person-protected', true],
+      ['effect-present', true],
+      ['protected-detail-intact', false],
+      ['intent-met', false],
+    ]);
+
+    const patch: Layer = {
+      id: 'patch-1',
+      kind: 'patch',
+      where: { part: 'badge' },
+      source: { inpaint: 'donor' },
+      detail: 'preserve-hf',
+    };
+    const patchChecks = deriveChecks(patch);
+    expect(patchChecks.map(c => c.kind)).toEqual([
+      'outside-matte-exact',
+      'person-protected',
+      'effect-present',
+      'seam-clean',
+      'surface-faithful',
+      'protected-detail-intact',
+      'intent-met',
+    ]);
+  });
+
+  it('derives reframe checks for frame, straighten, and upscale specs', () => {
+    const frame: ReframeSpec = { kind: 'frame', width: 1000, height: 1000, square: true, margin: 0.1, marginPixels: null, padding: [255, 255, 255] };
+    const straighten: ReframeSpec = { kind: 'straighten', width: 0, height: 0, rotationDegrees: -2.5 };
+    const upscale: ReframeSpec = { kind: 'upscale', scale: 2, width: 2000, height: 2000 };
+
+    expect(deriveReframeChecks(frame).map(c => c.kind)).toEqual(['output-size', 'margins', 'intent-met']);
+    expect(deriveReframeChecks(straighten).map(c => c.kind)).toEqual(['output-size', 'tilt', 'intent-met']);
+    expect(deriveReframeChecks(upscale).map(c => c.kind)).toEqual(['output-size', 'surface-faithful', 'protected-detail-intact']);
+
+    const program = makeProgram({
+      pre: [{ id: 'a1', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.2 } } }],
+      reframe: straighten,
+    });
+    expect(isDeterministicOnlyProgram(program)).toBe(true);
+    expect(deriveProgramChecks(program).some(c => c.id === `${REFRAME_LAYER_ID}:tilt`)).toBe(true);
+    expect(isDeterministicOnlyProgram(makeProgram({ reframe: upscale }))).toBe(false);
+  });
+
+  it('round-trips PixelRect <-> 0..10000 NormRect cleanly', () => {
+    const norm = pixelRectToNormRect({ x: 100, y: 50, width: 200, height: 100 }, 1000, 500);
+    expect(norm).toEqual({ left: 1000, top: 1000, right: 3000, bottom: 3000 });
+    expect(normRectToPixelRect(norm, 1000, 500)).toEqual({ x: 100, y: 50, width: 200, height: 100 });
+  });
+});
+
+describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
+  it('fast-fails on outside-matte delta and person-mask mutation with 0..10000 defect boxes', () => {
+    const before = solidRaster(100, 100, [120, 120, 120]);
+    const after = solidRaster(100, 100, [120, 120, 120]);
+    // Legitimate edit inside matte (0..20, 0..20)
+    for (let y = 0; y < 20; y += 1) {
+      for (let x = 0; x < 20; x += 1) after.data[(y * 100 + x) * 4] = 200;
+    }
+    // Unauthorised outside-matte spill at (70..79, 20..29) overlapping person mask
+    const personMask = new Uint8Array(100 * 100);
+    for (let y = 20; y < 30; y += 1) {
+      for (let x = 70; x < 80; x += 1) {
+        after.data[(y * 100 + x) * 4] = 240;
+        personMask[y * 100 + x] = 1;
+      }
+    }
+    const matte = rectMatte(100, 100, 0, 0, 20, 20);
+    const program = makeProgram({
+      pre: [{ id: 'p1', kind: 'patch', where: { part: 'badge' }, source: { inpaint: 'donor' }, detail: 'none' }],
+    });
+    const result = evaluateProgramMeasuredChecks({
+      program,
+      before,
+      after,
+      mattes: [{ layerId: 'p1', matte }],
+      personMask,
+    });
+    expect(result.fastFailed).toBe(true);
+    expect(result.failedCheckIds).toContain('p1:outside-matte-exact');
+    expect(result.failedCheckIds).toContain('p1:person-protected');
+    expect(result.doubts[0]).toMatchObject({
+      layerId: 'p1',
+      primitive: 'protected-detail',
+      about: 'where',
+      from: 'measured',
+      gating: true,
+      box: { left: 7000, top: 2000, right: 8000, bottom: 3000 },
+    });
+  });
+
+  it('fast-fails when a layer matte is skipped (zero effect present)', () => {
+    const before = solidRaster(80, 80, [100, 110, 120]);
+    const after = solidRaster(80, 80, [100, 110, 120]);
+    const matte = rectMatte(80, 80, 10, 10, 30, 30);
+    const program = makeProgram({
+      pre: [{ id: 'p1', kind: 'patch', where: { part: 'mark' }, source: { inpaint: 'lama' }, detail: 'none' }],
+    });
+    const result = evaluateProgramMeasuredChecks({
+      program,
+      before,
+      after,
+      mattes: [{ layerId: 'p1', matte }],
+    });
+    expect(result.fastFailed).toBe(true);
+    expect(result.doubts).toEqual([
+      expect.objectContaining({
+        layerId: 'p1',
+        primitive: 'edit-effect',
+        about: 'what',
+        from: 'measured',
+        gating: true,
+      }),
+    ]);
+
+    // Coarse / box-assisted matte (`reliable: false`) must not false fast-fail when a tiny speck inside it changed.
+    const smallChanged = solidRaster(80, 80, [100, 110, 120]);
+    smallChanged.data[(15 * 80 + 15) * 4] = 180;
+    const coarseMatte: ResolvedMatte = { ...matte, reliable: false };
+    const coarseResult = evaluateProgramMeasuredChecks({
+      program,
+      before,
+      after: smallChanged,
+      mattes: [{ layerId: 'p1', matte: coarseMatte }],
+    });
+    expect(coarseResult.fastFailed).toBe(false);
+  });
+
+  it('fast-fails on output-size mismatch, wrong margins/padding, and residual vertical tilt', () => {
+    const src = solidRaster(200, 200, [200, 200, 200]);
+    const wrongSize = solidRaster(150, 150, [255, 255, 255]);
+    const upscaleProg = makeProgram({
+      reframe: { kind: 'upscale', scale: 2, width: 400, height: 400 },
+    });
+    const sizeFail = evaluateProgramMeasuredChecks({ program: upscaleProg, before: src, after: wrongSize });
+    expect(sizeFail.fastFailed).toBe(true);
+    expect(sizeFail.failedCheckIds).toEqual([`${REFRAME_LAYER_ID}:output-size`]);
+
+    // Frame with dark subject touching left edge (0 px margin) when 10% margin and white padding requested.
+    const framedBad = solidRaster(200, 200, [255, 255, 255]);
+    for (let y = 40; y < 160; y += 1) {
+      for (let x = 0; x < 120; x += 1) {
+        const o = (y * 200 + x) * 4;
+        framedBad.data[o] = 40;
+        framedBad.data[o + 1] = 60;
+        framedBad.data[o + 2] = 80;
+      }
+    }
+    const frameProg = makeProgram({
+      reframe: { kind: 'frame', width: 200, height: 200, square: true, margin: 0.1, marginPixels: null, padding: [255, 255, 255] },
+    });
+    const marginFail = evaluateProgramMeasuredChecks({ program: frameProg, before: src, after: framedBad });
+    expect(marginFail.fastFailed).toBe(true);
+    expect(marginFail.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:margins`);
+
+    // Straighten residual tilt on high-resolution stripes (> 2x downscale tests area-averaging).
+    const tilted = stripeRaster(1200, 900, 3.0);
+    const level = stripeRaster(1200, 900, 0.0);
+    expect(Math.abs(measureGeneralImageVerticalTiltDegrees(tilted.data, 1200, 900) ?? 0)).toBeGreaterThanOrEqual(2.5);
+    expect(Math.abs(measureGeneralImageVerticalTiltDegrees(level.data, 1200, 900) ?? 99)).toBeLessThan(0.5);
+
+    const straightenProg = makeProgram({
+      reframe: { kind: 'straighten', width: 0, height: 0, rotationDegrees: 3.0 },
+    });
+    expect(evaluateProgramMeasuredChecks({ program: straightenProg, before: tilted, after: tilted }).fastFailed).toBe(true);
+    expect(evaluateProgramMeasuredChecks({ program: straightenProg, before: tilted, after: level }).fastFailed).toBe(false);
+  });
+
+  it('passes high-MP downscaled reframes when requestedOutputSize and preview dimensions match, and fails when either mismatches', () => {
+    const src = solidRaster(600, 600, [255, 255, 255]);
+    const reframeProg = makeProgram({
+      reframe: { kind: 'frame', width: 2400, height: 2400, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] },
+    });
+    const previewSize = generalImageFramePreviewSize({ width: 2400, height: 2400 })!;
+    expect(previewSize.width).toBeLessThan(2400);
+    const preview = solidRaster(previewSize.width, previewSize.height, [255, 255, 255]);
+    const pad = Math.round(previewSize.width * 0.08);
+    for (let y = pad; y < previewSize.height - pad; y += 1) {
+      for (let x = pad; x < previewSize.width - pad; x += 1) {
+        const o = (y * previewSize.width + x) * 4;
+        preview.data[o] = 60;
+        preview.data[o + 1] = 80;
+        preview.data[o + 2] = 110;
+      }
+    }
+    const ok = evaluateProgramMeasuredChecks({
+      program: reframeProg,
+      before: src,
+      after: preview,
+      requestedOutputSize: { width: 2400, height: 2400 },
+    });
+    expect(ok.fastFailed).toBe(false);
+    expect(ok.measurements.outputSizeMatch).toBe(true);
+
+    // Passing a wrong requestedOutputSize or wrong preview size must still fail.
+    const wrongRequested = evaluateProgramMeasuredChecks({
+      program: reframeProg,
+      before: src,
+      after: preview,
+      requestedOutputSize: { width: 1200, height: 1200 },
+    });
+    expect(wrongRequested.fastFailed).toBe(true);
+    expect(wrongRequested.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
+
+    const wrongPreview = evaluateProgramMeasuredChecks({
+      program: reframeProg,
+      before: src,
+      after: solidRaster(800, 800, [255, 255, 255]),
+      requestedOutputSize: { width: 2400, height: 2400 },
+    });
+    expect(wrongPreview.fastFailed).toBe(true);
+    expect(wrongPreview.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
+  });
+
+  it('enforces userPermissionMask independently of layer mattes and checks pre/post stages on reframed programs', () => {
+    const before = solidRaster(64, 64, [120, 130, 140]);
+    const wholeMatte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width: 64, height: 64 },
+      alpha: new Uint8Array(64 * 64).fill(255),
+      band: new Uint8Array(64 * 64),
+      reliable: true,
+    };
+    const userPerm = new Uint8Array(64 * 64);
+    for (let y = 8; y < 24; y += 1) for (let x = 8; x < 24; x += 1) userPerm[y * 64 + x] = 255;
+
+    // Mutate pixel (40, 40) inside wholeMatte but OUTSIDE userPermissionMask -> must fail outside-matte-exact!
+    const afterLeak = solidRaster(64, 64, [120, 130, 140]);
+    for (let y = 10; y < 20; y += 1) for (let x = 10; x < 20; x += 1) afterLeak.data[(y * 64 + x) * 4] = 200;
+    afterLeak.data[(40 * 64 + 40) * 4] = 210;
+
+    const prog = makeProgram({
+      pre: [{ id: 'p1', kind: 'patch', where: { part: 'whole-photo' }, source: { fill: [200, 130, 140] }, detail: 'none' }],
+    });
+    const permFail = evaluateProgramMeasuredChecks({
+      program: prog,
+      before,
+      after: afterLeak,
+      mattes: [{ layerId: 'p1', matte: wholeMatte }],
+      userPermissionMask: { alpha: userPerm, size: { width: 64, height: 64 } },
+    });
+    expect(permFail.fastFailed).toBe(true);
+    expect(permFail.failedCheckIds).toContain('p1:outside-matte-exact');
+
+    // Compound reframed program: pre layer skipped (preReframe identical to before) + post outside-matte leak must BOTH be caught!
+    const badgeMatte: ResolvedMatte = {
+      roi: { x: 40, y: 40, width: 16, height: 16 },
+      alpha: new Uint8Array(16 * 16).fill(255),
+      band: new Uint8Array(16 * 16),
+      reliable: true,
+    };
+    const postMatte: ResolvedMatte = {
+      roi: { x: 10, y: 10, width: 20, height: 20 },
+      alpha: new Uint8Array(20 * 20).fill(255),
+      band: new Uint8Array(20 * 20),
+      reliable: true,
+    };
+    const postReframe = solidRaster(100, 100, [255, 255, 255]);
+    const finalWithPostLeak = solidRaster(100, 100, [255, 255, 255]);
+    for (let y = 10; y < 30; y += 1) for (let x = 10; x < 30; x += 1) finalWithPostLeak.data[(y * 100 + x) * 4] = 180;
+    finalWithPostLeak.data[(85 * 100 + 85) * 4] = 10; // Outside postMatte!
+
+    const compoundProg = makeProgram({
+      pre: [{ id: 'pre-badge', kind: 'patch', where: { part: 'badge' }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: { kind: 'frame', width: 100, height: 100, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255] },
+      post: [{ id: 'post-tone', kind: 'adjust', where: { part: 'subject' }, node: { type: 'exposure', params: { exposure: 0.2 }, opacity: 1 } }],
+    });
+    const compoundFail = evaluateProgramMeasuredChecks({
+      program: compoundProg,
+      before,
+      preReframe: solidRaster(64, 64, [120, 130, 140]), // pre-badge skipped!
+      postReframe,
+      after: finalWithPostLeak,
+      mattes: [{ layerId: 'pre-badge', matte: badgeMatte }],
+      postMattes: [{ layerId: 'post-tone', matte: postMatte }],
+    });
+    expect(compoundFail.fastFailed).toBe(true);
+    expect(compoundFail.failedCheckIds).toContain('pre-badge:effect-present');
+    expect(compoundFail.failedCheckIds).toContain('post-tone:outside-matte-exact');
+  });
+
+  it('scores layer competition candidates on seam discontinuity, added speckles, recolor fidelity, and composite grounding', () => {
+    const before = solidRaster(64, 64, [180, 160, 130]);
+    const matte = rectMatte(64, 64, 16, 16, 32, 32);
+
+    // 1. Clean recolor vs speckled recolor -> clean scores strictly higher.
+    const cleanRecolor = solidRaster(64, 64, [180, 160, 130]);
+    const speckledRecolor = solidRaster(64, 64, [180, 160, 130]);
+    for (let y = 16; y < 48; y += 1) {
+      for (let x = 16; x < 48; x += 1) {
+        const o = (y * 64 + x) * 4;
+        cleanRecolor.data[o] = 42; cleanRecolor.data[o + 1] = 68; cleanRecolor.data[o + 2] = 112;
+        const spike = ((x % 3 === 0) && (y % 3 === 0)) ? 240 : 42;
+        speckledRecolor.data[o] = spike; speckledRecolor.data[o + 1] = spike === 240 ? 240 : 68; speckledRecolor.data[o + 2] = spike === 240 ? 240 : 112;
+      }
+    }
+    expect(measureAddedSpeckleEnergy(before, speckledRecolor, matte).meanAddedSpeckle)
+      .toBeGreaterThan(measureAddedSpeckleEnergy(before, cleanRecolor, matte).meanAddedSpeckle);
+    expect(measureRecolorFidelity(before, cleanRecolor, matte, [42, 68, 112]).medianTargetDeltaE).toBeLessThan(5);
+    const cleanScore = scoreLayerCandidate({ kind: 'recolor', before, after: cleanRecolor, matte, targetRgb: [42, 68, 112] });
+    const speckleScore = scoreLayerCandidate({ kind: 'recolor', before, after: speckledRecolor, matte, targetRgb: [42, 68, 112] });
+    expect(cleanScore.passedHardChecks).toBe(true);
+    expect(cleanScore.compositeScore).toBeGreaterThan(speckleScore.compositeScore);
+
+    // 2. Composite grounding: localized soft shadow beats harsh whole-matte tonal wash.
+    const softShadow = solidRaster(64, 64, [180, 160, 130]);
+    const harshWash = solidRaster(64, 64, [180, 160, 130]);
+    for (let y = 16; y < 48; y += 1) {
+      for (let x = 16; x < 48; x += 1) {
+        const o = (y * 64 + x) * 4;
+        harshWash.data[o] = 115; harshWash.data[o + 1] = 100; harshWash.data[o + 2] = 80;
+        if (y >= 42 && y < 46 && x >= 20 && x < 44) {
+          softShadow.data[o] = 162; softShadow.data[o + 1] = 144; softShadow.data[o + 2] = 117;
+        }
+      }
+    }
+    expect(measureSeamDiscontinuity(before, harshWash, matte).meanAddedStep)
+      .toBeGreaterThan(measureSeamDiscontinuity(before, softShadow, matte).meanAddedStep);
+    expect(measureCompositeGroundingQuality(before, softShadow, matte).darkenedFraction).toBeLessThan(0.2);
+    const softCompScore = scoreLayerCandidate({ kind: 'composite', before, after: softShadow, matte });
+    const washCompScore = scoreLayerCandidate({ kind: 'composite', before, after: harshWash, matte });
+    expect(softCompScore.compositeScore).toBeGreaterThan(washCompScore.compositeScore);
+
+    // 3. Removal ring contrast & hard failure on zero-change no-op or outside-matte leak.
+    const noopScore = scoreLayerCandidate({ kind: 'removal', before, after: before, matte });
+    expect(noopScore.passedHardChecks).toBe(false);
+    expect(noopScore.compositeScore).toBe(0);
+    expect(measureRingContrastMatch(before, cleanRecolor, matte).ringPixels).toBe(0);
+  });
+});
