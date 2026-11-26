@@ -51,6 +51,7 @@ import {
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
   classifyCompetitionKind,
+  describeSourceKind,
   isCompetitionEnabledForKind,
   proposeLayerCandidates,
   runLayerCompetition,
@@ -1275,7 +1276,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const refusedLayerId = error instanceof LayerSourceRefusedError ? error.layerId : fallbackLayerId;
         const refusedLayer = [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === refusedLayerId);
         // Worker refusal labels can describe transport or decoding. Exclude the Source actually dispatched.
-        const refusedSourceKind = canonicalSourceRefusalKind(refusedLayer ? describeLayerSourceKind(refusedLayer) : error.sourceKind);
+        const refusedSourceKind = canonicalSourceRefusalKind(
+          refusedLayer?.kind === 'patch' ? describeSourceKind(refusedLayer.source) : error.sourceKind,
+        );
         program = recordLayerProgramAttempt(program, {
           attemptId: nextAttemptId(),
           layerId: refusedLayerId,
