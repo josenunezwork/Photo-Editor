@@ -585,6 +585,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
 
     const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
     const memory = createProgramMemoryStore();
+    const admitKeptProgram = vi.spyOn(memory, 'admitKeptProgram');
     const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
       status: 'published',
       historyEntryId: 'hist-mem-1',
@@ -613,10 +614,12 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
 
     publish.mockResolvedValueOnce({ status: 'invalid' });
     expect(await controller.keep()).toEqual({ status: 'invalid' });
+    expect(admitKeptProgram).not.toHaveBeenCalled();
     expect(memory.list()).toHaveLength(0);
 
     const kept = await controller.keep();
     expect(kept.status).toBe('published');
+    expect(admitKeptProgram).toHaveBeenCalledOnce();
     // Allow microtask admission to settle.
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(memory.list()).toHaveLength(1);
