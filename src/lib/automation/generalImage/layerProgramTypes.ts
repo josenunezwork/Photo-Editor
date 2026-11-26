@@ -335,17 +335,6 @@ export type LayerEdgeReplay =
     }>
   | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>;
 
-export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
-  if (replay.kind === 'background') return { ...replay, source: structuredClone(replay.source) };
-  return {
-    ...replay,
-    matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },
-    patch: { ...replay.patch, data: replay.patch.data.slice() },
-    ...(replay.fallback ? { fallback: { ...replay.fallback, data: replay.fallback.data.slice() } } : {}),
-    ...(replay.solverAlpha ? { solverAlpha: replay.solverAlpha.slice() } : {}),
-  };
-}
-
 export interface LayerRenderCacheEntry {
   readonly raster: Raster;
   /** Keep replays the raw Source output through the matte at native size. */

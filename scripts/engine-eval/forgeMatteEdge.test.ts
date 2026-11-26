@@ -184,6 +184,10 @@ it('fits at publication resolution instead of projecting a baked working-backgro
   expect(kept.after.data.slice(clean, clean + 4)).toEqual(data.slice(clean, clean + 4));
   const expected = front.map((value, c) => encodeLinear(SRGB8_TO_LINEAR[value]! / 4 + SRGB8_TO_LINEAR[nativeBg[c]!]! / 2));
   expect(Math.max(...[...kept.after.data.slice(edge, edge + 3)].map((value, c) => Math.abs(value - expected[c]!)))).toBeLessThanOrEqual(2);
+  const permission = new Uint8Array(width * height).fill(255);
+  permission[edge / 4] = 0;
+  const guarded = renderLayerProgramPublication({ width, height, data }, buildLayerProgramOperationRaster(preview).programSteps!, permission);
+  expect(guarded.after.data.slice(edge, edge + 4)).toEqual(data.slice(edge, edge + 4));
 });
 
 it.each(['replace-background', 'cutout-background'] as const)('keeps the %s Source output at translucent edges', async op => {

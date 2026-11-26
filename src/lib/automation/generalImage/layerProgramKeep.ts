@@ -15,7 +15,7 @@ import {
   type GeneralImageRetainedMaskedAdjustment,
   type GeneralImageRetainedOperationRaster,
 } from './operationPlanRunner';
-import { copyLayerEdgeReplay } from './layerProgramTypes';
+import { copyLayerEdgeReplay } from './matteEdge';
 import { encodeGeneralImagePixels } from './pixels';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 

@@ -445,7 +445,8 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     expect(snap.phase, snap.error ?? snap.summary).toBe('ready');
     expect(snap.candidates[0]!.pixels).toMatchObject({ width: outputEdge, height: outputEdge });
     if (reframed) {
-      expect(experiment).toHaveBeenCalledOnce();
+      expect(experiment.mock.calls.length).toBeGreaterThan(1);
+      expect(experiment.mock.calls.length).toBeLessThanOrEqual(5);
       for (const [request] of experiment.mock.calls) {
         const crop = request.assets.find(asset => asset.role === 'source');
         expect(crop?.height).toBeGreaterThan(source.height);

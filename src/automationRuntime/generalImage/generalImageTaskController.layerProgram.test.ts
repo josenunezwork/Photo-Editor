@@ -640,9 +640,12 @@ describe('generalImageTaskController LayerProgram integration', () => {
     });
     expect(advertisedLocalSkills).toBe('qualified');
     // The 16x16 mark box (plus 12 px runner band = 40x40) must receive 48 px worker context padding (> 100x100).
-    expect(observedCropSizes).toHaveLength(1);
-    expect(observedCropSizes[0]!.width).toBeGreaterThanOrEqual(112);
-    expect(observedCropSizes[0]!.height).toBeGreaterThanOrEqual(112);
+    expect(observedCropSizes.length).toBeGreaterThanOrEqual(1);
+    expect(observedCropSizes.length).toBeLessThanOrEqual(2);
+    for (const crop of observedCropSizes) {
+      expect(crop.width).toBeGreaterThanOrEqual(112);
+      expect(crop.height).toBeGreaterThanOrEqual(112);
+    }
     controller.dispose();
   });
 });

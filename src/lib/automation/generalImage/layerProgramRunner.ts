@@ -10,7 +10,7 @@ import { planGeneralImageFrame, renderGeneralImageFrame, unwarpGeneralImageFrame
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
-import { copyLayerEdgeReplay } from './layerProgramTypes';
+import { copyLayerEdgeReplay } from './matteEdge';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,

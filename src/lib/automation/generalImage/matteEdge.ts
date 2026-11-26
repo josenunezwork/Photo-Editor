@@ -178,6 +178,17 @@ export function compositeMatteEdge(
   }
 }
 
+export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
+  if (replay.kind === 'background') return { ...replay, source: structuredClone(replay.source) };
+  return {
+    ...replay,
+    matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },
+    patch: { ...replay.patch, data: replay.patch.data.slice() },
+    ...(replay.fallback ? { fallback: { ...replay.fallback, data: replay.fallback.data.slice() } } : {}),
+    ...(replay.solverAlpha ? { solverAlpha: replay.solverAlpha.slice() } : {}),
+  };
+}
+
 /** Refits the edge against the native photo before admitting any retained Source pixels into the band. */
 export function replayNativeMatteEdge(
   original: Raster,

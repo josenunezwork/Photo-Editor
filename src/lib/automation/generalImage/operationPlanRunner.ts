@@ -144,10 +144,11 @@ export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageM
   const scaleY = step.sourceSize.height / current.height;
   const mapX = (x: number) => (nativeRoi.x + x + 0.5) * scaleX - workingRoi.x - 0.5;
   const mapY = (y: number) => (nativeRoi.y + y + 0.5) * scaleY - workingRoi.y - 0.5;
-  if (replay && workingAlpha && fitAlpha) {
+  const openEdge = replay?.kind === 'edge' && replay.matte.edge === 'open' && !permission;
+  if ((replay?.kind === 'background' || openEdge) && workingAlpha && fitAlpha) {
     nativeAlpha = fitAlpha.slice();
     const { width, height } = workingRoi;
-    const bounded = permission || (replay.kind === 'edge' ? replay.matte.edge === 'bounded' : replay.bounded);
+    const bounded = permission || (replay.kind === 'background' && replay.bounded);
     for (let y = 0; y < nativeRoi.height; y += 1) {
       const sy = Math.max(0, Math.min(height - 1, mapY(y)));
       const y0 = Math.floor(sy), y1 = Math.min(y0 + 1, height - 1), fy = sy - y0;
@@ -188,7 +189,7 @@ export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageM
     detail: step.detail,
     inwardFeatherPx: step.featherPx,
   }).raster;
-  if (replay?.kind === 'edge' && fitAlpha && nativeAlpha && nativeBand && !permission) {
+  if (openEdge && fitAlpha && nativeAlpha && nativeBand) {
     replayNativeMatteEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
   }
   return result;
