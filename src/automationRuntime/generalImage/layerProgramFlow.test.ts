@@ -11,7 +11,7 @@ import type {
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
-import { runDeviceDonorInpaint, runSource, runSourceWithContext } from '@/lib/automation/generalImage/sources';
+import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
 
@@ -82,6 +82,95 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each([true, false])('recovers a refused removal Source and keeps independent edits (fill available: %s)', async fillAvailable => {
+    const source = paintBox(makeSolidRaster(64, 64, 210, 210, 210), 40, 40, 54, 54, 230, 20, 25);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 40, 40, 54, 54) }, {
+      1: makeBoxMask(64, 64, 6, 6, 25, 25),
+      2: makeBoxMask(64, 64, 40, 40, 54, 54),
+    });
+    const existingProgram: LayerProgram = {
+      programId: 'refused-source',
+      sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0,
+      intent: [
+        { id: 'i-remove', say: 'Remove the badge.', layerId: 'remove' },
+        { id: 'i-backdrop', say: 'Colour the backdrop.', layerId: 'backdrop' },
+      ],
+      queries: [],
+      pre: [
+        { id: 'remove', kind: 'patch', where: { pick: 2 }, source: { inpaint: 'lama' }, detail: 'preserve-hf' },
+        { id: 'backdrop', kind: 'patch', where: { pick: 1 }, source: { fill: [250, 250, 250] }, detail: 'none' },
+      ],
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+    const propose = vi.fn(async () => ({
+      kind: 'layer-program-cannot-meet', layerId: 'remove',
+      reason: 'Removal unavailable.', deliverBestDraft: false, summary: 'Removal unavailable.',
+    }));
+    const outcome = await runLayerProgramFlow({
+      programId: existingProgram.programId, sourceSha256: existingProgram.sourceSha256,
+      existingProgram, workingSource: source, scene: { ...baseScene, markRemoval: true }, atlas,
+      pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      competitionConfig: { maxCandidates: 2 },
+      groundQuery: okGroundQuery, propose,
+      runSource: (source, ...args) => {
+        if ('inpaint' in source) throw new SourceUnavailableError(`inpaint:${source.inpaint}`, 'Inpaint unavailable.');
+        if ('op' in source) throw new SourceUnavailableError(`op:${source.op}`, 'Mark removal unavailable.');
+        if ('fill' in source && source.fill === 'match-ring' && !fillAvailable) {
+          throw new SourceUnavailableError('fill:match-ring', 'Surround fill unavailable.');
+        }
+        return runSource(source, ...args);
+      },
+      review: async () => ({ state: 'clean', doubts: [] }),
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') throw new Error('Expected a rendered draft.');
+    expect(outcome.execution.raster.data[(10 * 64 + 10) * 4]).toBe(250);
+    if (fillAvailable) {
+      expect(propose).not.toHaveBeenCalled();
+      expect(outcome.program.pre[0]).toMatchObject({ source: { fill: 'match-ring' }, detail: 'none' });
+    } else {
+      expect(outcome.program.pre.map(layer => layer.id)).toEqual(['backdrop']);
+      expect(outcome.verdict).toMatchObject({ state: 'look', doubts: [{ layerId: 'remove', gating: false }] });
+    }
+  });
+
+  it('reuses the visual finding when a real host repair renders identical pixels', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 210, 210, 210), 40, 40, 54, 54, 230, 20, 25);
+    const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 40, 40, 54, 54) });
+    const existingProgram: LayerProgram = {
+      programId: 'identical-repair', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'i-remove', say: 'Remove the badge.', layerId: 'remove' }], queries: [],
+      pre: [{ id: 'remove', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null, post: [], attempts: [],
+    };
+    const review = vi.fn(async (): Promise<Verdict> => ({
+      state: 'look', doubts: [{
+        layerId: 'remove', primitive: 'protected-detail', about: 'what', box: null, from: 'review',
+        gating: true, note: 'The badge border has a visible artifact.',
+      }],
+    }));
+    const outcome = await runLayerProgramFlow({
+      programId: existingProgram.programId, sourceSha256: existingProgram.sourceSha256,
+      existingProgram, workingSource: source, scene: { ...baseScene, inpaintDonorAvailable: false, inpaintLamaAvailable: false }, atlas,
+      pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      groundQuery: okGroundQuery, runSource, review,
+      propose: async () => ({
+        kind: 'layer-program-cannot-meet', layerId: 'remove', reason: 'Border unresolved.',
+        deliverBestDraft: true, summary: 'Border unresolved.',
+      }),
+    });
+    expect(outcome.status).toBe('cannot-meet');
+    expect(review).toHaveBeenCalledTimes(1);
+    if (outcome.status !== 'cannot-meet') throw new Error('Expected a partial draft.');
+    expect(outcome.deliverBestDraft).toBe(true);
+    expect(outcome.program?.attempts.some(attempt => attempt.rung === 'host:adjust-matte:protect-ring')).toBe(true);
+  });
+
   it('delivers keepable draft on arrival before async Review completes and fences late review by steerEpoch', async () => {
     const truth = makeSolidRaster(64, 64, 240, 240, 240);
     const source = paintBox(truth, 46, 46, 60, 60, 220, 30, 30);
