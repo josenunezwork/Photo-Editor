@@ -9,11 +9,21 @@ import { sameFrameSize } from './framing';
 import type {
   MatteGrid,
   PartAtlas,
+  PartAtlasPartMeta,
+  PartGridCell,
+  PartGridIndex,
   PartId,
   PartQuery,
   PartRef,
   PixelRect,
 } from './layerProgramTypes';
+import {
+  buildRegularGridIndex,
+  confirmGroundingCandidates,
+  detectProductStructuralGrid,
+  parseGroundingAttributes,
+  type GroundingCandidateInput,
+} from './groundingConfirmation';
 import { framingProductMatte, separateFramingCastShadow } from './localFrameSubject';
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
 import { computeHolesOf, computeRing } from './matteExpr';
@@ -28,6 +38,7 @@ import {
   SCENE_MODEL_VERSION,
   type BuildSceneModelInput,
   type NumberedScenePart,
+  type PartGroundingContext,
   type PartGroundingResult,
   type SceneGeometry,
   type SceneModel,
@@ -508,6 +519,9 @@ class SceneModelImpl implements SceneModel {
   private readonly nativeSize: Size;
   private readonly workingSize: Size;
   private readonly parts = new Map<ScenePartName, ScenePart>();
+  private readonly gridCellParts = new Map<ScenePartName, ScenePart>();
+  private readonly grids = new Map<string, PartGridIndex>();
+  private readonly partGridCoords = new Map<ScenePartName, Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>>();
   private readonly nameToPick = new Map<ScenePartName, number>();
   private readonly pickToName = new Map<number, ScenePartName>();
   private nextPick = 1;
@@ -533,6 +547,8 @@ class SceneModelImpl implements SceneModel {
     readonly source: RgbaImage;
     readonly nativeSize: Size;
     readonly parts: readonly ScenePart[];
+    readonly structuralGridParts?: readonly ScenePart[];
+    readonly structuralGrid?: PartGridIndex | null;
     readonly cornerRepairs: Map<OperationCorner, GeneralImageCornerRepair>;
     readonly frameFacts: LocalPhotoFrameFacts | null;
     readonly replacementLogo: GeneralImagePixels | null;
@@ -551,6 +567,13 @@ class SceneModelImpl implements SceneModel {
       this.parts.set(part.name, part);
       this.assignPick(part.name);
     }
+    if (init.structuralGridParts && init.structuralGrid) {
+      for (const cellPart of init.structuralGridParts) {
+        this.gridCellParts.set(cellPart.name, cellPart);
+        if (cellPart.grid) this.partGridCoords.set(cellPart.name, cellPart.grid);
+      }
+      this.grids.set(init.structuralGrid.gridId, init.structuralGrid);
+    }
     this.cornerRepairs = init.cornerRepairs;
     this.frameFacts = init.frameFacts;
     this.replacementLogo = init.replacementLogo;
@@ -559,6 +582,7 @@ class SceneModelImpl implements SceneModel {
     this._relations = init.relations;
     this._tier0ElapsedMs = init.tier0ElapsedMs;
     this.tools = init.tools ?? {};
+    this.refreshRegisteredPartGrids();
   }
 
   private assignPick(name: ScenePartName): number {
@@ -598,8 +622,79 @@ class SceneModelImpl implements SceneModel {
     return Object.freeze(entries);
   }
 
+  listGrids(): readonly PartGridIndex[] {
+    return Object.freeze([...this.grids.values()]);
+  }
+
+  getGridCell(row: number, col: number, gridId?: string): PartGridCell | null {
+    if (!Number.isSafeInteger(row) || !Number.isSafeInteger(col) || row < 1 || col < 1) return null;
+    if (gridId) {
+      const grid = this.grids.get(gridId);
+      return grid?.cells.find(cell => cell.row === row && cell.col === col) ?? null;
+    }
+    for (const grid of this.grids.values()) {
+      const found = grid.cells.find(cell => cell.row === row && cell.col === col);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  private refreshRegisteredPartGrids(): void {
+    // Preserve Tier-0 structural grid; rebuild dynamic grids from registered multi-instance parts.
+    const structural = this.grids.get('product-grid');
+    this.grids.clear();
+    this.partGridCoords.clear();
+    if (structural) {
+      this.grids.set(structural.gridId, structural);
+      for (const cell of structural.cells) {
+        this.partGridCoords.set(cell.partId, Object.freeze({
+          gridId: structural.gridId,
+          row: cell.row,
+          col: cell.col,
+          rows: structural.rows,
+          cols: structural.cols,
+        }));
+      }
+    }
+    const groups = new Map<string, ScenePart[]>();
+    for (const part of this.parts.values()) {
+      if (part.unreliable) continue;
+      if (part.kind === 'backdrop' || part.kind === 'product' || part.kind === 'cast-shadow'
+        || part.kind === 'contact-shadow' || part.kind === 'floor' || part.kind === 'wall') continue;
+      if (part.name === 'glass-pane:bank') continue;
+      const groupKey = part.parentName ? `${part.kind}:${part.parentName}` : part.kind;
+      const list = groups.get(groupKey) ?? [];
+      list.push(part);
+      groups.set(groupKey, list);
+    }
+    for (const [groupKey, groupParts] of groups) {
+      if (groupParts.length < 2) continue;
+      const built = buildRegularGridIndex(
+        groupParts.map(p => ({
+          partId: p.name,
+          ...(this.nameToPick.has(p.name) ? { pick: this.nameToPick.get(p.name)! } : {}),
+          kind: p.kind,
+          box: p.bounds.normalized,
+          confidence: p.confidence,
+        })),
+        { gridId: `grid:${groupKey}`, kind: groupParts[0]!.kind },
+      );
+      if (!built) continue;
+      this.grids.set(built.gridId, built);
+      for (const cell of built.cells) {
+        this.partGridCoords.set(cell.partId, Object.freeze({
+          gridId: built.gridId,
+          row: cell.row,
+          col: cell.col,
+          rows: built.rows,
+          cols: built.cols,
+        }));
+      }
+    }
+  }
+
   getPart(name: ScenePartName): ScenePart | null {
-    return this.parts.get(name) ?? null;
+    return this.parts.get(name) ?? this.gridCellParts.get(name) ?? null;
   }
 
   getPartByPick(pick: number): ScenePart | null {
@@ -660,6 +755,7 @@ class SceneModelImpl implements SceneModel {
     this.parts.set(part.name, part);
     this.assignPick(part.name);
     this.enforceMaskBudget(part.name);
+    this.refreshRegisteredPartGrids();
     this.invalidateCachesAndRefreshRelations();
     return part;
   }
@@ -1046,9 +1142,50 @@ class SceneModelImpl implements SceneModel {
   }
 
   private resolvePartByRef(ref: ScenePartName | PartRef): ScenePart | null {
-    if (typeof ref === 'string') return this.parts.get(ref) ?? null;
+    if (typeof ref === 'string') return this.parts.get(ref) ?? this.gridCellParts.get(ref) ?? null;
     if ('pick' in ref) return this.getPartByPick(ref.pick);
-    return this.parts.get(ref.part) ?? null;
+    return this.parts.get(ref.part) ?? this.gridCellParts.get(ref.part) ?? null;
+  }
+
+  private partToAtlasMeta(part: ScenePart): PartAtlasPartMeta {
+    const pick = this.nameToPick.get(part.name);
+    const grid = part.grid ?? this.partGridCoords.get(part.name);
+    return Object.freeze({
+      id: part.name,
+      ...(pick !== undefined ? { pick } : {}),
+      kind: part.kind,
+      label: part.label,
+      box: part.bounds.normalized,
+      coverage: part.coverage,
+      dominantRgb: part.surface.dominantRgb,
+      meanLuma: part.surface.meanLuma,
+      isNeutral: part.surface.isNeutral,
+      reliable: !part.unreliable,
+      ...(grid ? { grid } : {}),
+    });
+  }
+
+  private partToGroundingCandidate(
+    part: ScenePart,
+    overrides?: { readonly nearOverlap?: number; readonly nearIoU?: number; readonly confidence?: number },
+  ): GroundingCandidateInput {
+    const pick = this.nameToPick.get(part.name);
+    const grid = part.grid ?? this.partGridCoords.get(part.name);
+    return Object.freeze({
+      partId: part.name,
+      ...(pick !== undefined ? { pick } : {}),
+      kind: part.kind,
+      label: part.label,
+      box: part.bounds.normalized,
+      coverage: part.coverage,
+      dominantRgb: part.surface.dominantRgb,
+      meanLuma: part.surface.meanLuma,
+      isNeutral: part.surface.isNeutral,
+      confidence: overrides?.confidence ?? part.confidence,
+      ...(overrides?.nearOverlap !== undefined ? { nearOverlap: overrides.nearOverlap } : {}),
+      ...(overrides?.nearIoU !== undefined ? { nearIoU: overrides.nearIoU } : {}),
+      ...(grid ? { grid } : {}),
+    });
   }
 
   private boxOverlapFraction(mask: Uint8Array, box: ScenePixelBox): number {
@@ -1178,13 +1315,15 @@ class SceneModelImpl implements SceneModel {
   }
 
   /**
-   * Grounds a `LayerProgram` `PartQuery` on the device or paired local worker.
+   * Grounds a `LayerProgram` `PartQuery` on the device or paired local worker, confirming every
+   * resolved matte against stated attributes (grid row/column, ordinal, position, colour, size, count).
    * `near` is used strictly as a detector seed; no path rasterises a rectangle as a mask.
    */
   async groundPartQuery(
     id: PartId,
     query: PartQuery,
     signal?: AbortSignal,
+    context?: PartGroundingContext,
   ): Promise<PartGroundingResult> {
     const activeSignal = signal ?? new AbortController().signal;
 
@@ -1359,6 +1498,25 @@ class SceneModelImpl implements SceneModel {
         }
         const withinMask = withinPart ? withinPart.mask.resolveWorkingMask() : null;
         const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
+        const attributes = parseGroundingAttributes({
+          noun: query.noun,
+          intent: context?.intent,
+          goal: context?.goal,
+          count: query.count,
+        });
+        const hasMeasurableAttr = attributes.row !== null
+          || attributes.rowFromBottom !== null
+          || attributes.rowBand !== null
+          || attributes.col !== null
+          || attributes.colFromRight !== null
+          || attributes.colBand !== null
+          || attributes.ordinal !== null
+          || attributes.corner !== null
+          || attributes.horizontal !== null
+          || attributes.vertical !== null
+          || attributes.colour !== null
+          || attributes.size !== null
+          || attributes.exactCount !== null;
 
         // 0. Glass-pane bank queries route through the lattice counter when attached.
         if (this.tools.countGlassPanes && /\b(?:glass|window)\s*panes?\b|\bglass\s+doors?\b|\bpanes?\b/i.test(query.noun)) {
@@ -1366,62 +1524,107 @@ class SceneModelImpl implements SceneModel {
           if (paneParts.length > 0) {
             const bank = paneParts.find(p => p.name === 'glass-pane:bank');
             const singles = paneParts.filter(p => p.name !== 'glass-pane:bank');
-            const candidates = (query.count === 'all' && bank ? [bank] : singles.length > 0 ? singles : paneParts)
+            const useBankDirectly = query.count === 'all' && !hasMeasurableAttr && bank !== undefined;
+            const sourceParts = useBankDirectly ? [bank] : (singles.length > 0 ? singles : paneParts);
+            const prepared = sourceParts
               .map(part => {
                 const raw = part.mask.resolveWorkingMask();
                 const alpha = withinMask ? Uint8Array.from(raw, (v, i) => Math.min(v, withinMask[i]!)) : raw.slice();
                 let count = 0;
                 for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128) count++;
                 const nearOverlap = nearBox ? this.boxOverlapFraction(alpha, nearBox) : 0;
-                return { part, alpha, count, nearOverlap };
+                const nearIoU = nearBox ? this.maskBoxIoU(alpha, nearBox) : 0;
+                return { part, alpha, count, nearOverlap, nearIoU };
               })
-              .filter(entry => entry.count >= 4 && (!nearBox || entry.nearOverlap >= 0.05))
-              .sort((a, b) => (nearBox ? (b.nearOverlap - a.nearOverlap) : 0) || (b.part.confidence - a.part.confidence));
-            if (candidates.length > 0) {
-              if (query.count === 'one' && candidates.length > 1) {
-                const top = candidates[0]!;
-                const second = candidates[1]!;
-                if (!(nearBox !== null && top.nearOverlap > second.nearOverlap + 0.25)) {
+              .filter(entry => entry.count >= 4 && (!nearBox || hasMeasurableAttr || entry.nearOverlap >= 0.05 || entry.nearIoU >= 0.05));
+            if (prepared.length > 0) {
+              const candInputs = prepared.map(entry =>
+                this.partToGroundingCandidate(entry.part, { nearOverlap: entry.nearOverlap, nearIoU: entry.nearIoU }),
+              );
+              const paneGrid = buildRegularGridIndex(
+                candInputs.map(c => ({ partId: c.partId, ...(c.pick !== undefined ? { pick: c.pick } : {}), kind: c.kind, box: c.box, confidence: c.confidence })),
+                { gridId: 'grid:glass-pane', kind: 'glass-pane' },
+              );
+              const decision = confirmGroundingCandidates({
+                candidates: candInputs,
+                attributes,
+                grid: paneGrid,
+                near: query.near ?? null,
+              });
+              if (decision.status === 'mismatch') {
+                return Object.freeze({ status: 'missing', reason: decision.reason, disagreements: decision.disagreements });
+              }
+              if (decision.status === 'ambiguous') {
+                const ambParts = decision.candidates
+                  .map(c => prepared.find(p => p.part.name === c.partId)?.part)
+                  .filter((p): p is ScenePart => p !== undefined)
+                  .slice(0, 6);
+                return Object.freeze({
+                  status: 'ambiguous',
+                  candidates: Object.freeze(ambParts),
+                  reason: decision.reason,
+                  disagreements: decision.disagreements,
+                });
+              }
+              const picked = decision.selected
+                .map(sel => prepared.find(p => p.part.name === sel.partId))
+                .filter((e): e is (typeof prepared)[number] => e !== undefined);
+              if (picked.length > 0) {
+                const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
+                for (const entry of picked) {
+                  for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
+                }
+                const bound = this.makePartFromWorkingAlpha({
+                  name: id,
+                  kind: 'glass-pane',
+                  label: query.noun,
+                  tier: 1,
+                  alpha: union,
+                  confidence: Math.min(...picked.map(p => p.part.confidence)),
+                  scoreKind: picked[0]!.part.scoreKind,
+                  provenance: 'tier1-pane-lattice',
+                  ...(withinPart ? { parentName: withinPart.name } : {}),
+                });
+                if (bound) {
                   return Object.freeze({
-                    status: 'ambiguous',
-                    candidates: Object.freeze(candidates.slice(0, 4).map(c => c.part)),
-                    reason: `Multiple glass panes matched "${query.noun}".`,
+                    status: 'resolved',
+                    parts: Object.freeze([this.registerPart(bound)]),
+                    decidedOnDevice: decision.decidedOnDevice,
+                    checkedAttributes: decision.checkedAttributes,
                   });
                 }
               }
-              const picked = query.count === 'one' ? candidates.slice(0, 1) : candidates;
-              const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
-              for (const entry of picked) {
-                for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
-              }
-              const bound = this.makePartFromWorkingAlpha({
-                name: id,
-                kind: 'glass-pane',
-                label: query.noun,
-                tier: 1,
-                alpha: union,
-                confidence: Math.min(...picked.map(p => p.part.confidence)),
-                scoreKind: picked[0]!.part.scoreKind,
-                provenance: 'tier1-pane-lattice',
-                ...(withinPart ? { parentName: withinPart.name } : {}),
-              });
-              if (bound) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(bound)]) });
             }
           }
         }
 
         // 1. Prefer SAM text segmentation when a paired segmenter is attached.
         if (this.tools.segmentText) {
-          const rawMasks = await this.tools.segmentText(query.noun, activeSignal).catch(() => null);
+          let rawMasks = await this.tools.segmentText(query.noun, activeSignal).catch(() => null);
+          const strippedNoun = attributes.baseNoun;
+          const canRetryBaseNoun = Boolean(strippedNoun)
+            && strippedNoun.toLowerCase() !== query.noun.trim().toLowerCase()
+            && hasMeasurableAttr;
+          if (canRetryBaseNoun && (!rawMasks || rawMasks.length <= 1)) {
+            const baseMasks = await this.tools.segmentText(strippedNoun, activeSignal).catch(() => null);
+            if (baseMasks && baseMasks.length > (rawMasks?.length ?? 0)) {
+              rawMasks = baseMasks;
+            }
+          }
           if (rawMasks && rawMasks.length > 0) {
             const scored: {
+              readonly tempId: string;
               readonly alpha: Uint8Array;
               readonly raw: (typeof rawMasks)[number];
               readonly score: number;
               readonly nearOverlap: number;
               readonly nearIoU: number;
+              readonly bounds: ScenePart['bounds'];
+              readonly surface: SceneSurfaceDescriptor;
+              readonly coverage: number;
             }[] = [];
-            for (const raw of rawMasks) {
+            for (let idx = 0; idx < rawMasks.length; idx += 1) {
+              const raw = rawMasks[idx]!;
               if (raw.unreliable || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
               const base = raw.width === this.workingSize.width && raw.height === this.workingSize.height
                 ? raw.alpha.slice()
@@ -1437,27 +1640,79 @@ class SceneModelImpl implements SceneModel {
                 for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
               }
               if (pixels < 4) continue;
+              const pixBox = maskBoundingBox(base, this.workingSize.width, this.workingSize.height, 128);
+              if (!pixBox) continue;
               const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
               const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
-              if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
-              scored.push({ alpha: base, raw, score: raw.score, nearOverlap, nearIoU });
+              // Preserve all candidates when measurable attributes (grid/ordinal/colour/position/size) are stated
+              // so a rough or off-target near box never hides the attribute-confirmed candidate or breaks grid indexing.
+              if (nearBox && !hasMeasurableAttr && nearOverlap < 0.05 && nearIoU < 0.05) continue;
+              const bounds = buildScenePartBounds(pixBox, this.workingSize, this.nativeSize);
+              const surface = analyzePartSurface(this.source, base, pixBox);
+              scored.push({
+                tempId: `${id}:cand:${idx}`,
+                alpha: base,
+                raw,
+                score: raw.score,
+                nearOverlap,
+                nearIoU,
+                bounds,
+                surface,
+                coverage: maskCoverage(base),
+              });
             }
             if (scored.length > 0) {
               scored.sort((a, b) =>
-                (nearBox ? ((b.nearIoU + b.nearOverlap) - (a.nearIoU + a.nearOverlap)) : 0)
+                (nearBox && !hasMeasurableAttr ? ((b.nearIoU + b.nearOverlap) - (a.nearIoU + a.nearOverlap)) : 0)
                 || (b.score - a.score));
 
-              // When a `near` seed box is given for `count === 'one'` and the text mask is either ambiguous
-              // or much larger than the box (e.g. whole locker bank when pointing to one door), ask the
-              // segmenter with the box first before falling back to a Point call.
+              const samGrid = scored.length >= 2
+                ? buildRegularGridIndex(
+                    scored.map(s => ({
+                      partId: s.tempId,
+                      kind: withinPart ? 'product-subpart' : 'custom',
+                      box: s.bounds.normalized,
+                      confidence: s.score,
+                    })),
+                    { gridId: `grid:${id}`, kind: withinPart ? 'product-subpart' : 'custom' },
+                  )
+                : null;
+              const samCellById = new Map<string, PartGridCell>();
+              if (samGrid) {
+                for (const cell of samGrid.cells) samCellById.set(cell.partId, cell);
+              }
+              const candInputs: GroundingCandidateInput[] = scored.map(entry => {
+                const cell = samCellById.get(entry.tempId);
+                return Object.freeze({
+                  partId: entry.tempId,
+                  kind: withinPart ? 'product-subpart' : 'custom',
+                  label: cell
+                    ? `${attributes.baseNoun || query.noun} (row ${cell.row}, col ${cell.col})`
+                    : (entry.raw.label ?? query.noun),
+                  box: entry.bounds.normalized,
+                  coverage: entry.coverage,
+                  dominantRgb: entry.surface.dominantRgb,
+                  meanLuma: entry.surface.meanLuma,
+                  isNeutral: entry.surface.isNeutral,
+                  confidence: entry.score,
+                  nearOverlap: entry.nearOverlap,
+                  nearIoU: entry.nearIoU,
+                  ...(cell && samGrid
+                    ? { grid: Object.freeze({ gridId: samGrid.gridId, row: cell.row, col: cell.col, rows: samGrid.rows, cols: samGrid.cols }) }
+                    : {}),
+                });
+              });
+
+              // When a `near` seed box is given for `count === 'one'` with no distinguishing measurable attributes
+              // (or when a single text mask spills far beyond `near`), ask the segmenter with the box first.
               if (query.count === 'one' && query.near && nearBox) {
                 const top = scored[0]!;
                 const second = scored[1];
                 const topSpillsBeyondNear = top.nearIoU < 0.35 && top.nearOverlap < 0.55;
-                const multiAmbiguous = second !== undefined
+                const multiAmbiguous = !hasMeasurableAttr && second !== undefined
                   && !(top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25)
                   && !(top.score > second.score + 0.08);
-                if ((multiAmbiguous || topSpillsBeyondNear) && this.tools.segmentBox) {
+                if ((multiAmbiguous || (topSpillsBeyondNear && (!hasMeasurableAttr || scored.length === 1))) && this.tools.segmentBox) {
                   const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
                   if (boxResolved) {
                     const matchedByBox = scored
@@ -1471,38 +1726,88 @@ class SceneModelImpl implements SceneModel {
                     const chosenAlpha = useTextCandidate ? bestTextMatch.entry.alpha : boxResolved.alpha;
                     const chosenScore = useTextCandidate ? bestTextMatch.entry.score : boxResolved.score;
                     const chosenScoreKind = useTextCandidate ? bestTextMatch.entry.raw.scoreKind : boxResolved.scoreKind;
-                    if (useTextCandidate || this.boxOverlapFraction(boxResolved.alpha, nearBox) >= 0.2) {
-                      const part = this.makePartFromWorkingAlpha({
-                        name: id,
-                        kind: withinPart ? 'product-subpart' : 'custom',
-                        label: query.noun,
-                        tier: 1,
-                        alpha: chosenAlpha,
-                        confidence: chosenScore,
-                        scoreKind: chosenScoreKind,
-                        provenance: 'tier1-sam',
-                        ...(withinPart ? { parentName: withinPart.name } : {}),
-                      });
-                      if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+                    const chosenBox = maskBoundingBox(chosenAlpha, this.workingSize.width, this.workingSize.height, 128);
+                    if (chosenBox && (useTextCandidate || this.boxOverlapFraction(boxResolved.alpha, nearBox) >= 0.2)) {
+                      const chosenBounds = buildScenePartBounds(chosenBox, this.workingSize, this.nativeSize);
+                      const chosenSurface = analyzePartSurface(this.source, chosenAlpha, chosenBox);
+                      const singleCheck = hasMeasurableAttr
+                        ? confirmGroundingCandidates({
+                            candidates: [{
+                              partId: id,
+                              kind: withinPart ? 'product-subpart' : 'custom',
+                              label: query.noun,
+                              box: chosenBounds.normalized,
+                              coverage: maskCoverage(chosenAlpha),
+                              dominantRgb: chosenSurface.dominantRgb,
+                              meanLuma: chosenSurface.meanLuma,
+                              isNeutral: chosenSurface.isNeutral,
+                              confidence: chosenScore,
+                            }],
+                            attributes,
+                            near: query.near,
+                          })
+                        : null;
+                      if (!singleCheck || singleCheck.status === 'resolved') {
+                        const part = this.makePartFromWorkingAlpha({
+                          name: id,
+                          kind: withinPart ? 'product-subpart' : 'custom',
+                          label: query.noun,
+                          tier: 1,
+                          alpha: chosenAlpha,
+                          confidence: chosenScore,
+                          scoreKind: chosenScoreKind,
+                          provenance: 'tier1-sam',
+                          ...(withinPart ? { parentName: withinPart.name } : {}),
+                        });
+                        if (part) {
+                          return Object.freeze({
+                            status: 'resolved',
+                            parts: Object.freeze([this.registerPart(part)]),
+                            decidedOnDevice: true,
+                            checkedAttributes: attributes.checkedAttributes,
+                          });
+                        }
+                      }
                     }
                   }
                 }
               }
 
-              if (query.count === 'one' && scored.length > 1) {
+              // Confirm candidates on device using measurable attributes (grid row/col, ordinal, position, colour, size, count).
+              const decision = confirmGroundingCandidates({
+                candidates: candInputs,
+                attributes,
+                grid: samGrid,
+                near: query.near ?? null,
+              });
+
+              if (decision.status === 'mismatch') {
+                // If only a single whole-bank mask came back and a Tier-0/indexed regular grid exists for a grid noun,
+                // fall through to step 4's structural grid index instead of failing prematurely.
+                const canFallBackToIndexedGrid = scored.length === 1 && attributes.gridTargetNoun && this.grids.size > 0;
+                if (!canFallBackToIndexedGrid) {
+                  return Object.freeze({
+                    status: 'missing',
+                    reason: decision.reason,
+                    disagreements: decision.disagreements,
+                  });
+                }
+              } else if (decision.status === 'ambiguous') {
+                // When no measurable attributes were stated, preserve high-margin confidence separation (> 0.08)
+                // only when candidates are not symmetric grid cells of equal kind.
                 const top = scored[0]!;
-                const second = scored[1]!;
-                const disambiguatedByNear = nearBox !== null
-                  && (top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25);
-                const disambiguatedByScore = top.score > second.score + 0.08;
-                if (!disambiguatedByNear && !disambiguatedByScore) {
+                const second = scored[1];
+                const highConfidenceMargin = !hasMeasurableAttr && !samGrid && second !== undefined && top.score > second.score + 0.08;
+                if (!highConfidenceMargin) {
                   const candParts: ScenePart[] = [];
-                  for (let i = 0; i < Math.min(scored.length, 4); i++) {
-                    const entry = scored[i]!;
+                  for (let i = 0; i < Math.min(decision.candidates.length, 6); i += 1) {
+                    const c = decision.candidates[i]!;
+                    const entry = scored.find(s => s.tempId === c.partId);
+                    if (!entry) continue;
                     const cand = this.makePartFromWorkingAlpha({
                       name: `${id}:cand:${i}`,
                       kind: 'product-subpart',
-                      label: entry.raw.label ?? `${query.noun} (${i + 1})`,
+                      label: c.label,
                       tier: 1,
                       alpha: entry.alpha,
                       confidence: entry.score,
@@ -1510,55 +1815,101 @@ class SceneModelImpl implements SceneModel {
                       provenance: 'tier1-sam',
                       ...(withinPart ? { parentName: withinPart.name } : {}),
                     });
-                    if (cand) candParts.push(this.registerPart(cand));
+                    if (cand) {
+                      const withGrid = c.grid ? Object.freeze({ ...cand, grid: c.grid }) : cand;
+                      candParts.push(this.registerPart(withGrid));
+                    }
                   }
                   if (candParts.length > 1) {
                     return Object.freeze({
                       status: 'ambiguous',
                       candidates: Object.freeze(candParts),
-                      reason: `Multiple "${query.noun}" candidates matched with similar confidence.`,
+                      reason: decision.reason,
+                      disagreements: decision.disagreements,
                     });
                   }
                 }
               }
 
-              const selected = query.count === 'one' ? scored.slice(0, 1) : scored.slice(0, 8);
-              const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
-              for (const entry of selected) {
-                for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
-              }
-              const registered: ScenePart[] = [];
-              const primary = this.makePartFromWorkingAlpha({
-                name: id,
-                kind: withinPart ? 'product-subpart' : 'custom',
-                label: query.noun,
-                tier: 1,
-                alpha: union,
-                confidence: Math.min(...selected.map(s => s.score)),
-                scoreKind: selected[0]!.raw.scoreKind,
-                provenance: 'tier1-sam',
-                ...(withinPart ? { parentName: withinPart.name } : {}),
-              });
-              if (primary) registered.push(this.registerPart(primary));
-              if (query.count === 'all' && selected.length > 1) {
-                for (let i = 0; i < selected.length; i++) {
-                  const entry = selected[i]!;
-                  const inst = this.makePartFromWorkingAlpha({
-                    name: `${id}:${i}`,
+              if (decision.status === 'resolved' || (decision.status === 'ambiguous' && !hasMeasurableAttr && !samGrid)) {
+                const chosenIds = decision.status === 'resolved'
+                  ? new Set(decision.selected.map(s => s.partId))
+                  : new Set([scored[0]!.tempId]);
+                const selected = scored.filter(s => chosenIds.has(s.tempId)).slice(0, query.count === 'one' && attributes.exactCount === null ? 1 : 8);
+                if (selected.length > 0) {
+                  const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
+                  for (const entry of selected) {
+                    for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
+                  }
+                  const registered: ScenePart[] = [];
+                  const primaryCell = selected.length === 1 ? samCellById.get(selected[0]!.tempId) : undefined;
+                  const primary = this.makePartFromWorkingAlpha({
+                    name: id,
                     kind: withinPart ? 'product-subpart' : 'custom',
-                    label: `${query.noun} ${i + 1}`,
+                    label: query.noun,
                     tier: 1,
-                    alpha: entry.alpha,
-                    confidence: entry.score,
-                    scoreKind: entry.raw.scoreKind,
+                    alpha: union,
+                    confidence: Math.min(...selected.map(s => s.score)),
+                    scoreKind: selected[0]!.raw.scoreKind,
                     provenance: 'tier1-sam',
-                    parentName: id,
+                    ...(withinPart ? { parentName: withinPart.name } : {}),
                   });
-                  if (inst) registered.push(this.registerPart(inst));
+                  if (primary) {
+                    const withGrid = primaryCell && samGrid
+                      ? Object.freeze({
+                          ...primary,
+                          grid: Object.freeze({
+                            gridId: samGrid.gridId,
+                            row: primaryCell.row,
+                            col: primaryCell.col,
+                            rows: samGrid.rows,
+                            cols: samGrid.cols,
+                          }),
+                        })
+                      : primary;
+                    registered.push(this.registerPart(withGrid));
+                  }
+                  if (query.count === 'all' && selected.length > 1) {
+                    for (let i = 0; i < selected.length; i++) {
+                      const entry = selected[i]!;
+                      const instCell = samCellById.get(entry.tempId);
+                      const inst = this.makePartFromWorkingAlpha({
+                        name: `${id}:${i}`,
+                        kind: withinPart ? 'product-subpart' : 'custom',
+                        label: instCell ? `${attributes.baseNoun || query.noun} (row ${instCell.row}, col ${instCell.col})` : `${query.noun} ${i + 1}`,
+                        tier: 1,
+                        alpha: entry.alpha,
+                        confidence: entry.score,
+                        scoreKind: entry.raw.scoreKind,
+                        provenance: 'tier1-sam',
+                        parentName: id,
+                      });
+                      if (inst) {
+                        const withGrid = instCell && samGrid
+                          ? Object.freeze({
+                              ...inst,
+                              grid: Object.freeze({
+                                gridId: samGrid.gridId,
+                                row: instCell.row,
+                                col: instCell.col,
+                                rows: samGrid.rows,
+                                cols: samGrid.cols,
+                              }),
+                            })
+                          : inst;
+                        registered.push(this.registerPart(withGrid));
+                      }
+                    }
+                  }
+                  if (registered.length > 0) {
+                    return Object.freeze({
+                      status: 'resolved',
+                      parts: Object.freeze(registered),
+                      decidedOnDevice: decision.status === 'resolved' ? decision.decidedOnDevice : true,
+                      checkedAttributes: attributes.checkedAttributes,
+                    });
+                  }
                 }
-              }
-              if (registered.length > 0) {
-                return Object.freeze({ status: 'resolved', parts: Object.freeze(registered) });
               }
             }
           }
@@ -1568,18 +1919,49 @@ class SceneModelImpl implements SceneModel {
         if (query.near && this.tools.segmentBox) {
           const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
           if (boxResolved) {
-            const part = this.makePartFromWorkingAlpha({
-              name: id,
-              kind: withinPart ? 'product-subpart' : 'custom',
-              label: query.noun,
-              tier: 1,
-              alpha: boxResolved.alpha,
-              confidence: boxResolved.score,
-              scoreKind: boxResolved.scoreKind,
-              provenance: 'tier1-sam',
-              ...(withinPart ? { parentName: withinPart.name } : {}),
-            });
-            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+            const boxPixel = maskBoundingBox(boxResolved.alpha, this.workingSize.width, this.workingSize.height, 128);
+            const boxBounds = boxPixel ? buildScenePartBounds(boxPixel, this.workingSize, this.nativeSize) : null;
+            const boxSurface = boxPixel ? analyzePartSurface(this.source, boxResolved.alpha, boxPixel) : null;
+            const boxCheck = hasMeasurableAttr && boxBounds && boxSurface
+              ? confirmGroundingCandidates({
+                  candidates: [{
+                    partId: id,
+                    kind: withinPart ? 'product-subpart' : 'custom',
+                    label: query.noun,
+                    box: boxBounds.normalized,
+                    coverage: maskCoverage(boxResolved.alpha),
+                    dominantRgb: boxSurface.dominantRgb,
+                    meanLuma: boxSurface.meanLuma,
+                    isNeutral: boxSurface.isNeutral,
+                    confidence: boxResolved.score,
+                  }],
+                  attributes,
+                  near: query.near,
+                })
+              : null;
+            if (!boxCheck || boxCheck.status === 'resolved') {
+              const part = this.makePartFromWorkingAlpha({
+                name: id,
+                kind: withinPart ? 'product-subpart' : 'custom',
+                label: query.noun,
+                tier: 1,
+                alpha: boxResolved.alpha,
+                confidence: boxResolved.score,
+                scoreKind: boxResolved.scoreKind,
+                provenance: 'tier1-sam',
+                ...(withinPart ? { parentName: withinPart.name } : {}),
+              });
+              if (part) {
+                return Object.freeze({
+                  status: 'resolved',
+                  parts: Object.freeze([this.registerPart(part)]),
+                  decidedOnDevice: true,
+                  checkedAttributes: attributes.checkedAttributes,
+                });
+              }
+            } else if (boxCheck.status === 'mismatch') {
+              return Object.freeze({ status: 'missing', reason: boxCheck.reason, disagreements: boxCheck.disagreements });
+            }
           }
         }
 
@@ -1616,7 +1998,7 @@ class SceneModelImpl implements SceneModel {
               alreadyGrown: true,
               ...(withinPart ? { parentName: withinPart.name } : {}),
             });
-            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]), decidedOnDevice: true });
           }
         }
 
@@ -1639,12 +2021,102 @@ class SceneModelImpl implements SceneModel {
               provenance: 'tier1-mark-stroke',
               ...(withinPart ? { parentName: withinPart.name } : {}),
             });
-            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]), decidedOnDevice: true });
           }
         }
 
-        // 4. Match existing Tier-0 / cached named parts (optionally clipped by `within` and ranked by `near`).
-        const existingMatches = this.matchExistingPartsForNoun(query.noun)
+        // 4a. Regular grid index lookup by arithmetic (locker/mailbox door banks & multi-part grids).
+        const wantsGridLookup = attributes.gridTargetNoun
+          || attributes.row !== null
+          || attributes.rowFromBottom !== null
+          || attributes.rowBand !== null
+          || attributes.col !== null
+          || attributes.colFromRight !== null
+          || attributes.colBand !== null;
+        if (wantsGridLookup && this.grids.size > 0) {
+          const preferredGrid = [...this.grids.values()].find(g => g.gridId !== 'product-grid') ?? this.grids.get('product-grid')!;
+          const gridEntries = preferredGrid.cells
+            .map(cell => {
+              const part = this.parts.get(cell.partId) ?? this.gridCellParts.get(cell.partId);
+              if (!part) return null;
+              const raw = part.mask.resolveWorkingMask();
+              const clipped = withinMask ? Uint8Array.from(raw, (v, i) => Math.min(v, withinMask[i]!)) : raw;
+              let count = 0;
+              for (let i = 0; i < clipped.length; i += 1) if (clipped[i]! >= 128) count += 1;
+              if (count < 4) return null;
+              const nearOverlap = nearBox ? this.boxOverlapFraction(clipped, nearBox) : 0;
+              const nearIoU = nearBox ? this.maskBoxIoU(clipped, nearBox) : 0;
+              return { cell, part, clipped, nearOverlap, nearIoU };
+            })
+            .filter((e): e is NonNullable<typeof e> => e !== null);
+
+          if (gridEntries.length >= 2) {
+            const decision = confirmGroundingCandidates({
+              candidates: gridEntries.map(entry =>
+                this.partToGroundingCandidate(entry.part, { nearOverlap: entry.nearOverlap, nearIoU: entry.nearIoU }),
+              ),
+              attributes,
+              grid: preferredGrid,
+              near: query.near ?? null,
+            });
+            if (decision.status === 'mismatch') {
+              return Object.freeze({ status: 'missing', reason: decision.reason, disagreements: decision.disagreements });
+            }
+            if (decision.status === 'ambiguous') {
+              const ambParts: ScenePart[] = [];
+              for (const cand of decision.candidates.slice(0, 6)) {
+                const hit = gridEntries.find(e => e.part.name === cand.partId);
+                if (!hit) continue;
+                const registered = this.parts.has(hit.part.name) ? hit.part : this.registerPart(hit.part);
+                ambParts.push(registered);
+              }
+              return Object.freeze({
+                status: 'ambiguous',
+                candidates: Object.freeze(ambParts),
+                reason: decision.reason,
+                disagreements: decision.disagreements,
+              });
+            }
+            const chosen = decision.selected
+              .map(sel => gridEntries.find(e => e.part.name === sel.partId))
+              .filter((e): e is (typeof gridEntries)[number] => e !== undefined);
+            if (chosen.length > 0) {
+              const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
+              for (const entry of chosen) {
+                for (let i = 0; i < union.length; i += 1) if (entry.clipped[i]! > union[i]!) union[i] = entry.clipped[i]!;
+              }
+              const bound = this.makePartFromWorkingAlpha({
+                name: id,
+                kind: chosen[0]!.part.kind,
+                label: chosen.length === 1 ? chosen[0]!.part.label : query.noun,
+                tier: 1,
+                alpha: union,
+                confidence: Math.min(...chosen.map(c => c.part.confidence)),
+                scoreKind: 'derived',
+                provenance: 'derived',
+                parentName: chosen[0]!.part.name,
+              });
+              if (bound) {
+                const withGrid = chosen.length === 1 && chosen[0]!.part.grid
+                  ? Object.freeze({ ...bound, grid: chosen[0]!.part.grid })
+                  : bound;
+                return Object.freeze({
+                  status: 'resolved',
+                  parts: Object.freeze([this.registerPart(withGrid)]),
+                  decidedOnDevice: decision.decidedOnDevice,
+                  checkedAttributes: decision.checkedAttributes,
+                });
+              }
+            }
+          }
+        }
+
+        // 4b. Match existing Tier-0 / cached named parts with on-device attribute confirmation.
+        const rawExisting = this.matchExistingPartsForNoun(query.noun);
+        const fallbackExisting = rawExisting.length === 0 && attributes.baseNoun && attributes.baseNoun !== query.noun
+          ? this.matchExistingPartsForNoun(attributes.baseNoun)
+          : rawExisting;
+        const existingMatches = fallbackExisting
           .map(part => {
             const m = part.mask.resolveWorkingMask();
             const clipped = withinMask
@@ -1653,37 +2125,65 @@ class SceneModelImpl implements SceneModel {
             let count = 0;
             for (let i = 0; i < clipped.length; i++) if (clipped[i]! >= 128) count++;
             const nearOverlap = nearBox ? this.boxOverlapFraction(clipped, nearBox) : 0;
-            return { part, clipped, count, nearOverlap };
+            const nearIoU = nearBox ? this.maskBoxIoU(clipped, nearBox) : 0;
+            return { part, clipped, count, nearOverlap, nearIoU };
           })
-          .filter(entry => entry.count >= 4 && (!nearBox || entry.nearOverlap >= 0.05))
-          .sort((a, b) => (nearBox ? (b.nearOverlap - a.nearOverlap) : 0) || (b.part.confidence - a.part.confidence));
+          .filter(entry => entry.count >= 4 && (!nearBox || hasMeasurableAttr || entry.nearOverlap >= 0.05 || entry.nearIoU >= 0.05))
+          .sort((a, b) => (nearBox ? ((b.nearIoU + b.nearOverlap) - (a.nearIoU + a.nearOverlap)) : 0) || (b.part.confidence - a.part.confidence));
 
         if (existingMatches.length > 0) {
-          if (query.count === 'one' && existingMatches.length > 1 && !nearBox
-            && existingMatches[0]!.part.kind === existingMatches[1]!.part.kind) {
+          const decision = confirmGroundingCandidates({
+            candidates: existingMatches.map(e =>
+              this.partToGroundingCandidate(e.part, { nearOverlap: e.nearOverlap, nearIoU: e.nearIoU }),
+            ),
+            attributes,
+            near: query.near ?? null,
+          });
+          if (decision.status === 'mismatch') {
+            return Object.freeze({ status: 'missing', reason: decision.reason, disagreements: decision.disagreements });
+          }
+          if (decision.status === 'ambiguous') {
+            const ambParts = decision.candidates
+              .map(c => existingMatches.find(e => e.part.name === c.partId)?.part)
+              .filter((p): p is ScenePart => p !== undefined)
+              .slice(0, 6);
             return Object.freeze({
               status: 'ambiguous',
-              candidates: Object.freeze(existingMatches.slice(0, 4).map(e => e.part)),
-              reason: `Multiple existing parts matched "${query.noun}".`,
+              candidates: Object.freeze(ambParts),
+              reason: decision.reason,
+              disagreements: decision.disagreements,
             });
           }
-          const picked = query.count === 'one' ? existingMatches.slice(0, 1) : existingMatches;
-          const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
-          for (const entry of picked) {
-            for (let i = 0; i < union.length; i++) if (entry.clipped[i]! > union[i]!) union[i] = entry.clipped[i]!;
+          const picked = decision.selected
+            .map(sel => existingMatches.find(e => e.part.name === sel.partId))
+            .filter((e): e is (typeof existingMatches)[number] => e !== undefined);
+          if (picked.length > 0) {
+            const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
+            for (const entry of picked) {
+              for (let i = 0; i < union.length; i++) if (entry.clipped[i]! > union[i]!) union[i] = entry.clipped[i]!;
+            }
+            const bound = this.makePartFromWorkingAlpha({
+              name: id,
+              kind: picked[0]!.part.kind,
+              label: query.noun,
+              tier: 1,
+              alpha: union,
+              confidence: Math.min(...picked.map(p => p.part.confidence)),
+              scoreKind: 'derived',
+              provenance: 'derived',
+              parentName: picked[0]!.part.name,
+            });
+            if (bound) {
+              const chosenGrid = picked.length === 1 ? (picked[0]!.part.grid ?? this.partGridCoords.get(picked[0]!.part.name)) : undefined;
+              const withGrid = chosenGrid ? Object.freeze({ ...bound, grid: chosenGrid }) : bound;
+              return Object.freeze({
+                status: 'resolved',
+                parts: Object.freeze([this.registerPart(withGrid)]),
+                decidedOnDevice: decision.decidedOnDevice,
+                checkedAttributes: decision.checkedAttributes,
+              });
+            }
           }
-          const bound = this.makePartFromWorkingAlpha({
-            name: id,
-            kind: picked[0]!.part.kind,
-            label: query.noun,
-            tier: 1,
-            alpha: union,
-            confidence: Math.min(...picked.map(p => p.part.confidence)),
-            scoreKind: 'derived',
-            provenance: 'derived',
-            parentName: picked[0]!.part.name,
-          });
-          if (bound) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(bound)]) });
         }
 
         return Object.freeze({ status: 'missing', reason: `No grounded part matched "${query.noun}".` });
@@ -1733,7 +2233,21 @@ class SceneModelImpl implements SceneModel {
         return part !== null && !part.unreliable;
       },
       listPicks: (): readonly number[] => Object.freeze([...this.pickToName.keys()].sort((a, b) => a - b)),
-      listParts: (): readonly PartId[] => Object.freeze([...new Set([...this.parts.keys(), ...this.confirmedEmptyParts])]),
+      listParts: (): readonly PartId[] => Object.freeze([...new Set([...this.parts.keys(), ...this.gridCellParts.keys(), ...this.confirmedEmptyParts])]),
+      getPartMeta: (ref: PartRef): PartAtlasPartMeta | null => {
+        const part = this.resolvePartByRef(ref);
+        return part ? this.partToAtlasMeta(part) : null;
+      },
+      listPartMeta: (): readonly PartAtlasPartMeta[] => {
+        const metas: PartAtlasPartMeta[] = [];
+        for (const part of this.parts.values()) metas.push(this.partToAtlasMeta(part));
+        for (const [name, cellPart] of this.gridCellParts) {
+          if (!this.parts.has(name)) metas.push(this.partToAtlasMeta(cellPart));
+        }
+        return Object.freeze(metas);
+      },
+      listGrids: (): readonly PartGridIndex[] => this.listGrids(),
+      getGridCell: (row: number, col: number, gridId?: string): PartGridCell | null => this.getGridCell(row, col, gridId),
     });
   }
 
@@ -2215,6 +2729,73 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
     }
   }
 
+  // 2c. Structural regular grid index for locker and mailbox door banks at Tier-0 (0 model calls).
+  const structuralGridParts: ScenePart[] = [];
+  let structuralGrid: PartGridIndex | null = null;
+  const primaryProductPart = parts.find(p => p.name === 'product');
+  if (productAlpha && primaryProductPart) {
+    const detectedGrid = detectProductStructuralGrid(cleaned, productAlpha, primaryProductPart.bounds.working);
+    if (detectedGrid) {
+      const cells: PartGridCell[] = [];
+      for (const cell of detectedGrid.cells) {
+        const cellAlpha = new Uint8Array(working.width * working.height);
+        const { x, y, width: cw, height: ch } = cell.pixelBox;
+        let fg = 0;
+        for (let py = y; py < Math.min(working.height, y + ch); py += 1) {
+          const rowOff = py * working.width;
+          for (let px = x; px < Math.min(working.width, x + cw); px += 1) {
+            if (productAlpha[rowOff + px]! >= 128) {
+              cellAlpha[rowOff + px] = 255;
+              fg += 1;
+            }
+          }
+        }
+        if (fg < 16) continue;
+        const partId = `grid:r${cell.row}c${cell.col}`;
+        const cellBounds = buildScenePartBounds(cell.pixelBox, working, native);
+        const gridMeta = Object.freeze({
+          gridId: 'product-grid',
+          row: cell.row,
+          col: cell.col,
+          rows: detectedGrid.rows,
+          cols: detectedGrid.cols,
+        });
+        structuralGridParts.push(Object.freeze({
+          name: partId,
+          kind: 'product-subpart' as const,
+          label: `door row ${cell.row} col ${cell.col}`,
+          tier: 0 as const,
+          bounds: cellBounds,
+          coverage: maskCoverage(cellAlpha),
+          confidence: 0.82,
+          scoreKind: 'classical' as const,
+          provenance: 'tier0-classical' as const,
+          surface: analyzePartSurface(cleaned, cellAlpha, cell.pixelBox),
+          mask: createScenePartMaskHandle({ workingAlpha: cellAlpha, working, native }),
+          parentName: 'product',
+          grid: gridMeta,
+        }));
+        cells.push(Object.freeze({
+          row: cell.row,
+          col: cell.col,
+          rows: detectedGrid.rows,
+          cols: detectedGrid.cols,
+          partId,
+          box: cellBounds.normalized,
+        }));
+      }
+      if (cells.length >= 2) {
+        structuralGrid = Object.freeze({
+          gridId: 'product-grid',
+          kind: 'product-subpart',
+          rows: detectedGrid.rows,
+          cols: detectedGrid.cols,
+          cells: Object.freeze(cells),
+        });
+      }
+    }
+  }
+
   // 3. Floor & wall plane estimates on non-plain scenes.
   const backdropKind: SceneGeometry['backdrop'] = sourceAlphaCutout ? 'transparent'
     : isPlain && productAlpha !== null ? 'plain'
@@ -2283,6 +2864,8 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
     source,
     nativeSize: native,
     parts,
+    structuralGridParts,
+    structuralGrid,
     cornerRepairs,
     frameFacts,
     replacementLogo,

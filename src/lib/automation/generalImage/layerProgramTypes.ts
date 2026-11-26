@@ -209,9 +209,108 @@ export interface Doubt {
 /** Internal three-state draft verdict (`clean` -> Ready, `look` -> keepable with pinned doubts, `partial` -> cannot-meet). */
 export type VerdictState = 'clean' | 'look' | 'partial';
 
+/** One numbered-overlay grounding confirmation question batched into a Plan or Review turn. */
+export interface ReviewGroundingQuestion {
+  readonly queryId: PartId;
+  readonly layerId: string;
+  readonly noun: string;
+  readonly reason: string;
+  readonly currentPick: number | null;
+  readonly candidates: readonly Readonly<{
+    pick: number;
+    label: string;
+    box: NormRect;
+    grid?: Readonly<{ row: number; col: number; rows: number; cols: number }>;
+  }>[];
+}
+
+/** Reviewer/planner confirmation reply for one batched numbered-overlay grounding question. */
+export interface ReviewGroundingPick {
+  readonly queryId: PartId;
+  readonly selectedPick: number | null;
+  readonly confirmed: boolean;
+  readonly reason?: string;
+}
+
+/** Optional batched grounding confirmation payload carried on an existing Review turn. */
+export interface ReviewGroundingBatch {
+  readonly questions: readonly ReviewGroundingQuestion[];
+  readonly overlayCandidates: readonly Readonly<{ pick: number; label: string; box: NormRect }>[];
+}
+
 export interface Verdict {
   readonly state: VerdictState;
   readonly doubts: readonly Doubt[];
+  readonly groundingPicks?: readonly ReviewGroundingPick[];
+}
+
+/** Explicit 1-based row/column slot inside a regular grid of parts (e.g. locker or mailbox door bank). */
+export interface PartGridCell {
+  readonly row: number;
+  readonly col: number;
+  readonly rows: number;
+  readonly cols: number;
+  readonly partId: PartId;
+  readonly pick?: number;
+  readonly box: NormRect;
+}
+
+/** Explicit row/column index over a regular bank of repeated parts in a `PartAtlas`. */
+export interface PartGridIndex {
+  readonly gridId: string;
+  readonly kind: string;
+  readonly rows: number;
+  readonly cols: number;
+  readonly cells: readonly PartGridCell[];
+}
+
+/** Measurable per-part metadata exposed by `PartAtlas` for on-device grounding confirmation. */
+export interface PartAtlasPartMeta {
+  readonly id: PartId;
+  readonly pick?: number;
+  readonly kind: string;
+  readonly label: string;
+  readonly box: NormRect;
+  readonly coverage: number;
+  readonly dominantRgb: Rgb;
+  readonly meanLuma: number;
+  readonly isNeutral: boolean;
+  readonly reliable: boolean;
+  readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
+}
+
+/** Stated request/layer context checked inside `resolveMatte` during grounding confirmation. */
+export interface MatteGroundingContext {
+  readonly intent?: string;
+  readonly queryNoun?: string;
+  readonly queryCount?: 'one' | 'all';
+  readonly layerId?: string;
+  readonly near?: NormRect;
+}
+
+/** Candidate part surfaced when grounding resolves to multiple plausible parts or disagrees with attributes. */
+export interface GroundingCandidate {
+  readonly pick?: number;
+  readonly partId: PartId;
+  readonly label: string;
+  readonly box: NormRect;
+  readonly score: number;
+  readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
+  readonly dominantRgb?: Rgb;
+  readonly coverage?: number;
+}
+
+export type MatteGroundingStatus = 'confirmed' | 'resolved-on-device' | 'ambiguous' | 'mismatch';
+
+/** Result of the grounding confirmation step inside `resolveMatte`. */
+export interface MatteGroundingConfirmation {
+  readonly status: MatteGroundingStatus;
+  readonly reason: string;
+  readonly checkedAttributes: readonly string[];
+  readonly disagreements: readonly string[];
+  readonly candidates: readonly GroundingCandidate[];
+  readonly resolvedRef?: PartRef;
+  readonly onDevice: boolean;
 }
 
 /** Grid resolution requested when materialising a `MatteExpr`. */
@@ -223,6 +322,7 @@ export interface ResolvedMatte {
   readonly alpha: Uint8Array;
   readonly band: Uint8Array;
   readonly reliable: boolean;
+  readonly grounding?: MatteGroundingConfirmation;
 }
 
 /** Part lookup interface exposed by the device scene atlas to `resolveMatte` and `render`. */
@@ -233,6 +333,10 @@ export interface PartAtlas {
   isReliable(ref: PartRef): boolean;
   listPicks(): readonly number[];
   listParts(): readonly PartId[];
+  getPartMeta?(ref: PartRef): PartAtlasPartMeta | null;
+  listPartMeta?(): readonly PartAtlasPartMeta[];
+  listGrids?(): readonly PartGridIndex[];
+  getGridCell?(row: number, col: number, gridId?: string): PartGridCell | null;
 }
 
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
@@ -389,6 +493,7 @@ export type ResolveMatteFn = (
   protect: MatteExpr | undefined,
   atlas: PartAtlas,
   grid: MatteGrid,
+  confirmation?: MatteGroundingContext,
 ) => ResolvedMatte;
 
 export type RunSourceFn = (
@@ -424,6 +529,7 @@ export type ReviewDraftFn = (
   overview: ReviewOverview,
   crops: readonly CropPair[],
   intent: readonly LayerIntent[],
+  grounding?: ReviewGroundingBatch,
 ) => Promise<Verdict>;
 
 /** Candidate letter assigned to each tile in a single-call competition contact sheet. */

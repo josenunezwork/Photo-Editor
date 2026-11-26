@@ -2085,22 +2085,33 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const overlayHint = hasNumberedOverlay
       ? ' The attached scene-numbered-parts overlay draws numbered badges matching scene.parts[].pick.'
       : '';
+    const gridHint = lp.scene.grids && lp.scene.grids.length > 0
+      ? ` Detected regular grids (${lp.scene.grids.map(g => `${g.rows}x${g.cols} ${g.kind}`).join(', ')}) are indexed 1-based by row/column in the atlas; state row/column or ordinal directly in find.noun so the device resolves the exact cell by arithmetic.`
+      : '';
+    const reviewGroundingHint = lp.mode === 'review' && lp.review?.groundingQuestions?.length
+      ? `\nAlso confirm the batched numbered-overlay grounding question(s) in groundingPicks using the attached scene-numbered-parts overlay: set confirmed=true when currentPick is the requested part, or set selectedPick to the exact candidate pick number (or null if none match).`
+      : '';
     const startingProgramHint = lp.startingProgram
       ? ' A proven near-match startingProgram from program memory is already bound to this photo’s parts. Return a minimal layer-program-diff, retain unchanged layers, and set keepReframe true when geometry stays the same. If the starting program does not fit, use the diff to remove its layers and supply replacements.'
       : '';
     const instructions = lp.mode === 'review' && lp.review
       ? lp.review.candidateLabels
         ? `${lp.review.instructions}\nReturn a layer-program-rank proposal with that decision.`
-        : lp.review.instructions
+        : `${lp.review.instructions}${reviewGroundingHint}`
       : lp.mode === 'point'
         ? `Disambiguate the ambiguous grounding query in one turn.${overlayHint} Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) as a segmenter seed. Never invent a pick outside the list.`
         : lp.mode === 'repair'
           ? 'Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence. Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. Choose a distinct approach not listed in triedRungs or refusedRungs (refined matte/query, different on-device source, small touch-up layer with over set to the target layer id, or generative source only when offered). Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true if the current draft is still worth keeping.'
           : lp.mode === 'diff'
             ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. Ask a question only if the direction is ambiguous.'
-            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid.${overlayHint} Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 strictly as a detector seed; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Prefer non-destructive adjust nodes for tone/colour and deterministic on-device Sources (fill, op, inpaint, asset) before generative Sources.${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
+            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid.${overlayHint}${gridHint} Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 strictly as a detector seed; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Prefer non-destructive adjust nodes for tone/colour and deterministic on-device Sources (fill, op, inpaint, asset) before generative Sources.${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
     const metadata = lp.mode === 'review'
-      ? { mode: lp.mode, goal: request.goal, allowedLayerIds: lp.review?.allowedLayerIds ?? [] }
+      ? {
+          mode: lp.mode,
+          goal: request.goal,
+          allowedLayerIds: lp.review?.allowedLayerIds ?? [],
+          ...(lp.review?.groundingQuestions?.length ? { groundingQuestions: lp.review.groundingQuestions } : {}),
+        }
       : {
           mode: lp.mode,
           goal: request.goal,

@@ -19,6 +19,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   groundingPrompt: (noun: string) => `More than one match was found for “${noun}”. Pick the one you meant.`,
   groundingPickOption: (pick: number, label: string) => `${pick}. ${label}`,
   groundingMissing: (noun: string) => `Couldn’t find “${noun}” in this photo, so that step was skipped.`,
+  groundingUnresolved: (noun: string) => `Couldn’t confirm which part matches “${noun}”, so that edit wasn’t applied to the wrong part.`,
   planningStatus: 'Planning the edits…',
   rememberedEdit: 'Remembered edit',
   rememberedStepsSummary: 'These steps are grounded on the current photo.',

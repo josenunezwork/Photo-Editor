@@ -158,6 +158,10 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     isReliable: ref => atlas.isReliable(ref),
     listPicks: () => atlas.listPicks(),
     listParts: () => atlas.listParts(),
+    ...(atlas.getPartMeta ? { getPartMeta: ref => atlas.getPartMeta!(ref) } : {}),
+    ...(atlas.listPartMeta ? { listPartMeta: () => atlas.listPartMeta!() } : {}),
+    ...(atlas.listGrids ? { listGrids: () => atlas.listGrids!() } : {}),
+    ...(atlas.getGridCell ? { getGridCell: (row, col, gridId) => atlas.getGridCell!(row, col, gridId) } : {}),
   };
 }
 
@@ -707,13 +711,20 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     for (const layer of layers) {
       if (isStale()) return false;
 
-      const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, matteGrid);
+      const intentEntry = program.intent.find(item => item.layerId === layer.id);
+      const layerName = intentEntry?.say ?? layer.id;
+      const linkedQuery = 'part' in layer.where
+        ? program.queries.find(q => q.id === (layer.where as { readonly part: string }).part)?.query
+        : undefined;
+      const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, matteGrid, {
+        layerId: layer.id,
+        ...(intentEntry?.say ? { intent: intentEntry.say } : {}),
+        ...(linkedQuery?.kind === 'find' ? { queryNoun: linkedQuery.noun, queryCount: linkedQuery.count } : {}),
+        ...(linkedQuery?.kind === 'find' && linkedQuery.near ? { near: linkedQuery.near } : {}),
+      });
       const effectiveMatte = clampMatteToUserMask(rawMatte, { width: current.width, height: current.height }, permission);
       const matteDigest = await computeMatteDigest(effectiveMatte);
       const layerHash = computeLayerHash(layer, matteDigest, target);
-
-      const intentEntry = program.intent.find(item => item.layerId === layer.id);
-      const layerName = intentEntry?.say ?? layer.id;
 
       if (layer.kind === 'adjust') {
         retainedAdjustments.push(Object.freeze({

@@ -33,6 +33,7 @@ export {
   type SceneGlassPaneDetection,
   type SceneModelTools,
   type ScenePartQuery,
+  type PartGroundingContext,
   type PartGroundingResult,
   type ScenePixelOwnershipMap,
   type ScenePartDescription,
@@ -85,3 +86,20 @@ export {
   parseMatteExpr,
   type CompositeMatteOptions,
 } from './matteExpr';
+export {
+  buildRegularGridIndex,
+  colourMatchScore,
+  confirmGroundingCandidates,
+  confirmResolvedMatte,
+  countSubstantialMaskComponents,
+  describeRgbColour,
+  detectProductStructuralGrid,
+  parseGroundingAttributes,
+  stripAttributeModifiers,
+  type GroundingCandidateInput,
+  type GroundingColourName,
+  type GroundingDecision,
+  type ParsedGroundingAttributes,
+  type StructuralGridCellDetection,
+  type StructuralGridDetection,
+} from './groundingConfirmation';

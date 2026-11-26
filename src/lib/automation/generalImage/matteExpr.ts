@@ -2,9 +2,12 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { Size } from '@/lib/marketplace/types';
+import { confirmResolvedMatte } from './groundingConfirmation';
 import type {
   MatteExpr,
   MatteGrid,
+  MatteGroundingConfirmation,
+  MatteGroundingContext,
   PartAtlas,
   PartRef,
   PixelRect,
@@ -266,8 +269,20 @@ function combineWhereProtect(
   return { alpha, reliable: whereEval.reliable && (protectEval ? protectEval.reliable : true) };
 }
 
+function replacePrimaryLeafRef(expr: MatteExpr, replacement: PartRef): MatteExpr {
+  if ('pick' in expr || 'part' in expr) return replacement;
+  if ('minus' in expr) return Object.freeze({ minus: Object.freeze([replacePrimaryLeafRef(expr.minus[0], replacement), expr.minus[1]] as const) });
+  if ('ring' in expr) return Object.freeze({ ring: replacePrimaryLeafRef(expr.ring, replacement), px: expr.px });
+  if ('holesOf' in expr) return Object.freeze({ holesOf: replacePrimaryLeafRef(expr.holesOf, replacement) });
+  if ('intersect' in expr && expr.intersect.length > 0) {
+    return Object.freeze({ intersect: Object.freeze([replacePrimaryLeafRef(expr.intersect[0]!, replacement), ...expr.intersect.slice(1)]) });
+  }
+  return expr;
+}
+
 /**
- * Evaluates `clamp01(where - max(protect))` over grounded parts in `atlas`.
+ * Evaluates `clamp01(where - max(protect))` over grounded parts in `atlas`, with an optional
+ * on-device grounding confirmation step when `confirmation` context is supplied.
  *
  * - On `grid === 'working'`, `alpha` and `band` match `atlas.workingSize`, and `roi` is the
  *   tight bounding box of non-zero pixels within the working frame.
@@ -280,11 +295,34 @@ export const resolveMatte: ResolveMatteFn = (
   protect: MatteExpr | undefined,
   atlas: PartAtlas,
   grid: MatteGrid,
+  confirmation?: MatteGroundingContext,
 ): ResolvedMatte => {
   const { width: workW, height: workH } = atlas.workingSize;
-  const whereWork = evaluateExpr(where, atlas, 'working', workW, workH);
+  let effectiveWhere = where;
+  let whereWork = evaluateExpr(effectiveWhere, atlas, 'working', workW, workH);
   const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH) : null;
-  const workCombined = combineWhereProtect(whereWork, protectWork);
+  let workCombined = combineWhereProtect(whereWork, protectWork);
+  let grounding: MatteGroundingConfirmation | null = null;
+
+  if (confirmation) {
+    grounding = confirmResolvedMatte({
+      where: effectiveWhere,
+      workingAlpha: workCombined.alpha,
+      workingWidth: workW,
+      workingHeight: workH,
+      reliable: workCombined.reliable,
+      atlas,
+      confirmation,
+    });
+    if (grounding?.status === 'resolved-on-device' && grounding.resolvedRef) {
+      effectiveWhere = replacePrimaryLeafRef(effectiveWhere, grounding.resolvedRef);
+      whereWork = evaluateExpr(effectiveWhere, atlas, 'working', workW, workH);
+      workCombined = combineWhereProtect(whereWork, protectWork);
+    } else if (grounding && (grounding.status === 'ambiguous' || grounding.status === 'mismatch')) {
+      workCombined = { alpha: workCombined.alpha, reliable: false };
+    }
+  }
+
   const workRoi = tightBounds(workCombined.alpha, workW, workH);
 
   if (grid === 'working') {
@@ -296,6 +334,7 @@ export const resolveMatte: ResolveMatteFn = (
       alpha: workCombined.alpha,
       band,
       reliable: workCombined.reliable,
+      ...(grounding ? { grounding } : {}),
     });
   }
 
@@ -306,18 +345,19 @@ export const resolveMatte: ResolveMatteFn = (
       alpha: new Uint8Array(0),
       band: new Uint8Array(0),
       reliable: workCombined.reliable,
+      ...(grounding ? { grounding } : {}),
     });
   }
 
   const { width: natW, height: natH } = atlas.nativeSize;
   const scaleX = natW / Math.max(1, workW);
   const scaleY = natH / Math.max(1, workH);
-  const extraWorkPad = Math.max(maxRingMargin(where), maxRingMargin(protect)) + DEFAULT_MATTE_BAND_PX + 2;
+  const extraWorkPad = Math.max(maxRingMargin(effectiveWhere), maxRingMargin(protect)) + DEFAULT_MATTE_BAND_PX + 2;
   const padX = Math.ceil(extraWorkPad * scaleX);
   const padY = Math.ceil(extraWorkPad * scaleY);
 
   let nativeRoi: PixelRect;
-  if (exprUsesGlobalInversion(where) && workRoi.width >= workW - 2 && workRoi.height >= workH - 2) {
+  if (exprUsesGlobalInversion(effectiveWhere) && workRoi.width >= workW - 2 && workRoi.height >= workH - 2) {
     nativeRoi = { x: 0, y: 0, width: natW, height: natH };
   } else {
     const nx0 = Math.max(0, Math.floor(workRoi.x * scaleX) - padX);
@@ -327,18 +367,22 @@ export const resolveMatte: ResolveMatteFn = (
     nativeRoi = { x: nx0, y: ny0, width: Math.max(1, nx1 - nx0), height: Math.max(1, ny1 - ny0) };
   }
 
-  const whereNat = evaluateExpr(where, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi);
+  const whereNat = evaluateExpr(effectiveWhere, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi);
   const protectNat = protect
     ? evaluateExpr(protect, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi)
     : null;
   const natCombined = combineWhereProtect(whereNat, protectNat);
+  const natReliable = grounding && (grounding.status === 'ambiguous' || grounding.status === 'mismatch')
+    ? false
+    : natCombined.reliable;
   const bandPx = Math.max(1, Math.round(DEFAULT_MATTE_BAND_PX * Math.max(scaleX, scaleY)));
   const band = computeRing(natCombined.alpha, nativeRoi.width, nativeRoi.height, bandPx);
   return Object.freeze({
     roi: Object.freeze(nativeRoi),
     alpha: natCombined.alpha,
     band,
-    reliable: natCombined.reliable,
+    reliable: natReliable,
+    ...(grounding ? { grounding } : {}),
   });
 };
 
