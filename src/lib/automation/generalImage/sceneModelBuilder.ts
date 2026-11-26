@@ -48,6 +48,7 @@ import {
   type ScenePartRelation,
   type ScenePixelBox,
   type ScenePixelOwnershipMap,
+  type SceneRawSegmentMask,
   type SceneSurfaceDescriptor,
 } from './sceneModelTypes';
 import {
@@ -1067,6 +1068,68 @@ class SceneModelImpl implements SceneModel {
     return total > 0 ? inside / total : 0;
   }
 
+  private maskBoxIoU(mask: Uint8Array, box: ScenePixelBox): number {
+    let total = 0;
+    let inside = 0;
+    const w = this.workingSize.width;
+    const h = this.workingSize.height;
+    for (let y = 0; y < h; y++) {
+      const row = y * w;
+      const inY = y >= box.y && y < box.y + box.height;
+      for (let x = 0; x < w; x++) {
+        if (mask[row + x]! < 128) continue;
+        total++;
+        if (inY && x >= box.x && x < box.x + box.width) inside++;
+      }
+    }
+    const boxArea = Math.max(1, box.width * box.height);
+    const union = total + boxArea - inside;
+    return union > 0 ? inside / union : 0;
+  }
+
+  private maskPairIoU(a: Uint8Array, b: Uint8Array): number {
+    let inter = 0;
+    let union = 0;
+    const len = Math.min(a.length, b.length);
+    for (let i = 0; i < len; i++) {
+      const ba = a[i]! >= 128;
+      const bb = b[i]! >= 128;
+      if (ba && bb) inter++;
+      if (ba || bb) union++;
+    }
+    return union > 0 ? inter / union : 0;
+  }
+
+  /**
+   * Resolves an interactive box-seeded segmenter query (`segmentBox`) clipped to `withinMask`.
+   * Used both when text segmentation misses and when an ambiguous noun carries a `near` seed box.
+   */
+  private async resolveSamBoxMask(
+    near: SceneNormalizedBox,
+    noun: string,
+    withinMask: Uint8Array | null,
+    signal: AbortSignal,
+  ): Promise<{ readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind'] } | null> {
+    if (!this.tools.segmentBox) return null;
+    const boxMasks = await this.tools.segmentBox(near, noun, signal).catch(() => null);
+    const best = boxMasks?.find(m => !m.unreliable && m.score >= SCENE_MODEL_LIMITS.minSamScore);
+    if (!best) return null;
+    const base = best.width === this.workingSize.width && best.height === this.workingSize.height
+      ? best.alpha.slice()
+      : upsampleAlpha8Bilinear(best.alpha, best.width, best.height, this.workingSize.width, this.workingSize.height);
+    let pixels = 0;
+    if (withinMask) {
+      for (let i = 0; i < base.length; i++) {
+        const v = Math.min(base[i]!, withinMask[i]!);
+        base[i] = v;
+        if (v >= 128) pixels++;
+      }
+    } else {
+      for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
+    }
+    return pixels >= 4 ? { alpha: base, score: best.score, scoreKind: best.scoreKind } : null;
+  }
+
   private matchExistingPartsForNoun(noun: string): readonly ScenePart[] {
     const tokens = noun.toLowerCase().split(/[^a-z0-9]+/u).filter(t => t.length >= 2);
     if (tokens.length === 0) return [];
@@ -1351,7 +1414,13 @@ class SceneModelImpl implements SceneModel {
         if (this.tools.segmentText) {
           const rawMasks = await this.tools.segmentText(query.noun, activeSignal).catch(() => null);
           if (rawMasks && rawMasks.length > 0) {
-            const scored: { readonly alpha: Uint8Array; readonly raw: (typeof rawMasks)[number]; readonly score: number; readonly nearOverlap: number }[] = [];
+            const scored: {
+              readonly alpha: Uint8Array;
+              readonly raw: (typeof rawMasks)[number];
+              readonly score: number;
+              readonly nearOverlap: number;
+              readonly nearIoU: number;
+            }[] = [];
             for (const raw of rawMasks) {
               if (raw.unreliable || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
               const base = raw.width === this.workingSize.width && raw.height === this.workingSize.height
@@ -1369,15 +1438,62 @@ class SceneModelImpl implements SceneModel {
               }
               if (pixels < 4) continue;
               const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
-              if (nearBox && nearOverlap < 0.05) continue;
-              scored.push({ alpha: base, raw, score: raw.score, nearOverlap });
+              const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
+              if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
+              scored.push({ alpha: base, raw, score: raw.score, nearOverlap, nearIoU });
             }
             if (scored.length > 0) {
-              scored.sort((a, b) => (nearBox ? (b.nearOverlap - a.nearOverlap) : 0) || (b.score - a.score));
+              scored.sort((a, b) =>
+                (nearBox ? ((b.nearIoU + b.nearOverlap) - (a.nearIoU + a.nearOverlap)) : 0)
+                || (b.score - a.score));
+
+              // When a `near` seed box is given for `count === 'one'` and the text mask is either ambiguous
+              // or much larger than the box (e.g. whole locker bank when pointing to one door), ask the
+              // segmenter with the box first before falling back to a Point call.
+              if (query.count === 'one' && query.near && nearBox) {
+                const top = scored[0]!;
+                const second = scored[1];
+                const topSpillsBeyondNear = top.nearIoU < 0.35 && top.nearOverlap < 0.55;
+                const multiAmbiguous = second !== undefined
+                  && !(top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25)
+                  && !(top.score > second.score + 0.08);
+                if ((multiAmbiguous || topSpillsBeyondNear) && this.tools.segmentBox) {
+                  const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
+                  if (boxResolved) {
+                    const matchedByBox = scored
+                      .map(entry => ({ entry, iou: this.maskPairIoU(entry.alpha, boxResolved.alpha) }))
+                      .sort((a, b) => b.iou - a.iou);
+                    const bestTextMatch = matchedByBox[0];
+                    const secondTextMatch = matchedByBox[1];
+                    const useTextCandidate = bestTextMatch !== undefined
+                      && bestTextMatch.iou >= 0.45
+                      && (!secondTextMatch || bestTextMatch.iou >= secondTextMatch.iou + 0.15);
+                    const chosenAlpha = useTextCandidate ? bestTextMatch.entry.alpha : boxResolved.alpha;
+                    const chosenScore = useTextCandidate ? bestTextMatch.entry.score : boxResolved.score;
+                    const chosenScoreKind = useTextCandidate ? bestTextMatch.entry.raw.scoreKind : boxResolved.scoreKind;
+                    if (useTextCandidate || this.boxOverlapFraction(boxResolved.alpha, nearBox) >= 0.2) {
+                      const part = this.makePartFromWorkingAlpha({
+                        name: id,
+                        kind: withinPart ? 'product-subpart' : 'custom',
+                        label: query.noun,
+                        tier: 1,
+                        alpha: chosenAlpha,
+                        confidence: chosenScore,
+                        scoreKind: chosenScoreKind,
+                        provenance: 'tier1-sam',
+                        ...(withinPart ? { parentName: withinPart.name } : {}),
+                      });
+                      if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+                    }
+                  }
+                }
+              }
+
               if (query.count === 'one' && scored.length > 1) {
                 const top = scored[0]!;
                 const second = scored[1]!;
-                const disambiguatedByNear = nearBox !== null && top.nearOverlap > second.nearOverlap + 0.25;
+                const disambiguatedByNear = nearBox !== null
+                  && (top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25);
                 const disambiguatedByScore = top.score > second.score + 0.08;
                 if (!disambiguatedByNear && !disambiguatedByScore) {
                   const candParts: ScenePart[] = [];
@@ -1450,36 +1566,20 @@ class SceneModelImpl implements SceneModel {
 
         // 1b. If `near` is supplied as a detector seed and text segmentation missed, try SAM interactive box seed.
         if (query.near && this.tools.segmentBox) {
-          const boxMasks = await this.tools.segmentBox(query.near, query.noun, activeSignal).catch(() => null);
-          const best = boxMasks?.find(m => !m.unreliable && m.score >= SCENE_MODEL_LIMITS.minSamScore);
-          if (best) {
-            const base = best.width === this.workingSize.width && best.height === this.workingSize.height
-              ? best.alpha.slice()
-              : upsampleAlpha8Bilinear(best.alpha, best.width, best.height, this.workingSize.width, this.workingSize.height);
-            let pixels = 0;
-            if (withinMask) {
-              for (let i = 0; i < base.length; i++) {
-                const v = Math.min(base[i]!, withinMask[i]!);
-                base[i] = v;
-                if (v >= 128) pixels++;
-              }
-            } else {
-              for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
-            }
-            if (pixels >= 4) {
-              const part = this.makePartFromWorkingAlpha({
-                name: id,
-                kind: withinPart ? 'product-subpart' : 'custom',
-                label: query.noun,
-                tier: 1,
-                alpha: base,
-                confidence: best.score,
-                scoreKind: best.scoreKind,
-                provenance: 'tier1-sam',
-                ...(withinPart ? { parentName: withinPart.name } : {}),
-              });
-              if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
-            }
+          const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
+          if (boxResolved) {
+            const part = this.makePartFromWorkingAlpha({
+              name: id,
+              kind: withinPart ? 'product-subpart' : 'custom',
+              label: query.noun,
+              tier: 1,
+              alpha: boxResolved.alpha,
+              confidence: boxResolved.score,
+              scoreKind: boxResolved.scoreKind,
+              provenance: 'tier1-sam',
+              ...(withinPart ? { parentName: withinPart.name } : {}),
+            });
+            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
           }
         }
 
@@ -1600,6 +1700,11 @@ class SceneModelImpl implements SceneModel {
       workingSize,
       nativeSize,
       getMask: (ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null => {
+        if ('part' in ref && (ref.part === 'whole-photo' || ref.part === 'full-frame')) {
+          if (roi) return new Uint8Array(roi.width * roi.height).fill(255);
+          const size = grid === 'working' ? workingSize : nativeSize;
+          return new Uint8Array(size.width * size.height).fill(255);
+        }
         const part = this.resolvePartByRef(ref);
         if (!part) {
           if ('part' in ref && this.confirmedEmptyParts.has(ref.part)) {
@@ -1622,6 +1727,7 @@ class SceneModelImpl implements SceneModel {
         return part.mask.resolveNativeMask(sourceNative);
       },
       isReliable: (ref: PartRef): boolean => {
+        if ('part' in ref && (ref.part === 'whole-photo' || ref.part === 'full-frame')) return true;
         const part = this.resolvePartByRef(ref);
         if (!part && 'part' in ref && this.confirmedEmptyParts.has(ref.part)) return true;
         return part !== null && !part.unreliable;

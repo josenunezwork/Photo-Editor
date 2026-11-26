@@ -2,6 +2,7 @@ import type { RgbaImage } from '@/lib/marketplace/types';
 import type { LayerProgramPointCandidate, LayerProgramWirePart } from './layerProgramContract';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from './operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from './pixels';
+import type { SceneModel } from './sceneModelTypes';
 import type { GeneralImagePreview } from './types';
 
 /** Asset id used for the numbered-parts overlay preview attached to Plan and Point turns. */
@@ -36,6 +37,44 @@ const DIGIT_5X7: Readonly<Record<string, readonly number[]>> = Object.freeze({
 export interface NumberedOverlayItem {
   readonly pick: number;
   readonly box: Readonly<{ left: number; top: number; right: number; bottom: number }>;
+  /** Optional working-grid alpha8 mask for drawing true part contours instead of box rectangles only. */
+  readonly mask?: Uint8Array | null;
+  /** Optional semantic kind (e.g. `'backdrop'` skips full-border stroke clutter while keeping its pick badge). */
+  readonly kind?: string;
+}
+
+function drawMaskContour(
+  data: Uint8Array,
+  width: number,
+  height: number,
+  mask: Uint8Array,
+  colour: readonly [number, number, number],
+): { readonly anchorX: number; readonly anchorY: number } | null {
+  if (mask.length !== width * height) return null;
+  let anchorX = -1;
+  let anchorY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      if (mask[idx]! < 128) continue;
+      if (anchorY < 0) {
+        anchorX = x;
+        anchorY = y;
+      }
+      const isEdge = x === 0 || y === 0 || x === width - 1 || y === height - 1
+        || mask[idx - 1]! < 128 || mask[idx + 1]! < 128
+        || mask[idx - width]! < 128 || mask[idx + width]! < 128;
+      if (!isEdge) continue;
+      // 1 px dark halo on exterior neighbor keeps coloured contour readable on bright or dark backdrops.
+      if (x > 0 && mask[idx - 1]! < 128) setPixel(data, width, height, x - 1, y, 20, 20, 24, 210);
+      if (x + 1 < width && mask[idx + 1]! < 128) setPixel(data, width, height, x + 1, y, 20, 20, 24, 210);
+      if (y > 0 && mask[idx - width]! < 128) setPixel(data, width, height, x, y - 1, 20, 20, 24, 210);
+      if (y + 1 < height && mask[idx + width]! < 128) setPixel(data, width, height, x, y + 1, 20, 20, 24, 210);
+      setPixel(data, width, height, x, y, colour[0], colour[1], colour[2], 245);
+    }
+  }
+  return anchorY >= 0 ? { anchorX, anchorY } : null;
 }
 
 function setPixel(
@@ -164,10 +203,25 @@ export function renderNumberedPartsOverlayRaster(
     const x1 = Math.max(x0, Math.min(width - 1, Math.round((item.box.right / 10_000) * (width - 1))));
     const y1 = Math.max(y0, Math.min(height - 1, Math.round((item.box.bottom / 10_000) * (height - 1))));
     const colour = PICK_PALETTE[(item.pick - 1) % PICK_PALETTE.length]!;
+    const isFullFrameBackdrop = item.kind === 'backdrop'
+      && item.box.left <= 50 && item.box.top <= 50 && item.box.right >= 9950 && item.box.bottom >= 9950;
 
-    // Dark hairline halo around the box keeps coloured strokes legible on bright studio sweeps.
-    strokeRect(out, width, height, x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, [20, 20, 24]);
-    strokeRect(out, width, height, x0, y0, x1, y1, stroke, colour);
+    let badgeAnchorX = x0;
+    let badgeAnchorY = y0;
+    if (item.mask && item.mask.length === width * height && !isFullFrameBackdrop) {
+      const contourAnchor = drawMaskContour(out, width, height, item.mask, colour);
+      if (contourAnchor) {
+        badgeAnchorX = contourAnchor.anchorX;
+        badgeAnchorY = contourAnchor.anchorY;
+      } else {
+        strokeRect(out, width, height, x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, [20, 20, 24]);
+        strokeRect(out, width, height, x0, y0, x1, y1, stroke, colour);
+      }
+    } else if (!isFullFrameBackdrop) {
+      // Dark hairline halo around the box keeps coloured strokes legible on bright studio sweeps.
+      strokeRect(out, width, height, x0 - 1, y0 - 1, x1 + 1, y1 + 1, 1, [20, 20, 24]);
+      strokeRect(out, width, height, x0, y0, x1, y1, stroke, colour);
+    }
 
     const label = String(item.pick);
     const padX = 2 * fontScale;
@@ -176,15 +230,19 @@ export function renderNumberedPartsOverlayRaster(
     const glyphH = 7 * fontScale;
     const pillW = glyphW + padX * 2;
     const pillH = glyphH + padY * 2;
-    let px0 = Math.max(0, Math.min(width - pillW, x0));
-    let py0 = Math.max(0, Math.min(height - pillH, y0));
-    // Nudge downward when two boxes share the exact same top-left corner (e.g. parent + child).
-    for (let attempt = 0; attempt < 4; attempt += 1) {
+    let px0 = Math.max(0, Math.min(width - pillW, badgeAnchorX));
+    let py0 = Math.max(0, Math.min(height - pillH, badgeAnchorY));
+    // Nudge downward then rightward so overlapping part corners never stack numbered pills on top of each other.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
       const overlaps = placedPills.some(
         p => !(px0 + pillW - 1 < p.x0 || px0 > p.x1 || py0 + pillH - 1 < p.y0 || py0 > p.y1),
       );
       if (!overlaps) break;
-      py0 = Math.min(height - pillH, py0 + pillH + 2);
+      if (attempt < 4 && py0 + pillH + 2 <= height - pillH) {
+        py0 = Math.min(height - pillH, py0 + pillH + 2);
+      } else {
+        px0 = Math.min(width - pillW, px0 + pillW + 2);
+      }
     }
     const px1 = Math.min(width - 1, px0 + pillW - 1);
     const py1 = Math.min(height - 1, py0 + pillH - 1);
@@ -198,15 +256,44 @@ export function renderNumberedPartsOverlayRaster(
   return Object.freeze({ width, height, data: out });
 }
 
-/** Builds the numbered-parts PNG preview attached to Plan and Point turns. */
+/** Projects a `SceneModel`'s current numbered parts (Tier-0 + lazily grounded Tier-1) into wire parts. */
+export function buildWirePartsFromSceneModel(sceneModel: SceneModel): readonly LayerProgramWirePart[] {
+  return Object.freeze(
+    sceneModel.listNumberedParts().map(({ pick, part }) =>
+      Object.freeze({
+        pick,
+        id: part.name,
+        kind: part.kind,
+        label: part.label,
+        box: Object.freeze({
+          left: part.bounds.normalized.left,
+          top: part.bounds.normalized.top,
+          right: part.bounds.normalized.right,
+          bottom: part.bounds.normalized.bottom,
+        }),
+        reliable: !part.unreliable,
+        surfaceKind: part.surface.kind,
+      }),
+    ),
+  );
+}
+
+/** Builds the numbered-parts PNG preview attached to Plan and Point turns (with contours when SceneModel is supplied). */
 export function renderNumberedPartsOverlayPreview(
   source: RgbaImage,
   parts: readonly (LayerProgramWirePart | LayerProgramPointCandidate)[],
+  options?: { readonly sceneModel?: SceneModel | null },
 ): GeneralImagePreview | null {
+  const sceneModel = options?.sceneModel ?? null;
   const numbered: NumberedOverlayItem[] = [];
   for (const part of parts) {
     if (typeof part.pick === 'number' && Number.isSafeInteger(part.pick) && part.pick >= 1) {
-      numbered.push({ pick: part.pick, box: part.box });
+      const scenePart = sceneModel?.getPartByPick(part.pick) ?? null;
+      const mask = scenePart && scenePart.mask.workingWidth === source.width && scenePart.mask.workingHeight === source.height
+        ? scenePart.mask.resolveWorkingMask()
+        : null;
+      const kind = 'kind' in part ? part.kind : scenePart?.kind;
+      numbered.push({ pick: part.pick, box: part.box, ...(mask ? { mask } : {}), ...(kind ? { kind } : {}) });
     }
   }
   if (numbered.length === 0) return null;
