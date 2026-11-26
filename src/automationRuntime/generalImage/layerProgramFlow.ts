@@ -1321,7 +1321,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const preRaster = execution.preReframeRaster ?? execution.raster;
           const postRaster = execution.postReframeRaster;
           const preLimit = postRaster && postMattes.length > 0 ? (mattes.length > 0 ? 2 : 0) : 4;
-          const preCrops = preLimit > 0 && (!postFrame || mattes.length > 0)
+          const preCrops = preLimit > 0 && (!execution.reframeFrame || mattes.length > 0)
             ? rankCropsFn(workingSource, preRaster, mattes, preLimit)
             : [];
           const postCrops = postRaster && postMattes.length > 0

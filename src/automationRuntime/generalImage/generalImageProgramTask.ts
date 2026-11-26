@@ -1211,7 +1211,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         selectedCandidateId: candidate.id,
         incumbentCandidateId: candidate.id,
         layerProgram: prog,
-        steerEpoch: flowEpoch,
+        steerEpoch: prog.steerEpoch,
         partialPreview: null,
         groundingQuestion: null,
         experiments: ports.view().experiments + 1,
@@ -1254,7 +1254,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (ports.disposed() || ports.stopping() || ports.lifecycle.keeping || ports.lifecycle.transition !== null || !activeSession.program || ports.input() !== captured) {
         return false;
       }
-      const steered = steerProgramParam(activeSession.program, edit);
+      const previousProgram = activeSession.program;
+      const steered = steerProgramParam(previousProgram, edit);
       if (!steered) return false;
       // Preserve prior visual review doubts so a slider nudge never turns `'look'` into `'clean'` without fresh review.
       const priorReviewDoubts = Object.freeze(
@@ -1297,9 +1298,6 @@ export function createGeneralImageProgramTask<RequestToken>(
       });
       const steerCurrent = () =>
         !ports.disposed() && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
-      const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
-      const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent);
-      if (!candidate) return false;
       const rawVerdict = synthesizeVerdict({
         measuredDoubts: measured.doubts,
         reviewDoubts: priorReviewDoubts,
@@ -1309,6 +1307,25 @@ export function createGeneralImageProgramTask<RequestToken>(
         ? attachConcreteFixesToVerdict(rawVerdict, doubt =>
             describeConcreteFixForDoubt(steered, doubt, { imageServicesAllowed: canUseImageService() }))
         : rawVerdict;
+      if ((measured.measurements.outsideMatte?.violatedPixels ?? 0) > 0
+        || (measured.measurements.personProtection?.violatedPixels ?? 0) > 0) {
+        // Keep the last safe draft and advance the epoch so an abandoned review cannot publish its result.
+        const safeProgram = Object.freeze({ ...previousProgram, steerEpoch: steerEpochAtStart });
+        activeSession.program = safeProgram;
+        ports.set({
+          phase: 'partial',
+          summary: measured.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook,
+          unmet: Object.freeze(measured.doubts.map(doubt => doubt.note)),
+          layerProgram: safeProgram,
+          layerProgramVerdict: verdict,
+          steerEpoch: steerEpochAtStart,
+          partialPreview: null,
+        });
+        return true;
+      }
+      const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
+      const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent);
+      if (!candidate) return false;
       if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
         ports.memoryDrafts.delete(candidate.pixels);
       }

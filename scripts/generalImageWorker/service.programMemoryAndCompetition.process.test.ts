@@ -158,13 +158,9 @@ function makeCanvas(source: GeneralImageAsset): GeneralImageCanvasPort {
   let rev = 1;
   return {
     capture: async () => ({
-      binding: { documentId: 'doc-v3b2', revision: rev },
+      binding: { documentId: 'doc-v3b2', revision: rev, generation: 1 },
       asset: source,
-      selectionMask: null,
-      nativeSourceSize: { width: source.width, height: source.height },
-      areaEdit: false,
-      canonicalRegionKey: null,
-      canonicalRegion: null,
+      sourceKey: `src-${rev}`,
     }),
     publish: async req => {
       rev += 1;
@@ -173,7 +169,7 @@ function makeCanvas(source: GeneralImageAsset): GeneralImageCanvasPort {
         form: req.form,
         historyEntryId: `hist-${rev}`,
         layerId: `layer-${rev}`,
-        binding: { documentId: 'doc-v3b2', revision: rev },
+        binding: { documentId: 'doc-v3b2', revision: rev, generation: 1 },
         sourceKey: `src-${rev}`,
         pixelLockVerdict: { ok: true, outsideMaxDelta: 0, checkedPixels: source.width * source.height },
       };
@@ -187,7 +183,7 @@ function stubRunner(): GeneralImageComputeRunner {
     qualifiedPythonTools: () => null,
     experiment: async () => ({
       kind: 'refused',
-      diagnostic: { stage: 'runtime', code: 'unavailable', exceptionClass: null, programLine: null },
+      diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null },
     }),
   };
 }
@@ -233,7 +229,11 @@ async function startLoopbackWorker(propose: (req: GeneralImageModelRequest) => G
         backend: 'mps',
         mode: req.mode,
         masks: [],
+        detectedCount: 0,
+        hasMore: false,
+        elapsedMs: { encode: 0, decode: 0 },
       }),
+      close: async () => {},
     },
   });
   await service.listen();
@@ -336,7 +336,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
       await controller.start({
         goal,
         assets: [photo],
-        binding: { documentId: 'doc-v3b2', revision: 1 },
+        binding: { documentId: 'doc-v3b2', revision: 1, generation: 1 },
         nativeSourceSize: { width: photo.width, height: photo.height },
         sharePreviews: true,
         allowImageServices: false,
@@ -465,7 +465,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
       await controller.start({
         goal: 'Remove the caption at the top.',
         assets: [photo],
-        binding: { documentId: 'doc-adv', revision: 1 },
+        binding: { documentId: 'doc-adv', revision: 1, generation: 1 },
         nativeSourceSize: { width: photo.width, height: photo.height },
         sharePreviews: true,
         allowImageServices: false,
@@ -500,8 +500,8 @@ describe('real loopback worker path: program memory safety, slider steering safe
     expect(planRequests.length).toBe(plansAfterQual + 1);
   });
 
-  it('enforces slider steering safety end-to-end: steerLayerProgram runs deliveryGate (vetoing person-identity failures), passes postMattes, and preserves prior look doubts', async () => {
-    const { client } = await startLoopbackWorker(req => {
+  it('checks a steered post-frame layer on the output grid, preserves review doubts, and vetoes person-identity failures', async () => {
+    const { client, requests } = await startLoopbackWorker(req => {
       if (req.layerProgram?.mode === 'review') {
         const targetLayerId = req.layerProgram.review?.allowedLayerIds[0] ?? 'tone-1';
         return {
@@ -531,17 +531,21 @@ describe('real loopback worker path: program memory safety, slider steering safe
       const productPick = req.layerProgram?.scene.parts.find(p => p.kind === 'product')?.pick ?? 1;
       const plan: GeneralImageLayerProgramPlanReply = {
         kind: 'layer-program-plan',
-        intent: [{ id: 'i-tone', layerId: 'tone-1', say: 'Brighten the product.' }],
+        intent: [
+          { id: 'i-frame', layerId: 'reframe', say: 'Widen the frame.' },
+          { id: 'i-tone', layerId: 'tone-1', say: 'Brighten the product.' },
+        ],
+        pre: [],
         queries: [],
-        pre: [{ id: 'tone-1', kind: 'adjust', where: { pick: productPick }, node: { type: 'exposure', params: { exposure: 0.6 } } }],
-        reframe: null,
-        post: [],
-        summary: 'Brighten product.',
+        reframe: { kind: 'frame', width: 144, height: 80, square: false, margin: 0, marginPixels: null, padding: 'auto' },
+        post: [{ id: 'tone-1', kind: 'adjust', where: { pick: productPick }, node: { type: 'exposure', params: { exposure: 0.6 } } }],
+        summary: 'Widen the frame and brighten the product.',
       };
       return plan;
     });
 
     const photo = makePhotoAsset({ width: 80, height: 80, backdropRgb: [240, 240, 240], productRgb: [70, 76, 84] });
+    const personMask = new Uint8Array(photo.width * photo.height);
     let gateFail = false;
     const gateSpy = vi.fn(async (): Promise<GeneralImageDeliveryGateResult> => (
       gateFail
@@ -551,11 +555,12 @@ describe('real loopback worker path: program memory safety, slider steering safe
 
     const controller = createGeneralImageTaskController(client, makeCanvas(photo), {
       deliveryPolicy: { gate: gateSpy, gateVetoesAccept: true },
+      layerProgramHooks: { personMask },
     });
     await controller.start({
       goal: 'Brighten the product.',
       assets: [photo],
-      binding: { documentId: 'doc-steer', revision: 1 },
+      binding: { documentId: 'doc-steer', revision: 1, generation: 1 },
       nativeSourceSize: { width: photo.width, height: photo.height },
       sharePreviews: true,
       allowImageServices: false,
@@ -581,7 +586,10 @@ describe('real loopback worker path: program memory safety, slider steering safe
     const afterSteer = controller.getSnapshot();
     expect(afterSteer.layerProgramVerdict?.state).toBe('look');
     expect(afterSteer.layerProgramVerdict?.doubts.some(d => d.note.includes('Highlight edge'))).toBe(true);
+    expect(afterSteer.layerProgramVerdict?.doubts.every(d => d.from === 'review')).toBe(true);
     expect(afterSteer.phase).toBe('partial');
+    expect(afterSteer.candidates.at(-1)?.pixels).toMatchObject({ width: 144, height: 80 });
+    expect(afterSteer.candidates.at(-1)?.pixels.rgbaBase64).not.toBe(beforeSteer.candidates.at(-1)?.pixels.rgbaBase64);
 
     // 2. Slider nudge when deliveryGate fails on person-identity MUST veto (phase: 'partial', delivery: null).
     gateFail = true;
@@ -596,6 +604,26 @@ describe('real loopback worker path: program memory safety, slider steering safe
     expect(afterVeto.phase).toBe('partial');
     expect(afterVeto.delivery).toBeNull();
     expect(afterVeto.unmet).toContain('person-identity');
+
+    gateFail = false;
+    expect(await controller.steerLayerProgram!({
+      kind: 'adjust-param', layerId: 'tone-1', paramName: 'exposure', value: 0,
+    })).toBe(true);
+    const neutral = controller.getSnapshot();
+    expect(neutral.layerProgramVerdict?.doubts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ layerId: 'tone-1', from: 'measured', primitive: 'edit-effect', gating: true }),
+    ]));
+
+    personMask[40 * photo.width + 40] = 255;
+    expect(await controller.steerLayerProgram!({
+      kind: 'adjust-param', layerId: 'tone-1', paramName: 'exposure', value: 0.6,
+    })).toBe(true);
+    const blocked = controller.getSnapshot();
+    expect(blocked.layerProgramVerdict?.doubts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ layerId: 'tone-1', from: 'measured', primitive: 'protected-detail', gating: true }),
+    ]));
+    expect(blocked.candidates.at(-1)?.id).toBe(neutral.candidates.at(-1)?.id);
+    expect(requests.filter(req => req.layerProgram?.mode === 'review')).toHaveLength(1);
     controller.dispose();
   });
 
@@ -659,7 +687,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
     await controller.start({
       goal: 'Remove the red mark from the striped surface.',
       assets: [largeStripedPhoto],
-      binding: { documentId: 'doc-compete', revision: 1 },
+      binding: { documentId: 'doc-compete', revision: 1, generation: 1 },
       nativeSourceSize: { width: largeStripedPhoto.width, height: largeStripedPhoto.height },
       sharePreviews: true,
       allowImageServices: false,
