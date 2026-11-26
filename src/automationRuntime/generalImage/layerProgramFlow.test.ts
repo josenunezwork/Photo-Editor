@@ -117,7 +117,7 @@ describe('runLayerProgramFlow', () => {
       competitionConfig: { maxCandidates: 2 },
       groundQuery: okGroundQuery, propose,
       runSource: (source, ...args) => {
-        if ('inpaint' in source) throw new SourceUnavailableError(`inpaint:${source.inpaint}`, 'Inpaint unavailable.');
+        if ('inpaint' in source) throw new SourceUnavailableError('worker:layer-source', 'Inpaint unavailable.');
         if ('op' in source) throw new SourceUnavailableError(`op:${source.op}`, 'Mark removal unavailable.');
         if ('fill' in source && source.fill === 'match-ring' && !fillAvailable) {
           throw new SourceUnavailableError('fill:match-ring', 'Surround fill unavailable.');

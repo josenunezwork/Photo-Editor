@@ -1092,7 +1092,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       })));
                     }
                     for (const refusedCand of competed.refused) {
-                      const refusedKind = canonicalSourceRefusalKind(refusedCand.sourceKind);
+                      const refusedKind = canonicalSourceRefusalKind(refusedCand.proposal.sourceKind);
                       refusedSources.add(refusedKind);
                       program = recordLayerProgramAttempt(program!, {
                         attemptId: nextAttemptId(),
@@ -1273,7 +1273,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           ?? [...program.pre, ...program.post][0]?.id
           ?? 'reframe';
         const refusedLayerId = error instanceof LayerSourceRefusedError ? error.layerId : fallbackLayerId;
-        const refusedSourceKind = canonicalSourceRefusalKind(error.sourceKind);
+        const refusedLayer = [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === refusedLayerId);
+        // Worker refusal labels can describe transport or decoding. Exclude the Source actually dispatched.
+        const refusedSourceKind = canonicalSourceRefusalKind(refusedLayer ? describeLayerSourceKind(refusedLayer) : error.sourceKind);
         program = recordLayerProgramAttempt(program, {
           attemptId: nextAttemptId(),
           layerId: refusedLayerId,
@@ -1300,7 +1302,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         gatingDoubt = refusalDoubt;
         sourceRefusal = refusalDoubt;
 
-        const refusedLayer = [...activeProgram.pre, ...activeProgram.post].find(layer => layer.id === refusedLayerId);
         if (refusedLayer?.kind === 'patch') {
           // Refill the candidate list after refusals so the initial competition cap cannot hide an available Source.
           const [next] = proposeLayerCandidates(refusedLayer, {
