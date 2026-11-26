@@ -2,6 +2,7 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { Size } from '@/lib/marketplace/types';
+import { confirmResolvedMatte, replaceGroundingRef } from './groundingConfirmation';
 import type {
   MatteExpr,
   MatteGrid,
@@ -278,7 +279,8 @@ function hasSubtraction(expr: MatteExpr): boolean {
 }
 
 /**
- * Evaluates `clamp01(where - max(protect))` over grounded parts in `atlas`.
+ * Evaluates `clamp01(where - max(protect))` over grounded parts in `atlas`, with an optional
+ * on-device grounding confirmation step when `confirmation` context is supplied.
  *
  * - On `grid === 'working'`, `alpha` and `band` match `atlas.workingSize`, and `roi` is the
  *   tight bounding box of non-zero pixels within the working frame.
@@ -291,9 +293,19 @@ export const resolveMatte: ResolveMatteFn = (
   protect: MatteExpr | undefined,
   atlas: PartAtlas,
   grid: MatteGrid,
+  confirmation,
 ): ResolvedMatte => {
   const { width: workW, height: workH } = atlas.workingSize;
-  const whereWork = evaluateExpr(where, atlas, 'working', workW, workH);
+  const grounding = confirmation ? confirmResolvedMatte(where, atlas, confirmation) : null;
+  const effectiveWhere = grounding?.status === 'resolved-on-device' ? replaceGroundingRef(where, grounding.resolvedRef) : where;
+  if (grounding && grounding.status !== 'resolved-on-device') {
+    const length = grid === 'working' ? workW * workH : 0;
+    return Object.freeze({
+      roi: { x: 0, y: 0, width: 0, height: 0 },
+      alpha: new Uint8Array(length), band: new Uint8Array(length), reliable: false, grounding,
+    });
+  }
+  const whereWork = evaluateExpr(effectiveWhere, atlas, 'working', workW, workH);
   const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH) : null;
   const workCombined = combineWhereProtect(whereWork, protectWork);
   const edge = protect || hasSubtraction(where) ? 'bounded' : 'open';
@@ -309,6 +321,7 @@ export const resolveMatte: ResolveMatteFn = (
       band,
       reliable: workCombined.reliable,
       ...(workCombined.reliable ? { edge } : {}),
+      ...(grounding ? { grounding } : {}),
     });
   }
 
@@ -320,20 +333,21 @@ export const resolveMatte: ResolveMatteFn = (
       band: new Uint8Array(0),
       reliable: workCombined.reliable,
       ...(workCombined.reliable ? { edge } : {}),
+      ...(grounding ? { grounding } : {}),
     });
   }
 
   const { width: natW, height: natH } = atlas.nativeSize;
   const scaleX = natW / Math.max(1, workW);
   const scaleY = natH / Math.max(1, workH);
-  const extraWorkPad = Math.max(maxRingMargin(where), maxRingMargin(protect)) + DEFAULT_MATTE_BAND_PX + 2;
+  const extraWorkPad = Math.max(maxRingMargin(effectiveWhere), maxRingMargin(protect)) + DEFAULT_MATTE_BAND_PX + 2;
   const bandPx = Math.max(1, Math.round(DEFAULT_MATTE_BAND_PX * Math.max(scaleX, scaleY)));
   const contextPad = Math.min(MAX_MATTE_RING_PX, bandPx) + DEFAULT_MATTE_BAND_PX + 1;
   const padX = Math.max(Math.ceil(extraWorkPad * scaleX), contextPad);
   const padY = Math.max(Math.ceil(extraWorkPad * scaleY), contextPad);
 
   let nativeRoi: PixelRect;
-  if (exprUsesGlobalInversion(where) && workRoi.width >= workW - 2 && workRoi.height >= workH - 2) {
+  if (exprUsesGlobalInversion(effectiveWhere) && workRoi.width >= workW - 2 && workRoi.height >= workH - 2) {
     nativeRoi = { x: 0, y: 0, width: natW, height: natH };
   } else {
     const nx0 = Math.max(0, Math.floor(workRoi.x * scaleX) - padX);
@@ -343,7 +357,7 @@ export const resolveMatte: ResolveMatteFn = (
     nativeRoi = { x: nx0, y: ny0, width: Math.max(1, nx1 - nx0), height: Math.max(1, ny1 - ny0) };
   }
 
-  const whereNat = evaluateExpr(where, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi);
+  const whereNat = evaluateExpr(effectiveWhere, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi);
   const protectNat = protect
     ? evaluateExpr(protect, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi)
     : null;
@@ -355,6 +369,7 @@ export const resolveMatte: ResolveMatteFn = (
     band,
     reliable: natCombined.reliable,
     ...(natCombined.reliable ? { edge } : {}),
+    ...(grounding ? { grounding } : {}),
   });
 };
 

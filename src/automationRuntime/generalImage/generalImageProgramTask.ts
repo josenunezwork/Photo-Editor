@@ -31,6 +31,7 @@ import type {
   PartAtlas,
   ReviewDraftFn,
   Rgb,
+  Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { buildTier0SceneModel, type SceneModel } from '@/lib/automation/generalImage/sceneModel';
@@ -932,7 +933,7 @@ export function createGeneralImageProgramTask<RequestToken>(
 
     // ── 3. Review and draft retention ──────────────────────────────────
     const proposeReview = (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[]) => {
-      // Bill contact-sheet candidate ranking and visual review under the critic role/route so they never eat planner limits.
+      const confirmsGrounding = Boolean(review.groundingQuestions?.length);
       const criticRequirements = ports.view().requirements
         .filter(({ id }) => !id.startsWith('method-req-'))
         .slice(0, GENERAL_IMAGE_LIMITS.maxRequirements)
@@ -952,9 +953,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         ...(captured.assignmentTotalAllowanceMicros === undefined ? {} : { assignmentTotalAllowanceMicros: captured.assignmentTotalAllowanceMicros }),
         ...ports.modelCallCapField,
         intentEpoch: revision,
-        role: 'critic',
+        ...(confirmsGrounding ? ports.modelTurns.budgetFields(false) : {}),
+        role: confirmsGrounding ? 'planner' : 'critic',
         routingPolicyId: status!.modelRouting.policyId,
-        routing: { route: 'critic', reason: 'critic' },
+        routing: confirmsGrounding ? { route: 'routine', reason: 'routine' } : { route: 'critic', reason: 'critic' },
         maxModelCostMicros: captured.maxModelCostMicros,
         maxImageCostMicros: captured.maxImageCostMicros,
         imageServicesAllowed: canUseImageService(),
@@ -995,7 +997,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       return reply?.kind === 'layer-program-rank' ? reply.decision : null;
     };
 
-    const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent) => {
+    const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent, groundingQuestions) => {
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
       const checks = activeSession.program ? deriveProgramChecks(activeSession.program) : [];
       const allowedLayerIds = [
@@ -1005,6 +1007,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           ...checks.map(check => check.layerId),
         ]),
       ];
+      let groundingPicks: Verdict['groundingPicks'];
       let caughtAdmissionError: ModelAdmissionError | null = null;
       const result = await reviewDraft(
         overview,
@@ -1013,6 +1016,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         async payload => {
           const reviewPreviews: GeneralImagePreview[] = [];
           if (captured.sharePreviews) {
+            if (groundingQuestions?.length) {
+              const parts = [...new Map(groundingQuestions.flatMap(question => question.candidates).map(part => [part.pick, part])).values()];
+              const overlay = renderNumberedPartsOverlayPreview(workingRaster, parts, { sceneModel: activeSession.sceneModel });
+              if (overlay) reviewPreviews.push(overlay);
+            }
             const edge = Math.min(payload.overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE);
             reviewPreviews.push(
               renderGeneralImagePreviewFromBytes(overview.before.width, overview.before.height, overview.before.data, 'overview-before', 'source', edge),
@@ -1041,8 +1049,13 @@ export function createGeneralImageProgramTask<RequestToken>(
             }
           }
           try {
-            const reply = await proposeReview({ instructions: payload.instructions, allowedLayerIds }, reviewPreviews);
+            const reply = await proposeReview({
+              instructions: payload.instructions,
+              allowedLayerIds: [...new Set([...allowedLayerIds, ...(groundingQuestions ?? []).map(question => question.layerId)])],
+              ...(groundingQuestions ? { groundingQuestions } : {}),
+            }, reviewPreviews);
             if (reply && reply.kind === 'layer-program-review') {
+              groundingPicks = reply.groundingPicks;
               return { findings: reply.findings };
             }
           } catch (error) {
@@ -1061,7 +1074,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
       );
       if (caughtAdmissionError) throw caughtAdmissionError;
-      return result;
+      return groundingPicks ? { ...result, groundingPicks } : result;
     };
     const reviewFn: ReviewDraftFn = options.layerProgramHooks?.review ?? defaultReviewFn;
 
@@ -1079,6 +1092,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
 
     let latestCandidate: GeneralImageCandidate | null = null;
+    let checkedProgram: LayerProgram | null = null;
     const stagedCandidates = new WeakMap<LayerProgramExecutionResult, GeneralImageCandidate>();
     const stageLayerProgramDraft = async (
       execution: LayerProgramExecutionResult,
@@ -1281,7 +1295,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (ports.disposed() || ports.stopping() || ports.lifecycle.keeping || ports.lifecycle.transition !== null || !activeSession.program || ports.input() !== captured) {
         return false;
       }
-      const previousProgram = activeSession.program;
+      const previousProgram = checkedProgram;
+      if (!previousProgram) return false;
       const steered = steerProgramParam(previousProgram, edit);
       if (!steered) return false;
       // Preserve prior visual review doubts so a slider nudge never turns `'look'` into `'clean'` without fresh review.
@@ -1353,6 +1368,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
       const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent);
       if (!candidate) return false;
+      checkedProgram = steered;
       if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
         ports.memoryDrafts.delete(candidate.pixels);
       }
@@ -1420,6 +1436,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
         workingSource: workingRaster,
+        goal: steerDirection ?? ports.view().goal,
         scene: activeSession.scene,
         atlas: activeSession.atlas,
         cache: activeSession.cache,
@@ -1483,13 +1500,14 @@ export function createGeneralImageProgramTask<RequestToken>(
         rankLayerCandidates: captured.sharePreviews && status.layerCandidateRanking ? rankLayerCandidates : undefined,
         nextRepair: options.layerProgramHooks?.nextRepair,
         propose: async (lpContext, draftRaster) => {
+          const groundingParts = lpContext.review?.groundingQuestions?.flatMap(question => question.candidates);
           const overlayPreview =
-            captured.sharePreviews && (lpContext.mode === 'plan' || lpContext.mode === 'point')
+            captured.sharePreviews && (lpContext.mode === 'plan' || lpContext.mode === 'point' || groundingParts?.length)
               ? renderNumberedPartsOverlayPreview(
                   workingRaster,
-                  lpContext.mode === 'point' && lpContext.point?.candidatePicks.length
-                    ? lpContext.point.candidatePicks
-                    : lpContext.scene.parts,
+                  groundingParts ? [...new Map(groundingParts.map(part => [part.pick, part])).values()]
+                    : lpContext.mode === 'point' && lpContext.point?.candidatePicks.length
+                      ? lpContext.point.candidatePicks : lpContext.scene.parts,
                   { sceneModel: activeSession.sceneModel },
                 )
               : null;
@@ -1592,7 +1610,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
         onDraftArrived: async arrival => {
           if (!current()) return;
-          await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed);
+          const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed);
+          if (candidate && current()) checkedProgram = arrival.program;
         },
         onVerdict: verdict => {
           if (latestCandidate) {
@@ -1731,14 +1750,14 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.lifecycle.running = false;
         ports.endDeadline();
         ports.set({
-          phase: 'unsupported',
-          terminalReason: 'planner-unsupported',
+          phase: flowOutcome.groundingUnresolved ? 'partial' : 'unsupported',
+          terminalReason: flowOutcome.groundingUnresolved ? 'planner-complete' : 'planner-unsupported',
           summary: summaryText,
           unmet: unmet.length > 0 ? unmet : Object.freeze([flowOutcome.reason]),
           layerProgramVerdict: flowOutcome.verdict,
           activeRequirementIds: [],
         });
-        ports.recordTask('unsupported');
+        ports.recordTask(flowOutcome.groundingUnresolved ? 'partial' : 'unsupported');
       }
       return;
     }

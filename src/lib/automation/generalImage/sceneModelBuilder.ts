@@ -1,3 +1,4 @@
+import { buildRegularGridIndex, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, parseGroundingAttributes } from './groundingConfirmation';
 import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -9,6 +10,9 @@ import { sameFrameSize } from './framing';
 import type {
   MatteGrid,
   PartAtlas,
+  PartAtlasPartMeta,
+  PartGridCell,
+  PartGridIndex,
   PartId,
   PartQuery,
   PartRef,
@@ -39,6 +43,7 @@ import {
   type SceneNativeRoiMask,
   type SceneNormalizedBox,
   type ScenePart,
+  type PartGroundingContext,
   type ScenePartCropOptions,
   type ScenePartDescription,
   type ScenePartKind,
@@ -507,6 +512,7 @@ class SceneModelImpl implements SceneModel {
 
   private readonly nativeSize: Size;
   private readonly workingSize: Size;
+  private readonly queryGrids = new Map<string, PartGridIndex>();
   private readonly parts = new Map<ScenePartName, ScenePart>();
   private readonly nameToPick = new Map<ScenePartName, number>();
   private readonly pickToName = new Map<number, ScenePartName>();
@@ -598,6 +604,15 @@ class SceneModelImpl implements SceneModel {
     return Object.freeze(entries);
   }
 
+  listGrids(): readonly PartGridIndex[] {
+    return [...this.queryGrids.values()];
+  }
+
+  getGridCell(row: number, col: number, gridId?: string): PartGridCell | null {
+    const grid = gridId ? this.queryGrids.get(gridId) : this.listGrids()[0];
+    return grid?.cells.find(cell => cell.row === row && cell.col === col) ?? null;
+  }
+
   getPart(name: ScenePartName): ScenePart | null {
     return this.parts.get(name) ?? null;
   }
@@ -647,6 +662,7 @@ class SceneModelImpl implements SceneModel {
       if (name === keepName || part.tier === 0 || part.kind === 'person') continue;
       totalBytes -= part.mask.retainedBytes;
       this.parts.delete(name);
+      if (part.grid) this.queryGrids.delete(part.grid.gridId);
       const evictedPick = this.nameToPick.get(name);
       if (evictedPick !== undefined) {
         this.nameToPick.delete(name);
@@ -1051,6 +1067,20 @@ class SceneModelImpl implements SceneModel {
     return this.parts.get(ref.part) ?? null;
   }
 
+  private partToAtlasMeta(part: ScenePart): PartAtlasPartMeta {
+    return {
+      id: part.name,
+      pick: this.nameToPick.get(part.name),
+      kind: part.kind,
+      label: part.label,
+      box: part.bounds.normalized,
+      coverage: part.coverage,
+      dominantRgb: part.surface.dominantRgb,
+      reliable: !part.unreliable,
+      grid: part.grid,
+    };
+  }
+
   private boxOverlapFraction(mask: Uint8Array, box: ScenePixelBox): number {
     let total = 0;
     let inside = 0;
@@ -1185,6 +1215,7 @@ class SceneModelImpl implements SceneModel {
     id: PartId,
     query: PartQuery,
     signal?: AbortSignal,
+    context?: PartGroundingContext,
   ): Promise<PartGroundingResult> {
     const activeSignal = signal ?? new AbortController().signal;
 
@@ -1360,228 +1391,126 @@ class SceneModelImpl implements SceneModel {
         const withinMask = withinPart ? withinPart.mask.resolveWorkingMask() : null;
         const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
 
-        // 0. Glass-pane bank queries route through the lattice counter when attached.
+        const attributes = parseGroundingAttributes({ noun: query.noun, ...context });
+        const detectorNoun = hasGroundingAttributes(attributes) && attributes.noun ? attributes.noun : query.noun;
+        const partKind = withinPart ? 'product-subpart' : 'custom';
+        const parent = withinPart ? { parentName: withinPart.name } : {};
+        let unresolved: PartGroundingResult | null = null;
+
+        const choose = (parts: readonly ScenePart[], provenance: ScenePart['provenance']): PartGroundingResult => {
+          const masks = new Map(parts.map(part => [part.name, part.mask.resolveWorkingMask()]));
+          const candidates = parts.map(part => {
+            const alpha = masks.get(part.name)!;
+            return {
+              ...this.partToAtlasMeta(part),
+              ...(nearBox ? { nearOverlap: this.boxOverlapFraction(alpha, nearBox), nearIoU: this.maskBoxIoU(alpha, nearBox) } : {}),
+            };
+          });
+          const grid = buildRegularGridIndex(parts.map(part => ({
+            partId: part.name, kind: part.kind, box: part.bounds.normalized,
+          })), { gridId: `grid:${id}`, kind: parts[0]?.kind ?? partKind });
+          const eligible = nearBox && !hasGroundingAttributes(attributes) && query.count === 'all'
+            ? candidates.filter(candidate => (candidate.nearOverlap ?? 0) >= 0.05)
+            : candidates;
+          const decision = confirmGroundingCandidates(eligible, attributes, query.count, grid, nearBox !== null);
+          const registerCandidate = (part: ScenePart): ScenePart => {
+            const cell = grid?.cells.find(item => item.partId === part.name);
+            return this.registerPart(cell && grid ? { ...part, grid: { gridId: grid.gridId, ...cell } } : part);
+          };
+          this.queryGrids.delete(`grid:${id}`);
+          if (decision.status === 'missing') return { status: 'missing', reason: decision.reason };
+          if (decision.status === 'ambiguous') {
+            const candidates = decision.candidates.map(candidate => registerCandidate(parts.find(part => part.name === candidate.id)!));
+            return { status: 'ambiguous', candidates, reason: decision.reason };
+          }
+          if (decision.status !== 'resolved') return { status: 'missing', reason: 'I couldn’t confirm the target part.' };
+          const selected = decision.selected;
+          const first = parts.find(part => part.name === selected[0]!.id)!;
+          const alpha = new Uint8Array(this.workingSize.width * this.workingSize.height);
+          for (const candidate of selected) {
+            const mask = masks.get(candidate.id)!;
+            for (let i = 0; i < alpha.length; i++) alpha[i] = Math.max(alpha[i]!, mask[i]!);
+          }
+          const bound = this.makePartFromWorkingAlpha({
+            name: id, kind: first.kind, label: query.noun, tier: 1, alpha,
+            confidence: first.confidence, scoreKind: first.scoreKind, provenance,
+            alreadyGrown: true, ...parent,
+          });
+          if (!bound) return { status: 'missing', reason: 'The matching part had an empty mask.' };
+          const cell = selected.length === 1 ? grid?.cells.find(item => item.partId === first.name) : undefined;
+          if (grid) {
+            for (const part of parts) registerCandidate(part);
+          }
+          const resolved = this.registerPart(cell && grid ? { ...bound, grid: { gridId: grid.gridId, ...cell } } : bound);
+          if (grid && grid.cells.every(item => this.parts.has(item.partId))) this.queryGrids.set(grid.gridId, grid);
+          return { status: 'resolved', parts: [resolved] };
+        };
+
+        const scopedPart = (part: ScenePart): ScenePart | null => {
+          if (!withinMask) return part;
+          const alpha = Uint8Array.from(part.mask.resolveWorkingMask(), (v, i) => Math.min(v, withinMask[i]!));
+          return this.makePartFromWorkingAlpha({ ...part, name: `${id}:scope:${part.name}`, alpha, alreadyGrown: true });
+        };
+
         if (this.tools.countGlassPanes && /\b(?:glass|window)\s*panes?\b|\bglass\s+doors?\b|\bpanes?\b/i.test(query.noun)) {
-          const paneParts = await this.ensurePart({ kind: 'glass-panes' }, activeSignal);
-          if (paneParts.length > 0) {
-            const bank = paneParts.find(p => p.name === 'glass-pane:bank');
-            const singles = paneParts.filter(p => p.name !== 'glass-pane:bank');
-            const candidates = (query.count === 'all' && bank ? [bank] : singles.length > 0 ? singles : paneParts)
-              .map(part => {
-                const raw = part.mask.resolveWorkingMask();
-                const alpha = withinMask ? Uint8Array.from(raw, (v, i) => Math.min(v, withinMask[i]!)) : raw.slice();
-                let count = 0;
-                for (let i = 0; i < alpha.length; i++) if (alpha[i]! >= 128) count++;
-                const nearOverlap = nearBox ? this.boxOverlapFraction(alpha, nearBox) : 0;
-                return { part, alpha, count, nearOverlap };
-              })
-              .filter(entry => entry.count >= 4 && (!nearBox || entry.nearOverlap >= 0.05))
-              .sort((a, b) => (nearBox ? (b.nearOverlap - a.nearOverlap) : 0) || (b.part.confidence - a.part.confidence));
-            if (candidates.length > 0) {
-              if (query.count === 'one' && candidates.length > 1) {
-                const top = candidates[0]!;
-                const second = candidates[1]!;
-                if (!(nearBox !== null && top.nearOverlap > second.nearOverlap + 0.25)) {
-                  return Object.freeze({
-                    status: 'ambiguous',
-                    candidates: Object.freeze(candidates.slice(0, 4).map(c => c.part)),
-                    reason: `Multiple glass panes matched "${query.noun}".`,
-                  });
-                }
-              }
-              const picked = query.count === 'one' ? candidates.slice(0, 1) : candidates;
-              const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
-              for (const entry of picked) {
-                for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
-              }
-              const bound = this.makePartFromWorkingAlpha({
-                name: id,
-                kind: 'glass-pane',
-                label: query.noun,
-                tier: 1,
-                alpha: union,
-                confidence: Math.min(...picked.map(p => p.part.confidence)),
-                scoreKind: picked[0]!.part.scoreKind,
-                provenance: 'tier1-pane-lattice',
-                ...(withinPart ? { parentName: withinPart.name } : {}),
-              });
-              if (bound) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(bound)]) });
-            }
-          }
+          const panes = await this.ensurePart({ kind: 'glass-panes' }, activeSignal);
+          const bank = panes.find(part => part.name === 'glass-pane:bank');
+          const instances = query.count === 'all' && !hasGroundingAttributes(attributes) && bank && !nearBox
+            ? [bank] : panes.filter(part => part !== bank);
+          const scoped = instances.map(scopedPart).filter(part => part !== null);
+          if (scoped.length) return choose(scoped, 'tier1-pane-lattice');
         }
 
-        // 1. Prefer SAM text segmentation when a paired segmenter is attached.
         if (this.tools.segmentText) {
-          const rawMasks = await this.tools.segmentText(query.noun, activeSignal).catch(() => null);
-          if (rawMasks && rawMasks.length > 0) {
-            const scored: {
-              readonly alpha: Uint8Array;
-              readonly raw: (typeof rawMasks)[number];
-              readonly score: number;
-              readonly nearOverlap: number;
-              readonly nearIoU: number;
-            }[] = [];
-            for (const raw of rawMasks) {
-              if (raw.unreliable || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
-              const base = raw.width === this.workingSize.width && raw.height === this.workingSize.height
-                ? raw.alpha.slice()
-                : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
-              let pixels = 0;
-              if (withinMask) {
-                for (let i = 0; i < base.length; i++) {
-                  const v = Math.min(base[i]!, withinMask[i]!);
-                  base[i] = v;
-                  if (v >= 128) pixels++;
-                }
-              } else {
-                for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
-              }
-              if (pixels < 4) continue;
-              const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
-              const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
-              if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
-              scored.push({ alpha: base, raw, score: raw.score, nearOverlap, nearIoU });
+          const rawMasks = await this.tools.segmentText(detectorNoun, activeSignal).catch(() => null);
+          activeSignal.throwIfAborted();
+          const instances: ScenePart[] = [];
+          for (const [index, raw] of [...(rawMasks ?? [])].sort((a, b) => b.score - a.score).entries()) {
+            if (raw.unreliable || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
+            const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
+              ? raw.alpha.slice()
+              : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+            if (withinMask) {
+              for (let i = 0; i < alpha.length; i++) alpha[i] = Math.min(alpha[i]!, withinMask[i]!);
             }
-            if (scored.length > 0) {
-              scored.sort((a, b) =>
-                (nearBox ? ((b.nearIoU + b.nearOverlap) - (a.nearIoU + a.nearOverlap)) : 0)
-                || (b.score - a.score));
-
-              // When a `near` seed box is given for `count === 'one'` and the text mask is either ambiguous
-              // or much larger than the box (e.g. whole locker bank when pointing to one door), ask the
-              // segmenter with the box first before falling back to a Point call.
-              if (query.count === 'one' && query.near && nearBox) {
-                const top = scored[0]!;
-                const second = scored[1];
-                const topSpillsBeyondNear = top.nearIoU < 0.35 && top.nearOverlap < 0.55;
-                const multiAmbiguous = second !== undefined
-                  && !(top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25)
-                  && !(top.score > second.score + 0.08);
-                if ((multiAmbiguous || topSpillsBeyondNear) && this.tools.segmentBox) {
-                  const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
-                  if (boxResolved) {
-                    const matchedByBox = scored
-                      .map(entry => ({ entry, iou: this.maskPairIoU(entry.alpha, boxResolved.alpha) }))
-                      .sort((a, b) => b.iou - a.iou);
-                    const bestTextMatch = matchedByBox[0];
-                    const secondTextMatch = matchedByBox[1];
-                    const useTextCandidate = bestTextMatch !== undefined
-                      && bestTextMatch.iou >= 0.45
-                      && (!secondTextMatch || bestTextMatch.iou >= secondTextMatch.iou + 0.15);
-                    const chosenAlpha = useTextCandidate ? bestTextMatch.entry.alpha : boxResolved.alpha;
-                    const chosenScore = useTextCandidate ? bestTextMatch.entry.score : boxResolved.score;
-                    const chosenScoreKind = useTextCandidate ? bestTextMatch.entry.raw.scoreKind : boxResolved.scoreKind;
-                    if (useTextCandidate || this.boxOverlapFraction(boxResolved.alpha, nearBox) >= 0.2) {
-                      const part = this.makePartFromWorkingAlpha({
-                        name: id,
-                        kind: withinPart ? 'product-subpart' : 'custom',
-                        label: query.noun,
-                        tier: 1,
-                        alpha: chosenAlpha,
-                        confidence: chosenScore,
-                        scoreKind: chosenScoreKind,
-                        provenance: 'tier1-sam',
-                        ...(withinPart ? { parentName: withinPart.name } : {}),
-                      });
-                      if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
-                    }
-                  }
-                }
-              }
-
-              if (query.count === 'one' && scored.length > 1) {
-                const top = scored[0]!;
-                const second = scored[1]!;
-                const disambiguatedByNear = nearBox !== null
-                  && (top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25);
-                const disambiguatedByScore = top.score > second.score + 0.08;
-                if (!disambiguatedByNear && !disambiguatedByScore) {
-                  const candParts: ScenePart[] = [];
-                  for (let i = 0; i < Math.min(scored.length, 4); i++) {
-                    const entry = scored[i]!;
-                    const cand = this.makePartFromWorkingAlpha({
-                      name: `${id}:cand:${i}`,
-                      kind: 'product-subpart',
-                      label: entry.raw.label ?? `${query.noun} (${i + 1})`,
-                      tier: 1,
-                      alpha: entry.alpha,
-                      confidence: entry.score,
-                      scoreKind: entry.raw.scoreKind,
-                      provenance: 'tier1-sam',
-                      ...(withinPart ? { parentName: withinPart.name } : {}),
-                    });
-                    if (cand) candParts.push(this.registerPart(cand));
-                  }
-                  if (candParts.length > 1) {
-                    return Object.freeze({
-                      status: 'ambiguous',
-                      candidates: Object.freeze(candParts),
-                      reason: `Multiple "${query.noun}" candidates matched with similar confidence.`,
-                    });
-                  }
-                }
-              }
-
-              const selected = query.count === 'one' ? scored.slice(0, 1) : scored.slice(0, 8);
-              const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
-              for (const entry of selected) {
-                for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
-              }
-              const registered: ScenePart[] = [];
-              const primary = this.makePartFromWorkingAlpha({
-                name: id,
-                kind: withinPart ? 'product-subpart' : 'custom',
-                label: query.noun,
-                tier: 1,
-                alpha: union,
-                confidence: Math.min(...selected.map(s => s.score)),
-                scoreKind: selected[0]!.raw.scoreKind,
-                provenance: 'tier1-sam',
-                ...(withinPart ? { parentName: withinPart.name } : {}),
-              });
-              if (primary) registered.push(this.registerPart(primary));
-              if (query.count === 'all' && selected.length > 1) {
-                for (let i = 0; i < selected.length; i++) {
-                  const entry = selected[i]!;
-                  const inst = this.makePartFromWorkingAlpha({
-                    name: `${id}:${i}`,
-                    kind: withinPart ? 'product-subpart' : 'custom',
-                    label: `${query.noun} ${i + 1}`,
-                    tier: 1,
-                    alpha: entry.alpha,
-                    confidence: entry.score,
-                    scoreKind: entry.raw.scoreKind,
-                    provenance: 'tier1-sam',
-                    parentName: id,
-                  });
-                  if (inst) registered.push(this.registerPart(inst));
-                }
-              }
-              if (registered.length > 0) {
-                return Object.freeze({ status: 'resolved', parts: Object.freeze(registered) });
-              }
-            }
+            if (instances.some(part => this.maskPairIoU(alpha, part.mask.resolveWorkingMask()) >= 0.75)) continue;
+            const part = this.makePartFromWorkingAlpha({
+              name: `${id}:cand:${index}`, kind: partKind, label: raw.label ?? detectorNoun, tier: 1,
+              alpha, confidence: raw.score, scoreKind: raw.scoreKind, provenance: 'tier1-sam',
+              alreadyGrown: true, ...parent,
+            });
+            if (part) instances.push(part);
+          }
+          // A bank-wide mask enclosing multiple independently detected instances is not itself one instance.
+          const contains = (outer: ScenePart, inner: ScenePart): boolean => {
+            if (outer.coverage < inner.coverage * 1.5) return false;
+            return this.boxOverlapFraction(inner.mask.resolveWorkingMask(), outer.bounds.working) >= 0.9;
+          };
+          const distinct = instances.filter(part => instances.filter(other => contains(part, other)).length < 2);
+          if (distinct.length) {
+            const decision = choose(distinct, 'tier1-sam');
+            if (decision.status === 'resolved' || !query.near || hasGroundingAttributes(attributes)) return decision;
+            unresolved = decision;
           }
         }
 
-        // 1b. If `near` is supplied as a detector seed and text segmentation missed, try SAM interactive box seed.
-        if (query.near && this.tools.segmentBox) {
+        if (query.near && this.tools.segmentBox && !hasGroundingAttributes(attributes)) {
           const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
+          activeSignal.throwIfAborted();
           if (boxResolved) {
             const part = this.makePartFromWorkingAlpha({
-              name: id,
-              kind: withinPart ? 'product-subpart' : 'custom',
-              label: query.noun,
-              tier: 1,
-              alpha: boxResolved.alpha,
-              confidence: boxResolved.score,
-              scoreKind: boxResolved.scoreKind,
-              provenance: 'tier1-sam',
-              ...(withinPart ? { parentName: withinPart.name } : {}),
+              name: `${id}:box`, kind: partKind, label: query.noun, tier: 1,
+              alpha: boxResolved.alpha, confidence: boxResolved.score, scoreKind: boxResolved.scoreKind,
+              provenance: 'tier1-sam', alreadyGrown: true, ...parent,
             });
-            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+            if (part) {
+              const decision = choose([part], 'tier1-sam');
+              if (decision.status === 'resolved') return decision;
+              unresolved ??= decision;
+            }
           }
         }
+        if (unresolved) return unresolved;
 
         // 2. Classical chromatic overlay-text stroke detector when noun specifies a coloured text/badge overlay.
         const overlayColour = inferRequestedTextBadgeColour([query.noun], { isText: true, isBadge: true });
@@ -1616,7 +1545,7 @@ class SceneModelImpl implements SceneModel {
               alreadyGrown: true,
               ...(withinPart ? { parentName: withinPart.name } : {}),
             });
-            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+            if (part) return choose([part], 'tier1-mark-stroke');
           }
         }
 
@@ -1639,54 +1568,17 @@ class SceneModelImpl implements SceneModel {
               provenance: 'tier1-mark-stroke',
               ...(withinPart ? { parentName: withinPart.name } : {}),
             });
-            if (part) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(part)]) });
+            if (part) return choose([part], 'tier1-mark-stroke');
           }
         }
 
-        // 4. Match existing Tier-0 / cached named parts (optionally clipped by `within` and ranked by `near`).
-        const existingMatches = this.matchExistingPartsForNoun(query.noun)
-          .map(part => {
-            const m = part.mask.resolveWorkingMask();
-            const clipped = withinMask
-              ? Uint8Array.from(m, (v, i) => Math.min(v, withinMask[i]!))
-              : m;
-            let count = 0;
-            for (let i = 0; i < clipped.length; i++) if (clipped[i]! >= 128) count++;
-            const nearOverlap = nearBox ? this.boxOverlapFraction(clipped, nearBox) : 0;
-            return { part, clipped, count, nearOverlap };
-          })
-          .filter(entry => entry.count >= 4 && (!nearBox || entry.nearOverlap >= 0.05))
-          .sort((a, b) => (nearBox ? (b.nearOverlap - a.nearOverlap) : 0) || (b.part.confidence - a.part.confidence));
+        const existing = this.matchExistingPartsForNoun(detectorNoun)
+          .filter(part => part.name !== id)
+          .filter(part => !attributes.noun || groundingNoun(part.label) === attributes.noun)
+          .map(scopedPart).filter(part => part !== null);
+        if (existing.length) return choose(existing, 'derived');
 
-        if (existingMatches.length > 0) {
-          if (query.count === 'one' && existingMatches.length > 1 && !nearBox
-            && existingMatches[0]!.part.kind === existingMatches[1]!.part.kind) {
-            return Object.freeze({
-              status: 'ambiguous',
-              candidates: Object.freeze(existingMatches.slice(0, 4).map(e => e.part)),
-              reason: `Multiple existing parts matched "${query.noun}".`,
-            });
-          }
-          const picked = query.count === 'one' ? existingMatches.slice(0, 1) : existingMatches;
-          const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
-          for (const entry of picked) {
-            for (let i = 0; i < union.length; i++) if (entry.clipped[i]! > union[i]!) union[i] = entry.clipped[i]!;
-          }
-          const bound = this.makePartFromWorkingAlpha({
-            name: id,
-            kind: picked[0]!.part.kind,
-            label: query.noun,
-            tier: 1,
-            alpha: union,
-            confidence: Math.min(...picked.map(p => p.part.confidence)),
-            scoreKind: 'derived',
-            provenance: 'derived',
-            parentName: picked[0]!.part.name,
-          });
-          if (bound) return Object.freeze({ status: 'resolved', parts: Object.freeze([this.registerPart(bound)]) });
-        }
-
-        return Object.freeze({ status: 'missing', reason: `No grounded part matched "${query.noun}".` });
+        return { status: 'missing', reason: `I couldn’t find the requested part (“${query.noun}”).` };
       }
     }
   }
@@ -1735,6 +1627,13 @@ class SceneModelImpl implements SceneModel {
       listEdgeProtectedParts: () => [...this.parts.values()]
         .filter(part => /^(?:person|occluder|label|logo|text|hardware|cast-shadow|contact-shadow|glass-pane)$/.test(part.kind))
         .map(part => part.name),
+      getPartMeta: (ref: PartRef) => {
+        const part = this.resolvePartByRef(ref);
+        return part ? this.partToAtlasMeta(part) : null;
+      },
+      listPartMeta: () => this.listParts().map(part => this.partToAtlasMeta(part)),
+      listGrids: () => this.listGrids(),
+      getGridCell: (row: number, col: number, gridId?: string) => this.getGridCell(row, col, gridId),
       listPicks: (): readonly number[] => Object.freeze([...this.pickToName.keys()].sort((a, b) => a - b)),
       listParts: (): readonly PartId[] => Object.freeze([...new Set([...this.parts.keys(), ...this.confirmedEmptyParts])]),
     });

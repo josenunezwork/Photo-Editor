@@ -1,12 +1,11 @@
 import type { RgbaImage } from '@/lib/marketplace/types';
-import type { LayerProgramPointCandidate, LayerProgramWirePart } from './layerProgramContract';
+import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID, type LayerProgramPointCandidate, type LayerProgramWirePart } from './layerProgramContract';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from './operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from './pixels';
 import type { SceneModel } from './sceneModelTypes';
 import type { GeneralImagePreview } from './types';
 
-/** Asset id used for the numbered-parts overlay preview attached to Plan and Point turns. */
-export const GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID = 'scene-numbered-parts' as const;
+export { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID } from './layerProgramContract';
 
 /** High-contrast RGB palette cycled across numbered scene picks (1-based). */
 const PICK_PALETTE: readonly (readonly [number, number, number])[] = Object.freeze([
@@ -278,7 +277,7 @@ export function buildWirePartsFromSceneModel(sceneModel: SceneModel): readonly L
   );
 }
 
-/** Builds the numbered-parts PNG preview attached to Plan and Point turns (with contours when SceneModel is supplied). */
+/** Builds the numbered-parts PNG preview attached to planning and grounding turns (with contours when SceneModel is supplied). */
 export function renderNumberedPartsOverlayPreview(
   source: RgbaImage,
   parts: readonly (LayerProgramWirePart | LayerProgramPointCandidate)[],

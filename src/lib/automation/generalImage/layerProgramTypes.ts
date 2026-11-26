@@ -209,10 +209,75 @@ export interface Doubt {
 /** Internal three-state draft verdict (`clean` -> Ready, `look` -> keepable with pinned doubts, `partial` -> cannot-meet). */
 export type VerdictState = 'clean' | 'look' | 'partial';
 
+/** One numbered-overlay grounding confirmation question batched into a Plan or Review turn. */
+export interface ReviewGroundingQuestion {
+  readonly queryId: PartId;
+  readonly layerId: string;
+  readonly noun: string;
+  readonly candidates: readonly Readonly<{ pick: number; label: string; box: NormRect }>[];
+}
+
+export interface ReviewGroundingPick {
+  readonly queryId: PartId;
+  readonly selectedPick: number | null;
+}
+
 export interface Verdict {
   readonly state: VerdictState;
   readonly doubts: readonly Doubt[];
+  readonly groundingPicks?: readonly ReviewGroundingPick[];
 }
+
+/** Explicit 1-based row/column slot inside a regular grid of parts (e.g. locker or mailbox door bank). */
+export interface PartGridCell {
+  readonly row: number;
+  readonly col: number;
+  readonly rows: number;
+  readonly cols: number;
+  readonly partId: PartId;
+  readonly pick?: number;
+  readonly box: NormRect;
+}
+
+/** Explicit row/column index over a regular bank of repeated parts in a `PartAtlas`. */
+export interface PartGridIndex {
+  readonly gridId: string;
+  readonly kind: string;
+  readonly rows: number;
+  readonly cols: number;
+  readonly cells: readonly PartGridCell[];
+}
+
+/** Measurable per-part metadata exposed by `PartAtlas` for on-device grounding confirmation. */
+export interface PartAtlasPartMeta {
+  readonly id: PartId;
+  readonly pick?: number;
+  readonly kind: string;
+  readonly label: string;
+  readonly box: NormRect;
+  readonly coverage: number;
+  readonly dominantRgb: Rgb;
+  readonly reliable: boolean;
+  readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
+}
+
+/** Stated request/layer context checked inside `resolveMatte` during grounding confirmation. */
+export interface MatteGroundingContext {
+  readonly intent?: string;
+  readonly goal?: string;
+  readonly confirmedQuery?: boolean;
+}
+
+export interface GroundingCandidate {
+  readonly pick?: number;
+  readonly partId: PartId;
+  readonly label: string;
+  readonly box: NormRect;
+}
+
+export type MatteGroundingConfirmation =
+  | { readonly status: 'resolved-on-device'; readonly resolvedRef: PartRef; readonly reason: string; readonly candidates: readonly GroundingCandidate[] }
+  | { readonly status: 'ambiguous' | 'mismatch'; readonly reason: string; readonly candidates: readonly GroundingCandidate[] };
 
 /** Grid resolution requested when materialising a `MatteExpr`. */
 export type MatteGrid = 'working' | 'native-roi';
@@ -227,6 +292,7 @@ export interface ResolvedMatte {
   readonly edge?: 'open' | 'bounded';
   /** The outside-pixel verifier also checks the band for Sources that can use it. */
   readonly admitsEdgeWrites?: true;
+  readonly grounding?: MatteGroundingConfirmation;
 }
 
 /** Part lookup interface exposed by the device scene atlas to `resolveMatte` and `render`. */
@@ -238,6 +304,10 @@ export interface PartAtlas {
   listPicks(): readonly number[];
   listParts(): readonly PartId[];
   listEdgeProtectedParts?(): readonly PartId[];
+  getPartMeta?(ref: PartRef): PartAtlasPartMeta | null;
+  listPartMeta?(): readonly PartAtlasPartMeta[];
+  listGrids?(): readonly PartGridIndex[];
+  getGridCell?(row: number, col: number, gridId?: string): PartGridCell | null;
 }
 
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
@@ -337,7 +407,7 @@ export type HostStep = Readonly<{
 export type ModelPrompt = Readonly<{
   kind: 'model-prompt';
   layerId: string;
-  mode: 'point' | 'repair-layer' | 'generative-source';
+  mode: 'repair-layer' | 'generative-source';
   doubt: Doubt;
   rung: string;
 }>;
@@ -418,6 +488,7 @@ export type ResolveMatteFn = (
   protect: MatteExpr | undefined,
   atlas: PartAtlas,
   grid: MatteGrid,
+  confirmation?: MatteGroundingContext,
 ) => ResolvedMatte;
 
 export type RunSourceFn = (
@@ -453,6 +524,7 @@ export type ReviewDraftFn = (
   overview: ReviewOverview,
   crops: readonly CropPair[],
   intent: readonly LayerIntent[],
+  grounding?: readonly ReviewGroundingQuestion[],
 ) => Promise<Verdict>;
 
 /** Candidate letter assigned to each tile in a single-call competition contact sheet. */

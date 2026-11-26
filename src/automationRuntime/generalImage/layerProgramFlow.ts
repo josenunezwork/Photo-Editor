@@ -1,8 +1,11 @@
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { ModelAdmissionError } from './generalImageModelTurns';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
 import { warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
 import {
+  GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
   generalImageLayerProgramReplyAllowed,
   parseGeneralImageLayerProgramReply,
   type GeneralImageLayerProgramContext,
@@ -12,6 +15,8 @@ import {
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   applyPointDisambiguation,
+  bindLayerGroundingPick,
+  confirmLayerProgramMattes,
   filterSkippedLayers,
   formatGroundingQuestion,
   groundLayerProgramQueries,
@@ -45,6 +50,7 @@ import {
   type LayerProgramRunnerDeps,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import {
+  collectMatteRefs,
   DEFAULT_MATTE_BAND_PX,
   extractMatteCrop,
   protectMatteEdgeBand,
@@ -70,11 +76,14 @@ import type {
   LayerRenderCache,
   NextRepairFn,
   PartAtlas,
+  PartRef,
   RankCropsFn,
   Raster,
   ResolvedMatte,
   ResolveMatteFn,
   ReviewDraftFn,
+  ReviewGroundingPick,
+  ReviewGroundingQuestion,
   RunSourceFn,
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -143,6 +152,7 @@ export type LayerProgramFlowOutcome =
       verdict: Verdict;
       reason: string;
       deliverBestDraft: boolean;
+      groundingUnresolved?: true;
       modelCalls: number;
       reviewCalls: number;
       repairSteps: number;
@@ -157,6 +167,7 @@ export type LayerProgramFlowOutcome =
 export interface LayerProgramFlowInput {
   readonly programId: string;
   readonly sourceSha256: string;
+  readonly goal?: string;
   readonly workingSource: Raster;
   readonly nativeSource?: Raster;
   readonly scene: LayerProgramWireScene;
@@ -774,7 +785,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let bestExecution: LayerProgramExecutionResult | null = null;
   let bestProgram: LayerProgram = program;
   let bestDoubtCount = Number.POSITIVE_INFINITY;
-  const pointedQueries = new Set<string>();
+  let askedGrounding = false;
+  const confirmedPicks = new Map<string, PartRef>();
   const competedLayerIds = new Set<string>();
   const competitionDefectBoxes = new Map<string, import('@/lib/automation/generalImage/layerProgramTypes').NormRect>();
   const competitionAlternativesByLayer: Record<string, readonly CompetitionAlternative[]> = {};
@@ -823,55 +835,99 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     } else {
       // ── Ground ($0) ──
       onPhase?.('experimenting', COPY.groundingStatus);
-      const grounding = await groundLayerProgramQueries(program, groundQuery, signal);
+      const queryGrounding = await groundLayerProgramQueries(program, groundQuery, signal, input.goal);
       const groundHalted = checkLive(program);
       if (groundHalted) return groundHalted;
 
-      if (grounding.ambiguous !== null) {
-        const amb = grounding.ambiguous;
-        if (pace !== 'until-complete') {
-          const formatted = formatGroundingQuestion(amb);
-          return Object.freeze({
-            status: 'needs-input' as const,
-            program,
-            question: Object.freeze({ text: formatted.text, options: formatted.options }),
-            groundingQuestion: formatted,
-            modelCalls,
+      if (queryGrounding.ambiguous && !sharePreviews && pace !== 'until-complete') {
+        const formatted = formatGroundingQuestion(queryGrounding.ambiguous);
+        return Object.freeze({
+          status: 'needs-input' as const,
+          program,
+          question: Object.freeze({ text: formatted.text, options: formatted.options }),
+          groundingQuestion: formatted,
+          modelCalls,
+        });
+      }
+      const matteGrounding = confirmLayerProgramMattes(
+        program, atlas, baseResolveMatte, queryGrounding.skippedLayerIds, confirmedPicks, input.goal,
+      );
+      if (matteGrounding.program !== program) {
+        program = matteGrounding.program;
+        onProgram?.(program);
+      }
+      const grounding = {
+        skippedLayerIds: [...queryGrounding.skippedLayerIds, ...matteGrounding.skippedLayerIds],
+        doubts: Object.freeze([...queryGrounding.doubts, ...matteGrounding.doubts]),
+      };
+      const questions: ReviewGroundingQuestion[] = [];
+      const layerQuestionIds = new Map<string, string>();
+      const addQuestion = (queryId: string, layerId: string, noun: string, candidates: ReviewGroundingQuestion['candidates']) => {
+        const { maxGroundingQuestions, maxPointCandidates, maxReasonChars, maxSceneParts } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
+        if (questions.length >= maxGroundingQuestions) return;
+        const numbered = candidates.filter(candidate => candidate.pick <= maxSceneParts && atlas.isReliable({ pick: candidate.pick }))
+          .slice(0, maxPointCandidates);
+        if (numbered.length >= 2) questions.push({ queryId, layerId, noun: noun.slice(0, maxReasonChars), candidates: numbered });
+      };
+      if (sharePreviews && !askedGrounding) {
+        for (const ambiguity of queryGrounding.ambiguities) {
+          const layer = [...program.pre, ...program.post].find(layer => {
+            const refs = [...collectMatteRefs(layer.where), ...(layer.protect ? collectMatteRefs(layer.protect) : [])];
+            return refs.some(ref => 'part' in ref && ref.part === ambiguity.id);
           });
+          const layerId = layer?.id ?? REFRAME_LAYER_ID;
+          const intent = program.intent.find(item => item.layerId === layerId)?.say;
+          addQuestion(ambiguity.id, layerId, intent ?? ambiguity.noun, ambiguity.candidates);
         }
-        // Unattended mode: at most one small Point call per ambiguous query.
-        if (!pointedQueries.has(amb.id)) {
-          pointedQueries.add(amb.id);
-          const pointCtx: GeneralImageLayerProgramContext = Object.freeze({
-            mode: 'point',
-            scene,
-            refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
-            currentProgram: program,
-            point: Object.freeze({
-              queryId: amb.id,
-              query: amb.query,
-              candidatePicks: amb.candidates,
-            }),
-          });
-          modelCalls += 1;
-          const pointReply = await propose(pointCtx, null, signal);
-          const pointHalted = checkLive(program);
-          if (pointHalted) return pointHalted;
-          const parsedPoint = parseGeneralImageLayerProgramReply(pointReply);
-          if (parsedPoint?.kind === 'layer-program-point' && generalImageLayerProgramReplyAllowed(parsedPoint, pointCtx, imageServicesAllowed)) {
-            program = applyPointDisambiguation(program, parsedPoint.queryId, parsedPoint.selectedPick, parsedPoint.near);
-            onProgram?.(program);
-            continue;
-          }
-        }
-        // If Point failed or already attempted, choose the highest-priority candidate pick or emit cannot-meet.
-        const fallbackPick = amb.candidates[0]?.pick ?? null;
-        if (fallbackPick !== null) {
-          program = applyPointDisambiguation(program, amb.id, fallbackPick, null);
-          onProgram?.(program);
-          continue;
+        for (const ambiguity of matteGrounding.ambiguous) {
+          let queryId = `ground-layer-${layerQuestionIds.size + 1}`;
+          while (program.queries.some(query => query.id === queryId)) queryId += 'x';
+          layerQuestionIds.set(queryId, ambiguity.layerId);
+          addQuestion(queryId, ambiguity.layerId, ambiguity.noun, ambiguity.candidates);
         }
       }
+      const applyChoices = (current: LayerProgram, choices: readonly ReviewGroundingPick[]): LayerProgram => {
+        let updated = current;
+        for (const choice of choices) {
+          const question = questions.find(entry => entry.queryId === choice.queryId);
+          if (choice.selectedPick === null || !question?.candidates.some(candidate => candidate.pick === choice.selectedPick)) continue;
+          const ref = { pick: choice.selectedPick };
+          const layerId = layerQuestionIds.get(choice.queryId);
+          if (layerId) {
+            confirmedPicks.set(layerId, ref);
+            updated = bindLayerGroundingPick(updated, layerId, ref);
+          } else {
+            for (const layer of [...updated.pre, ...updated.post]) {
+              const primary = primaryGroundingRef(layer.where);
+              if (primary && 'part' in primary && primary.part === choice.queryId) confirmedPicks.set(layer.id, ref);
+            }
+            updated = applyPointDisambiguation(updated, choice.queryId, choice.selectedPick, null);
+          }
+        }
+        return updated;
+      };
+      const askWithoutDraft = async (current: LayerProgram): Promise<LayerProgram> => {
+        askedGrounding = true;
+        const context: GeneralImageLayerProgramContext = {
+          mode: 'review', scene, refusedRungs: [],
+          review: {
+            instructions: 'Identify the requested parts in the numbered source overlay. Return no edit findings.',
+            allowedLayerIds: [...new Set(questions.map(question => question.layerId))],
+            groundingQuestions: questions,
+          },
+        };
+        modelCalls += 1;
+        let reply: ReturnType<typeof parseGeneralImageLayerProgramReply>;
+        try {
+          reply = parseGeneralImageLayerProgramReply(await propose(context, null, signal));
+        } catch (error) {
+          if (!isLive() || error instanceof ModelAdmissionError || error instanceof GeneralImageModelTurnError) return current;
+          throw error;
+        }
+        return isLive() && reply?.kind === 'layer-program-review'
+          && generalImageLayerProgramReplyAllowed(reply, context, imageServicesAllowed)
+          ? applyChoices(current, reply.groundingPicks ?? []) : current;
+      };
 
       // If a localized touch-up `over` layer grounded as `'missing'` (e.g. soft ghost/seam), never strip it and
       // re-review cached identical pixels: mark that touch-up rung refused and escalate immediately to the next rung.
@@ -927,9 +983,20 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
 
       let activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
+      if (queryGrounding.skipReframe) activeProgram = { ...activeProgram, reframe: null };
       const hadPlannedWork = program.pre.length > 0 || program.reframe !== null || program.post.length > 0;
       const hasExecutableWork = activeProgram.pre.length > 0 || activeProgram.reframe !== null || activeProgram.post.length > 0;
       if (hadPlannedWork && !hasExecutableWork) {
+        if (questions.length) {
+          const updated = await askWithoutDraft(program);
+          const halted = checkLive(program);
+          if (halted) return halted;
+          if (updated !== program) {
+            program = updated;
+            onProgram?.(program);
+            continue;
+          }
+        }
         if (startingProgramActive) {
           recordStartingProgramFailure(grounding.doubts[0]?.note ?? 'Near-match starting program missed required grounding parts.');
         }
@@ -955,10 +1022,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           bestProgram = program;
           continue;
         }
-        const skipVerdict: Verdict = enrichVerdictWithFixes(
-          Object.freeze({ state: 'partial' as const, doubts: grounding.doubts }),
-          program,
-        );
+        const skipVerdict: Verdict = { state: 'partial', doubts: grounding.doubts };
         onVerdict?.(skipVerdict);
         return Object.freeze({
           status: 'cannot-meet' as const,
@@ -967,6 +1031,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           verdict: skipVerdict,
           reason: grounding.doubts[0]?.note ?? 'All planned layers were skipped because their target or protected parts could not be grounded.',
           deliverBestDraft: bestExecution !== null,
+          groundingUnresolved: true,
           modelCalls,
           reviewCalls,
           repairSteps,
@@ -1389,7 +1454,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
         if (!measured.fastFailed && isLive()) {
           await onDraftArrived?.(Object.freeze({
-            program, execution, verdict: null, steerEpoch,
+            program: activeProgram, execution, verdict: null, steerEpoch,
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
           }));
           if (input.waitBeforeReview && !(await input.waitBeforeReview())) {
@@ -1404,6 +1469,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           || !sharePreviews
           || shouldSkipReview(activeProgram, openChecks);
 
+        if (skipModelReview && questions.length) {
+          const updated = await askWithoutDraft(program);
+          const halted = checkLive(program);
+          if (halted) return halted;
+          if (updated !== program) {
+            program = updated;
+            onProgram?.(program);
+            continue;
+          }
+        }
         if (skipModelReview) {
           verdict = enrichVerdictWithFixes(
             synthesizeVerdict({
@@ -1413,7 +1488,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             program,
           );
         } else {
-          let reviewVerdict: Verdict | null = lastReview?.digest === execution.outputDigest ? lastReview.verdict : null;
+          let reviewVerdict: Verdict | null = questions.length === 0 && lastReview?.digest === execution.outputDigest ? lastReview.verdict : null;
           // Reuse visual findings for the same rendered pixels. Measured checks above still run on the new program.
           if (reviewVerdict === null) {
             onPhase?.('reviewing', COPY.reviewingStatus);
@@ -1442,15 +1517,31 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               : [];
             const crops = Object.freeze([...preCrops, ...postCrops, ...reframeCrops]);
             reviewCalls += 1;
-            reviewVerdict = await review(
-              Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
-              crops,
-              activeProgram.intent,
-            );
+            if (questions.length) {
+              askedGrounding = true;
+              modelCalls += 1;
+            }
+            try {
+              reviewVerdict = await review(
+                Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
+                crops,
+                activeProgram.intent,
+                questions.length ? questions : undefined,
+              );
+            } catch (error) {
+              if (!questions.length || !(error instanceof ModelAdmissionError || error instanceof GeneralImageModelTurnError)) throw error;
+              reviewVerdict = { state: 'partial', doubts: [] };
+            }
             // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
             const reviewHalted = checkLive(program);
             if (reviewHalted) return reviewHalted;
             lastReview = { digest: execution.outputDigest, verdict: reviewVerdict };
+            const updated = applyChoices(program, reviewVerdict.groundingPicks ?? []);
+            if (updated !== program) {
+              program = updated;
+              onProgram?.(program);
+              continue;
+            }
           }
 
           // Ranking compares variants. The full draft review decides whether a defect remains.
@@ -1468,6 +1559,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }),
             program,
           );
+        }
+
+        if (!measured.fastFailed && grounding.doubts.length && (grounding.skippedLayerIds.length || queryGrounding.skipReframe)) {
+          return {
+            status: 'cannot-meet', program: activeProgram, execution,
+            verdict: { state: 'partial', doubts: verdict.doubts },
+            reason: grounding.doubts[0]!.note, deliverBestDraft: true,
+            modelCalls, reviewCalls, repairSteps,
+          };
         }
 
         // Retain the best checked result across repair attempts, including drafts that need no model review.
@@ -1614,63 +1714,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       continue;
     }
 
-    if (step.mode === 'point') {
-      const targetLayer = [...program.pre, ...program.post].find(l => l.id === step.layerId);
-      const queryPartId = targetLayer && 'part' in targetLayer.where ? targetLayer.where.part : null;
-      const queryEntry = queryPartId ? program.queries.find(q => q.id === queryPartId) : null;
-      const candidates = scene.parts
-        .filter((p): p is typeof p & { readonly pick: number } => p.pick !== undefined)
-        .slice(0, 8)
-        .map(p => Object.freeze({ pick: p.pick, label: p.label, box: p.box }));
-      if (!queryEntry || candidates.length === 0) {
-        program = recordLayerProgramAttempt(program, {
-          attemptId: nextAttemptId(),
-          layerId: step.layerId,
-          rung: step.rung,
-          sourceKind: 'model:point',
-          outcome: 'refused',
-          reason: 'No candidate picks available for re-grounding.',
-          costMicros: 0,
-        });
-        continue;
-      }
-      const pointCtx: GeneralImageLayerProgramContext = Object.freeze({
-        mode: 'point',
-        scene,
-        refusedRungs: collectRefusedRungs(program, repairImageServicesAllowed),
-        currentProgram: program,
-        point: Object.freeze({ queryId: queryEntry.id, query: queryEntry.query, candidatePicks: candidates }),
-      });
-      modelCalls += 1;
-      const pointReply = await propose(pointCtx, execution?.raster ?? bestExecution?.raster ?? null, signal);
-      const pointHalted = checkLive(program);
-      if (pointHalted) return pointHalted;
-      const parsedPoint = parseGeneralImageLayerProgramReply(pointReply);
-      if (parsedPoint?.kind === 'layer-program-point' && generalImageLayerProgramReplyAllowed(parsedPoint, pointCtx, imageServicesAllowed)) {
-        program = applyPointDisambiguation(program, parsedPoint.queryId, parsedPoint.selectedPick, parsedPoint.near);
-        program = recordLayerProgramAttempt(program, {
-          attemptId: nextAttemptId(),
-          layerId: step.layerId,
-          rung: step.rung,
-          sourceKind: 'model:point',
-          outcome: 'applied',
-          costMicros: 0,
-        });
-      } else {
-        program = recordLayerProgramAttempt(program, {
-          attemptId: nextAttemptId(),
-          layerId: step.layerId,
-          rung: step.rung,
-          sourceKind: 'model:point',
-          outcome: 'refused',
-          reason: 'Point disambiguation did not return a valid pick.',
-          costMicros: 0,
-        });
-      }
-      onProgram?.(program);
-      continue;
-    }
-
     // `repair-layer` or `generative-source`: one stateless layer-scoped repair call.
     const partition = partitionProgramAroundLayer(program, step.layerId);
     const triedRungs = program.attempts.filter(a => a.layerId === step.layerId).map(a => a.rung);
@@ -1768,8 +1811,8 @@ export function computeRasterMeanAbsError(a: Raster, b: Raster): number {
 
 /** Adapts L1's real `SceneModel.groundPartQuery` into L4's `PartQueryResolver` seam. */
 export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQueryResolver {
-  return async (entry, signal): Promise<GroundedQueryOutcome> => {
-    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal);
+  return async (entry, signal, context): Promise<GroundedQueryOutcome> => {
+    const result = await sceneModel.groundPartQuery(entry.id, entry.query, signal, context);
     if (result.status === 'resolved') {
       const first = result.parts[0];
       return Object.freeze({
@@ -1788,8 +1831,11 @@ export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQuery
     }
     if (result.status === 'ambiguous') {
       const noun = entry.query.kind === 'find' ? entry.query.noun : entry.id;
-      const candidates = result.candidates.map((part, idx) => Object.freeze({
-        pick: sceneModel.getPickForPart(part.name) ?? idx + 1,
+      const candidates = result.candidates.flatMap(part => {
+        const pick = sceneModel.getPickForPart(part.name);
+        if (pick === null || pick > GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxSceneParts) return [];
+        return [Object.freeze({
+        pick,
         label: part.label,
         box: Object.freeze({
           left: part.bounds.normalized.left,
@@ -1797,12 +1843,15 @@ export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQuery
           right: part.bounds.normalized.right,
           bottom: part.bounds.normalized.bottom,
         }),
-      }));
+        })];
+      });
+      if (candidates.length < 2) return { kind: 'missing', id: entry.id, query: entry.query, noun, reason: result.reason };
       return Object.freeze({
         kind: 'ambiguous' as const,
         id: entry.id,
         query: entry.query,
         noun,
+        reason: result.reason,
         candidates: Object.freeze(candidates),
       });
     }

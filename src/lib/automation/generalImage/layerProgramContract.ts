@@ -25,6 +25,8 @@ import type {
   PixelRect,
   Primitive,
   ReframeSpec,
+  ReviewGroundingPick,
+  ReviewGroundingQuestion,
   Rgb,
   Source,
 } from './layerProgramTypes';
@@ -56,6 +58,7 @@ import { UPSCALE_MODEL_SCALE } from './upscale';
 // ── 1. Wire constants, parameter rules, and types ───────────────────────────
 /** Feature header advertised on `/v1/status` by workers that support the LayerProgram contract. */
 export const GENERAL_IMAGE_LAYER_PROGRAM_HEADER = 'X-Gimpshop-Layer-Program' as const;
+export const GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID = 'scene-numbered-parts' as const;
 export const GENERAL_IMAGE_LAYER_PROGRAM_FEATURE = 'layer-program-v1' as const;
 export const GENERAL_IMAGE_LAYER_RANK_HEADER = 'X-Gimpshop-Layer-Candidate-Ranking' as const;
 export const GENERAL_IMAGE_LAYER_RANK_FEATURE = 'layer-candidate-ranking-v1' as const;
@@ -80,6 +83,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_LIMITS = /*#__PURE__*/ Object.freeze({
   maxSceneParts: 32,
   maxQualifiedMethods: 2,
   maxPointCandidates: 8,
+  maxGroundingQuestions: 4,
   maxRefusedRungs: 32,
   // One review carries bounded intent, open checks for every layer, and the native crop index.
   maxReviewInstructionChars: 20_000,
@@ -258,6 +262,7 @@ export interface LayerProgramReviewContext {
   readonly instructions: string;
   readonly allowedLayerIds: readonly string[];
   readonly candidateLabels?: readonly CandidateLabel[];
+  readonly groundingQuestions?: readonly ReviewGroundingQuestion[];
 }
 
 export interface LayerProgramStartingProgramInfo {
@@ -335,6 +340,7 @@ export type GeneralImageLayerProgramCannotMeetReply = Readonly<{
 export type GeneralImageLayerProgramReviewReply = Readonly<{
   kind: 'layer-program-review';
   findings: readonly ReviewModelFinding[];
+  groundingPicks?: readonly ReviewGroundingPick[];
   summary: string;
 }>;
 
@@ -996,7 +1002,10 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
 
   let review: LayerProgramReviewContext | undefined;
   if (v.review !== undefined) {
-    const rv = readExactDataRecord(v.review, { required: ['instructions', 'allowedLayerIds'], optional: ['candidateLabels'] });
+    const rv = readExactDataRecord(v.review, {
+      required: ['instructions', 'allowedLayerIds'],
+      optional: ['candidateLabels', 'groundingQuestions'],
+    });
     const rawIds = rv ? readDenseDataArray(rv.allowedLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers + 2) : null;
     if (!rv || !nonEmptyText(rv.instructions, LIMIT.maxReviewInstructionChars) || !rawIds || !rawIds.every(safeId)) return null;
     const labels = rv.candidateLabels === undefined ? null : readDenseDataArray(rv.candidateLabels, CANDIDATE_LABELS.length);
@@ -1004,10 +1013,34 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
       mode !== 'review' || rawIds.length !== 1 || !labels || labels.length < 2
       || new Set(labels).size !== labels.length || !labels.every(label => CANDIDATE_LABELS.includes(label as CandidateLabel))
     )) return null;
+    let groundingQuestions: readonly ReviewGroundingQuestion[] | undefined;
+    if (rv.groundingQuestions !== undefined) {
+      const raw = readDenseDataArray(rv.groundingQuestions, LIMIT.maxGroundingQuestions);
+      if (mode !== 'review' || labels || !raw?.length) return null;
+      const questions: ReviewGroundingQuestion[] = [];
+      for (const item of raw) {
+        const q = readExactDataRecord(item, { required: ['queryId', 'layerId', 'noun', 'candidates'] });
+        const rawCandidates = q && readDenseDataArray(q.candidates, LIMIT.maxPointCandidates);
+        if (!q || !safeId(q.queryId) || !safeId(q.layerId) || !rawIds.includes(q.layerId)
+          || !nonEmptyText(q.noun, LIMIT.maxReasonChars) || !rawCandidates || rawCandidates.length < 2
+          || questions.some(question => question.queryId === q.queryId)) return null;
+        const candidates: LayerProgramPointCandidate[] = [];
+        for (const item of rawCandidates) {
+          const candidate = readExactDataRecord(item, { required: ['pick', 'label', 'box'] });
+          const box = candidate && parseNormRect(candidate.box);
+          if (!candidate || !safeInt(candidate.pick, 1, LIMIT.maxSceneParts) || !nonEmptyText(candidate.label, 120)
+            || !box || candidates.some(part => part.pick === candidate.pick)) return null;
+          candidates.push({ pick: candidate.pick, label: candidate.label, box });
+        }
+        questions.push({ queryId: q.queryId, layerId: q.layerId, noun: q.noun, candidates });
+      }
+      groundingQuestions = questions;
+    }
     review = Object.freeze({
       instructions: rv.instructions,
       allowedLayerIds: Object.freeze([...rawIds]),
       ...(labels ? { candidateLabels: Object.freeze(labels as CandidateLabel[]) } : {}),
+      ...(groundingQuestions ? { groundingQuestions } : {}),
     });
   }
 
@@ -1111,13 +1144,28 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
       return Object.freeze({ kind: 'layer-program-point' as const, queryId: v.queryId, selectedPick, near, summary: v.summary });
     }
     case 'layer-program-review': {
-      const v = readExactDataRecord(value, { required: ['kind', 'findings', 'summary'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'findings', 'summary'], optional: ['groundingPicks'] });
       if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
       const findings = parseReviewModelResponse({ findings: v.findings });
       if (!findings) return null;
+      let groundingPicks: readonly ReviewGroundingPick[] | undefined;
+      if (v.groundingPicks !== undefined) {
+        const raw = readDenseDataArray(v.groundingPicks, LIMIT.maxGroundingQuestions);
+        if (!raw) return null;
+        const picks: ReviewGroundingPick[] = [];
+        for (const item of raw) {
+          const choice = readExactDataRecord(item, { required: ['queryId', 'selectedPick'] });
+          if (!choice || !safeId(choice.queryId)
+            || (choice.selectedPick !== null && !safeInt(choice.selectedPick, 1, LIMIT.maxSceneParts))
+            || picks.some(pick => pick.queryId === choice.queryId)) return null;
+          picks.push({ queryId: choice.queryId, selectedPick: choice.selectedPick });
+        }
+        groundingPicks = picks;
+      }
       return Object.freeze({
         kind: 'layer-program-review' as const,
         findings,
+        ...(groundingPicks ? { groundingPicks } : {}),
         summary: v.summary,
       });
     }
@@ -1295,6 +1343,15 @@ export function generalImageLayerProgramReplyAllowed(
     if (context.review.allowedLayerIds.length > 0) {
       const allowed = new Set(context.review.allowedLayerIds);
       if (reply.findings.some(f => !allowed.has(f.layerId))) return false;
+    }
+    if (reply.groundingPicks !== undefined) {
+      const questions = context.review.groundingQuestions;
+      if (!questions || questions.length === 0) return false;
+      for (const pick of reply.groundingPicks) {
+        const question = questions.find(q => q.queryId === pick.queryId);
+        if (!question) return false;
+        if (pick.selectedPick !== null && !question.candidates.some(c => c.pick === pick.selectedPick)) return false;
+      }
     }
     return true;
   }
@@ -1808,33 +1865,56 @@ export function generalImageLayerProgramSchema(
     });
   } else if (context.mode === 'review') {
     const allowedIds = context.review?.allowedLayerIds ?? [];
+    const groundingQuestions = context.review?.groundingQuestions ?? [];
+    const reviewProps: Record<string, unknown> = {
+      kind: { type: 'string', enum: ['layer-program-review'] },
+      findings: {
+        type: 'array',
+        maxItems: 24,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
+          properties: {
+            layerId: allowedIds.length > 0 ? { type: 'string', enum: [...allowedIds] } : { type: 'string' },
+            primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
+            about: { type: 'string', enum: ['where', 'what', 'intent'] },
+            result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
+            box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+            preExisting: { type: 'boolean' },
+            matchesControl: { type: 'boolean' },
+            note: { type: 'string' },
+          },
+        },
+      },
+      summary: { type: 'string' },
+    };
+    const requiredReviewFields = ['kind', 'findings', 'summary'];
+    if (groundingQuestions.length > 0) {
+      const queryIds = groundingQuestions.map(q => q.queryId);
+      const allowedPicks = [...new Set(groundingQuestions.flatMap(q => q.candidates.map(c => c.pick)))];
+      reviewProps.groundingPicks = {
+        type: 'array',
+        maxItems: groundingQuestions.length,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['queryId', 'selectedPick'],
+          properties: {
+            queryId: { type: 'string', enum: queryIds },
+            selectedPick: allowedPicks.length > 0
+              ? { anyOf: [{ type: 'null' }, { type: 'integer', enum: allowedPicks }] }
+              : { type: 'null' },
+          },
+        },
+      };
+      requiredReviewFields.push('groundingPicks');
+    }
     proposals.push({
       type: 'object',
       additionalProperties: false,
-      required: ['kind', 'findings', 'summary'],
-      properties: {
-        kind: { type: 'string', enum: ['layer-program-review'] },
-        findings: {
-          type: 'array',
-          maxItems: 24,
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
-            properties: {
-              layerId: allowedIds.length > 0 ? { type: 'string', enum: [...allowedIds] } : { type: 'string' },
-              primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
-              about: { type: 'string', enum: ['where', 'what', 'intent'] },
-              result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
-              box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
-              preExisting: { type: 'boolean' },
-              matchesControl: { type: 'boolean' },
-              note: { type: 'string' },
-            },
-          },
-        },
-        summary: { type: 'string' },
-      },
+      required: requiredReviewFields,
+      properties: reviewProps,
     });
   }
 

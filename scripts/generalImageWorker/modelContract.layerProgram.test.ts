@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GeneralImageLayerProgramContext, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID } from '@/lib/automation/generalImage/layerProgramOverlay';
+import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
@@ -84,6 +86,45 @@ describe('modelContract LayerProgram integration', () => {
     expect(Buffer.byteLength(projected.schemaText)).toBeLessThan(48_000);
     // Stateless enforcement: never reuse a warm append-only ACP session for LayerProgram turns.
     expect(resolveAgySessionKey(req, 'gemini-4-neon-low', 'low', projected.systemAppend)).toBeNull();
+  });
+
+  it('admits the planner’s batched grounding review only with shared overlay evidence and bounded picks', () => {
+    const context: GeneralImageLayerProgramContext = {
+      mode: 'review', scene, refusedRungs: [],
+      review: {
+        instructions: 'Identify the badges in the source.',
+        allowedLayerIds: ['badge-a', 'badge-b'],
+        groundingQuestions: [
+          { queryId: 'question-a', layerId: 'badge-a', noun: 'old badge', candidates: [
+            { pick: 2, label: 'Left badge', box: scene.parts[0]!.box },
+            { pick: 3, label: 'Right badge', box: scene.parts[2]!.box },
+          ] },
+          { queryId: 'question-b', layerId: 'badge-b', noun: 'badge with blue lettering', candidates: [
+            { pick: 3, label: 'Right badge', box: scene.parts[2]!.box },
+            { pick: 4, label: 'Upper badge', box: scene.parts[0]!.box },
+          ] },
+        ],
+      },
+    };
+    const base = makeRequest(context);
+    const overlay = { ...base.previews[0]!, assetId: GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID };
+    const request = { ...base, previews: [overlay] };
+    expect(parseGeneralImageModelRequest(request)).not.toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, shareEvidence: false })).toBeNull();
+    expect(parseGeneralImageModelRequest({ ...request, previews: [] })).toBeNull();
+    const prepared = prepareGeneralImageModelContract(request);
+    expect(prepared.instructions).toContain('selectedPick');
+    expect(projectAgyRequest(request).imageCount).toBe(1);
+    const answer = (selectedPick: number | null) => ({
+      proposal: {
+        kind: 'layer-program-review', findings: [], summary: 'Grounding reviewed.',
+        groundingPicks: [{ queryId: 'question-a', selectedPick }, { queryId: 'question-b', selectedPick: null }],
+      },
+    });
+    expect(validateGeneralImageModelProposal(answer(2), request)).toMatchObject({
+      groundingPicks: [{ queryId: 'question-a', selectedPick: 2 }, { queryId: 'question-b', selectedPick: null }],
+    });
+    expect(() => validateGeneralImageModelProposal(answer(4), request)).toThrow();
   });
 
   it('omits previews when shareEvidence is false', () => {

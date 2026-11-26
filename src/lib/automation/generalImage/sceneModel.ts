@@ -33,6 +33,7 @@ export {
   type SceneGlassPaneDetection,
   type SceneModelTools,
   type ScenePartQuery,
+  type PartGroundingContext,
   type PartGroundingResult,
   type ScenePixelOwnershipMap,
   type ScenePartDescription,

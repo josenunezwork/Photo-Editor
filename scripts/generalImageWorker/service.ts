@@ -2318,7 +2318,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap,supportSetCap);
           if (reservation) await reservation.settle(observed);
           if(observed>ceiling){if (!modelCallId) grant.modelCost+=observed-ceiling;if(!child)retireGrant(grant);send(response,502,{code:'invalid-provider-result'},origin);return;}
-          const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role,preparedReferenceCap,supportSetCap);
+          const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role, preparedReferenceCap, supportSetCap, parsed.layerProgram);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
           if (!proposal || !receipt || (parsed.planRequired && proposal.kind !== 'plan' && proposal.kind !== 'question' && !(proposal.kind === 'finish' && proposal.outcome === 'unsupported')) || (proposal.kind === 'method-create' && (parsed.routing.route !== 'repair' || (proposal.definition.artifact.kind === 'image-service' && !parsed.imageServicesAllowed)))) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }

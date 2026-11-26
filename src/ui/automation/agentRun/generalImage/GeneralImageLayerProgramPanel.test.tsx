@@ -91,6 +91,21 @@ describe('GeneralImageLayerProgramPanel', () => {
     expect(onSteer).toHaveBeenCalledWith({ kind: 'adjust-opacity', layerId: 'l-exp', opacity: 0.5 });
   });
 
+  it('shows the grounding reason without draft controls when no edit could run', () => {
+    const doubt: Doubt = {
+      layerId: 'l-badge', primitive: 'edit-effect', about: 'where', box: null,
+      from: 'measured', gating: true, note: 'Several parts match this edit.',
+    };
+    const { container } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'partial', doubts: [doubt] }}
+      hasDraft={false} onRepairDoubt={vi.fn()} onSteer={vi.fn()} />);
+
+    expect(container.querySelector('[data-general-image-verdict-badge="partial"]')?.textContent).toBe(COPY.verdictNoDraft);
+    expect(screen.getByText(doubt.note)).toBeTruthy();
+    expect(screen.queryByText(COPY.verdictPartial)).toBeNull();
+    expect(screen.queryByRole('button', { name: new RegExp(COPY.repairDoubtAction) })).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
+  });
+
   it('renders nothing when no program is active', () => {
     const { container } = render(<GeneralImageLayerProgramPanel program={null} verdict={null} />);
     expect(container.firstChild).toBeNull();

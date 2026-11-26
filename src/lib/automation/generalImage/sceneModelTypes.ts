@@ -1,5 +1,5 @@
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import type { PartAtlas, PartId, PartQuery, PartRef } from './layerProgramTypes';
+import type { PartAtlas, PartGridCell, PartGridIndex, PartId, PartQuery, PartRef } from './layerProgramTypes';
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
 import type { GeneralImageCornerRepair } from './operationRaster';
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
@@ -169,6 +169,7 @@ export interface ScenePart {
   readonly surface: SceneSurfaceDescriptor;
   readonly mask: ScenePartMaskHandle;
   readonly parentName?: ScenePartName;
+  readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
   readonly metadata?: Readonly<Record<string, string | number | boolean>>;
 }
 
@@ -265,6 +266,12 @@ export type ScenePartQuery =
   | Readonly<{ kind: 'mark-component'; name: ScenePartName; box: SceneNormalizedBox }>
   | Readonly<{ kind: 'derive'; name: ScenePartName; partKind: ScenePartKind; operation: 'union' | 'intersect' | 'subtract' | 'invert' | 'dilate' | 'erode' | 'ring' | 'holes-of'; sourceParts: readonly ScenePartName[]; radiusPx?: number }>;
 
+/** Optional request context supplied to `SceneModel.groundPartQuery` for attribute confirmation. */
+export interface PartGroundingContext {
+  readonly intent?: string;
+  readonly goal?: string;
+}
+
 /** Outcome of grounding one `LayerProgram` `PartQuery` on the device or paired local worker. */
 export type PartGroundingResult =
   | Readonly<{ status: 'resolved'; parts: readonly ScenePart[] }>
@@ -347,6 +354,8 @@ export interface SceneModel {
 
   listParts(): readonly ScenePart[];
   listNumberedParts(): readonly NumberedScenePart[];
+  listGrids(): readonly PartGridIndex[];
+  getGridCell(row: number, col: number, gridId?: string): PartGridCell | null;
   getPart(name: ScenePartName): ScenePart | null;
   getPartByPick(pick: number): ScenePart | null;
   getPickForPart(name: ScenePartName): number | null;
@@ -355,7 +364,7 @@ export interface SceneModel {
   listRelations(partName?: ScenePartName): readonly ScenePartRelation[];
 
   ensurePart(query: ScenePartQuery, signal?: AbortSignal): Promise<readonly ScenePart[]>;
-  groundPartQuery(id: PartId, query: PartQuery, signal?: AbortSignal): Promise<PartGroundingResult>;
+  groundPartQuery(id: PartId, query: PartQuery, signal?: AbortSignal, context?: PartGroundingContext): Promise<PartGroundingResult>;
   registerPart(part: ScenePart): ScenePart;
   attachTools(tools: SceneModelTools): void;
 

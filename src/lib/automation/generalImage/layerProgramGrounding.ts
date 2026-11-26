@@ -1,5 +1,6 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
-import { mapMattePartRefs } from './matteExpr';
+import { primaryGroundingRef, replaceGroundingRef } from './groundingConfirmation';
+import { collectMatteRefs, mapMattePartRefs } from './matteExpr';
 import type { LayerProgramPointCandidate } from './layerProgramContract';
 import type {
   Doubt,
@@ -8,14 +9,23 @@ import type {
   MatteExpr,
   NamedPartQuery,
   NormRect,
+  PartAtlas,
   PartId,
   PartQuery,
+  PartRef,
+  ResolveMatteFn,
 } from './layerProgramTypes';
 
 export type GroundedQueryOutcome =
   | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect }>
-  | Readonly<{ kind: 'ambiguous'; id: PartId; query: PartQuery; noun: string; candidates: readonly LayerProgramPointCandidate[] }>
+  | Readonly<{ kind: 'ambiguous'; id: PartId; query: PartQuery; noun: string; reason?: string; candidates: readonly LayerProgramPointCandidate[] }>
   | Readonly<{ kind: 'missing'; id: PartId; query: PartQuery; noun: string; reason: string }>;
+
+/** Optional request/layer context forwarded to `PartQueryResolver` for attribute confirmation. */
+export interface PartQueryResolutionContext {
+  readonly intent?: string;
+  readonly goal?: string;
+}
 
 /**
  * Pluggable device/local-worker query resolver seam.
@@ -24,11 +34,14 @@ export type GroundedQueryOutcome =
 export type PartQueryResolver = (
   entry: NamedPartQuery,
   signal: AbortSignal,
+  context?: PartQueryResolutionContext,
 ) => Promise<GroundedQueryOutcome> | GroundedQueryOutcome;
 
 export interface GroundingResult {
   readonly resolvedIds: readonly PartId[];
   readonly ambiguous: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }> | null;
+  readonly ambiguities: readonly Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>[];
+  readonly skipReframe: boolean;
   readonly missingIds: readonly PartId[];
   readonly skippedLayerIds: readonly string[];
   readonly doubts: readonly Doubt[];
@@ -64,64 +77,58 @@ function queryNoun(query: PartQuery): string {
 /**
  * Evaluates every `PartQuery` in a `LayerProgram` at $0 before rendering (§3.3).
  * - Resolved queries register in the atlas.
- * - The first ambiguous query stops grounding so Ask can prompt the person (or unattended mode can issue one small Point call).
+ * - Ambiguous queries retain their numbered alternatives for Ask or a batched review.
  * - Missing queries skip only the layers that depend on them and emit a measured gating `Doubt` (never widening to the whole photo).
  */
 export async function groundLayerProgramQueries(
   program: LayerProgram,
   resolver: PartQueryResolver,
   signal: AbortSignal,
+  goal?: string,
 ): Promise<GroundingResult> {
   const resolvedIds: PartId[] = [];
   const missingIds: PartId[] = [];
   const skippedLayerIds = new Set<string>();
   const doubts: Doubt[] = [];
-  let ambiguous: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }> | null = null;
-
+  const ambiguities: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>[] = [];
+  const ungrounded = new Set<PartId>();
   const allLayers = [...program.pre, ...program.post];
-
+  let skipReframe = false;
   for (const entry of program.queries) {
     signal.throwIfAborted();
-    const outcome = await resolver(entry, signal);
+    const affected = allLayers.filter(layer => layerReferencesPart(layer, entry.id));
+    const framed = program.reframe?.kind === 'frame' && program.reframe.subject
+      && exprReferencesPart(program.reframe.subject, entry.id);
+    const isTarget = framed || affected.some(layer => {
+      const target = primaryGroundingRef(layer.where);
+      return target && 'part' in target && target.part === entry.id;
+    });
+    const intent = isTarget && affected.length === 1 ? program.intent.find(item => item.layerId === affected[0]!.id)?.say : undefined;
+    const scope = 'within' in entry.query ? entry.query.within : 'inside' in entry.query ? entry.query.inside : undefined;
+    const outcome = scope && 'part' in scope && ungrounded.has(scope.part)
+      ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
+      : await resolver(entry, signal, { intent, goal: isTarget ? goal : undefined });
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
       continue;
     }
-    if (outcome.kind === 'ambiguous') {
-      ambiguous = outcome;
-      break;
-    }
-    missingIds.push(outcome.id);
-    const affected = allLayers.filter(layer => layerReferencesPart(layer, outcome.id));
-    if (affected.length === 0) {
-      doubts.push(Object.freeze({
-        layerId: allLayers[0]?.id ?? 'program',
-        primitive: 'edit-effect' as const,
-        about: 'where' as const,
-        box: null,
-        from: 'measured' as const,
-        gating: true,
-        note: outcome.reason || COPY.groundingMissing(outcome.noun),
-      }));
-    } else {
-      for (const layer of affected) {
-        skippedLayerIds.add(layer.id);
-        doubts.push(Object.freeze({
-          layerId: layer.id,
-          primitive: 'edit-effect' as const,
-          about: 'where' as const,
-          box: null,
-          from: 'measured' as const,
-          gating: true,
-          note: outcome.reason || COPY.groundingMissing(outcome.noun),
-        }));
+    ungrounded.add(entry.id);
+    if (outcome.kind === 'ambiguous') ambiguities.push(outcome);
+    else missingIds.push(outcome.id);
+    if (framed) skipReframe = true;
+    for (const layer of affected) skippedLayerIds.add(layer.id);
+    if (affected.length > 0 || framed || outcome.kind === 'missing') {
+      for (const layerId of affected.length ? affected.map(layer => layer.id) : [framed ? 'reframe' : allLayers[0]?.id ?? 'program']) {
+        doubts.push(groundingDoubt(layerId, outcome.reason || COPY.groundingUnresolved(outcome.noun)));
       }
     }
   }
 
   return Object.freeze({
     resolvedIds: Object.freeze(resolvedIds),
-    ambiguous,
+    ambiguous: ambiguities[0] ?? null,
+    ambiguities,
+    skipReframe,
     missingIds: Object.freeze(missingIds),
     skippedLayerIds: Object.freeze([...skippedLayerIds]),
     doubts: Object.freeze(doubts),
@@ -140,8 +147,8 @@ export function applyPointDisambiguation(
   near: NormRect | null,
 ): LayerProgram {
   if (selectedPick !== null) {
-    const rewriteExpr = (expr: MatteExpr): MatteExpr => mapMattePartRefs(expr, ref =>
-      'part' in ref && ref.part === queryId ? Object.freeze({ pick: selectedPick }) : ref);
+    const replaceRef = (ref: PartRef): PartRef => 'part' in ref && ref.part === queryId ? { pick: selectedPick } : ref;
+    const rewriteExpr = (expr: MatteExpr): MatteExpr => mapMattePartRefs(expr, replaceRef);
     const rewriteLayer = (layer: Layer): Layer => Object.freeze({
       ...layer,
       where: rewriteExpr(layer.where),
@@ -149,7 +156,12 @@ export function applyPointDisambiguation(
     });
     return Object.freeze({
       ...program,
-      queries: Object.freeze(program.queries.filter(q => q.id !== queryId)),
+      queries: Object.freeze(program.queries.filter(q => q.id !== queryId).map(entry => {
+        const query = entry.query;
+        if (query.kind === 'find' && query.within) return { ...entry, query: { ...query, within: replaceRef(query.within) } };
+        if ('inside' in query) return { ...entry, query: { ...query, inside: replaceRef(query.inside) } };
+        return entry;
+      })),
       pre: Object.freeze(program.pre.map(rewriteLayer)),
       post: Object.freeze(program.post.map(rewriteLayer)),
       reframe: program.reframe?.kind === 'frame' && program.reframe.subject
@@ -217,9 +229,76 @@ export function parseGroundingAnswerPick(
 export function filterSkippedLayers(program: LayerProgram, skippedLayerIds: readonly string[]): LayerProgram {
   if (skippedLayerIds.length === 0) return program;
   const skipped = new Set(skippedLayerIds);
+  for (const layer of [...program.pre, ...program.post]) {
+    if (layer.kind === 'patch' && layer.over && skipped.has(layer.over)) skipped.add(layer.id);
+  }
   return Object.freeze({
     ...program,
     pre: Object.freeze(program.pre.filter(l => !skipped.has(l.id))),
     post: Object.freeze(program.post.filter(l => !skipped.has(l.id))),
+    intent: Object.freeze(program.intent.filter(item => !skipped.has(item.layerId))),
   });
+}
+
+export function groundingDoubt(layerId: string, note: string): Doubt {
+  return { layerId, primitive: 'edit-effect', about: 'where', box: null, from: 'measured', gating: true, note };
+}
+
+export interface LayerMatteAmbiguity {
+  readonly layerId: string;
+  readonly noun: string;
+  readonly candidates: readonly LayerProgramPointCandidate[];
+}
+
+export function bindLayerGroundingPick(program: LayerProgram, id: string, selected: PartRef): LayerProgram {
+  const bind = (layer: Layer): Layer => layer.id === id ? { ...layer, where: replaceGroundingRef(layer.where, selected) } : layer;
+  return { ...program, pre: program.pre.map(bind), post: program.post.map(bind) };
+}
+
+export function confirmLayerProgramMattes(
+  program: LayerProgram,
+  atlas: PartAtlas,
+  resolveMatte: ResolveMatteFn,
+  skipIds: readonly string[],
+  confirmed: ReadonlyMap<string, PartRef>,
+  goal?: string,
+) {
+  const ambiguous: LayerMatteAmbiguity[] = [];
+  const skippedLayerIds: string[] = [];
+  const doubts: Doubt[] = [];
+  const namedQueries = new Set(program.queries.map(query => query.id));
+  const inspect = (layer: Layer): Layer => {
+    if (skipIds.includes(layer.id) || !atlas.getPartMeta) return layer;
+    const intent = program.intent.find(item => item.layerId === layer.id)?.say;
+    const target = primaryGroundingRef(layer.where);
+    const approved = confirmed.get(layer.id);
+    // Find queries have already checked the stated attributes on their detector candidates.
+    const confirmedQuery = Boolean(target && (
+      'part' in target && namedQueries.has(target.part)
+      || approved && ('pick' in target ? 'pick' in approved && target.pick === approved.pick
+        : 'part' in approved && target.part === approved.part)
+    ));
+    const result = resolveMatte(layer.where, layer.protect, atlas, 'working', { intent, goal, confirmedQuery });
+    const grounding = result.grounding;
+    if (result.reliable && grounding?.status === 'resolved-on-device') {
+      return { ...layer, where: replaceGroundingRef(layer.where, grounding.resolvedRef) };
+    }
+    if (result.reliable) return layer;
+    const candidates = grounding?.candidates.flatMap(candidate => candidate.pick !== undefined
+      && atlas.isReliable({ pick: candidate.pick }) ? [{ pick: candidate.pick, label: candidate.label, box: candidate.box }] : []) ?? [];
+    if (grounding?.status === 'ambiguous' && candidates.length > 1) {
+      ambiguous.push({ layerId: layer.id, noun: intent ?? 'target part', candidates });
+    }
+    skippedLayerIds.push(layer.id);
+    const unresolved = [layer.where, ...(layer.protect ? [layer.protect] : [])]
+      .flatMap(collectMatteRefs).some(ref => !atlas.isReliable(ref));
+    doubts.push(groundingDoubt(layer.id, grounding?.reason ?? (unresolved
+      ? 'I couldn’t confirm the target or an area that needs to stay unchanged.'
+      : 'I couldn’t confirm the area for this edit.')));
+    return layer;
+  };
+  const pre = program.pre.map(inspect);
+  const post = program.post.map(inspect);
+  const changed = pre.some((layer, index) => layer !== program.pre[index]) || post.some((layer, index) => layer !== program.post[index]);
+  return { program: changed ? { ...program, pre, post } : program, ambiguous, skippedLayerIds, doubts };
 }

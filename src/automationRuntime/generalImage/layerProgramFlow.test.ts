@@ -384,7 +384,7 @@ describe('runLayerProgramFlow', () => {
     expect(observedErrors[2]!).toBe(0);
   });
 
-  it('pauses interactive Ask for ambiguous grounding and runs one Point call when unattended', async () => {
+  it('offers a person a choice without photo sharing and batches a numbered grounding choice with sharing', async () => {
     const source = makeSolidRaster(64, 64, 240, 240, 240);
     const atlas = makeAtlas(64, 64, {
       subject: makeBoxMask(64, 64, 8, 8, 36, 44),
@@ -403,7 +403,7 @@ describe('runLayerProgramFlow', () => {
       summary: 'Remove the sticker.',
     };
 
-    // Interactive mode pauses with a grounding question.
+    // Interactive mode can get a pick from the person without sending the photo.
     const interactive = await runLayerProgramFlow({
       programId: 'prog-amb-1',
       sourceSha256: 'e'.repeat(64),
@@ -411,7 +411,7 @@ describe('runLayerProgramFlow', () => {
       scene: baseScene,
       atlas,
       pace: 'until-accepted',
-      sharePreviews: true,
+      sharePreviews: false,
       imageServicesAllowed: false,
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
@@ -436,8 +436,8 @@ describe('runLayerProgramFlow', () => {
       expect(interactive.groundingQuestion?.picks).toHaveLength(2);
     }
 
-    // Unattended mode calls Point once and completes cleanly.
-    const pointCalls: string[] = [];
+    // Unattended mode asks once and completes after picking the supported mask.
+    const groundingCalls: string[] = [];
     const unattended = await runLayerProgramFlow({
       programId: 'prog-amb-2',
       sourceSha256: 'e'.repeat(64),
@@ -464,15 +464,104 @@ describe('runLayerProgramFlow', () => {
       }),
       review: async () => ({ state: 'clean', doubts: [] }),
       propose: async ctx => {
-        pointCalls.push(ctx.mode);
-        if (ctx.mode === 'point') {
-          return { kind: 'layer-program-point', queryId: 'sticker', selectedPick: 2, near: null, summary: 'Pick 2.' };
+        groundingCalls.push(ctx.mode);
+        if (ctx.mode === 'review') {
+          expect(ctx.review?.groundingQuestions?.map(question => question.candidates.map(candidate => candidate.pick))).toEqual([[1, 2]]);
+          return { kind: 'layer-program-review', findings: [], groundingPicks: [{ queryId: 'sticker', selectedPick: 2 }], summary: 'Pick 2.' };
         }
         return planReply;
       },
     });
-    expect(pointCalls).toEqual(['plan', 'point']);
+    expect(groundingCalls).toEqual(['plan', 'review']);
     expect(unattended.status).toBe('completed');
+  });
+
+  it.each([true, false])('withholds unresolved layers instead of picking the first candidate (share=%s)', async sharePreviews => {
+    const source = makeSolidRaster(64, 64, 240, 240, 240);
+    const atlas = makeAtlas(64, 64, {}, {
+      1: makeBoxMask(64, 64, 8, 8, 16, 16), 2: makeBoxMask(64, 64, 46, 46, 60, 60),
+    });
+    const propose = vi.fn<import('./layerProgramFlow').LayerProgramFlowInput['propose']>(async context => {
+      if (context.mode !== 'plan') return {
+        kind: 'layer-program-review', findings: [], groundingPicks: [{ queryId: 'target', selectedPick: 3 }],
+        summary: 'The selected number is outside the question.',
+      };
+      return {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'intent', layerId: 'edit', say: 'Remove the sticker.' }],
+        queries: [{ id: 'target', query: { kind: 'find', noun: 'sticker', count: 'one' } }],
+        pre: [{ id: 'edit', kind: 'patch', where: { part: 'target' }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null, post: [], summary: 'Remove the sticker.',
+      };
+    });
+    const execute = vi.fn(runSource);
+    const result = await runLayerProgramFlow({
+      programId: 'unresolved', sourceSha256: 'a'.repeat(64), workingSource: source, scene: baseScene,
+      atlas, pace: sharePreviews ? 'until-accepted' : 'until-complete', sharePreviews, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal, propose,
+      groundQuery: entry => ({
+        kind: 'ambiguous', id: entry.id, query: entry.query, noun: 'sticker', reason: 'More than one sticker matches this edit.',
+        candidates: [
+          { pick: 1, label: 'Left sticker', box: { left: 1200, top: 1200, right: 2500, bottom: 2500 } },
+          { pick: 2, label: 'Right sticker', box: { left: 7100, top: 7100, right: 9400, bottom: 9400 } },
+        ],
+      }),
+      review: async () => ({ state: 'clean', doubts: [] }),
+      runSource: execute,
+    });
+    expect(result).toMatchObject({
+      status: 'cannot-meet', groundingUnresolved: true, execution: null, verdict: { state: 'partial' },
+      reason: 'More than one sticker matches this edit.',
+    });
+    expect(execute).not.toHaveBeenCalled();
+    expect(propose).toHaveBeenCalledTimes(sharePreviews ? 2 : 1);
+  });
+
+  it('sends two grounding questions in the same review as a verified independent edit', async () => {
+    const clean = makeSolidRaster(64, 64, 240, 240, 240);
+    const source = paintBox(clean, 46, 46, 60, 60, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, {}, {
+      1: makeBoxMask(64, 64, 8, 8, 16, 16), 2: makeBoxMask(64, 64, 46, 46, 60, 60),
+    });
+    const propose = vi.fn<import('./layerProgramFlow').LayerProgramFlowInput['propose']>(async () => ({
+      kind: 'layer-program-plan',
+      intent: [
+        { id: 'i-safe', layerId: 'safe-edit', say: 'Fill the corner badge.' },
+        { id: 'i-mark', layerId: 'mark-edit', say: 'Remove the mark.' },
+        { id: 'i-text', layerId: 'text-edit', say: 'Remove the label.' },
+      ],
+      queries: [
+        { id: 'mark', query: { kind: 'find', noun: 'mark', count: 'one' } },
+        { id: 'text', query: { kind: 'find', noun: 'label', count: 'one' } },
+      ],
+      pre: [
+        { id: 'safe-edit', kind: 'patch', where: { pick: 2 }, source: { fill: [240, 240, 240] }, detail: 'none' },
+        { id: 'mark-edit', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' },
+        { id: 'text-edit', kind: 'patch', where: { part: 'text' }, source: { fill: 'match-ring' }, detail: 'none' },
+      ],
+      reframe: null, post: [], summary: 'Edit three parts.',
+    }));
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(async (overview, _crops, intent, questions) => {
+      expect(intent.map(item => item.layerId)).toEqual(['safe-edit']);
+      expect(overview.after.data).toEqual(clean.data);
+      expect(questions?.map(question => question.queryId)).toEqual(['mark', 'text']);
+      return { state: 'clean', doubts: [], groundingPicks: [{ queryId: 'mark', selectedPick: null }, { queryId: 'text', selectedPick: null }] };
+    });
+    const result = await runLayerProgramFlow({
+      programId: 'batched', sourceSha256: 'a'.repeat(64), workingSource: source, scene: baseScene,
+      atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false, review,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal, propose, runSource,
+      groundQuery: entry => ({
+        kind: 'ambiguous', id: entry.id, query: entry.query, noun: entry.id, reason: `Several parts match the ${entry.id}.`,
+        candidates: [
+          { pick: 1, label: 'Left', box: { left: 1200, top: 1200, right: 2500, bottom: 2500 } },
+          { pick: 2, label: 'Right', box: { left: 7100, top: 7100, right: 9400, bottom: 9400 } },
+        ],
+      }),
+    });
+    expect(propose).toHaveBeenCalledTimes(1);
+    expect(review).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, verdict: { state: 'partial' } });
   });
 
   it('skips model Review when sharePreviews is false and stops with cannot-meet when repair ladder exhausts', async () => {
