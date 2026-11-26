@@ -16,6 +16,7 @@ import {
 import type { Raster, ResolvedMatte, ReviewOverview } from './layerProgramTypes';
 import {
   ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+  CALIBRATED_PRIMITIVE_CALIBRATION,
   DEFAULT_REVIEW_PROMPT_ARM,
   attachConcreteFixesToVerdict,
   buildCandidateContactSheet,
@@ -428,5 +429,106 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     expect(fixed.state).toBe('look');
     expect(fixed.doubts[0]?.suggestedFix?.label).toBe('Touch up rim edges here');
     expect(fixed.doubts[0]?.suggestedFix?.onDevice).toBe(true);
+  });
+
+  it('requires both forged D4 bars AND agreement with saved two-family consensus before gating', () => {
+    const dualTable: PrimitiveCalibrationTable = {
+      overall: {
+        'protected-detail': {
+          precision: 0.90,
+          recall: 0.96,
+          support: 260,
+          forgedPrecision: 0.91,
+          forgedRecall: 0.94,
+          forgedSupport: 31,
+          realPrecision: 56 / 68,
+          realRecall: 1.0,
+          realSupport: 229,
+        },
+        'edit-effect': {
+          precision: 0.72,
+          recall: 0.95,
+          support: 78,
+          forgedPrecision: 0.93,
+          forgedRecall: 0.94,
+          forgedSupport: 30,
+          realPrecision: 0.50,
+          realRecall: 1.0,
+          realSupport: 48,
+        },
+        intent: {
+          precision: 0.95,
+          recall: 0.92,
+          support: 28,
+          forgedPrecision: 0.95,
+          forgedRecall: 0.92,
+          forgedSupport: 28,
+        },
+      },
+      byLayerKind: {
+        'patch-op': {
+          'protected-detail': {
+            precision: 0.88,
+            recall: 0.95,
+            support: 48,
+            forgedPrecision: 0.90,
+            forgedRecall: 0.92,
+            forgedSupport: 10,
+            realPrecision: 10 / 12,
+            realRecall: 1.0,
+            realSupport: 38,
+          },
+          'edit-effect': {
+            precision: 0.90,
+            recall: 0.90,
+            support: 10,
+            forgedPrecision: 0.90,
+            forgedRecall: 0.90,
+            forgedSupport: 10,
+            realPrecision: 0.50,
+            realRecall: 1.0,
+            realSupport: 10,
+          },
+          intent: {
+            precision: 0.92,
+            recall: 0.92,
+            support: 10,
+            forgedPrecision: 0.92,
+            forgedRecall: 0.92,
+            forgedSupport: 10,
+          },
+        },
+      },
+    };
+
+    // Forged clears >=85%/75% AND agrees with saved two-family consensus within <=10 pp -> GATES.
+    expect(isPrimitiveGatingForKind('protected-detail', 'patch-op', dualTable)).toMatchObject({
+      gating: true,
+      usedRealOnly: false,
+    });
+    // Forged clears >=85%, but real consensus is 50% (>10 pp gap) -> falls back to real -> ADVISORY.
+    expect(isPrimitiveGatingForKind('edit-effect', 'patch-op', dualTable)).toMatchObject({
+      gating: false,
+      usedRealOnly: true,
+    });
+    // Forged clears >=85%, but no saved two-family consensus exists -> fail-closed ADVISORY.
+    expect(isPrimitiveGatingForKind('intent', 'patch-op', dualTable)).toMatchObject({
+      gating: false,
+    });
+
+    // Shipped CALIBRATED_PRIMITIVE_CALIBRATION gates ONLY cells that clear D4 forged bars AND agree with saved consensus.
+    expect(isPrimitiveGatingForKind('surface', 'patch-generative', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(true);
+    expect(isPrimitiveGatingForKind('protected-detail', 'patch-op', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(true);
+    expect(isPrimitiveGatingForKind('protected-detail', 'patch-inpaint', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(true);
+    // Cells failing real kind bars, >10 pp overall negative disagreement, or lacking consensus support stay advisory.
+    expect(isPrimitiveGatingForKind('protected-detail', 'patch-generative', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('protected-detail', 'reframe-frame', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('surface', 'patch-op', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('seam', 'patch-inpaint', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('seam', 'patch-generative', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('edit-effect', 'patch-inpaint', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('composition', 'reframe-frame', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('intent', 'patch-op', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+    expect(isPrimitiveGatingForKind('surface', 'reframe-upscale', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
   });
 });

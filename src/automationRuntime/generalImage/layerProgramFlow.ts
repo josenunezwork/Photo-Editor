@@ -1374,7 +1374,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           onPhase?.('reviewing', COPY.reviewingStatus);
           const preRaster = execution.preReframeRaster ?? execution.raster;
           const postRaster = execution.postReframeRaster;
-          const needsReframeCrops = execution.reframeFrame !== null;
+          const needsReframeCrops = execution.reframeFrame !== null
+            && (activeProgram.reframe?.kind === 'upscale' || (mattes.length === 0 && postMattes.length === 0));
           const reserveReframeSlots = needsReframeCrops
             ? (activeProgram.reframe?.kind === 'upscale' ? 2 : 1)
             : 0;

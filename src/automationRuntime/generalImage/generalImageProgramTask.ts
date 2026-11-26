@@ -13,7 +13,7 @@ import {
 import { resamplePermissionMaskAlpha8 } from '@/lib/automation/generalImage/wholePhotoScale';
 import { steerProgramParam, type ProgramSteerEdit } from '@/lib/automation/generalImage/layerProgramSteering';
 import {
-  ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+  CALIBRATED_PRIMITIVE_CALIBRATION,
   attachConcreteFixesToVerdict,
   buildCandidateRankPromptPayload,
   CANDIDATE_CONTACT_SHEET_ID,
@@ -22,6 +22,7 @@ import {
   reviewDraft,
   synthesizeVerdict,
 } from '@/lib/automation/generalImage/reviewContract';
+import { deriveProgramChecks } from '@/lib/automation/generalImage/measuredVerification';
 import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layerProgramRepair';
 import type {
   CandidateRankerFn,
@@ -994,8 +995,13 @@ export function createGeneralImageProgramTask<RequestToken>(
 
     const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent) => {
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
+      const checks = activeSession.program ? deriveProgramChecks(activeSession.program) : [];
       const allowedLayerIds = [
-        ...new Set([...intent.map(item => item.layerId), ...crops.map(crop => crop.layerId)]),
+        ...new Set([
+          ...intent.map(item => item.layerId),
+          ...crops.map(crop => crop.layerId),
+          ...checks.map(check => check.layerId),
+        ]),
       ];
       let caughtAdmissionError: ModelAdmissionError | null = null;
       const result = await reviewDraft(
@@ -1046,7 +1052,8 @@ export function createGeneralImageProgramTask<RequestToken>(
           throw new Error('Reviewer did not return a layer-program-review reply.');
         },
         {
-          calibration: ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+          calibration: CALIBRATED_PRIMITIVE_CALIBRATION,
+          checks,
           layerKinds,
           hasReference: Boolean(reference),
         },

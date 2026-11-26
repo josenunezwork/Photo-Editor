@@ -855,4 +855,118 @@ describe('worker HTTP LayerProgram contract', () => {
     expect(errBody.code).toBe('model-turn-refused');
     expect(errBody.reason).toBe('invalid-proposal');
   });
+
+  it('drives a $0 on-device repair from a calibrated protected-detail gating doubt on a non-generative inpaint layer', async () => {
+    const width = 200;
+    const height = 200;
+    const photo = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const inCabinet = x >= 30 && x < 170 && y >= 25 && y < 175;
+        const inSticker = x >= 80 && x < 116 && y >= 76 && y < 104;
+        const inHandle = x >= 120 && x < 134 && y >= 74 && y < 108;
+        const rgb: [number, number, number] = !inCabinet
+          ? [250, 250, 250]
+          : inSticker
+            ? [220, 42, 46]
+            : inHandle
+              ? [190, 192, 196]
+              : [52, 108, 162];
+        photo.set([...rgb, 255], (y * width + x) * 4);
+      }
+    }
+    let reviewCount = 0;
+    const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>();
+    const { baseUrl, propose } = await startService(async turn => {
+      const lp = turn.layerProgram!;
+      if (lp.mode === 'plan') {
+        const pick = lp.scene.parts.find(part => part.kind === 'product')?.pick ?? lp.scene.parts[0]!.pick!;
+        return generalImageTestTurn(turn, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-remove', say: 'Remove the red sticker cleanly while keeping the silver handle intact.', layerId: 'remove-sticker' }],
+          queries: [],
+          pre: [{
+            id: 'remove-sticker',
+            kind: 'patch',
+            where: { pick },
+            source: { inpaint: 'donor' },
+            detail: 'none',
+          }],
+          reframe: null,
+          post: [],
+          summary: 'Remove the red sticker with same-photo donor inpainting.',
+        });
+      }
+      if (lp.mode === 'review') {
+        reviewCount += 1;
+        // First review flags a calibrated gating `protected-detail` doubt on `patch-inpaint`; after $0 repair, second review passes cleanly.
+        return generalImageTestTurn(turn, {
+          kind: 'layer-program-review',
+          findings: reviewCount === 1
+            ? [{
+                layerId: 'remove-sticker',
+                primitive: 'protected-detail',
+                about: 'where',
+                result: 'fail',
+                box: { left: 5800, top: 3500, right: 6900, bottom: 5600 },
+                preExisting: false,
+                matchesControl: false,
+                note: 'Inpaint patch softened the edge of the adjacent silver handle.',
+              }]
+            : [],
+          summary: reviewCount === 1 ? 'Handle rim softening detected.' : 'Clean after local matte protection repair.',
+        });
+      }
+      if (lp.mode === 'rank') {
+        const labels = lp.rank?.candidateLabels ?? ['A'];
+        return generalImageTestTurn(turn, {
+          kind: 'layer-program-rank',
+          winner: labels[0]!,
+          ranking: [...labels],
+          reason: 'Candidate A best preserves handle edge.',
+          defectBox: null,
+          summary: 'Ranked candidates.',
+        });
+      }
+      return generalImageTestTurn(turn, {
+        kind: 'layer-program-repair',
+        targetLayerId: 'remove-sticker',
+        queries: [],
+        replacementLayers: [],
+        reframe: null,
+        summary: 'No replacement needed.',
+      });
+    }, { imageEdit });
+
+    const host = createLargeDocumentHost(width, height, photo);
+    const capture = (await host.port.capture(new AbortController().signal))!;
+    const controller = createGeneralImageTaskController(connect(baseUrl), host.port);
+    try {
+      await controller.start({
+        goal: 'Remove the red sticker cleanly while keeping the silver handle intact.',
+        assets: [capture.asset],
+        binding: capture.binding,
+        sourceKey: capture.sourceKey,
+        sharePreviews: true,
+        maxImageCostMicros: 0,
+        maxModelCostMicros: 400_000,
+      });
+      const snap = controller.getSnapshot();
+      expect(snap.phase, snap.summary || snap.error || '').toBe('ready');
+      expect(snap.imageCostMicros).toBe(0);
+      expect(imageEdit).not.toHaveBeenCalled();
+      // Calibrated `protected-detail x patch-inpaint` gating doubt MUST have triggered automatic $0 repair and a second review!
+      expect(reviewCount).toBeGreaterThanOrEqual(2);
+      expect(propose.mock.calls.some(([req]) => req.layerProgram?.mode === 'review')).toBe(true);
+      // Nothing changed in document History before Keep; Keep writes 1 History command.
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect((await controller.keep()).status).toBe('published');
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    } finally {
+      controller.dispose();
+      vi.unstubAllGlobals();
+      useEditorStore.getState().setDocument(null);
+      useEditorStore.setState({ resourceBridge: null });
+    }
+  });
 });
