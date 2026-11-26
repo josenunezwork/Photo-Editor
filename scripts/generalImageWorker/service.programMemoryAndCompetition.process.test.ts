@@ -637,7 +637,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
     controller.dispose();
   });
 
-  it('enforces competition invariants over real HTTP loopback: critic role/route billing, native 1:1 contact sheet (>1024px not downscaled), defectBox retained, and ranking enabled on active memory', async () => {
+  it.each(['clean', 'skipped', 'unboxed', 'control flaw'] as const)('uses rank boxes only to localize reported doubts after %s review', async review => {
     const rankRequests: GeneralImageModelRequest[] = [];
     const reviewRequests: GeneralImageModelRequest[] = [];
     const planRequests: GeneralImageModelRequest[] = [];
@@ -657,7 +657,15 @@ describe('real loopback worker path: program memory safety, slider steering safe
       }
       if (req.layerProgram?.mode === 'review') {
         reviewRequests.push(req);
-        return { kind: 'layer-program-review', findings: [], summary: 'Clean.' };
+        return {
+          kind: 'layer-program-review',
+          findings: review === 'unboxed' || review === 'control flaw' ? [{
+            layerId: 'l-mark', primitive: 'seam', about: 'what', result: 'fail', box: null,
+            preExisting: review === 'control flaw', matchesControl: review === 'control flaw',
+            note: 'A faint seam remains.',
+          }] : [],
+          summary: 'Reviewed.',
+        };
       }
       if (req.layerProgram?.mode === 'repair') {
         return {
@@ -693,7 +701,9 @@ describe('real loopback worker path: program memory safety, slider steering safe
       markBox: { x0: 60, y0: 210, x1: 400, y1: 234 },
     });
 
-    const controller = createGeneralImageTaskController(client, makeCanvas(largeStripedPhoto));
+    const controller = createGeneralImageTaskController(client, makeCanvas(largeStripedPhoto), {
+      ...(review === 'skipped' ? { layerProgramHooks: { deriveChecks: () => [] } } : {}),
+    });
     await controller.start({
       goal: 'Remove the red mark from the striped surface.',
       assets: [largeStripedPhoto],
@@ -711,18 +721,27 @@ describe('real loopback worker path: program memory safety, slider steering safe
     expect(rankRequests.length).toBe(1);
     expect(rankRequests[0]?.role).toBe('critic');
     expect(rankRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
-    expect(reviewRequests.length).toBe(1);
-    expect(reviewRequests[0]?.role).toBe('critic');
-    expect(reviewRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
+    expect(reviewRequests).toHaveLength(review === 'skipped' ? 0 : 1);
+    if (review !== 'skipped') {
+      expect(reviewRequests[0]?.role).toBe('critic');
+      expect(reviewRequests[0]?.routing).toEqual({ route: 'critic', reason: 'critic' });
+    }
 
     // 2. Contact sheet arrived at native 1:1 resolution (> 1024 px wide, NEVER downscaled to 1024 px)!
     const sheetPreview = rankRequests[0]!.previews.find(p => p.assetId === CANDIDATE_CONTACT_SHEET_ID);
     expect(sheetPreview).toBeDefined();
     expect(sheetPreview!.width).toBeGreaterThan(1024);
 
-    // 3. rankDecision.defectBox was preserved onto the verdict doubts for repair instead of discarded!
     const snap = controller.getSnapshot();
-    expect(snap.layerProgramVerdict?.doubts.some(d => d.box?.left === 4000 && d.box.right === 6000)).toBe(true);
+    if (review === 'unboxed') {
+      expect(snap.layerProgramVerdict?.doubts).toEqual([expect.objectContaining({
+        layerId: 'l-mark', primitive: 'seam', note: 'A faint seam remains.',
+        box: { left: 4000, top: 4000, right: 6000, bottom: 6000 },
+      })]);
+    } else {
+      expect(snap.phase).toBe('ready');
+      expect(snap.layerProgramVerdict).toEqual({ state: 'clean', doubts: [] });
+    }
     controller.dispose();
   });
 

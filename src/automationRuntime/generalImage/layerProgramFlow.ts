@@ -767,7 +767,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let bestDoubtCount = Number.POSITIVE_INFINITY;
   const pointedQueries = new Set<string>();
   const competedLayerIds = new Set<string>();
-  const competitionDefectHints = new Map<string, Readonly<{ box: import('@/lib/automation/generalImage/layerProgramTypes').NormRect; reason: string }>>();
+  const competitionDefectBoxes = new Map<string, import('@/lib/automation/generalImage/layerProgramTypes').NormRect>();
   let lastRepairTargetDoubt: Doubt | null = null;
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
@@ -1034,12 +1034,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   if (competed) {
                     if (competed.usedReviewer) reviewCalls += 1;
                     if (competed.rankDecision?.defectBox) {
-                      competitionDefectHints.set(layer.id, Object.freeze({
-                        box: competed.rankDecision.defectBox,
-                        reason: competed.rankDecision.reason,
-                      }));
+                      competitionDefectBoxes.set(layer.id, competed.rankDecision.defectBox);
                     } else if (competed.usedReviewer) {
-                      competitionDefectHints.delete(layer.id);
+                      competitionDefectBoxes.delete(layer.id);
                     }
                     for (const refusedCand of competed.refused) {
                       const refusedKind = canonicalSourceRefusalKind(refusedCand.sourceKind);
@@ -1314,24 +1311,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           || shouldSkipReview(activeProgram, openChecks);
 
         if (skipModelReview) {
-          // Preserve any defect box reported by the competition contact-sheet ranker even when full-draft review is skipped.
-          const rankHintDoubts: Doubt[] = [];
-          for (const [layerId, hint] of competitionDefectHints.entries()) {
-            if (![...activeProgram.pre, ...activeProgram.post].some(l => l.id === layerId)) continue;
-            rankHintDoubts.push(Object.freeze({
-              layerId,
-              primitive: 'surface' as const,
-              about: 'what' as const,
-              box: hint.box,
-              from: 'review' as const,
-              gating: false,
-              note: hint.reason,
-            }));
-          }
           verdict = enrichVerdictWithFixes(
             synthesizeVerdict({
               measuredDoubts: initialMeasuredDoubts,
-              reviewDoubts: Object.freeze(rankHintDoubts),
+              reviewDoubts: [],
             }),
             program,
           );
@@ -1358,27 +1341,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const reviewHalted = checkLive(program);
           if (reviewHalted) return reviewHalted;
 
-          // Carry forward competition ranker defect boxes when a layer doubt has no box or needs localization for repair.
-          const reviewLayerIdsWithBox = new Set(reviewVerdict.doubts.filter(d => d.box !== null).map(d => d.layerId));
-          const enrichedReviewDoubts: Doubt[] = reviewVerdict.doubts.map(doubt => {
+          // Ranking compares variants. The full draft review decides whether a defect remains.
+          const enrichedReviewDoubts = reviewVerdict.doubts.map(doubt => {
             if (doubt.box !== null) return doubt;
-            const hint = competitionDefectHints.get(doubt.layerId);
-            return hint ? Object.freeze({ ...doubt, box: hint.box }) : doubt;
+            const box = competitionDefectBoxes.get(doubt.layerId);
+            return box ? Object.freeze({ ...doubt, box }) : doubt;
           });
-          for (const [layerId, hint] of competitionDefectHints.entries()) {
-            if (reviewLayerIdsWithBox.has(layerId)) continue;
-            if (enrichedReviewDoubts.some(d => d.layerId === layerId)) continue;
-            if (![...activeProgram.pre, ...activeProgram.post].some(l => l.id === layerId)) continue;
-            enrichedReviewDoubts.push(Object.freeze({
-              layerId,
-              primitive: 'surface' as const,
-              about: 'what' as const,
-              box: hint.box,
-              from: 'review' as const,
-              gating: false,
-              note: hint.reason,
-            }));
-          }
 
           const combinedDoubts = Object.freeze([...initialMeasuredDoubts, ...enrichedReviewDoubts]);
           verdict = enrichVerdictWithFixes(

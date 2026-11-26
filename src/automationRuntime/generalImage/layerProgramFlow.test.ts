@@ -859,7 +859,7 @@ describe('runLayerProgramFlow', () => {
     expect(propose2).toHaveBeenCalledOnce();
   });
 
-  it('competes post layers, keeps ranking active on openProgram memory candidates, and retains rankDecision.defectBox', async () => {
+  it('keeps ranking active on an openProgram memory candidate without retiring it after a clean review', async () => {
     // Periodic striped raster with a red mark in the post layer so match-ring and donor produce distinct outputs.
     const width = 96;
     const height = 80;
@@ -883,6 +883,7 @@ describe('runLayerProgramFlow', () => {
       defectBox: { left: 3750, top: 3500, right: 5833, bottom: 6000 },
     }));
     const onFallback = vi.fn();
+    const onSucceeded = vi.fn();
     const openProgram: LayerProgram = {
       programId: 'prog-open-post-compete',
       sourceSha256: '1'.repeat(64),
@@ -905,6 +906,7 @@ describe('runLayerProgramFlow', () => {
       imageServicesAllowed: false,
       openProgram,
       onOpenProgramFallback: onFallback,
+      onOpenProgramSucceeded: onSucceeded,
       rankLayerCandidates: rankSpy,
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
@@ -920,9 +922,9 @@ describe('runLayerProgramFlow', () => {
     // Ranking ran on the post layer EVEN THOUGH openProgram was active!
     expect(rankSpy).toHaveBeenCalledTimes(1);
     expect(outcome.program.post[0]?.kind === 'patch' && outcome.program.post[0].source).toEqual({ inpaint: 'donor' });
-    // rankDecision.defectBox was retained onto the verdict doubts and recorded failure on openProgram.
-    expect(outcome.verdict.doubts.some(d => d.layerId === 'l-post-mark' && d.box?.left === 3750)).toBe(true);
-    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(outcome.verdict).toEqual({ state: 'clean', doubts: [] });
+    expect(onFallback).not.toHaveBeenCalled();
+    expect(onSucceeded).toHaveBeenCalledOnce();
   });
 
   it('escalates past a skipped mark-stroke touch-up on soft seams without re-reviewing cached identical pixels', async () => {
