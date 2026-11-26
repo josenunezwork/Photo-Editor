@@ -248,3 +248,23 @@ it.each([[130, 130, 130], [134, 131, 129]] as const)('uses the previous Source r
   const after = await renderLayerSource(exposure, crop, matte, undefined, runSource, crop, 'none');
   expect(after.raster.data).toEqual(before.raster.data);
 });
+
+it('renders a native cutout beyond the encoded mask limit', async () => {
+  const width = 4200, height = 4000;
+  const roi = { x: 0, y: 0, width, height };
+  const data = new Uint8Array(width * height * 4);
+  const alpha = new Uint8Array(width * height).fill(255);
+  for (let i = 0; i < alpha.length; i++) data.set([218, 213, 203, 255], i * 4);
+  for (let y = 1800; y < 2200; y++) {
+    for (let x = 1900; x < 2300; x++) {
+      const i = y * width + x;
+      data.set([82, 66, 54, 255], i * 4);
+      alpha[i] = 0;
+    }
+  }
+  const crop = { width, height, roi, data };
+  const cut = await runSource({ op: 'cutout-background', params: { mode: 'transparent', edgeSoftness: 1 } }, crop, alpha, new Uint8Array(alpha.length));
+  expect(cut).toMatchObject({ width, height });
+  expect(cut.data[3]).toBe(0);
+  expect(cut.data[(2000 * width + 2100) * 4 + 3]).toBe(255);
+}, 30_000);

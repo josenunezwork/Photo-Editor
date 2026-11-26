@@ -24,7 +24,7 @@ export interface LocalPhotoFrameDraft {
   readonly targetMask?: Uint8Array;
 }
 
-function renderLocalPhotoFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): Uint8Array {
+function renderLocalPhotoFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame, sourceGridMatte?: Uint8Array): Uint8Array {
   const local = frame.localRaster!;
   const { width, height, data: rgba } = source;
   const { transform } = frame;
@@ -35,7 +35,7 @@ function renderLocalPhotoFrame(source: RgbaImage, output: Size, frame: GeneralIm
     left: translateX, top: translateY, right: width * scale + translateX, bottom: height * scale + translateY,
   } };
   if (local.background === null) return resampleFramingRgba(source, layout, local.padding ?? undefined);
-  const matte = generalImageRetainedFrameMatte(frame);
+  const matte = sourceGridMatte ? { alpha: sourceGridMatte, size: source } : generalImageRetainedFrameMatte(frame);
   if (!matte) throw new Error('A local background replacement needs its admitted subject matte.');
   const subjectAlpha = sameFrameSize(source, matte.size) ? matte.alpha
     : upsampleAlpha8Bilinear(matte.alpha, matte.size.width, matte.size.height, width, height);
@@ -188,7 +188,9 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
     : !request.background && !sourceAlphaCutout ? (sweep ?? estimateStudioSweepField(working))?.borderRgb ?? null : null;
   if (!request.background && !sourceAlphaCutout && !padding) return null;
   const frame: GeneralImageRetainedFrame = Object.freeze({ transform, requestedSize: Object.freeze(requestedSize),
-    subjectMask: request.background ? Object.freeze({ ...sourceSize, alpha8Base64: bytesToBase64(renderedMatte) }) : null,
+    // A typed background patch replays its Source on the native grid and needs no encoded frame mask.
+    subjectMask: request.background && !options?.sourceGrid
+      ? Object.freeze({ ...sourceSize, alpha8Base64: bytesToBase64(renderedMatte) }) : null,
     localRaster: Object.freeze({ background: request.background?.kind === 'transparent' ? 'transparent'
       : request.background ? Object.freeze([...request.background.rgb] as const) : null,
     padding: padding ? Object.freeze([...padding] as const) : null, sourceAlphaCutout, refractiveTrimap,
@@ -205,7 +207,7 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
     const tolerance = 3 / Math.min(output.width, output.height);
     if (verified.positionError > tolerance || verified.fillError > tolerance) return null;
   }
-  const rgba = renderLocalPhotoFrame(sourceImage, output, frame);
+  const rgba = renderLocalPhotoFrame(sourceImage, output, frame, options?.sourceGrid ? renderedMatte : undefined);
   const measured = ['output-size'];
   if (request.frame) {
     measured.push('subject-position');
