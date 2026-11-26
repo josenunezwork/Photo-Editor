@@ -106,7 +106,7 @@ describe('runLayerProgramFlow', () => {
       attempts: [],
     };
     const propose = vi.fn(async () => ({
-      kind: 'layer-program-cannot-meet', layerId: 'remove',
+      kind: 'layer-program-cannot-meet' as const, layerId: 'remove',
       reason: 'Removal unavailable.', deliverBestDraft: false, summary: 'Removal unavailable.',
     }));
     const outcome = await runLayerProgramFlow({
@@ -155,7 +155,7 @@ describe('runLayerProgramFlow', () => {
     }));
     const outcome = await runLayerProgramFlow({
       programId: existingProgram.programId, sourceSha256: existingProgram.sourceSha256,
-      existingProgram, workingSource: source, scene: { ...baseScene, inpaintDonorAvailable: false, inpaintLamaAvailable: false }, atlas,
+      existingProgram, workingSource: source, scene: { ...baseScene, inpaintDonorAvailable: undefined, inpaintLamaAvailable: undefined }, atlas,
       pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0,
       isSteerEpochCurrent: () => true, signal: new AbortController().signal,
       groundQuery: okGroundQuery, runSource, review,

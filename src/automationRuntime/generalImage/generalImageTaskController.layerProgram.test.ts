@@ -32,7 +32,8 @@ function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: 
 
 describe('generalImageTaskController LayerProgram integration', () => {
   it('waits for the delivery guard before publishing the best draft from a cannot-meet repair', async () => {
-    const settled = Promise.withResolvers<GeneralImageDeliveryGateResult>();
+    let settle!: (result: GeneralImageDeliveryGateResult) => void;
+    const settled = new Promise<GeneralImageDeliveryGateResult>(resolve => { settle = resolve; });
     const publish = vi.fn<GeneralImageCanvasPort['publish']>();
     const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
       if (req.layerProgram?.mode === 'repair') {
@@ -63,7 +64,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
       status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
       propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
     }, { capture: vi.fn(async () => null), publish }, {
-      deliveryPolicy: { gate: () => settled.promise, gateVetoesAccept: true },
+      deliveryPolicy: { gate: () => settled, gateVetoesAccept: true },
       layerProgramHooks: {
         buildSceneAndAtlas: () => ({ scene, atlas }),
         review: async () => ({ state: 'look', doubts: [{
@@ -81,7 +82,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
       await vi.waitFor(() => expect(propose).toHaveBeenCalledTimes(2));
       expect(controller.getSnapshot().phase).toBe('experimenting');
       expect(controller.getSnapshot().delivery).toBeNull();
-      settled.resolve({ pass: false, failures: ['person-identity'], measured: ['person-identity'] });
+      settle({ pass: false, failures: ['person-identity'], measured: ['person-identity'] });
       await run;
       expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', delivery: null, selectedCandidateId: null });
       expect(publish).not.toHaveBeenCalled();
