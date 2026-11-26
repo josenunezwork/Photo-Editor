@@ -398,7 +398,7 @@ function attachSourceToAtlas(atlas: PartAtlas, source: Raster): PartAtlas {
   return Object.assign(Object.create(Object.getPrototypeOf(atlas)), atlas, { __sourceRaster: source });
 }
 
-function measureOutsideMatteDelta(
+export function measureOutsideMatteDelta(
   before: Raster,
   after: Raster,
   program: LayerProgram,

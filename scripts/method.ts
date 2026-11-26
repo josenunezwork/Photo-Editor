@@ -224,7 +224,7 @@ async function main() {
   };
   if (flags.has('--layer-program')) {
     if (['--resume', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate'].some(flag => flags.has(flag))) {
-      throw usageError('--layer-program uses built-in roles and writes its own set summary to a new folder.');
+      throw usageError('--layer-program writes its own set summary to a new folder and cannot use those options.');
     }
     const { runRoleProgramMethodFiles } = await import('./catalogue/methodRun');
     const result = await runRoleProgramMethodFiles(options, dryRun);

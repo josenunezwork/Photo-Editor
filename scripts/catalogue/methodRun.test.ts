@@ -26,7 +26,7 @@ import * as methodWorker from './methodWorker';
 import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramRunner';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
-import { assertMethodDestination, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { assertMethodDestination, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 
 const roots: string[] = [];
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -1030,6 +1030,15 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   const outOff = join(root, 'out-off');
   const offReceipt = await runMethodFiles({ method, input, out: outOff, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
+  const explicitOut = join(root, 'explicit');
+  const explicit = await runRoleProgramMethodFiles({ method, input, out: explicitOut, brandMarks: 'auto' });
+  expect(explicit?.failedInputs).toEqual([]);
+  expect(explicit?.photos).toHaveLength(3);
+  for (const row of receipt.rows) {
+    const flatName = `${row.source.replace(/\.[^.]+$/, '')}-result.png`;
+    const saved = row.outputs.find(output => output.path.endsWith('-result.png'))!;
+    expect(await readFile(join(explicitOut, flatName))).toEqual(await readFile(join(out, saved.path)));
+  }
 });
 
 // The parity check starts separate sandboxes for serial, parallel, and resumed runs.
@@ -1136,6 +1145,16 @@ it('executes saved capabilities (including photo-and-set-summary) through the No
     const resumed = await runMethodFiles({ method, input, out, jobs: 2, resume: true });
     expect(resumed).toEqual(receipt);
     expect(setSandbox).toHaveBeenCalledTimes(3);
+    const explicitOut = join(root, 'explicit');
+    const explicit = await runRoleProgramMethodFiles({ method, input, out: explicitOut });
+    expect(explicit?.photos.map(photo => photo.photoId)).toEqual(['a-normal-1.png', 'b-normal-2.png', 'c-normal-3.png']);
+    expect(explicit?.failedInputs).toEqual([{ photo: 'd-wide-4.png', reason: `capability-verdict:${setVerdictCap.name}` }]);
+    expect(explicit?.providerCalls).toBe(0);
+    for (const row of receipt.rows.filter(item => item.status === 'written')) {
+      const saved = row.outputs.find(output => output.path.endsWith('-result.png'))!;
+      const flatName = `${row.source.replace(/\.[^.]+$/, '')}-result.png`;
+      expect(await readFile(join(explicitOut, flatName))).toEqual(await readFile(join(out, saved.path)));
+    }
   } finally {
     concurrency.mockRestore();
     setSandbox.mockRestore();

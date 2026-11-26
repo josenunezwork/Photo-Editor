@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { isProductSubjectPrompt } from '@/lib/automation/generalImage/methodRecipeProtocol';
 import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { isRecord } from '@/lib/guards';
+import { sha256Bytes } from '@/lib/automation/core/digest';
 import { MAX_ARCHIVE_COMPRESSED_BYTES } from '@/lib/platform/archiveLimits';
 import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { BRAND_MARK_RULES, createBrandMarkLearner, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -20,6 +22,7 @@ import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type Meth
 import { runOrderedMethodBatch } from './methodBatch';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
+import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
@@ -37,6 +40,8 @@ export interface MethodRunOptions {
   /** Set-level brand-mark learning mode: `'auto'` (default, learned across `--in`) or `'off'`. */
   readonly brandMarks?: 'auto' | 'off';
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
+  readonly captureProgram?: boolean;
+  readonly onWorkResult?: (source: string, result: MethodWorkResult) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
 }
@@ -501,7 +506,7 @@ export async function runRoleProgramMethodFiles(
   if (existing) throw new Error('Layer programs require a fresh --out directory.');
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
   if (invocation.method.artifact.capabilities?.length || invocation.method.artifact.logos?.policy === 'replace') {
-    throw new Error('This layer program mode requires a look with built-in roles and no replacement asset.');
+    return runAdmittedRoleProgramMethodFiles(options, invocation, input, destination, dryRun);
   }
   const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
   const { runRoleProgramCatalogueDirectory } = await import('./roleProgramCatalogue');
@@ -524,6 +529,96 @@ export async function runRoleProgramMethodFiles(
     dryRun,
     log: console.log,
   });
+}
+
+async function runAdmittedRoleProgramMethodFiles(
+  options: Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>,
+  invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>,
+  input: string,
+  destination: string,
+  dryRun: boolean,
+): Promise<RunRoleProgramFilesResult | null> {
+  const { compileMethodV6ToRoleProgram, digestRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
+  const { buildCataloguePartAtlas, createFallbackCataloguePorts, measureOutsideMatteDelta } = await import('@/lib/automation/generalImage/catalogueLayerRunner');
+  const { measureCataloguePhoto, summarizeCatalogueSet, detectCatalogueOutliers, planCatalogueOutlierEscalation } = await import('@/lib/automation/generalImage/catalogueSetSummary');
+  const template = compileMethodV6ToRoleProgram(invocation.method, { parameters: invocation.parameters, sourceMethodDigest: invocation.methodDigest });
+  const entries = options.sources?.length ? [...options.sources] : (await readdir(input, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && isSupportedInput(entry.name)).map(entry => entry.name).sort();
+  if (!entries.length || new Set(entries).size !== entries.length || entries.some(name => basename(name) !== name || !isSupportedInput(name))) {
+    throw new Error('Provide a nonempty set of distinct photo filenames from the input directory.');
+  }
+  const names = entries.map(name => basename(name).replace(/\.[^.]+$/, '').toLowerCase());
+  if (new Set(names).size !== names.length) throw new Error('Catalogue output names would collide.');
+  if (dryRun) {
+    console.log(JSON.stringify({ type: 'dry-run', photos: entries, providerCalls: 0, spendMicros: 0 }));
+    return null;
+  }
+  const captures = new Map<string, MethodWorkResult>();
+  const scratch = await mkdtemp(join(tmpdir(), 'gimpshop-role-method-'));
+  try {
+    const receipt = await runMethodFiles({ ...options, input, out: join(scratch, 'run'), sources: entries, captureProgram: true,
+      onWorkResult: (source, result) => { captures.set(source, result); } });
+    const templateDigest = await digestRoleProgram(template);
+    const ports = createFallbackCataloguePorts();
+    const photos: RunRoleProgramFilesResult['photos'][number][] = [];
+    const failedInputs: RunRoleProgramFilesResult['failedInputs'][number][] = [];
+    const writtenFiles: string[] = [];
+    options.signal?.throwIfAborted();
+    await mkdir(destination);
+    for (const row of receipt.rows) {
+      options.signal?.throwIfAborted();
+      const result = captures.get(row.source);
+      const captured = result?.captured;
+      const output = result?.outputs.find(item => item.name === 'result.png');
+      if (!captured || !output || !row.sourceSha256 || !row.originalUnchanged
+        || !row.outputs.some(item => item.path.endsWith('-result.png') && item.verified)) {
+        failedInputs.push({ photo: row.source, reason: row.failures.join('; ') || 'source-could-not-be-decoded' });
+        continue;
+      }
+      const source = { width: captured.source.width, height: captured.source.height, data: captured.source.rgba };
+      const atlas = buildCataloguePartAtlas(source, row.sourceSha256, { subjectMask: captured.subjectMask });
+      const person = atlas.getMask({ part: 'person' }, 'working');
+      const personDetected = person !== null && person.some(value => value >= 128);
+      const cornerMarksDetected = atlas.listParts().filter(id => id === 'corner-marks' || id.startsWith('corner-mark')).length;
+      const measurement = measureCataloguePhoto({ photoId: row.source, sourceSha256: row.sourceSha256, source,
+        rendered: captured.raster, atlas,
+        expectedBg: template.reframe?.kind === 'frame' && typeof template.reframe.padding !== 'string'
+          ? template.reframe.padding : [255, 255, 255],
+        outsideMatteMaxDelta: measureOutsideMatteDelta(source, captured.raster, captured.program, atlas, ports.resolveMatte),
+        cornerMarksDetected, personDetected, enlargementScale: captured.scale });
+      const doubts = row.failures.map((failure, index) => ({ layerId: `method-check-${index}`, primitive: 'intent' as const,
+        about: 'intent' as const, box: null, from: 'measured' as const, gating: true, note: failure }));
+      photos.push({ photoId: row.source, sourceSha256: row.sourceSha256, outputSha256: await sha256Bytes(captured.raster.data),
+        program: captured.program, raster: captured.raster, verdict: { state: row.status === 'written' ? 'clean' : 'partial', doubts },
+        measurement, degradations: [], outlier: null, tokensUsed: 0, providerCalls: 0 });
+      const outputPath = join(destination, `${row.source.replace(/\.[^.]+$/, '')}-result.png`);
+      await writeFile(outputPath, output.bytes, { flag: 'wx' });
+      writtenFiles.push(outputPath);
+    }
+    const targetReframe = template.reframe?.kind === 'frame'
+      ? { width: template.reframe.width, height: template.reframe.height, margin: template.reframe.margin } : null;
+    const learnedBrandMarkTemplates = typeof receipt.brandMarks === 'object' && 'templates' in receipt.brandMarks
+      ? receipt.brandMarks.templates : 0;
+    const provisional = summarizeCatalogueSet({ templateDigest, photos, learnedBrandMarkTemplates, targetReframe });
+    const outliers = detectCatalogueOutliers({ template, summary: provisional, photos });
+    const finalized = photos.map(photo => {
+      const outlier = outliers.find(item => item.photoId === photo.photoId) ?? null;
+      if (!outlier) return photo;
+      return { ...photo, outlier, verdict: { state: outlier.severity === 'escalate' ? 'partial' as const
+        : photo.verdict.state === 'clean' ? 'look' as const : photo.verdict.state, doubts: [...photo.verdict.doubts, ...outlier.doubts] } };
+    });
+    const summary = summarizeCatalogueSet({ templateDigest, photos: finalized, learnedBrandMarkTemplates, targetReframe });
+    const escalationPlan = planCatalogueOutlierEscalation(outliers, null);
+    const summaryPath = join(destination, 'set-summary.json');
+    options.signal?.throwIfAborted();
+    await writeFile(summaryPath, JSON.stringify({ templateDigest, summary, outliers, escalationPlan, failedInputs,
+      tokensUsed: 0, providerCalls: 0, spendMicros: 0 }, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
+    writtenFiles.push(summaryPath);
+    return { templateDigest, summary, photos: finalized, outliers, escalationPlan, failedInputs, writtenFiles,
+      tokensUsed: 0, providerCalls: 0, spendMicros: 0 };
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 }
 
 export async function runMethodFiles(options: MethodRunOptions) {
@@ -682,6 +777,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const run = {
     method: invocation.method,
     roleProgram,
+    ...(options.captureProgram ? { captureProgram: true } : {}),
     parameters: invocation.parameters,
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
@@ -746,6 +842,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       execution = result.receipt;
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
       originalUnchanged = true;
+      await options.onWorkResult?.(source, result);
       // Numbering is per folder, so unrelated products do not move existing output paths.
       const outputBase = photoOutputBase(source, numbers.get(source)!, result.status !== 'checks-passed');
       for (const output of result.outputs) {

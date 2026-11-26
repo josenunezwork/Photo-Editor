@@ -11,6 +11,7 @@ import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/genera
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
   type LocalMethodMarkEvidence,
@@ -43,6 +44,7 @@ export interface CatalogueSubjectSupport {
 export interface CatalogueMethodInput {
   readonly method: unknown;
   readonly roleProgram?: RoleProgram;
+  readonly onProgramRendered?: (program: LayerProgram) => void;
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   readonly allowSmaller?: boolean;
@@ -166,6 +168,7 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
     const capabilityOptions = {
       ...(activeCapabilitySessions && activeCapabilitySessions.size > 0 ? { capabilitySessions: activeCapabilitySessions } : {}),
       ...(input.roleProgram ? { roleProgram: input.roleProgram } : {}),
+      ...(input.onProgramRendered ? { onProgramRendered: input.onProgramRendered } : {}),
     };
     const subject = input.subject
       ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride, capabilityOptions)
