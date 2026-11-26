@@ -1,4 +1,5 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -35,6 +36,27 @@ export const assetSourcePlugin: SourcePlugin = Object.freeze({
     }
     const box = maskBoundingBox(alpha, rgbCrop.width, rgbCrop.height, 1);
     if (!box) return { ...rgbCrop, data: rgbCrop.data.slice() };
+
+    if (source.fit === 'native') {
+      if (box.width !== asset.width || box.height !== asset.height) {
+        throw new SourceUnavailableError('asset', 'The native asset does not fit its bound placement.');
+      }
+      const out = rgbCrop.data.slice();
+      for (let y = 0; y < asset.height; y++) {
+        for (let x = 0; x < asset.width; x++) {
+          const sourceOffset = (y * asset.width + x) * 4;
+          const targetOffset = ((box.y + y) * rgbCrop.width + box.x + x) * 4;
+          const weight = asset.data[sourceOffset + 3]! / 255 * source.opacity / 100;
+          if (weight === 0) continue;
+          for (let channel = 0; channel < 3; channel++) {
+            const foreground = srgbToLinearChannel(asset.data[sourceOffset + channel]! / 255);
+            const background = srgbToLinearChannel(out[targetOffset + channel]! / 255);
+            out[targetOffset + channel] = Math.round(255 * linearToSrgbChannel(foreground * weight + background * (1 - weight)));
+          }
+        }
+      }
+      return { ...rgbCrop, data: out };
+    }
 
     // Match the clean backdrop inside the matte before placing the transparent asset in linear light.
     const base = fillMatchRing(rgbCrop, alpha, ring);

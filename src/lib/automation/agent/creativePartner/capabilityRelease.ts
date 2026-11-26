@@ -1,6 +1,7 @@
 import { subjectBackgroundCapabilityAdmitsV1, type SubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import type { CreativeAssignmentNativeStrategyV1 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
+import { isAdmittedCreativeAssignmentProgramV1, type CreativeAssignmentLayerProgramV1 } from './assignmentProgram';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1 } from './treatmentMapping';
 import { parseCreativeAssignmentGraphV1, parseCreativeAssignmentOperationValueV1, parseCreativeAssignmentSourceV1, CREATIVE_ASSIGNMENT_CP2_FIELD_RANGES_V1 } from './assignmentValidation';
 
@@ -192,7 +193,7 @@ export function creativeAssignmentReleaseProfileV1(profileId: CreativeAssignment
  * appearance, or a second and third retained region. One region without a protection stays on the
  * pre-existing W1 release, so promoting the masked row widens what is admitted and narrows nothing.
  */
-export function creativeAssignmentDefaultReleaseProfileV1(graph: CreativeAssignmentGraphV1): CreativeAssignmentReleaseProfileIdV1 {
+export function creativeAssignmentDefaultReleaseProfileV1(graph: Pick<CreativeAssignmentGraphV1, 'regions' | 'protection'>): CreativeAssignmentReleaseProfileIdV1 {
   if (graph.regions.length === 0 && graph.protection === null) return 'whole-photo-seven-v1';
   return graph.protection !== null || graph.regions.length > 1 ? 'masked-pointwise-v1' : 'w1-local-v1';
 }
@@ -202,15 +203,18 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   subjectBackgroundCapability?: SubjectBackgroundCapabilityV1;
   attemptOrigin?: 'local' | 'model';
   source: CreativeAssignmentSourceV1;
-  graph: CreativeAssignmentGraphV1;
+  graph: CreativeAssignmentGraphV1 | CreativeAssignmentLayerProgramV1;
   scope: CreativeAssignmentScopeV1;
   /** Trusted host selection only. Pending profiles still return guided support. */
   profileId?: CreativeAssignmentReleaseProfileIdV1;
 }>): CreativeAssignmentSupportV1 {
-  const { operation, source, graph, scope } = input;
-  if (!parseCreativeAssignmentOperationValueV1(operation) || !parseCreativeAssignmentSourceV1(source) || !parseCreativeAssignmentGraphV1(graph)) return 'unsupported';
+  const { operation, source, scope } = input;
+  if (!parseCreativeAssignmentOperationValueV1(operation) || !parseCreativeAssignmentSourceV1(source)) return 'unsupported';
+  const graph = isAdmittedCreativeAssignmentProgramV1(input.graph) ? input.graph : parseCreativeAssignmentGraphV1(input.graph);
+  if (!graph) return 'unsupported';
+  const activeOperations = 'pre' in graph ? graph.pre.map(layer => layer.operation) : graph.operations;
   const privateGraph = graph.regions.some(region => subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region));
-  const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? (privateGraph ? 'masked-pointwise-v1' : creativeAssignmentDefaultReleaseProfileV1(input.graph))];
+  const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? (privateGraph ? 'masked-pointwise-v1' : creativeAssignmentDefaultReleaseProfileV1(graph))];
   if (!profile || !profile.hostEnabled) return 'guided';
   if (profile.admission !== 'existing-bounded-release' && profile.resourceQualifiedPixels === null) return 'guided';
   // A source tier with its own streamed qualification is measured on its own row and never inherits
@@ -235,11 +239,11 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   const privateRegion = scope.kind === 'region' && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, graph.regions.find(region => region.regionId === scope.regionId));
   const privateOperation = privateRegion && CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.includes(operation.kind);
   if ((!operations.includes(operation.kind) && !privateOperation) || (!privateRegion && operation.kind === 'temperature' && operation.tintPermille !== 0 && (scope.kind === 'region' || profile.profileId === 'w1-local-v1'))) return 'guided';
-  if (operation.kind === 'mark-removal' && (graph.regions.length > 0 || graph.operations.some(op => op.kind !== 'mark-removal'))) return 'guided';
+  if (operation.kind === 'mark-removal' && (graph.regions.length > 0 || activeOperations.some(op => op.kind !== 'mark-removal'))) return 'guided';
   // Denoise, product framing/shadow and geometry commit through distinct single-command History transactions.
-  if (operation.kind === 'denoise' && graph.operations.some(op => op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';
-  if ((operation.kind === 'crop' || operation.kind === 'straighten') && graph.operations.some(op => op.kind === 'denoise' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';
-  if ((operation.kind === 'frame-subject' || operation.kind === 'floor-shadow') && graph.operations.some(op => op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'denoise')) return 'guided';
+  if (operation.kind === 'denoise' && activeOperations.some(op => op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';
+  if ((operation.kind === 'crop' || operation.kind === 'straighten') && activeOperations.some(op => op.kind === 'denoise' || op.kind === 'frame-subject' || op.kind === 'floor-shadow')) return 'guided';
+  if ((operation.kind === 'frame-subject' || operation.kind === 'floor-shadow') && activeOperations.some(op => op.kind === 'crop' || op.kind === 'straighten' || op.kind === 'denoise')) return 'guided';
   if (scope.kind === 'region' && !graph.regions.some(region => region.regionId === scope.regionId && region.polarity === 'edit-inside')) return 'needs-target';
   return 'executable';
 }

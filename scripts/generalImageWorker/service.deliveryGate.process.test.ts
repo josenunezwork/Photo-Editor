@@ -101,20 +101,6 @@ describe('delivery gate HTTP capability', () => {
     f.sam31.segment.mockImplementationOnce(async (input, signal) => ({ ...await segment(input, signal), sourceSha256: 'f'.repeat(64) }));
     expect((await f.call('delivery-gate/prepare', prepare)).status).toBe(503);
   });
-  it('keeps all eight task region operations available after the nine-prompt gate preparation', async () => {
-    const f = await fixture();
-    const { asset, turn } = liveTask();
-    expect((await f.call('turn', turn)).status).toBe(200);
-    expect((await f.call('delivery-gate/prepare', prepare)).status).toBe(200);
-    f.sam31.status.mockResolvedValue({ version: SAM31_VERSION, state: 'ready', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', capabilities: ['interactive', 'text'] });
-    const baseSegment = f.sam31.segment.getMockImplementation()!;
-    f.sam31.segment.mockImplementation(async (input, signal) => input.mode === 'text' && input.text === 'person'
-      ? { version: SAM31_VERSION, requestId: input.requestId, sourceSha256: input.source.sha256, width: input.source.width, height: input.source.height, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text', masks: [], detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 } }
-      : baseSegment(input, signal));
-    const region = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, assets: [asset], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'mailbox', exemplarBox: null } } };
-    for (let i = 0; i < 8; i++) expect((await f.call('region', region)).status).toBe(200);
-    expect((await f.call('region', region)).status).toBe(409);
-  });
   it.each([{ timeout: false }, { timeout: true }])('keeps the admitted grant usable after a client disconnect during gate preparation (timeout: $timeout)', async ({ timeout }) => {
     const f = await fixture(), turn = await admitTask(f);
     const worker = f.connectClient();

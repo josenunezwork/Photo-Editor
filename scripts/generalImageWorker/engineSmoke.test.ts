@@ -10,14 +10,14 @@ it('runs the full replay over loopback HTTP and closes its private listener', as
   await runEngineSmoke();
   const urls = fetcher.mock.calls.map(([url]) => new URL(String(url)));
   expect(urls.map(url => url.pathname)).toEqual([
-    '/v1/discover', '/v1/connect', '/v1/status', '/v1/turn', '/v1/edit-scope/whole-photo', '/v1/image-variants', '/v1/cancel', '/v1/image-variants',
+    '/v1/discover', '/v1/connect', '/v1/status', '/v1/turn', '/v1/edit-scope/whole-photo', '/v1/image-edit', '/v1/cancel', '/v1/image-edit',
     '/v1/discover', '/v1/connect', '/v1/status',
   ]);
   expect(urls.every(url => url.hostname === '127.0.0.1' && url.origin === urls[0]!.origin)).toBe(true);
   await expect(fetch(urls[0]!, { signal: AbortSignal.timeout(1000) })).rejects.toThrow();
 });
 
-it.each(['status', 'turn', 'image-variants', 'cancel'])('fails on a broken %s response, sanitizes the error and closes its listener', async path => {
+it.each(['status', 'turn', 'image-edit', 'cancel'])('fails on a broken %s response, sanitizes the error and closes its listener', async path => {
   const realFetch = globalThis.fetch;
   let address = '';
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -29,11 +29,11 @@ it.each(['status', 'turn', 'image-variants', 'cancel'])('fails on a broken %s re
   await expect(realFetch(address, { signal: AbortSignal.timeout(1000) })).rejects.toThrow();
 });
 
-it('rejects changed pixel output even when the stream and completion agree', async () => {
+it('rejects changed pixel output in the replay receipt', async () => {
   const realFetch = globalThis.fetch;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const response = await realFetch(input, init);
-    if (!String(input).endsWith('/image-variants')) return response;
+    if (!String(input).endsWith('/image-edit')) return response;
     const body = await response.text();
     expect(body).toContain('IxQe/w==');
     return new Response(body.replaceAll('IxQe/w==', 'JBQe/w=='), { headers: response.headers });

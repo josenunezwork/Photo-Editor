@@ -23,6 +23,8 @@ import { hash } from './identity';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
+import { renderPresentationMark } from './presentationMarkProgram';
+import { runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 
 export interface StageContext {
   source: string;
@@ -34,6 +36,8 @@ export interface StageContext {
   toneAdjustment?: ImageToneAdjustment | null;
   skipIntermediateMasterPng?: boolean;
   editorRendered?: RenderedCandidatePayload | null;
+  markBinding?: PresentationMarkBinding | null;
+  frameContinuation?: PresentationFrameContinuation | null;
 }
 
 export interface SeparationResult {
@@ -87,7 +91,11 @@ export const builtinStages: StageRegistry = {
           '--sam', 'none',
           '--format', 'png',
           '--concurrency', '1',
-        ]));
+        ]), { frameProgram: async input => {
+          const result = await runPresentationFrame({ ...input, mark: context.markBinding });
+          context.frameContinuation = result.continuation;
+          return result;
+        } });
         const evidence = result.report.images[0];
         if (!evidence || evidence.error || !evidence.outputs[0]) {
           throw new StageFailure('marketplace', evidence?.error ?? 'no-output', { report: 'marketplace/report.json', image: evidence ?? null });
@@ -119,6 +127,7 @@ export const builtinStages: StageRegistry = {
               margin: spec.framing.margin,
               sizes: spec.sizes,
               toneAdjustment: context.toneAdjustment ?? null,
+              markBinding: context.markBinding ?? null,
             });
           } catch (error) {
             throw new StageFailure('marketplace', message(error), { source: basename(source) });
@@ -262,6 +271,8 @@ export async function sizeOutputs(source: string, context: StageContext): Promis
 
 export async function markOutput(item: SizedOutput, context: StageContext): Promise<SizedOutput> {
   if (!context.spec.mark || !context.markFile) return item;
+  const continuation = context.editorRendered?.sizes.find(size => size.name === item.size)?.continuation ?? context.frameContinuation;
+  if (!continuation) throw new StageFailure('mark', 'missing-presentation-plan', null);
   const input = join(context.directory, 'mark-input-' + item.size), out = join(context.directory, 'mark-' + item.size);
   await mkdir(input);
   await writeFile(join(input, basename(item.source)), await readFile(item.source), { flag: 'wx' });
@@ -271,7 +282,7 @@ export async function markOutput(item: SizedOutput, context: StageContext): Prom
     assumeSrgb: true,
     allowHeld: true,
     job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset: context.spec.mark.inset, opacity: context.spec.mark.opacity },
-  });
+  }, (source, mark, options, assetSha256) => renderPresentationMark(source, mark, options, assetSha256, continuation, item.size));
   const row = report.rows[0];
   if (!row?.output || row.status !== 'delivered') throw new StageFailure('mark', row?.reason ?? 'no-output', { report });
   return { ...item, source: join(out, row.output), evidence: { sizing: item.evidence, mark: row } };

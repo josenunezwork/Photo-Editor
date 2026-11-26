@@ -806,6 +806,7 @@ describe('worker HTTP LayerProgram contract', () => {
     for (const endpoint of [
       'native-adjustment/attest-base', 'native-adjustment/consume-base',
       'repair-input/activate', 'repair-input/local-activate', 'working-input/activate',
+      'region', 'region-chain', 'image-variants', 'image-variants/select', 'image-variants/finish', 'image-variants/revoke',
     ]) {
       const response = await fetch(`${baseUrl}/v1/${endpoint}`, {
         method: 'POST',

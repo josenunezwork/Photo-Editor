@@ -223,11 +223,11 @@ async function main() {
     ...(brandMarks !== undefined ? { brandMarks } : {}),
   };
   if (flags.has('--layer-program')) {
-    if (['--resume', '--allow-smaller', '--mattes', '--subject-map', '--jobs', '--proof-sheet', '--escalate'].some(flag => flags.has(flag))) {
-      throw usageError('--layer-program uses built-in roles and writes its own set summary to a new folder.');
+    if (['--resume', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate'].some(flag => flags.has(flag))) {
+      throw usageError('--layer-program writes its own set summary to a new folder and cannot use those options.');
     }
     const { runRoleProgramMethodFiles } = await import('./catalogue/methodRun');
-    const result = await runRoleProgramMethodFiles(options, dryRun);
+    const result = await runRoleProgramMethodFiles(options, dryRun, 'summary');
     if (result) {
       const needsCheck = result.photos.filter(photo => photo.verdict.state !== 'clean' || photo.outlier !== null).length + result.failedInputs.length;
       console.log(JSON.stringify({

@@ -184,6 +184,7 @@ export function buildCataloguePartAtlas(
   sourceSha256: string,
   options?: {
     readonly learnedMarkMask?: Uint8Array | null;
+    readonly subjectMask?: Uint8Array | null;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
     readonly replacementAsset?: RoleProgramReplacementAsset;
@@ -201,6 +202,9 @@ export function buildCataloguePartAtlas(
 
   const size: Size = { width: source.width, height: source.height };
   const n = size.width * size.height;
+  if (options?.subjectMask && options.subjectMask.length !== n) {
+    throw new Error('Subject matte dimensions do not match the source.');
+  }
   const masks = new Map<PartId, { readonly mask: Uint8Array; readonly reliable: boolean }>();
 
   if (scene) {
@@ -262,6 +266,13 @@ export function buildCataloguePartAtlas(
     }
   }
 
+  if (options?.subjectMask && options.subjectMask.length === n) {
+    const subject = options.subjectMask.slice();
+    const backdrop = new Uint8Array(n);
+    for (let i = 0; i < n; i++) backdrop[i] = 255 - subject[i]!;
+    masks.set('subject', { mask: subject, reliable: true });
+    masks.set('backdrop', { mask: backdrop, reliable: true });
+  }
   if (options?.learnedMarkMask && options.learnedMarkMask.length === n) {
     masks.set('learned-brand-marks', { mask: options.learnedMarkMask, reliable: true });
   }
@@ -387,7 +398,7 @@ function attachSourceToAtlas(atlas: PartAtlas, source: Raster): PartAtlas {
   return Object.assign(Object.create(Object.getPrototypeOf(atlas)), atlas, { __sourceRaster: source });
 }
 
-function measureOutsideMatteDelta(
+export function measureOutsideMatteDelta(
   before: Raster,
   after: Raster,
   program: LayerProgram,
@@ -461,6 +472,7 @@ export interface RunRoleProgramPhotoInput {
   readonly setSummary?: CatalogueSetSummary;
   readonly parameters?: RoleProgramParameters;
   readonly learnedMarkMask?: Uint8Array | null;
+  readonly subjectMask?: Uint8Array | null;
   readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
   readonly personMask?: Uint8Array | null;
 }
@@ -476,6 +488,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
   const sourceSha256 = input.sourceSha256 ?? await sha256Bytes(input.source.data);
   const rawAtlas = await ports.buildAtlas(input.source, sourceSha256, {
     learnedMarkMask: input.learnedMarkMask,
+    subjectMask: input.subjectMask,
     capabilityMasks: input.capabilityMasks,
     personMask: input.personMask,
     replacementAsset: input.template.replacementAsset,
@@ -588,6 +601,7 @@ export interface CataloguePhotoInput {
   readonly photoId: string;
   readonly source: Raster;
   readonly sourceSha256?: string;
+  readonly subjectMask?: Uint8Array | null;
   readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
   readonly personMask?: Uint8Array | null;
 }
@@ -651,6 +665,7 @@ export async function runRoleProgramCatalogue(
     for (const photo of input.photos) {
       const sha = photo.sourceSha256 ?? await sha256Bytes(photo.source.data);
       const atlas = await ports.buildAtlas(photo.source, sha, {
+        subjectMask: photo.subjectMask,
         capabilityMasks: photo.capabilityMasks,
         personMask: photo.personMask,
       });
@@ -705,6 +720,7 @@ export async function runRoleProgramCatalogue(
       setSummary: preSetSummary,
       parameters: input.parameters,
       learnedMarkMask,
+      subjectMask: photo.subjectMask,
       capabilityMasks: photo.capabilityMasks,
       personMask: photo.personMask,
     }));

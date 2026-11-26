@@ -23,8 +23,10 @@ import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as capabilitySandbox from './capabilityNodeSandbox';
 import * as localMethod from './localMethod';
 import * as methodWorker from './methodWorker';
+import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramRunner';
+import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
-import { assertMethodDestination, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { assertMethodDestination, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 
 const roots: string[] = [];
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -38,6 +40,7 @@ async function setup() {
 }
 it('executes identical method bytes through the command parser and CLI with verified PNG/native hashes, no provider, and unchanged originals', async () => {
   const fixture = await setup(), before = await readFile(join(fixture.input, 'product.png'));
+  const executeProgram = vi.spyOn(layerProgramRunner, 'executeLayerProgram');
   const fetch = vi.fn(() => { throw new Error('No network'); }); vi.stubGlobal('fetch', fetch);
   const methodJson = JSON.stringify(fixture.method), parsed = parseAutomationCommand({ command: 'run-local-method', payload: { methodJson,
     source: { width: fixture.source.width, height: fixture.source.height, rgbaBase64: Buffer.from(fixture.source.rgba).toString('base64'), identity: 'source', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' } } });
@@ -45,6 +48,9 @@ it('executes identical method bytes through the command parser and CLI with veri
   if (parsed.command?.command !== 'run-local-method') throw new Error('Command not parsed');
   const browser = await runAutomationLocalMethod(parsed.command.request);
   const cli = await runMethodFiles({ ...fixture, method: JSON.parse(methodJson) });
+  expect(executeProgram).toHaveBeenCalledOnce();
+  expect(executeProgram.mock.calls[0]?.[0].program.reframe?.kind).toBe('frame');
+  executeProgram.mockRestore();
   expect(cli).toMatchObject({ count: 1, written: 1, needsCheck: 0, providerRequests: 0, providerSpend: 0 });
   expect(cli.methodDigest).toBe(browser.receipt.methodDigest);
   expect(cli.rows[0]?.originalUnchanged).toBe(true);
@@ -73,6 +79,33 @@ it('executes identical method bytes through the command parser and CLI with veri
   expect(stored).toEqual(cli);
   expect(await digestCanonicalJson(cli, AUTOMATION_CORE_BUDGETS.parser)).toBe(await digestCanonicalJson(stored, AUTOMATION_CORE_BUDGETS.parser));
   expect(fetch).not.toHaveBeenCalled();
+});
+it('preserves the saved-look PNG and editable project bytes when rendered through a role program', async () => {
+  const fixture = await setup();
+  const work = { method: fixture.method, parameters: {}, bytes: fixture.bytes };
+  const before = await executeMethodWork(work);
+  const after = await executeMethodWork({ ...work, roleProgram: compileMethodV6ToRoleProgram(fixture.method) });
+  expect(after.status).toBe(before.status);
+  expect(after.receipt).toEqual(before.receipt);
+  expect(after.outputs.map(output => ({ name: output.name, sha256: output.sha256 })))
+    .toEqual(before.outputs.map(output => ({ name: output.name, sha256: output.sha256 })));
+  expect(after.outputs).toHaveLength(2);
+});
+it('reports a work result only after its verified outputs and journal row exist', async () => {
+  const fixture = await setup();
+  let observed = false;
+  await runMethodFiles({ ...fixture, onWorkResult: async (row, result) => {
+    expect(result?.status).toBe('checks-passed');
+    expect(row.originalUnchanged).toBe(true);
+    expect(row.outputs).toHaveLength(2);
+    for (const output of row.outputs) {
+      expect(output.verified).toBe(true);
+      expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
+    }
+    expect(await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).toContain(row.source);
+    observed = true;
+  } });
+  expect(observed).toBe(true);
 });
 it('continues after corrupt, unsupported and symlink inputs without touching them', async () => {
   const fixture = await setup(); await writeFile(join(fixture.input, 'a.png'), 'corrupt'); await writeFile(join(fixture.input, 'notes.txt'), 'private');
@@ -1013,6 +1046,15 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
   const outOff = join(root, 'out-off');
   const offReceipt = await runMethodFiles({ method, input, out: outOff, jobs: 1, execute: executeMethodWork, brandMarks: 'off' });
   expect(offReceipt).toMatchObject({ count: 3, written: 0, needsCheck: 3 });
+  const explicitOut = join(root, 'explicit');
+  const explicit = await runRoleProgramMethodFiles({ method, input, out: explicitOut, brandMarks: 'auto' });
+  expect(explicit?.failedInputs).toEqual([]);
+  expect(explicit?.photos).toHaveLength(3);
+  for (const row of receipt.rows) {
+    const flatName = `${row.source.replace(/\.[^.]+$/, '')}-result.png`;
+    const saved = row.outputs.find(output => output.path.endsWith('-result.png'))!;
+    expect(await readFile(join(explicitOut, flatName))).toEqual(await readFile(join(out, saved.path)));
+  }
 });
 
 // The parity check starts separate sandboxes for serial, parallel, and resumed runs.
@@ -1119,6 +1161,26 @@ it('executes saved capabilities (including photo-and-set-summary) through the No
     const resumed = await runMethodFiles({ method, input, out, jobs: 2, resume: true });
     expect(resumed).toEqual(receipt);
     expect(setSandbox).toHaveBeenCalledTimes(3);
+    const explicitOut = join(root, 'explicit');
+    const explicit = await runRoleProgramMethodFiles({ method, input, out: explicitOut });
+    expect(explicit?.photos.map(photo => photo.photoId)).toEqual(['a-normal-1.png', 'b-normal-2.png', 'c-normal-3.png']);
+    expect(explicit?.failedInputs).toEqual([{ photo: 'd-wide-4.png', reason: `capability-verdict:${setVerdictCap.name}` }]);
+    expect(explicit?.providerCalls).toBe(0);
+    for (const row of receipt.rows.filter(item => item.status === 'written')) {
+      const saved = row.outputs.find(output => output.path.endsWith('-result.png'))!;
+      const flatName = `${row.source.replace(/\.[^.]+$/, '')}-result.png`;
+      expect(await readFile(join(explicitOut, flatName))).toEqual(await readFile(join(out, saved.path)));
+    }
+    const summaryOut = join(root, 'summary');
+    const summaryOnly = await runRoleProgramMethodFiles({ method, input, out: summaryOut }, false, 'summary');
+    expect(summaryOnly?.failedInputs).toEqual(explicit?.failedInputs);
+    expect(summaryOnly?.summary).toEqual(explicit?.summary);
+    expect(summaryOnly?.photos.map(photo => photo.photoId)).toEqual(explicit?.photos.map(photo => photo.photoId));
+    expect(summaryOnly?.photos.every(photo => !('raster' in photo) && !('program' in photo))).toBe(true);
+    for (const row of receipt.rows.filter(item => item.status === 'written')) {
+      const flatName = `${row.source.replace(/\.[^.]+$/, '')}-result.png`;
+      expect(await readFile(join(summaryOut, flatName))).toEqual(await readFile(join(explicitOut, flatName)));
+    }
   } finally {
     concurrency.mockRestore();
     setSandbox.mockRestore();

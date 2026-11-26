@@ -1,5 +1,5 @@
 import type { SubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
-import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { CreativeAssignmentLayerProgramV1 } from './assignmentProgram';
 import type { Document } from '@/model/Document';
 import type { CreativeAssignmentHostEventV1, CreativeAssignmentInputV1 } from './assignmentEvents';
 import type { CreativeAssignmentViewV1 } from './assignmentView';
@@ -53,7 +53,7 @@ export interface CreativeAssignmentCompileInputV1 {
 export interface CreativeAssignmentCompiledV1 {
   readonly code: 'compiled';
   readonly strategy: CreativeAssignmentNativeStrategyV1;
-  readonly program?: LayerProgram;
+  readonly program?: CreativeAssignmentLayerProgramV1;
   readonly document: Document;
   readonly resourcePlan: readonly CreativeAssignmentResourcePlanEntryV1[];
   /** Ordered stages are derived from this exact compiled graph. CP02 derives prefix and
@@ -148,15 +148,15 @@ export type CreativeAssignmentContextInstallationResultV1 =
   | Readonly<{ code: 'unchanged' }>
   | Readonly<{ code: 'refused'; reason: CreativeAssignmentContextInstallationRefusalV1 }>;
 
-export interface CreativeAssignmentRestorableStepV1 {
+export interface CreativeAssignmentRestorableStepV1<Snapshot = CreativeAssignmentGraphV1> {
   readonly basis: Readonly<{
-    readonly before: CreativeAssignmentGraphV1;
-    readonly after: CreativeAssignmentGraphV1;
+    readonly before: Snapshot;
+    readonly after: Snapshot;
     readonly wordings: readonly string[];
   }>;
-  readonly before: CreativeAssignmentGraphV1;
-  readonly reference: CreativeAssignmentGraphV1;
-  readonly after: CreativeAssignmentGraphV1;
+  readonly before: Snapshot;
+  readonly reference: Snapshot;
+  readonly after: Snapshot;
   readonly percent: number;
   readonly text: string;
 }

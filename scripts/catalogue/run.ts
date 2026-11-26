@@ -211,6 +211,14 @@ async function processRow(
     toneAdjustment,
     skipIntermediateMasterPng: row.presentationSpec.stages.separation === 'editor',
     editorRendered: null,
+    markBinding: markBytes && row.presentationSpec.mark
+      ? { sha256: hash(markBytes), options: {
+          anchor: row.presentationSpec.mark.anchor,
+          inset: row.presentationSpec.mark.inset,
+          opacity: row.presentationSpec.mark.opacity,
+        }, outputs: row.presentationSpec.sizes }
+      : null,
+    frameContinuation: null,
   };
   let stage = 'tone';
   const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {

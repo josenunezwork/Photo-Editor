@@ -11,7 +11,7 @@ import { refineSamSubjectByBox } from '@/lib/automation/generalImage/methodLocal
 import { localMethodFixture } from '@/test/localMethodFixture';
 import type { MethodSamRequest, MethodSamResponse } from '@/lib/automation/generalImage/methodSamProtocol';
 import { prepareCatalogueMethod } from './localMethod';
-import { runMethodFiles } from './methodRun';
+import { runMethodFiles, runRoleProgramMethodFiles } from './methodRun';
 
 const W = 400, H = 320, CX = 200, CY = 160, R = 75;
 const inDisc = (x: number, y: number, cx = CX, cy = CY, r = R) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
@@ -215,5 +215,26 @@ describe('agent-supplied mattes on the method CLI', () => {
     expect(good).toMatchObject({ written: 1, rows: [{ execution: { subject: { route: 'supplied-matte' } } }] });
     const cropped = await run(Buffer.from(mask((x, y) => inDisc(x, y) || x < 30), 'base64'));
     expect(cropped).toMatchObject({ written: 0, rows: [{ status: 'needs-check', failures: [expect.stringContaining('supplied-matte')] }] });
+  });
+  it('uses admitted digest-bound mattes in the role program and reports invalid mattes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'role-method-mattes-')); roots.push(root);
+    const input = join(root, 'in'), mattes = join(root, 'mattes'); await mkdir(input); await mkdir(mattes);
+    const source = bytes(); await writeFile(join(input, 'shelf.png'), source);
+    const mattePath = join(mattes, createHash('sha256').update(source).digest('hex') + '.png');
+    const writeMatte = async (matte: Uint8Array) => {
+      const rgba = new Uint8Array(W * H * 4);
+      for (let i = 0; i < W * H; i++) rgba.set([matte[i]!, matte[i]!, matte[i]!, 255], i * 4);
+      await writeFile(mattePath, encodeRgba8Png({ width: W, height: H, data: rgba }));
+    };
+    const method = await promptedMethod(null);
+    await writeMatte(Buffer.from(disc, 'base64'));
+    const good = await runRoleProgramMethodFiles({ method, input, out: join(root, 'good'), mattes });
+    expect(good?.failedInputs).toEqual([]);
+    expect(good?.photos[0]?.program.reframe?.kind).toBe('frame');
+    expect(good?.photos[0]?.measurement.subjectFound).toBe(true);
+    await writeMatte(Buffer.from(mask((x, y) => inDisc(x, y) || x < 30), 'base64'));
+    const bad = await runRoleProgramMethodFiles({ method, input, out: join(root, 'bad'), mattes });
+    expect(bad?.photos).toHaveLength(0);
+    expect(bad?.failedInputs).toEqual([{ photo: 'shelf.png', reason: expect.stringContaining('supplied-matte') }]);
   });
 });

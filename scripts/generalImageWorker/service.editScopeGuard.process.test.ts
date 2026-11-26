@@ -131,13 +131,6 @@ async function startFixture(options: Readonly<{ criticVerdict?: 'accept' | 'revi
         costStatus: 'upper-bound' as const,
       })),
     ),
-    selectImageVariant: vi.fn<NonNullable<GeneralImageWorkerBackend['selectImageVariant']>>(async req => ({
-      batchId: req.batchId,
-      selectionId: req.selectionId,
-      requestDigest: req.requestDigest,
-      choice: { selectedAlias: req.candidates[0]!.alias, explanation: 'First' },
-      receipt: modelTurn(baseContext('task'), criticProposal).receipt,
-    })),
   };
   const runner: GeneralImageComputeRunner = {
     available: vi.fn(async () => true),
@@ -223,60 +216,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(f.backend.imageEdit).toHaveBeenCalledOnce();
   });
 
-  it('2. variants caller (three options + Try Three More + 2-variant batch): refuses unmasked /v1/image-variants with 422, 0 provider calls, and 0 reservations', async () => {
-    const f = await startFixture();
-    expect((await f.call('turn', baseContext('task-var', false, 300))).status).toBe(200);
-
-    // Three options (humanSelection: true)
-    const threeOptions: GeneralImageImageVariantsRequest = {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId: 'task-var',
-      intentEpoch: 0,
-      requestId: 'req-three',
-      humanSelection: true,
-      source,
-      mask: null,
-      variants: [
-        { prompt: 'Option 1', explanation: '1' },
-        { prompt: 'Option 2', explanation: '2' },
-        { prompt: 'Option 3', explanation: '3' },
-      ],
-      imageService: descriptor,
-      maxCostMicrosPerCall: 100,
-      reviewCeilingMicros: 20,
-      selectorCeilingMicros: 20,
-    };
-    const r1 = await f.call('image-variants', threeOptions);
-    expect(r1.status).toBe(422);
-    expect(await r1.json()).toMatchObject({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' });
-
-    // Try Three More (new requestId on same task, still unmasked & no flag)
-    const r2 = await f.call('image-variants', { ...threeOptions, requestId: 'req-try-three-more' });
-    expect(r2.status).toBe(422);
-    expect(await r2.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
-
-    // Non-human 2-variant batch
-    const r3 = await f.call('image-variants', {
-      ...threeOptions,
-      requestId: 'req-two',
-      humanSelection: undefined,
-      variants: [{ prompt: 'A', explanation: 'A' }, { prompt: 'B', explanation: 'B' }],
-    });
-    expect(r3.status).toBe(422);
-    expect(await r3.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
-
-    expect(f.backend.imageEdit).not.toHaveBeenCalled();
-    expect(f.backend.imageEditMany).not.toHaveBeenCalled();
-
-    // Budget (300 = 3 * 100) was NOT consumed by the three refused calls, so an authorized batch succeeds after worker grant.
-    expect((await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-var', turnId: 0 })).status).toBe(200);
-    const admitted = await f.call('image-variants', {
-      ...threeOptions,
-      requestId: 'req-authorized',
-    });
-    expect(admitted.status).toBe(200);
-    expect(f.backend.imageEditMany).toHaveBeenCalledTimes(1);
-  });
 
   it('3. retries caller: refuses an unmasked retry after a post-provider refusal with 422 and 0 additional provider calls', async () => {
     const f = await startFixture();
@@ -503,7 +442,7 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(f.events.some(e => e.kind === 'image-settlement' || e.kind === 'image-overage' || e.kind === 'charge')).toBe(false);
   });
 
-  it('9. refuses direct /v1/image-edit and /v1/image-variants requests carrying a forged user-click claim without a worker-held grant (422, 0 dispatches)', async () => {
+  it('9. refuses an image edit carrying a forged user-click claim without a worker-held grant (422, 0 dispatches)', async () => {
     const f = await startFixture();
     const taskId = 'forged-claim-task';
     expect((await f.call('turn', baseContext(taskId, false))).status).toBe(200);
@@ -522,23 +461,7 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(forgedEdit.status).toBe(422);
     expect(await forgedEdit.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
 
-    const forgedVariants = await f.call('image-variants', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      requestId: 'forged-var-1',
-      source,
-      mask: null,
-      editScope: { kind: 'whole-photo', taskId, turnId: 0, grantedBy: 'user-click' },
-      variants: [{ prompt: 'Option A', explanation: 'A' }, { prompt: 'Option B', explanation: 'B' }],
-      imageService: descriptor,
-      maxCostMicrosPerCall: 100,
-      reviewCeilingMicros: 20,
-      selectorCeilingMicros: 20,
-    });
-    expect(forgedVariants.status).toBe(422);
-    expect(await forgedVariants.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
-    expect(f.backend.imageEdit).not.toHaveBeenCalled();
+
   });
 
   it('10. allows unmasked edit with NO scope claim only after authenticated /v1/edit-scope/whole-photo grant for that exact task, refuses a different task, and clears on worker restart', async () => {

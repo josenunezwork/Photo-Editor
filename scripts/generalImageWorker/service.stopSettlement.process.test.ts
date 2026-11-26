@@ -138,7 +138,6 @@ async function startFixture(options?: Readonly<{
       },
     })),
     imageEdit: vi.fn(),
-    selectImageVariant: vi.fn(),
   };
   const service = createGeneralImageWorkerService({
     backend,
@@ -264,7 +263,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     });
   });
 
-  it('S2: settles all three stopped in-flight variants through the same reservation ledger and acknowledges cancel promptly', async () => {
+  it('S2: settles three stopped in-flight tasks through the same assignment ledger and acknowledges cancel promptly', async () => {
     const f = await startFixture({ allowanceMicros: 5_000_000 });
     let startedCount = 0;
     let allStarted!: () => void;
@@ -276,38 +275,23 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       return new Promise(resolve => { resolvers.push(resolve); });
     });
 
-    const variantsPending = f.call('image-variants', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId: 'task-stop',
-      intentEpoch: 0,
-      requestId: 'req-variants-1',
-      humanSelection: true,
-      source,
-      mask: null,
-      variants: [
-        { prompt: 'Option 1', explanation: 'Opt 1' },
-        { prompt: 'Option 2', explanation: 'Opt 2' },
-        { prompt: 'Option 3', explanation: 'Opt 3' },
-      ],
-      imageService: descriptor,
-      maxCostMicrosPerCall: 1_500_000,
-      reviewCeilingMicros: 20,
-      selectorCeilingMicros: 20,
-    }).catch(() => null);
+    const tasks = ['task-stop', 'task-stop-2', 'task-stop-3'];
+    for (const task of tasks.slice(1)) await f.admitTask(task, 'asg-stop', 5_000_000, 5_000_000);
+    const pending = tasks.map(task => f.call('image-edit', makeEdit(task)));
     await allDispatched;
 
     const heldLedger = await (await f.call('spend/ledger?assignmentId=asg-stop')).json() as { assignment: { heldMicros: number; remainingMicros: number } };
     expect(heldLedger.assignment).toMatchObject({ heldMicros: 4_500_000, remainingMicros: 500_000 });
 
-    // Stop acknowledges immediately without stranding the 3 reservations.
-    expect((await f.call('cancel', { taskId: 'task-stop' })).status).toBe(200);
+    const cancels = await Promise.all(tasks.map(taskId => f.call('cancel', { taskId })));
+    expect(cancels.map(response => response.status)).toEqual([200, 200, 200]);
 
     // Resolve all three upstream calls late at 47,000 each.
     const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
     for (const resolve of resolvers) {
       resolve({
         pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
-        summary: 'Late variant',
+        summary: 'Late edit',
         measurements: {},
         chargedMicros: 47_000,
         costStatus: 'actual',
@@ -315,7 +299,10 @@ describe('worker single settlement path across edits, variants, stop, disconnect
         usage,
       });
     }
-    await variantsPending;
+    for (const response of await Promise.all(pending)) {
+      expect(response.status).toBe(422);
+      expect(await response.json()).not.toHaveProperty('pixels');
+    }
 
     await vi.waitFor(async () => {
       const ledger = await (await f.call('spend/ledger?assignmentId=asg-stop')).json() as {
@@ -824,133 +811,6 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     }
   });
 
-  it('Ruling 3: queued variant options on a second task do not dispatch past budget after a running call overage', async () => {
-    const f = await startFixture({ allowanceMicros: 6_000_000, taskId: 'task-1', assignmentId: 'asg-queue' });
-    await f.admitTask('task-2', 'asg-queue', 6_000_000, 6_000_000);
-    // Fill the other 3 of the 4 scheduler image slots with an independent assignment so task-2's 3 options genuinely queue.
-    await f.admitTask('filler-1', 'asg-f1', 2_000_000, 2_000_000);
-    await f.admitTask('filler-2', 'asg-f2', 2_000_000, 2_000_000);
-    await f.admitTask('filler-3', 'asg-f3', 2_000_000, 2_000_000);
-
-    let call1Entered!: () => void;
-    let resolveCall1!: (res: GeneralImageServiceResult) => void;
-    const call1Started = new Promise<void>(resolve => { call1Entered = resolve; });
-    const fillerResolvers: ((res: GeneralImageServiceResult) => void)[] = [];
-    let fillersEntered = 0;
-    let allFillersStarted!: () => void;
-    const fillersReady = new Promise<void>(resolve => { allFillersStarted = resolve; });
-    const usage = { textInputTokens: 40, imageInputTokens: 200, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1120 };
-
-    let queueAssignmentDispatches = 0;
-    vi.mocked(f.backend.imageEdit).mockImplementation(async req => {
-      if (req.taskId.startsWith('filler-')) {
-        return await new Promise<GeneralImageServiceResult>(resolve => {
-          fillerResolvers.push(resolve);
-          fillersEntered += 1;
-          if (fillersEntered === 3) allFillersStarted();
-        });
-      }
-      queueAssignmentDispatches += 1;
-      if (req.taskId === 'task-1') {
-        call1Entered();
-        return await new Promise<GeneralImageServiceResult>(resolve => { resolveCall1 = resolve; });
-      }
-      return {
-        pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
-        summary: 'Variant',
-        measurements: {},
-        chargedMicros: 1_500_000,
-        costStatus: 'actual',
-        reservedMicros: 1_500_000,
-        usage,
-      };
-    });
-
-    // Occupy all 4 scheduler image slots (3 fillers + task-1 on asg-queue).
-    const fillerReqs = [
-      f.call('image-edit', makeEdit('filler-1')),
-      f.call('image-edit', makeEdit('filler-2')),
-      f.call('image-edit', makeEdit('filler-3')),
-    ];
-    await fillersReady;
-    const edit1 = f.call('image-edit', makeEdit('task-1'));
-    await call1Started;
-
-    // Task 2 reserves 3 options ($4.50) while all 4 image slots are busy -> total $6.00 held on asg-queue.
-    const variantsReq = f.call('image-variants', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId: 'task-2',
-      intentEpoch: 0,
-      requestId: 'var-req-overage',
-      humanSelection: true,
-      source,
-      mask: null,
-      variants: [
-        { prompt: 'Option A', explanation: 'Opt A' },
-        { prompt: 'Option B', explanation: 'Opt B' },
-        { prompt: 'Option C', explanation: 'Opt C' },
-      ],
-      imageService: descriptor,
-      maxCostMicrosPerCall: 1_500_000,
-      reviewCeilingMicros: 20,
-      selectorCeilingMicros: 20,
-    });
-
-    // Wait until the 3 variant reservations are on the ledger ($6.00 total held) and queued behind the semaphore.
-    await vi.waitFor(async () => {
-      const snap = parseGeneralImageWorkerSpendLedgerResponse(await (await f.call('spend/ledger?assignmentId=asg-queue')).json());
-      expect(snap?.assignment?.heldMicros).toBe(6_000_000);
-    });
-    expect(queueAssignmentDispatches).toBe(1);
-
-    // Task 1 settles with an overage ($2.100001)! Now $2.100001 + $4.50 = $6.600001 > $6.00!
-    resolveCall1({
-      pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
-      summary: 'Overage',
-      measurements: {},
-      chargedMicros: 2_100_001,
-      costStatus: 'actual',
-      reservedMicros: 1_500_000,
-      usage,
-    });
-    await edit1;
-    // Release fillers so all queued variants drain.
-    for (const resolve of fillerResolvers) {
-      resolve({
-        pixels: { width: 1, height: 1, rgbaBase64: source.rgbaBase64 },
-        summary: 'Filler',
-        measurements: {},
-        chargedMicros: 47_000,
-        costStatus: 'actual',
-        reservedMicros: 1_500_000,
-        usage,
-      });
-    }
-    await Promise.all(fillerReqs);
-    const variantsRes = await variantsReq;
-    expect(variantsRes.status).toBe(200);
-    // Consume the full NDJSON stream so all queued variant options finish draining before checking the ledger.
-    const streamBody = await variantsRes.text();
-    const events = streamBody.trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as {
-      result?: { outcomes?: { kind?: string; receipt?: { dispatch?: string }; failure?: { dispatch?: string } }[] };
-    });
-    const resultEvent = events.find(event => event.result !== undefined);
-    const outcomes = resultEvent?.result?.outcomes ?? [];
-    expect(outcomes).toHaveLength(3);
-    expect(outcomes.filter(o => o.receipt?.dispatch === 'sent')).toHaveLength(2);
-    expect(outcomes.filter(o => o.receipt?.dispatch === 'notSent' && o.failure?.dispatch === 'notSent')).toHaveLength(1);
-
-    // After the first overage ($2.100001), releasing one $1.50 option brings the remaining two ($3.00) back within $6.00.
-    const finalSnap = parseGeneralImageWorkerSpendLedgerResponse(await (await f.call('spend/ledger?assignmentId=asg-queue')).json());
-    const released = finalSnap?.assignment?.calls.filter(c => c.status === 'released') ?? [];
-    const settled = finalSnap?.assignment?.calls.filter(c => c.status === 'settled') ?? [];
-    expect(released).toHaveLength(1);
-    expect(settled).toHaveLength(3);
-    expect(queueAssignmentDispatches).toBe(3);
-    expect(finalSnap?.assignment?.settledMicros).toBe(5_100_001);
-    expect(finalSnap?.assignment?.heldMicros).toBe(0);
-    expect(finalSnap?.assignment?.remainingMicros).toBe(899_999);
-  });
 
   it('Ruling 5 & 6: requires exact assignmentId on clear-unconfirmed, refuses mismatched start allowances, and applies explicit allowance lowering immediately', async () => {
     const f = await startFixture({ allowanceMicros: 4_000_000, taskId: 'task-a', assignmentId: 'asg-auth', providerTimeoutMs: 60 });
@@ -996,7 +856,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     expect(await clearedRes.json()).toMatchObject({ cleared: true, reservationId: holdId, assignmentId: 'asg-auth', unconfirmed: [] });
   });
 
-  it('Ruling 4 & 9 end-to-end over real HTTP client + worker + controller: actual usage, 3-options Stop, overage after Stop, post-timeout late receipt, and restart re-pair all update the controller snapshot', async () => {
+  it('Ruling 4 & 9 end-to-end over real HTTP client + worker + controller: actual usage, overage after Stop, post-timeout late receipt, and restart re-pair all update the controller snapshot', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-spend-e2e-wire-'));
     const ledgerPath = join(tempDir, 'image-reservations.json');
     const f = await startFixture({ ledgerPath, allowanceMicros: 6_000_000, providerTimeoutMs: 60, skipInitialTask: true });
@@ -1024,7 +884,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     try {
       const client = createGeneralImageWorkerClient(`${GENERAL_IMAGE_WORKER_ORIGIN}/#${token}`);
 
-      // 1. Worker settles 3 stopped options ($0.141 with actual usage tokens) and overage ($2.100001) on disk;
+      // 1. Worker settles three image edits with actual usage tokens on disk;
       //    real client.spendLedger() parses every entry (including usage tokens!) without rejecting.
       await f.admitTask('task-3opt', 'asg-3opt', 6_000_000, 6_000_000);
       vi.mocked(f.backend.imageEdit).mockResolvedValue({
@@ -1036,26 +896,11 @@ describe('worker single settlement path across edits, variants, stop, disconnect
         reservedMicros: 1_500_000,
         usage,
       });
-      const varRes = await f.call('image-variants', {
-        version: GENERAL_IMAGE_PROTOCOL,
-        taskId: 'task-3opt',
-        intentEpoch: 0,
-        requestId: 'req-e2e-3opt',
-        humanSelection: true,
-        source,
-        mask: null,
-        variants: [
-          { prompt: 'Opt 1', explanation: 'Opt 1' },
-          { prompt: 'Opt 2', explanation: 'Opt 2' },
-          { prompt: 'Opt 3', explanation: 'Opt 3' },
-        ],
-        imageService: descriptor,
-        maxCostMicrosPerCall: 1_500_000,
-        reviewCeilingMicros: 20,
-        selectorCeilingMicros: 20,
-      });
-      expect(varRes.status).toBe(200);
-      await varRes.text();
+      for (let i = 0; i < 3; i++) {
+        const response = await f.call('image-edit', makeEdit('task-3opt'));
+        expect(response.status).toBe(200);
+        await response.arrayBuffer();
+      }
 
       const threeOptResp = await client.spendLedger!('asg-3opt', new AbortController().signal);
       expect(threeOptResp.assignment).toMatchObject({ settledMicros: 141_000, heldMicros: 0, unconfirmedMicros: 0 });
@@ -1304,7 +1149,7 @@ describe('worker single settlement path across edits, variants, stop, disconnect
     }
   });
 
-  it('preserves adapter invalidUsageFlag through variant pixel clamping for both native-three and per-option variants', async () => {
+  it('preserves adapter invalidUsageFlag through scoped image-edit pixel clamping', async () => {
     const f = await startFixture({ allowanceMicros: 10_000_000, skipInitialTask: true });
     const mask: GeneralImageAsset = { id: 'mask', name: 'Mask', role: 'mask', width: 1, height: 1, rgbaBase64: '/////w==' };
     const ctx = makeContext('task-flag', 'asg-flag', 10_000_000, 10_000_000);
@@ -1330,64 +1175,13 @@ describe('worker single settlement path across edits, variants, stop, disconnect
       },
     );
 
-    // 1. Native-three batch via imageEditMany (masked -> clampVariantResult returns a copied object).
-    f.backend.imageEditMany = vi.fn(async () => [
-      makeFlaggedResult('Native opt 1'),
-      makeFlaggedResult('Native opt 2'),
-      makeFlaggedResult('Native opt 3'),
-    ]);
-    const resMany = await f.call('image-variants', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId: 'task-flag',
-      intentEpoch: 0,
-      requestId: 'req-flag-many',
-      humanSelection: true,
-      source,
-      mask,
-      maskOrigin: 'person',
-      variants: [
-        { prompt: 'Option 1', explanation: 'Opt 1' },
-        { prompt: 'Option 2', explanation: 'Opt 2' },
-        { prompt: 'Option 3', explanation: 'Opt 3' },
-      ],
-      imageService: descriptor,
-      maxCostMicrosPerCall: 1_500_000,
-      reviewCeilingMicros: policy['expert-critic'].maxCostMicrosPerCall,
-      selectorCeilingMicros: policy['expert-critic'].maxCostMicrosPerCall,
-    });
-    expect(resMany.status).toBe(200);
-    await resMany.text();
-
-    // 2. Single-option retry via imageEdit on a second task in the same assignment (masked -> clampVariantResult returns a copied object).
-    const ctx2 = makeContext('task-flag-single', 'asg-flag', 10_000_000, 10_000_000);
-    expect((await f.call('turn', {
-      ...ctx2,
-      assets: [
-        ...ctx2.assets,
-        { id: mask.id, name: mask.name, role: mask.role, width: mask.width, height: mask.height },
-      ],
-    })).status).toBe(200);
-    vi.mocked(f.backend.imageEdit).mockImplementationOnce(async () => makeFlaggedResult('Single opt'));
-    const resSingle = await f.call('image-variants', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId: 'task-flag-single',
-      intentEpoch: 0,
-      requestId: 'req-flag-single',
-      humanSelection: true,
-      source,
-      mask,
-      maskOrigin: 'person',
-      variants: [{ prompt: 'Retry 1', explanation: 'Retry 1' }],
-      imageService: descriptor,
-      maxCostMicrosPerCall: 1_500_000,
-      reviewCeilingMicros: policy['expert-critic'].maxCostMicrosPerCall,
-      selectorCeilingMicros: policy['expert-critic'].maxCostMicrosPerCall,
-    });
-    expect(resSingle.status).toBe(200);
-    await resSingle.text();
+    vi.mocked(f.backend.imageEdit).mockResolvedValueOnce(makeFlaggedResult('Reported usage unavailable'));
+    const response = await f.call('image-edit', { ...makeEdit('task-flag'), mask, maskOrigin: 'person' });
+    expect(response.status).toBe(200);
+    await response.arrayBuffer();
 
     const snap = parseGeneralImageWorkerSpendLedgerResponse(await (await f.call('spend/ledger?assignmentId=asg-flag')).json());
-    expect(snap?.assignment?.calls).toHaveLength(4);
+    expect(snap?.assignment?.calls).toHaveLength(1);
     for (const call of snap?.assignment?.calls ?? []) {
       expect(call.status).toBe('settled');
       expect(call.chargedMicros).toBe(221_435);

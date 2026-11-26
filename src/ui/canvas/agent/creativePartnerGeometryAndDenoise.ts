@@ -6,6 +6,7 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { CreativeAssignmentNativeEffectIdV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { describeCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import {
   cropRectFromOperationV1,
   type CropOperationValueV1,
@@ -65,15 +66,17 @@ export interface SplitCreativeAssignmentGraphV1 {
 }
 
 export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1): SplitCreativeAssignmentGraphV1 {
+  const program = readCreativeAssignmentProgramV1(graph);
+  const operations = program?.pre.map(layer => layer.operation) ?? graph.operations;
   let crop: CropOperationValueV1 | null = null;
   let straighten: StraightenOperationValueV1 | null = null;
   let denoise: DenoiseOperationValueV1 | null = null;
   let frameSubject: FrameSubjectOperationValueV1 | null = null;
   let floorShadow: FloorShadowOperationValueV1 | null = null;
   let markRemoval: SplitCreativeAssignmentGraphV1['markRemoval'] = null;
-  const backdrop = graph.operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
+  const backdrop = operations.some(op => op.kind === 'frame-subject' || op.kind === 'floor-shadow')
     ? findSolidSubjectBackdropV1(graph) : null;
-  const mappedOperations = graph.operations.filter(op => {
+  const mappedOperations = operations.filter(op => {
     if (op.kind === 'crop') {
       if (op.leftPixels > 0 || op.topPixels > 0 || op.rightPixels > 0 || op.bottomPixels > 0 || (op.outputSquarePixels ?? 0) > 0) {
         const { instanceId: _id, scope: _scope, ...value } = op;
@@ -114,8 +117,18 @@ export function splitCreativeAssignmentGraphV1(graph: CreativeAssignmentGraphV1)
   const mappedRegions = backdrop ? graph.regions.filter(region => region.regionId !== backdrop.scope.regionId
     || mappedOperations.some(op => op.scope.kind === 'region' && op.scope.regionId === region.regionId)
     || graph.protection?.regionId === region.regionId) : graph.regions;
+  let mappedGraph = graph;
+  if (mappedOperations.length !== operations.length || mappedRegions !== graph.regions) {
+    const mapped = program && updateCreativeAssignmentProgramV1(program, mappedOperations, mappedRegions);
+    if (mapped && program) {
+      const intent = program.intent.filter(item => mapped.pre.some(layer => layer.id === item.layerId));
+      mappedGraph = writeCreativeAssignmentGraphV1(describeCreativeAssignmentProgramV1(mapped, intent, program.steerEpoch));
+    } else {
+      mappedGraph = { ...graph, operations: mappedOperations, regions: mappedRegions };
+    }
+  }
   return {
-    mappedGraph: { ...graph, operations: mappedOperations, regions: mappedRegions },
+    mappedGraph,
     crop,
     straighten,
     denoise,

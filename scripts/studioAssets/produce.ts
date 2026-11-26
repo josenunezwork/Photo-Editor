@@ -5,6 +5,8 @@ import { deadline } from './contract';
 import { alphaEvidence, crop, cropBox, encoded, overview } from './images';
 import { boundLogo, boundSource, type Plan } from './plan';
 import { AssetHold, markPhoto, trimAsset, type Box } from './pixels/index';
+import type { MarkOptions, Raster } from './pixels/contract';
+import type { MarkResult } from './pixels/mark';
 
 export interface Row {
   visibility?: VisibilityEvidence;
@@ -22,7 +24,7 @@ export interface Report {
 }
 export type Emit = (name: string, bytes: Uint8Array | string) => Promise<void>;
 
-export async function produce(plan: Plan, emit: Emit, started: number): Promise<Report> {
+export async function produce(plan: Plan, emit: Emit, started: number, renderMark?: (source: Raster, mark: Raster, options: MarkOptions, assetSha256: string) => Promise<MarkResult>): Promise<Report> {
   const job = plan.options.job;
   if (job.mode === 'mark' && job.visibility && (!plan.logo || !plan.lightLogo)
     || plan.lightLogo && (job.mode !== 'mark' || !job.visibility)) throw new Error('visibility-artwork-binding-required');
@@ -55,7 +57,7 @@ export async function produce(plan: Plan, emit: Emit, started: number): Promise<
             row.placement = row.visibility.placement;
             if (row.visibility.selectedArtwork) result = markPhoto(decoded, row.visibility.selectedArtwork.variant === 'dark' ? logo : lightLogo, job);
             else row.reason = row.visibility.reason;
-          } else result = job.mode === 'trim' ? trimAsset(decoded, job) : markPhoto(decoded, logo!, job);
+          } else result = job.mode === 'trim' ? trimAsset(decoded, job) : renderMark ? await renderMark(decoded, logo!, job, plan.logo!.sha256) : markPhoto(decoded, logo!, job);
         } catch (error) {
           if (!(error instanceof AssetHold)) throw error;
           row.reason = error.code;

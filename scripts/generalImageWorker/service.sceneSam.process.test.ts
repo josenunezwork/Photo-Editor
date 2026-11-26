@@ -290,9 +290,10 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     controller.dispose();
   });
 
-  it('dispatches engine-derived masked { generative } Source without 409 task-unavailable while keeping fail-closed person check and 0-people auto-people resolution', async () => {
+  it.each(['none', 'overlap', 'unavailable', 'stopped'] as const)('grounds a generative matte over HTTP and fences protected or stopped pixels (%s)', async people => {
     const photo = makeScenePhoto(128, 128);
     const cabinetAlpha = makeRectAlpha(128, 128, 24, 20, 76, 104);
+    const personAlpha = makeRectAlpha(128, 128, 28, 24, 43, 44);
     const readyStatus: Sam31Status = {
       version: SAM31_VERSION,
       state: 'ready',
@@ -322,7 +323,9 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
             elapsedMs: { encode: 1, decode: 1 },
           };
         }
-        // Person check returns 0 people (confirmed empty).
+        const personRequest = req.mode === 'text' && /person|people/i.test(req.text);
+        if (personRequest && people === 'unavailable') throw new Error('Offline segmenter unavailable');
+        const foundPerson = personRequest && people === 'overlap';
         return {
           version: SAM31_VERSION,
           requestId: req.requestId,
@@ -333,8 +336,8 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
           checkpointSha256: SAM31_CHECKPOINT_SHA256,
           backend: 'mps',
           mode: req.mode,
-          masks: [],
-          detectedCount: 0,
+          masks: foundPerson ? [{ alpha8Base64: bytesToBase64(personAlpha), score: 0.97, scoreKind: 'detector-confidence' }] : [],
+          detectedCount: foundPerson ? 1 : 0,
           hasMore: false,
           elapsedMs: { encode: 1, decode: 1 },
         };
@@ -350,12 +353,18 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
       executionRevision: 'rev-1',
     };
     const statusWithImage = { ...candidateFixtureStatus, imageService };
+    let markEntered!: () => void;
+    let releaseProvider!: () => void;
+    const entered = new Promise<void>(resolve => { markEntered = resolve; });
+    const providerGate = new Promise<void>(resolve => { releaseProvider = resolve; });
     const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async req => {
+      markEntered();
+      if (people === 'stopped') await providerGate;
       const out = decodeGeneralImagePixels(req.source)!;
-      // Paint cabinet slate blue inside the received mask.
-      const m = req.mask ? decodeGeneralImagePixels(req.mask)! : null;
+      // A provider may paint beyond the supplied matte. The worker and runner clamp its reply.
+      const mask = decodeGeneralImagePixels(req.mask!)!;
       for (let i = 0; i < 128 * 128; i += 1) {
-        if (m && m[i * 4 + 3]! > 0) {
+        if (mask[i * 4 + 3] || people === 'overlap' && personAlpha[i]) {
           out[i * 4] = 85; out[i * 4 + 1] = 105; out[i * 4 + 2] = 135;
         }
       }
@@ -383,7 +392,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
         pre: [{
           id: 'l-gen',
           kind: 'patch',
-          where: { part: 'cabinet' },
+          where: { union: [{ part: 'cabinet' }, { intersect: [{ part: 'cabinet' }, { part: 'people' }] }] },
           protect: { part: 'people' },
           source: { generative: { prompt: 'Repaint the cabinet slate blue.', refs: [] } },
           detail: 'none',
@@ -415,7 +424,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
     const controller = createGeneralImageTaskController(worker, canvas);
-    await controller.start({
+    const running = controller.start({
       goal: 'Repaint the cabinet slate blue.',
       assets: [photo],
       binding: { documentId: 'doc-gen-409', revision: 1, generation: 1 },
@@ -425,8 +434,45 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
       maxModelCostMicros: 400_000,
     });
 
+    if (people === 'stopped') {
+      try {
+        await Promise.race([entered, running.then(() => { throw new Error('Stopped test did not reach image dispatch.'); })]);
+        const assignmentId = controller.getSnapshot().assignmentId!;
+        const ledger = () => activeService!.spendLedgerSnapshot!(assignmentId);
+        expect(ledger()).toMatchObject({ heldMicros: 500_000 });
+        controller.stop();
+        expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [], partialPreview: null });
+        expect(ledger()).toMatchObject({ heldMicros: 500_000 });
+        releaseProvider();
+        await running;
+        await vi.waitFor(() => {
+          const imageCalls = ledger()?.calls.filter(call => call.reservedMicros === imageService.maxCostMicrosPerCall);
+          expect(imageCalls).toHaveLength(1);
+          expect(imageCalls?.[0]).toMatchObject({ status: 'settled' });
+          expect(ledger()).toMatchObject({ heldMicros: 0 });
+        });
+        expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [], partialPreview: null });
+        expect(canvas.publish).not.toHaveBeenCalled();
+      } finally {
+        releaseProvider();
+        await running;
+        controller.dispose();
+      }
+      return;
+    }
+    await running;
+
     const snap = controller.getSnapshot();
-    expect(snap.phase).toBe('ready');
+    if (people === 'unavailable') {
+      expect(imageEdit).not.toHaveBeenCalled();
+      expect(snap.imageCostMicros).toBe(0);
+      const ledger = snap.assignmentId ? activeService.spendLedgerSnapshot?.(snap.assignmentId) : null;
+      expect(ledger?.heldMicros ?? 0).toBe(0);
+      expect(ledger?.calls.filter(call => call.reservedMicros === imageService.maxCostMicrosPerCall) ?? []).toEqual([]);
+      controller.dispose();
+      return;
+    }
+    expect(snap.phase, snap.error ?? snap.summary).toBe('ready');
     expect(imageEdit).toHaveBeenCalledOnce();
     expect(imageEdit.mock.calls[0]?.[0].mask).not.toBeNull();
     const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
@@ -434,8 +480,17 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     // Inside cabinet changed to slate blue (85, 105, 135).
     const cabOff = (60 * 128 + 48) * 4;
     expect(Array.from(out.slice(cabOff, cabOff + 3))).toEqual([85, 105, 135]);
-    // Outside cabinet stayed byte-exact.
-    expect(Array.from(out.slice(0, 4))).toEqual(Array.from(orig.slice(0, 4)));
+    const sentAlpha = decodeGeneralImagePixels(imageEdit.mock.calls[0]![0].mask!)!;
+    let protectedDelta = 0;
+    for (let i = 0; i < cabinetAlpha.length; i += 1) {
+      if (cabinetAlpha[i] && (people !== 'overlap' || !personAlpha[i])) continue;
+      expect(sentAlpha[i * 4 + 3]).toBe(0);
+      for (let channel = 0; channel < 4; channel += 1) {
+        const offset = i * 4 + channel;
+        protectedDelta = Math.max(protectedDelta, Math.abs(out[offset]! - orig[offset]!));
+      }
+    }
+    expect(protectedDelta).toBe(0);
     controller.dispose();
   });
 

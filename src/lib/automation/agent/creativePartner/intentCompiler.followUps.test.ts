@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
 import { createCreativeAssignmentDraftV1 } from './assignmentCanonical';
+import { readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from './assignmentProgram';
 import {
   creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentSourceFixtureV1,
 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
 import {
-  chooseCreativeAssignmentExplorationDirectionV1, interpretCreativeAssignmentLocallyV1,
+  chooseCreativeAssignmentExplorationDirectionV1, creativeAssignmentFieldChangesV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentProgramV1,
   isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1,
   type CreativeAssignmentConversationV1,
 } from './intentCompiler';
@@ -46,6 +47,43 @@ function interpret(input: Input) {
   if (result.code !== 'interpreted') throw new Error(`${input.text}: ${result.reason}`);
   return result;
 }
+
+it('steers an admitted layer program by its existing layer and preserves the receipt shape', async () => {
+  const baseline = readCreativeAssignmentProgramV1(EMPTY)!;
+  const first = interpretCreativeAssignmentProgramV1({ ...request('make it warmer'), program: baseline, conversation: null });
+  expect(first.code).toBe('interpreted');
+  if (first.code !== 'interpreted') return;
+  const change = { before: baseline, after: first.program };
+  const more = interpretCreativeAssignmentProgramV1({
+    ...request('a bit more', EMPTY, first.brief, 2), program: first.program,
+    conversation: { lastChange: { ...change, wordings: ['make it warmer'] }, lastStep: change },
+  });
+  expect(more.code).toBe('interpreted');
+  if (more.code !== 'interpreted') return;
+  const temperature = more.program.pre.find(layer => layer.operation.kind === 'temperature')!;
+  expect(temperature).toMatchObject({ kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'color-temperature' } });
+  expect(temperature.id).toBe(first.program.pre.find(layer => layer.operation.kind === 'temperature')?.id);
+  expect(creativeAssignmentFieldChangesV1(first.program, more.program)).toEqual([expect.objectContaining({ kind: 'temperature' })]);
+  const graph = writeCreativeAssignmentGraphV1(more.program);
+  expect(graph).not.toHaveProperty('pre');
+  const draft = await createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId: 'draft', parentBranchId: null, intentRevision: 2, graph });
+  expect(draft).not.toBeNull();
+  expect(readCreativeAssignmentProgramV1(draft!.graph)).toBe(more.program);
+  const amended = updateCreativeAssignmentProgramV1(more.program, more.program.pre.map(layer => layer.operation));
+  expect(amended?.sourceSha256).toBe(more.program.sourceSha256);
+  expect(amended?.intent).toEqual(more.program.intent);
+  expect(amended?.steerEpoch).toBe(2);
+  expect(updateCreativeAssignmentProgramV1(more.program, [])?.intent).toEqual([]);
+  const tampered = { ...more.program, pre: [] };
+  expect(interpretCreativeAssignmentProgramV1({ ...request('a bit more'), program: tampered, conversation: null }))
+    .toEqual({ code: 'refused', reason: 'invalid-input' });
+});
+
+it('keeps a sized square crop when the requested widening leaves its dimensions unchanged', () => {
+  const first = after('Crop square at 1200 px');
+  const result = interpret(request('wider crop', first.graph, first.result.brief, 2, first.conversation));
+  expect(result.graph.operations.find(operation => operation.kind === 'crop')).toEqual(first.graph.operations.find(operation => operation.kind === 'crop'));
+});
 
 function after(text: string, base: CreativeAssignmentGraphV1 = EMPTY) {
   const result = interpret(request(text, base));

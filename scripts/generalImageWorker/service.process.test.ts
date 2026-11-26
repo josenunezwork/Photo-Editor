@@ -544,32 +544,7 @@ describe('paired worker HTTP boundary', () => {
   expect((await call('sam/segment', request)).status).toBe(400);
   expect(await (await call('status')).json()).toMatchObject({ regionCapabilities: [] });
  });
- it('offers geometric regions through SAM 3.1 and refuses a region that names the removed SAM 2.1 model', async () => {
-  const { call, sam } = await fixture();
-  expect(await (await call('status')).json()).toMatchObject({ regionCapabilities: [{ modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }, { promptKind: 'text', scoreKind: 'detector-confidence' }] }] });
-  expect((await call('turn', payload)).status).toBe(200);
-  const source = { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: Buffer.from([10, 20, 30, 255]).toString('base64') };
-  const removed = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: 'sam2.1-hiera-small', prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
-  const response = await call('region', removed);
-  expect(response.status).toBe(409);
-  expect(await response.json()).toMatchObject({ code: 'region-unavailable' });
-  expect(sam.segment).not.toHaveBeenCalled();
- });
-  it('stores task-bound effective SAM regions without changing the original task asset manifest', async () => {
-   const { call, sam } = await fixture();
-   enableTextPeopleCheck(sam);
-   expect((await call('turn', payload)).status).toBe(200);
-   const bytes = Buffer.from([10, 20, 30, 255]);
-   const sha256 = createHash('sha256').update(bytes).digest('hex');
-   sam.segment.mockResolvedValueOnce(interactiveSam('region_1', sha256, 1, 1, ['/w==']));
-   const source = { id: 'source', name: 'Photo', role: 'source', width: 1, height: 1, rgbaBase64: bytes.toString('base64') };
-   const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
-   const response = await call('region', request);
-   expect(response.status).toBe(200);
-   expect(await response.json()).toMatchObject({ regions: [{ taskId: 'task', intentEpoch: 1, sourceSha256: sha256, modelId: SAM31_MODEL_ID, scoreKind: 'predicted-iou', alpha8Base64: '/w==' }] });
-   expect((await call('region', { ...request, assets: [{ ...source, rgbaBase64: Buffer.from([1, 2, 3, 255]).toString('base64') }] })).status).toBe(409);
-  });
-  it('cleans SAM 3.1 specks before a region is digested, bounded and measured, and before selection answers', async () => {
+  it('cleans SAM 3.1 specks before selection answers', async () => {
    const { call, sam } = await fixture();
    enableTextPeopleCheck(sam);
    const size = 40;
@@ -577,46 +552,11 @@ describe('paired worker HTTP boundary', () => {
    const clean = new Uint8Array(size * size); for (let y = 10; y < 30; y += 1) for (let x = 10; x < 30; x += 1) clean[y * size + x] = 255;
    const specked = new Uint8Array(clean); specked[0] = 255;
    const bytes = Buffer.alloc(size * size * 4, 255);
-   const sha256 = createHash('sha256').update(bytes).digest('hex');
-   sam.segment.mockResolvedValueOnce(interactiveSam('region_1', sha256, size, size, [Buffer.from(specked).toString('base64')]));
-   const source = { id: 'source', name: 'Photo', role: 'source', width: size, height: size, rgbaBase64: bytes.toString('base64') };
-   const response = await call('region', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } });
-   expect(response.status).toBe(200);
-   expect(await response.json()).toMatchObject({ regions: [{ alpha8Base64: Buffer.from(clean).toString('base64'), maskSha256: createHash('sha256').update(clean).digest('hex'), bounds: { x: 10, y: 10, width: 20, height: 20 }, coverage: 400 / 1600, score: 0.9 }] });
    sam.segment.mockResolvedValueOnce(interactiveSam('sam_1', 'a'.repeat(64), size, size, [Buffer.from(specked).toString('base64')]));
    const selection = await call('sam/segment', { version: SAM_SELECTION_VERSION, requestId: 'sam_1', source: { width: size, height: size, rgbaBase64: bytes.toString('base64'), sha256: 'a'.repeat(64) }, prompts: { foreground: [], background: [], box: [[0.1, 0.1], [0.9, 0.9]] } });
    expect(selection.status).toBe(200);
    expect(await selection.json()).toMatchObject({ masks: [{ alpha8Base64: Buffer.from(clean).toString('base64'), score: 0.9 }] });
   });
- it('round-trips native and derived regions through the HTTP service and actual worker client', async () => {
-  const { sam, port } = await fixture();
-  enableTextPeopleCheck(sam);
-  const nativeFetch = globalThis.fetch;
-  vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
-  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-   const url = new URL(String(input));
-   if (url.origin !== 'http://127.0.0.1:48732') throw new Error('unexpected worker origin');
-   url.port = String(port);
-   const headers = new Headers(init?.headers);
-   headers.set('Origin', origin);
-   return nativeFetch(url, { ...init, headers });
-  });
-  const client = createGeneralImageWorkerClient(`http://127.0.0.1:48732/#${token}`);
-  const signal = new AbortController().signal;
-  await client.propose(payload, signal);
-  const bytes = Buffer.from([10, 20, 30, 255]);
-  const sha256 = createHash('sha256').update(bytes).digest('hex');
-  sam.segment.mockResolvedValueOnce(interactiveSam('region_1', sha256, 1, 1, ['/w==']));
-  const source = { id: 'source', name: 'Photo', role: 'source' as const, width: 1, height: 1, rgbaBase64: bytes.toString('base64') };
-  const request = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source] };
-  const result = await client.region!({ ...request, operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } }, signal);
-  expect(result).toMatchObject({ outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false }, regions: [{ taskId: 'task', sourceSha256: sha256, provenance: 'model', modelId: SAM31_MODEL_ID, alpha8Base64: '/w==' }] });
-  expect(result.regions[0]?.maskSha256).toBe(createHash('sha256').update(Buffer.from([255])).digest('hex'));
-  const derived = await client.region!({ ...request, operation: { kind: 'derive', operation: 'dilate', regionIds: [result.regions[0]!.id], radiusPx: 1 } }, signal);
-  expect(derived).toMatchObject({ outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false }, regions: [{ provenance: 'derived', modelId: 'derived', parentIds: [result.regions[0]!.id], alpha8Base64: '/w==' }] });
-  await expect(client.region!({ ...request, operation: { kind: 'derive', operation: 'invert', regionIds: [result.regions[0]!.id] } }, signal)).rejects.toMatchObject({ name: 'GeneralImageRegionRefusedError', reason: 'empty-region', message: 'The local image worker refused the request (409 region-unavailable).' });
-  await expect(client.region!({ ...request, operation: { kind: 'derive', operation: 'invert', regionIds: ['region_missing'] } }, signal)).rejects.toMatchObject({ name: 'GeneralImageRegionRefusedError', reason: 'unknown-region' });
- });
  it('refuses a wholly protected target region before local or billed dispatch', async () => {
   const { call, sam, backend, runner } = await fixture();
   enableTextPeopleCheck(sam);
@@ -624,10 +564,6 @@ describe('paired worker HTTP boundary', () => {
   const mask = { id: 'mask', name: 'Mask', role: 'mask' as const, width: 1, height: 1, rgbaBase64: Buffer.from([0, 0, 0, 0]).toString('base64') };
   const task = { ...payload, assets: [{ id: source.id, name: source.name, role: source.role, width: 1, height: 1 }, { id: mask.id, name: mask.name, role: mask.role, width: 1, height: 1 }] };
   expect((await call('turn', task)).status).toBe(200);
-  const sha256 = createHash('sha256').update(Buffer.from([10, 20, 30, 255])).digest('hex');
-  sam.segment.mockResolvedValueOnce(interactiveSam('region_1', sha256, 1, 1, ['/w==']));
-  const region = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, assets: [source, mask], operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } } };
-  expect((await call('region', region)).status).toBe(200);
   const edit = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 1, prompt: 'Change it.', source, mask, targetRegionId: 'region_1_1', imageService:{provider:'fixture',model:'fixture',maxCostMicrosPerCall:250000,executionRevision:'fixture-v1'}, maxCostMicros: 250000 };
   expect((await call('image-edit', edit)).status).toBe(409);
   expect(backend.imageEdit).not.toHaveBeenCalled();
