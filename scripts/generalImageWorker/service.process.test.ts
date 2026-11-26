@@ -21,7 +21,6 @@ import { digestGeneralImageCollectionManifest } from '@/lib/automation/generalIm
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:net';
-import { createHash } from 'node:crypto';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { createImageProviderFallback } from './imageProviderFallback';
 import { createGeneralImageMixedBackend } from './mixedBackend';
@@ -31,7 +30,6 @@ import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalI
 import { digestGeneralImageMethodDefinition, digestGeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodProtocol';
 import type { GeneralImageMethodDefinition, GeneralImageMethodInvocation } from '@/lib/automation/generalImage/methodTypes';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
-import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { SamCleanupUncertainError } from './samCleanup';
 import { GeneralImageServiceScheduler } from './serviceScheduler';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageComputeRunner, type GeneralImageWorkerService, type GeneralImageWorkerServiceOptions, type Sam31WorkerRunner } from './service';

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   extractChromaStrokeMask,
   extendBadgeTaglineMask,
-  growBadgeOverlayMask,
   inferRequestedTextBadgeColour,
   parseTextOrBadgePrompt,
 } from './service';
@@ -109,7 +108,7 @@ describe('parseTextOrBadgePrompt, chroma/stroke helper, and badge tagline extens
   });
 });
 
-describe('/v1/region text/badge chroma union and logo fallback', () => {
+describe('Text and badge chroma union and logo fallback', () => {
   it('infers a requested text/badge colour from the task goal without matching product colours', () => {
     expect(inferRequestedTextBadgeColour(['Remove the red promotional text. Keep the mailbox exactly as it is.'], { isText: true, isBadge: false })).toBe('red');
     expect(inferRequestedTextBadgeColour(['Remove the gold seal from the locker.'], { isText: false, isBadge: true })).toBe('yellow');

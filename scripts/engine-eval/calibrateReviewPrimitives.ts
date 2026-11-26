@@ -41,7 +41,7 @@ import {
   type ReviewCalibrationSeverity,
 } from './forgeReviewCalibration';
 import { loadCorpusOnlyReference, verifierConsensus, type BoundedVerifierPrediction } from './verifierConsensus';
-import { assertDevPath, digest, type CalibrationOutput } from './calibrationData';
+import { assertDevPath, digest } from './calibrationData';
 import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL } from '@/lib/automation/generalImage/boundedVerification';
 

@@ -31,7 +31,6 @@ import { createMethodAuthoringRoute } from './methodAuthoringRoute';
 import type { CapabilityAuthorTransport } from './capabilityAuthoringProvider';
 import { createCapabilityAuthoringRoute } from './capabilityAuthoringRoute';
 import { isRecord } from '@/lib/guards';
-import { GENERAL_IMAGE_REGION_LIMITS } from '@/lib/automation/generalImage/regionTypes';
 import type { GeneralImageImageReceipt, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from '@/lib/automation/generalImage/localCriticTypes';
 import { approvedReferencesOf } from '@/lib/automation/generalImage/approvedReferences';

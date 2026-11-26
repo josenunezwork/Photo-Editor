@@ -103,7 +103,9 @@ describe('accepted CURRENT region input contracts', () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);
     const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${hash}`);
-    await expect(worker.region!({ ...region, currentRegionInput: { ...input, purpose: 'forged' } } as never, new AbortController().signal)).rejects.toThrow();
+    expect(worker.region).toBeUndefined();
+    expect(worker.regionChain).toBeUndefined();
+    expect(parseGeneralImageRegionRequest({ ...region, currentRegionInput: { ...input, purpose: 'forged' } })).toBeNull();
     await expect(worker.experiment({ ...experiment, targetRegionId: undefined }, new AbortController().signal)).rejects.toThrow();
     expect(fetcher).not.toHaveBeenCalled();
   });
