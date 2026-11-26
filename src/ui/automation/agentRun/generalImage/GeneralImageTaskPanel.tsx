@@ -1845,6 +1845,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {view.layerProgram ? <GeneralImageLayerProgramPanel
                 program={view.layerProgram}
                 verdict={view.layerProgramVerdict}
+                hasDraft={selected !== null}
                 checking={view.phase === 'reviewing' || view.phase === 'experimenting'}
                 focusedDoubtBox={focusedDoubt && focusedDoubt.candidateId === (selected?.id ?? null) ? focusedDoubt.box : null}
                 onFocusDoubtBox={(box, doubt) => setFocusedDoubt(prev => (

@@ -1133,18 +1133,7 @@ export function describeConcreteFixForDoubt(
         onDevice: !canGenerate,
       });
     }
-    if (step.mode === 'point') {
-      return Object.freeze({
-        id,
-        layerId: doubt.layerId,
-        label: 'Re-pick the target part',
-        description: 'Re-grounds which part of the photo this layer targets.',
-        action: 'repair-layer' as const,
-        rung: step.rung,
-        box: doubt.box,
-        onDevice: true,
-      });
-    }
+
     return Object.freeze({
       id,
       layerId: doubt.layerId,

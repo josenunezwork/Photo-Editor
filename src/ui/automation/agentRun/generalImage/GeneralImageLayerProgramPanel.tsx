@@ -11,6 +11,7 @@ export interface GeneralImageLayerProgramPanelProps {
   readonly program: LayerProgram | null | undefined;
   readonly verdict: Verdict | null | undefined;
   readonly checking?: boolean;
+  readonly hasDraft?: boolean;
   readonly focusedDoubtBox?: NormRect | null;
   readonly onFocusDoubtBox?: (box: NormRect, doubt: Doubt) => void;
   readonly onRepairDoubt?: (doubt: Doubt) => void;
@@ -34,7 +35,7 @@ function formatSteerValue(control: SteerableProgramControl): string {
   return String(control.value);
 }
 
-function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined) {
+function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | undefined, hasDraft: boolean) {
   if (checking && !verdict) {
     return { label: COPY.verdictChecking, tone: 'text-secondary', Icon: Clock3, state: 'checking' };
   }
@@ -44,7 +45,7 @@ function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | 
     case 'look':
       return { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'look' };
     case 'partial':
-      return { label: COPY.verdictPartial, tone: 'text-danger', Icon: AlertCircle, state: 'partial' };
+      return { label: hasDraft ? COPY.verdictPartial : COPY.verdictNoDraft, tone: 'text-danger', Icon: AlertCircle, state: 'partial' };
     default:
       return { label: COPY.verdictChecking, tone: 'text-secondary', Icon: Clock3, state: 'pending' };
   }
@@ -81,6 +82,7 @@ export function GeneralImageLayerProgramPanel({
   program,
   verdict,
   checking,
+  hasDraft = true,
   focusedDoubtBox,
   onFocusDoubtBox,
   onRepairDoubt,
@@ -90,7 +92,7 @@ export function GeneralImageLayerProgramPanel({
 }: GeneralImageLayerProgramPanelProps) {
   if (!program || (program.intent.length === 0 && (!verdict || verdict.doubts.length === 0))) return null;
 
-  const steerableControls = onSteer ? listSteerableControls(program) : [];
+  const steerableControls = onSteer && hasDraft ? listSteerableControls(program) : [];
   const doubts = verdict?.doubts ?? [];
   const doubtsByLayer = new Map<string, Doubt[]>();
   for (const doubt of doubts) {
@@ -99,7 +101,7 @@ export function GeneralImageLayerProgramPanel({
     doubtsByLayer.set(doubt.layerId, list);
   }
 
-  const banner = verdictBanner(verdict, checking);
+  const banner = verdictBanner(verdict, checking, hasDraft);
   const BannerIcon = banner.Icon;
 
   return (
@@ -177,7 +179,7 @@ export function GeneralImageLayerProgramPanel({
                       <span>{COPY.doubtLocationCue(index + 1)}</span>
                     </button>
                   ) : null}
-                  {onRepairDoubt && (verdict?.state === 'look' || verdict?.state === 'partial') ? (
+                  {hasDraft && onRepairDoubt && (verdict?.state === 'look' || verdict?.state === 'partial') ? (
                     <button
                       type="button"
                       data-general-image-doubt-repair-button="true"

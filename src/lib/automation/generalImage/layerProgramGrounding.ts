@@ -1,5 +1,6 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
-import { mapMattePartRefs } from './matteExpr';
+import { primaryGroundingRef, replaceGroundingRef } from './groundingConfirmation';
+import { collectMatteRefs, mapMattePartRefs } from './matteExpr';
 import type { LayerProgramPointCandidate } from './layerProgramContract';
 import type {
   Doubt,
@@ -39,6 +40,8 @@ export type PartQueryResolver = (
 export interface GroundingResult {
   readonly resolvedIds: readonly PartId[];
   readonly ambiguous: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }> | null;
+  readonly ambiguities: readonly Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>[];
+  readonly skipReframe: boolean;
   readonly missingIds: readonly PartId[];
   readonly skippedLayerIds: readonly string[];
   readonly doubts: readonly Doubt[];
@@ -74,7 +77,7 @@ function queryNoun(query: PartQuery): string {
 /**
  * Evaluates every `PartQuery` in a `LayerProgram` at $0 before rendering (§3.3).
  * - Resolved queries register in the atlas.
- * - The first ambiguous query stops grounding so Ask can prompt the person (or unattended mode can issue one small Point call).
+ * - Ambiguous queries retain their numbered alternatives for Ask or a batched review.
  * - Missing queries skip only the layers that depend on them and emit a measured gating `Doubt` (never widening to the whole photo).
  */
 export async function groundLayerProgramQueries(
@@ -87,61 +90,45 @@ export async function groundLayerProgramQueries(
   const missingIds: PartId[] = [];
   const skippedLayerIds = new Set<string>();
   const doubts: Doubt[] = [];
-  let ambiguous: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }> | null = null;
-
+  const ambiguities: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>[] = [];
+  const ungrounded = new Set<PartId>();
   const allLayers = [...program.pre, ...program.post];
-
+  let skipReframe = false;
   for (const entry of program.queries) {
     signal.throwIfAborted();
-    const referencingLayers = allLayers.filter(layer => layerReferencesPart(layer, entry.id));
-    const intentText = referencingLayers
-      .map(layer => program.intent.find(item => item.layerId === layer.id)?.say)
-      .filter((s): s is string => Boolean(s))
-      .join(' ');
-    const outcome = await resolver(
-      entry,
-      signal,
-      intentText || goal ? Object.freeze({ ...(intentText ? { intent: intentText } : {}), ...(goal ? { goal } : {}) }) : undefined,
-    );
+    const affected = allLayers.filter(layer => layerReferencesPart(layer, entry.id));
+    const framed = program.reframe?.kind === 'frame' && program.reframe.subject
+      && exprReferencesPart(program.reframe.subject, entry.id);
+    const isTarget = framed || affected.some(layer => {
+      const target = primaryGroundingRef(layer.where);
+      return target && 'part' in target && target.part === entry.id;
+    });
+    const intent = isTarget && affected.length === 1 ? program.intent.find(item => item.layerId === affected[0]!.id)?.say : undefined;
+    const scope = 'within' in entry.query ? entry.query.within : 'inside' in entry.query ? entry.query.inside : undefined;
+    const outcome = scope && 'part' in scope && ungrounded.has(scope.part)
+      ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
+      : await resolver(entry, signal, { intent, goal: isTarget ? goal : undefined });
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
       continue;
     }
-    if (outcome.kind === 'ambiguous') {
-      ambiguous = outcome;
-      break;
-    }
-    missingIds.push(outcome.id);
-    const affected = allLayers.filter(layer => layerReferencesPart(layer, outcome.id));
-    if (affected.length === 0) {
-      doubts.push(Object.freeze({
-        layerId: allLayers[0]?.id ?? 'program',
-        primitive: 'edit-effect' as const,
-        about: 'where' as const,
-        box: null,
-        from: 'measured' as const,
-        gating: true,
-        note: outcome.reason || COPY.groundingMissing(outcome.noun),
-      }));
-    } else {
-      for (const layer of affected) {
-        skippedLayerIds.add(layer.id);
-        doubts.push(Object.freeze({
-          layerId: layer.id,
-          primitive: 'edit-effect' as const,
-          about: 'where' as const,
-          box: null,
-          from: 'measured' as const,
-          gating: true,
-          note: outcome.reason || COPY.groundingMissing(outcome.noun),
-        }));
+    ungrounded.add(entry.id);
+    if (outcome.kind === 'ambiguous') ambiguities.push(outcome);
+    else missingIds.push(outcome.id);
+    if (framed) skipReframe = true;
+    for (const layer of affected) skippedLayerIds.add(layer.id);
+    if (affected.length > 0 || framed || outcome.kind === 'missing') {
+      for (const layerId of affected.length ? affected.map(layer => layer.id) : [framed ? 'reframe' : allLayers[0]?.id ?? 'program']) {
+        doubts.push(groundingDoubt(layerId, outcome.reason || COPY.groundingUnresolved(outcome.noun)));
       }
     }
   }
 
   return Object.freeze({
     resolvedIds: Object.freeze(resolvedIds),
-    ambiguous,
+    ambiguous: ambiguities[0] ?? null,
+    ambiguities,
+    skipReframe,
     missingIds: Object.freeze(missingIds),
     skippedLayerIds: Object.freeze([...skippedLayerIds]),
     doubts: Object.freeze(doubts),
@@ -160,8 +147,8 @@ export function applyPointDisambiguation(
   near: NormRect | null,
 ): LayerProgram {
   if (selectedPick !== null) {
-    const rewriteExpr = (expr: MatteExpr): MatteExpr => mapMattePartRefs(expr, ref =>
-      'part' in ref && ref.part === queryId ? Object.freeze({ pick: selectedPick }) : ref);
+    const replaceRef = (ref: PartRef): PartRef => 'part' in ref && ref.part === queryId ? { pick: selectedPick } : ref;
+    const rewriteExpr = (expr: MatteExpr): MatteExpr => mapMattePartRefs(expr, replaceRef);
     const rewriteLayer = (layer: Layer): Layer => Object.freeze({
       ...layer,
       where: rewriteExpr(layer.where),
@@ -169,7 +156,12 @@ export function applyPointDisambiguation(
     });
     return Object.freeze({
       ...program,
-      queries: Object.freeze(program.queries.filter(q => q.id !== queryId)),
+      queries: Object.freeze(program.queries.filter(q => q.id !== queryId).map(entry => {
+        const query = entry.query;
+        if (query.kind === 'find' && query.within) return { ...entry, query: { ...query, within: replaceRef(query.within) } };
+        if ('inside' in query) return { ...entry, query: { ...query, inside: replaceRef(query.inside) } };
+        return entry;
+      })),
       pre: Object.freeze(program.pre.map(rewriteLayer)),
       post: Object.freeze(program.post.map(rewriteLayer)),
       reframe: program.reframe?.kind === 'frame' && program.reframe.subject
@@ -237,163 +229,76 @@ export function parseGroundingAnswerPick(
 export function filterSkippedLayers(program: LayerProgram, skippedLayerIds: readonly string[]): LayerProgram {
   if (skippedLayerIds.length === 0) return program;
   const skipped = new Set(skippedLayerIds);
+  for (const layer of [...program.pre, ...program.post]) {
+    if (layer.kind === 'patch' && layer.over && skipped.has(layer.over)) skipped.add(layer.id);
+  }
   return Object.freeze({
     ...program,
     pre: Object.freeze(program.pre.filter(l => !skipped.has(l.id))),
     post: Object.freeze(program.post.filter(l => !skipped.has(l.id))),
+    intent: Object.freeze(program.intent.filter(item => !skipped.has(item.layerId))),
   });
 }
 
-function replaceLayerPrimaryRef(expr: MatteExpr, replacement: PartRef): MatteExpr {
-  if ('pick' in expr || 'part' in expr) return replacement;
-  if ('minus' in expr) return Object.freeze({ minus: Object.freeze([replaceLayerPrimaryRef(expr.minus[0], replacement), expr.minus[1]] as const) });
-  if ('ring' in expr) return Object.freeze({ ring: replaceLayerPrimaryRef(expr.ring, replacement), px: expr.px });
-  if ('holesOf' in expr) return Object.freeze({ holesOf: replaceLayerPrimaryRef(expr.holesOf, replacement) });
-  if ('intersect' in expr && expr.intersect.length > 0) {
-    return Object.freeze({ intersect: Object.freeze([replaceLayerPrimaryRef(expr.intersect[0]!, replacement), ...expr.intersect.slice(1)]) });
-  }
-  return expr;
+export function groundingDoubt(layerId: string, note: string): Doubt {
+  return { layerId, primitive: 'edit-effect', about: 'where', box: null, from: 'measured', gating: true, note };
 }
 
 export interface LayerMatteAmbiguity {
   readonly layerId: string;
-  readonly queryId: PartId;
   readonly noun: string;
-  readonly reason: string;
   readonly candidates: readonly LayerProgramPointCandidate[];
 }
 
-export interface MatteConfirmationPassResult {
-  readonly program: LayerProgram;
-  readonly ambiguous: LayerMatteAmbiguity | null;
-  readonly skippedLayerIds: readonly string[];
-  readonly doubts: readonly Doubt[];
-  readonly rewrittenOnDeviceCount: number;
+export function bindLayerGroundingPick(program: LayerProgram, id: string, selected: PartRef): LayerProgram {
+  const bind = (layer: Layer): Layer => layer.id === id ? { ...layer, where: replaceGroundingRef(layer.where, selected) } : layer;
+  return { ...program, pre: program.pre.map(bind), post: program.post.map(bind) };
 }
 
-/**
- * Runs `resolveMatte`'s grounding confirmation across every layer (including direct `{ pick }` and
- * `{ part }` layers without queries) before any pixels or paid calls are spent.
- * - Rewrites layers decided arithmetically/measurably on device (`resolved-on-device`).
- * - Surfaces top numbered candidates for any layer that remains ambiguous (`ambiguous`).
- * - Skips layers whose target disagrees with all atlas parts (`mismatch`) and emits a gating `Doubt`.
- */
 export function confirmLayerProgramMattes(
   program: LayerProgram,
   atlas: PartAtlas,
-  resolveMatteFn: ResolveMatteFn,
+  resolveMatte: ResolveMatteFn,
+  skipIds: readonly string[],
+  confirmed: ReadonlyMap<string, PartRef>,
   goal?: string,
-): MatteConfirmationPassResult {
-  if (!atlas.listPartMeta && !atlas.getPartMeta && !atlas.listGrids) {
-    return Object.freeze({
-      program,
-      ambiguous: null,
-      skippedLayerIds: Object.freeze([]),
-      doubts: Object.freeze([]),
-      rewrittenOnDeviceCount: 0,
-    });
-  }
-
-  let rewrittenOnDeviceCount = 0;
-  let ambiguous: LayerMatteAmbiguity | null = null;
+) {
+  const ambiguous: LayerMatteAmbiguity[] = [];
   const skippedLayerIds: string[] = [];
   const doubts: Doubt[] = [];
-  const queryById = new Map(program.queries.map(q => [q.id, q.query]));
-  const intentByLayer = new Map(program.intent.map(item => [item.layerId, item.say]));
-
-  const inspectList = (layers: readonly Layer[]): readonly Layer[] => {
-    const updated: Layer[] = [];
-    for (const layer of layers) {
-      const layerIntent = intentByLayer.get(layer.id) ?? goal;
-      const partId = 'part' in layer.where ? layer.where.part : null;
-      const linkedQuery = partId ? queryById.get(partId) : undefined;
-      const queryNoun = linkedQuery?.kind === 'find' ? linkedQuery.noun : undefined;
-      const queryCount = linkedQuery?.kind === 'find' ? linkedQuery.count : undefined;
-      const resolved = resolveMatteFn(layer.where, layer.protect, atlas, 'working', {
-        layerId: layer.id,
-        ...(layerIntent ? { intent: layerIntent } : {}),
-        ...(queryNoun ? { queryNoun } : {}),
-        ...(queryCount ? { queryCount } : {}),
-        ...(linkedQuery?.kind === 'find' && linkedQuery.near ? { near: linkedQuery.near } : {}),
-      });
-      const g = resolved.grounding;
-      if (g?.status === 'resolved-on-device' && g.resolvedRef) {
-        rewrittenOnDeviceCount += 1;
-        updated.push(Object.freeze({ ...layer, where: replaceLayerPrimaryRef(layer.where, g.resolvedRef) }));
-        continue;
-      }
-      if (g?.status === 'ambiguous' && g.candidates.length >= 2 && !ambiguous) {
-        const numberedCandidates = g.candidates
-          .filter((c): c is typeof c & { readonly pick: number } => c.pick !== undefined)
-          .slice(0, 6)
-          .map(c => Object.freeze({ pick: c.pick, label: c.label, box: c.box }));
-        if (numberedCandidates.length >= 2) {
-          ambiguous = Object.freeze({
-            layerId: layer.id,
-            queryId: partId ?? `layer:${layer.id}`,
-            noun: queryNoun ?? layerIntent ?? layer.id,
-            reason: g.reason,
-            candidates: Object.freeze(numberedCandidates),
-          });
-        } else {
-          skippedLayerIds.push(layer.id);
-          doubts.push(Object.freeze({
-            layerId: layer.id,
-            primitive: 'edit-effect' as const,
-            about: 'where' as const,
-            box: null,
-            from: 'measured' as const,
-            gating: true,
-            note: g.reason || COPY.groundingUnresolved(queryNoun ?? layerIntent ?? layer.id),
-          }));
-        }
-        updated.push(layer);
-        continue;
-      }
-      if (g?.status === 'mismatch') {
-        skippedLayerIds.push(layer.id);
-        doubts.push(Object.freeze({
-          layerId: layer.id,
-          primitive: 'edit-effect' as const,
-          about: 'where' as const,
-          box: null,
-          from: 'measured' as const,
-          gating: true,
-          note: g.reason || COPY.groundingUnresolved(queryNoun ?? layerIntent ?? layer.id),
-        }));
-        updated.push(layer);
-        continue;
-      }
-      updated.push(layer);
+  const namedQueries = new Set(program.queries.map(query => query.id));
+  const inspect = (layer: Layer): Layer => {
+    if (skipIds.includes(layer.id) || !atlas.getPartMeta) return layer;
+    const intent = program.intent.find(item => item.layerId === layer.id)?.say;
+    const target = primaryGroundingRef(layer.where);
+    const approved = confirmed.get(layer.id);
+    // Find queries have already checked the stated attributes on their detector candidates.
+    const confirmedQuery = Boolean(target && (
+      'part' in target && namedQueries.has(target.part)
+      || approved && ('pick' in target ? 'pick' in approved && target.pick === approved.pick
+        : 'part' in approved && target.part === approved.part)
+    ));
+    const result = resolveMatte(layer.where, layer.protect, atlas, 'working', { intent, goal, confirmedQuery });
+    const grounding = result.grounding;
+    if (result.reliable && grounding?.status === 'resolved-on-device') {
+      return { ...layer, where: replaceGroundingRef(layer.where, grounding.resolvedRef) };
     }
-    return Object.freeze(updated);
+    if (result.reliable) return layer;
+    const candidates = grounding?.candidates.flatMap(candidate => candidate.pick !== undefined
+      && atlas.isReliable({ pick: candidate.pick }) ? [{ pick: candidate.pick, label: candidate.label, box: candidate.box }] : []) ?? [];
+    if (grounding?.status === 'ambiguous' && candidates.length > 1) {
+      ambiguous.push({ layerId: layer.id, noun: intent ?? 'target part', candidates });
+    }
+    skippedLayerIds.push(layer.id);
+    const unresolved = [layer.where, ...(layer.protect ? [layer.protect] : [])]
+      .flatMap(collectMatteRefs).some(ref => !atlas.isReliable(ref));
+    doubts.push(groundingDoubt(layer.id, grounding?.reason ?? (unresolved
+      ? 'I couldn’t confirm the target or an area that needs to stay unchanged.'
+      : 'I couldn’t confirm the area for this edit.')));
+    return layer;
   };
-
-  const nextPre = inspectList(program.pre);
-  const nextPost = inspectList(program.post);
-  const nextProgram = rewrittenOnDeviceCount > 0
-    ? Object.freeze({ ...program, pre: nextPre, post: nextPost })
-    : program;
-
-  return Object.freeze({
-    program: nextProgram,
-    ambiguous,
-    skippedLayerIds: Object.freeze(skippedLayerIds),
-    doubts: Object.freeze(doubts),
-    rewrittenOnDeviceCount,
-  });
-}
-
-/** Rewrites one layer's primary `where` leaf reference to `{ pick }` after batched Review/Ask confirmation. */
-export function applyLayerPickConfirmation(program: LayerProgram, layerId: string, selectedPick: number): LayerProgram {
-  const rewrite = (layers: readonly Layer[]) => Object.freeze(
-    layers.map(layer => layer.id === layerId
-      ? Object.freeze({ ...layer, where: replaceLayerPrimaryRef(layer.where, Object.freeze({ pick: selectedPick })) })
-      : layer),
-  );
-  return Object.freeze({
-    ...program,
-    pre: rewrite(program.pre),
-    post: rewrite(program.post),
-  });
+  const pre = program.pre.map(inspect);
+  const post = program.post.map(inspect);
+  const changed = pre.some((layer, index) => layer !== program.pre[index]) || post.some((layer, index) => layer !== program.post[index]);
+  return { program: changed ? { ...program, pre, post } : program, ambiguous, skippedLayerIds, doubts };
 }

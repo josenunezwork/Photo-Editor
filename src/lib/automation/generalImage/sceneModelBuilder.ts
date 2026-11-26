@@ -1,5 +1,4 @@
 import { buildRegularGridIndex, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, parseGroundingAttributes } from './groundingConfirmation';
-import type { PartAtlasPartMeta, PartGridCell, PartGridIndex } from './layerProgramTypes';
 import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -11,6 +10,9 @@ import { sameFrameSize } from './framing';
 import type {
   MatteGrid,
   PartAtlas,
+  PartAtlasPartMeta,
+  PartGridCell,
+  PartGridIndex,
   PartId,
   PartQuery,
   PartRef,
@@ -660,6 +662,7 @@ class SceneModelImpl implements SceneModel {
       if (name === keepName || part.tier === 0 || part.kind === 'person') continue;
       totalBytes -= part.mask.retainedBytes;
       this.parts.delete(name);
+      if (part.grid) this.queryGrids.delete(part.grid.gridId);
       const evictedPick = this.nameToPick.get(name);
       if (evictedPick !== undefined) {
         this.nameToPick.delete(name);
@@ -1414,11 +1417,7 @@ class SceneModelImpl implements SceneModel {
             const cell = grid?.cells.find(item => item.partId === part.name);
             return this.registerPart(cell && grid ? { ...part, grid: { gridId: grid.gridId, ...cell } } : part);
           };
-          if (grid) {
-            this.queryGrids.set(grid.gridId, grid);
-          } else {
-            this.queryGrids.delete(`grid:${id}`);
-          }
+          this.queryGrids.delete(`grid:${id}`);
           if (decision.status === 'missing') return { status: 'missing', reason: decision.reason };
           if (decision.status === 'ambiguous') {
             const candidates = decision.candidates.map(candidate => registerCandidate(parts.find(part => part.name === candidate.id)!));
@@ -1442,7 +1441,9 @@ class SceneModelImpl implements SceneModel {
           if (grid) {
             for (const part of parts) registerCandidate(part);
           }
-          return { status: 'resolved', parts: [this.registerPart(cell && grid ? { ...bound, grid: { gridId: grid.gridId, ...cell } } : bound)] };
+          const resolved = this.registerPart(cell && grid ? { ...bound, grid: { gridId: grid.gridId, ...cell } } : bound);
+          if (grid && grid.cells.every(item => this.parts.has(item.partId))) this.queryGrids.set(grid.gridId, grid);
+          return { status: 'resolved', parts: [resolved] };
         };
 
         const scopedPart = (part: ScenePart): ScenePart | null => {

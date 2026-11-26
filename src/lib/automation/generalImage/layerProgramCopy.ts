@@ -8,6 +8,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   lookExplanation: 'An advisory check flagged something worth inspecting. Keep this draft as it is or choose a fix below.',
   repairDoubtAction: 'Try fixing this',
   verdictPartial: 'Best draft so far',
+  verdictNoDraft: 'Couldn’t finish',
   verdictChecking: 'Checking the draft…',
   doubtsHeading: 'Worth checking',
   intentDone: 'Done',

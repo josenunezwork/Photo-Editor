@@ -1841,13 +1841,16 @@ function normalizeModelProposalEnvelope(raw: Record<string, unknown>): Record<st
   return withoutNullRadius(targeted);
 }
 
-function modelProposal(value: unknown, role: GeneralImageModelRequest['role'], preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageProposal {
+function modelProposal(value: unknown, request: GeneralImageModelRequest): GeneralImageProposal {
+  const { role, layerProgram } = request;
+  const preparedReferenceCapability = role === 'planner' ? request.methodPreparedReference : undefined;
+  const supportSetCapability = role === 'planner' ? request.methodSupportSet : undefined;
   if (!isRecord(value) || !isRecord(value.proposal)) throw new GeneralImageModelTurnError('invalid-json');
   const raw = value.proposal;
   // The strict model envelope requires every field. Null is the closed-envelope spelling of omitted optional fields.
   const normalized = normalizeModelProposalEnvelope(raw);
   if (parseGeneralImageProposal(normalized, preparedReferenceCapability, supportSetCapability) === null || role === 'critic' && isRecord(normalized) && normalized.kind === 'inspect' && Array.isArray(normalized.views) && normalized.views.length > GENERAL_IMAGE_LIMITS.maxInspectionViews) throw new GeneralImageModelTurnError('invalid-proposal', null, `${typeof raw.kind === 'string' && /^[a-z-]{1,40}$/.test(raw.kind) ? raw.kind : 'unknown-kind'} proposal does not parse`);
-  const proposal = parseGeneralImageProposalForRole(normalized, role, preparedReferenceCapability, supportSetCapability);
+  const proposal = parseGeneralImageProposalForRole(normalized, role, preparedReferenceCapability, supportSetCapability, layerProgram);
   if (proposal === null) throw new GeneralImageModelTurnError('wrong-role');
   return proposal;
 }
@@ -2085,11 +2088,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const overlayHint = hasNumberedOverlay
       ? ' The attached scene-numbered-parts overlay draws numbered badges matching scene.parts[].pick.'
       : '';
-    const gridHint = lp.scene.grids && lp.scene.grids.length > 0
-      ? ` Detected regular grids (${lp.scene.grids.map(g => `${g.rows}x${g.cols} ${g.kind}`).join(', ')}) are indexed 1-based by row/column in the atlas; state row/column or ordinal directly in find.noun so the device resolves the exact cell by arithmetic.`
-      : '';
-    const reviewGroundingHint = lp.mode === 'review' && lp.review?.groundingQuestions?.length
-      ? `\nAlso confirm the batched numbered-overlay grounding question(s) in groundingPicks using the attached scene-numbered-parts overlay: set confirmed=true when currentPick is the requested part, or set selectedPick to the exact candidate pick number (or null if none match).`
+    const reviewGroundingHint = lp.review?.groundingQuestions?.length
+      ? '\nFor each grounding question choose the numbered candidate that matches the requested part in the scene-numbered-parts overlay. Return its queryId and selectedPick, or null when the match is uncertain. The numbered candidates are the only choices. Review any rendered edits separately.'
       : '';
     const startingProgramHint = lp.startingProgram
       ? ' A proven near-match startingProgram from program memory is already bound to this photo’s parts. Return a minimal layer-program-diff, retain unchanged layers, and set keepReframe true when geometry stays the same. If the starting program does not fit, use the diff to remove its layers and supply replacements.'
@@ -2104,7 +2104,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           ? 'Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence. Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. Choose a distinct approach not listed in triedRungs or refusedRungs (refined matte/query, different on-device source, small touch-up layer with over set to the target layer id, or generative source only when offered). Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true if the current draft is still worth keeping.'
           : lp.mode === 'diff'
             ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. Ask a question only if the direction is ambiguous.'
-            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid.${overlayHint}${gridHint} Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 strictly as a detector seed; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Prefer non-destructive adjust nodes for tone/colour and deterministic on-device Sources (fill, op, inpaint, asset) before generative Sources.${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
+            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 strictly as a detector seed; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Prefer non-destructive adjust nodes for tone/colour and deterministic on-device Sources (fill, op, inpaint, asset) before generative Sources.${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
     const metadata = lp.mode === 'review'
       ? {
           mode: lp.mode,
@@ -2268,7 +2268,7 @@ const notAllowed = (proposal: GeneralImageProposal) => new GeneralImageModelTurn
 export function validateGeneralImageModelProposal(value: unknown, request: GeneralImageModelRequest): GeneralImageProposal {
   continuationReviewContext(request);
   const reviewed = request.role === 'critic' ? projectSourceComparison(value, request) : value;
-  const proposal = modelProposal(reviewed, request.role, request.role === 'planner' ? request.methodPreparedReference : undefined, request.role === 'planner' ? request.methodSupportSet : undefined);
+  const proposal = modelProposal(reviewed, request);
   const operationAllowlist = resolveGeneralImageTypedFamilyAllowlist(request.operationScene?.enabledTypedFamilies);
   if (!generalImageOperationReplyAllowed(proposal, request.operationScene, request.goal, operationAllowlist)) throw notAllowed(proposal);
   if (!generalImageLayerProgramReplyAllowed(proposal, request.layerProgram, request.imageServicesAllowed)) throw notAllowed(proposal);

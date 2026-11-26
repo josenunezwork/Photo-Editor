@@ -22,13 +22,14 @@ const COLOURS = ['red', 'orange', 'yellow', 'tan', 'brown', 'green', 'teal', 'bl
 const COLOUR_TERMS = [...COLOURS, 'grey', 'beige'].join('|');
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 const ORDINAL = `(?:${ORDINALS.join('|')}|[1-9]\\d?(?:st|nd|rd|th)|last)`;
-const TARGET = '(?:mailbox doors?|locker doors?|doors?|lockers?|mailboxes?|compartments?|panes?|drawers?|panels?|bench(?:es)?|cubb(?:y|ies)|bins?|stickers?|badges?|logos?|labels?|handles?|locks?|knobs?|marks?|signs?|products?|people|persons?)';
+const TARGET = '(?:(?:door|drawer|cabinet) handles?|mailbox doors?|locker doors?|doors?|lockers?|mailboxes?|compartments?|panes?|drawers?|panels?|bench(?:es)?|cubb(?:y|ies)|bins?|stickers?|badges?|logos?|labels?|handles?|locks?|knobs?|marks?|signs?|products?|people|persons?)';
 const MODIFIER = `(?:${ORDINAL}|${COLOUR_TERMS}|leftmost|rightmost|topmost|bottommost|left|right|top|bottom|upper|lower|middle|cent(?:er|re)|largest|biggest|smallest|large|small|dark|light|bright|both|one|two|three|four|five|[1-9]\\d?)`;
 const TARGET_PHRASE = new RegExp(`\\b((?:${MODIFIER}[- ]+)*)(${TARGET})\\b([^.!?;,]*)`, 'i');
 
 export function groundingNoun(label: string): string | null {
   const noun = TARGET_PHRASE.exec(label)?.[2]?.toLowerCase();
   if (!noun) return null;
+  if (noun.endsWith(' handles') || noun.endsWith(' handle')) return 'handle';
   if (noun.endsWith(' doors') || noun.endsWith(' door')) return 'door';
   if (noun === 'people' || noun === 'persons') return 'person';
   if (noun === 'cubbies') return 'cubby';
@@ -538,7 +539,7 @@ export function confirmGroundingCandidates(
     return { status: 'resolved', selected: pool };
   }
   const score = (candidate: GroundingCandidateInput) => (candidate.nearIoU ?? 0) + (candidate.nearOverlap ?? 0);
-  if (hasNear && !hasGroundingAttributes(attributes)) {
+  if (hasNear) {
     pool.sort((a, b) => score(b) - score(a));
     if (count === 1 && score(pool[0]!) >= 0.55 && score(pool[0]!) - score(pool[1]!) > 0.25) {
       return { status: 'resolved', selected: pool.slice(0, 1) };

@@ -58,6 +58,7 @@ import { UPSCALE_MODEL_SCALE } from './upscale';
 // ── 1. Wire constants, parameter rules, and types ───────────────────────────
 /** Feature header advertised on `/v1/status` by workers that support the LayerProgram contract. */
 export const GENERAL_IMAGE_LAYER_PROGRAM_HEADER = 'X-Gimpshop-Layer-Program' as const;
+export const GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID = 'scene-numbered-parts' as const;
 export const GENERAL_IMAGE_LAYER_PROGRAM_FEATURE = 'layer-program-v1' as const;
 export const GENERAL_IMAGE_LAYER_RANK_HEADER = 'X-Gimpshop-Layer-Candidate-Ranking' as const;
 export const GENERAL_IMAGE_LAYER_RANK_FEATURE = 'layer-candidate-ranking-v1' as const;
@@ -82,6 +83,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_LIMITS = /*#__PURE__*/ Object.freeze({
   maxSceneParts: 32,
   maxQualifiedMethods: 2,
   maxPointCandidates: 8,
+  maxGroundingQuestions: 4,
   maxRefusedRungs: 32,
   // One review carries bounded intent, open checks for every layer, and the native crop index.
   maxReviewInstructionChars: 20_000,
@@ -194,21 +196,6 @@ export const LAYER_PROGRAM_ADJUST_PARAM_RULES: Readonly<Record<LayerProgramAdjus
   'invert-perceptual': Object.freeze({}),
 });
 
-export interface LayerProgramWirePartGrid {
-  readonly row: number;
-  readonly col: number;
-  readonly rows: number;
-  readonly cols: number;
-}
-
-export interface LayerProgramWireGridSummary {
-  readonly gridId: string;
-  readonly kind: string;
-  readonly rows: number;
-  readonly cols: number;
-  readonly cellCount: number;
-}
-
 export interface LayerProgramWirePart {
   readonly pick?: number;
   readonly id: PartId;
@@ -217,7 +204,6 @@ export interface LayerProgramWirePart {
   readonly box: NormRect;
   readonly reliable: boolean;
   readonly surfaceKind?: string;
-  readonly grid?: LayerProgramWirePartGrid;
 }
 
 export interface LayerProgramWireQualifiedMethod {
@@ -244,7 +230,6 @@ export interface LayerProgramWireScene {
   readonly inpaintLamaAvailable?: true;
   readonly generativeEditAvailable?: true;
   readonly parts: readonly LayerProgramWirePart[];
-  readonly grids?: readonly LayerProgramWireGridSummary[];
   readonly qualifiedMethods?: readonly LayerProgramWireQualifiedMethod[];
 }
 
@@ -843,20 +828,12 @@ export function parseLayerProgram(value: unknown): LayerProgram | null {
   });
 }
 
-function parseWirePartGrid(value: unknown): LayerProgramWirePartGrid | null {
-  const g = readExactDataRecord(value, { required: ['row', 'col', 'rows', 'cols'] });
-  if (!g || !safeInt(g.row, 1, 32) || !safeInt(g.col, 1, 32)
-    || !safeInt(g.rows, 1, 32) || !safeInt(g.cols, 1, 32)
-    || g.row > g.rows || g.col > g.cols) return null;
-  return Object.freeze({ row: g.row, col: g.col, rows: g.rows, cols: g.cols });
-}
-
 function parseWireScene(value: unknown): LayerProgramWireScene | null {
   const v = readExactDataRecord(value, {
     required: ['native', 'working', 'backdrop', 'subject', 'tilt', 'corners', 'logoReference', 'upscale', 'parts'],
     optional: [
       'hasUserMask', 'markRemoval', 'localSkills', 'localSkillSegmentation', 'semanticSegmentation',
-      'inpaintDonorAvailable', 'inpaintLamaAvailable', 'generativeEditAvailable', 'grids', 'qualifiedMethods',
+      'inpaintDonorAvailable', 'inpaintLamaAvailable', 'generativeEditAvailable', 'qualifiedMethods',
     ],
   });
   if (!v) return null;
@@ -884,14 +861,12 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
   const seenPicks = new Set<number>();
   const parts: LayerProgramWirePart[] = [];
   for (const item of rawParts) {
-    const p = readExactDataRecord(item, { required: ['id', 'kind', 'label', 'box', 'reliable'], optional: ['pick', 'surfaceKind', 'grid'] });
+    const p = readExactDataRecord(item, { required: ['id', 'kind', 'label', 'box', 'reliable'], optional: ['pick', 'surfaceKind'] });
     const box = p ? parseNormRect(p.box) : null;
     if (!p || !safeId(p.id) || seenIds.has(p.id) || !nonEmptyText(p.kind, 48) || !nonEmptyText(p.label, 120)
       || !box || typeof p.reliable !== 'boolean') return null;
     if (p.pick !== undefined && (!safeInt(p.pick, 1, LIMIT.maxSceneParts) || seenPicks.has(p.pick))) return null;
     if (p.surfaceKind !== undefined && !nonEmptyText(p.surfaceKind, 48)) return null;
-    const grid = p.grid === undefined ? undefined : parseWirePartGrid(p.grid);
-    if (p.grid !== undefined && !grid) return null;
     seenIds.add(p.id);
     if (typeof p.pick === 'number') seenPicks.add(p.pick);
     parts.push(Object.freeze({
@@ -902,28 +877,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
       box,
       reliable: p.reliable,
       ...(typeof p.surfaceKind === 'string' ? { surfaceKind: p.surfaceKind } : {}),
-      ...(grid ? { grid } : {}),
     }));
-  }
-
-  let grids: readonly LayerProgramWireGridSummary[] | undefined;
-  if (v.grids !== undefined) {
-    const rawGrids = readDenseDataArray(v.grids, 8);
-    if (!rawGrids) return null;
-    const parsedGrids: LayerProgramWireGridSummary[] = [];
-    for (const item of rawGrids) {
-      const g = readExactDataRecord(item, { required: ['gridId', 'kind', 'rows', 'cols', 'cellCount'] });
-      if (!g || !safeId(g.gridId) || !nonEmptyText(g.kind, 48)
-        || !safeInt(g.rows, 1, 32) || !safeInt(g.cols, 1, 32) || !safeInt(g.cellCount, 2, 128)) return null;
-      parsedGrids.push(Object.freeze({
-        gridId: g.gridId,
-        kind: g.kind,
-        rows: g.rows,
-        cols: g.cols,
-        cellCount: g.cellCount,
-      }));
-    }
-    grids = Object.freeze(parsedGrids);
   }
 
   let qualifiedMethods: readonly LayerProgramWireQualifiedMethod[] | undefined;
@@ -957,7 +911,6 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
     ...(v.inpaintLamaAvailable ? { inpaintLamaAvailable: true as const } : {}),
     ...(v.generativeEditAvailable ? { generativeEditAvailable: true as const } : {}),
     parts: Object.freeze(parts),
-    ...(grids ? { grids } : {}),
     ...(qualifiedMethods ? { qualifiedMethods } : {}),
   });
 }
@@ -1062,37 +1015,26 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
     )) return null;
     let groundingQuestions: readonly ReviewGroundingQuestion[] | undefined;
     if (rv.groundingQuestions !== undefined) {
-      const rawQuestions = readDenseDataArray(rv.groundingQuestions, 4);
-      if (!rawQuestions || rawQuestions.length === 0) return null;
-      const parsedQuestions: ReviewGroundingQuestion[] = [];
-      for (const qItem of rawQuestions) {
-        const q = readExactDataRecord(qItem, {
-          required: ['queryId', 'layerId', 'noun', 'reason', 'currentPick', 'candidates'],
-        });
-        const rawCands = q ? readDenseDataArray(q.candidates, LIMIT.maxPointCandidates) : null;
-        if (!q || !safeId(q.queryId) || !safeId(q.layerId) || !nonEmptyText(q.noun, LIMIT.maxNounChars)
-          || !nonEmptyText(q.reason, LIMIT.maxReasonChars)
-          || (q.currentPick !== null && !safeInt(q.currentPick, 1, LIMIT.maxSceneParts))
-          || !rawCands || rawCands.length < 1) return null;
-        const cands: ReviewGroundingQuestion['candidates'][number][] = [];
-        for (const cItem of rawCands) {
-          const c = readExactDataRecord(cItem, { required: ['pick', 'label', 'box'], optional: ['grid'] });
-          const cBox = c ? parseNormRect(c.box) : null;
-          const cGrid = c?.grid === undefined ? undefined : parseWirePartGrid(c.grid);
-          if (!c || !safeInt(c.pick, 1, LIMIT.maxSceneParts) || !nonEmptyText(c.label, 120) || !cBox
-            || (c.grid !== undefined && !cGrid)) return null;
-          cands.push(Object.freeze({ pick: c.pick, label: c.label, box: cBox, ...(cGrid ? { grid: cGrid } : {}) }));
+      const raw = readDenseDataArray(rv.groundingQuestions, LIMIT.maxGroundingQuestions);
+      if (mode !== 'review' || labels || !raw?.length) return null;
+      const questions: ReviewGroundingQuestion[] = [];
+      for (const item of raw) {
+        const q = readExactDataRecord(item, { required: ['queryId', 'layerId', 'noun', 'candidates'] });
+        const rawCandidates = q && readDenseDataArray(q.candidates, LIMIT.maxPointCandidates);
+        if (!q || !safeId(q.queryId) || !safeId(q.layerId) || !rawIds.includes(q.layerId)
+          || !nonEmptyText(q.noun, LIMIT.maxReasonChars) || !rawCandidates || rawCandidates.length < 2
+          || questions.some(question => question.queryId === q.queryId)) return null;
+        const candidates: LayerProgramPointCandidate[] = [];
+        for (const item of rawCandidates) {
+          const candidate = readExactDataRecord(item, { required: ['pick', 'label', 'box'] });
+          const box = candidate && parseNormRect(candidate.box);
+          if (!candidate || !safeInt(candidate.pick, 1, LIMIT.maxSceneParts) || !nonEmptyText(candidate.label, 120)
+            || !box || candidates.some(part => part.pick === candidate.pick)) return null;
+          candidates.push({ pick: candidate.pick, label: candidate.label, box });
         }
-        parsedQuestions.push(Object.freeze({
-          queryId: q.queryId,
-          layerId: q.layerId,
-          noun: q.noun,
-          reason: q.reason,
-          currentPick: q.currentPick,
-          candidates: Object.freeze(cands),
-        }));
+        questions.push({ queryId: q.queryId, layerId: q.layerId, noun: q.noun, candidates });
       }
-      groundingQuestions = Object.freeze(parsedQuestions);
+      groundingQuestions = questions;
     }
     review = Object.freeze({
       instructions: rv.instructions,
@@ -1208,25 +1150,17 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
       if (!findings) return null;
       let groundingPicks: readonly ReviewGroundingPick[] | undefined;
       if (v.groundingPicks !== undefined) {
-        const rawPicks = readDenseDataArray(v.groundingPicks, 4);
-        if (!rawPicks) return null;
-        const parsedPicks: ReviewGroundingPick[] = [];
-        for (const pItem of rawPicks) {
-          const gp = readExactDataRecord(pItem, {
-            required: ['queryId', 'selectedPick', 'confirmed'],
-            optional: ['reason'],
-          });
-          if (!gp || !safeId(gp.queryId) || typeof gp.confirmed !== 'boolean') return null;
-          if (gp.selectedPick !== null && !safeInt(gp.selectedPick, 1, LIMIT.maxSceneParts)) return null;
-          if (gp.reason !== undefined && gp.reason !== null && !nonEmptyText(gp.reason, LIMIT.maxReasonChars)) return null;
-          parsedPicks.push(Object.freeze({
-            queryId: gp.queryId,
-            selectedPick: gp.selectedPick,
-            confirmed: gp.confirmed,
-            ...(typeof gp.reason === 'string' ? { reason: gp.reason } : {}),
-          }));
+        const raw = readDenseDataArray(v.groundingPicks, LIMIT.maxGroundingQuestions);
+        if (!raw) return null;
+        const picks: ReviewGroundingPick[] = [];
+        for (const item of raw) {
+          const choice = readExactDataRecord(item, { required: ['queryId', 'selectedPick'] });
+          if (!choice || !safeId(choice.queryId)
+            || (choice.selectedPick !== null && !safeInt(choice.selectedPick, 1, LIMIT.maxSceneParts))
+            || picks.some(pick => pick.queryId === choice.queryId)) return null;
+          picks.push({ queryId: choice.queryId, selectedPick: choice.selectedPick });
         }
-        groundingPicks = Object.freeze(parsedPicks);
+        groundingPicks = picks;
       }
       return Object.freeze({
         kind: 'layer-program-review' as const,
@@ -1961,19 +1895,16 @@ export function generalImageLayerProgramSchema(
       const allowedPicks = [...new Set(groundingQuestions.flatMap(q => q.candidates.map(c => c.pick)))];
       reviewProps.groundingPicks = {
         type: 'array',
-        minItems: 1,
         maxItems: groundingQuestions.length,
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['queryId', 'selectedPick', 'confirmed'],
+          required: ['queryId', 'selectedPick'],
           properties: {
             queryId: { type: 'string', enum: queryIds },
             selectedPick: allowedPicks.length > 0
               ? { anyOf: [{ type: 'null' }, { type: 'integer', enum: allowedPicks }] }
               : { type: 'null' },
-            confirmed: { type: 'boolean' },
-            reason: { type: 'string' },
           },
         },
       };

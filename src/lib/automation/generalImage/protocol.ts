@@ -6,7 +6,7 @@ import {
 } from './boundedVerification';
 import { GENERAL_IMAGE_CONTINUATION_ACTIONS, GENERAL_IMAGE_CONTINUATION_BASES, isGeneralImageContinuationAction, isGeneralImageContinuationBase, type GeneralImageContinuationAdmission } from './continuationAdmission';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, parseGeneralImageOperationPlanReply, parseGeneralImageOperationScene } from './operationRegistry';
-import { parseGeneralImageLayerProgramContext, parseGeneralImageLayerProgramReply } from './layerProgramContract';
+import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID, parseGeneralImageLayerProgramContext, parseGeneralImageLayerProgramReply, type GeneralImageLayerProgramContext } from './layerProgramContract';
 import { parseGeneralImageFrameTransform, sameFrameSize } from './framing';
 import { parseGeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
@@ -353,12 +353,12 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
     default: return null;
   }
 }
-export function parseGeneralImageProposalForRole(value: unknown, role: GeneralImageModelRequest['role'], preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageProposal | null {
+export function parseGeneralImageProposalForRole(value: unknown, role: GeneralImageModelRequest['role'], preparedReferenceCapability?: unknown, supportSetCapability?: unknown, layerProgram?: GeneralImageLayerProgramContext): GeneralImageProposal | null {
   const proposal = parseGeneralImageProposal(value, preparedReferenceCapability, supportSetCapability);
   const isCriticProposal = proposal !== null && (
     proposal.kind === 'critique'
     || proposal.kind === 'verification'
-    || proposal.kind === 'layer-program-review'
+    || (proposal.kind === 'layer-program-review' && !layerProgram?.review?.groundingQuestions?.length)
     || proposal.kind === 'layer-program-rank'
   );
   if (
@@ -627,9 +627,13 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   const operationScene = v.operationScene === undefined ? null : parseGeneralImageOperationScene(v.operationScene);
   const layerProgram = v.layerProgram === undefined ? null : parseGeneralImageLayerProgramContext(v.layerProgram);
   if (v.layerProgram !== undefined && (!layerProgram
-    || (layerProgram.mode === 'review' ? v.role !== 'critic' : v.role !== 'planner')
+    || (layerProgram.mode === 'review' && !layerProgram.review?.groundingQuestions ? v.role !== 'critic' : v.role !== 'planner')
     || v.operationScene !== undefined
     || v.planRequired === true || v.collectionBinding !== undefined)) return null;
+  if (layerProgram?.review?.groundingQuestions && (
+    v.shareEvidence !== true || !previews.some(item => item?.assetId === GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID
+      && item.role === 'source' && item.crop === undefined)
+  )) return null;
   if (layerProgram?.review?.candidateLabels && (
     v.shareEvidence !== true || previews.length !== 1 || previews[0]?.assetId !== CANDIDATE_CONTACT_SHEET_ID
     || previews[0].role !== 'candidate' || previews[0].crop !== undefined
