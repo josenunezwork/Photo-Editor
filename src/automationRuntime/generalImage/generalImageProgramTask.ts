@@ -132,8 +132,15 @@ export interface GeneralImageProgramSession {
   sceneModel: SceneModel | null;
   steerEpoch: number;
   pendingSteerDirection: string | null;
+  localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
+}
+
+export interface GeneralImageFrameHandoff {
+  readonly program: LayerProgram;
+  readonly frame: GeneralImageRetainedFrame;
+  readonly direction: string;
 }
 
 interface ProgramTaskPorts<RequestToken> {
@@ -208,7 +215,7 @@ export function createGeneralImageProgramTask<RequestToken>(
   options: GeneralImageTaskControllerOptions,
   ports: ProgramTaskPorts<RequestToken>,
 ) {
-  return async function runLayerProgram(runEpoch: number): Promise<void> {
+  return async function runLayerProgram(runEpoch: number, localFrame?: GeneralImageFrameHandoff): Promise<void> {
     const captured = ports.input();
     const status = ports.status();
     if (!captured || !status) return;
@@ -610,9 +617,17 @@ export function createGeneralImageProgramTask<RequestToken>(
         };
         ports.saveSession(session);
       }
+      if (localFrame) {
+        session.localFrame = localFrame;
+        session.program = localFrame.program;
+        session.steerEpoch = revision;
+        session.pendingSteerDirection = localFrame.direction;
+      }
     }
 
     const activeSession = session;
+    const retainedReframe = (reframe: NonNullable<LayerProgram['reframe']>) =>
+      reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
     const flowEpoch = activeSession.steerEpoch;
     const steerDirection = activeSession.pendingSteerDirection;
     activeSession.pendingSteerDirection = null;
@@ -1168,6 +1183,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
         runSource: runSourceFn,
         userPermissionMask,
+        retainedReframe,
         signal: steerAbort.signal,
         isSteerEpochCurrent: ep => !ports.disposed() && activeSession.steerEpoch === ep,
       });
@@ -1229,6 +1245,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService(),
         userPermissionMask,
+        retainedReframe,
         hasImageServiceCapacity: canUseImageService,
         waitBeforeReview: () => ports.waitBeforeReview(runEpoch, current),
         personMask: resolveSessionPersonMask(),

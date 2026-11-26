@@ -163,6 +163,81 @@ function connect(baseUrl: string) {
 }
 
 describe('worker HTTP LayerProgram contract', () => {
+  it('edits an unkept local frame through the worker and continues from its kept dimensions', async () => {
+    const { baseUrl, propose } = await startService(async turn => {
+      const lp = turn.layerProgram!;
+      const pick = lp.scene.parts.find(part => part.kind === 'product')?.pick ?? lp.scene.parts[0]!.pick!;
+      const layer = { id: 'tone', kind: 'adjust' as const, where: { pick }, node: { type: 'exposure' as const, params: { exposure: 0.3 } } };
+      const intent = [{ id: 'int-tone', say: 'Brighten the product.', layerId: layer.id }];
+      expect(turn.imageServicesAllowed).toBe(false);
+      if (lp.mode === 'diff') {
+        expect(lp.currentProgram?.reframe).toMatchObject({ width: 240, height: 200 });
+        return generalImageTestTurn(turn, {
+          kind: 'layer-program-diff', intent, queries: [], removeLayerIds: [],
+          keepReframe: true, reframe: null, upsertPre: [], upsertPost: [layer], summary: 'Brighten inside the current frame.',
+        });
+      }
+      if (lp.mode === 'review') {
+        return generalImageTestTurn(turn, { kind: 'layer-program-review', findings: [], summary: 'Reviewed.' });
+      }
+      expect(lp.mode).toBe('plan');
+      expect(lp.scene.working).toEqual({ width: 240, height: 200 });
+      return generalImageTestTurn(turn, {
+        kind: 'layer-program-plan', intent, queries: [], pre: [layer], post: [], reframe: null, summary: 'Brighten the kept photo.',
+      });
+    });
+    const size = { width: 260, height: 180 };
+    const photo = new Uint8Array(size.width * size.height * 4);
+    for (let y = 0; y < size.height; y += 1) {
+      for (let x = 0; x < size.width; x += 1) {
+        photo.set(x >= 50 && x < 125 && y >= 30 && y < 150 ? [40, 65, 110, 255] : [208, 212, 220, 255], (y * size.width + x) * 4);
+      }
+    }
+    const host = createLargeDocumentHost(size.width, size.height, photo);
+    const capture = (await host.port.capture(new AbortController().signal))!;
+    let keptCapture: typeof capture | null = null;
+    const controller = createGeneralImageTaskController(connect(baseUrl), {
+      ...host.port,
+      capture: async () => keptCapture,
+      publish: async (input, mutation) => {
+        const result = await host.port.publish(input, mutation);
+        if (result.status === 'published') {
+          keptCapture = {
+            binding: result.binding, sourceKey: result.sourceKey,
+            asset: { id: 'source', name: 'Kept photo', role: 'source', ...input.pixels },
+          };
+        }
+        return result;
+      },
+    });
+    try {
+      await controller.start({
+        goal: 'Center the product. Resize to 240 × 200 px with 20 px margins.',
+        assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
+        sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      });
+      expect(propose).not.toHaveBeenCalled();
+      const initial = controller.getSnapshot().candidates.at(-1)!;
+      expect(initial.pixels).toMatchObject({ width: 240, height: 200 });
+      await controller.correct('Brighten the product.');
+      const steered = controller.getSnapshot();
+      expect(steered.phase, steered.summary || steered.error || '').toBe('ready');
+      expect(steered.layerProgram?.post.map(layer => layer.id)).toEqual(['tone']);
+      expect(steered.candidates.at(-1)?.frame).toEqual(initial.frame);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect((await controller.keep()).status).toBe('published');
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      expect(controller.getSnapshot().canContinue).toBe(true);
+      await controller.continueAssignment('Brighten it a little more.');
+      expect(controller.getSnapshot()).toMatchObject({ step: 2, phase: 'ready', source: { width: 240, height: 200 } });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    } finally {
+      controller.dispose();
+      vi.unstubAllGlobals();
+      useEditorStore.getState().setDocument(null);
+      useEditorStore.setState({ resourceBridge: null });
+    }
+  });
   it.each([
     { shape: 'patch-only', width: 4000, height: 3000 },
     { shape: 'adjust then patch', width: 4608, height: 3456 },

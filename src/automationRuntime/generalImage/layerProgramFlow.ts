@@ -38,6 +38,7 @@ import {
   reframeLayerProgramPermission,
   type LayerProgramExecutionResult,
   type LayerProgramPartialListener,
+  type LayerProgramRunnerDeps,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import {
   DEFAULT_MATTE_BAND_PX,
@@ -151,6 +152,7 @@ export interface LayerProgramFlowInput {
   readonly imageServicesAllowed: boolean;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
+  readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
   readonly personMask?: Uint8Array | null;
   /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
   readonly resolvePersonMask?: () => Uint8Array | null;
@@ -973,6 +975,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           resolveMatte,
           runSource,
           userPermissionMask,
+          retainedReframe: input.retainedReframe,
           onPartialPreview,
           signal,
           isSteerEpochCurrent,

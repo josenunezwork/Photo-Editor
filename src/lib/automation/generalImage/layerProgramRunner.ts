@@ -117,6 +117,7 @@ export interface LayerProgramRunnerDeps {
     source: Raster,
     reframe: ReframeSpec,
   ) => Promise<Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>>;
+  readonly retainedReframe?: (reframe: ReframeSpec) => GeneralImageRetainedFrame | undefined;
   /** Optional post-reframe atlas when `program.reframe !== null` and `program.post.length > 0`. */
   readonly postAtlas?: PartAtlas | ((reframed: Raster, target: RenderTarget) => PartAtlas);
   /** Device matte evaluator (`L1` production implementation or test double). */
@@ -839,12 +840,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     }
     const preReframe = current;
     preReframeRaster = Object.freeze({ width: preReframe.width, height: preReframe.height, data: preReframe.data.slice() });
-    const subjectMatte = !input.executeReframe && program.reframe.kind === 'frame' && program.reframe.subject
+    const retained = input.retainedReframe?.(program.reframe);
+    const subjectMatte = !retained && !input.executeReframe && program.reframe.kind === 'frame' && program.reframe.subject
       ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
       : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
     const reframeHash = computeReframeHash(program.reframe, subjectMatteDigest, target);
-    const cachedReframe = input.executeReframe ? undefined : cache.get(parentDigest, reframeHash);
+    const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
       reframeFromCache = true;
       cacheHits += 1;
@@ -854,11 +856,18 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       parentDigest = await computeRasterDigest(current);
     } else {
       cacheMisses += 1;
-      const reframed = input.executeReframe
-        ? await input.executeReframe(preReframe, program.reframe)
-        : applyLayerReframe(preReframe, program.reframe, subjectMatte, target);
+      let reframed: Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>;
+      if (retained) {
+        const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
+        const output = target === 'preview' ? retained.transform.output : retained.requestedSize ?? retained.transform.output;
+        reframed = { raster: renderRetainedOperationFrame(preReframe, output, retained), frame: retained };
+      } else {
+        reframed = input.executeReframe
+          ? await input.executeReframe(preReframe, program.reframe)
+          : applyLayerReframe(preReframe, program.reframe, subjectMatte, target);
+      }
       reframeFrame = reframed.frame;
-      if (!input.executeReframe && !isStale()) cache.set(parentDigest, reframeHash, { raster: reframed.raster });
+      if (!input.executeReframe && !retained && !isStale()) cache.set(parentDigest, reframeHash, { raster: reframed.raster });
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
     }
