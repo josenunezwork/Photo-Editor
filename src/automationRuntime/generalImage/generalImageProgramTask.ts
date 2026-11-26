@@ -934,6 +934,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       // Bill contact-sheet candidate ranking and visual review under the critic role/route so they never eat planner limits.
       const criticRequirements = ports.view().requirements
         .filter(({ id }) => !id.startsWith('method-req-'))
+        .slice(0, GENERAL_IMAGE_LIMITS.maxRequirements)
         .map(({ id, text }) => ({ id, text }));
       const lpRequest: GeneralImageModelRequest = {
         version: GENERAL_IMAGE_PROTOCOL,
@@ -1547,7 +1548,9 @@ export function createGeneralImageProgramTask<RequestToken>(
             userDirections: [...ports.userDirections()],
             remainingExperiments: GENERAL_IMAGE_LIMITS.maxExperiments,
             remainingInspections: 0,
-            requirements: ports.view().requirements.map(({ id, text, status: reqStatus }) => ({ id, text, status: reqStatus })),
+            // The full layer intent rides in the program context. The older ledger field has a separate cap.
+            requirements: ports.view().requirements.slice(0, GENERAL_IMAGE_LIMITS.maxRequirements)
+              .map(({ id, text, status: reqStatus }) => ({ id, text, status: reqStatus })),
             step: ports.view().step,
           };
           return ports.modelTurns.propose(runEpoch, lpRequest);

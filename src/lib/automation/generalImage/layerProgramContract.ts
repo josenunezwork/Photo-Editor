@@ -81,6 +81,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_LIMITS = /*#__PURE__*/ Object.freeze({
   maxQualifiedMethods: 2,
   maxPointCandidates: 8,
   maxRefusedRungs: 32,
+  // One review carries bounded intent, open checks for every layer, and the native crop index.
+  maxReviewInstructionChars: 20_000,
 });
 
 /** Tone-only adjustment subset used when KT5 narrowing is requested. */
@@ -996,7 +998,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
   if (v.review !== undefined) {
     const rv = readExactDataRecord(v.review, { required: ['instructions', 'allowedLayerIds'], optional: ['candidateLabels'] });
     const rawIds = rv ? readDenseDataArray(rv.allowedLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers + 2) : null;
-    if (!rv || !nonEmptyText(rv.instructions, 4000) || !rawIds || !rawIds.every(safeId)) return null;
+    if (!rv || !nonEmptyText(rv.instructions, LIMIT.maxReviewInstructionChars) || !rawIds || !rawIds.every(safeId)) return null;
     const labels = rv.candidateLabels === undefined ? null : readDenseDataArray(rv.candidateLabels, CANDIDATE_LABELS.length);
     if (rv.candidateLabels !== undefined && (
       mode !== 'review' || rawIds.length !== 1 || !labels || labels.length < 2

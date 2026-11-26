@@ -5,6 +5,7 @@ import { createGeneralImageFollowupController, generalImageFollowups } from '@/a
 import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { runRoleProgramPhoto } from '@/lib/automation/generalImage/catalogueLayerRunner';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_FEATURE,
@@ -14,6 +15,9 @@ import {
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
+import { deriveProgramChecks } from '@/lib/automation/generalImage/measuredVerification';
+import { CALIBRATED_PRIMITIVE_CALIBRATION, programLayerKindMap, reviewDraft } from '@/lib/automation/generalImage/reviewContract';
+import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import type { Layer, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
@@ -857,7 +861,7 @@ describe('worker HTTP LayerProgram contract', () => {
     expect(errBody.reason).toBe('invalid-proposal');
   });
 
-  it('drives a $0 on-device repair from a calibrated protected-detail gating doubt on a non-generative inpaint layer', async () => {
+  it('reviews an Ask engine plan and applies the mapped $0 protect-ring repair', async () => {
     const width = 200;
     const height = 200;
     const photo = new Uint8Array(width * height * 4);
@@ -884,7 +888,19 @@ describe('worker HTTP LayerProgram contract', () => {
         const pick = lp.scene.parts.find(part => part.kind === 'product')?.pick ?? lp.scene.parts[0]!.pick!;
         return generalImageTestTurn(turn, {
           kind: 'layer-program-plan',
-          intent: [{ id: 'int-remove', say: 'Remove the red sticker cleanly while keeping the silver handle intact.', layerId: 'remove-sticker' }],
+          intent: [
+            'Remove the red sticker and any residue left around its edges, covering the full footprint with same-photo donor material.',
+            'Keep the original rectangular outline and the straight panel edges, including where the blue cabinet meets the light background.',
+            'Keep the silver handle intact from top to bottom, checking that its edge remains straight and sharply separated from the blue panel.',
+            'Preserve the cabinet’s original blue color outside the sticker area, with the same shading and highlights already present in the source.',
+            'Where the sticker originally sat, match the surrounding panel so that it reads as one continuous surface at normal viewing size.',
+            'Keep the white background unchanged, including along the silhouette and in the open space surrounding the cabinet.',
+            'Check the area by the handle and along the sticker outline at native resolution for blur, abrupt seams, or a trace of the red pigment.',
+            'Keep the original composition, subject proportions, and image dimensions so this result can sit alongside the source photo.',
+            'Keep the existing falloff in brightness across the face of the cabinet, including the slight shading beneath the handle.',
+            'Use the donor material at the scale of the existing paint texture so the repaired area has the same fine grain as the rest.',
+            'Preserve the shape of the cabinet corners and the light around them so the unchanged cabinet remains recognizable.',
+          ].map((say, index) => ({ id: `int-remove-${index}`, say, layerId: 'remove-sticker' })),
           queries: [],
           pre: [{
             id: 'remove-sticker',
@@ -912,7 +928,6 @@ describe('worker HTTP LayerProgram contract', () => {
           });
         }
         reviewCount += 1;
-        // First review flags a calibrated gating `protected-detail` doubt on `patch-inpaint`; after $0 repair, second review passes cleanly.
         return generalImageTestTurn(turn, {
           kind: 'layer-program-review',
           findings: reviewCount === 1
@@ -957,10 +972,19 @@ describe('worker HTTP LayerProgram contract', () => {
       expect(snap.phase, snap.summary || snap.error || '').toBe('ready');
       expect(snap.imageCostMicros).toBe(0);
       expect(imageEdit).not.toHaveBeenCalled();
-      // Calibrated `protected-detail x patch-inpaint` gating doubt MUST have triggered automatic $0 repair and a second review!
-      expect(reviewCount).toBeGreaterThanOrEqual(2);
-      expect(propose.mock.calls.some(([req]) => req.layerProgram?.mode === 'review')).toBe(true);
-      // Nothing changed in document History before Keep; Keep writes 1 History command.
+      expect(reviewCount).toBe(2);
+      const turns = propose.mock.calls.map(([req]) => req);
+      expect(turns.filter(req => req.layerProgram?.mode === 'plan')).toHaveLength(1);
+      expect(turns.filter(req => req.layerProgram?.mode === 'repair')).toHaveLength(0);
+      const reviews = turns.filter(req => req.layerProgram?.mode === 'review' && !req.layerProgram.review?.candidateLabels);
+      expect(reviews[0]?.layerProgram?.review?.instructions.length).toBeGreaterThan(4_000);
+      expect(reviews[0]?.layerProgram?.review?.instructions).toContain('Open checks:');
+      expect(reviews[0]?.layerProgram?.review?.instructions).toContain('[remove-sticker / protected-detail]');
+      expect(reviews[0]?.layerProgram?.review?.instructions).toContain('Preserve the shape of the cabinet corners');
+      expect(snap.layerProgram?.attempts).toEqual(expect.arrayContaining([
+        expect.objectContaining({ layerId: 'remove-sticker', rung: 'host:adjust-matte:protect-ring', costMicros: 0 }),
+      ]));
+      expect(snap.layerProgramVerdict).toEqual({ state: 'clean', doubts: [] });
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       expect((await controller.keep()).status).toBe('published');
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
@@ -969,6 +993,93 @@ describe('worker HTTP LayerProgram contract', () => {
       vi.unstubAllGlobals();
       useEditorStore.getState().setDocument(null);
       useEditorStore.setState({ resourceBridge: null });
+    }
+  });
+
+  it('reviews the rendered role-bound catalogue frame without turning a source flaw into a doubt', async () => {
+    const width = 200;
+    const height = 160;
+    const data = new Uint8Array(width * height * 4);
+    const subjectMask = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const product = x >= 45 && x < 145 && y >= 20 && y < 140;
+        const scratch = product && x === 70 && y >= 43 && y < 69;
+        subjectMask[y * width + x] = product ? 255 : 0;
+        data.set(scratch ? [160, 165, 170, 255] : product ? [52, 108, 162, 255] : [255, 255, 255, 255],
+          (y * width + x) * 4);
+      }
+    }
+    const source = { width, height, data };
+    const template = buildCatalogueFramingRoleProgram({
+      name: 'Catalogue frame', width: 220, height: 220, margin: 0.08, background: [255, 255, 255],
+      removeCornerMarks: false, shadow: 'remove',
+    });
+    const rendered = await runRoleProgramPhoto({ photoId: 'cabinet.png', template, source, subjectMask });
+    expect(rendered.raster).toMatchObject({ width: 220, height: 220 });
+    expect(rendered.verdict).toEqual({ state: 'clean', doubts: [] });
+    expect(rendered.providerCalls).toBe(0);
+
+    const checks = deriveProgramChecks(rendered.program);
+    const layerIds = [...new Set(checks.map(check => check.layerId))];
+    const frameId = checks.find(check => check.kind === 'margins')!.layerId;
+    const { baseUrl, propose } = await startService(turn => Promise.resolve(generalImageTestTurn(turn, {
+      kind: 'layer-program-review',
+      findings: [{
+        layerId: frameId, primitive: 'protected-detail', about: 'what', result: 'fail',
+        box: { left: 3010, top: 2380, right: 3110, bottom: 4390 },
+        preExisting: true, matchesControl: false, note: 'A scratch is visible on the original panel.',
+      }],
+      summary: 'The original scratch is visible in both photos.',
+    })));
+    const client = connect(baseUrl);
+    try {
+      let transportFailure: unknown;
+      const verdict = await reviewDraft({ before: source, after: rendered.raster, maxEdge: 220 }, [],
+        rendered.program.intent, async payload => {
+          const result = await client.propose({
+            ...baseRequest,
+            assignmentId: 'catalogue-review',
+            assignmentAllowanceMicros: 0,
+            role: 'critic',
+            routing: { route: 'critic', reason: 'critic' },
+            goal: 'Frame the cabinet on a square white background.',
+            requirements: [{ id: 'req-1', text: 'Frame the cabinet on a square white background.' }],
+            remainingExperiments: 0,
+            remainingInspections: 0,
+            assets: [{ id: 'source', role: 'source', name: 'Cabinet', width, height }],
+            layerProgram: {
+              mode: 'review', scene: { ...scene, native: { width, height }, working: { width, height },
+                subject: { x: 45, y: 20, width: 100, height: 120 }, parts: [], corners: [] },
+              refusedRungs: [], review: { allowedLayerIds: layerIds, instructions: payload.instructions },
+            },
+            previews: [
+              renderGeneralImagePreviewFromBytes(width, height, data, 'overview-before', 'source', 220),
+              renderGeneralImagePreviewFromBytes(220, 220, rendered.raster.data, 'overview-after', 'candidate', 220),
+            ],
+          }, new AbortController().signal).catch((error: unknown) => {
+            transportFailure = error;
+            throw error;
+          });
+          if (result.proposal.kind !== 'layer-program-review') throw new Error('Expected a review reply');
+          return { findings: result.proposal.findings };
+        }, {
+          calibration: CALIBRATED_PRIMITIVE_CALIBRATION,
+          checks,
+          layerKinds: programLayerKindMap(rendered.program),
+          measuredDoubts: rendered.verdict.doubts,
+        });
+      expect(transportFailure).toBeUndefined();
+      expect(propose).toHaveBeenCalledTimes(1);
+      const turn = propose.mock.calls[0]![0];
+      expect(turn.layerProgram?.review?.instructions).toContain('The framed subject is cleanly centered');
+      expect(turn.previews).toMatchObject([
+        { role: 'source', width, height },
+        { role: 'candidate', width: 220, height: 220 },
+      ]);
+      expect(verdict).toEqual({ state: 'clean', doubts: [] });
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
