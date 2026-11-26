@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "67eafe4bd7d38a98b187fb38b90f90a4f264c05d",
-  "editorRevision": "67eafe4bd7d38a98b187fb38b90f90a4f264c05d",
+  "qualifiedBase": "9221a7f9c72f49c22284eff1ae68c5d400baa396",
+  "editorRevision": "9221a7f9c72f49c22284eff1ae68c5d400baa396",
   "files": [
     {
       "path": "index.html",
@@ -5426,8 +5426,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/groundingConfirmation.ts",
-      "sha256": "93f10d8951956a7cee57a82346ac84eef2c34a0afec8c82912a60a7e49c97d5d",
-      "bytes": 26839
+      "sha256": "aa0c83f83ed6c9ce45db55b82c8296fb4846fd11cd047987b5b34fc437c40cff",
+      "bytes": 26911
     },
     {
       "path": "src/lib/automation/generalImage/imageProviderRefusal.ts",
@@ -5486,8 +5486,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
-      "sha256": "0a66ad3070732fad18e00f37dc841a845fc2bd967d9ea4096a2841a55a782c65",
-      "bytes": 2416
+      "sha256": "17448acf8f1013a8de1161b998c3fb8fe2d32fcf47d5bac97513b93dc32551df",
+      "bytes": 2508
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
