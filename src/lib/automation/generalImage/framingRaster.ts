@@ -9,12 +9,12 @@ function rotationComponents(rotation: number) {
   return { cos: Math.cos(radians), sin: Math.sin(radians) };
 }
 
-export function planGeneralImageFrame(source: Size, output: Size, operation: GeneralImageFrameOperation, subject: Uint8Array | null): GeneralImageFrameTransform | null {
+export function planGeneralImageFrame(source: Size, output: Size, operation: GeneralImageFrameOperation, subject: Uint8Array | null, native = false): GeneralImageFrameTransform | null {
   if (operation.kind === 'product') {
     const box = subject && alphaBoundingBox(subject, source, 128);
     if (!box) return null;
     const scale = operation.fill * Math.min(output.width / box.width, output.height / box.height);
-    return parseGeneralImageFrameTransform({ source, output, centerX: box.x + box.width / 2, centerY: box.y + box.height / 2, scale, rotation: 0 });
+    return parseGeneralImageFrameTransform({ source, output, centerX: box.x + box.width / 2, centerY: box.y + box.height / 2, scale, rotation: 0 }, native);
   }
   const { cos, sin } = rotationComponents(operation.rotation);
   const spanX = Math.abs(cos) * output.width + Math.abs(sin) * output.height;
@@ -23,7 +23,7 @@ export function planGeneralImageFrame(source: Size, output: Size, operation: Gen
   const halfX = spanX / (2 * scale), halfY = spanY / (2 * scale);
   const centerX = Math.max(halfX, Math.min(source.width - halfX, operation.centerX * source.width));
   const centerY = Math.max(halfY, Math.min(source.height - halfY, operation.centerY * source.height));
-  return parseGeneralImageFrameTransform({ source, output, centerX, centerY, scale, rotation: operation.rotation });
+  return parseGeneralImageFrameTransform({ source, output, centerX, centerY, scale, rotation: operation.rotation }, native);
 }
 
 function inverse(transform: GeneralImageFrameTransform, source: Size, output: Size) {

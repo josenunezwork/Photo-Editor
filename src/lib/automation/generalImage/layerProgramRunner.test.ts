@@ -24,6 +24,8 @@ import type {
   RunSourceFn,
 } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
+import { extractMatteCrop, resolveMatte } from './matteExpr';
+import { runSource } from './sources';
 
 function makePhoto(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -116,6 +118,28 @@ const resolveTestMatte: ResolveMatteFn = (where, protect, atlas) => {
 };
 
 describe('LayerProgram runner, cache, and slider steering', () => {
+  it('retains native framing geometry for a post layer past the working-image limit', async () => {
+    const native = makePhoto(2600, 2000);
+    const program: LayerProgram = {
+      programId: 'native-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [], pre: [],
+      reframe: { kind: 'frame', width: 2700, height: 2000, square: false, margin: 0, marginPixels: null, padding: 'auto' },
+      post: [{ id: 'patch', kind: 'patch', where: { pick: 1 }, source: { fill: [80, 120, 180] }, detail: 'none' }],
+    };
+    const execution = await executeLayerProgram({
+      program, atlas: makeTestAtlas(native, { badge: { x: 40, y: 50, width: 30, height: 30 } }),
+      cache: createLayerRenderCache(), target: 'native-keep', workingSource: native,
+      resolveMatte: (where, protect, atlas, grid) => {
+        const matte = resolveMatte(where, protect, atlas, grid);
+        return { ...matte, ...extractMatteCrop(matte, atlas.nativeSize, matte.roi) };
+      },
+      runSource,
+    });
+    expect(execution.reframeFrame?.transform.output).toEqual({ width: 2700, height: 2000 });
+    const offset = (60 * 2700 + 100) * 4;
+    expect([...execution.raster.data.subarray(offset, offset + 4)]).toEqual([80, 120, 180, 255]);
+    expect(execution.traces[0]?.outsideMatteMaxDelta).toBe(0);
+  });
   const size = { width: 96, height: 72 };
   const source = makePhoto(size.width, size.height);
   const atlas = makeTestAtlas(size, {

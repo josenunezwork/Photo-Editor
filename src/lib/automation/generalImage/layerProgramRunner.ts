@@ -5,7 +5,7 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
-import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
+import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -134,8 +134,8 @@ export interface LayerProgramRunnerDeps {
   readonly isSteerEpochCurrent?: (epoch: number) => boolean;
 }
 
-export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid): PartAtlas {
-  const size = frame.transform.output;
+export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid, size = frame.transform.output): PartAtlas {
+  const inputSize = inputGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
   const warped = new Map<string, Uint8Array | null>();
   return {
     workingSize: size,
@@ -144,7 +144,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
       const key = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
       if (!warped.has(key)) {
         const sourceMask = atlas.getMask(ref, inputGrid);
-        warped.set(key, sourceMask ? warpGeneralImageFrameMask(sourceMask, frame.transform).mask : null);
+        warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, frame.transform, inputSize, size) : null);
       }
       const mask = warped.get(key) ?? null;
       if (!mask || !roi) return mask;
@@ -164,14 +164,10 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
 export function reframeLayerProgramPermission(
   permission: LayerProgramRunnerDeps['userPermissionMask'],
   frame: GeneralImageRetainedFrame,
+  output = frame.transform.output,
 ): LayerProgramRunnerDeps['userPermissionMask'] {
   if (!permission) return null;
-  const { source, output } = frame.transform;
-  if (permission.size.width !== source.width || permission.size.height !== source.height
-    || permission.alpha.length !== source.width * source.height) {
-    throw new Error('The permission mask does not match the framing source.');
-  }
-  return Object.freeze({ alpha: warpGeneralImageFrameMask(permission.alpha, frame.transform).mask, size: output });
+  return Object.freeze({ alpha: warpGeneralImageFrameMaskOnto(permission.alpha, frame.transform, permission.size, output), size: output });
 }
 
 export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
@@ -378,7 +374,7 @@ function planLayerReframeFrame(
       centerY: sourceSize.height / 2,
       scale: Math.min(outputSize.width / sourceSize.width, outputSize.height / sourceSize.height),
       rotation: 0,
-    });
+    }, target === 'native-keep');
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
   if (reframe.kind === 'straighten') {
@@ -394,6 +390,7 @@ function planLayerReframeFrame(
       outputSize,
       { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
       null,
+      target === 'native-keep',
     );
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
@@ -408,7 +405,7 @@ function planLayerReframeFrame(
   const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
   const box = (fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null)
     ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
-  const limitingEdge = outputSize.width / box.width <= outputSize.height / box.height ? outputSize.width : outputSize.height;
+  const limitingEdge = requestedSize.width / box.width <= requestedSize.height / box.height ? requestedSize.width : requestedSize.height;
   const margin = reframe.margin !== null
     ? reframe.margin
     : reframe.marginPixels !== null
@@ -434,7 +431,7 @@ function planLayerReframeFrame(
     centerY: Math.max(0, Math.min(sourceSize.height, (outputSize.height / 2 - translateY) / scale)),
     scale,
     rotation: 0,
-  });
+  }, target === 'native-keep');
   return transform
     ? Object.freeze({
         transform,
@@ -475,7 +472,7 @@ export function applyLayerReframe(
       centerY: sourceSize.height / 2,
       scale: Math.min(outputSize.width / sourceSize.width, outputSize.height / sourceSize.height),
       rotation: 0,
-    });
+    }, target === 'native-keep');
     return {
       raster: resampled,
       frame: transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null,
@@ -496,6 +493,7 @@ export function applyLayerReframe(
       outputSize,
       { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation },
       null,
+      target === 'native-keep',
     );
     if (!transform) {
       throw new Error('Could not plan straighten transform for requested dimensions.');
@@ -575,7 +573,7 @@ export function applyLayerReframe(
     centerY,
     scale,
     rotation: 0,
-  });
+  }, target === 'native-keep');
 
   return {
     raster: { width: outputSize.width, height: outputSize.height, data },
@@ -876,11 +874,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   }
 
   if (program.post.length > 0) {
-    if (program.reframe !== null && !reframeFrame) throw new Error('Post-frame layers require a retained framing transform.');
+    if (program.reframe && !reframeFrame && (!input.postAtlas || input.userPermissionMask)) {
+      throw new Error('Post-frame layers require a retained framing transform.');
+    }
     const postAtlas = typeof input.postAtlas === 'function'
       ? input.postAtlas(current, target)
-      : input.postAtlas ?? (reframeFrame ? reframeLayerProgramAtlas(atlas, reframeFrame, matteGrid) : atlas);
-    const postPermission = reframeFrame ? reframeLayerProgramPermission(input.userPermissionMask, reframeFrame) : input.userPermissionMask;
+      : input.postAtlas ?? (reframeFrame ? reframeLayerProgramAtlas(atlas, reframeFrame, matteGrid, current) : atlas);
+    const postPermission = reframeFrame ? reframeLayerProgramPermission(input.userPermissionMask, reframeFrame, current) : input.userPermissionMask;
     if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame))) {
       return Object.freeze({
         raster: current,
