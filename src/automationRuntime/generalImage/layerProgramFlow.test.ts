@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type {
+  CandidateRankInput,
   Doubt,
   PartAtlas,
   Raster,
@@ -192,6 +193,7 @@ describe('runLayerProgramFlow', () => {
       signal: new AbortController().signal,
       resolveMatte,
       runSource: repairableRunSource,
+      competitionConfig: { enabledKinds: { removal: false } },
       groundQuery: okGroundQuery,
       onDraftArrived: ({ execution }) => {
         observedErrors.push(computeRasterMeanAbsError(execution.raster, truth));
@@ -639,7 +641,133 @@ describe('runLayerProgramFlow', () => {
     if (repaired.status === 'completed') {
       expect(repaired.repairSteps).toBe(1);
       expect(repaired.verdict.state).toBe('clean');
-      expect(repaired.program.attempts).toHaveLength(1);
+      expect(repaired.program.attempts).toHaveLength(first.program.attempts.length + 1);
+      expect(repaired.program.attempts.some(a => a.outcome === 'applied')).toBe(true);
+    }
+    // Every `'look'` verdict emitted by the flow must carry a concrete, person-choosable fix on every doubt.
+    expect(first.verdict.doubts[0]?.suggestedFix).toBeDefined();
+    expect(first.verdict.doubts[0]?.suggestedFix?.onDevice).toBe(true);
+    expect(first.verdict.doubts[0]?.suggestedFix?.label.length).toBeGreaterThan(4);
+  });
+
+  it('competes on-device layer candidates in one contact-sheet call, persists the winner for Keep, and respects sharePreviews=false', async () => {
+    const w = 96;
+    const h = 80;
+    const truthData = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      const v = (y % 10) < 4 ? 195 : 85;
+      for (let x = 0; x < w; x += 1) {
+        const o = (y * w + x) * 4;
+        truthData[o] = v; truthData[o + 1] = v; truthData[o + 2] = v; truthData[o + 3] = 255;
+      }
+    }
+    const sourceData = truthData.slice();
+    const markMask = makeBoxMask(w, h, 36, 28, 56, 48);
+    for (let i = 0; i < markMask.length; i += 1) {
+      if (markMask[i]! > 0) {
+        sourceData[i * 4] = 225; sourceData[i * 4 + 1] = 24; sourceData[i * 4 + 2] = 30;
+      }
+    }
+    const source: Raster = { width: w, height: h, data: sourceData };
+    const truth: Raster = { width: w, height: h, data: truthData };
+    const atlas = makeAtlas(w, h, { mark: markMask }, { 1: markMask });
+    const stripeScene: LayerProgramWireScene = {
+      ...baseScene,
+      native: { width: w, height: h },
+      working: { width: w, height: h },
+      inpaintDonorAvailable: true,
+      inpaintLamaAvailable: undefined,
+      markRemoval: undefined,
+      parts: [{ pick: 1, id: 'mark', kind: 'mark', label: 'Red mark', box: { left: 3750, top: 3500, right: 5833, bottom: 6000 }, reliable: true }],
+    };
+
+    const rankSpy = vi.fn(async (input: CandidateRankInput) => {
+      expect(input.candidates.length).toBe(2);
+      const donorTile = input.candidates.find(c => c.sourceKind === 'inpaint:donor')!;
+      const otherTile = input.candidates.find(c => c.label !== donorTile.label)!;
+      return {
+        winner: donorTile.label,
+        ranking: [donorTile.label, otherTile.label],
+        reason: 'Donor tile matches the louver stripes.',
+        defectBox: null,
+      };
+    });
+
+    const fullPhotoRunSource: RunSourceFn = (src, crop, alpha, ring) =>
+      runSourceWithContext(src, crop, alpha, ring, { fullPhoto: source });
+
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-compete-flow',
+      sourceSha256: 'e'.repeat(64),
+      workingSource: source,
+      scene: stripeScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource: fullPhotoRunSource,
+      groundQuery: okGroundQuery,
+      rankLayerCandidates: rankSpy,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the red mark.', layerId: 'l-mark' }],
+        queries: [],
+        pre: [{ id: 'l-mark', kind: 'patch', where: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove mark.',
+      }),
+    });
+
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    // Exactly ONE contact-sheet ranking call (not one per candidate!), plus 1 final review call.
+    expect(rankSpy).toHaveBeenCalledTimes(1);
+    expect(outcome.reviewCalls).toBe(2);
+    // Winning Source (`inpaint:donor`) is persisted on the program layer for native Keep and hit the cache during render!
+    const winningLayer = outcome.program.pre[0]!;
+    expect(winningLayer.kind === 'patch' && winningLayer.source).toEqual({ inpaint: 'donor' });
+    expect(outcome.execution.cacheHits).toBeGreaterThanOrEqual(1);
+    expect(computeRasterMeanAbsError(outcome.execution.raster, truth)).toBeLessThan(1.5);
+
+    // Consent guard: when sharePreviews=false, rankLayerCandidates is NEVER called, yet $0 measured competition still picks donor!
+    const privateRankSpy = vi.fn(async () => null);
+    const privateOutcome = await runLayerProgramFlow({
+      programId: 'prog-compete-private',
+      sourceSha256: 'e'.repeat(64),
+      workingSource: source,
+      scene: stripeScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: false,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource: fullPhotoRunSource,
+      groundQuery: okGroundQuery,
+      rankLayerCandidates: privateRankSpy,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => ({
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-1', say: 'Remove the red mark.', layerId: 'l-mark' }],
+        queries: [],
+        pre: [{ id: 'l-mark', kind: 'patch', where: { pick: 1 }, source: { fill: 'match-ring' }, detail: 'none' }],
+        reframe: null,
+        post: [],
+        summary: 'Remove mark.',
+      }),
+    });
+    expect(privateRankSpy).not.toHaveBeenCalled();
+    expect(privateOutcome.status).toBe('completed');
+    if (privateOutcome.status === 'completed') {
+      expect(privateOutcome.program.pre[0]?.kind === 'patch' && privateOutcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
     }
   });
 

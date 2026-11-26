@@ -3,6 +3,8 @@ import type { Doubt, LayerProgram } from './layerProgramTypes';
 import {
   applyHostRepairStep,
   applyLayerProgramDiff,
+  describeConcreteFixForDoubt,
+  isLocalizedDoubtBox,
   nextRepair,
   partitionProgramAroundLayer,
   recordLayerProgramAttempt,
@@ -173,6 +175,71 @@ describe('layerProgramRepair', () => {
     if (step.kind === 'host-step') {
       expect(step.rung).toBe('host:retry-source:inpaint:lama');
       expect((step.patch as { source?: unknown }).source).toEqual({ inpaint: 'lama' });
+    }
+  });
+
+  it('prefers localized touch-up-over before any redo on recolor/composite near-misses and attaches concrete look fixes', () => {
+    const recolorProg: LayerProgram = {
+      programId: 'prog-recolor-touchup',
+      sourceSha256: 'b'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-rec', say: 'Recolour the gray cover to slate blue.', layerId: 'l-rec' }],
+      queries: [],
+      pre: [{
+        id: 'l-rec',
+        kind: 'patch',
+        where: { pick: 1 },
+        source: { op: 'recolor-surface', params: { red: 86, green: 107, blue: 121, protectHardware: true, unmixEdges: true, featherPx: 1 } },
+        detail: 'none',
+      }],
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+    const localBevelDoubt: Doubt = {
+      layerId: 'l-rec',
+      primitive: 'seam',
+      about: 'what',
+      box: { left: 1000, top: 400, right: 8800, bottom: 1100 },
+      from: 'review',
+      gating: false,
+      note: 'Choppy white speckles along the top beveled highlight.',
+    };
+    expect(isLocalizedDoubtBox(localBevelDoubt.box)).toBe(true);
+    expect(isLocalizedDoubtBox({ left: 0, top: 0, right: 9000, bottom: 9000 })).toBe(false);
+
+    // Localized residue gets a touch-up-over step first (flipping rim unmix strictly over the bevel box).
+    const step = nextRepair(recolorProg, localBevelDoubt);
+    expect(step.kind).toBe('host-step');
+    if (step.kind === 'host-step') {
+      expect(step.action).toBe('touch-up-over');
+      expect(step.rung).toBe('host:touch-up-over');
+      const touchSrc = (step.patch as { source?: { op?: string; params?: { unmixEdges?: boolean } } }).source;
+      expect(touchSrc?.op).toBe('recolor-surface');
+      expect(touchSrc?.params?.unmixEdges).toBe(false);
+    }
+
+    // Concrete person-choosable fix is derived directly from the ladder with plain-language label & on-device indicator.
+    const fix = describeConcreteFixForDoubt(recolorProg, localBevelDoubt, { imageServicesAllowed: false });
+    expect(fix.action).toBe('touch-up-over');
+    expect(fix.onDevice).toBe(true);
+    expect(fix.label.length).toBeGreaterThan(4);
+    expect(fix.box).toEqual(localBevelDoubt.box);
+
+    // If the first touch-up Source is refused, a fallback local touch-up runs before redoing the whole base layer.
+    const afterRefusedTouchUp = recordLayerProgramAttempt(recolorProg, {
+      attemptId: 'att-ref',
+      layerId: 'l-rec',
+      rung: 'host:touch-up-over',
+      sourceKind: 'source:op:recolor-surface',
+      outcome: 'refused',
+    });
+    const fallbackStep = nextRepair(afterRefusedTouchUp, localBevelDoubt);
+    expect(fallbackStep.kind).toBe('host-step');
+    if (fallbackStep.kind === 'host-step') {
+      expect(fallbackStep.action).toBe('touch-up-over');
+      expect(fallbackStep.rung).toBe('host:touch-up-over:fallback');
+      expect((fallbackStep.patch as { source?: unknown }).source).toEqual({ fill: 'match-ring' });
     }
   });
 });

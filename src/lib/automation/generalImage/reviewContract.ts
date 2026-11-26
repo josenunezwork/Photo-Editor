@@ -5,17 +5,24 @@ import {
   generalImageVerificationMaxCropPairs,
 } from './criticCoverageKernel';
 import type {
+  CandidateLabel,
+  CandidateRankDecision,
+  CandidateRankInput,
+  CandidateRankSummary,
   Check,
   CropPair,
   Doubt,
   DoubtAbout,
+  DoubtSuggestedFix,
   Layer,
   LayerIntent,
   LayerProgram,
   NormRect,
+  PixelRect,
   Primitive,
   Raster,
   ReframeSpec,
+  ResolvedMatte,
   ReviewDraftFn,
   ReviewOverview,
   Verdict,
@@ -26,6 +33,7 @@ import {
   REFRAME_LAYER_ID,
   isDeterministicOnlyProgram,
   normRectToPixelRect,
+  pixelRectToNormRect,
 } from './measuredVerification';
 
 /** Six-primitive review and calibration vocabulary (§3 / D4). */
@@ -752,4 +760,407 @@ export function createReviewer(
   options: ReviewDraftOptions = {},
 ): ReviewDraftFn {
   return (overview, crops, intent) => reviewDraft(overview, crops, intent, transport, options);
+}
+
+// ── Single-call contact-sheet candidate ranking & concrete `'look'` fixes ──
+
+export const CANDIDATE_LABELS: readonly CandidateLabel[] = Object.freeze(['A', 'B', 'C', 'D']);
+
+const CONTACT_TILE_MAX_EDGE = 384;
+const CONTACT_BORDER_PX = 8;
+const CONTACT_BADGE_PAD = 4;
+
+// Minimal 5x7 uppercase glyphs for tile badges (`BEFORE`, `A`, `B`, `C`, `D`).
+const SHEET_GLYPHS: Readonly<Record<string, readonly string[]>> = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+};
+
+function drawSheetBadge(
+  data: Uint8Array,
+  sheetW: number,
+  sheetH: number,
+  x0: number,
+  y0: number,
+  text: string,
+): void {
+  const scale = 2;
+  const charW = 6 * scale;
+  const textW = Math.max(1, text.length * charW - scale);
+  const textH = 7 * scale;
+  const bgW = textW + CONTACT_BADGE_PAD * 2;
+  const bgH = textH + CONTACT_BADGE_PAD * 2;
+  for (let y = y0; y < Math.min(sheetH, y0 + bgH); y += 1) {
+    for (let x = x0; x < Math.min(sheetW, x0 + bgW); x += 1) {
+      const o = (y * sheetW + x) * 4;
+      data[o] = 18;
+      data[o + 1] = 22;
+      data[o + 2] = 28;
+      data[o + 3] = 255;
+    }
+  }
+  for (let ci = 0; ci < text.length; ci += 1) {
+    const glyph = SHEET_GLYPHS[text[ci]!] ?? null;
+    if (!glyph) continue;
+    const gx = x0 + CONTACT_BADGE_PAD + ci * charW;
+    const gy = y0 + CONTACT_BADGE_PAD;
+    for (let ry = 0; ry < 7; ry += 1) {
+      const row = glyph[ry]!;
+      for (let rx = 0; rx < 5; rx += 1) {
+        if (row[rx] !== '1') continue;
+        for (let sy = 0; sy < scale; sy += 1) {
+          for (let sx = 0; sx < scale; sx += 1) {
+            const px = gx + rx * scale + sx;
+            const py = gy + ry * scale + sy;
+            if (px < 0 || py < 0 || px >= sheetW || py >= sheetH) continue;
+            const o = (py * sheetW + px) * 4;
+            data[o] = 248;
+            data[o + 1] = 250;
+            data[o + 2] = 252;
+            data[o + 3] = 255;
+          }
+        }
+      }
+    }
+  }
+}
+
+function selectPeakDisagreementCrop(
+  before: Raster,
+  candidates: readonly Raster[],
+  matte: ResolvedMatte,
+  tileMaxEdge: number,
+): PixelRect {
+  const { width, height } = before;
+  const pad = 20;
+  const baseX0 = Math.max(0, matte.roi.x - pad);
+  const baseY0 = Math.max(0, matte.roi.y - pad);
+  const baseX1 = Math.min(width, matte.roi.x + matte.roi.width + pad);
+  const baseY1 = Math.min(height, matte.roi.y + matte.roi.height + pad);
+  const baseW = Math.max(1, baseX1 - baseX0);
+  const baseH = Math.max(1, baseY1 - baseY0);
+  if (baseW <= tileMaxEdge && baseH <= tileMaxEdge) {
+    return Object.freeze({ x: baseX0, y: baseY0, width: baseW, height: baseH });
+  }
+
+  // Find the highest-density disagreement window on a coarse grid so perimeter differences
+  // (e.g. lock bezel, bevel highlight, base seam) lock onto the real hotspot rather than averaging to an empty center.
+  const winW = Math.min(tileMaxEdge, width);
+  const winH = Math.min(tileMaxEdge, height);
+  const cell = 16;
+  const gw = Math.max(1, Math.ceil(baseW / cell));
+  const gh = Math.max(1, Math.ceil(baseH / cell));
+  const grid = new Float64Array(gw * gh);
+  let totalWeight = 0;
+
+  for (let gy = 0; gy < gh; gy += 1) {
+    const py0 = baseY0 + gy * cell;
+    const py1 = Math.min(baseY1, py0 + cell);
+    for (let gx = 0; gx < gw; gx += 1) {
+      const px0 = baseX0 + gx * cell;
+      const px1 = Math.min(baseX1, px0 + cell);
+      let cellSum = 0;
+      for (let y = py0; y < py1; y += 2) {
+        for (let x = px0; x < px1; x += 2) {
+          const o = (y * width + x) * 4;
+          let maxDiff = 0;
+          for (let i = 0; i < candidates.length; i += 1) {
+            const ci = candidates[i]!;
+            for (let j = i + 1; j < candidates.length; j += 1) {
+              const cj = candidates[j]!;
+              const d = Math.abs(ci.data[o]! - cj.data[o]!) + Math.abs(ci.data[o + 1]! - cj.data[o + 1]!) + Math.abs(ci.data[o + 2]! - cj.data[o + 2]!);
+              if (d > maxDiff) maxDiff = d;
+            }
+          }
+          if (maxDiff > 6) cellSum += maxDiff;
+        }
+      }
+      grid[gy * gw + gx] = cellSum;
+      totalWeight += cellSum;
+    }
+  }
+
+  if (totalWeight <= 0) {
+    const cx = Math.round((baseX0 + baseX1) / 2);
+    const cy = Math.round((baseY0 + baseY1) / 2);
+    return Object.freeze({
+      x: Math.max(0, Math.min(width - winW, cx - Math.floor(winW / 2))),
+      y: Math.max(0, Math.min(height - winH, cy - Math.floor(winH / 2))),
+      width: winW,
+      height: winH,
+    });
+  }
+
+  // 2D integral image over the coarse disagreement grid to locate the exact peak window in O(gw * gh).
+  const stride = gw + 1;
+  const integral = new Float64Array((gw + 1) * (gh + 1));
+  for (let y = 0; y < gh; y += 1) {
+    let rowSum = 0;
+    for (let x = 0; x < gw; x += 1) {
+      rowSum += grid[y * gw + x]!;
+      integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1]! + rowSum;
+    }
+  }
+  const spanX = Math.max(1, Math.min(gw, Math.round(winW / cell)));
+  const spanY = Math.max(1, Math.min(gh, Math.round(winH / cell)));
+  let bestSum = -1;
+  let bestGx = 0;
+  let bestGy = 0;
+  for (let gy = 0; gy <= gh - spanY; gy += 1) {
+    for (let gx = 0; gx <= gw - spanX; gx += 1) {
+      const s = integral[(gy + spanY) * stride + gx + spanX]!
+        - integral[gy * stride + gx + spanX]!
+        - integral[(gy + spanY) * stride + gx]!
+        + integral[gy * stride + gx]!;
+      if (s > bestSum) {
+        bestSum = s;
+        bestGx = gx;
+        bestGy = gy;
+      }
+    }
+  }
+
+  const x = Math.max(0, Math.min(width - winW, baseX0 + bestGx * cell));
+  const y = Math.max(0, Math.min(height - winH, baseY0 + bestGy * cell));
+  return Object.freeze({ x, y, width: winW, height: winH });
+}
+
+export interface ContactSheetTile {
+  readonly label: 'BEFORE' | CandidateLabel;
+  readonly candidateId: string | null;
+  readonly rect: PixelRect;
+}
+
+export interface CandidateContactSheetResult {
+  readonly sheet: Raster;
+  readonly cropRoi: PixelRect;
+  readonly cropNormRect: NormRect;
+  readonly tiles: readonly ContactSheetTile[];
+}
+
+/**
+ * Renders ONE native-crop contact sheet containing `BEFORE` plus 2–4 labeled candidates (`A`–`D`)
+ * centered on their peak disagreement window so the reviewer ranks all candidates in one single call.
+ */
+export function buildCandidateContactSheet(input: Readonly<{
+  before: Raster;
+  matte: ResolvedMatte;
+  candidates: readonly Readonly<{ id: string; label: CandidateLabel; raster: Raster }>[];
+  tileMaxEdge?: number;
+}>): CandidateContactSheetResult {
+  const limited = input.candidates.slice(0, CANDIDATE_LABELS.length);
+  const tileCap = Math.max(64, Math.min(CONTACT_TILE_MAX_EDGE, Math.floor(input.tileMaxEdge ?? CONTACT_TILE_MAX_EDGE)));
+  const cropRoi = selectPeakDisagreementCrop(
+    input.before,
+    limited.map(c => c.raster),
+    input.matte,
+    tileCap,
+  );
+  const tileW = cropRoi.width;
+  const tileH = cropRoi.height;
+  const entries: readonly { readonly label: 'BEFORE' | CandidateLabel; readonly candidateId: string | null; readonly raster: Raster }[] = [
+    { label: 'BEFORE', candidateId: null, raster: input.before },
+    ...limited.map(c => ({ label: c.label, candidateId: c.id, raster: c.raster })),
+  ];
+  const cols = entries.length <= 3 ? entries.length : 3;
+  const rows = Math.ceil(entries.length / cols);
+  const sheetW = cols * tileW + (cols + 1) * CONTACT_BORDER_PX;
+  const sheetH = rows * tileH + (rows + 1) * CONTACT_BORDER_PX;
+  const data = new Uint8Array(sheetW * sheetH * 4);
+  for (let i = 0; i < sheetW * sheetH; i += 1) {
+    const o = i * 4;
+    data[o] = 28;
+    data[o + 1] = 31;
+    data[o + 2] = 36;
+    data[o + 3] = 255;
+  }
+
+  const tiles: ContactSheetTile[] = [];
+  for (let idx = 0; idx < entries.length; idx += 1) {
+    const entry = entries[idx]!;
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const dstX = CONTACT_BORDER_PX + col * (tileW + CONTACT_BORDER_PX);
+    const dstY = CONTACT_BORDER_PX + row * (tileH + CONTACT_BORDER_PX);
+    const rowBytes = tileW * 4;
+    for (let ty = 0; ty < tileH; ty += 1) {
+      const srcOff = ((cropRoi.y + ty) * entry.raster.width + cropRoi.x) * 4;
+      const dstOff = ((dstY + ty) * sheetW + dstX) * 4;
+      data.set(entry.raster.data.subarray(srcOff, srcOff + rowBytes), dstOff);
+    }
+    drawSheetBadge(data, sheetW, sheetH, dstX + 4, dstY + 4, entry.label);
+    tiles.push(Object.freeze({
+      label: entry.label,
+      candidateId: entry.candidateId,
+      rect: Object.freeze({ x: dstX, y: dstY, width: tileW, height: tileH }),
+    }));
+  }
+
+  return Object.freeze({
+    sheet: Object.freeze({ width: sheetW, height: sheetH, data }),
+    cropRoi,
+    cropNormRect: pixelRectToNormRect(cropRoi, input.before.width, input.before.height),
+    tiles: Object.freeze(tiles),
+  });
+}
+
+export interface CandidateRankPromptPayload {
+  readonly instructions: string;
+  readonly layerId: string;
+  readonly intent: string;
+  readonly cropNormRect: NormRect;
+  readonly candidates: readonly CandidateRankSummary[];
+  readonly previewCount: 1;
+  readonly schema: Readonly<Record<string, unknown>>;
+}
+
+/** Builds the single-call reviewer payload and strict JSON schema to rank 2–4 candidates on one contact sheet. */
+export function buildCandidateRankPromptPayload(input: CandidateRankInput): CandidateRankPromptPayload {
+  const labels = input.candidates.map(c => c.label);
+  const normCoord = { type: 'integer', minimum: 0, maximum: NORM_RECT_GRID };
+  const schema = Object.freeze({
+    type: 'object',
+    additionalProperties: false,
+    required: ['winner', 'ranking', 'reason', 'defectBox'],
+    properties: {
+      winner: { type: 'string', enum: [...labels] },
+      ranking: {
+        type: 'array',
+        minItems: 1,
+        maxItems: labels.length,
+        items: { type: 'string', enum: [...labels] },
+      },
+      reason: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
+      defectBox: {
+        anyOf: [
+          { type: 'null' },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['left', 'top', 'right', 'bottom'],
+            properties: { left: normCoord, top: normCoord, right: normCoord, bottom: normCoord },
+          },
+        ],
+      },
+    },
+  });
+
+  const candidateLines = input.candidates.map(
+    c => `- ${c.label} (${c.sourceKind}, measured=${c.measuredScore.toFixed(3)}): ${c.summary}`,
+  );
+  const instructions = [
+    'Rank the rendered on-device layer candidates shown in the single attached native-crop contact sheet (BEFORE plus labeled tiles A..D).',
+    'Choose the candidate that best fulfills the layer intent with the cleanest edges, fewest speckles/halos, and most natural texture/shading.',
+    `Layer [${input.layerId}] intent: ${input.intent}`,
+    `Crop region (0..10000): ${input.cropNormRect.left},${input.cropNormRect.top},${input.cropNormRect.right},${input.cropNormRect.bottom}`,
+    'Measured $0 candidate summaries:',
+    ...candidateLines,
+    'Return winner (best tile letter), ranking (best to worst), a short reason, and defectBox (0..10000) if even the winner still has a localized flaw.',
+  ].join('\n');
+
+  return Object.freeze({
+    instructions,
+    layerId: input.layerId,
+    intent: input.intent,
+    cropNormRect: input.cropNormRect,
+    candidates: Object.freeze([...input.candidates]),
+    previewCount: 1 as const,
+    schema,
+  });
+}
+
+/** Fail-closed parser for a single-call contact-sheet candidate ranking response. */
+export function parseCandidateRankResponse(
+  value: unknown,
+  allowedLabels: readonly CandidateLabel[],
+): CandidateRankDecision | null {
+  const row = readExactDataRecord(value, { required: ['winner', 'ranking', 'reason', 'defectBox'] });
+  if (!row) return null;
+  const allowedSet = new Set<string>(allowedLabels);
+  if (typeof row.winner !== 'string' || !allowedSet.has(row.winner)) return null;
+  const rawRanking = readDenseDataArray(row.ranking, allowedLabels.length);
+  if (!rawRanking || rawRanking.length === 0) return null;
+  const seen = new Set<string>();
+  const ranking: CandidateLabel[] = [];
+  for (const item of rawRanking) {
+    if (typeof item !== 'string' || !allowedSet.has(item) || seen.has(item)) return null;
+    seen.add(item);
+    ranking.push(item as CandidateLabel);
+  }
+  if (ranking[0] !== row.winner) return null;
+  if (typeof row.reason !== 'string' || !row.reason.trim() || row.reason.length > MAX_NOTE_LENGTH) return null;
+  const defectBox = row.defectBox === null ? null : parseNormRect(row.defectBox);
+  if (row.defectBox !== null && !defectBox) return null;
+  return Object.freeze({
+    winner: row.winner as CandidateLabel,
+    ranking: Object.freeze(ranking),
+    reason: row.reason.trim(),
+    defectBox,
+  });
+}
+
+export type CandidateRankTransport = (
+  payload: CandidateRankPromptPayload,
+  contactSheet: Raster,
+) => Promise<unknown>;
+
+/**
+ * Ranks 2–4 rendered candidates using ONE contact-sheet reviewer call; fails safe to the top measured-score
+ * candidate on any transport error or malformed model reply.
+ */
+export async function rankCandidatesWithReviewer(
+  input: CandidateRankInput,
+  transport: CandidateRankTransport,
+): Promise<Readonly<{ decision: CandidateRankDecision; usedReviewer: boolean }>> {
+  const allowedLabels = input.candidates.map(c => c.label);
+  const byMeasured = [...input.candidates].sort((a, b) => b.measuredScore - a.measuredScore);
+  const fallbackDecision: CandidateRankDecision = Object.freeze({
+    winner: byMeasured[0]!.label,
+    ranking: Object.freeze(byMeasured.map(c => c.label)),
+    reason: 'Selected highest $0 measured-score candidate.',
+    defectBox: null,
+  });
+  if (allowedLabels.length <= 1) {
+    return Object.freeze({ decision: fallbackDecision, usedReviewer: false });
+  }
+  const payload = buildCandidateRankPromptPayload(input);
+  try {
+    const raw = await transport(payload, input.contactSheet);
+    const parsed = parseCandidateRankResponse(raw, allowedLabels);
+    if (parsed) {
+      return Object.freeze({ decision: parsed, usedReviewer: true });
+    }
+  } catch {
+    // Fail safe to measured winner.
+  }
+  return Object.freeze({ decision: fallbackDecision, usedReviewer: false });
+}
+
+/**
+ * Ensures every doubt on a `'look'` verdict carries a concrete, person-choosable `suggestedFix`.
+ * Preserves any existing `suggestedFix` and populates missing ones through `resolveFix`.
+ */
+export function attachConcreteFixesToVerdict(
+  verdict: Verdict,
+  resolveFix: (doubt: Doubt) => DoubtSuggestedFix,
+): Verdict {
+  if (verdict.doubts.length === 0) return verdict;
+  const enriched = verdict.doubts.map(doubt =>
+    doubt.suggestedFix
+      ? doubt
+      : Object.freeze({
+          ...doubt,
+          suggestedFix: resolveFix(doubt),
+        }),
+  );
+  return Object.freeze({
+    ...verdict,
+    doubts: Object.freeze(enriched),
+  });
 }
