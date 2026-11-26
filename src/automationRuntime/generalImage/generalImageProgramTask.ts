@@ -1029,7 +1029,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             binding: captured.binding!,
             sourcePixels: source,
             execution,
-            nativeSize: captured.nativeSourceSize ?? captured.canonicalRegion,
+            nativeSize: captured.nativeSourceSize ?? captured.canonicalRegion ?? undefined,
           })
         : null;
       const candidate: GeneralImageCandidate = Object.freeze({
