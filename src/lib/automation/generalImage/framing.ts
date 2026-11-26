@@ -59,6 +59,8 @@ export interface GeneralImageRetainedFrame {
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
   readonly operationRaster?: import('./operationPlanRunner').GeneralImageRetainedOperationRaster;
+  /** The issued LayerProgram receipt separates generative approval from the all-steps pixel-lock witness. */
+  readonly generativeRegionScope?: Readonly<{ canonicalRegionKey: string; requiresWholePhotoGrant: boolean }>;
   readonly localRaster?: Readonly<{
     background: readonly [number, number, number] | 'transparent' | null;
     padding: readonly [number, number, number] | null;

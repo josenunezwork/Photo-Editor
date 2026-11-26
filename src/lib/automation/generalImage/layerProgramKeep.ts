@@ -5,7 +5,7 @@ import {
   type GeneralImageFrameKeep,
 } from './framing';
 import { unwarpGeneralImageFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
-import type { LayerProgramExecutionResult } from './layerProgramRunner';
+import { unionLayerProgramPatchMask, type LayerProgramExecutionResult } from './layerProgramRunner';
 import {
   applyNativeRetainedAdjustment,
   applyRetainedMaskedPatch,
@@ -139,22 +139,17 @@ export function issueLayerProgramFrameKeep(input: IssueLayerProgramFrameKeepInpu
   return Object.freeze({ pixels, frameKeep, operationRaster });
 }
 
-/** The canonical region covers the edits that made this draft, including local layers and cached patches. */
-export function layerProgramKeepRegion(execution: LayerProgramExecutionResult, source: Size): Uint8Array {
+/** Covers the retained edits, or just the specified patches when checking generative scope. */
+export function layerProgramKeepRegion(execution: LayerProgramExecutionResult, source: Size, patchIds?: ReadonlySet<string>): Uint8Array {
   const alpha = new Uint8Array(source.width * source.height);
   const frame = execution.reframeFrame;
   const postAlpha = frame ? new Uint8Array(frame.transform.output.width * frame.transform.output.height) : alpha;
   for (const patch of execution.retainedPatches) {
+    if (patchIds && !patchIds.has(patch.layerId)) continue;
     const output = patch.section === 'post' ? postAlpha : alpha;
-    const { x, y, width, height } = patch.roi;
-    for (let row = 0; row < height; row += 1) {
-      const offset = (y + row) * patch.sourceSize.width + x;
-      for (let col = 0; col < width; col += 1) {
-        output[offset + col] = Math.max(output[offset + col]!, patch.alpha[row * width + col]!);
-      }
-    }
+    unionLayerProgramPatchMask(output, patch.sourceSize.width, patch.roi, patch.alpha);
   }
-  for (const adjustment of execution.retainedAdjustments) {
+  for (const adjustment of patchIds ? [] : execution.retainedAdjustments) {
     const output = adjustment.section === 'post' ? postAlpha : alpha;
     for (let index = 0; index < output.length; index += 1) {
       output[index] = Math.max(output[index]!, adjustment.mask[index]!);

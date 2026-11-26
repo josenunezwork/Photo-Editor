@@ -242,7 +242,7 @@ describe('worker HTTP LayerProgram contract', () => {
   });
   it.each([
     { shape: 'patch-only', width: 4000, height: 3000 },
-    { shape: 'adjust then patch', width: 4608, height: 3456 },
+    { shape: 'whole-photo adjust then generative patch', width: 4608, height: 3456 },
     { shape: 'patch then adjust', width: 4000, height: 3000 },
     { shape: 'reframe and post patch', width: 4608, height: 3456 },
     { shape: 'user-masked reframe', width: 4608, height: 3456 },
@@ -252,7 +252,7 @@ describe('worker HTTP LayerProgram contract', () => {
     const host = createLargeDocumentHost(width, height, image.data);
     const masked = shape === 'user-masked reframe';
     const reframed = masked || shape === 'reframe and post patch';
-    const generative = shape === 'adjust then patch';
+    const generative = shape === 'whole-photo adjust then generative patch';
     const requestedSize = { width: 4000, height: 3000 };
     const selection = masked ? new Float32Array(width * height) : null;
     if (selection) {
@@ -269,10 +269,13 @@ describe('worker HTTP LayerProgram contract', () => {
       masks[0]!.fill(255, y * working.width + Math.floor(working.width * 0.2), y * working.width + Math.floor(working.width * 0.4));
       masks[1]!.fill(255, y * working.width + Math.floor(working.width * 0.3), y * working.width + Math.floor(working.width * 0.55));
     }
-    const tone: Layer = { id: 'tone', kind: 'adjust', where: { pick: 2 }, node: { type: 'exposure', params: { exposure: -0.35 } } };
+    const tone: Layer = {
+      id: 'tone', kind: 'adjust', where: generative ? { part: 'whole-photo' } : { pick: 2 },
+      node: { type: 'exposure', params: { exposure: -0.35 } },
+    };
     const patch: Layer = { id: 'paint', kind: 'patch', where: { pick: 1 }, detail: 'none',
       source: generative ? { generative: { prompt: 'Repair a worn patch of paint', refs: [] } } : { fill: [95, 155, 130] } };
-    const pre = shape === 'adjust then patch' ? [tone, patch] : shape === 'patch then adjust' ? [patch, tone] : reframed ? [] : [patch];
+    const pre = generative ? [tone, patch] : shape === 'patch then adjust' ? [patch, tone] : reframed ? [] : [patch];
     const post = reframed ? [patch] : [];
     const reply: GeneralImageLayerProgramPlanReply = {
       kind: 'layer-program-plan',
@@ -327,11 +330,14 @@ describe('worker HTTP LayerProgram contract', () => {
             parts: [
               { pick: 1, id: 'paint', kind: 'product', label: 'Paint', box: { left: 2000, right: 4000, top: 3000, bottom: 6000 }, reliable: true },
               { pick: 2, id: 'tone', kind: 'product', label: 'Tone', box: { left: 3000, right: 5500, top: 3000, bottom: 6000 }, reliable: true },
+              { id: 'whole-photo', kind: 'backdrop', label: 'Whole photo', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true },
             ],
           },
           atlas: {
-            workingSize: working, nativeSize: { width, height }, listPicks: () => [1, 2], listParts: () => ['paint', 'tone'],
-            isReliable: () => true, getMask: ref => masks[('pick' in ref ? ref.pick === 1 : ref.part === 'paint') ? 0 : 1]!,
+            workingSize: working, nativeSize: { width, height }, listPicks: () => [1, 2], listParts: () => ['paint', 'tone', 'whole-photo'],
+            isReliable: () => true,
+            getMask: ref => 'part' in ref && ref.part === 'whole-photo' ? new Uint8Array(working.width * working.height).fill(255)
+              : masks[('pick' in ref ? ref.pick === 1 : ref.part === 'paint') ? 0 : 1]!,
           },
         }),
       },
@@ -350,15 +356,22 @@ describe('worker HTTP LayerProgram contract', () => {
         maxImageCostMicros: generative ? 500_000 : 0, maxModelCostMicros: 400_000,
       });
       const snapshot = controller.getSnapshot();
-      expect(snapshot.phase, snapshot.summary || snapshot.error || '').toBe('ready');
+      expect(snapshot.phase, JSON.stringify({
+        summary: snapshot.summary, error: snapshot.error, imageCalls: imageEdit.mock.calls.length,
+        turns: propose.mock.calls.map(([turn]) => turn.layerProgram?.mode),
+      })).toBe('ready');
       expect(imageEdit).toHaveBeenCalledTimes(generative ? 1 : 0);
       expect(publish).not.toHaveBeenCalled();
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       if (generative) {
+        expect(snapshot.imageCostMicros).toBe(500_000);
+        expect(snapshot.question?.canAuthorizeWholePhoto).toBeUndefined();
+        const paidMask = decodeGeneralImagePixels(imageEdit.mock.calls[0]![0].mask!)!;
+        expect(paidMask[3]).toBe(0);
         expect(register).toHaveBeenCalledTimes(1);
         const [{ region, workingCoordinates }] = register.mock.calls[0]!;
         expect(workingCoordinates).toBe(true);
-        expect(region.alpha8[Math.floor(working.height * 0.45) * working.width + Math.floor(working.width * 0.47)]).toBe(255);
+        expect(region.editablePixels).toBe(working.width * working.height);
       }
       const kept = await controller.keep();
       expect(kept).toMatchObject({ status: 'published' });
@@ -382,6 +395,9 @@ describe('worker HTTP LayerProgram contract', () => {
       const rect = capture.areaEdit?.cropRect;
       const nativeSource = rect ? { width: rect.width, height: rect.height, data: sliceRgbaRect(image.data, width, rect) } : image;
       const expected = renderRetainedOperationRaster(nativeSource, steps!);
+      if (generative) {
+        expect(expected.data.subarray(0, 4)).not.toEqual(image.data.subarray(0, 4));
+      }
       const rasterLayers = doc.layers.slice(1);
       if (generative) expect(rasterLayers.map(layer => layer.type)).toEqual(['raster', 'adjustment', 'raster']);
       let composite: Raster | null = null;
@@ -427,6 +443,94 @@ describe('worker HTTP LayerProgram contract', () => {
       useEditorStore.setState({ resourceBridge: null });
     }
   });
+  it.each(['local backdrop', 'second generative patch'] as const)('checks only the generative union before spending with a %s', async second => {
+    const size = { width: 96, height: 64 };
+    const wideGenerative = second === 'second generative patch';
+    const split = wideGenerative ? 48 : 8;
+    const patch: Layer = {
+      id: 'repair', kind: 'patch', where: { part: 'paint' },
+      source: { generative: { prompt: 'Repair the blue paint.', refs: [] } }, detail: 'none',
+    };
+    const backdrop: Layer = {
+      ...patch, id: 'backdrop', where: { not: { part: 'paint' } },
+      source: wideGenerative ? { generative: { prompt: 'Replace the backdrop.', refs: [] } } : { fill: [105, 140, 175] },
+    };
+    const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async req => {
+      const output = decodeGeneralImagePixels(req.source)!;
+      for (let y = 0; y < size.height; y += 1) {
+        for (let x = 0; x < split; x += 1) output.set([70, 155, 85, 255], (y * size.width + x) * 4);
+      }
+      return {
+        pixels: encodeGeneralImagePixels(size.width, size.height, output)!,
+        summary: 'Fixture image reply.', measurements: {}, chargedMicros: req.maxCostMicros, costStatus: 'upper-bound',
+      };
+    });
+    const { baseUrl } = await startService(async turn => generalImageTestTurn(turn, turn.layerProgram?.mode === 'plan' ? {
+      kind: 'layer-program-plan',
+      intent: [
+        { id: 'paint', layerId: patch.id, say: 'Repair the paint.' },
+        { id: 'wall', layerId: backdrop.id, say: 'Replace the backdrop.' },
+        { id: 'frame', layerId: 'reframe', say: 'Retain the original framing.' },
+      ],
+      queries: [], pre: [patch], post: [backdrop],
+      reframe: { kind: 'frame', width: size.width, height: size.height, square: false, margin: 0, marginPixels: null, padding: 'auto' },
+      summary: 'Repair paint and replace the backdrop.',
+    } : { kind: 'layer-program-review', findings: [], summary: 'Reviewed.' }), {
+      imageEdit,
+      status: async () => ({
+        ...candidateFixtureStatus,
+        imageService: { provider: 'openai', model: 'gpt-image-1', executionRevision: 'fixture', maxCostMicrosPerCall: 500_000 },
+      }),
+    }, noPeople);
+    const host = createLargeDocumentHost(size.width, size.height, makeLargeRgba(size.width, size.height));
+    const capture = (await host.port.capture(new AbortController().signal))!;
+    const paint = new Uint8Array(size.width * size.height);
+    for (let y = 0; y < size.height; y += 1) paint.fill(255, y * size.width, y * size.width + split);
+    const controller = createGeneralImageTaskController(connect(baseUrl), host.port, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            ...scene, native: size, working: size, subject: { x: 0, y: 0, ...size }, corners: [],
+            parts: [{ id: 'paint', pick: 1, kind: 'product', label: 'Paint', reliable: true,
+              box: { left: 0, right: Math.round(split / size.width * 10000), top: 0, bottom: 10000 } }],
+          },
+          atlas: {
+            workingSize: size, nativeSize: size, listPicks: () => [1], listParts: () => ['paint'],
+            isReliable: () => true, getMask: () => paint,
+          },
+        }),
+      },
+    });
+    try {
+      await controller.start({
+        goal: 'Repair the paint and replace the backdrop.',
+        assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
+        nativeSourceSize: size, sharePreviews: true, maxImageCostMicros: 1_000_000, maxModelCostMicros: 400_000,
+      });
+      const snapshot = controller.getSnapshot();
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      if (wideGenerative) {
+        expect(snapshot).toMatchObject({ phase: 'needs-input', question: { canAuthorizeWholePhoto: true }, imageCostMicros: 0, candidates: [] });
+        expect(imageEdit).not.toHaveBeenCalled();
+      } else {
+        expect(snapshot.phase, snapshot.error ?? snapshot.summary).toBe('ready');
+        expect(imageEdit).toHaveBeenCalledOnce();
+        expect(snapshot.imageCostMicros).toBe(500_000);
+        const preview = decodeGeneralImagePixels(snapshot.candidates.at(-1)!.pixels)!;
+        expect([...preview.subarray((size.width - 1) * 4, size.width * 4)]).toEqual([105, 140, 175, 255]);
+        expect(await controller.keep()).toMatchObject({ status: 'published', pixelLockVerdict: { ok: true, outsideMaxDelta: 0 } });
+        expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+        useEditorStore.getState().undo();
+        expect(useEditorStore.getState().document).toEqual(host.originalDoc);
+      }
+    } finally {
+      controller.dispose();
+      vi.unstubAllGlobals();
+      useEditorStore.getState().setDocument(null);
+      useEditorStore.setState({ resourceBridge: null });
+    }
+  });
+
   it.each([false, true])('checks framed post layers in the output grid (protected person: %s)', async protectPerson => {
     const { baseUrl } = await startService(async turn => {
       if (turn.layerProgram?.mode === 'review') {

@@ -5,7 +5,7 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
-import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { planGeneralImageFrame, renderGeneralImageFrame, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -445,6 +445,48 @@ function planLayerReframeFrame(
         }),
       })
     : null;
+}
+
+/** Resolves the source-grid union of paid patch masks before any Source can spend. */
+export function resolveGenerativeProgramRegion(
+  program: LayerProgram,
+  source: Raster,
+  atlas: PartAtlas,
+  resolveMatte: ResolveMatteFn,
+  retainedReframe?: LayerProgramRunnerDeps['retainedReframe'],
+): Uint8Array | null {
+  const isGenerative = (layer: Layer) => layer.kind === 'patch' && 'generative' in layer.source;
+  const pre = program.pre.filter(isGenerative), post = program.post.filter(isGenerative);
+  if (pre.length === 0 && post.length === 0) return null;
+  const union = (layers: readonly Layer[], sectionAtlas: PartAtlas): Uint8Array => {
+    const alpha = new Uint8Array(sectionAtlas.workingSize.width * sectionAtlas.workingSize.height);
+    for (const layer of layers) {
+      const matte = resolveMatte(layer.where, layer.protect, sectionAtlas, 'working');
+      unionLayerProgramPatchMask(alpha, sectionAtlas.workingSize.width, matte.roi, matte.alpha);
+    }
+    return alpha;
+  };
+  const alpha = union(pre, atlas);
+  if (post.length === 0) return alpha;
+  const spec = program.reframe;
+  const frame = spec && (retainedReframe?.(spec) ?? planLayerReframeFrame(source, spec,
+    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview'));
+  if (spec && !frame) throw new Error('Post-frame layers require a retained framing transform.');
+  const postAlpha = frame
+    ? unwarpGeneralImageFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working')), frame.transform)
+    : union(post, atlas);
+  for (let index = 0; index < alpha.length; index += 1) alpha[index] = Math.max(alpha[index]!, postAlpha[index]!);
+  return alpha;
+}
+
+export function unionLayerProgramPatchMask(output: Uint8Array, stride: number, roi: PixelRect, matte: Uint8Array): void {
+  const { x, y, width, height } = roi;
+  for (let row = 0; row < height; row += 1) {
+    const offset = (y + row) * stride + x;
+    for (let col = 0; col < width; col += 1) {
+      output[offset + col] = Math.max(output[offset + col]!, matte[row * width + col]!);
+    }
+  }
 }
 
 /**

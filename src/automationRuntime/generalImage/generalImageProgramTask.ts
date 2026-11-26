@@ -7,8 +7,10 @@ import { issueLayerProgramFrameKeep, layerProgramKeepRegion } from '@/lib/automa
 import {
   createLayerRenderCache,
   executeLayerProgram,
+  resolveGenerativeProgramRegion,
   type LayerProgramExecutionResult,
 } from '@/lib/automation/generalImage/layerProgramRunner';
+import { resamplePermissionMaskAlpha8 } from '@/lib/automation/generalImage/wholePhotoScale';
 import { steerProgramParam, type ProgramSteerEdit } from '@/lib/automation/generalImage/layerProgramSteering';
 import {
   ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
@@ -258,11 +260,10 @@ function measureSceneRoleMetrics(
   return Object.freeze({ partLuminanceByRole: Object.freeze(luma), backdropRgb });
 }
 
-function programUsesGenerativeSource(program: LayerProgram): boolean {
-  for (const layer of [...program.pre, ...program.post]) {
-    if (layer.kind === 'patch' && 'generative' in layer.source) return true;
-  }
-  return false;
+function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
+  return new Set([...program.pre, ...program.post]
+    .filter(layer => layer.kind === 'patch' && 'generative' in layer.source)
+    .map(layer => layer.id));
 }
 
 function namesSelectedMethod(goal: string, name: string): boolean {
@@ -727,6 +728,13 @@ export function createGeneralImageProgramTask<RequestToken>(
             }));
     // ── 2. Source dispatch ────────────────────────────────────────────
     const canUseImageService = () => status !== null && status.imageService !== null && ports.imageServiceCapacity();
+    const inferGenerativeRegion = !userMask && !captured.areaEdit && !captured.canonicalRegionKey;
+    const generativeRegionRequiresGrant = (alpha: Uint8Array): boolean => {
+      if (isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(alpha, source.width * source.height))) return true;
+      if (source.width === nativeSize.width && source.height === nativeSize.height) return false;
+      const nativeAlpha = resamplePermissionMaskAlpha8(alpha, source.width, source.height, nativeSize.width, nativeSize.height);
+      return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(nativeAlpha, nativeSize.width * nativeSize.height));
+    };
 
     // Paid `{ generative }` Sources route through the existing reservation, spending-limit, Stop-settlement, and pixel-lock pipeline.
     class WholePhotoScopeRequiredError extends Error {
@@ -1084,7 +1092,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       const candidateId = `candidate-${ports.nextCandidateNumber()}`;
       const summary = prog.intent.map(i => i.say).join(' ') || LAYER_PROGRAM_COPY.draftReadyOnArrival;
       const activeWholePhoto = ports.clickScope.currentWholePhotoScope();
-      const generative = programUsesGenerativeSource(prog);
+      const paidLayerIds = generativeLayerIds(prog);
+      const generative = paidLayerIds.size > 0;
       const candidateAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
       const union = layerProgramKeepRegion(execution, source);
       const unionBytes = new Uint8Array(union.length * 4);
@@ -1175,11 +1184,18 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (effectiveAreaMask) ports.candidateEffectiveMasks.set(candidate.id, effectiveAreaMask);
       if (targetMask) ports.candidateDeliveryTargets.set(candidate.id, targetMask);
       if (issuedFrameKeep) {
+        const generativeRegionScope = inferGenerativeRegion && generative && effectiveCanonicalKey
+          ? Object.freeze({
+              canonicalRegionKey: effectiveCanonicalKey,
+              requiresWholePhotoGrant: generativeRegionRequiresGrant(layerProgramKeepRegion(execution, source, paidLayerIds)),
+            })
+          : undefined;
         const retainedFrame: GeneralImageRetainedFrame = {
           transform: issuedFrameKeep.frameKeep.transform,
           requestedSize: issuedFrameKeep.frameKeep.requestedSize,
           subjectMask: null,
           operationRaster: issuedFrameKeep.operationRaster,
+          ...(generativeRegionScope ? { generativeRegionScope } : {}),
         };
         ports.framedCandidates.set(candidate.pixels, retainedFrame);
         options.onRetainedFrame?.(candidate.pixels, retainedFrame);
@@ -1401,6 +1417,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         imageServicesAllowed: canUseImageService(),
         userPermissionMask,
         retainedReframe,
+        checkGenerativeScope: (prog, groundedAtlas, resolve) => {
+          if (!inferGenerativeRegion || !canUseImageService() || ports.clickScope.currentWholePhotoScope()) return;
+          const region = resolveGenerativeProgramRegion(prog, workingRaster, groundedAtlas, resolve, retainedReframe);
+          if (region && generativeRegionRequiresGrant(region)) throw new WholePhotoScopeRequiredError();
+        },
         hasImageServiceCapacity: canUseImageService,
         waitBeforeReview: () => ports.waitBeforeReview(runEpoch, current),
         personMask: resolveSessionPersonMask(),

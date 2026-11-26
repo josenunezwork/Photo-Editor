@@ -162,6 +162,7 @@ export interface LayerProgramFlowInput {
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
+  readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn) => void;
   readonly personMask?: Uint8Array | null;
   /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
   readonly resolvePersonMask?: () => Uint8Array | null;
@@ -944,6 +945,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           repairSteps,
         });
       }
+
+      input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte);
 
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.

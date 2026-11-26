@@ -288,7 +288,10 @@ export function createGeneralImageTaskKeep<RequestToken>(
         const keepAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(
           candidate.areaOrigin ?? (keepEffectiveMask !== null && keepEffectiveMask === keepUserMask ? input.areaOrigin : undefined),
         );
-        const candidateIsWholePhotoEngineRegion =
+        const generativeScope = frameKeep?.generativeRegionScope;
+        const candidateIsWholePhotoEngineRegion = generativeScope && generativeScope.canonicalRegionKey === candidate.canonicalRegionKey
+          ? generativeScope.requiresWholePhotoGrant
+          :
           keepAreaOrigin !== 'person'
           && ((keepEffectiveMask !== null
             && (() => {

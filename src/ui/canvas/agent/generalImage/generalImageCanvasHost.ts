@@ -1790,8 +1790,12 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           }
           activeCanonicalRegion = stored.region;
           resolvedCanonicalKey = lookupKey;
-          // Any area or >= 90% engine region still requires a real 'user-click' grant, never 'keep-local-program'.
-          if (canonicalRegionRequiresWholePhotoGrant(stored) && !isGeneralImageWholePhotoFlag(wholePhotoScope)) {
+          // Only a verified LayerProgram receipt may separate its generative scope from its pixel-lock witness.
+          const generativeScope = programSteps && bindingKey === null && area === null ? frameKeep?.generativeRegionScope : undefined;
+          const requiresWholePhotoGrant = generativeScope?.canonicalRegionKey === lookupKey
+            ? generativeScope.requiresWholePhotoGrant
+            : canonicalRegionRequiresWholePhotoGrant(stored);
+          if (requiresWholePhotoGrant && !isGeneralImageWholePhotoFlag(wholePhotoScope)) {
             return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.wholePhotoGrantRequired });
           }
           if (activeCanonicalRegion.editablePixels === 0) {
