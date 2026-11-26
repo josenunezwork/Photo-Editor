@@ -514,11 +514,23 @@ export function createGeneralImageProgramTask<RequestToken>(
           }
           const near = retrieval.nearMatches[0] ?? (!compiledOpenProgram && exact && !exactMissingAsset ? exact : null);
           if (near) {
-            startingProgram = near.compiled.program;
+            const remembered = near.entry.sourceKind === 'kept-program';
+            const compiled = near.compiled.program;
+            // The planner needs the reusable steps, while the past request and its journal stay on device.
+            startingProgram = remembered ? Object.freeze({
+              ...compiled,
+              programId: `remembered-${taskId}`,
+              intent: Object.freeze(compiled.intent.map((intent, index) => Object.freeze({
+                ...intent,
+                say: `Reuse edit step ${index + 1} where it serves the current request.`,
+              }))),
+            }) : compiled;
             startingProgramInfo = Object.freeze({
-              templateId: near.entry.roleProgram.templateId,
-              name: near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
-              summary: (near.entry.roleProgram.description.trim() || near.entry.roleProgram.name.trim() || near.entry.entryId).slice(0, 240),
+              templateId: remembered ? 'remembered-edit' : near.entry.roleProgram.templateId,
+              name: remembered ? 'Remembered edit' : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
+              summary: remembered
+                ? 'These steps are grounded on the current photo.'
+                : (near.entry.roleProgram.description.trim() || near.entry.roleProgram.name.trim() || near.entry.entryId).slice(0, 240),
               matchScore: Math.round(near.score * 1000) / 1000,
               matchedRoles: Object.freeze([...near.matchedRoles]),
             });
