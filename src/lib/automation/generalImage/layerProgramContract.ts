@@ -458,44 +458,48 @@ export function parsePartQuery(value: unknown): PartQuery | null {
   }
 }
 
-export function parseMatteExpr(value: unknown, depth = 0): MatteExpr | null {
-  if (depth > LIMIT.maxMatteDepth || !isExactDataRecord(value)) return null;
+export function parseMatteExpr(value: unknown, depth = 0, onDepthLimit?: () => void): MatteExpr | null {
+  if (depth > LIMIT.maxMatteDepth) {
+    onDepthLimit?.();
+    return null;
+  }
+  if (!isExactDataRecord(value)) return null;
   if (Object.hasOwn(value, 'pick') || Object.hasOwn(value, 'part')) return parsePartRef(value);
   if (Object.hasOwn(value, 'union')) {
     const v = readExactDataRecord(value, { required: ['union'] });
     const items = v ? readDenseDataArray(v.union, LIMIT.maxMatteTerms) : null;
     if (!items || items.length < 1) return null;
-    const parsed = items.map(item => parseMatteExpr(item, depth + 1));
+    const parsed = items.map(item => parseMatteExpr(item, depth + 1, onDepthLimit));
     return parsed.every(item => item !== null) ? Object.freeze({ union: Object.freeze(parsed as MatteExpr[]) }) : null;
   }
   if (Object.hasOwn(value, 'intersect')) {
     const v = readExactDataRecord(value, { required: ['intersect'] });
     const items = v ? readDenseDataArray(v.intersect, LIMIT.maxMatteTerms) : null;
     if (!items || items.length < 1) return null;
-    const parsed = items.map(item => parseMatteExpr(item, depth + 1));
+    const parsed = items.map(item => parseMatteExpr(item, depth + 1, onDepthLimit));
     return parsed.every(item => item !== null) ? Object.freeze({ intersect: Object.freeze(parsed as MatteExpr[]) }) : null;
   }
   if (Object.hasOwn(value, 'minus')) {
     const v = readExactDataRecord(value, { required: ['minus'] });
     const pair = v ? readDenseDataArray(v.minus, 2) : null;
     if (!pair || pair.length !== 2) return null;
-    const left = parseMatteExpr(pair[0], depth + 1);
-    const right = parseMatteExpr(pair[1], depth + 1);
+    const left = parseMatteExpr(pair[0], depth + 1, onDepthLimit);
+    const right = parseMatteExpr(pair[1], depth + 1, onDepthLimit);
     return left && right ? Object.freeze({ minus: Object.freeze([left, right] as const) }) : null;
   }
   if (Object.hasOwn(value, 'ring')) {
     const v = readExactDataRecord(value, { required: ['ring', 'px'] });
-    const inner = v ? parseMatteExpr(v.ring, depth + 1) : null;
+    const inner = v ? parseMatteExpr(v.ring, depth + 1, onDepthLimit) : null;
     return v && inner && safeInt(v.px, 1, LIMIT.maxRingPx) ? Object.freeze({ ring: inner, px: v.px }) : null;
   }
   if (Object.hasOwn(value, 'holesOf')) {
     const v = readExactDataRecord(value, { required: ['holesOf'] });
-    const inner = v ? parseMatteExpr(v.holesOf, depth + 1) : null;
+    const inner = v ? parseMatteExpr(v.holesOf, depth + 1, onDepthLimit) : null;
     return inner ? Object.freeze({ holesOf: inner }) : null;
   }
   if (Object.hasOwn(value, 'not')) {
     const v = readExactDataRecord(value, { required: ['not'] });
-    const inner = v ? parseMatteExpr(v.not, depth + 1) : null;
+    const inner = v ? parseMatteExpr(v.not, depth + 1, onDepthLimit) : null;
     return inner ? Object.freeze({ not: inner }) : null;
   }
   return null;
@@ -826,6 +830,31 @@ export function parseLayerProgram(value: unknown): LayerProgram | null {
     post: Object.freeze(post as Layer[]),
     attempts,
   });
+}
+
+/** Describe a rejected host program using field names and limits only. */
+export function describeLayerProgramRejection(program: LayerProgram): string {
+  if (!parseLayerIntents(program.intent)) return 'Invalid intent list.';
+  if (!parseNamedPartQueries(program.queries)) return 'Invalid part query list.';
+  if (!parseAttempts(program.attempts)) return 'Invalid repair attempt list.';
+  for (const section of ['pre', 'post'] as const) {
+    if (program[section].length > (section === 'pre' ? LIMIT.maxPreLayers : LIMIT.maxPostLayers)) {
+      return `Too many ${section} layers.`;
+    }
+    for (const [index, layer] of program[section].entries()) {
+      for (const field of ['where', 'protect'] as const) {
+        const matte = layer[field];
+        if (!matte) continue;
+        let tooDeep = false;
+        if (!parseMatteExpr(matte, 0, () => { tooDeep = true; })) {
+          return `${section}[${index}].${field} ${tooDeep ? `exceeds matte depth ${LIMIT.maxMatteDepth}` : 'contains an invalid matte'}.`;
+        }
+      }
+      if (!parseLayer(layer)) return `${section}[${index}] contains an invalid layer.`;
+    }
+  }
+  if (program.reframe && !parseReframeSpec(program.reframe)) return 'Invalid reframe.';
+  return 'Invalid program metadata.';
 }
 
 function parseWireScene(value: unknown): LayerProgramWireScene | null {

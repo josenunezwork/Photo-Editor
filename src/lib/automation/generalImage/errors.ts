@@ -12,7 +12,7 @@ export const GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE = 'The image worker runs a
 
 /** Local validation, or a worker refusing the image packet version before any work, leaves nothing spent; its model allowance can be released. */
 export class GeneralImageUnsentModelRequestError extends Error {
-  constructor(readonly reason: 'invalid-request' | 'transport-mismatch' = 'invalid-request') {
+  constructor(readonly reason: 'invalid-request' | 'transport-mismatch' = 'invalid-request', readonly detail: string | null = null) {
     super(reason === 'transport-mismatch' ? GENERAL_IMAGE_TRANSPORT_MISMATCH_MESSAGE : 'GIMPshop Web built a request the image worker would not accept, so nothing was sent.');
     this.name = 'GeneralImageUnsentModelRequestError';
   }

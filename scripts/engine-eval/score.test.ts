@@ -2,12 +2,12 @@ import { execFileSync } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { expect, it, vi } from 'vitest';
 import { EvalBudgetTracker } from './budget';
 import { EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn } from './modelRefusals';
 import {
-  buildManagedEngineArgs, createEvalQuotaStop, formatLayerProgramSourceKind, groupEvalDispatch, isCompleteScoreReceipt, parseCliArgs,
+  buildManagedEngineArgs, createEvalQuotaStop, formatLayerProgramSourceKind, formatModelTurnError, groupEvalDispatch, isCompleteScoreReceipt, parseCliArgs,
   planEvalQueueItems, projectDevBudget, recoverScoreDispatch, resizeAlpha8Bilinear, runTaskQueue, selectFrontierLiteItems,
   summarizeLayerProgramForReceipt, summarizeLayerProgramVerdictForReceipt,
 } from './run';
@@ -21,6 +21,11 @@ import {
 } from './splitArtifacts';
 import { isFreshHoldout } from './taskSets';
 import { loadEvalTaskSelection, parseEvalTaskSets } from './tasks';
+
+it('records the structural validation reason of an unsent model request', () => {
+  const detail = 'pre[0].protect exceeds matte depth 3.';
+  expect(formatModelTurnError(new GeneralImageUnsentModelRequestError('invalid-request', detail))).toBe(`invalid-request: ${detail}`);
+});
 
 it('requires complete cohorts, a known provider recipe and a declared score budget', () => {
   const args = ['--score', '--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local'];

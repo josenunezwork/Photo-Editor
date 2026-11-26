@@ -28,6 +28,7 @@ import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/cl
 import {
   GeneralImageImageServiceError,
   GeneralImageModelTurnError,
+  GeneralImageUnsentModelRequestError,
 } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageImageVariantOutcome } from '@/lib/automation/generalImage/imageVariantTypes';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -202,6 +203,9 @@ export function allocateWorkerPorts(basePort: number, count: number): readonly n
 
 /** Formats a model-turn error with its closed reason, refusal cause, and diagnostic detail so quota blocks remain visible. */
 export function formatModelTurnError(error: unknown): string {
+  if (error instanceof GeneralImageUnsentModelRequestError) {
+    return error.detail ? `${error.reason}: ${error.detail}` : error.reason;
+  }
   if (error instanceof GeneralImageModelTurnError) {
     const tags = [error.reason, ...(error.refusalCause ? [error.refusalCause] : [])].join('/');
     return error.detail ? `${tags}: ${error.detail}` : tags;

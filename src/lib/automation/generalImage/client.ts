@@ -1,5 +1,5 @@
 import { generalImageOperationReplyAllowed, isMeasuredGlassPaneCount, resolveGeneralImageTypedFamilyAllowlist } from './operationRegistry';
-import { generalImageLayerProgramReplyAllowed } from './layerProgramContract';
+import { describeLayerProgramRejection, parseGeneralImageLayerProgramContext, parseLayerProgram, generalImageLayerProgramReplyAllowed } from './layerProgramContract';
 import {
   parseGeneralImageLayerSourceRequest,
   parseGeneralImageLayerSourceResult,
@@ -527,12 +527,28 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     status: async signal => { const status = await readGeneralImageWorkerStatus(statusRequest(signal), signal); localCriticAdvertised = status.localCritic?.ready === true; return status; },
     async activateWorkingInput(input, signal) { const sent = sendable(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
     async propose(input, signal) {
-      let sent: typeof input;
-      try { sent = input.actionAdmission !== undefined || input.operationScene !== undefined || input.layerProgram !== undefined || input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined || input.browserGeometry !== undefined ? sendable(parseGeneralImageModelRequest(input)) : input; } catch { throw new GeneralImageUnsentModelRequestError(); }
+      const sent = input.actionAdmission !== undefined || input.operationScene !== undefined || input.layerProgram !== undefined || input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined || input.browserGeometry !== undefined ? parseGeneralImageModelRequest(input) : input;
+      if (!sent) {
+        const context = input.layerProgram;
+        const program = context?.currentProgram ?? context?.startingProgram;
+        const detail = program && !parseLayerProgram(program)
+          ? describeLayerProgramRejection(program)
+          : context && !parseGeneralImageLayerProgramContext(context)
+            ? 'Invalid layer program context.'
+            : 'Invalid model request fields.';
+        throw new GeneralImageUnsentModelRequestError('invalid-request', detail);
+      }
       try {
-        if (sent.qualityEvidence && !await verifyGeneralImageQualityReviewContext(sent.qualityEvidence, sent.previews, sent.qualityEvidence, () => !signal.aborted)) throw new GeneralImageUnsentModelRequestError();
-        if (new TextEncoder().encode(JSON.stringify(sent)).length > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new GeneralImageUnsentModelRequestError();
-      } catch { throw new GeneralImageUnsentModelRequestError(); }
+        if (sent.qualityEvidence && !await verifyGeneralImageQualityReviewContext(sent.qualityEvidence, sent.previews, sent.qualityEvidence, () => !signal.aborted)) {
+          throw new GeneralImageUnsentModelRequestError('invalid-request', 'Invalid review evidence.');
+        }
+        if (new TextEncoder().encode(JSON.stringify(sent)).length > GENERAL_IMAGE_MAX_WIRE_BYTES) {
+          throw new GeneralImageUnsentModelRequestError('invalid-request', 'Request exceeds the wire size limit.');
+        }
+      } catch (error) {
+        if (error instanceof GeneralImageUnsentModelRequestError) throw error;
+        throw new GeneralImageUnsentModelRequestError('invalid-request', 'Request could not be encoded or its evidence could not be verified.');
+      }
       let wire: unknown;
       try {
         wire = await request('turn', sent, signal);
