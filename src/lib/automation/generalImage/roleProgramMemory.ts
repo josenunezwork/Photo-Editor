@@ -1,9 +1,11 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type {
   LayerProgram,
   PartAtlas,
   Rgb,
+  VerdictState,
 } from './layerProgramTypes';
 import type { LayerProgramWireScene } from './layerProgramContract';
 import { extractGoalTerms } from './methodRetrieval';
@@ -42,10 +44,12 @@ import type { SceneModel } from './sceneModelTypes';
 
 export const PROGRAM_MEMORY_LIMITS = /*#__PURE__*/ Object.freeze({
   maxEntries: 64,
+  minQualifiedPhotos: 2,
+  maxQualifiedPhotoHashes: 16,
   maxConsecutiveFailuresBeforeRetire: 2,
   minTotalFailuresBeforeRetire: 3,
   maxNearMatches: 2,
-  nearMatchScoreThreshold: 0.42,
+  nearMatchScoreThreshold: 0.62,
   maxKeywords: 24,
   maxJsonBytes: 500_000,
 });
@@ -327,7 +331,7 @@ export function extractGoalShapeFromRequest(goal: string, scene?: ProgramSceneSi
     actions.add('cutout-backdrop');
     targetRoles.add('backdrop');
   } else if (
-    /\b(?:(?:pure\s+|solid\s+|clean\s+)?white\s+(?:background|backdrop)|studio\s+backdrop|replace\s+(?:the\s+)?(?:background|backdrop)|make\s+(?:the\s+)?(?:background|backdrop)\s+(?:pure\s+|solid\s+|clean\s+)?(?:white|black|gray|grey|#[0-9a-f]{6}))\b/.test(lower)
+    /\b(?:(?:pure\s+|solid\s+|clean\s+)?white\s+(?:background|backdrop)|studio\s+(?:backdrop|sweep)|match\s+(?:the\s+)?(?:background|backdrop)|replace\s+(?:the\s+)?(?:background|backdrop)|make\s+(?:the\s+)?(?:background|backdrop)\s+(?:pure\s+|solid\s+|clean\s+)?(?:white|black|gray|grey|#[0-9a-f]{6}))\b/.test(lower)
     || (reframeKind !== 'frame' && /\b(?:pure\s+white|clean\s+white|on\s+(?:a\s+)?(?:pure\s+|solid\s+|clean\s+)?white)\b/.test(lower))
   ) {
     actions.add('replace-backdrop');
@@ -403,9 +407,11 @@ function classifyRoleLayerAction(layer: RoleLayer, roles: ReadonlySet<RoleName>)
   }
   if ('fill' in src) {
     if (src.fill === 'transparent') return 'cutout-backdrop';
+    if (roles.has('corner-marks') || roles.has('learned-brand-marks')) return 'remove-corner-marks';
+    if (roles.has('margin-text')) return 'remove-margin-text';
+    if (layer.colorTarget?.kind === 'scene-role' && layer.colorTarget.role === 'backdrop') return 'replace-backdrop';
     if (src.fill === 'match-ring') {
-      if (roles.has('corner-marks') || roles.has('learned-brand-marks')) return 'remove-corner-marks';
-      if (roles.has('margin-text')) return 'remove-margin-text';
+      if (roles.has('backdrop')) return 'replace-backdrop';
       return 'remove-mark';
     }
     if (roles.has('backdrop')) return 'replace-backdrop';
@@ -417,6 +423,7 @@ function classifyRoleLayerAction(layer: RoleLayer, roles: ReadonlySet<RoleName>)
 function extractToneDirectionFromLayers(layers: readonly RoleLayer[]): ProgramGoalShape['toneDirection'] {
   for (const layer of layers) {
     if (layer.kind !== 'adjust') continue;
+    if (layer.toneSync?.direction) return layer.toneSync.direction;
     const { type, params } = layer.node;
     if (type === 'exposure') {
       const ev = typeof params.exposure === 'number' ? params.exposure : 0;
@@ -450,6 +457,7 @@ function extractToneDirectionFromLayers(layers: readonly RoleLayer[]): ProgramGo
 function extractRgbFromRoleProgram(program: RoleProgram): Rgb | null {
   for (const layer of [...program.pre, ...program.post]) {
     if (layer.kind !== 'patch') continue;
+    if (layer.colorTarget?.kind === 'scene-role') continue;
     if ('op' in layer.source && layer.source.op === 'recolor-surface') {
       const p = layer.source.params as Record<string, unknown> | undefined;
       if (p && typeof p.red === 'number' && typeof p.green === 'number' && typeof p.blue === 'number') {
@@ -459,6 +467,7 @@ function extractRgbFromRoleProgram(program: RoleProgram): Rgb | null {
   }
   for (const layer of [...program.pre, ...program.post]) {
     if (layer.kind !== 'patch') continue;
+    if (layer.colorTarget?.kind === 'scene-role') continue;
     if ('fill' in layer.source && Array.isArray(layer.source.fill)) {
       return Object.freeze([layer.source.fill[0], layer.source.fill[1], layer.source.fill[2]] as const);
     }
@@ -729,30 +738,67 @@ function scoreEntrySimilarity(
   requestGoal: ProgramGoalShape,
   sceneSignature: ProgramSceneSignature,
   matchedRoles: readonly RoleName[],
+  goal = '',
 ): number {
   const backdropScore = backdropsCompatible(entry.sceneSignature.backdrop, sceneSignature.backdrop) ? 1 : 0;
   if (backdropScore === 0) return 0;
   if (entry.sceneSignature.hasReferenceAsset && !sceneSignature.hasReferenceAsset) return 0;
 
   const actionScore = jaccard(requestGoal.actions, entry.goalShape.actions);
+  // Never force a near-match diff when the request has zero action overlap with the remembered edit.
+  if (requestGoal.actions.length === 0 || entry.goalShape.actions.length === 0 || actionScore === 0) {
+    return 0;
+  }
+  if (
+    requestGoal.actions.includes('adjust-tone')
+    && entry.goalShape.actions.includes('adjust-tone')
+    && requestGoal.toneDirection !== null
+    && entry.goalShape.toneDirection !== null
+    && requestGoal.toneDirection !== entry.goalShape.toneDirection
+  ) {
+    return 0;
+  }
+  const reqSpecificRoles = requestGoal.targetRoles.filter(r => r !== 'full-frame');
+  const entrySpecificRoles = entry.goalShape.targetRoles.filter(r => r !== 'full-frame');
+  if (reqSpecificRoles.length > 0 && entrySpecificRoles.length > 0 && jaccard(reqSpecificRoles, entrySpecificRoles) === 0) {
+    return 0;
+  }
+
   const roleScore = jaccard(sceneSignature.partRoles, entry.sceneSignature.partRoles);
   const targetRoleScore = requestGoal.targetRoles.length > 0
     ? jaccard(requestGoal.targetRoles, entry.goalShape.targetRoles)
     : (matchedRoles.length > 0 ? 0.5 : 0);
   const keywordScore = jaccard(requestGoal.keywords, entry.goalShape.keywords);
-  const reframeBonus = requestGoal.reframeKind !== null && requestGoal.reframeKind === entry.goalShape.reframeKind ? 0.12 : 0;
-  const provenanceBonus = Math.min(0.08, Math.log2(1 + entry.keepCount + entry.successCount) * 0.025);
-  const failurePenalty = Math.min(0.25, entry.consecutiveFailures * 0.12 + entry.failureCount * 0.03);
+  const reframeBonus = requestGoal.reframeKind !== null && requestGoal.reframeKind === entry.goalShape.reframeKind ? 0.08 : 0;
+  // When the person explicitly names a selected catalogue Look in their request (e.g. adapting its frame size),
+  // boost near-match ranking without ever overriding exact-match incompatibilities.
+  let namedCatalogueBonus = 0;
+  if (entry.sourceKind === 'catalogue-method' && goal.trim().length > 0 && entry.roleProgram.name.trim().length >= 4) {
+    const normalizedName = entry.roleProgram.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const normalizedGoal = goal.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (normalizedName.length >= 4 && normalizedGoal.includes(normalizedName)) {
+      namedCatalogueBonus = 0.2;
+    }
+  }
+  const provenanceBonus = Math.min(0.04, Math.log2(1 + entry.keepCount + entry.successCount) * 0.015);
+  const failurePenalty = Math.min(0.3, entry.consecutiveFailures * 0.15 + entry.failureCount * 0.04);
 
-  const raw = actionScore * 0.45
-    + targetRoleScore * 0.2
-    + roleScore * 0.15
+  const raw = actionScore * 0.55
+    + targetRoleScore * 0.15
+    + roleScore * 0.1
     + keywordScore * 0.2
     + reframeBonus
+    + namedCatalogueBonus
     + provenanceBonus
     - failurePenalty;
 
   return Math.max(0, Math.min(1, Math.round(raw * 1000) / 1000));
+}
+
+function isQualifiedForZeroPlanTokens(entry: ProgramMemoryEntry): boolean {
+  if (entry.retired || entry.consecutiveFailures > 0) return false;
+  if (entry.sourceKind === 'catalogue-method') return true;
+  return (entry.qualifiedPhotoHashes?.length ?? 0) >= PROGRAM_MEMORY_LIMITS.minQualifiedPhotos;
 }
 
 function shouldRetire(entry: Pick<ProgramMemoryEntry, 'consecutiveFailures' | 'failureCount' | 'successCount'>): boolean {
@@ -838,7 +884,7 @@ function parseMemoryEntry(value: unknown): ProgramMemoryEntry | null {
       'entryId', 'templateDigest', 'sourceKind', 'roleProgram', 'sceneSignature', 'goalShape',
       'keepCount', 'successCount', 'failureCount', 'consecutiveFailures', 'retired', 'createdAt', 'lastUsedAt',
     ],
-    optional: ['methodId', 'lastFailureReason'],
+    optional: ['methodId', 'lastFailureReason', 'qualifiedPhotoHashes'],
   });
   if (!rec) return null;
   if (typeof rec.entryId !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(rec.entryId)) return null;
@@ -860,6 +906,14 @@ function parseMemoryEntry(value: unknown): ProgramMemoryEntry | null {
   if (rec.lastFailureReason !== undefined && (typeof rec.lastFailureReason !== 'string' || rec.lastFailureReason.length > 400)) {
     return null;
   }
+  let qualifiedPhotoHashes: readonly string[] | undefined;
+  if (rec.qualifiedPhotoHashes !== undefined) {
+    const rawHashes = readDenseDataArray(rec.qualifiedPhotoHashes, PROGRAM_MEMORY_LIMITS.maxQualifiedPhotoHashes);
+    if (!rawHashes || !rawHashes.every((h): h is string => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h))) {
+      return null;
+    }
+    qualifiedPhotoHashes = sortUnique(rawHashes);
+  }
   return Object.freeze({
     entryId: rec.entryId,
     templateDigest: rec.templateDigest,
@@ -868,6 +922,7 @@ function parseMemoryEntry(value: unknown): ProgramMemoryEntry | null {
     roleProgram,
     sceneSignature,
     goalShape,
+    ...(qualifiedPhotoHashes !== undefined ? { qualifiedPhotoHashes } : {}),
     keepCount: rec.keepCount,
     successCount: rec.successCount,
     failureCount: rec.failureCount,
@@ -916,10 +971,18 @@ export interface AdmitKeptProgramInput {
   readonly keptByPerson: boolean;
   /** Admission requires all measured checks to have passed with zero gating doubts. */
   readonly measuredChecksPassed: boolean;
+  /** Admission refuses any draft whose verdict is `'look'`, `'partial'`, or `'pending'`. */
+  readonly verdictState?: VerdictState | 'pending';
+  /** Admission refuses unreviewed drafts where previews were not shared. */
+  readonly sharePreviews?: boolean;
   /** Admission requires exact outside-matte preservation (`0` max delta). */
   readonly outsideMatteMaxDelta?: number;
   /** Admission requires fail-closed person protection to hold. */
   readonly personProtected?: boolean;
+  /** Measured scene-linear luminance per role from the source photo for relative tone normalization. */
+  readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
+  /** Measured backdrop RGB from the source photo so sampled backdrop fills generalize to a scene role. */
+  readonly backdropRgb?: Rgb | null;
   readonly nowMs?: number;
 }
 
@@ -945,6 +1008,10 @@ export interface ProgramMemoryRetrieveInput {
   readonly sourceSha256: string;
   readonly steerEpoch?: number;
   readonly maxNearMatches?: number;
+  /** Measured scene-linear luminance per role on the target photo for scene-normalized tone compilation. */
+  readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
+  /** Measured backdrop RGB on the target photo for resolving scene-role backdrop fills. */
+  readonly backdropRgb?: Rgb | null;
 }
 
 export interface ProgramMemoryStore {
@@ -955,6 +1022,7 @@ export interface ProgramMemoryStore {
   retrieve(input: ProgramMemoryRetrieveInput): ProgramMemoryRetrievalResult;
   recordSuccess(entryId: string, nowMs?: number): ProgramMemoryEntry | null;
   recordFailure(entryId: string, reason: string, nowMs?: number): ProgramMemoryEntry | null;
+  clear(): void;
   snapshot(): ProgramMemorySnapshot;
 }
 
@@ -993,25 +1061,120 @@ export function createProgramMemoryStore(
     }
   };
 
+  const stripInjectedPersonProtect = (expr: RoleMatteExpr | undefined): RoleMatteExpr | undefined => {
+    if (!expr) return undefined;
+    if ('role' in expr && expr.role === 'person') return undefined;
+    if ('union' in expr) {
+      const kept = expr.union
+        .map(child => stripInjectedPersonProtect(child))
+        .filter((child): child is RoleMatteExpr => child !== undefined);
+      if (kept.length === 0) return undefined;
+      return kept.length === 1 ? kept[0] : { union: kept };
+    }
+    return expr;
+  };
+
+  const stripContinuousToneTargets = (program: RoleProgram): RoleProgram => {
+    const allIds = [...program.pre, ...program.post].map(layer => layer.id);
+    const idMap = new Map(allIds.map((id, idx) => [id, `layer-${idx}`]));
+    const stripLayers = (layers: readonly RoleLayer[]): RoleLayer[] => layers.map(layer => {
+      const canonicalId = idMap.get(layer.id) ?? layer.id;
+      const canonicalProtect = stripInjectedPersonProtect(layer.protect);
+      if (layer.kind === 'adjust') {
+        const { protect: _ignoredProtect, ...rest } = layer;
+        return {
+          ...rest,
+          id: canonicalId,
+          intent: '',
+          ...(canonicalProtect ? { protect: canonicalProtect } : {}),
+          ...(layer.toneSync && layer.toneSync.referenceLuminance !== undefined
+            ? { toneSync: { ...layer.toneSync, referenceLuminance: 0 } }
+            : {}),
+        };
+      }
+      const { protect: _ignoredProtect, ...rest } = layer;
+      return {
+        ...rest,
+        id: canonicalId,
+        intent: '',
+        ...(canonicalProtect ? { protect: canonicalProtect } : {}),
+        ...(layer.over !== undefined ? { over: idMap.get(layer.over) ?? layer.over } : {}),
+      };
+    });
+    return {
+      ...program,
+      templateId: 'kept-structural',
+      name: 'kept',
+      description: '',
+      pre: stripLayers(program.pre),
+      post: stripLayers(program.post),
+    };
+  };
+
+  const blendToneTargets = (existing: RoleProgram, incoming: RoleProgram, existingWeight: number): RoleProgram => {
+    const blendLayers = (prevLayers: readonly RoleLayer[], nextLayers: readonly RoleLayer[]): RoleLayer[] => nextLayers.map((next, idx) => {
+      const prev = prevLayers[idx];
+      if (
+        next.kind !== 'adjust'
+        || !prev
+        || prev.kind !== 'adjust'
+        || next.toneSync?.referenceLuminance === undefined
+        || prev.toneSync?.referenceLuminance === undefined
+      ) {
+        return next;
+      }
+      const blended = Math.round(((prev.toneSync.referenceLuminance * existingWeight + next.toneSync.referenceLuminance) / (existingWeight + 1)) * 10000) / 10000;
+      return {
+        ...next,
+        toneSync: {
+          ...next.toneSync,
+          referenceLuminance: blended,
+        },
+      };
+    });
+    return {
+      ...incoming,
+      pre: blendLayers(existing.pre, incoming.pre),
+      post: blendLayers(existing.post, incoming.post),
+    };
+  };
+
   const upsertEntry = async (params: {
     readonly roleProgram: RoleProgram;
     readonly sceneSignature: ProgramSceneSignature;
     readonly goalShape: ProgramGoalShape;
     readonly sourceKind: ProgramMemoryEntry['sourceKind'];
     readonly methodId?: string;
+    readonly photoHash?: string;
     readonly nowMs: number;
   }): Promise<ProgramMemoryAdmitResult> => {
     const templateDigest = await digestRoleProgram(params.roleProgram);
+    // Group kept programs by structural RoleProgram identity (ignoring continuous toneSync.targetLinearLuma drift
+    // across photos) so a second photo running the same relative edit qualifies the entry and updates its running target.
+    const structuralDigest = params.methodId
+      ? templateDigest
+      : await digestRoleProgram(stripContinuousToneTargets(params.roleProgram));
     const entryId = params.methodId
       ? `method:${params.methodId}:${templateDigest.slice(0, 12)}`
-      : `mem:${templateDigest.slice(0, 16)}`;
+      : `mem:${structuralDigest.slice(0, 16)}`;
     const existing = entries.get(entryId);
     if (existing) {
+      const mergedRoleProgram = params.methodId
+        ? params.roleProgram
+        : blendToneTargets(existing.roleProgram, params.roleProgram, existing.keepCount);
+      const mergedDigest = mergedRoleProgram === params.roleProgram
+        ? templateDigest
+        : await digestRoleProgram(mergedRoleProgram);
+      const nextHashes = params.photoHash
+        ? sortUnique([...(existing.qualifiedPhotoHashes ?? []), params.photoHash]).slice(0, PROGRAM_MEMORY_LIMITS.maxQualifiedPhotoHashes)
+        : existing.qualifiedPhotoHashes;
       const updated: ProgramMemoryEntry = Object.freeze({
         ...existing,
-        roleProgram: params.roleProgram,
+        templateDigest: mergedDigest,
+        roleProgram: mergedRoleProgram,
         sceneSignature: params.sceneSignature,
         goalShape: params.goalShape,
+        ...(nextHashes !== undefined ? { qualifiedPhotoHashes: nextHashes } : {}),
         keepCount: existing.keepCount + 1,
         successCount: existing.successCount + 1,
         consecutiveFailures: 0,
@@ -1030,6 +1193,7 @@ export function createProgramMemoryStore(
       roleProgram: params.roleProgram,
       sceneSignature: params.sceneSignature,
       goalShape: params.goalShape,
+      ...(params.photoHash ? { qualifiedPhotoHashes: Object.freeze([params.photoHash]) } : {}),
       keepCount: 1,
       successCount: 1,
       failureCount: 0,
@@ -1065,6 +1229,12 @@ export function createProgramMemoryStore(
       if (!input.measuredChecksPassed) {
         return Object.freeze({ status: 'rejected' as const, reason: 'Program memory admission requires passing measured checks.' });
       }
+      if (input.verdictState !== undefined && input.verdictState !== 'clean') {
+        return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses drafts with visual doubts or incomplete review.' });
+      }
+      if (input.sharePreviews === false) {
+        return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses unreviewed drafts without shared visual evidence.' });
+      }
       if ((input.outsideMatteMaxDelta ?? 0) > 0) {
         return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses edits with non-zero outside-matte delta.' });
       }
@@ -1076,6 +1246,8 @@ export function createProgramMemoryStore(
         scene: input.scene,
         goal: input.goal,
         name: input.name,
+        partLuminanceByRole: input.partLuminanceByRole,
+        backdropRgb: input.backdropRgb,
       });
       if (!roleProgram) {
         return Object.freeze({
@@ -1085,11 +1257,13 @@ export function createProgramMemoryStore(
       }
       const sceneSignature = extractSceneSignature(input.scene);
       const goalShape = extractGoalShapeFromRoleProgram(roleProgram, input.goal);
+      const photoHash = await sha256Text(input.program.sourceSha256, { domain: 'program-memory-photo-v1' });
       return upsertEntry({
         roleProgram,
         sceneSignature,
         goalShape,
         sourceKind: 'kept-program',
+        photoHash,
         nowMs: Math.max(0, Math.floor(input.nowMs ?? Date.now())),
       });
     },
@@ -1151,24 +1325,30 @@ export function createProgramMemoryStore(
         // Retrieval strictly uses sceneSignature and goalShape — never sourceSha256 or pixel coordinates.
         const requiredRoles = requiredRolesForProgram(entry.roleProgram);
         const matchedRoles = sortUnique(entry.sceneSignature.partRoles.filter(r => sceneRoleSet.has(r)));
-        const score = scoreEntrySimilarity(entry, requestGoal, input.sceneSignature, matchedRoles);
+        const score = scoreEntrySimilarity(entry, requestGoal, input.sceneSignature, matchedRoles, input.goal);
 
         const compiled = compileRoleProgramToLayerProgram(entry.roleProgram, {
           sourceSha256: input.sourceSha256,
           atlas: input.atlas,
           tier: input.tier,
           steerEpoch: input.steerEpoch ?? 0,
+          partLuminanceByRole: input.partLuminanceByRole,
+          backdropRgb: input.backdropRgb,
         });
         const hasCompiledWork = compiled.program.pre.length > 0
           || compiled.program.reframe !== null
           || compiled.program.post.length > 0;
         if (!hasCompiledWork) continue;
 
+        const hasAmbiguityOrIncompatible =
+          (compiled.ambiguousRoles?.length ?? 0) > 0
+          || (compiled.incompatibleParameters?.length ?? 0) > 0;
         const requiredPresentInScene = requiredRoles.every(r => sceneRoleSet.has(r) || r === 'full-frame');
-        if (
-          requiredPresentInScene
-          && isExactMatch(entry, input.goal, requestGoal, input.sceneSignature, compiled.missingRequiredRoles)
-        ) {
+        const exactStructuralMatch = requiredPresentInScene
+          && !hasAmbiguityOrIncompatible
+          && isExactMatch(entry, input.goal, requestGoal, input.sceneSignature, compiled.missingRequiredRoles);
+
+        if (exactStructuralMatch && isQualifiedForZeroPlanTokens(entry)) {
           scoredExact.push(Object.freeze({
             entry,
             matchKind: 'exact' as const,
@@ -1176,11 +1356,15 @@ export function createProgramMemoryStore(
             matchedRoles,
             compiled,
           }));
-        } else if (score >= PROGRAM_MEMORY_LIMITS.nearMatchScoreThreshold) {
+        } else if (
+          exactStructuralMatch
+          || (!hasAmbiguityOrIncompatible && score >= PROGRAM_MEMORY_LIMITS.nearMatchScoreThreshold)
+        ) {
+          // Unqualified (< 2 distinct photos) or demoted entries serve only as a starting program for the planner.
           scoredNear.push(Object.freeze({
             entry,
             matchKind: 'near' as const,
-            score,
+            score: exactStructuralMatch ? Math.max(score, 0.9) : score,
             matchedRoles,
             compiled,
           }));
@@ -1245,6 +1429,12 @@ export function createProgramMemoryStore(
       return updated;
     },
 
+    clear() {
+      if (entries.size === 0) return;
+      entries.clear();
+      notify();
+    },
+
     snapshot() {
       return Object.freeze({
         schema: PROGRAM_MEMORY_SCHEMA,
@@ -1256,13 +1446,21 @@ export function createProgramMemoryStore(
 
 export const DEFAULT_PROGRAM_MEMORY_STORAGE_KEY = 'gimpshop.generalImage.programMemory.v1' as const;
 
+/** Derives an isolated on-device storage key scoped strictly to one project (or standalone session). */
+export function programMemoryStorageKeyForProject(projectId: string | null): string {
+  const clean = projectId?.trim() ?? '';
+  if (!clean) return `${DEFAULT_PROGRAM_MEMORY_STORAGE_KEY}.standalone`;
+  const safe = clean.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 128);
+  return `${DEFAULT_PROGRAM_MEMORY_STORAGE_KEY}.project:${safe}`;
+}
+
 /**
  * Browser on-device persistence wrapper for `ProgramMemoryStore`.
  * Never uploads anything; falls back gracefully to in-memory storage if localStorage is unavailable or corrupt.
  */
 export function createLocalStorageProgramMemoryStore(
   storageKey: string = DEFAULT_PROGRAM_MEMORY_STORAGE_KEY,
-  storage?: Pick<Storage, 'getItem' | 'setItem'>,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>,
 ): ProgramMemoryStore {
   let targetStorage = storage;
   let initial: ProgramMemorySnapshot | undefined;
@@ -1279,7 +1477,11 @@ export function createLocalStorageProgramMemoryStore(
   return createProgramMemoryStore(initial, snapshot => {
     if (!targetStorage) return;
     try {
-      targetStorage.setItem(storageKey, serializeProgramMemorySnapshot(snapshot));
+      if (snapshot.entries.length === 0 && typeof targetStorage.removeItem === 'function') {
+        targetStorage.removeItem(storageKey);
+      } else {
+        targetStorage.setItem(storageKey, serializeProgramMemorySnapshot(snapshot));
+      }
     } catch {
       // Ignore quota/storage errors on device; memory stays live in-process.
     }

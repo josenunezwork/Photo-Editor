@@ -22,7 +22,10 @@ import type { createGeneralImageClickScope } from './generalImageClickScope';
 
 type GeneralImageTaskTransition = Readonly<{ epoch: number; abort: AbortController; kind: 'start' | 'continue' | 'publish' }>;
 
-export type ProgramMemoryDraft = Pick<AdmitKeptProgramInput, 'program' | 'scene' | 'goal' | 'outsideMatteMaxDelta'>;
+export type ProgramMemoryDraft = Pick<
+  AdmitKeptProgramInput,
+  'program' | 'scene' | 'goal' | 'outsideMatteMaxDelta' | 'verdictState' | 'sharePreviews' | 'measuredChecksPassed' | 'partLuminanceByRole' | 'backdropRgb'
+>;
 
 export interface GeneralImageTaskLifecycle {
   abort: AbortController | null;
@@ -335,13 +338,21 @@ export function createGeneralImageTaskKeep<RequestToken>(
         ports.endRequest(active);
       }
       if (result.status === 'published') {
-        if (memoryDraft && (result.pixelLockVerdict === undefined
-          || (result.pixelLockVerdict.ok && result.pixelLockVerdict.outsideMaxDelta === 0))) {
+        if (
+          memoryDraft
+          && memoryDraft.measuredChecksPassed === true
+          && memoryDraft.verdictState === 'clean'
+          && memoryDraft.sharePreviews === true
+          && (result.pixelLockVerdict === undefined
+            || (result.pixelLockVerdict.ok && result.pixelLockVerdict.outsideMaxDelta === 0))
+        ) {
           // Learning follows the canvas receipt and cannot change an already successful Keep.
           void ports.programMemory?.admitKeptProgram({
             ...memoryDraft,
             keptByPerson: true,
             measuredChecksPassed: true,
+            verdictState: 'clean',
+            sharePreviews: true,
             nowMs: ports.now(),
           }).catch(() => undefined);
         }

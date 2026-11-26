@@ -23,9 +23,16 @@ it('binds remembered queries and layer references only when their object is name
   expect(projectRememberedLayerProgram(program, 'current-task', 'Remove the Bosch mark.')).toBeNull();
   const projected = projectRememberedLayerProgram(program, 'current-task', 'Remove the Zeiss mark.');
   expect(projected?.queries).toEqual([{ id: 'remembered-part-1', query: { kind: 'find', noun: 'zeiss mark', count: 'one' } }]);
-  expect(projected?.intent[0]?.layerId).toBe('remembered-layer-1');
+  expect(projected?.intent[0]).toEqual({
+    id: 'remembered-intent-1',
+    layerId: 'remembered-layer-1',
+    say: 'Text retained from the previous request.',
+  });
   expect(projected?.pre[1]).toMatchObject({
     id: 'remembered-layer-2', over: 'remembered-layer-1', where: { ring: { part: 'remembered-part-1' }, px: 2 },
   });
-  expect(JSON.stringify(projected)).not.toMatch(/private|previous request/);
+  // Layer, query, and program ids are sanitized while each intent preserves its original wording for reviewDraft.
+  expect(projected?.programId).toBe('current-task');
+  expect(projected?.pre[0]?.id).toBe('remembered-layer-1');
+  expect(projected?.queries[0]?.id).toBe('remembered-part-1');
 });
