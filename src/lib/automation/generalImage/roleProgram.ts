@@ -758,8 +758,8 @@ export function compileMethodV6ToRoleProgram(
       intent: `Place the shop brand mark in the ${mark.corner} corner.`,
       where: { role: 'brand-mark-slot' },
       protect: { union: [makeSubjectWhere(), { role: 'person' }] },
-      source: { asset: assetId, fit: 'corner-inset' },
-      browserFallback: { asset: assetId, fit: 'corner-inset' },
+      source: { asset: assetId, fit: 'contain' },
+      browserFallback: { asset: assetId, fit: 'contain' },
       detail: 'none',
     });
   }

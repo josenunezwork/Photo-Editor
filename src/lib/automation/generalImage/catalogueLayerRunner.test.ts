@@ -250,7 +250,8 @@ describe('catalogueLayerRunner', () => {
       sourceMethodDigest: saved.contentDigest,
     });
 
-    const photo = makeProductRaster({ width: 200, height: 200, bg: [252, 252, 252], cornerBadge: true });
+    const photo = makeProductRaster({ width: 200, height: 200, bg: [252, 252, 252], cornerBadge: true,
+      box: { x: 85, y: 35, w: 30, h: 130 } });
     const row = await runRoleProgramPhoto({
       photoId: 'brand-replace.png',
       source: photo,
@@ -268,5 +269,11 @@ describe('catalogueLayerRunner', () => {
     }
     expect(greenPixels).toBeGreaterThan(80);
     expect(row.raster.data[4 * 200 * 4 + 16]).toBeGreaterThanOrEqual(250);
+    // The slot already includes the requested corner inset; the asset fills its full width.
+    const pixel = (x: number, y: number) => Array.from(row.raster.data.slice((y * 200 + x) * 4, (y * 200 + x) * 4 + 3));
+    expect(pixel(156, 180)).toEqual([20, 150, 60]);
+    expect(pixel(191, 180)).toEqual([20, 150, 60]);
+    expect(pixel(155, 180)).toEqual([255, 255, 255]);
+    expect(pixel(192, 180)).toEqual([255, 255, 255]);
   });
 });
