@@ -148,15 +148,15 @@ export type CreativeAssignmentContextInstallationResultV1 =
   | Readonly<{ code: 'unchanged' }>
   | Readonly<{ code: 'refused'; reason: CreativeAssignmentContextInstallationRefusalV1 }>;
 
-export interface CreativeAssignmentRestorableStepV1 {
+export interface CreativeAssignmentRestorableStepV1<Snapshot = CreativeAssignmentGraphV1> {
   readonly basis: Readonly<{
-    readonly before: CreativeAssignmentGraphV1;
-    readonly after: CreativeAssignmentGraphV1;
+    readonly before: Snapshot;
+    readonly after: Snapshot;
     readonly wordings: readonly string[];
   }>;
-  readonly before: CreativeAssignmentGraphV1;
-  readonly reference: CreativeAssignmentGraphV1;
-  readonly after: CreativeAssignmentGraphV1;
+  readonly before: Snapshot;
+  readonly reference: Snapshot;
+  readonly after: Snapshot;
   readonly percent: number;
   readonly text: string;
 }

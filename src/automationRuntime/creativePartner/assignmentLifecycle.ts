@@ -1,3 +1,4 @@
+import { readCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentLayerProgramV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentActionAvailabilityV1, CreativeAssignmentActionV1, CreativeAssignmentPublicationPhaseV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type {
@@ -13,6 +14,8 @@ export type AssignmentWorkInputV1 = Extract<CreativeAssignmentInputV1, { type: '
 /** CP03-private execution bookkeeping around the canonical CP01 view. No live grants are stored here. */
 export interface AssignmentLifecycleV1 {
   readonly view: CreativeAssignmentViewV1;
+  readonly program: CreativeAssignmentLayerProgramV1 | null;
+  /** Derived receipt for provider, evidence and publication ports. */
   readonly graph: CreativeAssignmentGraphV1 | null;
   readonly workEpoch: number;
   readonly intentRevision: number;
@@ -51,7 +54,7 @@ export function withdrawAssignmentPublicationReviewV1(publication: CreativeAssig
   return Object.freeze({ publication: publication === 'preparing-review' ? 'none' : publication, publicationReview: null });
 }
 
-export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): CreativeAssignmentViewV1['actions'] {
+export function assignmentActionAvailabilityV1(state: Omit<AssignmentLifecycleV1, 'graph'>): CreativeAssignmentViewV1['actions'] {
   const { view } = state;
   const busy = isAssignmentStageActiveV1(view.execution);
   const committing = view.publication === 'committing';
@@ -104,9 +107,13 @@ export function assignmentActionAvailabilityV1(state: AssignmentLifecycleV1): Cr
   return Object.freeze(Object.fromEntries(ACTIONS.map((id) => [id, Object.freeze(action(id))])) as Record<CreativeAssignmentActionV1, CreativeAssignmentActionAvailabilityV1>);
 }
 
-export function refreshAssignmentLifecycleV1(state: AssignmentLifecycleV1): AssignmentLifecycleV1 {
+export function refreshAssignmentLifecycleV1(state: Omit<AssignmentLifecycleV1, 'graph'>): AssignmentLifecycleV1 {
   const view = Object.freeze({ ...state.view, actions: assignmentActionAvailabilityV1(state) });
-  return Object.freeze({ ...state, view });
+  const snapshot = { ...state, view };
+  return Object.freeze(Object.defineProperty(snapshot, 'graph', {
+    get: () => state.program ? writeCreativeAssignmentGraphV1(state.program) : null,
+    enumerable: false,
+  })) as AssignmentLifecycleV1;
 }
 
 export function createAssignmentLifecycleV1(input: Readonly<{
@@ -114,8 +121,8 @@ export function createAssignmentLifecycleV1(input: Readonly<{
   graph: CreativeAssignmentGraphV1 | null; allowance: CreativeAssignmentAllowanceV1;
   involvement: CreativeAssignmentInvolvementV1; tasteAvailable?: boolean;
 }>): AssignmentLifecycleV1 {
-  const state: AssignmentLifecycleV1 = {
-    graph: input.graph, workEpoch: 0, intentRevision: 0, lastInput: null, pendingInput: null,
+  const state: Omit<AssignmentLifecycleV1, 'graph'> = {
+    program: input.graph ? readCreativeAssignmentProgramV1(input.graph) : null, workEpoch: 0, intentRevision: 0, lastInput: null, pendingInput: null,
     publicationAttempt: null, disposed: false, contextCurrent: true, tasteAvailable: input.tasteAvailable ?? false,
     view: {
       sessionId: input.sessionId, assignmentId: input.assignmentId, viewRevision: 0,

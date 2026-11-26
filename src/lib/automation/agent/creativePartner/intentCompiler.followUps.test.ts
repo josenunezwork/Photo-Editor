@@ -50,7 +50,7 @@ function interpret(input: Input) {
 
 it('steers an admitted layer program by its existing layer and preserves the receipt shape', async () => {
   const baseline = readCreativeAssignmentProgramV1(EMPTY)!;
-  const first = interpretCreativeAssignmentProgramV1({ ...request('make it warmer'), program: baseline });
+  const first = interpretCreativeAssignmentProgramV1({ ...request('make it warmer'), program: baseline, conversation: null });
   expect(first.code).toBe('interpreted');
   if (first.code !== 'interpreted') return;
   const change = { before: baseline, after: first.program };
@@ -69,6 +69,15 @@ it('steers an admitted layer program by its existing layer and preserves the rec
   const draft = await createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId: 'draft', parentBranchId: null, intentRevision: 2, graph });
   expect(draft).not.toBeNull();
   expect(readCreativeAssignmentProgramV1(draft!.graph)).toBe(more.program);
+  const tampered = { ...more.program, pre: [] };
+  expect(interpretCreativeAssignmentProgramV1({ ...request('a bit more'), program: tampered, conversation: null }))
+    .toEqual({ code: 'refused', reason: 'invalid-input' });
+});
+
+it('keeps a sized square crop when the requested widening leaves its dimensions unchanged', () => {
+  const first = after('Crop square at 1200 px');
+  const result = interpret(request('wider crop', first.graph, first.result.brief, 2, first.conversation));
+  expect(result.graph.operations.find(operation => operation.kind === 'crop')).toEqual(first.graph.operations.find(operation => operation.kind === 'crop'));
 });
 
 function after(text: string, base: CreativeAssignmentGraphV1 = EMPTY) {

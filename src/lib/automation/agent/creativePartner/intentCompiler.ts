@@ -2349,7 +2349,9 @@ export function canDraftCreativeAssignmentInRegionV1(
 
 function wholePhotoCrop(program: CreativeAssignmentLayerProgramV1) {
   const operation = findOperation(program, 'crop', wholePhoto());
-  return operation?.kind === 'crop' ? operation : null;
+  if (operation?.kind !== 'crop') return null;
+  const { instanceId: _id, scope: _scope, ...crop } = operation;
+  return crop;
 }
 
 export function creativeAssignmentContextualFollowUpV1(wording: string, request: InterpretInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
@@ -2439,10 +2441,11 @@ export const CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1 = Object.freeze({ min: 0, max
  */
 export function scaleCreativeAssignmentChangeV1(
   request: CreativeAssignmentStageRequestV1,
-  change: Readonly<{ before: CreativeAssignmentGraphV1; reference: CreativeAssignmentGraphV1 }>,
+  change: Readonly<{ before: PlanSnapshot; reference: PlanSnapshot }>,
   percent: number,
 ): CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1 {
-  const before = readCreativeAssignmentProgramV1(change.before), reference = readCreativeAssignmentProgramV1(change.reference);
+  const read = (snapshot: PlanSnapshot) => isAdmittedCreativeAssignmentProgramV1(snapshot) ? snapshot : readCreativeAssignmentProgramV1(snapshot);
+  const before = read(change.before), reference = read(change.reference);
   const current = readCreativeAssignmentProgramV1(request.graph);
   if (!current || !before || !reference || !Number.isSafeInteger(percent) || percent < CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.min
     || percent > CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.max) return refuse('invalid-input');

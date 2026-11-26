@@ -23,6 +23,7 @@ export type CreativeAssignmentLayerProgramV1 = Omit<LayerProgram, 'pre'> & Reado
   operationOrder?: CreativeAssignmentGraphV1['operationOrder'];
 }>;
 
+const receipts = new WeakMap<CreativeAssignmentLayerProgramV1, CreativeAssignmentGraphV1>();
 const imported = new WeakMap<CreativeAssignmentGraphV1, CreativeAssignmentLayerProgramV1>();
 const admittedPrograms = new WeakSet<CreativeAssignmentLayerProgramV1>();
 
@@ -31,7 +32,13 @@ export function retainCreativeAssignmentProgramV1(original: CreativeAssignmentGr
   const program = imported.get(original);
   if (!program) return;
   const canonical = (graph: CreativeAssignmentGraphV1) => canonicalStableJson(graph, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1);
-  if (canonical(original) === canonical(snapshot)) imported.set(snapshot, program);
+  try {
+    if (canonical(original) === canonical(snapshot) && isFrozenData(snapshot)) imported.set(snapshot, program);
+  } catch { /* The receiving port still validates each input. */ }
+}
+
+function isFrozenData(value: unknown): boolean {
+  return value === null || typeof value !== 'object' || (Object.isFrozen(value) && Object.values(value).every(isFrozenData));
 }
 
 function freezeData<T>(value: T): T {
@@ -42,8 +49,8 @@ function freezeData<T>(value: T): T {
   return value;
 }
 
-export function isAdmittedCreativeAssignmentProgramV1(program: CreativeAssignmentLayerProgramV1): boolean {
-  return admittedPrograms.has(program);
+export function isAdmittedCreativeAssignmentProgramV1(value: unknown): value is CreativeAssignmentLayerProgramV1 {
+  return value !== null && typeof value === 'object' && admittedPrograms.has(value as CreativeAssignmentLayerProgramV1);
 }
 
 export function describeCreativeAssignmentProgramV1(
@@ -66,6 +73,8 @@ function creativeAssignmentProgramLayerV1(operation: CreativeAssignmentOperation
 
 export function writeCreativeAssignmentGraphV1(program: CreativeAssignmentLayerProgramV1): CreativeAssignmentGraphV1 {
   if (!admittedPrograms.has(program)) throw new TypeError('Unadmitted Ask program');
+  const existing = receipts.get(program);
+  if (existing) return existing;
   const graph: CreativeAssignmentGraphV1 = Object.freeze({
     version: CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1,
     sourceDigest: program.sourceSha256,
@@ -75,6 +84,7 @@ export function writeCreativeAssignmentGraphV1(program: CreativeAssignmentLayerP
     ...(program.operationOrder ? { operationOrder: program.operationOrder } : {}),
   });
   imported.set(graph, program);
+  receipts.set(program, graph);
   return graph;
 }
 
@@ -93,6 +103,7 @@ export function readCreativeAssignmentProgramV1(graph: CreativeAssignmentGraphV1
     ...(admitted.operationOrder ? { operationOrder: admitted.operationOrder } : {}),
   });
   imported.set(admitted, program);
+  receipts.set(program, admitted);
   admittedPrograms.add(program);
   return program;
 }

@@ -10,12 +10,12 @@ import {
   parseProjectContextManifestV1, parseProjectContextMaterialV1, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1,
 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { retainCreativeAssignmentProgramV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
+import { readCreativeAssignmentProgramV1, retainCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentLayerProgramV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1, verifyProjectContextMaterialV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativeAssignmentHostEventV1, CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
   CreativeAssignmentControllerV1, CreativeAssignmentCoveragePortV1, CreativeAssignmentDispatchResultV1,
-  CreativeAssignmentRestorableKeepV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
+  CreativeAssignmentRestorableKeepV1, CreativeAssignmentRestorableStepV1, CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1,
   CreativeAssignmentContextInstallationRefusalV1, CreativeAssignmentContextInstallationResultV1,
 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import type {
@@ -124,19 +124,23 @@ type CreativeAssignmentRevisionAdmissionV1 = Readonly<{
 
 type AssignmentContextSnapshotV1 = Readonly<{ manifest: ProjectContextManifestV1; material: ProjectContextMaterialV1 }> | null;
 
-/**
- * MAGIC1 L1/L2: one change a request made to the draft. `reference` is the graph at the strength the
- * words asked for (100 %); `after` is the graph now shown, at `percent` of that change.
- */
-interface DraftStep {
-  /** The last request that named what to change, which "less" and "more" refer to; a follow-up inherits it. */
-  readonly basis: NonNullable<CreativeAssignmentConversationV1['lastChange']>;
-  readonly before: CreativeAssignmentGraphV1;
-  readonly reference: CreativeAssignmentGraphV1;
-  readonly after: CreativeAssignmentGraphV1;
-  readonly percent: number;
-  readonly text: string;
+type DraftStep = CreativeAssignmentRestorableStepV1<CreativeAssignmentLayerProgramV1>;
+
+const stepProgram = (graph: CreativeAssignmentGraphV1) => {
+  const program = readCreativeAssignmentProgramV1(graph);
+  if (!program) throw new TypeError('Unadmitted Ask step');
+  return program;
+};
+
+function mapDraftStep<From, To>(
+  step: CreativeAssignmentRestorableStepV1<From>, convert: (snapshot: From) => To,
+): CreativeAssignmentRestorableStepV1<To> {
+  return Object.freeze({
+    ...step, before: convert(step.before), reference: convert(step.reference), after: convert(step.after),
+    basis: Object.freeze({ ...step.basis, before: convert(step.basis.before), after: convert(step.basis.after) }),
+  });
 }
+
 /**
  * A run renders words, a strength change, an accepted area transfer, a demonstration, or the kept
  * edit put back as the draft after Ask undoes its Keep.
@@ -265,10 +269,15 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   function conversation(): CreativeAssignmentConversationV1 {
     const last = steps[steps.length - 1], unkept = unkeptStep();
     const first = steps.length > keptDepth ? steps[keptDepth]! : null;
+    const snapshot = (step: DraftStep) => Object.freeze({
+      before: writeCreativeAssignmentGraphV1(step.before), after: writeCreativeAssignmentGraphV1(step.after),
+    });
     return Object.freeze({
-      lastChange: last?.basis ?? null,
-      lastStep: unkept ? Object.freeze({ before: unkept.before, after: unkept.after }) : null,
-      firstStep: first ? Object.freeze({ before: first.before, after: first.after }) : null,
+      lastChange: last ? Object.freeze({
+        before: writeCreativeAssignmentGraphV1(last.basis.before), after: writeCreativeAssignmentGraphV1(last.basis.after), wordings: last.basis.wordings,
+      }) : null,
+      lastStep: unkept ? snapshot(unkept) : null,
+      firstStep: first ? snapshot(first) : null,
       baselineGraph,
       triedDirections: Object.freeze([...triedDirections]),
       earlierKeep: last ? null : earlierKeep(),
@@ -282,10 +291,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   const contextRefused = (reason: CreativeAssignmentContextInstallationRefusalV1): CreativeAssignmentContextInstallationResultV1 => Object.freeze({ code: 'refused', reason });
   const announce = (code: NonNullable<CreativeAssignmentViewV1['announcement']>['code']) =>
     Object.freeze({ id: `${state.view.sessionId}:${state.view.viewRevision + 1}`, code });
-  function update(view: Partial<CreativeAssignmentViewV1>, internal: Partial<Omit<AssignmentLifecycleV1, 'view'>> = {}): void {
+  function update(view: Partial<CreativeAssignmentViewV1>, internal: Partial<Omit<AssignmentLifecycleV1, 'view' | 'program'>> = {}): void {
     if (view.presentation !== undefined) ownPresentation = view.presentation;
+    const { graph, ...lifecycle } = internal;
+    const program = graph === undefined ? state.program : graph && readCreativeAssignmentProgramV1(graph);
     state = refreshAssignmentLifecycleV1({
-      ...state, ...internal, keptGraph: baselineGraph,
+      ...state, ...lifecycle, program, keptGraph: baselineGraph,
       view: Object.freeze({ ...state.view, ...('refusal' in view || view.currentDraft === null ? { retainedDraftAfterRefusal: undefined } : {}), ...view, viewRevision: state.view.viewRevision + 1 }),
     });
     // A listener may issue a new intent. No subsequent stage may rely on the pre-notification state.
@@ -985,12 +996,12 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const followKind = creativeAssignmentContextualFollowUpV1(input.text, request)?.kind;
         if (followKind === 'undo' && steps.length > keptDepth) {
           const undone = steps.pop()!;
-          scopedUndo = preserveScopedUndoReplyV1(undone.after, settledGraph, options.targetForSubjectBackgroundRegion);
-          reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: undone.after, after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion });
+          scopedUndo = preserveScopedUndoReplyV1(writeCreativeAssignmentGraphV1(undone.after), settledGraph, options.targetForSubjectBackgroundRegion);
+          reply = describeCreativeAssignmentDraftReplyV1({ text: undone.text, before: writeCreativeAssignmentGraphV1(undone.after), after: settledGraph, undone: true, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else if (followKind === 'first' && steps.length > keptDepth) {
           const first = steps[keptDepth]!;
           steps.splice(keptDepth + 1);
-          reply = describeCreativeAssignmentDraftReplyV1({ text: first.text, before: first.before, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
+          reply = describeCreativeAssignmentDraftReplyV1({ text: first.text, before: writeCreativeAssignmentGraphV1(first.before), after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else if (followKind === 'reset') {
           steps.splice(keptDepth);
           reply = describeCreativeAssignmentBackToPhotoReplyV1();
@@ -999,14 +1010,14 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           if (!triedDirections.includes(dir)) triedDirections.push(dir);
           const base = baselineGraph ?? startGraph;
           const wordings = Object.freeze([...new Set(ownExecutable.map((clause) => clause.wording))]);
-          steps.push(Object.freeze({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: dir }));
+          steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: dir }, stepProgram));
           if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
           reply = describeCreativeAssignmentDraftReplyV1({ text: dir, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else if (attempt.origin === 'local' && readDraftScopeFollowUpV1(input.text, 'local') !== null) {
           const base = baselineGraph ?? { ...startGraph, operations: [], regions: [], protection: null };
           const priorText = unkeptStep()?.text ?? input.text;
           const wordings = Object.freeze([priorText]);
-          steps.push(Object.freeze({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
+          steps.push(mapDraftStep({ basis: Object.freeze({ before: base, after: settledGraph, wordings }), before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
           if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
           reply = describeCreativeAssignmentDraftReplyV1({ text: priorText, before: base, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         } else {
@@ -1015,7 +1026,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             // "A bit less" corrects the request before it; "less" after it still means less of that quality.
             const followed = creativeAssignmentContextualFollowUpV1(input.text, request) !== null && talk.lastChange !== null;
             const basis = followed ? talk.lastChange! : Object.freeze({ before: startGraph, after: settledGraph, wordings });
-            steps.push(Object.freeze({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }));
+            steps.push(mapDraftStep({ basis, before: startGraph, reference: settledGraph, after: settledGraph, percent: 100, text: input.text }, stepProgram));
             if (steps.length > DRAFT_STEP_LIMIT) { steps.shift(); keptDepth = Math.max(0, keptDepth - 1); }
           }
           // MAGIC1 L2 item 2: a partly understood request names what it skipped.
@@ -1030,8 +1041,8 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       } else if (mode.kind === 'strength') {
         const step = unkeptStep();
         if (step) {
-          steps[steps.length - 1] = Object.freeze({ ...step, after: settledGraph, percent: mode.percent });
-          reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: step.before, after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
+          steps[steps.length - 1] = Object.freeze({ ...step, after: stepProgram(settledGraph), percent: mode.percent });
+          reply = describeCreativeAssignmentDraftReplyV1({ text: step.text, before: writeCreativeAssignmentGraphV1(step.before), after: settledGraph, targetForRegion: options.targetForSubjectBackgroundRegion });
         }
       } else if (mode.kind === 'demonstration') { forgetSteps(); reply = null; }
       else if (mode.kind === 'restore') reply = describeCreativeAssignmentKeptUndoneReplyV1();
@@ -1342,9 +1353,9 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
       };
       steps[steps.length - 1] = Object.freeze({
         ...step,
-        reference: updateCrop(step.reference),
-        after: nextGraph,
-        basis: Object.freeze({ ...step.basis, after: updateCrop(step.basis.after) }),
+        reference: stepProgram(updateCrop(writeCreativeAssignmentGraphV1(step.reference))),
+        after: stepProgram(nextGraph),
+        basis: Object.freeze({ ...step.basis, after: stepProgram(updateCrop(writeCreativeAssignmentGraphV1(step.basis.after))) }),
       });
     }
     start({ type: 'submit', text: step?.text ?? state.view.brief.originalText, context: context() }, nextGraph, draft.branchId, Object.freeze({ kind: 'strength', percent: step?.percent ?? 100 }));
@@ -1669,8 +1680,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
           const kinds = new Set(nextGraph.operations.filter(operation => moved.has(operation.instanceId)).map(operation => operation.kind));
           update({ brief: Object.freeze({ ...state.view.brief, clauses: Object.freeze(state.view.brief.clauses.map(clause =>
             clause.scope.kind === 'whole-photo' && clause.operation && kinds.has(clause.operation.kind) ? Object.freeze({ ...clause, scope }) : clause)) }) });
-          steps = steps.map(step => Object.freeze({ ...step, before: relocate(step.before), after: relocate(step.after),
-            reference: relocate(step.reference), basis: Object.freeze({ ...step.basis, before: relocate(step.basis.before), after: relocate(step.basis.after) }) }));
+          steps = steps.map(step => mapDraftStep(step, program => readCreativeAssignmentProgramV1(relocate(writeCreativeAssignmentGraphV1(program))) ?? program));
           start(state.lastInput, nextGraph, state.view.currentDraft?.branchId ?? null, { kind: 'region' });
         }
         break;
@@ -1798,7 +1808,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
                 width: state.view.source.width,
                 height: state.view.source.height,
                 graph: keptNow,
-                steps: Object.freeze(steps.slice(keptDepth)),
+                steps: Object.freeze(steps.slice(keptDepth).map(step => mapDraftStep(step, writeCreativeAssignmentGraphV1))),
                 clauses: Object.freeze(executableClauses.map(clause => Object.freeze({
                   ...clause,
                   dependsOn: Object.freeze(clause.dependsOn.filter(id => executableIds.has(id))),
@@ -1911,7 +1921,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         const before = rebase(step.before), reference = rebase(step.reference), after = rebase(step.after);
         const basisBefore = rebase(step.basis.before), basisAfter = rebase(step.basis.after);
         if (!before || !reference || !after || !basisBefore || !basisAfter) return false;
-        restored.push(Object.freeze({ ...step, before, reference, after, basis: Object.freeze({ ...step.basis, before: basisBefore, after: basisAfter }) }));
+        restored.push(mapDraftStep({ ...step, before, reference, after, basis: Object.freeze({ ...step.basis, before: basisBefore, after: basisAfter }) }, stepProgram));
       }
       if (!graph) return false;
       const restoredBrief = parseCreativeAssignmentBriefV1({

@@ -208,12 +208,13 @@ export function creativeAssignmentOperationSupportV1(input: Readonly<{
   /** Trusted host selection only. Pending profiles still return guided support. */
   profileId?: CreativeAssignmentReleaseProfileIdV1;
 }>): CreativeAssignmentSupportV1 {
-  const { operation, source, graph, scope } = input;
+  const { operation, source, scope } = input;
   if (!parseCreativeAssignmentOperationValueV1(operation) || !parseCreativeAssignmentSourceV1(source)) return 'unsupported';
-  if ('pre' in graph ? !isAdmittedCreativeAssignmentProgramV1(graph) : !parseCreativeAssignmentGraphV1(graph)) return 'unsupported';
+  const graph = isAdmittedCreativeAssignmentProgramV1(input.graph) ? input.graph : parseCreativeAssignmentGraphV1(input.graph);
+  if (!graph) return 'unsupported';
   const activeOperations = 'pre' in graph ? graph.pre.map(layer => layer.operation) : graph.operations;
   const privateGraph = graph.regions.some(region => subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region));
-  const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? (privateGraph ? 'masked-pointwise-v1' : creativeAssignmentDefaultReleaseProfileV1(input.graph))];
+  const profile = CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1[input.profileId ?? (privateGraph ? 'masked-pointwise-v1' : creativeAssignmentDefaultReleaseProfileV1(graph))];
   if (!profile || !profile.hostEnabled) return 'guided';
   if (profile.admission !== 'existing-bounded-release' && profile.resourceQualifiedPixels === null) return 'guided';
   // A source tier with its own streamed qualification is measured on its own row and never inherits

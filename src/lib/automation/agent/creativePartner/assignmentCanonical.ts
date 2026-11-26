@@ -37,7 +37,8 @@ export async function createCreativeAssignmentDraftV1(input: Readonly<{
 export async function verifyCreativeAssignmentDraftV1(value: unknown): Promise<CreativeAssignmentDraftV1 | null> {
   const draft = parseCreativeAssignmentDraftV1(value);
   if (!draft) return null;
-  retainCreativeAssignmentProgramV1((value as CreativeAssignmentDraftV1).graph, draft.graph);
+  const originalGraph = Object.getOwnPropertyDescriptor(value, 'graph')?.value as CreativeAssignmentGraphV1 | undefined;
+  if (originalGraph) retainCreativeAssignmentProgramV1(originalGraph, draft.graph);
   return await digestCreativeAssignmentGraphV1(draft.graph) === draft.graphDigest ? draft : null;
 }
 /** The manifest's own digest is excluded from its domain-separated payload. */

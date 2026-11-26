@@ -4,6 +4,7 @@ import { CREATIVE_ASSIGNMENT_BRIEF_CLAUSE_LIST_LIMIT_V1, parseCreativeAssignment
 import { consolidateCreativeAssignmentClausesV1 } from './clauseLedger';
 import { applyCreativeAssignmentOperationValuesV1 } from './intentCompiler';
 import { contextInfluenceCopy as copy } from './contextInfluenceCopy';
+import { retainCreativeAssignmentProgramV1 } from './assignmentProgram';
 
 type Result = Awaited<ReturnType<CreativeAssignmentStagePortsV1['interpret']>>;
 type Entry = ProjectContextMaterialV1['entries'][number];
@@ -18,6 +19,7 @@ const valueOf = (clause: CreativeAssignmentClauseV1): number | null => clause.sc
 export function applyCreativeAssignmentContextV1(request: CreativeAssignmentStageRequestV1): Result {
   const attempt = parseCreativeAssignmentAttemptV1(request.attempt), brief = parseCreativeAssignmentBriefV1(request.brief), originalGraph = parseCreativeAssignmentGraphV1(request.graph);
   if (!attempt || !brief || !originalGraph || attempt.assignmentId !== brief.assignmentId || attempt.intentRevision !== brief.intentRevision) return { code: 'refused', reason: 'invalid-input' };
+  retainCreativeAssignmentProgramV1(request.graph, originalGraph);
   if (request.contextMaterial == null) return brief.context === null
     ? { code: 'interpreted', brief, graph: originalGraph } : { code: 'refused', reason: 'stale-context' };
   if (brief.context === null) return { code: 'refused', reason: 'stale-context' };
