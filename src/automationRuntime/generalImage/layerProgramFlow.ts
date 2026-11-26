@@ -194,6 +194,8 @@ export interface LayerProgramFlowInput {
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
   readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void;
+  readonly waitBeforeReview?: () => Promise<boolean>;
+  readonly hasImageServiceCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict) => void;
 }
 
@@ -1108,7 +1110,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             program, execution, verdict: null, steerEpoch,
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
           }));
+          if (input.waitBeforeReview && !(await input.waitBeforeReview())) {
+            return checkLive(program) ?? Object.freeze({ status: 'stale', program, steerEpoch, modelCalls });
+          }
         }
+        const heldHalted = checkLive(program);
+        if (heldHalted) return heldHalted;
 
         // Track best draft seen so far (never let a worse repair discard a better keepable draft).
         if (bestExecution === null || (!measured.fastFailed && initialMeasuredDoubts.length <= bestDoubtCount)) {
@@ -1255,7 +1262,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     // `model-prompt` step:
-    if (step.mode === 'generative-source' && !imageServicesAllowed) {
+    const repairImageServicesAllowed = imageServicesAllowed && input.hasImageServiceCapacity?.() !== false;
+    if (step.mode === 'generative-source' && !repairImageServicesAllowed) {
       // Consent/budget guard: record refusal monotonically so generative-source is never proposed again.
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
@@ -1293,7 +1301,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const pointCtx: GeneralImageLayerProgramContext = Object.freeze({
         mode: 'point',
         scene,
-        refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+        refusedRungs: collectRefusedRungs(program, repairImageServicesAllowed),
         currentProgram: program,
         point: Object.freeze({ queryId: queryEntry.id, query: queryEntry.query, candidatePicks: candidates }),
       });
@@ -1334,7 +1342,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       mode: 'repair',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-      refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+      refusedRungs: collectRefusedRungs(program, repairImageServicesAllowed),
       currentProgram: program,
       repair: Object.freeze({
         targetLayerId: step.layerId,
@@ -1351,7 +1359,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (repairHalted) return repairHalted;
 
     const parsedRepair = parseGeneralImageLayerProgramReply(repairReply);
-    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, imageServicesAllowed)) {
+    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, repairImageServicesAllowed)) {
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
         layerId: step.layerId,

@@ -1,5 +1,7 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
+import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_FEATURE,
   GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
@@ -7,7 +9,7 @@ import {
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
-import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageModelRequest,
@@ -84,7 +86,10 @@ afterEach(async () => {
   service = undefined;
 });
 
-async function startService(reply: GeneralImageProposal) {
+async function startService(
+  reply: GeneralImageProposal | GeneralImageWorkerBackend['propose'],
+  imageBackend?: Pick<GeneralImageWorkerBackend, 'imageEdit' | 'status'>,
+) {
   const port = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once('error', reject);
@@ -95,7 +100,9 @@ async function startService(reply: GeneralImageProposal) {
         : resolve(address.port)));
     });
   });
-  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async turn => generalImageTestTurn(turn, reply));
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(
+    typeof reply === 'function' ? reply : async turn => generalImageTestTurn(turn, reply),
+  );
   service = createGeneralImageWorkerService({
     origin,
     port,
@@ -104,6 +111,7 @@ async function startService(reply: GeneralImageProposal) {
       status: async () => candidateFixtureStatus,
       propose,
       imageEdit: vi.fn(),
+      ...imageBackend,
     },
     runner: {
       available: async () => true,
@@ -115,7 +123,139 @@ async function startService(reply: GeneralImageProposal) {
   return { baseUrl: `http://127.0.0.1:${port}`, propose };
 }
 
+function connect(baseUrl: string) {
+  const transport = globalThis.fetch;
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    const target = new URL(url);
+    if (target.origin !== 'http://127.0.0.1:48732') throw Error('Unexpected test destination');
+    return transport(baseUrl + target.pathname + target.search, {
+      ...init, headers: { ...init?.headers, Origin: origin },
+    });
+  });
+  return createGeneralImageWorkerClient(`http://127.0.0.1:48732#${token}`);
+}
+
 describe('worker HTTP LayerProgram contract', () => {
+  it('makes a local repair after the only paid image slot has settled', async () => {
+    let pick = 1;
+    const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async req => {
+      const pixels = decodeGeneralImagePixels(req.source)!;
+      for (let y = 20; y < 44; y += 1) {
+        for (let x = 20; x < 44; x += 1) pixels.set([180, 170, 160, 255], (y * 64 + x) * 4);
+      }
+      return {
+        pixels: encodeGeneralImagePixels(req.source.width, req.source.height, pixels)!,
+        summary: 'Recorded image reply.',
+        measurements: {},
+        chargedMicros: req.maxCostMicros,
+        reservedMicros: req.maxCostMicros,
+        costStatus: 'upper-bound',
+      };
+    });
+    const { baseUrl, propose } = await startService(async turn => {
+      const context = turn.layerProgram!;
+      if (context.mode === 'plan') {
+        expect(turn.imageServicesAllowed).toBe(true);
+        pick = context.scene.parts[0]!.pick!;
+        return generalImageTestTurn(turn, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Replace the mark cleanly.', layerId: 'paint' }],
+          queries: [],
+          pre: [{ id: 'paint', kind: 'patch', where: { pick }, source: { generative: { prompt: 'Remove the mark', refs: [] } }, detail: 'none' }],
+          reframe: null, post: [], summary: 'Remove the mark.',
+        });
+      }
+      if (context.mode === 'repair') {
+        expect(turn.imageServicesAllowed).toBe(false);
+        expect(context.refusedRungs).toContain('source:generative');
+        return generalImageTestTurn(turn, {
+          kind: 'layer-program-repair', targetLayerId: 'paint', queries: [],
+          replacementLayers: [{ id: 'paint', kind: 'adjust', where: { pick }, node: { type: 'exposure', params: { exposure: -0.25 } } }],
+          reframe: null, summary: 'Use a local adjustment.',
+        });
+      }
+      const generated = imageEdit.mock.calls.length === 1 && !propose.mock.calls.some(([r]) => r.layerProgram?.mode === 'repair');
+      return generalImageTestTurn(turn, {
+        kind: 'layer-program-review',
+        findings: generated ? [{
+          layerId: 'paint', primitive: 'surface', about: 'what', result: 'fail', box: null,
+          preExisting: false, matchesControl: false, note: 'The generated texture has a visible artefact.',
+        }] : [], summary: 'Reviewed.',
+      });
+    }, {
+      imageEdit,
+      status: async () => ({
+        ...candidateFixtureStatus,
+        imageService: { provider: 'openai', model: 'gpt-image-1', executionRevision: 'fixture', maxCostMicrosPerCall: 500_000 },
+      }),
+    });
+    const controller = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish: vi.fn() });
+    try {
+      const source = encodeGeneralImagePixels(64, 64, new Uint8Array(64 * 64 * 4).fill(255))!;
+      const mask = new Uint8Array(64 * 64 * 4);
+      for (let y = 12; y < 52; y += 1) mask.fill(255, (y * 64 + 12) * 4, (y * 64 + 52) * 4);
+      await controller.start({
+        goal: 'Replace the mark cleanly.',
+        assets: [{ id: 'source', name: 'Source', role: 'source', ...source },
+          { id: 'mask', name: 'Selection', role: 'mask', ...encodeGeneralImagePixels(64, 64, mask)! }],
+        binding: { documentId: 'doc', revision: 1, generation: 1 }, areaOrigin: 'person',
+        sourceKey: 'source-key', sharePreviews: true, maxImageCostMicros: 1_000_000, maxModelCostMicros: 400_000,
+      });
+      expect(imageEdit).toHaveBeenCalledTimes(1);
+      expect(propose.mock.calls.map(([turn]) => turn.layerProgram?.mode)).toContain('repair');
+      const { phase, imageCostMicros, error, summary } = controller.getSnapshot();
+      expect({ phase, imageCostMicros }, JSON.stringify({
+        error, summary,
+        turns: propose.mock.calls.map(([turn]) => ({
+          mode: turn.layerProgram?.mode, repair: turn.layerProgram?.repair, refused: turn.layerProgram?.refusedRungs,
+        })),
+      })).toEqual({ phase: 'ready', imageCostMicros: 500_000 });
+    } finally {
+      controller.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+  it.each(['hold', 'each-candidate'] as const)('leaves a draft keepable while paused before review via %s', async pace => {
+    let request: ReturnType<typeof createGeneralImageTaskController> | undefined;
+    const { baseUrl, propose } = await startService(async turn => {
+      if (turn.layerProgram?.mode === 'plan') {
+        if (pace === 'hold') expect(request?.hold()).toBe(true);
+        return generalImageTestTurn(turn, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'int-1', say: 'Fill the corner.', layerId: 'paint' }],
+          queries: [],
+          pre: [{ id: 'paint', kind: 'patch', where: { pick: turn.layerProgram.scene.parts[0]!.pick! }, source: { fill: [0, 120, 100] }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Fill the corner.',
+        });
+      }
+      return generalImageTestTurn(turn, { kind: 'layer-program-review', findings: [], summary: 'Done.' });
+    });
+    const publish = vi.fn();
+    request = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish });
+    try {
+      if (pace === 'each-candidate') request.setPace(pace);
+      const pixels = encodeGeneralImagePixels(64, 64, new Uint8Array(64 * 64 * 4).fill(255))!;
+      const running = request.start({
+        goal: 'Fill the corner.',
+        assets: [{ id: 'source', name: 'Source', role: 'source', ...pixels }],
+        binding: { documentId: 'doc', revision: 1, generation: 1 },
+        sourceKey: 'source-key', sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      });
+      await vi.waitFor(() => expect(request?.getSnapshot()).toMatchObject({ phase: 'held', holdPoint: 'before-critic' }));
+      expect(request.getSnapshot().candidates).toHaveLength(1);
+      expect(propose).toHaveBeenCalledTimes(1);
+      expect(publish).not.toHaveBeenCalled();
+      await request.resume();
+      await running;
+      expect(propose).toHaveBeenCalledTimes(2);
+      expect(request.getSnapshot().phase).toBe('ready');
+    } finally {
+      request.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
   it('advertises the LayerProgram feature header on /v1/status and admits valid layer-program-plan replies', async () => {
     const validPlan: GeneralImageLayerProgramPlanReply = {
       kind: 'layer-program-plan',

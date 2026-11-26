@@ -164,6 +164,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly live: (run: number) => boolean;
   readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, error: string, phase: 'failed' | 'partial', cause?: GeneralImageModelRefusalCause | null) => void;
   readonly imageServiceCapacity: () => boolean;
+  readonly waitBeforeReview: (run: number, current: () => boolean) => Promise<boolean>;
   readonly beginRequest: (kind: 'image-edit', extra: { reservedMicros: number }) => RequestToken;
   readonly endRequest: (request: RequestToken) => void;
   readonly set: (next: Partial<GeneralImageTaskView>) => void;
@@ -1267,6 +1268,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService(),
         userPermissionMask,
+        hasImageServiceCapacity: canUseImageService,
+        waitBeforeReview: () => ports.waitBeforeReview(runEpoch, current),
         personMask: resolveSessionPersonMask(),
         resolvePersonMask: resolveSessionPersonMask,
         existingProgram: activeSession.program,
@@ -1305,17 +1308,6 @@ export function createGeneralImageProgramTask<RequestToken>(
         rankLayerCandidates: captured.sharePreviews && status.layerCandidateRanking ? rankLayerCandidates : undefined,
         nextRepair: options.layerProgramHooks?.nextRepair,
         propose: async (lpContext, draftRaster) => {
-          // One paid draft per Start: once the paid image call limit for this turn produced a draft, stop automatic repair loops.
-          if (lpContext.mode === 'repair' && ports.spend.state.turnPaidImageCalls >= ports.spend.state.turnPaidImageCallLimit && latestCandidate !== null) {
-            const reason = lpContext.repair?.doubt.note ?? 'One paid draft per request was produced; review and refine if needed.';
-            return Object.freeze({
-              kind: 'layer-program-cannot-meet' as const,
-              layerId: lpContext.repair?.targetLayerId ?? null,
-              reason,
-              deliverBestDraft: true,
-              summary: reason,
-            });
-          }
           const overlayPreview =
             captured.sharePreviews && (lpContext.mode === 'plan' || lpContext.mode === 'point')
               ? renderNumberedPartsOverlayPreview(

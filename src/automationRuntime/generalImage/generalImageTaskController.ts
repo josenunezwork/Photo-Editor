@@ -947,6 +947,7 @@ export function createGeneralImageTaskController(
     live,
     fail,
     imageServiceCapacity,
+    waitBeforeReview: (run, current) => suspendAt(run, 'before-critic', 'experimenting', false, current),
     beginRequest,
     endRequest,
     set,
@@ -1350,7 +1351,6 @@ export function createGeneralImageTaskController(
         layerProgramSession.pendingSteerDirection = correction.trim();
         set({ steerEpoch: layerProgramSession.steerEpoch, groundingQuestion: null });
       }
-      spend.startTurn(singleTurnPaidImageLimit);
       userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Correction received: ${correction.trim()}`);
       if (disposed || lifecycle.epoch !== intentEpoch) return;
