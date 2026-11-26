@@ -149,6 +149,16 @@ export function runDeviceDonorInpaint(
     return { score, dr, dg, db };
   };
 
+  const fitsCleanDonor = (dx: number, dy: number): boolean => {
+    if (Math.abs(dx) >= maskBox.width || Math.abs(dy) >= maskBox.height) return true;
+    for (const idx of maskPts) {
+      if (alpha[idx + dy * width + dx]! >= 128) return false;
+    }
+    return true;
+  };
+
+  // Verify an improving shift before accepting it. The sampled check can miss a
+  // narrow spur in a grown hole, so one false match must not discard cleaner shifts.
   // Coarse search (step 2) followed by fine +-2 px refinement around the best shift.
   let bestDx = 0;
   let bestDy = 0;
@@ -157,7 +167,7 @@ export function runDeviceDonorInpaint(
   for (let dy = minDy; dy <= maxDy; dy += coarseStep) {
     for (let dx = minDx; dx <= maxDx; dx += coarseStep) {
       const res = evalShift(dx, dy);
-      if (res && res.score < best.score) {
+      if (res && res.score < best.score && fitsCleanDonor(dx, dy)) {
         best = res;
         bestDx = dx;
         bestDy = dy;
@@ -172,23 +182,11 @@ export function runDeviceDonorInpaint(
   for (let dy = refDy - coarseStep; dy <= refDy + coarseStep; dy++) {
     for (let dx = refDx - coarseStep; dx <= refDx + coarseStep; dx++) {
       const res = evalShift(dx, dy);
-      if (res && res.score < best.score) {
+      if (res && res.score < best.score && fitsCleanDonor(dx, dy)) {
         best = res;
         bestDx = dx;
         bestDy = dy;
       }
-    }
-  }
-
-  // Exact clean-footprint check on every mask pixel for the chosen shift.
-  for (let k = 0; k < maskPts.length; k++) {
-    const idx = maskPts[k]!;
-    const mx = idx % width;
-    const my = (idx - mx) / width;
-    const sx = mx + bestDx;
-    const sy = my + bestDy;
-    if (sx < 0 || sx >= width || sy < 0 || sy >= height || alpha[sy * width + sx]! >= 128) {
-      return fillMatchRing(rgbCrop, alpha, ring);
     }
   }
 
