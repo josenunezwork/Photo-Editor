@@ -1,4 +1,4 @@
-import { buildRegularGridIndex, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, parseGroundingAttributes } from './groundingConfirmation';
+import { buildRegularGridIndex, colourMatchScore, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, parseGroundingAttributes } from './groundingConfirmation';
 import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -1178,7 +1178,7 @@ class SceneModelImpl implements SceneModel {
       lock: ['hardware', 'product-subpart'],
       logo: ['logo', 'mark'],
       badge: ['logo', 'mark'],
-      sticker: ['mark', 'label'],
+      sticker: ['logo', 'mark', 'label'],
       mark: ['mark', 'logo'],
       speck: ['mark', 'logo'],
       specks: ['mark', 'logo'],
@@ -1200,7 +1200,7 @@ class SceneModelImpl implements SceneModel {
     for (const part of this.parts.values()) {
       if (part.unreliable) continue;
       const hay = `${part.name} ${part.label} ${part.kind}`.toLowerCase();
-      if (matchedKinds.has(part.kind) || tokens.some(t => hay.includes(t))) {
+      if (matchedKinds.size ? matchedKinds.has(part.kind) : tokens.some(t => hay.includes(t))) {
         matches.push(part);
       }
     }
@@ -1397,22 +1397,57 @@ class SceneModelImpl implements SceneModel {
         const parent = withinPart ? { parentName: withinPart.name } : {};
         let unresolved: PartGroundingResult | null = null;
 
-        const choose = (parts: readonly ScenePart[], provenance: ScenePart['provenance']): PartGroundingResult => {
+        const choose = (parts: readonly ScenePart[], provenance: ScenePart['provenance'], acceptSeed = false): PartGroundingResult => {
           const masks = new Map(parts.map(part => [part.name, part.mask.resolveWorkingMask()]));
           const candidates = parts.map(part => {
             const alpha = masks.get(part.name)!;
+            const metadata = this.partToAtlasMeta(part);
+            let dominantRgb = metadata.dominantRgb;
+            if (attributes.colour && /\b(?:logo|badge|sticker|mark|text|label)\b/i.test(query.noun)
+              && colourMatchScore(attributes.colour, attributes.brightness ?? null, dominantRgb) < 0.6) {
+              let count = 0, selected = 0, red = 0, green = 0, blue = 0;
+              const rgb: [number, number, number] = [0, 0, 0];
+              for (let i = 0; i < alpha.length; i++) {
+                if (alpha[i]! < 128) continue;
+                count++;
+                const p = i * 4;
+                rgb[0] = this.source.data[p]!;
+                rgb[1] = this.source.data[p + 1]!;
+                rgb[2] = this.source.data[p + 2]!;
+                if (colourMatchScore(attributes.colour, attributes.brightness ?? null, rgb) < 0.6) continue;
+                selected++;
+                red += rgb[0]; green += rgb[1]; blue += rgb[2];
+              }
+              if (selected >= 5 && selected >= count * 0.05) {
+                dominantRgb = [red / selected, green / selected, blue / selected];
+              }
+            }
             return {
-              ...this.partToAtlasMeta(part),
+              ...metadata, dominantRgb,
               ...(nearBox ? { nearOverlap: this.boxOverlapFraction(alpha, nearBox), nearIoU: this.maskBoxIoU(alpha, nearBox) } : {}),
             };
           });
           const grid = buildRegularGridIndex(parts.map(part => ({
             partId: part.name, kind: part.kind, box: part.bounds.normalized,
           })), { gridId: `grid:${id}`, kind: parts[0]?.kind ?? partKind });
-          const eligible = nearBox && !hasGroundingAttributes(attributes) && query.count === 'all'
+          let eligible = nearBox && !hasGroundingAttributes(attributes) && query.count === 'all'
             ? candidates.filter(candidate => (candidate.nearOverlap ?? 0) >= 0.05)
             : candidates;
-          const decision = confirmGroundingCandidates(eligible, attributes, query.count, grid, nearBox !== null);
+          if (acceptSeed && nearBox && !hasGroundingAttributes(attributes)) {
+            eligible = eligible.filter(candidate => (candidate.nearOverlap ?? 0) > 0);
+          }
+          let decision = confirmGroundingCandidates(eligible, attributes, query.count, grid, nearBox !== null && !acceptSeed);
+          if (decision.status === 'ambiguous' && !hasGroundingAttributes(attributes) && query.count === 'one'
+            && provenance === 'tier1-sam') {
+            const ranked = [...decision.candidates].sort((a, b) => {
+              const ap = parts.find(part => part.name === a.id)!;
+              const bp = parts.find(part => part.name === b.id)!;
+              return bp.confidence - ap.confidence;
+            });
+            const top = parts.find(part => part.name === ranked[0]!.id)!;
+            const second = parts.find(part => part.name === ranked[1]!.id)!;
+            if (top.confidence > second.confidence + 0.08) decision = { status: 'resolved', selected: [ranked[0]!] };
+          }
           const registerCandidate = (part: ScenePart): ScenePart => {
             const cell = grid?.cells.find(item => item.partId === part.name);
             return this.registerPart(cell && grid ? { ...part, grid: { gridId: grid.gridId, ...cell } } : part);
@@ -1489,12 +1524,12 @@ class SceneModelImpl implements SceneModel {
           const distinct = instances.filter(part => instances.filter(other => contains(part, other)).length < 2);
           if (distinct.length) {
             const decision = choose(distinct, 'tier1-sam');
-            if (decision.status === 'resolved' || !query.near || hasGroundingAttributes(attributes)) return decision;
+            if (decision.status === 'resolved' || (decision.status === 'ambiguous' && !query.near)) return decision;
             unresolved = decision;
           }
         }
 
-        if (query.near && this.tools.segmentBox && !hasGroundingAttributes(attributes)) {
+        if (query.near && this.tools.segmentBox && (!hasGroundingAttributes(attributes) || unresolved !== null)) {
           const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
           activeSignal.throwIfAborted();
           if (boxResolved) {
@@ -1504,14 +1539,15 @@ class SceneModelImpl implements SceneModel {
               provenance: 'tier1-sam', alreadyGrown: true, ...parent,
             });
             if (part) {
+              if (!hasGroundingAttributes(attributes) && nearBox && this.boxOverlapFraction(part.mask.resolveWorkingMask(), nearBox) > 0) {
+                return { status: 'resolved', parts: [this.registerPart({ ...part, name: id })] };
+              }
               const decision = choose([part], 'tier1-sam');
               if (decision.status === 'resolved') return decision;
               unresolved ??= decision;
             }
           }
         }
-        if (unresolved) return unresolved;
-
         // 2. Classical chromatic overlay-text stroke detector when noun specifies a coloured text/badge overlay.
         const overlayColour = inferRequestedTextBadgeColour([query.noun], { isText: true, isBadge: true });
         if (overlayColour !== null) {
@@ -1574,11 +1610,16 @@ class SceneModelImpl implements SceneModel {
 
         const existing = this.matchExistingPartsForNoun(detectorNoun)
           .filter(part => part.name !== id)
-          .filter(part => !attributes.noun || groundingNoun(part.label) === attributes.noun)
+          .filter(part => !hasGroundingAttributes(attributes) || !attributes.noun
+            || groundingNoun(part.label) === attributes.noun || /^(?:logo|mark|label)$/.test(part.kind))
           .map(scopedPart).filter(part => part !== null);
-        if (existing.length) return choose(existing, 'derived');
+        if (existing.length) {
+          const decision = choose(existing, 'derived', true);
+          if (decision.status === 'resolved') return decision;
+          unresolved ??= decision;
+        }
 
-        return { status: 'missing', reason: `I couldn’t find the requested part (“${query.noun}”).` };
+        return unresolved ?? { status: 'missing', reason: `I couldn’t find the requested part (“${query.noun}”).` };
       }
     }
   }

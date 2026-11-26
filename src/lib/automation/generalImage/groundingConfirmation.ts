@@ -380,7 +380,7 @@ export function buildRegularGridIndex(
   const filled = slotMap.size;
   if (filled < 2) return null;
   // A dropped cell could shift every following ordinal, so require a complete lattice.
-  if (filled !== totalSlots || filled !== items.length) return null;
+  if (filled !== totalSlots || filled !== inliers.length) return null;
 
   // Verify spacing regularity along any axis with >= 3 lines.
   if (cols >= 3) {
@@ -458,7 +458,11 @@ export function confirmGroundingCandidates(
   const col = attributes.col ?? (attributes.row && attributes.item
     ? (attributes.direction === 'right' && attributes.item > 0 ? -attributes.item : attributes.item) : null);
   if (row || col) {
-    if (!grid) return missing(`I couldn’t verify the requested row or column for the ${noun}.`);
+    if (!grid) {
+      return pool.length > 1
+        ? { status: 'ambiguous', candidates: pool.slice(0, 8), reason: `I couldn’t verify the requested row or column for the ${noun}.` }
+        : missing(`I couldn’t verify the requested row or column for the ${noun}.`);
+    }
     const inSlot = pool.filter(candidate => {
       const cell = cells.get(candidate.id);
       return cell && (!row || cell.row === indexedSlot(row, grid.rows)) && (!col || cell.col === indexedSlot(col, grid.cols));
@@ -490,7 +494,7 @@ export function confirmGroundingCandidates(
     if (!pool.length) return missing(`I couldn’t find the requested ${noun} at that position.`);
   }
 
-  if (attributes.pick) {
+  if (attributes.pick && pool.some(candidate => candidate.pick !== undefined)) {
     const matching = pool.filter(candidate => candidate.pick === attributes.pick);
     if (!matching.length) return missing(`I couldn’t match number ${attributes.pick} to a ${noun}.`);
     pool = matching;
@@ -501,7 +505,7 @@ export function confirmGroundingCandidates(
     const y = centerY(candidate);
     if (attributes.horizontal && (x - 5000) * attributes.horizontal < 750
       || attributes.vertical && (y - 5000) * attributes.vertical < 750
-      || attributes.center && Math.abs(x - 5000) > 1500) {
+) {
       return missing(`I couldn’t confirm the requested position of the ${noun}.`);
     }
   }
@@ -528,7 +532,7 @@ export function confirmGroundingCandidates(
     pool = extreme(pool, candidate => candidate.coverage, larger ? 1 : -1, largest * 0.08);
   }
 
-  const count = attributes.count ?? (countMode === 'one' || attributes.single ? 1 : null);
+  const count = attributes.count ?? (countMode === 'one' ? 1 : null);
   if (count !== null && pool.length < count) return missing(`I could find only ${pool.length} matching parts for the requested ${count}.`);
   if (count === null || pool.length === count) {
     const candidate = pool[0]!;

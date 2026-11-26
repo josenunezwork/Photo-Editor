@@ -444,3 +444,138 @@ describe('SceneModel (Tier-0 numbering, PartAtlas, PartQuery grounding, cache, a
     }
   });
 });
+
+describe('SceneModel ordinary grounding and uncertain grids', () => {
+  it.each(['product', 'badge', 'sticker', 'logo'])('finds a plain Tier-0 %s by kind', async noun => {
+    const pixels = operationTestPhoto(true);
+    const scene = buildTier0SceneModel({ pixels, nativeSize: pixels, documentRevision: noun })!;
+    const result = await scene.groundPartQuery('target', { kind: 'find', noun, count: 'one' });
+    expect(result.status).toBe('resolved');
+    if (result.status === 'resolved') {
+      const mask = result.parts[0]!.mask.resolveWorkingMask();
+      const source = scene.getPart(noun === 'product' ? 'product' : 'corner-mark:bottom-right')!;
+      expect(mask).toEqual(source.mask.resolveWorkingMask());
+    }
+  });
+
+  it('uses a clear detector score lead for a plain single-part request', async () => {
+    const photo = makeStudioPhoto();
+    const first = new Uint8Array(photo.width * photo.height);
+    const second = first.slice();
+    for (let y = 40; y < 75; y++) {
+      first.fill(255, y * photo.width + 40, y * photo.width + 60);
+      second.fill(255, y * photo.width + 100, y * photo.width + 120);
+    }
+    const scene = buildTier0SceneModel({ pixels: photo.pixels, nativeSize: photo, documentRevision: 'score',
+      tools: { segmentText: async () => [
+        { alpha: first, width: photo.width, height: photo.height, score: 0.98, scoreKind: 'detector-confidence' },
+        { alpha: second, width: photo.width, height: photo.height, score: 0.84, scoreKind: 'detector-confidence' },
+      ] } })!;
+    const result = await scene.groundPartQuery('lock', { kind: 'find', noun: 'lock', count: 'one' });
+    expect(result.status).toBe('resolved');
+    if (result.status === 'resolved') expect(result.parts[0]!.mask.resolveWorkingMask()[50 * photo.width + 45]).toBe(255);
+  });
+
+  it('accepts a box-segmented product larger than a small detector seed', async () => {
+    const photo = makeStudioPhoto();
+    const whole = new Uint8Array(photo.width * photo.height);
+    for (let y = 35; y < 120; y++) whole.fill(255, y * photo.width + 45, y * photo.width + 115);
+    const segmentBox = vi.fn<NonNullable<SceneModelTools['segmentBox']>>(async () => [
+      { alpha: whole, width: photo.width, height: photo.height, score: 0.96, scoreKind: 'predicted-iou' },
+    ]);
+    const scene = buildTier0SceneModel({ pixels: photo.pixels, nativeSize: photo, documentRevision: 'seed',
+      tools: { segmentBox } })!;
+    const result = await scene.groundPartQuery('product-target', {
+      kind: 'find', noun: 'product', count: 'one', near: { left: 4500, top: 4500, right: 5500, bottom: 5500 },
+    });
+    expect(segmentBox).toHaveBeenCalledOnce();
+    expect(result.status).toBe('resolved');
+  });
+
+  it('falls through to a Tier-0 product after an unrelated detector result', async () => {
+    const photo = makeStudioPhoto();
+    const absent = new Uint8Array(photo.width * photo.height);
+    for (let y = 0; y < 20; y++) absent.fill(255, y * photo.width, y * photo.width + 20);
+    const scene = buildTier0SceneModel({ pixels: photo.pixels, nativeSize: photo, documentRevision: 'fallback',
+      tools: { segmentText: async () => [{ alpha: absent, width: photo.width, height: photo.height,
+        score: 0.9, scoreKind: 'predicted-iou' }] } })!;
+    const result = await scene.groundPartQuery('target', { kind: 'find', noun: 'product', count: 'one',
+      near: { left: 4000, top: 4000, right: 6000, bottom: 6000 } });
+    expect(result.status).toBe('resolved');
+    if (result.status === 'resolved') expect(result.parts[0]!.mask.resolveWorkingMask()[80 * photo.width + 80]).toBe(255);
+  });
+});
+
+describe('SceneModel numbered and grouped detector candidates', () => {
+  function doorScene(missing: boolean, outlier = false) {
+    const photo = makeStudioPhoto({ width: 240, height: 240 });
+    const masks = Array.from({ length: 9 }, (_, index) => {
+      const alpha = new Uint8Array(photo.width * photo.height);
+      const x = 25 + index % 3 * 65;
+      const y = 25 + Math.floor(index / 3) * 65;
+      for (let row = y; row < y + 45; row++) alpha.fill(255, row * photo.width + x, row * photo.width + x + 35);
+      return { alpha, width: photo.width, height: photo.height, score: 0.9,
+        scoreKind: 'detector-confidence' as const, label: 'door' };
+    });
+    if (missing) masks.splice(4, 1);
+    if (outlier) {
+      const alpha = new Uint8Array(photo.width * photo.height);
+      for (let y = 225; y < 230; y++) alpha.fill(255, y * photo.width + 225, y * photo.width + 230);
+      masks.push({ alpha, width: photo.width, height: photo.height, score: 0.9,
+        scoreKind: 'detector-confidence', label: 'door' });
+    }
+    return buildTier0SceneModel({ pixels: photo.pixels, nativeSize: photo, documentRevision: 'doors',
+      tools: { segmentText: async () => masks } })!;
+  }
+
+  it('offers detected candidates when a missing lattice cell makes a row uncertain', async () => {
+    const result = await doorScene(true).groundPartQuery('row', { kind: 'find', noun: 'door', count: 'one' },
+      undefined, { goal: 'Repaint the door in row 2.' });
+    expect(result.status).toBe('ambiguous');
+    if (result.status === 'ambiguous') expect(result.candidates.length).toBeGreaterThan(1);
+  });
+
+  it('keeps a complete lattice when a small unrelated detection is filtered out', async () => {
+    const result = await doorScene(false, true).groundPartQuery('door', { kind: 'find', noun: 'door', count: 'one' },
+      undefined, { goal: 'Paint the door in row 2 column 2.' });
+    expect(result.status).toBe('resolved');
+    if (result.status === 'resolved') expect(result.parts[0]!.mask.resolveWorkingMask()[100 * 240 + 100]).toBe(255);
+  });
+
+  it('retains every matching instance when the query explicitly requests all', async () => {
+    const result = await doorScene(false).groundPartQuery('doors', { kind: 'find', noun: 'door', count: 'all' },
+      undefined, { goal: 'Brighten the door.' });
+    expect(result.status).toBe('resolved');
+    if (result.status === 'resolved') {
+      const mask = result.parts[0]!.mask.resolveWorkingMask();
+      expect(mask[40 * 240 + 40]).toBe(255);
+      expect(mask[170 * 240 + 170]).toBe(255);
+    }
+  });
+
+  it('asks for a stated number among unregistered detections', async () => {
+    const result = await doorScene(false).groundPartQuery('door', { kind: 'find', noun: 'door', count: 'one' },
+      undefined, { goal: 'Paint door number 3.' });
+    expect(result.status).toBe('ambiguous');
+  });
+});
+
+it('finds a colored corner badge when its bounded mask includes white padding', async () => {
+  const pixels = operationTestPhoto(true);
+  const scene = buildTier0SceneModel({ pixels, nativeSize: pixels, documentRevision: 'blue badge' })!;
+  const result = await scene.groundPartQuery('target', { kind: 'find', noun: 'blue badge', count: 'one' });
+  expect(result.status).toBe('resolved');
+  if (result.status === 'resolved') expect(result.parts[0]!.mask.resolveWorkingMask()[276 * pixels.width + 249]).toBeGreaterThan(0);
+});
+
+it('measures a coloured mark within a padded detector mask', async () => {
+  const pixels = operationTestPhoto(true);
+  const padded = new Uint8Array(pixels.width * pixels.height);
+  for (let y = 250; y < 295; y++) padded.fill(255, y * pixels.width + 225, y * pixels.width + 318);
+  const scene = buildTier0SceneModel({ pixels, nativeSize: pixels, documentRevision: 'padded-blue',
+    tools: { segmentText: async () => [{ alpha: padded, width: pixels.width, height: pixels.height,
+      score: 0.95, scoreKind: 'detector-confidence', label: 'badge' }] } })!;
+  const result = await scene.groundPartQuery('target', { kind: 'find', noun: 'blue badge', count: 'one' });
+  expect(result.status).toBe('resolved');
+  if (result.status === 'resolved') expect(result.parts[0]!.provenance).toBe('tier1-sam');
+});
