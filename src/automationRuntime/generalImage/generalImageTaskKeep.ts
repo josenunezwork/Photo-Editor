@@ -268,8 +268,9 @@ export function createGeneralImageTaskKeep<RequestToken>(
       let result: GeneralImagePublication;
       try {
         if (ports.disposed() || keepEpoch !== lifecycle.epoch || signal.aborted) return { status: 'cancelled' };
+        const isLayerProgramKeep = frameKeep?.operationRaster?.programSteps !== undefined;
         const candidateIsAreaEdit =
-          frameKeep === null
+          (frameKeep === null || isLayerProgramKeep)
           && Boolean(
             candidate.areaEdit
               || candidate.canonicalRegionKey
@@ -279,7 +280,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
               || maskAsset(input.assets),
           );
         const activeWholePhoto = ports.clickScope.currentWholePhotoScope();
-        const keepEffectiveMask = frameKeep === null ? ports.candidateEffectiveMasks.get(candidate.id) ?? null : null;
+        const keepEffectiveMask = candidateIsAreaEdit ? ports.candidateEffectiveMasks.get(candidate.id) ?? null : null;
         const keepUserMask = maskAsset(input.assets);
         const keepAreaOrigin: GeneralImageAreaOrigin = resolveGeneralImageAreaOrigin(
           candidate.areaOrigin ?? (keepEffectiveMask !== null && keepEffectiveMask === keepUserMask ? input.areaOrigin : undefined),
@@ -321,7 +322,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
                   canonicalRegionKey: candidate.canonicalRegionKey ?? input.canonicalRegionKey ?? null,
                   ...(activeWholePhotoFlag !== null ? { wholePhotoScope: activeWholePhotoFlag } : {}),
                 }
-              : frameKeep !== null
+              : frameKeep !== null && (!isLayerProgramKeep || candidate.frame !== undefined)
                 ? {}
                 : activeWholePhotoFlag !== null
                   ? { wholePhotoScope: activeWholePhotoFlag }

@@ -1,4 +1,5 @@
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { warpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import {
   generalImageLayerProgramReplyAllowed,
   parseGeneralImageLayerProgramReply,
@@ -33,8 +34,11 @@ import {
   createLayerRenderCache,
   executeLayerProgram,
   LayerSourceRefusedError,
+  reframeLayerProgramAtlas,
+  reframeLayerProgramPermission,
   type LayerProgramExecutionResult,
   type LayerProgramPartialListener,
+  type LayerProgramRunnerDeps,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import {
   DEFAULT_MATTE_BAND_PX,
@@ -148,6 +152,7 @@ export interface LayerProgramFlowInput {
   readonly imageServicesAllowed: boolean;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
+  readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
   readonly personMask?: Uint8Array | null;
   /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
   readonly resolvePersonMask?: () => Uint8Array | null;
@@ -193,7 +198,9 @@ export interface LayerProgramFlowInput {
   /** Live callbacks for controller/Ask state updates (never write History). */
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
-  readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void;
+  readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void | Promise<void>;
+  readonly waitBeforeReview?: () => Promise<boolean>;
+  readonly hasImageServiceCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict) => void;
 }
 
@@ -968,6 +975,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           resolveMatte,
           runSource,
           userPermissionMask,
+          retainedReframe: input.retainedReframe,
           onPartialPreview,
           signal,
           isSteerEpochCurrent,
@@ -1046,8 +1054,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           verifyResolveMatte,
           userPermissionMask,
         );
-        const postMattes = activeProgram.reframe !== null && activeProgram.post.length > 0
-          ? resolveVerificationMattes(activeProgram, activeProgram.post, scene, atlas, verifyResolveMatte, null)
+        const postFrame = execution.reframeFrame;
+        const postPermission = postFrame ? reframeLayerProgramPermission(userPermissionMask, postFrame) : null;
+        const postMattes = postFrame && activeProgram.post.length > 0
+          ? resolveVerificationMattes(activeProgram, activeProgram.post, scene,
+              reframeLayerProgramAtlas(atlas, postFrame, 'working'), verifyResolveMatte, postPermission)
           : Object.freeze([]);
         const effectivePersonMask = resolveEffectivePersonMask(
           activeProgram,
@@ -1065,8 +1076,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           mattes,
           postMattes,
           userPermissionMask,
+          postUserPermissionMask: postPermission,
           requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
           personMask: effectivePersonMask,
+          postPersonMask: postFrame && effectivePersonMask
+            ? warpGeneralImageFrameMask(effectivePersonMask, postFrame.transform).mask
+            : null,
         });
         const openMemoryMeasuredFailed = measured.fastFailed
           || grounding.doubts.some(d => d.gating)
@@ -1104,11 +1119,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
         if (!measured.fastFailed && isLive()) {
-          onDraftArrived?.(Object.freeze({
+          await onDraftArrived?.(Object.freeze({
             program, execution, verdict: null, steerEpoch,
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
           }));
+          if (input.waitBeforeReview && !(await input.waitBeforeReview())) {
+            return checkLive(program) ?? Object.freeze({ status: 'stale', program, steerEpoch, modelCalls });
+          }
         }
+        const heldHalted = checkLive(program);
+        if (heldHalted) return heldHalted;
 
         // Track best draft seen so far (never let a worse repair discard a better keepable draft).
         if (bestExecution === null || (!measured.fastFailed && initialMeasuredDoubts.length <= bestDoubtCount)) {
@@ -1132,7 +1152,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           );
         } else {
           onPhase?.('reviewing', COPY.reviewingStatus);
-          const crops = rankCropsFn(workingSource, execution.raster, mattes, 4);
+          const preRaster = execution.preReframeRaster ?? execution.raster;
+          const postRaster = execution.postReframeRaster;
+          const preLimit = postRaster && postMattes.length > 0 ? (mattes.length > 0 ? 2 : 0) : 4;
+          const preCrops = preLimit > 0 && (!postFrame || mattes.length > 0)
+            ? rankCropsFn(workingSource, preRaster, mattes, preLimit)
+            : [];
+          const postCrops = postRaster && postMattes.length > 0
+            ? rankCropsFn(postRaster, execution.raster, postMattes, 4 - preCrops.length)
+                .map(crop => Object.freeze({ ...crop, id: `post-${crop.id}` }))
+            : [];
+          const crops = Object.freeze([...preCrops, ...postCrops]);
           reviewCalls += 1;
           const reviewVerdict = await review(
             Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
@@ -1255,7 +1285,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     // `model-prompt` step:
-    if (step.mode === 'generative-source' && !imageServicesAllowed) {
+    const repairImageServicesAllowed = imageServicesAllowed && input.hasImageServiceCapacity?.() !== false;
+    if (step.mode === 'generative-source' && !repairImageServicesAllowed) {
       // Consent/budget guard: record refusal monotonically so generative-source is never proposed again.
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
@@ -1293,7 +1324,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const pointCtx: GeneralImageLayerProgramContext = Object.freeze({
         mode: 'point',
         scene,
-        refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+        refusedRungs: collectRefusedRungs(program, repairImageServicesAllowed),
         currentProgram: program,
         point: Object.freeze({ queryId: queryEntry.id, query: queryEntry.query, candidatePicks: candidates }),
       });
@@ -1334,7 +1365,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       mode: 'repair',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-      refusedRungs: collectRefusedRungs(program, imageServicesAllowed),
+      refusedRungs: collectRefusedRungs(program, repairImageServicesAllowed),
       currentProgram: program,
       repair: Object.freeze({
         targetLayerId: step.layerId,
@@ -1351,7 +1382,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (repairHalted) return repairHalted;
 
     const parsedRepair = parseGeneralImageLayerProgramReply(repairReply);
-    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, imageServicesAllowed)) {
+    if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, repairImageServicesAllowed)) {
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
         layerId: step.layerId,

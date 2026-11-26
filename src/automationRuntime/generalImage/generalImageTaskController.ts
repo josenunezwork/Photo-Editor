@@ -64,7 +64,7 @@ import {
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { createGeneralImageProgramTask, type GeneralImageProgramSession } from './generalImageProgramTask';
+import { createGeneralImageProgramTask, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
@@ -229,9 +229,21 @@ export function createGeneralImageTaskController(
     && !lifecycle.running
     && view.taskId !== null
     && (now() >= deadline || lifecycle.abort?.signal.aborted === true);
+  const canUsePlannerAfterLocalFrame = () => input?.sharePreviews === true && input.maxModelCostMicros > 0;
+  const keptFrameCandidate = () => {
+    const lastKeep = view.steps.at(-1);
+    return lastKeep?.taskId === view.taskId
+      ? view.candidates.find(candidate => candidate.id === lastKeep.candidateId && candidate.frame !== undefined)
+      : undefined;
+  };
+  const keptFrameRequiresFreshArea = () => {
+    const candidate = keptFrameCandidate();
+    return candidate !== undefined && Boolean(candidate.areaEdit || input?.areaEdit || input?.canonicalRegionKey || (input && maskAsset(input.assets)));
+  };
   const continuationAvailable = () =>
     !disposed
-    && !isLocalFrameTask()
+    && (!isLocalFrameTask() || canUsePlannerAfterLocalFrame())
+    && !keptFrameRequiresFreshArea()
     && input !== null
     && !lifecycle.publicationUncertain
     && !modelTurns.invalidReceipt
@@ -643,7 +655,7 @@ export function createGeneralImageTaskController(
     recordTask,
   });
 
-  const begin = async (geometry?: LocalGeometryPlan | null) => {
+  const begin = async (geometry?: LocalGeometryPlan | null, frameHandoff?: GeneralImageFrameHandoff) => {
     if (taskRetired()) {
       lifecycle.running = false;
       set({ notice: retiredTaskNotice() });
@@ -709,7 +721,10 @@ export function createGeneralImageTaskController(
         finishMeasuredDraft(accepted, localCurrent, true);
         return;
       }
-      if (live(runEpoch)) await runLayerProgram(runEpoch);
+      if (live(runEpoch)) {
+        if (frameHandoff) localFrameUsedWorker = true;
+        await runLayerProgram(runEpoch, frameHandoff);
+      }
     } catch (error) {
       if (localCandidate && !modelTurns.invalidReceipt) finishLocalUnchecked();
       else if (live(runEpoch)) {
@@ -726,7 +741,8 @@ export function createGeneralImageTaskController(
   const runContinuation = async (direction: string | null): Promise<void> => {
     if (
       isLocalUpscaleTask()
-      || isLocalFrameTask()
+      || (isLocalFrameTask() && !canUsePlannerAfterLocalFrame())
+      || keptFrameRequiresFreshArea()
       || stopTeardown
       || disposed
       || lifecycle.transition !== null
@@ -768,11 +784,14 @@ export function createGeneralImageTaskController(
       }
       if (capture === null || disposed || lifecycle.transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
       const protectedMask = maskAsset(input.assets);
+      const lastKeep = view.steps.at(-1);
+      const matchesKeptFrame = keptFrameCandidate() !== undefined && lastKeep !== undefined
+        && capture.sourceKey !== null && capture.sourceKey === lastKeep.sourceKey
+        && capture.binding.revision === lastKeep.binding.revision && capture.binding.generation === lastKeep.binding.generation;
       if (
         capture.asset.role !== 'source'
         || !isValidAsset(capture.asset)
-        || capture.asset.width !== view.source?.width
-        || capture.asset.height !== view.source?.height
+        || (!matchesKeptFrame && (capture.asset.width !== view.source?.width || capture.asset.height !== view.source?.height))
       ) {
         set({
           summary: 'The captured photo dimensions or pixels changed. Start a new task.',
@@ -818,6 +837,7 @@ export function createGeneralImageTaskController(
         canonicalRegion: _oldRegion,
         areaEdit: _oldAreaEdit,
         areaOrigin: _oldAreaOrigin,
+        nativeSourceSize: previousNativeSize,
         ...restInput
       } = input;
       const nextCanonicalKey = stripCarriedArea ? undefined : capture.canonicalRegionKey ?? input.canonicalRegionKey;
@@ -831,11 +851,14 @@ export function createGeneralImageTaskController(
         assets: Object.freeze(continuationAssets),
         binding: capture.binding,
         sourceKey: capture.sourceKey,
+        ...(capture.scaledPhoto
+          ? { nativeSourceSize: { width: capture.scaledPhoto.documentWidth, height: capture.scaledPhoto.documentHeight } }
+          : !matchesKeptFrame && previousNativeSize ? { nativeSourceSize: previousNativeSize } : {}),
         ...(nextCanonicalKey !== undefined ? { canonicalRegionKey: nextCanonicalKey } : {}),
         ...(nextCanonicalRegion !== undefined ? { canonicalRegion: nextCanonicalRegion } : {}),
         ...(nextAreaEdit !== undefined ? { areaEdit: nextAreaEdit } : {}),
         ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}),
-        maxImageCostMicros: remainder,
+        maxImageCostMicros: isLocalFrameTask() ? 0 : remainder,
         maxModelCostMicros: modelRemainder,
       });
       lifecycle.currentSourceKey = capture.sourceKey;
@@ -947,6 +970,7 @@ export function createGeneralImageTaskController(
     live,
     fail,
     imageServiceCapacity,
+    waitBeforeReview: (run, current) => suspendAt(run, 'before-critic', 'experimenting', false, current),
     beginRequest,
     endRequest,
     set,
@@ -1303,7 +1327,8 @@ export function createGeneralImageTaskController(
     },
     async correct(correction) {
       if (stopTeardown || taskRetired()) return;
-      if (isLocalFrameTask() || isLocalUpscaleTask()) {
+      let frameHandoff: GeneralImageFrameHandoff | undefined;
+      if (isLocalUpscaleTask() || (isLocalFrameTask() && !layerProgramSession)) {
         const current = input;
         const source = view.source;
         const signal = lifecycle.abort?.signal;
@@ -1313,14 +1338,23 @@ export function createGeneralImageTaskController(
         const update = await planLocalGeometry({ ...current, goal: correction }, source, signal);
         if (disposed || signal.aborted || lifecycle.epoch !== revision || lifecycle.keeping || lifecycle.transition || taskRetired()) return;
         const kind = isLocalFrameTask() ? 'frame' : 'upscale';
-        if (!update || update.kind !== kind) {
+        if (update && update.kind === kind) {
+          if (advanceIntent() === null) return;
+          const identity = { programId: view.layerProgram?.programId ?? update.program.programId, steerEpoch: view.intentRevision };
+          layerProgramSession = null;
+          await begin(Object.assign({}, update, { program: { ...update.program, ...identity } }));
+          return;
+        }
+        if (kind !== 'frame' || !canUsePlannerAfterLocalFrame()) {
           set({ summary: kind === 'frame' ? LOCAL_FRAME_COPY.unavailable : UPSCALE_COPY.first });
           return;
         }
-        if (advanceIntent() === null) return;
-        const identity = { programId: view.layerProgram?.programId ?? update.program.programId, steerEpoch: view.intentRevision };
-        await begin(Object.assign({}, update, { program: { ...update.program, ...identity } }));
-        return;
+        if (!layerProgramSession) {
+          const selected = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
+          const frame = selected && framedCandidates.get(selected.pixels);
+          if (!frame || !view.layerProgram?.reframe) return;
+          frameHandoff = { program: view.layerProgram, frame, direction: correction.trim() };
+        }
       }
       if (
         disposed
@@ -1350,16 +1384,15 @@ export function createGeneralImageTaskController(
         layerProgramSession.pendingSteerDirection = correction.trim();
         set({ steerEpoch: layerProgramSession.steerEpoch, groundingQuestion: null });
       }
-      spend.startTurn(singleTurnPaidImageLimit);
       userDirections = Object.freeze([...userDirections, correction.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
       journal('plan', `Correction received: ${correction.trim()}`);
       if (disposed || lifecycle.epoch !== intentEpoch) return;
-      await begin();
+      await begin(undefined, frameHandoff);
     },
     steer(text) {
       if (stopTeardown || taskRetired()) return 'refused';
       const direction = text.trim();
-      if (isLocalFrameTask() || isLocalUpscaleTask()) {
+      if (isLocalUpscaleTask() || (isLocalFrameTask() && !layerProgramSession)) {
         if (disposed || lifecycle.running || lifecycle.keeping || lifecycle.transition || direction.length === 0
           || direction.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters || !['ready', 'partial', 'unsupported'].includes(view.phase)) return 'refused';
         void this.correct(direction);

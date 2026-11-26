@@ -225,10 +225,20 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     return (keptSourceKey !== null ? capture.sourceKey === keptSourceKey : capture.asset.rgbaBase64 === keptPixels?.rgbaBase64)
       && capture.asset.width === keptPixels?.width && capture.asset.height === keptPixels?.height;
   }
+  function keptFrameStep(): Step | undefined {
+    return kept ? steps.find(step => step.candidate.frame !== undefined && step.candidate.pixels === keptPixels) : undefined;
+  }
+  function frameRequiresFreshArea(step: Step | undefined): boolean {
+    return step !== undefined && Boolean(step.areaEdit || step.mask || step.canonicalRegionKey
+      || original?.areaEdit || original?.canonicalRegionKey || original?.assets.some(asset => asset.role === 'mask'));
+  }
   async function send(text: string) {
     const words = text.trim();
     if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
     const action = classifyGeneralImageFollowup(words);
+    const continuingAfterKeep = kept;
+    const publishedFrame = keptFrameStep();
+    if (frameRequiresFreshArea(publishedFrame)) { notice = COPY.frameAreaMoved; emit(); return; }
     if (action.kind === 'undo') { if (kept && isNative(steps[selected - 2])) { notice = COPY.nativeUnavailable; emit(); return; } if (await prepareKept()) { selected = Math.max(0, selected - 1); notice = null; emit(); } return; }
     const step = chosen();
     if (step?.candidate.upscale && !kept) {
@@ -310,7 +320,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       }
       const baseline = original.assets.find(asset => asset.role === 'source')!;
       // The saved plan can replay against the bound original. A stretched draft cannot be used as that native source.
-      const source = replanFrame ? baseline
+      const source = continuingAfterKeep || replanFrame ? baseline
         : action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
       sharedAssignmentId = sharedAssignmentId ?? view.assignmentId;
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
@@ -358,6 +368,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   async function prepareKept(): Promise<boolean> {
     if (!kept) return !disposed;
     if (!original || uncertain || invalidReceipt || pending || publishing || disposed) return false;
+    if (frameRequiresFreshArea(keptFrameStep())) { notice = COPY.frameAreaMoved; emit(); return false; }
     pending = true; const ticket = ++generation; emit();
     try {
       const capture = await canvas.capture(new AbortController().signal, { selection: 'ignore' });

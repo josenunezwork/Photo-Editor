@@ -569,6 +569,7 @@ export interface BorderPaddingMeasurement {
 export function measureBorderPaddingCheck(
   after: Raster,
   expectedPadding: Rgb | 'transparent',
+  matte?: ResolvedMatte,
 ): BorderPaddingMeasurement {
   const { width, height, data } = after;
   if (width < 4 || height < 4 || data.length !== width * height * 4) {
@@ -587,6 +588,7 @@ export function measureBorderPaddingCheck(
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       if (!inY && x >= band && x < width - band) continue;
+      if (matte && matte.alpha[row + x] !== 255) continue;
       samples += 1;
       const o = (row + x) * 4;
       const bad = expectedPadding === 'transparent'
@@ -738,10 +740,12 @@ export interface ProgramMeasuredVerificationInput {
   readonly postMattes?: readonly ProgramMeasuredLayerInput[];
   /** Optional user-drawn permission mask on the source grid (`alpha8`); pixels with alpha === 0 must never change. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
+  readonly postUserPermissionMask?: ProgramMeasuredVerificationInput['userPermissionMask'];
   /** Native requested output size when `after` is a working preview of a reframed program. */
   readonly requestedOutputSize?: Readonly<{ width: number; height: number }> | null;
   /** Optional binary person mask on the same grid as `before`/`preReframe` for fail-closed person protection. */
   readonly personMask?: Uint8Array | null;
+  readonly postPersonMask?: Uint8Array | null;
   /** Optional subject box in `after` coordinates for framing margin checks. */
   readonly subjectBoxAfter?: PixelRect | null;
 }
@@ -800,7 +804,6 @@ export function evaluateProgramMeasuredChecks(
   const doubts: Doubt[] = [];
   const passed = new Set<string>();
   const failed = new Set<string>();
-  const sameGrid = before.width === after.width && before.height === after.height;
   const matteEntries = input.mattes ?? [];
   const matteByLayer = new Map(matteEntries.map(entry => [entry.layerId, entry]));
   const allLayers = [...program.pre, ...program.post];
@@ -856,8 +859,8 @@ export function evaluateProgramMeasuredChecks(
       }
     }
   }
-  if (program.reframe !== null && postSameGrid && postMattes.length > 0) {
-    const postOutside = measureOutsideMatteViolation(postBefore!, after, postMattes.map(entry => entry.matte), 0);
+  if (postSameGrid && (postMattes.length > 0 || input.postUserPermissionMask != null)) {
+    const postOutside = measureOutsideMatteViolation(postBefore!, after, postMattes.map(entry => entry.matte), 0, input.postUserPermissionMask);
     if (outsideMatte === null || postOutside.violatedPixels > outsideMatte.violatedPixels) {
       outsideMatte = postOutside;
     }
@@ -879,28 +882,41 @@ export function evaluateProgramMeasuredChecks(
     }
   }
 
-  // 2. Fail-closed person protection when a person mask is supplied on the source grid (`before -> preAfter`).
+  // 2. Check protected people independently on each side of the geometry transform.
   let personProtection: OutsideMatteMeasurement | null = null;
-  if (preSameGrid && input.personMask) {
-    const allowedPersonMattes = preMattes.filter(entry => entry.targetsPerson).map(entry => entry.matte);
-    personProtection = measurePersonProtectionViolation(before, preAfter!, input.personMask, allowedPersonMattes);
+  const checkPersonProtection = (
+    stageBefore: Raster,
+    stageAfter: Raster,
+    mask: Uint8Array,
+    entries: readonly ProgramMeasuredLayerInput[],
+    ids: ReadonlySet<string>,
+  ) => {
+    const allowedPersonMattes = entries.filter(entry => entry.targetsPerson).map(entry => entry.matte);
+    const result = measurePersonProtectionViolation(stageBefore, stageAfter, mask, allowedPersonMattes);
+    if (personProtection === null || result.violatedPixels > personProtection.violatedPixels) personProtection = result;
     for (const check of checks) {
-      if (check.kind !== 'person-protected') continue;
-      if (program.reframe !== null && !preLayerIds.has(check.layerId)) continue;
-      if (personProtection.violatedPixels > 0) {
+      if (check.kind !== 'person-protected' || !ids.has(check.layerId)) continue;
+      if (result.violatedPixels > 0) {
         markFail(check.id, {
           layerId: check.layerId,
           primitive: 'protected-detail',
           about: 'where',
-          box: personProtection.box ? pixelRectToNormRect(personProtection.box, preAfter!.width, preAfter!.height) : null,
+          box: result.box ? pixelRectToNormRect(result.box, stageAfter.width, stageAfter.height) : null,
           from: 'measured',
           gating: true,
-          note: `Measured ${personProtection.violatedPixels} changed pixel(s) inside the protected person mask (max delta ${personProtection.maxDelta}/255).`,
+          note: `Measured ${result.violatedPixels} changed pixel(s) inside the protected person mask (max delta ${result.maxDelta}/255).`,
         });
       } else {
         markPass(check.id);
       }
     }
+  };
+  if (preSameGrid && input.personMask) {
+    checkPersonProtection(before, preAfter!, input.personMask, preMattes,
+      program.reframe ? preLayerIds : new Set(allLayers.map(layer => layer.id)));
+  }
+  if (postSameGrid && input.postPersonMask) {
+    checkPersonProtection(postBefore!, after, input.postPersonMask, postMattes, postLayerIds);
   }
 
   // 3. Per-layer effect-present check (catches zero-change no-ops and skipped-target mattes on both `pre` and `post`).
@@ -965,7 +981,6 @@ export function evaluateProgramMeasuredChecks(
   if (program.reframe !== null && postSameGrid && program.post.length > 0) {
     checkLayerEffects(postBefore!, after, program.post, postMatteByLayer);
   }
-  void sameGrid;
 
   // 4. Reframe deterministic checks: exact output size, margins/padding, and residual vertical tilt.
   let outputSizeMatch: boolean | null = null;
@@ -1005,31 +1020,32 @@ export function evaluateProgramMeasuredChecks(
     }
 
     if (reframe.kind === 'frame') {
+      const framed = postBefore ?? after;
       const marginCheckId = `${REFRAME_LAYER_ID}:margins`;
       let marginFailed = false;
       if (reframe.padding !== 'auto') {
-        const border = measureBorderPaddingCheck(after, reframe.padding);
+        const border = measureBorderPaddingCheck(framed, reframe.padding);
         if (border.defectFraction > BORDER_DEFECT_FAIL_FRACTION) {
           marginFailed = true;
           markFail(marginCheckId, {
             layerId: REFRAME_LAYER_ID,
             primitive: 'composition',
             about: 'what',
-            box: border.box ? pixelRectToNormRect(border.box, after.width, after.height) : null,
+            box: border.box ? pixelRectToNormRect(border.box, framed.width, framed.height) : null,
             from: 'measured',
             gating: true,
             note: `Measured ${(border.defectFraction * 100).toFixed(1)}% non-matching pixels along the outer border against the requested frame padding.`,
           });
         }
       }
-      margins = measureFrameMarginsCheck(after, reframe, input.subjectBoxAfter, input.requestedOutputSize);
+      margins = measureFrameMarginsCheck(framed, reframe, input.subjectBoxAfter, input.requestedOutputSize);
       if (!margins.ok) {
         marginFailed = true;
         markFail(marginCheckId, {
           layerId: REFRAME_LAYER_ID,
           primitive: 'composition',
           about: 'where',
-          box: margins.subjectBox ? pixelRectToNormRect(margins.subjectBox, after.width, after.height) : null,
+          box: margins.subjectBox ? pixelRectToNormRect(margins.subjectBox, framed.width, framed.height) : null,
           from: 'measured',
           gating: true,
           note: margins.note,
@@ -1062,21 +1078,23 @@ export function evaluateProgramMeasuredChecks(
       ? layer.source.fill
       : null;
     if (!fillTarget) continue;
-    const entry = matteByLayer.get(layer.id);
-    if (!entry) continue;
+    const isPostReframe = program.reframe !== null && postLayerIds.has(layer.id);
+    const stageAfter = isPostReframe ? after : preAfter;
+    const entry = (isPostReframe ? postMatteByLayer : matteByLayer).get(layer.id);
+    if (!entry || !stageAfter) continue;
     // Only check full-border padding when the matte spans the frame perimeter.
     const touchesEdges = entry.matte.roi.x === 0
       && entry.matte.roi.y === 0
-      && entry.matte.roi.width === after.width
-      && entry.matte.roi.height === after.height;
+      && entry.matte.roi.width === stageAfter.width
+      && entry.matte.roi.height === stageAfter.height;
     if (!touchesEdges) continue;
-    const border = measureBorderPaddingCheck(after, fillTarget);
+    const border = measureBorderPaddingCheck(stageAfter, fillTarget, entry.matte);
     if (border.defectFraction > BORDER_DEFECT_FAIL_FRACTION) {
       markFail(`${layer.id}:effect-present`, {
         layerId: layer.id,
         primitive: 'edit-effect',
         about: 'what',
-        box: border.box ? pixelRectToNormRect(border.box, after.width, after.height) : null,
+        box: border.box ? pixelRectToNormRect(border.box, stageAfter.width, stageAfter.height) : null,
         from: 'measured',
         gating: true,
         note: `Measured ${(border.defectFraction * 100).toFixed(1)}% non-matching border pixels against the layer fill target.`,

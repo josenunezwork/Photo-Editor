@@ -24,10 +24,13 @@ function bounded(value: unknown, low: number, high: number): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 }
 
-function frameSize(value: unknown): Size | null {
+function frameSize(value: unknown, native: boolean): Size | null {
   const size = readExactDataRecord(value, { required: ['width', 'height'] });
-  return size && typeof size.width === 'number' && typeof size.height === 'number'
-    && generalImageByteLength(size.width, size.height) !== null ? { width: size.width, height: size.height } : null;
+  if (!size || typeof size.width !== 'number' || typeof size.height !== 'number') return null;
+  const { width, height } = size;
+  const admissible = native ? generalImageFramePreviewSize({ width, height }) !== null
+    : generalImageByteLength(width, height) !== null;
+  return admissible ? { width, height } : null;
 }
 
 export function parseGeneralImageFrameOperation(program: string): GeneralImageFrameOperation | null {
@@ -43,9 +46,9 @@ export function parseGeneralImageFrameOperation(program: string): GeneralImageFr
     ? { kind: 'crop', centerX: crop.centerX, centerY: crop.centerY, zoom: crop.zoom, rotation: crop.rotation } : null;
 }
 
-export function parseGeneralImageFrameTransform(value: unknown): GeneralImageFrameTransform | null {
+export function parseGeneralImageFrameTransform(value: unknown, native = false): GeneralImageFrameTransform | null {
   const v = readExactDataRecord(value, { required: ['source', 'output', 'centerX', 'centerY', 'scale', 'rotation'] });
-  const source = v && frameSize(v.source), output = v && frameSize(v.output);
+  const source = v && frameSize(v.source, native), output = v && frameSize(v.output, native);
   return v && source && output && bounded(v.centerX, 0, source.width) && bounded(v.centerY, 0, source.height)
     && bounded(v.scale, 0.25 / Math.max(source.width, source.height), 4 * Math.max(output.width, output.height)) && bounded(v.rotation, -45, 45)
     ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation }) : null;

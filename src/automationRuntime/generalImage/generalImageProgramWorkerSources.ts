@@ -20,10 +20,21 @@ interface ProgramWorkerSources {
   readonly taskId: string;
   readonly signal: AbortSignal;
   readonly upscale?: GeneralImageUpscaler;
-  readonly dispatchGenerativeSource: NonNullable<SourceExecutionContext['runGenerative']>;
+  readonly dispatchGenerativeSource: (
+    request: Parameters<NonNullable<SourceExecutionContext['runGenerative']>>[0],
+    frame: NonNullable<Parameters<RunSourceFn>[4]>['frame'],
+  ) => ReturnType<NonNullable<SourceExecutionContext['runGenerative']>>;
 }
 
 export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorkerPort, input: ProgramWorkerSources): RunSourceFn {
+  return (src, crop, matte, ring, stage) => workerSourcesForStage(worker, input, stage)(src, crop, matte, ring);
+}
+
+function workerSourcesForStage(
+  worker: GeneralImageWorkerPort,
+  input: ProgramWorkerSources,
+  stage: Parameters<RunSourceFn>[4],
+): RunSourceFn {
   const { source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, signal, upscale, dispatchGenerativeSource } = input;
   const resolveAssetForSource = (assetId: string) => {
     const match = assets.find(asset => asset.id === assetId || (assetId === 'logo' && asset.role === 'reference'));
@@ -46,6 +57,7 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
     }
     return out;
   };
+  const photo = stage?.raster ?? { width: source.width, height: source.height, data: workingBytes };
   // Worker pixel solvers (`measuredMarkRemoval.py` far ring, LaMa 32 px context, recolor rim matting,
   // ground-composite harmonization/shadow) require exterior photo context beyond the tight 12 px runner band.
   const padWorkerSourceContext = (
@@ -55,8 +67,8 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
   ) => {
     const winX = Math.max(0, roi.x - padPx);
     const winY = Math.max(0, roi.y - padPx);
-    const winX1 = Math.min(source.width, roi.x + roi.width + padPx);
-    const winY1 = Math.min(source.height, roi.y + roi.height + padPx);
+    const winX1 = Math.min(photo.width, roi.x + roi.width + padPx);
+    const winY1 = Math.min(photo.height, roi.y + roi.height + padPx);
     const winW = Math.max(1, winX1 - winX);
     const winH = Math.max(1, winY1 - winY);
     const offX = roi.x - winX;
@@ -64,8 +76,8 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
     const rgba = new Uint8Array(winW * winH * 4);
     const winRowBytes = winW * 4;
     for (let wy = 0; wy < winH; wy += 1) {
-      const srcOff = ((winY + wy) * source.width + winX) * 4;
-      rgba.set(workingBytes.subarray(srcOff, srcOff + winRowBytes), wy * winRowBytes);
+      const srcOff = ((winY + wy) * photo.width + winX) * 4;
+      rgba.set(photo.data.subarray(srcOff, srcOff + winRowBytes), wy * winRowBytes);
     }
     const roiRowBytes = roi.width * 4;
     for (let ry = 0; ry < roi.height; ry += 1) {
@@ -158,9 +170,9 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
     : undefined;
   const dispatchWorkerDonorInpaint = worker.runLayerSource && activeWorkerLayerSources.has('donor')
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerDonorInpaintRequest) => {
-        const full = req.fullPhoto ?? { width: source.width, height: source.height, data: workingBytes };
-        const encodedFull = full.width === source.width && full.height === source.height && full.data === workingBytes
-          ? { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 }
+        const full = req.fullPhoto ?? photo;
+        const encodedFull = full.data === workingBytes
+          ? { width: photo.width, height: photo.height, rgbaBase64: source.rgbaBase64 }
           : encodeGeneralImagePixels(full.width, full.height, full.data);
         if (!encodedFull) throw new SourceUnavailableError('inpaint:donor', 'Could not encode full photo for donor inpaint.');
         const res = await worker.runLayerSource!(
@@ -207,10 +219,12 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
           : {};
         const harmonize = typeof p.harmonize === 'number' && Number.isFinite(p.harmonize) ? Math.max(0, Math.min(1, p.harmonize)) : 0.65;
         const contact = typeof p.contact === 'number' && Number.isFinite(p.contact) ? Math.max(0, Math.min(1, p.contact)) : 0.5;
-        const workingDim = { width: source.width, height: source.height };
+        const resolvePart = (id: string) => stage
+          ? stage.atlas.getMask({ part: id }, stage.grid)
+          : sceneModel?.resolvePartMask(id, photo) ?? null;
         const numberedGrounded = sceneModel?.listNumberedParts() ?? [];
-        let fullSubject = sceneModel?.resolvePartMask('product', workingDim) ?? null;
-        let fullFloor = sceneModel?.resolvePartMask('floor', workingDim) ?? null;
+        let fullSubject = resolvePart('product');
+        let fullFloor = resolvePart('floor');
         if (!fullSubject) {
           const groundedSubject = numberedGrounded.find(({ part }) =>
             part.name !== 'backdrop'
@@ -221,7 +235,7 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
             && part.kind !== 'person',
           );
           if (groundedSubject) {
-            fullSubject = sceneModel?.resolvePartMask(groundedSubject.part.name, workingDim) ?? null;
+            fullSubject = resolvePart(groundedSubject.part.name);
           }
         }
         if (!fullFloor) {
@@ -229,35 +243,36 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
             part.kind === 'floor' || /\b(?:floor|ground|concrete|pavement|surface)\b/i.test(part.label),
           );
           if (groundedFloor) {
-            fullFloor = sceneModel?.resolvePartMask(groundedFloor.part.name, workingDim) ?? null;
+            fullFloor = resolvePart(groundedFloor.part.name);
           }
         }
         let subjectAlpha: Uint8Array;
         let floorAlpha: Uint8Array;
         if (fullSubject && fullFloor) {
-          subjectAlpha = sliceFullMaskToRoi(fullSubject, source.width, ctxWin.win);
-          floorAlpha = sliceFullMaskToRoi(fullFloor, source.width, ctxWin.win);
+          subjectAlpha = sliceFullMaskToRoi(fullSubject, photo.width, ctxWin.win);
+          floorAlpha = sliceFullMaskToRoi(fullFloor, photo.width, ctxWin.win);
         } else if (
-          typeof p.left === 'number' && typeof p.top === 'number' && typeof p.right === 'number' && typeof p.bottom === 'number'
+          !stage?.frame
+          && typeof p.left === 'number' && typeof p.top === 'number' && typeof p.right === 'number' && typeof p.bottom === 'number'
           && typeof p.floorLeft === 'number' && typeof p.floorTop === 'number' && typeof p.floorRight === 'number' && typeof p.floorBottom === 'number'
         ) {
           const roiSubject = new Uint8Array(roi.width * roi.height);
           const roiFloor = new Uint8Array(roi.width * roi.height);
-          const sx0 = Math.floor((p.left / GENERAL_IMAGE_REMOVAL_GRID) * source.width);
-          const sy0 = Math.floor((p.top / GENERAL_IMAGE_REMOVAL_GRID) * source.height);
-          const sx1 = Math.ceil((p.right / GENERAL_IMAGE_REMOVAL_GRID) * source.width);
-          const sy1 = Math.ceil((p.bottom / GENERAL_IMAGE_REMOVAL_GRID) * source.height);
-          const fx0 = Math.floor((p.floorLeft / GENERAL_IMAGE_REMOVAL_GRID) * source.width);
-          const fy0 = Math.floor((p.floorTop / GENERAL_IMAGE_REMOVAL_GRID) * source.height);
-          const fx1 = Math.ceil((p.floorRight / GENERAL_IMAGE_REMOVAL_GRID) * source.width);
-          const fy1 = Math.ceil((p.floorBottom / GENERAL_IMAGE_REMOVAL_GRID) * source.height);
+          const sx0 = Math.floor((p.left / GENERAL_IMAGE_REMOVAL_GRID) * photo.width);
+          const sy0 = Math.floor((p.top / GENERAL_IMAGE_REMOVAL_GRID) * photo.height);
+          const sx1 = Math.ceil((p.right / GENERAL_IMAGE_REMOVAL_GRID) * photo.width);
+          const sy1 = Math.ceil((p.bottom / GENERAL_IMAGE_REMOVAL_GRID) * photo.height);
+          const fx0 = Math.floor((p.floorLeft / GENERAL_IMAGE_REMOVAL_GRID) * photo.width);
+          const fy0 = Math.floor((p.floorTop / GENERAL_IMAGE_REMOVAL_GRID) * photo.height);
+          const fx1 = Math.ceil((p.floorRight / GENERAL_IMAGE_REMOVAL_GRID) * photo.width);
+          const fy1 = Math.ceil((p.floorBottom / GENERAL_IMAGE_REMOVAL_GRID) * photo.height);
           for (let ry = 0; ry < roi.height; ry += 1) {
             const py = roi.y + ry;
             for (let rx = 0; rx < roi.width; rx += 1) {
               const px = roi.x + rx;
               const idx = ry * roi.width + rx;
               const a = req.alpha[idx]!;
-              if (px >= sx0 && px < sx1 && py >= sy0 && py < sy1 && (fullSubject ? fullSubject[py * source.width + px]! > 0 : a > 0)) {
+              if (px >= sx0 && px < sx1 && py >= sy0 && py < sy1 && (fullSubject ? fullSubject[py * photo.width + px]! > 0 : a > 0)) {
                 roiSubject[idx] = 255;
               }
               if (px >= fx0 && px < fx1 && py >= fy0 && py < fy1 && roiSubject[idx] === 0) {
@@ -267,8 +282,8 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
           }
           subjectAlpha = ctxWin.embedMask(roiSubject);
           floorAlpha = ctxWin.embedMask(roiFloor);
-        } else if (fullSubject) {
-          subjectAlpha = sliceFullMaskToRoi(fullSubject, source.width, ctxWin.win);
+        } else if (fullSubject && !stage?.frame) {
+          subjectAlpha = sliceFullMaskToRoi(fullSubject, photo.width, ctxWin.win);
           const embeddedAlpha = ctxWin.embedMask(req.alpha);
           floorAlpha = Uint8Array.from(embeddedAlpha, (v, idx) => (subjectAlpha[idx]! > 0 ? 0 : v));
         } else {
@@ -314,9 +329,9 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
 
   return (src, crop, matte, ring) =>
       runSourceWithContext(src, crop, matte, ring, {
-        ...(sceneModel ? { sceneModel: sceneModel } : {}),
-        nativeSize,
-        fullPhoto: { width: source.width, height: source.height, data: workingBytes },
+        ...(sceneModel && !stage?.frame ? { sceneModel } : {}),
+        nativeSize: stage?.frame?.requestedSize ?? nativeSize,
+        fullPhoto: photo,
         signal,
         resolveAsset: resolveAssetForSource,
         ...(dispatchWorkerRecolor ? { runWorkerRecolor: dispatchWorkerRecolor } : {}),
@@ -325,7 +340,6 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
         ...(dispatchWorkerLamaInpaint ? { runWorkerLamaInpaint: dispatchWorkerLamaInpaint } : {}),
         ...(dispatchWorkerGroundComposite ? { runWorkerGroundComposite: dispatchWorkerGroundComposite } : {}),
         ...(dispatchUpscale ? { runUpscale: dispatchUpscale } : {}),
-        runGenerative: dispatchGenerativeSource,
+        runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null),
       });
-
 }

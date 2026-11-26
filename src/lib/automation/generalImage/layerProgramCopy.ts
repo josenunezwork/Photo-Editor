@@ -27,6 +27,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   repairingStatus: 'Refining the draft…',
   cannotMeetSummary: (reason: string) => `Couldn’t complete part of the request: ${reason}`,
   draftReadyOnArrival: 'Draft ready to keep while the final check finishes.',
+  keepPatchLayer: 'Image patch',
+  keepPatchEraseLayer: 'Clear replaced pixels',
   steeredStaleIgnored: 'Ignored an older check after your latest change.',
   doubtLocationCue: (index: number) => `Area ${index}`,
   steerHeading: 'Fine-tune',
