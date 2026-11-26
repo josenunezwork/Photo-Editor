@@ -645,6 +645,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     });
     const snap2 = controller.getSnapshot();
     expect(snap2.phase).toBe('ready');
+    expect(JSON.stringify(snap2.layerProgram?.intent)).not.toContain('Remove the corner badge.');
     expect(memory.list()[0]?.lastFailureReason).toBeUndefined();
     expect(memory.list()[0]?.successCount).toBe(2);
     expect(planModesSeen.filter(m => m === 'plan').length).toBe(plansBeforePhoto2);

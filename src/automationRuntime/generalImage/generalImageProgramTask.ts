@@ -108,6 +108,7 @@ import type { GeneralImageTaskLifecycle, ProgramMemoryDraft } from './generalIma
 import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
+import type { RetrievedProgramMatch } from '@/lib/automation/generalImage/roleProgramTypes';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Task ports and scene preparation — Capture the source, ground its parts, and retrieve a remembered program.
@@ -186,6 +187,20 @@ function programUsesGenerativeSource(program: LayerProgram): boolean {
     if (layer.kind === 'patch' && 'generative' in layer.source) return true;
   }
   return false;
+}
+
+function bindRetrievedProgram(match: RetrievedProgramMatch, taskId: string): LayerProgram {
+  const { program } = match.compiled;
+  if (match.entry.sourceKind !== 'kept-program') return program;
+  // Reuse grounded steps while keeping the past request wording on the device.
+  return Object.freeze({
+    ...program,
+    programId: `remembered-${taskId}`,
+    intent: Object.freeze(program.intent.map((intent, index) => Object.freeze({
+      ...intent,
+      say: LAYER_PROGRAM_COPY.rememberedStep(index + 1),
+    }))),
+  });
 }
 
 export function createGeneralImageProgramTask<RequestToken>(
@@ -509,22 +524,13 @@ export function createGeneralImageProgramTask<RequestToken>(
             && !reference,
           );
           if (exact && personProtectionResolvable && !exactMissingAsset) {
-            compiledOpenProgram = exact.compiled.program;
+            compiledOpenProgram = bindRetrievedProgram(exact, taskId!);
             openProgramEntryId = options.programMemory?.get(exact.entry.entryId) ? exact.entry.entryId : null;
           }
           const near = retrieval.nearMatches[0] ?? (!compiledOpenProgram && exact && !exactMissingAsset ? exact : null);
           if (near) {
             const remembered = near.entry.sourceKind === 'kept-program';
-            const compiled = near.compiled.program;
-            // The planner needs the reusable steps, while the past request and its journal stay on device.
-            startingProgram = remembered ? Object.freeze({
-              ...compiled,
-              programId: `remembered-${taskId}`,
-              intent: Object.freeze(compiled.intent.map((intent, index) => Object.freeze({
-                ...intent,
-                say: LAYER_PROGRAM_COPY.rememberedStep(index + 1),
-              }))),
-            }) : compiled;
+            startingProgram = bindRetrievedProgram(near, taskId!);
             startingProgramInfo = Object.freeze({
               templateId: remembered ? 'remembered-edit' : near.entry.roleProgram.templateId,
               name: remembered ? LAYER_PROGRAM_COPY.rememberedEdit : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
