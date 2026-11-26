@@ -170,6 +170,7 @@ describe('modelContract LayerProgram integration', () => {
     const prepared = prepareGeneralImageModelContract(req);
     expect(prepared.instructions).toContain('scene-numbered-parts');
     expect(prepared.instructions).toContain('startingProgram');
+    expect(prepared.instructions).toContain('use the diff to remove its layers and supply replacements');
     const projected = projectAgyRequest(req);
     expect(Buffer.byteLength(projected.schemaText)).toBeLessThan(48_000);
 
