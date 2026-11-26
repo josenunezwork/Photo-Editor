@@ -631,6 +631,38 @@ describe('worker HTTP LayerProgram contract', () => {
     }
   });
 
+  it('starts a correction with one paid image slot even when Start allowed automatic image retries', async () => {
+    const { baseUrl } = await startService(async turn => {
+      const lp = turn.layerProgram!;
+      const layer: Layer = {
+        id: 'tone', kind: 'adjust', where: { pick: lp.scene.parts[0]!.pick! },
+        node: { type: 'exposure', params: { exposure: lp.mode === 'diff' ? -0.4 : -0.2 } },
+      };
+      const intent = [{ id: 'int-tone', say: 'Darken the photo.', layerId: layer.id }];
+      return generalImageTestTurn(turn, lp.mode === 'diff'
+        ? { kind: 'layer-program-diff', intent, queries: [], removeLayerIds: [], keepReframe: true,
+            reframe: null, upsertPre: [layer], upsertPost: [], summary: 'Adjusted.' }
+        : { kind: 'layer-program-plan', intent, queries: [], pre: [layer], reframe: null, post: [], summary: 'Adjusted.' });
+    });
+    const controller = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish: vi.fn() }, {
+      maxAutoImageRepairs: 1,
+    });
+    try {
+      const pixels = encodeGeneralImagePixels(64, 64, new Uint8Array(64 * 64 * 4).fill(255))!;
+      await controller.start({
+        goal: 'Darken the photo.',
+        assets: [{ id: 'source', name: 'Source', role: 'source', ...pixels }],
+        binding: { documentId: 'doc', revision: 1, generation: 1 },
+        sourceKey: 'source-key', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      });
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', pendingPaidTurn: { remainingImages: 2 } });
+      await controller.correct('Use a more subdued exposure.');
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', intentRevision: 1, pendingPaidTurn: { remainingImages: 1 } });
+    } finally {
+      controller.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
   it('advertises the LayerProgram feature header on /v1/status and admits valid layer-program-plan replies', async () => {
     const validPlan: GeneralImageLayerProgramPlanReply = {
       kind: 'layer-program-plan',
