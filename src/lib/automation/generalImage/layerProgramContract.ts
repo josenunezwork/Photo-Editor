@@ -249,6 +249,14 @@ export interface LayerProgramReviewContext {
   readonly allowedLayerIds: readonly string[];
 }
 
+export interface LayerProgramStartingProgramInfo {
+  readonly templateId: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly matchScore: number;
+  readonly matchedRoles: readonly string[];
+}
+
 export type GeneralImageLayerProgramMode = 'plan' | 'point' | 'repair' | 'diff' | 'review';
 
 export interface GeneralImageLayerProgramContext {
@@ -257,6 +265,9 @@ export interface GeneralImageLayerProgramContext {
   readonly narrowAdjustSubset?: true;
   readonly refusedRungs: readonly string[];
   readonly currentProgram?: LayerProgram;
+  /** Optional proven near-match program retrieved from program memory at Plan so the planner edits it via diff. */
+  readonly startingProgram?: LayerProgram;
+  readonly startingProgramInfo?: LayerProgramStartingProgramInfo;
   readonly repair?: LayerProgramRepairContext;
   readonly point?: LayerProgramPointContext;
   readonly steer?: LayerProgramSteerContext;
@@ -850,7 +861,7 @@ function parseWireScene(value: unknown): LayerProgramWireScene | null {
 export function parseGeneralImageLayerProgramContext(value: unknown): GeneralImageLayerProgramContext | null {
   const v = readExactDataRecord(value, {
     required: ['mode', 'scene', 'refusedRungs'],
-    optional: ['narrowAdjustSubset', 'currentProgram', 'repair', 'point', 'steer', 'review'],
+    optional: ['narrowAdjustSubset', 'currentProgram', 'startingProgram', 'startingProgramInfo', 'repair', 'point', 'steer', 'review'],
   });
   if (!v || !['plan', 'point', 'repair', 'diff', 'review'].includes(String(v.mode))) return null;
   const mode = v.mode as GeneralImageLayerProgramMode;
@@ -860,6 +871,36 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
   if (v.narrowAdjustSubset !== undefined && v.narrowAdjustSubset !== true) return null;
   const currentProgram = v.currentProgram === undefined ? undefined : parseLayerProgram(v.currentProgram);
   if (v.currentProgram !== undefined && !currentProgram) return null;
+  const startingProgram = v.startingProgram === undefined ? undefined : parseLayerProgram(v.startingProgram);
+  if (v.startingProgram !== undefined && !startingProgram) return null;
+
+  let startingProgramInfo: LayerProgramStartingProgramInfo | undefined;
+  if (v.startingProgramInfo !== undefined) {
+    const info = readExactDataRecord(v.startingProgramInfo, {
+      required: ['templateId', 'name', 'summary', 'matchScore', 'matchedRoles'],
+    });
+    const rawRoles = info ? readDenseDataArray(info.matchedRoles, 16) : null;
+    if (
+      !info
+      || !safeId(info.templateId)
+      || !nonEmptyText(info.name, 120)
+      || !nonEmptyText(info.summary, 240)
+      || !finiteNum(info.matchScore, 0, 1)
+      || !rawRoles
+      || !rawRoles.every(safeId)
+    ) {
+      return null;
+    }
+    startingProgramInfo = Object.freeze({
+      templateId: info.templateId,
+      name: info.name,
+      summary: info.summary,
+      matchScore: info.matchScore,
+      matchedRoles: Object.freeze([...rawRoles]),
+    });
+  }
+  if (startingProgramInfo && !startingProgram) return null;
+  if (startingProgram && mode !== 'plan') return null;
 
   let repair: LayerProgramRepairContext | undefined;
   if (v.repair !== undefined) {
@@ -921,6 +962,8 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
     ...(v.narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
     refusedRungs: Object.freeze([...rawRefused]),
     ...(currentProgram ? { currentProgram } : {}),
+    ...(startingProgram ? { startingProgram } : {}),
+    ...(startingProgramInfo ? { startingProgramInfo } : {}),
     ...(repair ? { repair } : {}),
     ...(point ? { point } : {}),
     ...(steer ? { steer } : {}),
@@ -1161,6 +1204,9 @@ export function generalImageLayerProgramReplyAllowed(
   if (context.currentProgram) {
     for (const q of context.currentProgram.queries) knownParts.add(q.id);
   }
+  if (context.startingProgram) {
+    for (const q of context.startingProgram.queries) knownParts.add(q.id);
+  }
 
   const validateQueries = (queries: readonly NamedPartQuery[]): boolean => {
     for (const q of queries) {
@@ -1225,16 +1271,21 @@ export function generalImageLayerProgramReplyAllowed(
   }
 
   if (reply.kind === 'layer-program-diff') {
-    if (context.mode !== 'diff' || !context.currentProgram) return false;
+    const baseProgram = context.mode === 'diff'
+      ? context.currentProgram
+      : context.mode === 'plan'
+        ? context.startingProgram
+        : undefined;
+    if (!baseProgram) return false;
     if (!validateQueries(reply.queries)) return false;
-    const existingPre = context.currentProgram.pre.filter(l => !reply.removeLayerIds.includes(l.id));
-    const existingPost = context.currentProgram.post.filter(l => !reply.removeLayerIds.includes(l.id));
+    const existingPre = baseProgram.pre.filter(l => !reply.removeLayerIds.includes(l.id));
+    const existingPost = baseProgram.post.filter(l => !reply.removeLayerIds.includes(l.id));
     const upsertPreIds = new Set(reply.upsertPre.map(l => l.id));
     const upsertPostIds = new Set(reply.upsertPost.map(l => l.id));
     const keptPreIds = new Set(existingPre.filter(l => !upsertPreIds.has(l.id)).map(l => l.id));
     if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
-    const effectiveReframe = reply.keepReframe ? context.currentProgram.reframe : reply.reframe;
+    const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
@@ -1578,20 +1629,41 @@ export function generalImageLayerProgramSchema(
   const proposals: Record<string, unknown>[] = [];
 
   if (context.mode === 'plan') {
-    proposals.push({
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'],
-      properties: {
-        kind: { type: 'string', enum: ['layer-program-plan'] },
-        intent: { type: 'array', minItems: 1, maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
-        queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
-        pre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
-        reframe: reframeSchema,
-        post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
-        summary: { type: 'string' },
-      },
-    });
+    if (context.startingProgram) {
+      // Near-match memory hit: edit the proven startingProgram via a minimal diff instead of emitting
+      // both full plan and diff schemas (which would exceed the 65 KiB wire schema limit).
+      proposals.push({
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'intent', 'queries', 'removeLayerIds', 'upsertPre', 'reframe', 'keepReframe', 'upsertPost', 'summary'],
+        properties: {
+          kind: { type: 'string', enum: ['layer-program-diff'] },
+          intent: { type: 'array', maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
+          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+          removeLayerIds: { type: 'array', maxItems: LIMIT.maxPreLayers + LIMIT.maxPostLayers, items: { type: 'string' } },
+          upsertPre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
+          reframe: reframeSchema,
+          keepReframe: { type: 'boolean' },
+          upsertPost: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
+          summary: { type: 'string' },
+        },
+      });
+    } else {
+      proposals.push({
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind', 'intent', 'queries', 'pre', 'reframe', 'post', 'summary'],
+        properties: {
+          kind: { type: 'string', enum: ['layer-program-plan'] },
+          intent: { type: 'array', minItems: 1, maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
+          queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
+          pre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },
+          reframe: reframeSchema,
+          post: { type: 'array', maxItems: LIMIT.maxPostLayers, items: layerSchema },
+          summary: { type: 'string' },
+        },
+      });
+    }
     proposals.push(CANNOT_MEET_SCHEMA);
     proposals.push(QUESTION_SCHEMA);
   } else if (context.mode === 'repair') {

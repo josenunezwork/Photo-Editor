@@ -10,6 +10,7 @@ import {
   type createGeneralImagePreview, type PreparedGeneralImageKeep,
 } from '@/lib/automation/generalImage/pixels';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import type { AdmitKeptProgramInput, ProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import type {
   GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageDeliveryGateResult,
   GeneralImageHoldPoint, GeneralImageJournalEntry, GeneralImageMeasurement, GeneralImagePixels,
@@ -20,6 +21,8 @@ import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, verifyGeneralImageUpscaleKe
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 
 type GeneralImageTaskTransition = Readonly<{ epoch: number; abort: AbortController; kind: 'start' | 'continue' | 'publish' }>;
+
+export type ProgramMemoryDraft = Pick<AdmitKeptProgramInput, 'program' | 'scene' | 'goal' | 'outsideMatteMaxDelta'>;
 
 export interface GeneralImageTaskLifecycle {
   abort: AbortController | null;
@@ -32,6 +35,9 @@ export interface GeneralImageTaskLifecycle {
 }
 
 interface GeneralImageTaskKeepPorts<RequestToken> {
+  readonly programMemory?: ProgramMemoryStore;
+  readonly memoryDrafts: WeakMap<GeneralImagePixels, ProgramMemoryDraft>;
+  readonly now: () => number;
   readonly view: () => GeneralImageTaskView;
   readonly input: () => GeneralImageTaskInput | null;
   readonly stopped: () => boolean;
@@ -109,6 +115,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
       return { status: 'invalid' };
     }
     const binding = input.binding;
+    let memoryDraft = ports.memoryDrafts.get(candidate.pixels);
     if (ports.requiresKeepGate(candidate)) {
       const keepInput = input;
       const keepTask = ports.view().taskId;
@@ -140,6 +147,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
       if (keepGateDisposition === 'fail' || (keepGateDisposition === 'hold-people-unchecked' && !acceptedByHuman)) {
         return { status: 'invalid' };
       }
+      if (keepGateDisposition !== 'pass') memoryDraft = undefined;
     }
     if (candidate.composition !== undefined || candidate.nativeAdjustmentStep !== undefined) {
       return { status: 'invalid' };
@@ -327,6 +335,16 @@ export function createGeneralImageTaskKeep<RequestToken>(
         ports.endRequest(active);
       }
       if (result.status === 'published') {
+        if (memoryDraft && (result.pixelLockVerdict === undefined
+          || (result.pixelLockVerdict.ok && result.pixelLockVerdict.outsideMaxDelta === 0))) {
+          // Learning follows the canvas receipt and cannot change an already successful Keep.
+          void ports.programMemory?.admitKeptProgram({
+            ...memoryDraft,
+            keptByPerson: true,
+            measuredChecksPassed: true,
+            nowMs: ports.now(),
+          }).catch(() => undefined);
+        }
         const publishedForm =
           !frame?.operationRaster?.maskedTone
           && !(frame?.operationRaster?.adjustments?.length)

@@ -366,4 +366,81 @@ describe('SceneModel (Tier-0 numbering, PartAtlas, PartQuery grounding, cache, a
     expect(s3).not.toBe(s1);
     expect(s3.hasPart('product:handle')).toBe(false);
   });
+
+  it('disambiguates ambiguous find+near queries via segmentBox before falling back to ambiguous', async () => {
+    const photo = makeStudioPhoto();
+    const maskLeft = new Uint8Array(photo.width * photo.height);
+    const maskRight = new Uint8Array(photo.width * photo.height);
+    for (let y = 40; y < 90; y++) {
+      maskLeft.fill(255, y * photo.width + 20, y * photo.width + 60);
+      maskRight.fill(255, y * photo.width + 100, y * photo.width + 140);
+    }
+    const segmentText = vi.fn<NonNullable<SceneModelTools['segmentText']>>(async () => [
+      { alpha: maskLeft, width: photo.width, height: photo.height, score: 0.91, scoreKind: 'detector-confidence', regionId: 'r-left' },
+      { alpha: maskRight, width: photo.width, height: photo.height, score: 0.90, scoreKind: 'detector-confidence', regionId: 'r-right' },
+    ]);
+    const segmentBox = vi.fn<NonNullable<SceneModelTools['segmentBox']>>(async () => [{
+      alpha: maskRight,
+      width: photo.width,
+      height: photo.height,
+      score: 0.95,
+      scoreKind: 'predicted-iou',
+      regionId: 'r-box-right',
+    }]);
+
+    const scene = buildTier0SceneModel({
+      pixels: photo.pixels,
+      nativeSize: { width: photo.width, height: photo.height },
+      documentRevision: 'doc-near-box',
+      tools: { segmentText, segmentBox },
+    })!;
+
+    // Box overlaps both candidates loosely (or straddles near boundary), triggering segmentBox disambiguation.
+    const grounded = await scene.groundPartQuery('target_door', {
+      kind: 'find',
+      noun: 'locker door',
+      count: 'one',
+      near: { left: 1000, top: 2000, right: 9000, bottom: 6000 },
+    });
+    expect(segmentBox).toHaveBeenCalledOnce();
+    expect(grounded.status).toBe('resolved');
+    if (grounded.status === 'resolved') {
+      const m = grounded.parts[0]!.mask.resolveWorkingMask();
+      expect(m[60 * photo.width + 120]).toBe(255);
+      expect(m[60 * photo.width + 35]).toBe(0);
+    }
+
+    // Coarse text mask that spills far beyond near box also refines via segmentBox.
+    const fullSpill = new Uint8Array(photo.width * photo.height).fill(255);
+    const segmentTextCoarse = vi.fn<NonNullable<SceneModelTools['segmentText']>>(async () => [
+      { alpha: fullSpill, width: photo.width, height: photo.height, score: 0.85, scoreKind: 'detector-confidence', regionId: 'r-spill' },
+    ]);
+    const segmentBoxTight = vi.fn<NonNullable<SceneModelTools['segmentBox']>>(async () => [{
+      alpha: maskLeft,
+      width: photo.width,
+      height: photo.height,
+      score: 0.94,
+      scoreKind: 'predicted-iou',
+      regionId: 'r-tight-left',
+    }]);
+    const scene2 = buildTier0SceneModel({
+      pixels: photo.pixels,
+      nativeSize: { width: photo.width, height: photo.height },
+      documentRevision: 'doc-near-spill',
+      tools: { segmentText: segmentTextCoarse, segmentBox: segmentBoxTight },
+    })!;
+    const refined = await scene2.groundPartQuery('tight_part', {
+      kind: 'find',
+      noun: 'handle',
+      count: 'one',
+      near: { left: 1200, top: 2400, right: 3800, bottom: 5600 },
+    });
+    expect(segmentBoxTight).toHaveBeenCalledOnce();
+    expect(refined.status).toBe('resolved');
+    if (refined.status === 'resolved') {
+      const m = refined.parts[0]!.mask.resolveWorkingMask();
+      expect(m[60 * photo.width + 35]).toBe(255);
+      expect(m[10 * photo.width + 10]).toBe(0);
+    }
+  });
 });

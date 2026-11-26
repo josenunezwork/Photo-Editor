@@ -3,6 +3,7 @@ import {
   generalImageLayerProgramReplyAllowed,
   parseGeneralImageLayerProgramReply,
   type GeneralImageLayerProgramContext,
+  type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
@@ -76,6 +77,7 @@ export interface LayerProgramFlowGroundingQuestion {
 }
 
 export interface LayerProgramDraftArrival {
+  readonly measuredChecksPassed: boolean;
   readonly program: LayerProgram;
   readonly execution: LayerProgramExecutionResult;
   readonly verdict: Verdict | null;
@@ -137,6 +139,15 @@ export interface LayerProgramFlowInput {
   readonly resolvePersonMask?: () => Uint8Array | null;
   /** Optional existing program when resuming from grounding or applying a follow-up steer. */
   readonly existingProgram?: LayerProgram | null;
+  /** Optional exact-match program retrieved from program memory at Open (0 plan tokens; falls back to Plan if checks fail). */
+  readonly openProgram?: LayerProgram | null;
+  /** Optional near-match program retrieved from program memory at Plan so the planner edits it via diff. */
+  readonly startingProgram?: LayerProgram | null;
+  readonly startingProgramInfo?: LayerProgramStartingProgramInfo;
+  /** Called when an exact-match `openProgram` fails grounding or measured checks and falls back to Plan. */
+  readonly onOpenProgramFallback?: (reason: string) => void;
+  /** Called when an exact-match `openProgram` passes measured checks and completes cleanly at 0 plan tokens. */
+  readonly onOpenProgramSucceeded?: () => void;
   /** Optional follow-up steer text applied as a 0-token parametric diff or 1-call model diff. */
   readonly steerDirection?: string | null;
   /** Optional person-chosen advisory doubt to repair via the monotonic `nextRepair` ladder (never auto-gated). */
@@ -419,12 +430,112 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let attemptCounter = input.existingProgram?.attempts.length ?? 0;
   const nextAttemptId = () => `att-${++attemptCounter}`;
 
-  // ── 1. Plan or Follow-up Diff ─────────────────────────────────────────────
+  // ── 1. Plan, Exact-Match Open Program, or Follow-up Diff ──────────────────
+  let activeOpenMemoryCandidate = !input.existingProgram && Boolean(input.openProgram);
   let program: LayerProgram | null = input.existingProgram
     ? (input.existingProgram.steerEpoch === steerEpoch
         ? input.existingProgram
         : Object.freeze({ ...input.existingProgram, steerEpoch }))
-    : null;
+    : input.openProgram
+      ? (input.openProgram.steerEpoch === steerEpoch
+          ? input.openProgram
+          : Object.freeze({ ...input.openProgram, steerEpoch }))
+      : null;
+
+  const runInitialPlanCall = async (): Promise<LayerProgramFlowOutcome | null> => {
+    onPhase?.('planning', COPY.planningStatus);
+    const startingProgram = input.startingProgram ?? undefined;
+    const planCtx: GeneralImageLayerProgramContext = Object.freeze({
+      mode: 'plan',
+      scene,
+      ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
+      refusedRungs: imageServicesAllowed ? Object.freeze([]) : Object.freeze(['source:generative']),
+      ...(startingProgram ? { startingProgram } : {}),
+      ...(startingProgram && input.startingProgramInfo ? { startingProgramInfo: input.startingProgramInfo } : {}),
+    });
+    modelCalls += 1;
+    const reply = await propose(planCtx, null, signal);
+    const halted = checkLive(null);
+    if (halted) return halted;
+    if (reply?.kind === 'question' && pace !== 'until-complete') {
+      return Object.freeze({
+        status: 'needs-input' as const,
+        program: null,
+        question: Object.freeze({ text: reply.question, options: reply.options }),
+        groundingQuestion: null,
+        modelCalls,
+      });
+    }
+    const parsed = parseGeneralImageLayerProgramReply(reply);
+    if (!parsed || !generalImageLayerProgramReplyAllowed(parsed, planCtx, imageServicesAllowed)) {
+      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: null,
+        execution: null,
+        verdict,
+        reason: 'The planner did not return a valid layer program.',
+        deliverBestDraft: false,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+    if (parsed.kind === 'layer-program-cannot-meet') {
+      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+      onVerdict?.(verdict);
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: null,
+        execution: null,
+        verdict,
+        reason: parsed.reason,
+        deliverBestDraft: parsed.deliverBestDraft,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+    if (parsed.kind === 'layer-program-diff' && startingProgram) {
+      const diffed = applyLayerProgramDiff(startingProgram, parsed, steerEpoch);
+      program = Object.freeze({
+        ...diffed,
+        programId,
+        sourceSha256,
+        steerEpoch,
+        attempts: Object.freeze([]),
+      });
+      onProgram?.(program);
+      return null;
+    }
+    if (parsed.kind !== 'layer-program-plan') {
+      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: null,
+        execution: null,
+        verdict,
+        reason: 'The planner returned an unexpected reply for the initial plan.',
+        deliverBestDraft: false,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
+    }
+    program = Object.freeze({
+      programId,
+      sourceSha256,
+      steerEpoch,
+      intent: parsed.intent,
+      queries: parsed.queries,
+      pre: parsed.pre,
+      reframe: parsed.reframe,
+      post: parsed.post,
+      attempts: Object.freeze([]),
+    });
+    onProgram?.(program);
+    return null;
+  };
 
   if (program && input.steerDirection) {
     // Try 0-token parametric follow-up first (§3.1).
@@ -491,82 +602,24 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
     }
   } else if (!program) {
-    onPhase?.('planning', COPY.planningStatus);
-    const planCtx: GeneralImageLayerProgramContext = Object.freeze({
-      mode: 'plan',
-      scene,
-      ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-      refusedRungs: imageServicesAllowed ? Object.freeze([]) : Object.freeze(['source:generative']),
-    });
-    modelCalls += 1;
-    const reply = await propose(planCtx, null, signal);
-    const halted = checkLive(null);
-    if (halted) return halted;
-    if (reply?.kind === 'question' && pace !== 'until-complete') {
-      return Object.freeze({
-        status: 'needs-input' as const,
-        program: null,
-        question: Object.freeze({ text: reply.question, options: reply.options }),
-        groundingQuestion: null,
-        modelCalls,
-      });
-    }
-    const parsed = parseGeneralImageLayerProgramReply(reply);
-    if (!parsed || !generalImageLayerProgramReplyAllowed(parsed, planCtx, imageServicesAllowed)) {
-      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
-      return Object.freeze({
-        status: 'cannot-meet' as const,
-        program: null,
-        execution: null,
-        verdict,
-        reason: 'The planner did not return a valid layer program.',
-        deliverBestDraft: false,
-        modelCalls,
-        reviewCalls,
-        repairSteps,
-      });
-    }
-    if (parsed.kind === 'layer-program-cannot-meet') {
-      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
-      onVerdict?.(verdict);
-      return Object.freeze({
-        status: 'cannot-meet' as const,
-        program: null,
-        execution: null,
-        verdict,
-        reason: parsed.reason,
-        deliverBestDraft: parsed.deliverBestDraft,
-        modelCalls,
-        reviewCalls,
-        repairSteps,
-      });
-    }
-    if (parsed.kind !== 'layer-program-plan') {
-      const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
-      return Object.freeze({
-        status: 'cannot-meet' as const,
-        program: null,
-        execution: null,
-        verdict,
-        reason: 'The planner returned an unexpected reply for the initial plan.',
-        deliverBestDraft: false,
-        modelCalls,
-        reviewCalls,
-        repairSteps,
-      });
-    }
-    program = Object.freeze({
-      programId,
-      sourceSha256,
-      steerEpoch,
-      intent: parsed.intent,
-      queries: parsed.queries,
-      pre: parsed.pre,
-      reframe: parsed.reframe,
-      post: parsed.post,
-      attempts: Object.freeze([]),
-    });
+    const planOutcome = await runInitialPlanCall();
+    if (planOutcome) return planOutcome;
+  } else if (activeOpenMemoryCandidate) {
     onProgram?.(program);
+  }
+  if (!program) {
+    const verdict: Verdict = Object.freeze({ state: 'partial', doubts: Object.freeze([]) });
+    return Object.freeze({
+      status: 'cannot-meet' as const,
+      program: null,
+      execution: null,
+      verdict,
+      reason: 'No active layer program could be created.',
+      deliverBestDraft: false,
+      modelCalls,
+      reviewCalls,
+      repairSteps,
+    });
   }
 
   let bestExecution: LayerProgramExecutionResult | null = null;
@@ -649,6 +702,28 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const hadPlannedWork = program.pre.length > 0 || program.reframe !== null || program.post.length > 0;
       const hasExecutableWork = activeProgram.pre.length > 0 || activeProgram.reframe !== null || activeProgram.post.length > 0;
       if (hadPlannedWork && !hasExecutableWork) {
+        if (activeOpenMemoryCandidate) {
+          activeOpenMemoryCandidate = false;
+          input.onOpenProgramFallback?.(grounding.doubts[0]?.note ?? 'Exact-match memory program missed required grounding parts.');
+          program = null;
+          const fallbackOutcome = await runInitialPlanCall();
+          if (fallbackOutcome) return fallbackOutcome;
+          if (!program) {
+            return Object.freeze({
+              status: 'cannot-meet' as const,
+              program: bestProgram,
+              execution: bestExecution,
+              verdict: Object.freeze({ state: 'partial' as const, doubts: grounding.doubts }),
+              reason: grounding.doubts[0]?.note ?? 'Fallback planning produced no program.',
+              deliverBestDraft: bestExecution !== null,
+              modelCalls,
+              reviewCalls,
+              repairSteps,
+            });
+          }
+          bestProgram = program;
+          continue;
+        }
         const skipVerdict: Verdict = Object.freeze({ state: 'partial' as const, doubts: grounding.doubts });
         onVerdict?.(skipVerdict);
         return Object.freeze({
@@ -689,6 +764,28 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         const refusedHalted = checkLive(program);
         if (refusedHalted) return refusedHalted;
+        if (activeOpenMemoryCandidate) {
+          activeOpenMemoryCandidate = false;
+          input.onOpenProgramFallback?.(error.message);
+          program = null;
+          const fallbackOutcome = await runInitialPlanCall();
+          if (fallbackOutcome) return fallbackOutcome;
+          if (program) {
+            bestProgram = program;
+            continue;
+          }
+          return Object.freeze({
+            status: 'cannot-meet' as const,
+            program: bestProgram,
+            execution: bestExecution,
+            verdict: Object.freeze({ state: 'partial' as const, doubts: grounding.doubts }),
+            reason: error.message,
+            deliverBestDraft: bestExecution !== null,
+            modelCalls,
+            reviewCalls,
+            repairSteps,
+          });
+        }
         const fallbackLayerId = [...activeProgram.pre, ...activeProgram.post].find(l => l.kind === 'patch')?.id
           ?? [...program.pre, ...program.post][0]?.id
           ?? 'reframe';
@@ -757,18 +854,49 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
           personMask: effectivePersonMask,
         });
+        const openMemoryMeasuredFailed = measured.fastFailed
+          || grounding.doubts.some(d => d.gating)
+          || measured.doubts.some(d => d.gating);
+        if (activeOpenMemoryCandidate && openMemoryMeasuredFailed) {
+          activeOpenMemoryCandidate = false;
+          const reason = measured.doubts.find(d => d.gating)?.note
+            ?? grounding.doubts.find(d => d.gating)?.note
+            ?? 'Exact-match memory program failed measured verification.';
+          input.onOpenProgramFallback?.(reason);
+          program = null;
+          const fallbackOutcome = await runInitialPlanCall();
+          if (fallbackOutcome) return fallbackOutcome;
+          if (program) {
+            bestProgram = program;
+            continue;
+          }
+          return Object.freeze({
+            status: 'cannot-meet' as const,
+            program: bestProgram,
+            execution: bestExecution,
+            verdict: Object.freeze({ state: 'partial' as const, doubts: Object.freeze([...grounding.doubts, ...measured.doubts]) }),
+            reason,
+            deliverBestDraft: bestExecution !== null,
+            modelCalls,
+            reviewCalls,
+            repairSteps,
+          });
+        }
         // Ensure custom deriveChecks overrides are respected if supplied.
         const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
         const openChecks = derivedLayerChecks.length > 0 ? measured.openChecks : [];
 
+        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...grounding.doubts, ...measured.doubts]);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
         if (!measured.fastFailed && isLive()) {
-          onDraftArrived?.(Object.freeze({ program, execution, verdict: null, steerEpoch }));
+          onDraftArrived?.(Object.freeze({
+            program, execution, verdict: null, steerEpoch,
+            measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
+          }));
         }
 
         // Track best draft seen so far (never let a worse repair discard a better keepable draft).
-        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...grounding.doubts, ...measured.doubts]);
         if (bestExecution === null || (!measured.fastFailed && initialMeasuredDoubts.length <= bestDoubtCount)) {
           bestExecution = execution;
           bestProgram = program;
@@ -817,6 +945,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // ── Check if engine is done (`clean` or `look` with no gating doubts) ──
         gatingDoubt = verdict.doubts.find(d => d.gating) ?? null;
         if (verdict.state === 'clean' || (verdict.state === 'look' && gatingDoubt === null)) {
+          if (activeOpenMemoryCandidate) {
+            activeOpenMemoryCandidate = false;
+            input.onOpenProgramSucceeded?.();
+          }
           const ext = verdictToExternalOutcome(verdict);
           return Object.freeze({
             status: 'completed' as const,
@@ -829,6 +961,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             reviewCalls,
             repairSteps,
           });
+        }
+        if (activeOpenMemoryCandidate) {
+          activeOpenMemoryCandidate = false;
         }
       }
 

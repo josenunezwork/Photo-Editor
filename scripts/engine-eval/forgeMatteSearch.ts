@@ -2,22 +2,34 @@ import { generalImageCandidateChangeRectsFromBytes } from '@/lib/automation/gene
 import type {
   MatteExpr,
   NormRect,
+  PartAtlas,
   PartId,
   PartRef,
   PixelRect,
   Raster,
   ResolvedMatte,
+  RgbCrop,
 } from '@/lib/automation/generalImage/layerProgramTypes';
+import {
+  compositeThroughMatte as realCompositeThroughMatte,
+  computeHolesOf as realComputeHolesOf,
+  computeRing as realComputeRing,
+  countMatteTerms,
+  resolveMatte as realResolveMatte,
+} from '@/lib/automation/generalImage/matteExpr';
 import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from '@/lib/automation/generalImage/overlayStrokeFootprint';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import {
   buildTier0SceneModel,
+  extractAutoHardwareMask as realExtractAutoHardwareMask,
   extractMarkComponentMask,
+  extractSurroundContrastMarkMask,
   normalizedBoxToPixelBox,
   SCENE_MODEL_GRID,
   type SceneModel,
+  type SceneModelTools,
 } from '@/lib/automation/generalImage/sceneModel';
-import { dilate, erode } from '@/lib/marketplace/morphology';
+import { dilate } from '@/lib/marketplace/morphology';
 import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectBackgroundFill';
 
 export interface NamedAtlasPart {
@@ -48,99 +60,19 @@ function resizeMask(mask: Uint8Array, srcW: number, srcH: number, dstW: number, 
   return upsampleAlpha8Bilinear(mask, srcW, srcH, dstW, dstH);
 }
 
-/** Finds interior holes (background-coloured pockets enclosed by the product silhouette). */
+/** Finds interior holes via the real `matteExpr.computeHolesOf` implementation. */
 export function computeHolesOf(mask: Uint8Array, width: number, height: number): Uint8Array {
-  const n = width * height;
-  const visited = new Uint8Array(n);
-  const queue = new Int32Array(n);
-  let head = 0;
-  let tail = 0;
-
-  const pushIfEmpty = (idx: number) => {
-    if (visited[idx] || mask[idx]! >= 128) return;
-    visited[idx] = 1;
-    queue[tail++] = idx;
-  };
-  for (let x = 0; x < width; x++) {
-    pushIfEmpty(x);
-    pushIfEmpty((height - 1) * width + x);
-  }
-  for (let y = 0; y < height; y++) {
-    pushIfEmpty(y * width);
-    pushIfEmpty(y * width + (width - 1));
-  }
-  while (head < tail) {
-    const idx = queue[head++]!;
-    const x = idx % width;
-    const y = (idx - x) / width;
-    if (x > 0) pushIfEmpty(idx - 1);
-    if (x + 1 < width) pushIfEmpty(idx + 1);
-    if (y > 0) pushIfEmpty(idx - width);
-    if (y + 1 < height) pushIfEmpty(idx + width);
-  }
-  const holes = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    if (mask[i]! < 128 && !visited[i]) holes[i] = 255;
-  }
-  return holes;
+  return realComputeHolesOf(mask, width, height);
 }
 
-/** Computes a ring band of width `px` around a matte (`dilate(m, px) \ erode(m, px)` or outer ring). */
+/** Computes a ring band via the real `matteExpr.computeRing` implementation. */
 export function computeRing(mask: Uint8Array, width: number, height: number, px: number): Uint8Array {
-  const radius = Math.max(1, Math.min(24, Math.round(Math.abs(px))));
-  const binary = Uint8Array.from(mask, v => (v >= 128 ? 1 : 0));
-  const outer = dilate(binary, width, height, radius);
-  const inner = px < 0 ? erode(binary, width, height, radius) : binary;
-  const out = new Uint8Array(mask.length);
-  for (let i = 0; i < mask.length; i++) {
-    out[i] = outer[i]! && !inner[i]! ? 255 : 0;
-  }
-  return out;
+  return realComputeRing(mask, width, height, px);
 }
 
-/** Classical `auto-hardware` extractor inside a product matte: neutral bright metal rims, handles, and dark cavities. */
+/** Classical `auto-hardware` extractor delegated to the real `sceneModelAnalysis.extractAutoHardwareMask`. */
 function extractAutoHardwareMask(photo: Raster, product: Uint8Array): Uint8Array | null {
-  const { width, height, data } = photo;
-  const n = width * height;
-  const sats: number[] = [];
-  for (let i = 0; i < n; i++) {
-    if (product[i]! < 128) continue;
-    const o = i * 4;
-    const r = data[o]!;
-    const g = data[o + 1]!;
-    const b = data[o + 2]!;
-    const maxC = Math.max(r, g, b);
-    const minC = Math.min(r, g, b);
-    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    if (luma > 236 && maxC - minC < 14) continue;
-    if (luma < 28) continue;
-    sats.push((maxC - minC) / Math.max(1, maxC));
-  }
-  if (sats.length < 32) return null;
-  sats.sort((a, b) => a - b);
-  const medSat = sats[Math.floor(sats.length * 0.5)]!;
-  const isChromatic = medSat >= 0.14;
-  const hw = new Uint8Array(n);
-  let hits = 0;
-  for (let i = 0; i < n; i++) {
-    if (product[i]! < 128) continue;
-    const o = i * 4;
-    const r = data[o]!;
-    const g = data[o + 1]!;
-    const b = data[o + 2]!;
-    const maxC = Math.max(r, g, b);
-    const minC = Math.min(r, g, b);
-    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    const sat = (maxC - minC) / Math.max(1, maxC);
-    const isHole = luma > 236 && maxC - minC < 14;
-    const isDark = luma < 28;
-    const isNeutralRim = isChromatic && sat < medSat * 0.35 && luma > 120;
-    if (isHole || isDark || isNeutralRim) {
-      hw[i] = 255;
-      hits++;
-    }
-  }
-  return hits >= 8 && hits < n * 0.85 ? hw : null;
+  return realExtractAutoHardwareMask(photo, product);
 }
 
 /** Classical detector for detached non-backdrop pixels sitting in the outer studio margin (captions/specks). */
@@ -333,127 +265,155 @@ export function buildTier0MatteAtlas(
   return { width, height, parts, byId, byPick, scene };
 }
 
-function resolveRef(ref: PartRef, atlas: Tier0MatteAtlas): { readonly mask: Uint8Array; readonly reliable: boolean } | null {
-  const part = 'pick' in ref ? atlas.byPick.get(ref.pick) : atlas.byId.get(ref.part);
-  return part ? { mask: part.mask, reliable: part.reliable } : null;
+function toRealPartAtlas(atlas: Tier0MatteAtlas): PartAtlas {
+  const size = { width: atlas.width, height: atlas.height };
+  return {
+    workingSize: size,
+    nativeSize: size,
+    getMask: (ref: PartRef) => {
+      const part = 'pick' in ref ? atlas.byPick.get(ref.pick) : atlas.byId.get(ref.part);
+      return part ? part.mask : null;
+    },
+    isReliable: (ref: PartRef) => {
+      const part = 'pick' in ref ? atlas.byPick.get(ref.pick) : atlas.byId.get(ref.part);
+      return part?.reliable ?? false;
+    },
+    listPicks: () => atlas.parts.map(p => p.pick),
+    listParts: () => atlas.parts.map(p => p.id),
+  };
 }
 
 /**
- * Evaluates a `MatteExpr` strictly over grounded parts in `atlas`.
+ * Builds the part atlas through the real `SceneModel` grounding pipeline (`buildTier0SceneModel` +
+ * `sceneModel.groundPartQuery` for `auto-hardware`, `interior-holes`, `mark-stroke`, and `find`
+ * with optional Tier-1 segmenter `tools` and optional `oracleNear` detector seed).
+ */
+export async function buildRealPathMatteAtlas(
+  photo: Raster,
+  options: {
+    readonly request?: string;
+    readonly oracleNear?: NormRect | null;
+    readonly tools?: SceneModelTools;
+    readonly signal?: AbortSignal;
+  } = {},
+): Promise<Tier0MatteAtlas> {
+  const { width, height } = photo;
+  const encoded = encodeGeneralImagePixels(width, height, photo.data);
+  const scene = encoded
+    ? buildTier0SceneModel({
+        pixels: encoded,
+        nativeSize: { width, height },
+        documentRevision: 'forge-kt1-real',
+        ...(options.tools ? { tools: options.tools } : {}),
+      })
+    : null;
+
+  const oracleGroundedIds = new Set<string>();
+  if (scene) {
+    if (scene.hasPart('product')) {
+      await scene.groundPartQuery('auto_hardware', { kind: 'auto-hardware', inside: { part: 'product' } }, options.signal);
+      await scene.groundPartQuery('interior_holes', { kind: 'interior-holes', inside: { part: 'product' } }, options.signal);
+    }
+    const reqColour = options.request ? inferRequestedTextBadgeColour([options.request], { isText: true, isBadge: true }) : null;
+    if (reqColour) {
+      await scene.groundPartQuery(`find_colour_${reqColour}`, { kind: 'find', noun: `${reqColour} text`, count: 'all' }, options.signal);
+    }
+    if (options.oracleNear) {
+      const stroke = await scene.groundPartQuery('seed_mark_stroke', { kind: 'mark-stroke', near: options.oracleNear }, options.signal);
+      if (stroke.status === 'resolved') oracleGroundedIds.add('seed_mark_stroke');
+      const findNoun = options.request?.trim().slice(0, 80) || 'edited object';
+      const found = await scene.groundPartQuery(
+        'seed_find_near',
+        { kind: 'find', noun: findNoun, count: 'one', near: options.oracleNear },
+        options.signal,
+      );
+      if (found.status === 'resolved') oracleGroundedIds.add('seed_find_near');
+    }
+  }
+
+  const parts: NamedAtlasPart[] = [];
+  const byId = new Map<PartId, NamedAtlasPart>();
+  const byPick = new Map<number, NamedAtlasPart>();
+  const addPart = (id: PartId, kind: string, rawMask: Uint8Array, reliable: boolean, fromOracleSeed: boolean) => {
+    if (byId.has(id) || !maskHasAny(rawMask)) return;
+    const pick = parts.length + 1;
+    const entry: NamedAtlasPart = { id, pick, kind, mask: rawMask, reliable, fromOracleSeed };
+    parts.push(entry);
+    byId.set(id, entry);
+    byPick.set(pick, entry);
+  };
+
+  if (scene) {
+    const working = scene.geometry.working;
+    for (const part of scene.listParts()) {
+      const wMask = part.mask.resolveWorkingMask();
+      const mask = resizeMask(wMask, working.width, working.height, width, height);
+      addPart(part.name, part.kind, mask, !part.unreliable, oracleGroundedIds.has(part.name));
+    }
+    const product = scene.getPart('product');
+    if (product && scene.geometry.backdropRgb) {
+      const prodMask = resizeMask(product.mask.resolveWorkingMask(), working.width, working.height, width, height);
+      const marginDetached = extractMarginDetachedMask(photo, prodMask, scene.geometry.backdropRgb);
+      if (marginDetached) addPart('margin_detached', 'mark', marginDetached, true, false);
+    }
+  }
+
+  // Global unseeded chromatic overlay-text stroke detector (for red/blue overlay text).
+  const reqColour = options.request ? inferRequestedTextBadgeColour([options.request], { isText: true, isBadge: true }) : null;
+  for (const colour of reqColour ? [reqColour] : (['red', 'blue'] as const)) {
+    const fp = overlayStrokeFootprint(photo.data, width, height, colour);
+    if (fp && maskHasAny(fp.core)) addPart(`global_stroke_${colour}`, 'text', fp.core, true, false);
+    if (fp && maskHasAny(fp.alpha)) addPart(`global_footprint_${colour}`, 'text', fp.alpha, true, false);
+  }
+
+  addPart('full_frame', 'frame', new Uint8Array(width * height).fill(255), true, false);
+
+  if (options.oracleNear) {
+    for (const seeded of extractDetectorSeededMark(photo, options.oracleNear, options.request)) {
+      addPart(seeded.id, 'mark', seeded.mask, true, true);
+    }
+    const contrast = extractSurroundContrastMarkMask(photo, normalizedBoxToPixelBox(options.oracleNear, { width, height }));
+    if (contrast && maskHasAny(contrast.mask)) {
+      addPart('seed_surround_contrast', 'mark', contrast.mask, true, true);
+    }
+  }
+
+  return { width, height, parts, byId, byPick, scene };
+}
+
+/**
+ * Evaluates a `MatteExpr` strictly over grounded parts via the real `matteExpr.resolveMatte`.
  * Has no code path that rasterises a rectangle (D1).
  */
 export function evaluateMatteExpr(
   expr: MatteExpr,
   atlas: Tier0MatteAtlas,
 ): { readonly alpha: Uint8Array; readonly reliable: boolean } {
-  const n = atlas.width * atlas.height;
-  if ('pick' in expr || 'part' in expr) {
-    const found = resolveRef(expr, atlas);
-    return found ? { alpha: found.mask.slice(), reliable: found.reliable } : { alpha: new Uint8Array(n), reliable: false };
-  }
-  if ('not' in expr) {
-    const inner = evaluateMatteExpr(expr.not, atlas);
-    const out = new Uint8Array(n);
-    for (let i = 0; i < n; i++) out[i] = 255 - inner.alpha[i]!;
-    return { alpha: out, reliable: inner.reliable };
-  }
-  if ('holesOf' in expr) {
-    const inner = evaluateMatteExpr(expr.holesOf, atlas);
-    return { alpha: computeHolesOf(inner.alpha, atlas.width, atlas.height), reliable: inner.reliable };
-  }
-  if ('ring' in expr) {
-    const inner = evaluateMatteExpr(expr.ring, atlas);
-    return { alpha: computeRing(inner.alpha, atlas.width, atlas.height, expr.px), reliable: inner.reliable };
-  }
-  if ('union' in expr) {
-    const out = new Uint8Array(n);
-    let reliable = expr.union.length > 0;
-    for (const child of expr.union) {
-      const res = evaluateMatteExpr(child, atlas);
-      reliable = reliable && res.reliable;
-      for (let i = 0; i < n; i++) if (res.alpha[i]! > out[i]!) out[i] = res.alpha[i]!;
-    }
-    return { alpha: out, reliable };
-  }
-  if ('intersect' in expr) {
-    if (expr.intersect.length === 0) return { alpha: new Uint8Array(n), reliable: false };
-    const first = evaluateMatteExpr(expr.intersect[0]!, atlas);
-    const out = first.alpha.slice();
-    let reliable = first.reliable;
-    for (let k = 1; k < expr.intersect.length; k++) {
-      const res = evaluateMatteExpr(expr.intersect[k]!, atlas);
-      reliable = reliable && res.reliable;
-      for (let i = 0; i < n; i++) if (res.alpha[i]! < out[i]!) out[i] = res.alpha[i]!;
-    }
-    return { alpha: out, reliable };
-  }
-  // minus: [a, b] -> clamp01(a - b)
-  const left = evaluateMatteExpr(expr.minus[0], atlas);
-  const right = evaluateMatteExpr(expr.minus[1], atlas);
-  const out = new Uint8Array(n);
-  for (let i = 0; i < n; i++) out[i] = Math.max(0, left.alpha[i]! - right.alpha[i]!);
-  return { alpha: out, reliable: left.reliable && right.reliable };
+  const resolved = realResolveMatte(expr, undefined, toRealPartAtlas(atlas), 'working');
+  return { alpha: resolved.alpha, reliable: resolved.reliable };
 }
 
-/** Resolves `clamp01(where - max(protect))` and returns ROI, alpha, boundary ring band, and reliability. */
+/** Resolves `clamp01(where - max(protect))` via the real `matteExpr.resolveMatte`. */
 export function resolveMatteFromAtlas(
   where: MatteExpr,
   protect: MatteExpr | undefined,
   atlas: Tier0MatteAtlas,
 ): ResolvedMatte {
-  const w = evaluateMatteExpr(where, atlas);
-  const p = protect ? evaluateMatteExpr(protect, atlas) : null;
-  const n = atlas.width * atlas.height;
-  const alpha = new Uint8Array(n);
-  let minX = atlas.width;
-  let minY = atlas.height;
-  let maxX = -1;
-  let maxY = -1;
-  for (let i = 0; i < n; i++) {
-    const val = p ? Math.max(0, w.alpha[i]! - p.alpha[i]!) : w.alpha[i]!;
-    alpha[i] = val;
-    if (val > 0) {
-      const x = i % atlas.width;
-      const y = (i - x) / atlas.width;
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    }
-  }
-  const roi: PixelRect = maxX >= minX && maxY >= minY
-    ? { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
-    : { x: 0, y: 0, width: 0, height: 0 };
-  const band = computeRing(alpha, atlas.width, atlas.height, 4);
-  return { roi, alpha, band, reliable: w.reliable && (p ? p.reliable : true) };
+  return realResolveMatte(where, protect, toRealPartAtlas(atlas), 'working');
 }
 
 /**
- * Device-owned matte composite: `out = base * (1 - alpha) + source * alpha`.
+ * Device-owned matte composite via the real `matteExpr.compositeThroughMatte`.
  * Guarantees exact byte equality everywhere `alpha === 0` regardless of what `source` contains.
  */
 export function compositeThroughMatte(base: Raster, source: Raster, alpha: Uint8Array): Raster {
-  const out = base.data.slice();
-  const n = base.width * base.height;
-  for (let i = 0; i < n; i++) {
-    const a = alpha[i]!;
-    if (a === 0) continue;
-    const o = i * 4;
-    if (a === 255) {
-      out[o] = source.data[o]!;
-      out[o + 1] = source.data[o + 1]!;
-      out[o + 2] = source.data[o + 2]!;
-      out[o + 3] = base.data[o + 3]!;
-    } else {
-      const t = a / 255;
-      const inv = 1 - t;
-      out[o] = Math.round(source.data[o]! * t + base.data[o]! * inv);
-      out[o + 1] = Math.round(source.data[o + 1]! * t + base.data[o + 1]! * inv);
-      out[o + 2] = Math.round(source.data[o + 2]! * t + base.data[o + 2]! * inv);
-      out[o + 3] = base.data[o + 3]!;
-    }
-  }
-  return { width: base.width, height: base.height, data: out };
+  const crop: RgbCrop = {
+    width: source.width,
+    height: source.height,
+    roi: { x: 0, y: 0, width: source.width, height: source.height },
+    data: source.data,
+  };
+  return realCompositeThroughMatte(base, crop, alpha);
 }
 
 /** Hostile-source invariant check: fills every pixel with inverted garbage and verifies 0 outside-matte delta. */
@@ -481,15 +441,9 @@ export function verifyZeroOutsideMatteDelta(base: Raster, alpha: Uint8Array): nu
   return maxOutsideDelta;
 }
 
-/** Counts atomic part references (terms) in a `MatteExpr`. */
+/** Counts atomic part references (terms) in a `MatteExpr` via the real `matteExpr.countMatteTerms`. */
 export function countMatteExprTerms(expr: MatteExpr): number {
-  if ('pick' in expr || 'part' in expr) return 1;
-  if ('not' in expr) return countMatteExprTerms(expr.not);
-  if ('holesOf' in expr) return countMatteExprTerms(expr.holesOf);
-  if ('ring' in expr) return countMatteExprTerms(expr.ring);
-  if ('minus' in expr) return countMatteExprTerms(expr.minus[0]) + countMatteExprTerms(expr.minus[1]);
-  if ('union' in expr) return expr.union.reduce((sum, item) => sum + countMatteExprTerms(item), 0);
-  return expr.intersect.reduce((sum, item) => sum + countMatteExprTerms(item), 0);
+  return countMatteTerms(expr);
 }
 
 /** Binary IoU between two masks (threshold 128 on 0..255 alpha). */

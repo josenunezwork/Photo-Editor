@@ -65,7 +65,7 @@ import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
 import { createGeneralImageProgramTask, type GeneralImageProgramSession } from './generalImageProgramTask';
-import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle } from './generalImageTaskKeep';
+import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import { createGeneralImageModelTurns, createGeneralImageWorkerAdmission } from './generalImageModelTurns';
@@ -114,6 +114,7 @@ export function createGeneralImageTaskController(
   const deliveryGate = options.deliveryPolicy?.gate;
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
+  const memoryDrafts = new WeakMap<GeneralImagePixels, ProgramMemoryDraft>();
   const upscaleKeeps = new WeakMap<GeneralImagePixels, GeneralImageUpscaleKeep>();
   let localUpscaleTaskId: string | null = null;
   let localFrameTaskId: string | null = null;
@@ -923,6 +924,7 @@ export function createGeneralImageTaskController(
     candidateDeliveryTargets,
     paidImageCandidateIds,
     framedCandidates,
+    memoryDrafts,
     input: () => input,
     status: () => status,
     view: () => view,
@@ -964,6 +966,9 @@ export function createGeneralImageTaskController(
   });
 
   const keep = createGeneralImageTaskKeep(canvas, lifecycle, {
+    programMemory: options.programMemory,
+    memoryDrafts,
+    now,
     view: () => view,
     input: () => input,
     stopped: () => stopTeardown,

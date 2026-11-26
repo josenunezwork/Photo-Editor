@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildWirePartsFromSceneModel,
   GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID,
   renderNumberedPartsOverlayPreview,
   renderNumberedPartsOverlayRaster,
 } from './layerProgramOverlay';
+import { encodeGeneralImagePixels } from './pixels';
+import { buildTier0SceneModel } from './sceneModel';
 
 function makeFlatRgba(width: number, height: number, r: number, g: number, b: number): Uint8Array {
   const data = new Uint8Array(width * height * 4);
@@ -54,5 +57,50 @@ describe('layerProgramOverlay', () => {
     expect(preview!.assetId).toBe(GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID);
     expect(preview!.role).toBe('source');
     expect(preview!.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+  });
+
+  it('draws mask contours when a SceneModel is supplied and keeps pills non-overlapping for colocated parts', () => {
+    const width = 128;
+    const height = 128;
+    const data = makeFlatRgba(width, height, 245, 245, 245);
+    // Draw a circular-ish product blob in the center so mask contour differs from a plain rectangle.
+    for (let y = 24; y < 104; y++) {
+      for (let x = 24; x < 104; x++) {
+        const dx = x - 64;
+        const dy = y - 64;
+        if (dx * dx + dy * dy <= 34 * 34) {
+          const o = (y * width + x) * 4;
+          data[o] = 50; data[o + 1] = 100; data[o + 2] = 170; data[o + 3] = 255;
+        }
+      }
+    }
+    const pixels = encodeGeneralImagePixels(width, height, data)!;
+    const sceneModel = buildTier0SceneModel({ pixels, nativeSize: { width, height }, documentRevision: 'overlay-contour' })!;
+    const wireParts = buildWirePartsFromSceneModel(sceneModel);
+    expect(wireParts.length).toBeGreaterThanOrEqual(2);
+    const itemsWithMask = wireParts
+      .filter((p): p is typeof p & { readonly pick: number } => typeof p.pick === 'number')
+      .map(p => ({
+        pick: p.pick,
+        box: p.box,
+        kind: p.kind,
+        mask: sceneModel.getPartByPick(p.pick)?.mask.resolveWorkingMask(),
+      }));
+    const itemsBoxOnly = itemsWithMask.map(({ pick, box, kind }) => ({ pick, box, kind }));
+
+    const withContour = renderNumberedPartsOverlayRaster({ width, height, data }, itemsWithMask);
+    const boxOnly = renderNumberedPartsOverlayRaster({ width, height, data }, itemsBoxOnly);
+    expect(withContour).not.toBeNull();
+    expect(boxOnly).not.toBeNull();
+    // Contour rendering paints curved mask boundary pixels where a plain bounding box does not.
+    let diffPixels = 0;
+    for (let i = 0; i < withContour!.data.length; i += 4) {
+      if (withContour!.data[i] !== boxOnly!.data[i] || withContour!.data[i + 1] !== boxOnly!.data[i + 1] || withContour!.data[i + 2] !== boxOnly!.data[i + 2]) {
+        diffPixels += 1;
+      }
+    }
+    expect(diffPixels).toBeGreaterThan(20);
+    const preview = renderNumberedPartsOverlayPreview({ width, height, data }, wireParts, { sceneModel });
+    expect(preview?.assetId).toBe(GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID);
   });
 });

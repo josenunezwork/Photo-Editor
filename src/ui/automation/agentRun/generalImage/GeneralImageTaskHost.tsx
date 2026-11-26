@@ -12,6 +12,7 @@ import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/genera
 import { createGeneralImageFollowupController, pinGeneralImageFollowupWorker } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { readGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
+import { createLocalStorageProgramMemoryStore, type ProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
@@ -20,6 +21,7 @@ import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/
 import { useEditorStore } from '@/state/editorStore';
 
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
+let programMemory: ProgramMemoryStore | undefined;
 
 export interface GeneralImageTaskHostProps {
   readonly initialGoal: string;
@@ -140,6 +142,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
+        programMemory: programMemory ??= createLocalStorageProgramMemoryStore(),
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };

@@ -5,6 +5,7 @@ import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/fr
 import type { createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
+import type { ProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import type { GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
 
 export interface GeneralImageTaskControllerOptions {
@@ -35,6 +36,7 @@ export interface GeneralImageTaskControllerOptions {
     ) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
   }>;
   readonly upscale?: GeneralImageUpscaler;
+  readonly programMemory?: ProgramMemoryStore;
   /** Injectable frozen contract hooks for LayerProgram flow (real modules or test doubles). */
   readonly layerProgramHooks?: Readonly<{
     readonly resolveMatte?: ResolveMatteFn;

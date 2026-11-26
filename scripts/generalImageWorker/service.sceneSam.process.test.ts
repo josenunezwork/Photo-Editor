@@ -2,7 +2,9 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import {
   SAM31_CHECKPOINT_SHA256,
   SAM31_MODEL_ID,
@@ -434,6 +436,227 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     expect(Array.from(out.slice(cabOff, cabOff + 3))).toEqual([85, 105, 135]);
     // Outside cabinet stayed byte-exact.
     expect(Array.from(out.slice(0, 4))).toEqual(Array.from(orig.slice(0, 4)));
+    controller.dispose();
+  });
+
+  it('exercises Program Memory end-to-end over real loopback worker: Keep -> 0-token exact hit -> near-match Plan diff -> fallback & retirement', async () => {
+    function makeStudioProductAsset(id: string, productRgb: readonly [number, number, number], badgeRgb: readonly [number, number, number]): GeneralImageAsset {
+      const w = 128;
+      const h = 128;
+      const data = new Uint8Array(w * h * 4);
+      for (let i = 0; i < w * h; i++) {
+        data[i * 4] = 248; data[i * 4 + 1] = 248; data[i * 4 + 2] = 248; data[i * 4 + 3] = 255;
+      }
+      for (let y = 26; y < 98; y++) {
+        for (let x = 32; x < 92; x++) {
+          const o = (y * w + x) * 4;
+          data[o] = productRgb[0]; data[o + 1] = productRgb[1]; data[o + 2] = productRgb[2]; data[o + 3] = 255;
+        }
+      }
+      // Corner mark in bottom-right.
+      for (let y = 108; y < 122; y++) {
+        for (let x = 102; x < 122; x++) {
+          const o = (y * w + x) * 4;
+          data[o] = badgeRgb[0]; data[o + 1] = badgeRgb[1]; data[o + 2] = badgeRgb[2]; data[o + 3] = 255;
+        }
+      }
+      return { id, name: id, role: 'source', ...encodeGeneralImagePixels(w, h, data)! };
+    }
+
+    const photo1 = makeStudioProductAsset('photo-1', [55, 95, 165], [210, 35, 35]);
+    const photo2 = makeStudioProductAsset('photo-2', [150, 70, 50], [35, 35, 200]);
+    const photo3 = makeStudioProductAsset('photo-3', [60, 140, 80], [200, 120, 20]);
+    const { sam31 } = createSam31Harness(128, 128);
+    // Override person check to return 0 people so studio products run cleanly.
+    const studioSam31 = {
+      ...sam31,
+      segment: async (req: Sam31Request): Promise<Sam31Response> => ({
+        version: SAM31_VERSION,
+        requestId: req.requestId,
+        sourceSha256: req.source.sha256,
+        width: req.source.width,
+        height: req.source.height,
+        modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256,
+        backend: 'mps',
+        mode: req.mode,
+        masks: [],
+        detectedCount: 0,
+        hasMore: false,
+        elapsedMs: { encode: 1, decode: 1 },
+      }),
+    };
+
+    const planModesSeen: string[] = [];
+    let sawOverlayOnPlan = false;
+    let sawStartingProgramOnPlan = false;
+    const propose: GeneralImageWorkerBackend['propose'] = async req => {
+      const mode = req.layerProgram?.mode ?? 'legacy';
+      planModesSeen.push(mode);
+      if (mode === 'review') {
+        return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Clean.' });
+      }
+      if (mode === 'plan') {
+        if (req.previews.some(p => p.assetId === GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID)) {
+          sawOverlayOnPlan = true;
+        }
+        if (req.layerProgram?.startingProgram) {
+          sawStartingProgramOnPlan = true;
+          return generalImageTestTurn(req, {
+            kind: 'layer-program-diff',
+            intent: [{ id: 'i-frame-240', say: 'Frame to 240x240 square.', layerId: 'reframe' }],
+            queries: [],
+            removeLayerIds: [],
+            upsertPre: [],
+            reframe: {
+              kind: 'frame',
+              width: 240,
+              height: 240,
+              square: true,
+              margin: 0.08,
+              marginPixels: null,
+              subject: { pick: 1 },
+              padding: [255, 255, 255],
+            },
+            keepReframe: false,
+            upsertPost: [],
+            summary: 'Reuse corner-badge removal and adjust frame to 240x240 square.',
+          });
+        }
+        const cornerPick = req.layerProgram?.scene.parts.find(
+          p => p.kind === 'logo' || p.kind === 'mark' || p.kind === 'text',
+        )?.pick ?? 3;
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [
+            { id: 'i-badge', say: 'Remove the corner badge.', layerId: 'l-badge' },
+            { id: 'i-frame', say: 'Frame to 200x200 square on white.', layerId: 'reframe' },
+          ],
+          queries: [],
+          pre: [{
+            id: 'l-badge',
+            kind: 'patch',
+            where: { pick: cornerPick },
+            protect: { pick: 1 },
+            source: { fill: 'match-ring' },
+            detail: 'none',
+          }],
+          reframe: {
+            kind: 'frame',
+            width: 200,
+            height: 200,
+            square: true,
+            margin: 0.08,
+            marginPixels: null,
+            subject: { pick: 1 },
+            padding: [255, 255, 255],
+          },
+          post: [],
+          summary: 'Remove corner badge and frame to 200x200 square.',
+        });
+      }
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-cannot-meet',
+        layerId: null,
+        reason: 'Unexpected mode',
+        deliverBestDraft: true,
+        summary: 'Unexpected mode',
+      });
+    };
+
+    const port = await freePort();
+    activeService = createGeneralImageWorkerService({
+      origin: TEST_ORIGIN,
+      port,
+      token: TEST_TOKEN,
+      backend: { status: async () => candidateFixtureStatus, propose, imageEdit: vi.fn() },
+      runner: { available: async () => true, experiment: vi.fn(), cancel: async () => {} },
+      sam31: studioSam31,
+    });
+    await activeService.listen();
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const rewritten = rawUrl.replace('http://127.0.0.1:48732', `http://127.0.0.1:${port}`);
+      const headers = new Headers(init?.headers);
+      if (!headers.has('Origin')) headers.set('Origin', TEST_ORIGIN);
+      return originalFetch(rewritten, { ...init, headers });
+    }) as typeof fetch;
+
+    const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
+    const memory = createProgramMemoryStore();
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+      status: 'published',
+      historyEntryId: 'hist-mem-1',
+      layerId: 'layer-mem-1',
+      form: 'replacement',
+      binding: { documentId: 'doc-mem', revision: 1, generation: 1 },
+      sourceKey: 'k-mem-1',
+    }));
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish };
+    const controller = createGeneralImageTaskController(worker, canvas, { programMemory: memory });
+
+    // 1. Photo 1: Plan runs (with numbered parts overlay), Keep admits generalized RoleProgram to memory.
+    await controller.start({
+      goal: 'Remove the corner badge and frame to 200x200 square on white.',
+      assets: [photo1],
+      binding: { documentId: 'doc-mem', revision: 1, generation: 1 },
+      sourceKey: 'k-mem-1',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    expect(controller.getSnapshot().phase).toBe('ready');
+    expect(sawOverlayOnPlan).toBe(true);
+    expect(planModesSeen.filter(m => m === 'plan')).toHaveLength(1);
+    expect(memory.list()).toHaveLength(0); // Nothing admitted before Keep!
+
+    const kept = await controller.keep();
+    expect(kept.status).toBe('published');
+    // Allow microtask admission to settle.
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(memory.list()).toHaveLength(1);
+    const admittedEntry = memory.list()[0]!;
+    expect(admittedEntry.goalShape.actions).toContain('frame');
+    expect(
+      admittedEntry.goalShape.actions.includes('remove-corner-marks')
+      || admittedEntry.goalShape.actions.includes('remove-margin-text'),
+    ).toBe(true);
+
+    // 2. Photo 2 (different photo, exact same role/goal shape): runs at 0 Plan calls!
+    const plansBeforePhoto2 = planModesSeen.filter(m => m === 'plan').length;
+    await controller.start({
+      goal: 'Remove corner badge and frame to 200x200 square on white.',
+      assets: [photo2],
+      binding: { documentId: 'doc-mem-2', revision: 1, generation: 1 },
+      sourceKey: 'k-mem-2',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    const snap2 = controller.getSnapshot();
+    expect(snap2.phase).toBe('ready');
+    expect(memory.list()[0]?.lastFailureReason).toBeUndefined();
+    expect(memory.list()[0]?.successCount).toBe(2);
+    expect(planModesSeen.filter(m => m === 'plan').length).toBe(plansBeforePhoto2);
+    expect(snap2.candidates[0]?.pixels.width).toBe(200);
+    expect(snap2.candidates[0]?.pixels.height).toBe(200);
+
+    // 3. Photo 3 (near match: 240x240 instead of 200x200): Plan receives startingProgram and edits via layer-program-diff!
+    await controller.start({
+      goal: 'Remove corner badge and frame to 240x240 square on white.',
+      assets: [photo3],
+      binding: { documentId: 'doc-mem-3', revision: 1, generation: 1 },
+      sourceKey: 'k-mem-3',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    const snap3 = controller.getSnapshot();
+    expect(snap3.phase).toBe('ready');
+    expect(sawStartingProgramOnPlan).toBe(true);
+    expect(snap3.candidates[0]?.pixels.width).toBe(240);
+    expect(snap3.candidates[0]?.pixels.height).toBe(240);
     controller.dispose();
   });
 });

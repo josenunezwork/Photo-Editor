@@ -28,6 +28,7 @@ import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
+  type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { adaptResolveMatteForRunner, createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
@@ -93,12 +94,13 @@ import { parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automa
 import { parseGeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
 import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/methodTypes';
 import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram } from '@/lib/automation/generalImage/roleProgram';
+import { createProgramMemoryStore, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
 import { renderNumberedPartsOverlayPreview } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
-import type { GeneralImageTaskLifecycle } from './generalImageTaskKeep';
+import type { GeneralImageTaskLifecycle, ProgramMemoryDraft } from './generalImageTaskKeep';
 import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
@@ -106,6 +108,10 @@ import type { createGeneralImageClickScope } from './generalImageClickScope';
 export interface GeneralImageProgramSession {
   taskId: string;
   program: LayerProgram | null;
+  openProgram: LayerProgram | null;
+  openProgramEntryId: string | null;
+  startingProgram: LayerProgram | null;
+  startingProgramInfo: LayerProgramStartingProgramInfo | null;
   cache: LayerRenderCache;
   scene: LayerProgramWireScene;
   atlas: PartAtlas;
@@ -129,6 +135,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly candidateDeliveryTargets: Map<string, GeneralImageAsset>;
   readonly paidImageCandidateIds: Set<string>;
   readonly framedCandidates: WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>;
+  readonly memoryDrafts: WeakMap<GeneralImagePixels, ProgramMemoryDraft>;
   readonly input: () => GeneralImageTaskInput | null;
   readonly status: () => GeneralImageWorkerStatus | null;
   readonly view: () => GeneralImageTaskView;
@@ -453,25 +460,76 @@ export function createGeneralImageProgramTask<RequestToken>(
             return listed.includes('whole-photo') ? listed : [...listed, 'whole-photo'];
           },
         };
-        // Open method hit: when a qualified v6 method compiles cleanly against the photo's atlas
-        // and person protection is resolvable, skip the Plan model call at 0 model tokens.
-        const topMethod = rankedQualifiedMethods[0];
+        const memoryTier = workerLayerSources.size > 0 || hasWorkerSam ? 'paired-worker' : 'browser-only';
+        const personProtectionResolvable =
+          hasWorkerSam || atlas.isReliable({ part: 'person' }) || Boolean(options.layerProgramHooks?.groundQuery);
         let compiledOpenProgram: LayerProgram | null = null;
+        let openProgramEntryId: string | null = null;
+        let startingProgram: LayerProgram | null = null;
+        let startingProgramInfo: LayerProgramStartingProgramInfo | null = null;
+        const hasV6Selected = rankedQualifiedMethods.some(m => m.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6);
+        if (options.programMemory || hasV6Selected) {
+          const retrievalStore = createProgramMemoryStore(options.programMemory?.snapshot());
+          for (const method of rankedQualifiedMethods) {
+            if (method.definition.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) continue;
+            await retrievalStore.admitCatalogueMethod({
+              methodVersion: method,
+              qualified: true,
+              nowMs: ports.now(),
+            });
+            if (!current()) return;
+          }
+          const sceneSignature = extractSceneSignature(sceneModel ?? scene, {
+            hasReferenceAsset: Boolean(reference),
+          });
+          const retrieval = retrievalStore.retrieve({
+            goal: ports.view().goal,
+            sceneSignature,
+            atlas,
+            tier: memoryTier,
+            sourceSha256,
+            steerEpoch: 0,
+          });
+          const exact = retrieval.exactMatch;
+          const exactMissingAsset = Boolean(
+            exact?.entry.roleProgram.replacementAsset
+            && !exact.entry.roleProgram.replacementAsset.pngBase64
+            && !reference,
+          );
+          if (exact && personProtectionResolvable && !exactMissingAsset) {
+            compiledOpenProgram = exact.compiled.program;
+            openProgramEntryId = options.programMemory?.get(exact.entry.entryId) ? exact.entry.entryId : null;
+          }
+          const near = retrieval.nearMatches[0] ?? (!compiledOpenProgram && exact && !exactMissingAsset ? exact : null);
+          if (near) {
+            startingProgram = near.compiled.program;
+            startingProgramInfo = Object.freeze({
+              templateId: near.entry.roleProgram.templateId,
+              name: near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
+              summary: (near.entry.roleProgram.description.trim() || near.entry.roleProgram.name.trim() || near.entry.entryId).slice(0, 240),
+              matchScore: Math.round(near.score * 1000) / 1000,
+              matchedRoles: Object.freeze([...near.matchedRoles]),
+            });
+          }
+        }
+        // Direct fallback for an explicitly user-selected v6 method when the request text omits method keywords.
+        const topMethod = rankedQualifiedMethods[0];
         if (
-          topMethod
+          !compiledOpenProgram
+          && topMethod
           && topMethod.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6
-          && (hasWorkerSam || atlas.isReliable({ part: 'person' }) || Boolean(options.layerProgramHooks?.groundQuery))
+          && personProtectionResolvable
         ) {
           try {
             const roleProgram = compileMethodV6ToRoleProgram(topMethod.definition, {
               sourceMethodDigest: topMethod.contentDigest,
             });
-            const missingAsset = Boolean(roleProgram.replacementAsset && !reference);
+            const missingAsset = Boolean(roleProgram.replacementAsset && !roleProgram.replacementAsset.pngBase64 && !reference);
             if (!missingAsset) {
               const compiled = compileRoleProgramToLayerProgram(roleProgram, {
                 sourceSha256,
                 atlas,
-                tier: workerLayerSources.size > 0 || hasWorkerSam ? 'paired-worker' : 'browser-only',
+                tier: memoryTier,
                 steerEpoch: 0,
               });
               const hasCompiledWork =
@@ -486,7 +544,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         }
         session = {
           taskId: ports.view().taskId!,
-          program: compiledOpenProgram,
+          program: null,
+          openProgram: compiledOpenProgram,
+          openProgramEntryId,
+          startingProgram,
+          startingProgramInfo,
           cache: createLayerRenderCache(),
           scene,
           atlas,
@@ -500,6 +562,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         session = {
           taskId: ports.view().taskId!,
           program: null,
+          openProgram: null,
+          openProgramEntryId: null,
+          startingProgram: null,
+          startingProgramInfo: null,
           cache: createLayerRenderCache(),
           scene,
           atlas,
@@ -850,7 +916,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
 
     let latestCandidate: GeneralImageCandidate | null = null;
-    const stageLayerProgramDraft = (execution: LayerProgramExecutionResult, prog: LayerProgram): GeneralImageCandidate | null => {
+    const stageLayerProgramDraft = (
+      execution: LayerProgramExecutionResult,
+      prog: LayerProgram,
+      measuredChecksPassed = false,
+    ): GeneralImageCandidate | null => {
       const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
       if (!encoded) return null;
       const pixels = Object.freeze(encoded);
@@ -930,6 +1000,14 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.paidImageCandidateIds.add(candidate.id);
       } else {
         ports.candidatePrograms.set(candidate.id, JSON.stringify(prog));
+        if (options.programMemory && measuredChecksPassed && !hasAreaScope) {
+          ports.memoryDrafts.set(pixels, {
+            program: prog,
+            scene: activeSession.sceneModel ?? activeSession.scene,
+            goal: ports.view().goal,
+            outsideMatteMaxDelta: Math.max(0, ...execution.traces.map(trace => trace.outsideMatteMaxDelta)),
+          });
+        }
       }
       if (effectiveAreaMask) {
         ports.candidateEffectiveMasks.set(candidate.id, effectiveAreaMask);
@@ -1101,9 +1179,9 @@ export function createGeneralImageProgramTask<RequestToken>(
         requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
         personMask: resolveSessionPersonMask(),
       });
-      const candidate = stageLayerProgramDraft(execution, steered);
-      if (!candidate) return false;
       const isClean = !measured.fastFailed && measured.doubts.length === 0;
+      const candidate = stageLayerProgramDraft(execution, steered, isClean);
+      if (!candidate) return false;
       const verdict = Object.freeze({
         state: isClean ? ('clean' as const) : ('partial' as const),
         doubts: measured.doubts,
@@ -1142,6 +1220,27 @@ export function createGeneralImageProgramTask<RequestToken>(
         personMask: resolveSessionPersonMask(),
         resolvePersonMask: resolveSessionPersonMask,
         existingProgram: activeSession.program,
+        openProgram: activeSession.openProgram,
+        startingProgram: activeSession.startingProgram,
+        ...(activeSession.startingProgramInfo ? { startingProgramInfo: activeSession.startingProgramInfo } : {}),
+        onOpenProgramFallback: reason => {
+          if (!current()) return;
+          const entryId = activeSession.openProgramEntryId;
+          activeSession.openProgram = null;
+          activeSession.openProgramEntryId = null;
+          if (entryId && options.programMemory) {
+            options.programMemory.recordFailure(entryId, reason, ports.now());
+          }
+        },
+        onOpenProgramSucceeded: () => {
+          if (!current()) return;
+          const entryId = activeSession.openProgramEntryId;
+          activeSession.openProgram = null;
+          activeSession.openProgramEntryId = null;
+          if (entryId && options.programMemory) {
+            options.programMemory.recordSuccess(entryId, ports.now());
+          }
+        },
         steerDirection,
         forcedRepairDoubt,
         steerEpoch: flowEpoch,
@@ -1173,6 +1272,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                   lpContext.mode === 'point' && lpContext.point?.candidatePicks.length
                     ? lpContext.point.candidatePicks
                     : lpContext.scene.parts,
+                  { sceneModel: activeSession.sceneModel },
                 )
               : null;
           const previews = captured.sharePreviews
@@ -1272,9 +1372,12 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
         onDraftArrived: arrival => {
           if (!current()) return;
-          stageLayerProgramDraft(arrival.execution, arrival.program);
+          stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed);
         },
         onVerdict: verdict => {
+          if (latestCandidate && (verdict.state === 'partial' || verdict.doubts.some(doubt => doubt.gating))) {
+            ports.memoryDrafts.delete(latestCandidate.pixels);
+          }
           if (current()) ports.set({ layerProgramVerdict: verdict });
         },
       });

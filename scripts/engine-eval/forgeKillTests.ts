@@ -32,7 +32,7 @@ import {
   materializeForgedCases,
 } from './forgeCorpus';
 import {
-  buildTier0MatteAtlas,
+  buildRealPathMatteAtlas,
   extractRealChangeMask,
   searchBestMatteExpr,
   verifyZeroOutsideMatteDelta,
@@ -365,11 +365,21 @@ async function loadConsensusArchiveSummary() {
     return 'uncertain';
   };
 
-  // Load intact loopnoise6/main-b (archive index 2) outputs from disk so KT1 reads verified PNG bytes.
-  const ln6 = await loadDevOutputs([DEFAULT_CONSENSUS_ARCHIVES[2]], 'scripts/engine-eval/tasks.json');
-  const ln6ByPixels = new Map<string, CalibrationOutput>();
-  for (const out of ln6.outputs) {
-    if (!ln6ByPixels.has(out.pixels)) ln6ByPixels.set(out.pixels, out);
+  // Load intact saved DEV archives so KT1 reads verified PNG bytes even if older scratch archives were pruned.
+  const expanded = await loadDevOutputs([DEFAULT_EXPANDED_MAIN_A, DEFAULT_EXPANDED_MAIN_B], 'scripts/engine-eval/tasks.json');
+  const intactByPixels = new Map<string, CalibrationOutput>();
+  const intactByTask = new Map<string, CalibrationOutput>();
+  try {
+    const ln6 = await loadDevOutputs([DEFAULT_CONSENSUS_ARCHIVES[2]], 'scripts/engine-eval/tasks.json');
+    for (const out of ln6.outputs) {
+      if (!intactByPixels.has(out.pixels)) intactByPixels.set(out.pixels, out);
+    }
+  } catch {
+    // Older loopnoise6 archive may have been pruned; fall back to intact expanded Main A/B drafts below.
+  }
+  for (const out of expanded.outputs) {
+    if (!intactByPixels.has(out.pixels)) intactByPixels.set(out.pixels, out);
+    if (out.savedPass === true && !intactByTask.has(out.task.id)) intactByTask.set(out.task.id, out);
   }
 
   const byCategory = new Map<string, { agreedPass: number; agreedTotal: number; draftsPass: number; draftsTotal: number }>();
@@ -399,17 +409,15 @@ async function loadConsensusArchiveSummary() {
     }
     if (allAgreedPass && task.rubric.length > 0) {
       row.draftsPass++;
-      const intact = ln6ByPixels.get(entry.pixels);
-      if (intact && !seenPassed.has(entry.pixels)) {
-        seenPassed.add(entry.pixels);
+      const intact = intactByPixels.get(entry.pixels) ?? intactByTask.get(task.id);
+      if (intact && !seenPassed.has(intact.pixels)) {
+        seenPassed.add(intact.pixels);
         uniquePassed.push(intact);
       }
     }
     byCategory.set(cat, row);
   }
 
-  // Also load expanded Main A + Main B (plan-baseline5) intact passed drafts as a broader DEV real cohort.
-  const expanded = await loadDevOutputs([DEFAULT_EXPANDED_MAIN_A, DEFAULT_EXPANDED_MAIN_B], 'scripts/engine-eval/tasks.json');
   const expandedPassed: CalibrationOutput[] = [];
   const seenExpanded = new Set<string>();
   for (const out of expanded.outputs) {
@@ -693,12 +701,12 @@ export async function runKt1(cases: readonly ForgedCase[]) {
   const forgedByFamily = new Map<ForgeFamily, { total: number; passNoBox: number; passOracle: number; iousNoBox: number[]; iousOracle: number[] }>();
 
   for (const item of cases) {
-    const atlasNoBox = buildTier0MatteAtlas(item.source, { request: item.request });
+    const atlasNoBox = await buildRealPathMatteAtlas(item.source, { request: item.request });
     const resNoBox = searchBestMatteExpr(item.truthMattes.edit, atlasNoBox, 3);
     const dNoBox = verifyZeroOutsideMatteDelta(item.source, resNoBox.alpha);
     if (dNoBox > maxOutsideDelta) maxOutsideDelta = dNoBox;
 
-    const atlasOracle = buildTier0MatteAtlas(item.source, { request: item.request, oracleNear: item.truthMattes.editBox });
+    const atlasOracle = await buildRealPathMatteAtlas(item.source, { request: item.request, oracleNear: item.truthMattes.editBox });
     const resOracle = searchBestMatteExpr(item.truthMattes.edit, atlasOracle, 3);
     const dOracle = verifyZeroOutsideMatteDelta(item.source, resOracle.alpha);
     if (dOracle > maxOutsideDelta) maxOutsideDelta = dOracle;
@@ -735,12 +743,12 @@ export async function runKt1(cases: readonly ForgedCase[]) {
       const change = extractRealChangeMask(source, result);
       const sameSize = source.width === result.width && source.height === result.height;
 
-      const atlasNoBox = buildTier0MatteAtlas(source, { request: output.task.prompt });
+      const atlasNoBox = await buildRealPathMatteAtlas(source, { request: output.task.prompt });
       const resNoBox = searchBestMatteExpr(change.mask, atlasNoBox, 3);
       const dNoBox = verifyZeroOutsideMatteDelta(source, resNoBox.alpha);
       if (dNoBox > maxOutsideDelta) maxOutsideDelta = dNoBox;
 
-      const atlasOracle = buildTier0MatteAtlas(source, { request: output.task.prompt, oracleNear: change.normBox });
+      const atlasOracle = await buildRealPathMatteAtlas(source, { request: output.task.prompt, oracleNear: change.normBox });
       const resOracle = searchBestMatteExpr(change.mask, atlasOracle, 3);
       const dOracle = verifyZeroOutsideMatteDelta(source, resOracle.alpha);
       if (dOracle > maxOutsideDelta) maxOutsideDelta = dOracle;

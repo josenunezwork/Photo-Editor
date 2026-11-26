@@ -11,10 +11,14 @@ import type {
   NamedPartQuery,
   PartAtlas,
   PartId,
+  PartQuery,
+  PartRef,
   ReframeSpec,
   Rgb,
   Source,
 } from './layerProgramTypes';
+import type { LayerProgramWireScene } from './layerProgramContract';
+import type { SceneModel } from './sceneModelTypes';
 import {
   GENERAL_IMAGE_METHOD_SCHEMA,
   GENERAL_IMAGE_METHOD_SCHEMA_V2,
@@ -37,6 +41,7 @@ import {
   ROLE_PROGRAM_LIMITS,
   ROLE_PROGRAM_SCHEMA,
   type CatalogueSetSummary,
+  type NamedRoleQuery,
   type RoleLayer,
   type RoleMatteExpr,
   type RoleName,
@@ -47,6 +52,8 @@ import {
   type RoleProgramPolicies,
   type RoleProgramReplacementAsset,
   type RoleProgramRuntimeTier,
+  type RoleQuery,
+  type RoleRef,
   type RoleReframeSpec,
   type RoleToneSyncBinding,
 } from './roleProgramTypes';
@@ -414,6 +421,66 @@ function parseReplacementAsset(value: unknown): RoleProgramReplacementAsset | nu
   };
 }
 
+function parseRoleRef(value: unknown): RoleRef | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const obj = value as Record<string, unknown>;
+  if ('role' in obj) {
+    if (obj.role === 'capability-mask') {
+      const cap = readExactDataRecord(value, { required: ['role', 'capabilityId'] });
+      return cap && validId(cap.capabilityId) ? { role: 'capability-mask', capabilityId: cap.capabilityId } : null;
+    }
+    const ref = readExactDataRecord(value, { required: ['role'] });
+    if (!ref || typeof ref.role !== 'string' || !ROLE_NAME_SET.has(ref.role) || ref.role === 'capability-mask') return null;
+    return { role: ref.role as Exclude<RoleName, 'capability-mask'> };
+  }
+  if ('part' in obj) {
+    const ref = readExactDataRecord(value, { required: ['part'] });
+    return ref && validId(ref.part) ? { part: ref.part } : null;
+  }
+  return null;
+}
+
+function parseRoleQuery(value: unknown): RoleQuery | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const kind = (value as { kind?: unknown }).kind;
+  if (kind === 'auto-people') {
+    const rec = readExactDataRecord(value, { required: ['kind'] });
+    return rec ? { kind: 'auto-people' } : null;
+  }
+  if (kind === 'auto-hardware' || kind === 'interior-holes') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'inside'] });
+    const inside = rec ? parseRoleRef(rec.inside) : null;
+    return rec && inside ? { kind, inside } : null;
+  }
+  if (kind === 'capability-mask') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'capabilityId'] });
+    return rec && validId(rec.capabilityId) ? { kind: 'capability-mask', capabilityId: rec.capabilityId } : null;
+  }
+  if (kind === 'find') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'noun', 'count'], optional: ['within'] });
+    if (!rec || !validText(rec.noun, 120) || (rec.count !== 'one' && rec.count !== 'all')) return null;
+    const within = rec.within === undefined ? undefined : parseRoleRef(rec.within);
+    if (rec.within !== undefined && !within) return null;
+    return { kind: 'find', noun: rec.noun, count: rec.count, ...(within ? { within } : {}) };
+  }
+  return null;
+}
+
+function parseNamedRoleQueries(value: unknown): readonly NamedRoleQuery[] | null {
+  const list = readDenseDataArray(value, ROLE_PROGRAM_LIMITS.maxQueries);
+  if (!list) return null;
+  const seen = new Set<string>();
+  const out: NamedRoleQuery[] = [];
+  for (const item of list) {
+    const rec = readExactDataRecord(item, { required: ['id', 'query'] });
+    const query = rec ? parseRoleQuery(rec.query) : null;
+    if (!rec || !validId(rec.id) || seen.has(rec.id) || !query) return null;
+    seen.add(rec.id);
+    out.push({ id: rec.id, query });
+  }
+  return out;
+}
+
 /** Structural fail-closed parser for a serialized `RoleProgram`. */
 export function parseRoleProgram(value: unknown): RoleProgram | null {
   try {
@@ -423,7 +490,7 @@ export function parseRoleProgram(value: unknown): RoleProgram | null {
   }
   const rec = readExactDataRecord(value, {
     required: ['schema', 'templateId', 'name', 'description', 'execution', 'parameters', 'pre', 'reframe', 'post', 'policies'],
-    optional: ['replacementAsset', 'sourceMethodDigest'],
+    optional: ['queries', 'replacementAsset', 'sourceMethodDigest'],
   });
   if (!rec || rec.schema !== ROLE_PROGRAM_SCHEMA || rec.execution !== 'device-local') return null;
   if (!validId(rec.templateId) || !validText(rec.name, ROLE_PROGRAM_LIMITS.maxNameLength)
@@ -438,6 +505,8 @@ export function parseRoleProgram(value: unknown): RoleProgram | null {
   const pre = preRaw.map(parseRoleLayer);
   const post = postRaw.map(parseRoleLayer);
   if (parameters.some(p => !p) || pre.some(l => !l) || post.some(l => !l)) return null;
+  const queries = rec.queries === undefined ? undefined : parseNamedRoleQueries(rec.queries);
+  if (rec.queries !== undefined && !queries) return null;
   const paramNames = (parameters as GeneralImageMethodParameter[]).map(p => p.name);
   const layerIds = [...(pre as RoleLayer[]), ...(post as RoleLayer[])].map(l => l.id);
   if (new Set(paramNames).size !== paramNames.length || new Set(layerIds).size !== layerIds.length) return null;
@@ -457,6 +526,7 @@ export function parseRoleProgram(value: unknown): RoleProgram | null {
     description: rec.description,
     execution: 'device-local',
     parameters: parameters as GeneralImageMethodParameter[],
+    ...(queries && queries.length > 0 ? { queries } : {}),
     pre: pre as RoleLayer[],
     reframe,
     post: post as RoleLayer[],
@@ -646,7 +716,7 @@ export function compileMethodV6ToRoleProgram(
       id: 'place-replacement-mark',
       kind: 'patch',
       intent: `Place the shop brand mark in the ${mark.corner} corner.`,
-      where: { role: 'full-frame' },
+      where: { role: 'brand-mark-slot' },
       protect: { union: [makeSubjectWhere(), { role: 'person' }] },
       source: { asset: assetId, fit: 'corner-inset' },
       browserFallback: { asset: assetId, fit: 'corner-inset' },
@@ -769,14 +839,335 @@ export function buildCatalogueFramingRoleProgram(options: {
 const ROLE_TO_PART_CANDIDATES: Readonly<Record<Exclude<RoleName, 'capability-mask'>, readonly PartId[]>> = Object.freeze({
   subject: ['subject', 'product', 'foreground'],
   backdrop: ['backdrop', 'background', 'sweep'],
-  'cast-shadow': ['cast-shadow', 'contact-shadow', 'shadow'],
-  'interior-holes': ['interior-holes', 'holes'],
+  'cast-shadow': ['cast-shadow', 'shadow'],
+  'contact-shadow': ['contact-shadow'],
+  'interior-holes': ['interior-holes', 'holes:product', 'holes'],
+  hardware: ['hardware', 'auto-hardware', 'auto_hardware'],
   'corner-marks': ['corner-marks', 'corner-mark', 'corner-badge', 'logo'],
-  'margin-text': ['margin-text', 'caption', 'text'],
-  person: ['person', 'people'],
+  'margin-text': ['margin-text', 'margin-mark:0', 'caption', 'text:overlay', 'text'],
+  floor: ['floor'],
+  wall: ['wall'],
+  'glass-pane': ['glass-pane:bank', 'glass-pane'],
+  person: ['person', 'people', 'auto-people'],
   'learned-brand-marks': ['learned-brand-marks', 'learned-marks'],
-  'full-frame': ['full-frame'],
+  'brand-mark-slot': ['brand-mark-slot'],
+  'full-frame': ['whole-photo', 'full-frame'],
 });
+
+/** Maps a concrete SceneModel/PartAtlas part id + kind to its canonical symbolic RoleName (or null if single-photo). */
+export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<RoleName, 'capability-mask'> | null {
+  if (partId === 'whole-photo' || partId === 'full-frame') return 'full-frame';
+  if (partId === 'brand-mark-slot') return 'brand-mark-slot';
+  if (partId === 'learned-brand-marks' || partId === 'learned-marks') return 'learned-brand-marks';
+  if (partId === 'product' || partId === 'subject' || partId === 'foreground' || partKind === 'product') return 'subject';
+  if (partId === 'backdrop' || partId === 'background' || partId === 'sweep' || partKind === 'backdrop') return 'backdrop';
+  if (partId === 'cast-shadow' || partKind === 'cast-shadow') return 'cast-shadow';
+  if (partId === 'contact-shadow' || partKind === 'contact-shadow') return 'contact-shadow';
+  if (partId === 'interior-holes' || partId.startsWith('holes:') || partKind === 'interior-hole') return 'interior-holes';
+  if (partId === 'hardware' || partId === 'auto-hardware' || partId === 'auto_hardware' || partKind === 'hardware') return 'hardware';
+  if (partId === 'floor' || partKind === 'floor') return 'floor';
+  if (partId === 'wall' || partKind === 'wall') return 'wall';
+  if (partId === 'person' || partId === 'people' || partId === 'auto-people' || partId.startsWith('person:') || partKind === 'person') {
+    return 'person';
+  }
+  if (partId === 'glass-pane' || partId.startsWith('glass-pane:') || partKind === 'glass-pane') return 'glass-pane';
+  if (
+    partId === 'corner-marks'
+    || partId.startsWith('corner-mark')
+    || partId.startsWith('corner_mark')
+    || partId.startsWith('corner-badge')
+    || partId === 'logo'
+    || partKind === 'logo'
+  ) {
+    return 'corner-marks';
+  }
+  if (
+    partId === 'margin-text'
+    || partId.startsWith('margin-mark')
+    || partId === 'text:overlay'
+    || partId === 'caption'
+    || partKind === 'text'
+  ) {
+    return 'margin-text';
+  }
+  return null;
+}
+
+function stripSinglePhotoSourceCoords(source: Source): Source | null {
+  if ('generative' in source) return null;
+  if ('fill' in source) {
+    return Array.isArray(source.fill) ? { fill: [source.fill[0], source.fill[1], source.fill[2]] as Rgb } : { fill: source.fill };
+  }
+  if ('inpaint' in source) return { inpaint: source.inpaint };
+  if ('asset' in source) return { asset: source.asset, fit: source.fit };
+  if ('op' in source) {
+    if (source.op === 'remove-corner-mark') {
+      // Corner marks vary by corner from photo to photo; match-ring fills whichever corners are grounded.
+      return { fill: 'match-ring' };
+    }
+    const rawParams = source.params && typeof source.params === 'object' && !Array.isArray(source.params)
+      ? { ...(source.params as Record<string, unknown>) }
+      : {};
+    // Strip single-photo normalized bounding boxes so remembered ops never reuse photo A's coordinates on photo B.
+    if ('left' in rawParams && 'top' in rawParams && 'right' in rawParams && 'bottom' in rawParams) {
+      rawParams.left = 0;
+      rawParams.top = 0;
+      rawParams.right = 10_000;
+      rawParams.bottom = 10_000;
+    }
+    return { op: source.op, params: rawParams };
+  }
+  return null;
+}
+
+export interface GeneralizeLayerProgramInput {
+  readonly program: LayerProgram;
+  readonly scene: LayerProgramWireScene | SceneModel;
+  readonly goal: string;
+  readonly name?: string;
+  readonly templateId?: string;
+}
+
+/**
+ * Generalizes a kept `LayerProgram` into a photo-independent, role-bound `RoleProgram`.
+ * Replaces all concrete pick numbers and part ids with symbolic roles, strips single-photo
+ * pixel boxes, and fails closed (returns null) for generative or pixel-coordinate-only programs.
+ */
+export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgramInput): RoleProgram | null {
+  const { program, scene, goal } = input;
+  if (program.pre.length === 0 && program.reframe === null && program.post.length === 0) return null;
+
+  const pickToRole = new Map<number, RoleRef>();
+  const partToRole = new Map<PartId, RoleRef>();
+
+  if ('listNumberedParts' in scene) {
+    for (const { pick, part } of scene.listNumberedParts()) {
+      const role = partToSymbolicRole(part.name, part.kind);
+      if (role) {
+        const ref: RoleRef = { role };
+        pickToRole.set(pick, ref);
+        partToRole.set(part.name, ref);
+      }
+    }
+    partToRole.set('whole-photo', { role: 'full-frame' });
+    partToRole.set('full-frame', { role: 'full-frame' });
+  } else {
+    for (const part of scene.parts) {
+      const role = partToSymbolicRole(part.id, part.kind);
+      if (role) {
+        const ref: RoleRef = { role };
+        if (part.pick !== undefined) pickToRole.set(part.pick, ref);
+        partToRole.set(part.id, ref);
+      }
+    }
+  }
+
+  const cloneRoleRef = (ref: RoleRef): RoleRef =>
+    'role' in ref
+      ? (ref.role === 'capability-mask' ? { role: 'capability-mask', capabilityId: ref.capabilityId } : { role: ref.role })
+      : { part: ref.part };
+
+  const mapPartRef = (ref: PartRef, liftedQueryIds: ReadonlySet<PartId>): RoleRef | null => {
+    if ('pick' in ref) {
+      const mapped = pickToRole.get(ref.pick);
+      return mapped ? cloneRoleRef(mapped) : null;
+    }
+    const known = partToRole.get(ref.part);
+    if (known) return cloneRoleRef(known);
+    if (liftedQueryIds.has(ref.part)) return { part: ref.part };
+    const inferred = partToSymbolicRole(ref.part);
+    return inferred ? { role: inferred } : null;
+  };
+
+  // Lift generalizable queries (never storing single-photo `near` boxes, `mark-stroke`, or `person-selection`).
+  const liftedQueries: NamedRoleQuery[] = [];
+  const liftedQueryIds = new Set<PartId>();
+  const ungeneralizableQueryIds = new Set<PartId>();
+
+  for (const entry of program.queries) {
+    const q: PartQuery = entry.query;
+    if (q.kind === 'mark-stroke' || q.kind === 'person-selection') {
+      ungeneralizableQueryIds.add(entry.id);
+      continue;
+    }
+    if (q.kind === 'auto-people') {
+      partToRole.set(entry.id, { role: 'person' });
+      continue;
+    }
+    if (q.kind === 'auto-hardware' || q.kind === 'interior-holes') {
+      const inside = mapPartRef(q.inside, liftedQueryIds);
+      if (!inside) {
+        ungeneralizableQueryIds.add(entry.id);
+        continue;
+      }
+      liftedQueries.push({ id: entry.id, query: { kind: q.kind, inside } });
+      liftedQueryIds.add(entry.id);
+      continue;
+    }
+    if (q.kind === 'capability-mask') {
+      liftedQueries.push({ id: entry.id, query: { kind: 'capability-mask', capabilityId: q.capabilityId } });
+      liftedQueryIds.add(entry.id);
+      continue;
+    }
+    if (q.kind === 'find') {
+      // A `find` query with a single-photo `near` seed and `count: 'one'` may have been disambiguating
+      // one-off pixel coordinates unless its noun maps cleanly to a reusable role or `within` scope.
+      if (q.near !== undefined && q.count === 'one' && !q.within) {
+        const directRole = partToSymbolicRole(q.noun.toLowerCase().trim());
+        if (directRole) {
+          partToRole.set(entry.id, { role: directRole });
+          continue;
+        }
+        ungeneralizableQueryIds.add(entry.id);
+        continue;
+      }
+      const within = q.within ? mapPartRef(q.within, liftedQueryIds) : undefined;
+      if (q.within && !within) {
+        ungeneralizableQueryIds.add(entry.id);
+        continue;
+      }
+      liftedQueries.push({
+        id: entry.id,
+        query: { kind: 'find', noun: q.noun.trim(), count: q.count, ...(within ? { within } : {}) },
+      });
+      liftedQueryIds.add(entry.id);
+    }
+  }
+
+  const liftMatte = (expr: MatteExpr): RoleMatteExpr | null => {
+    if ('pick' in expr || 'part' in expr) {
+      if ('part' in expr && ungeneralizableQueryIds.has(expr.part)) return null;
+      return mapPartRef(expr, liftedQueryIds);
+    }
+    if ('union' in expr) {
+      const items = expr.union.map(liftMatte);
+      return items.every((c): c is RoleMatteExpr => c !== null) ? { union: items } : null;
+    }
+    if ('intersect' in expr) {
+      const items = expr.intersect.map(liftMatte);
+      return items.every((c): c is RoleMatteExpr => c !== null) ? { intersect: items } : null;
+    }
+    if ('minus' in expr) {
+      const left = liftMatte(expr.minus[0]);
+      const right = liftMatte(expr.minus[1]);
+      return left && right ? { minus: [left, right] } : null;
+    }
+    if ('ring' in expr) {
+      const inner = liftMatte(expr.ring);
+      return inner ? { ring: inner, px: expr.px } : null;
+    }
+    if ('holesOf' in expr) {
+      const inner = liftMatte(expr.holesOf);
+      return inner ? { holesOf: inner } : null;
+    }
+    const inner = liftMatte(expr.not);
+    return inner ? { not: inner } : null;
+  };
+
+  const intentByLayer = new Map<string, string>();
+  for (const item of program.intent) {
+    if (!intentByLayer.has(item.layerId)) intentByLayer.set(item.layerId, item.say);
+  }
+
+  const liftLayers = (layers: readonly Layer[]): RoleLayer[] | null => {
+    const out: RoleLayer[] = [];
+    for (const layer of layers) {
+      const where = liftMatte(layer.where);
+      if (!where) return null;
+      const protect = layer.protect ? liftMatte(layer.protect) : undefined;
+      if (layer.protect && !protect) return null;
+      const intent = ((intentByLayer.get(layer.id) ?? goal.trim()) || `Apply ${layer.id}`).slice(0, 240);
+      if (layer.kind === 'adjust') {
+        out.push({
+          id: layer.id,
+          kind: 'adjust',
+          intent,
+          where,
+          ...(protect ? { protect } : {}),
+          node: layer.node,
+        });
+      } else {
+        const cleanSource = stripSinglePhotoSourceCoords(layer.source);
+        if (!cleanSource) return null;
+        out.push({
+          id: layer.id,
+          kind: 'patch',
+          intent,
+          where,
+          ...(protect ? { protect } : {}),
+          ...(layer.over !== undefined ? { over: layer.over } : {}),
+          source: cleanSource,
+          ...(sourcePrefersPairedWorker(cleanSource) ? { browserFallback: defaultBrowserFallbackFor(cleanSource) } : {}),
+          detail: layer.detail,
+        });
+      }
+    }
+    return out;
+  };
+
+  const pre = liftLayers(program.pre);
+  const post = liftLayers(program.post);
+  if (!pre || !post) return null;
+
+  let reframe: RoleReframeSpec | null = null;
+  if (program.reframe) {
+    if (program.reframe.kind === 'frame') {
+      const subject = program.reframe.subject ? liftMatte(program.reframe.subject) : { role: 'subject' as const };
+      if (!subject) return null;
+      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
+      reframe = {
+        kind: 'frame',
+        width: program.reframe.width,
+        height: program.reframe.height,
+        square: program.reframe.square,
+        margin: program.reframe.margin !== null ? Math.min(ROLE_PROGRAM_LIMITS.maxMargin, program.reframe.margin) : null,
+        marginPixels: program.reframe.marginPixels,
+        subject,
+        padding: Array.isArray(program.reframe.padding)
+          ? [program.reframe.padding[0], program.reframe.padding[1], program.reframe.padding[2]] as Rgb
+          : program.reframe.padding,
+      };
+    } else if (program.reframe.kind === 'straighten') {
+      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
+      reframe = {
+        kind: 'straighten',
+        width: program.reframe.width,
+        height: program.reframe.height,
+        // Never freeze one photo's measured roll angle across different photos; auto-straighten per photo.
+        rotationDegrees: null,
+      };
+    } else {
+      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
+      reframe = {
+        kind: 'upscale',
+        scale: program.reframe.scale,
+        width: program.reframe.width,
+        height: program.reframe.height,
+      };
+    }
+  }
+
+  const trimmedName = (input.name ?? goal.trim()).slice(0, ROLE_PROGRAM_LIMITS.maxNameLength) || 'Remembered edit';
+  const slug = trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'edit';
+  const candidate: RoleProgram = {
+    schema: ROLE_PROGRAM_SCHEMA,
+    templateId: input.templateId ?? `mem-${slug}`,
+    name: trimmedName,
+    description: goal.trim().slice(0, ROLE_PROGRAM_LIMITS.maxDescriptionLength) || trimmedName,
+    execution: 'device-local',
+    parameters: [],
+    ...(liftedQueries.length > 0 ? { queries: liftedQueries } : {}),
+    pre,
+    reframe,
+    post,
+    policies: {
+      personProtection: 'fail-closed',
+      browserFallback: 'degrade',
+    },
+  };
+
+  return parseRoleProgram(candidate);
+}
 
 function sourceKindTag(source: Source): string {
   if ('fill' in source) return `fill:${Array.isArray(source.fill) ? 'rgb' : source.fill}`;
@@ -852,8 +1243,14 @@ export function compileRoleProgramToLayerProgram(
       return null;
     }
     if (role === 'full-frame') {
-      boundRoles['full-frame'] = 'full-frame';
-      return 'full-frame';
+      const resolved = availableParts.has('whole-photo') ? 'whole-photo' : 'full-frame';
+      boundRoles['full-frame'] = resolved;
+      return resolved;
+    }
+    if (role === 'brand-mark-slot') {
+      const resolved = availableParts.has('brand-mark-slot') ? 'brand-mark-slot' : 'full-frame';
+      boundRoles['brand-mark-slot'] = resolved;
+      return resolved;
     }
     const candidates = ROLE_TO_PART_CANDIDATES[role];
     for (const candidate of candidates) {
@@ -862,13 +1259,35 @@ export function compileRoleProgramToLayerProgram(
         return candidate;
       }
     }
-    // Check prefix matches for multi-part classical detections like corner-mark-bottom-right.
+    // Check prefix matches for multi-part classical detections like corner-mark:bottom-right or margin-mark:0.
     if (role === 'corner-marks') {
       const cornerParts = [...availableParts].filter(id =>
         id.startsWith('corner-mark') || id.startsWith('corner_mark') || id.startsWith('corner-badge') || id === 'logo');
       if (cornerParts.length > 0) {
         boundRoles[role] = cornerParts[0]!;
         return cornerParts[0]!;
+      }
+    }
+    if (role === 'margin-text') {
+      const marginParts = [...availableParts].filter(id =>
+        id === 'margin-text' || id.startsWith('margin-mark') || id === 'text:overlay');
+      if (marginParts.length > 0) {
+        boundRoles[role] = marginParts[0]!;
+        return marginParts[0]!;
+      }
+    }
+    if (role === 'interior-holes') {
+      const holeParts = [...availableParts].filter(id => id === 'interior-holes' || id.startsWith('holes:'));
+      if (holeParts.length > 0) {
+        boundRoles[role] = holeParts[0]!;
+        return holeParts[0]!;
+      }
+    }
+    if (role === 'glass-pane') {
+      const paneParts = [...availableParts].filter(id => id === 'glass-pane:bank' || id.startsWith('glass-pane:'));
+      if (paneParts.length > 0) {
+        boundRoles[role] = paneParts[0]!;
+        return paneParts[0]!;
       }
     }
     if (role === 'person') {
@@ -878,12 +1297,55 @@ export function compileRoleProgramToLayerProgram(
     return null;
   };
 
+  // Compile role-bound Tier-1 queries (never storing single-photo pixel boxes).
+  const compiledQueryIds = new Set<PartId>();
+  for (const entry of template.queries ?? []) {
+    const q = entry.query;
+    if (q.kind === 'auto-people') {
+      ensureQuery({ id: entry.id, query: { kind: 'auto-people' } });
+      compiledQueryIds.add(entry.id);
+    } else if (q.kind === 'capability-mask') {
+      ensureQuery({ id: entry.id, query: { kind: 'capability-mask', capabilityId: q.capabilityId } });
+      compiledQueryIds.add(entry.id);
+    } else if (q.kind === 'auto-hardware' || q.kind === 'interior-holes') {
+      const insidePart = 'part' in q.inside
+        ? q.inside.part
+        : resolveRole(q.inside.role, q.inside.role === 'capability-mask' ? q.inside.capabilityId : undefined);
+      if (insidePart) {
+        ensureQuery({ id: entry.id, query: { kind: q.kind, inside: { part: insidePart } } });
+        compiledQueryIds.add(entry.id);
+      } else if ('role' in q.inside) {
+        missingRequiredRoles.add(q.inside.role);
+      }
+    } else if (q.kind === 'find') {
+      let withinRef: PartRef | undefined;
+      if (q.within) {
+        const resolvedWithin = 'part' in q.within
+          ? q.within.part
+          : resolveRole(q.within.role, q.within.role === 'capability-mask' ? q.within.capabilityId : undefined);
+        if (!resolvedWithin) {
+          if ('role' in q.within) missingRequiredRoles.add(q.within.role);
+          continue;
+        }
+        withinRef = { part: resolvedWithin };
+      }
+      ensureQuery({
+        id: entry.id,
+        query: { kind: 'find', noun: q.noun, count: q.count, ...(withinRef ? { within: withinRef } : {}) },
+      });
+      compiledQueryIds.add(entry.id);
+    }
+  }
+
   const compileExpr = (
     expr: RoleMatteExpr,
     optional: boolean,
   ): { readonly matte: MatteExpr | null; readonly missing: RoleName[] } => {
     if ('part' in expr) {
-      return { matte: { part: expr.part }, missing: [] };
+      if (availableParts.has(expr.part) || compiledQueryIds.has(expr.part)) {
+        return { matte: { part: expr.part }, missing: [] };
+      }
+      return { matte: null, missing: [] };
     }
     if ('role' in expr) {
       if (expr.role === 'corner-marks') {
@@ -892,6 +1354,14 @@ export function compileRoleProgramToLayerProgram(
         if (cornerParts.length > 1) {
           boundRoles['corner-marks'] = cornerParts[0]!;
           return { matte: { union: cornerParts.map(part => ({ part })) }, missing: [] };
+        }
+      }
+      if (expr.role === 'margin-text') {
+        const marginParts = [...availableParts].filter(id =>
+          id === 'margin-text' || id.startsWith('margin-mark') || id === 'text:overlay');
+        if (marginParts.length > 1) {
+          boundRoles['margin-text'] = marginParts[0]!;
+          return { matte: { union: marginParts.map(part => ({ part })) }, missing: [] };
         }
       }
       const bound = resolveRole(expr.role, expr.role === 'capability-mask' ? expr.capabilityId : undefined);

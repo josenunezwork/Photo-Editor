@@ -1,6 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
-import type { Size } from '@/lib/marketplace/types';
+import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import type {
   Doubt,
   LayerProgram,
@@ -21,7 +22,8 @@ import type {
 } from './layerProgramTypes';
 import { createLayerProgramRenderer, createLayerRenderCache } from './layerProgramRunner';
 import { DEFAULT_MATTE_BAND_PX, extractMatteCrop, resolveMatte as resolveL1Matte } from './matteExpr';
-import { runSource as runL1Source } from './sources/runSource';
+import { runSourceWithContext } from './sources/runSource';
+import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
 import { deriveChecks, sampleResolvedMatteBuffer } from './measuredVerification';
 import { rankCrops } from './criticCoverageKernel';
 import {
@@ -51,6 +53,7 @@ import type {
   LayerProgramCataloguePorts,
   RoleProgram,
   RoleProgramParameters,
+  RoleProgramReplacementAsset,
   RoleProgramRuntimeTier,
 } from './roleProgramTypes';
 
@@ -106,16 +109,60 @@ function resolveCatalogueMatte(
   });
 }
 
+function buildBrandMarkSlotMask(size: Size, asset: RoleProgramReplacementAsset): Uint8Array {
+  const mask = new Uint8Array(size.width * size.height);
+  const shortEdge = Math.min(size.width, size.height);
+  const targetW = Math.max(1, Math.min(size.width, Math.round(shortEdge * asset.size)));
+  const aspect = asset.width > 0 && asset.height > 0 ? asset.height / asset.width : 1;
+  const targetH = Math.max(1, Math.min(size.height, Math.round(targetW * aspect)));
+  const insetPxX = Math.round(size.width * asset.insetX);
+  const insetPxY = Math.round(size.height * asset.insetY);
+  const left = asset.corner === 'top-left' || asset.corner === 'bottom-left'
+    ? insetPxX
+    : size.width - insetPxX - targetW;
+  const top = asset.corner === 'top-left' || asset.corner === 'top-right'
+    ? insetPxY
+    : size.height - insetPxY - targetH;
+  const x0 = Math.max(0, Math.min(size.width, left));
+  const y0 = Math.max(0, Math.min(size.height, top));
+  const x1 = Math.max(x0, Math.min(size.width, x0 + targetW));
+  const y1 = Math.max(y0, Math.min(size.height, y0 + targetH));
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      mask[y * size.width + x] = 255;
+    }
+  }
+  return mask;
+}
+
+async function decodeReplacementAssetRgba(asset: RoleProgramReplacementAsset): Promise<RgbaImage | null> {
+  if (!asset.pngBase64) return null;
+  const plainPng = inspectCredentialSafePlainPngBase64(asset.pngBase64);
+  if (!plainPng) return null;
+  try {
+    const decoded = await decodePngPixels(plainPng.bytes);
+    if (!decoded || decoded.width <= 0 || decoded.height <= 0) return null;
+    return {
+      width: decoded.width,
+      height: decoded.height,
+      data: new Uint8Array(decoded.data.buffer, decoded.data.byteOffset, decoded.data.byteLength),
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function runCatalogueSource(
   source: Source,
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
   ring: Uint8Array,
+  resolveAsset?: (assetId: string) => Promise<RgbaImage | null> | RgbaImage | null,
 ): Promise<RgbCrop> {
   if ('generative' in source) {
     throw new Error('Device-local catalogue runner refuses generative sources.');
   }
-  return await runL1Source(source, rgbCrop, alpha, ring);
+  return await runSourceWithContext(source, rgbCrop, alpha, ring, resolveAsset ? { resolveAsset } : {});
 }
 
 function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array {
@@ -138,6 +185,7 @@ export function buildCataloguePartAtlas(
     readonly learnedMarkMask?: Uint8Array | null;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
+    readonly replacementAsset?: RoleProgramReplacementAsset;
   },
 ): PartAtlas {
   const pixels = encodeGeneralImagePixels(source.width, source.height, source.data);
@@ -224,6 +272,12 @@ export function buildCataloguePartAtlas(
       if (mask.length === n) masks.set(`capability:${capabilityId}`, { mask, reliable: true });
     }
   }
+  if (options?.replacementAsset) {
+    masks.set('brand-mark-slot', {
+      mask: buildBrandMarkSlotMask(size, options.replacementAsset),
+      reliable: true,
+    });
+  }
 
   const parts = [...masks.keys()];
   const picks = parts.map((_, index) => index + 1);
@@ -256,9 +310,32 @@ export function buildCataloguePartAtlas(
  * Runtime ports wiring the LayerProgram matte resolver (`resolveMatte`), device Source registry
  * (`runSource`), renderer (`createLayerProgramRenderer`), and verification (`deriveChecks`, `rankCrops`).
  */
-export function createFallbackCataloguePorts(tier: RoleProgramRuntimeTier = 'browser-only'): LayerProgramCataloguePorts {
+export function createFallbackCataloguePorts(
+  tier: RoleProgramRuntimeTier = 'browser-only',
+  options?: Readonly<{
+    readonly resolveAsset?: (assetId: string) => Promise<RgbaImage | null> | RgbaImage | null;
+  }>,
+): LayerProgramCataloguePorts {
   const resolveMatte = resolveCatalogueMatte;
-  const runSource = runCatalogueSource;
+  const decodedCache = new Map<string, Promise<RgbaImage | null>>();
+  const resolveAssetForAtlas = (replacementAsset?: RoleProgramReplacementAsset) => async (assetId: string): Promise<RgbaImage | null> => {
+    if (options?.resolveAsset) {
+      const provided = await options.resolveAsset(assetId);
+      if (provided) return provided;
+    }
+    if (replacementAsset && (assetId === replacementAsset.assetId || assetId === 'replacement-logo')) {
+      const key = `${replacementAsset.assetId}:${replacementAsset.sha256}`;
+      let pending = decodedCache.get(key);
+      if (!pending) {
+        pending = decodeReplacementAssetRgba(replacementAsset);
+        decodedCache.set(key, pending);
+      }
+      return pending;
+    }
+    return null;
+  };
+  const runSource = (source: Source, rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Array) =>
+    runCatalogueSource(source, rgbCrop, alpha, ring, options?.resolveAsset);
 
   const render = async (
     program: LayerProgram,
@@ -266,25 +343,35 @@ export function createFallbackCataloguePorts(tier: RoleProgramRuntimeTier = 'bro
     cache: LayerRenderCache,
     target: RenderTarget,
   ): Promise<Raster> => {
-    const sourceRaster = (atlas as PartAtlas & { readonly __sourceRaster?: Raster }).__sourceRaster;
+    const bound = atlas as PartAtlas & {
+      readonly __sourceRaster?: Raster;
+      readonly __replacementAsset?: RoleProgramReplacementAsset;
+    };
+    const sourceRaster = bound.__sourceRaster;
     if (!sourceRaster) {
       throw new Error('Catalogue render requires source raster bound to atlas.');
     }
+    const replacementAsset = bound.__replacementAsset;
+    const boundResolveAsset = resolveAssetForAtlas(replacementAsset);
     const runner = createLayerProgramRenderer({
       workingSource: sourceRaster,
       nativeSource: sourceRaster,
       resolveMatte,
-      runSource,
-      postAtlas: (reframed) => buildCataloguePartAtlas(reframed, program.sourceSha256),
+      runSource: (source, rgbCrop, alpha, ring) =>
+        runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset),
+      postAtlas: (reframed) => buildCataloguePartAtlas(reframed, program.sourceSha256, { replacementAsset }),
     });
     return runner(program, atlas, cache, target);
   };
 
   return {
     tier,
-    buildAtlas(source, sourceSha256, options) {
-      const atlas = buildCataloguePartAtlas(source, sourceSha256, options);
-      return Object.assign(atlas, { __sourceRaster: source });
+    buildAtlas(source, sourceSha256, atlasOptions) {
+      const atlas = buildCataloguePartAtlas(source, sourceSha256, atlasOptions);
+      return Object.assign(atlas, {
+        __sourceRaster: source,
+        ...(atlasOptions?.replacementAsset ? { __replacementAsset: atlasOptions.replacementAsset } : {}),
+      });
     },
     resolveMatte,
     runSource,
@@ -390,6 +477,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     learnedMarkMask: input.learnedMarkMask,
     capabilityMasks: input.capabilityMasks,
     personMask: input.personMask,
+    replacementAsset: input.template.replacementAsset,
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
   const subjectMask = atlas.getMask({ part: 'subject' }, 'working');
