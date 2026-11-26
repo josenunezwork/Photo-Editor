@@ -236,7 +236,7 @@ Storage and job quotas can also pause or prevent work. Deliver retained outputs 
 ## Check the workflow without a provider
 
 Run `npm run engine -- --smoke` for a one-shot check. It starts an isolated loopback replay server, pairs,
-plans one request, validates three streamed pixel results, cancels the request and reconnects, then closes the server.
+plans one request, validates one deterministic pixel edit, cancels the request and reconnects, then closes the server.
 It prints **PASS** and exits with status 0 when all steps complete, or **FAIL** and status 1 otherwise.
 It ignores saved settings, reads no credentials, needs no Docker and makes no provider requests.
 This checks the local replay protocol; it does not qualify your real provider, sandbox or the browser’s Keep/Undo flow.
@@ -244,10 +244,9 @@ This checks the local replay protocol; it does not qualify your real provider, s
 Run `npm run engine -- --provider replay --origin http://127.0.0.1:5173` beside the agentic editor.
 Replay ignores saved engine settings, needs neither Docker nor credentials, and makes no provider requests.
 The editor labels it **Replay engine — no real generation**, including while a task is working.
-Connect from Ask, choose **3** options, allow previews and the fixture image service, and set an image allowance of
-at least $0.30. Send a request: this replays the same warming scenario as the engine candidate e2e fixtures,
-regardless of the words entered. The amounts in the fixture are simulated; nothing is billed.
-The scenario exercises setup, pairing again, cancellation, result delivery, selection, Keep and Undo.
+Connect from Ask, allow previews, and submit an engine request. Replay returns a fixed warming plan and a single
+editable draft regardless of the wording. Keep it to apply the warming adjustment, then use Undo to return to the
+original. Start another request to try cancellation or reconnect to test pairing. Nothing is billed.
 It is a workflow check, not a preview of a model's image quality. Unsupported operations are refused locally.
 Stop the replay engine with Ctrl+C before starting a real engine on the same port.
 For an isolated test listener, replay also accepts `--port`; the editor's normal connection stays on port 48732.
