@@ -5,6 +5,7 @@ import { INTERNAL_METHOD_ERROR, type LocalMethodParameters } from '@/lib/automat
 import { downscaleForBrandMarkLearning, type BrandMarkRaster, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import { downsampleCapabilitySetTile, openMethodCapabilitySessions } from '@/lib/automation/generalImage/methodCapabilitySessions';
 import type { LocalMethodCapabilitySessionHandle } from '@/lib/automation/generalImage/methodLocalRunner';
+import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
@@ -14,6 +15,7 @@ import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } 
 
 interface MethodWorkContext {
   readonly method: unknown;
+  readonly roleProgram?: RoleProgram;
   readonly parameters: LocalMethodParameters;
   readonly allowSmaller?: boolean;
   readonly matteDirectory?: string;

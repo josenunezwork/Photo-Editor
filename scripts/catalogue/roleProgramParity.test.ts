@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import {
   createFallbackCataloguePorts,
+  buildCataloguePartAtlas,
   InMemoryLayerRenderCache,
   runRoleProgramCatalogue,
   runRoleProgramPhoto,
@@ -16,7 +17,8 @@ import { readImageRgba, resizeRgbaBilinear } from '../engine-eval/imageIo';
 import { catalogueFramingRoleProgramFromPrompt } from './roleProgramCatalogue';
 import { parseRoleCatalogueArgs } from './args';
 import { runCatalogue } from './run';
-import { runRoleProgramMethodFiles } from './methodRun';
+import { runMethodFiles, runRoleProgramMethodFiles } from './methodRun';
+import { measureCataloguePhoto } from '@/lib/automation/generalImage/catalogueSetSummary';
 
 const DEV_PHOTO_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb';
 const E15_BATCH_PHOTOS = [
@@ -70,6 +72,56 @@ function injectCornerStamp(raster: Raster): Raster {
 
 describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/photo)', () => {
   const hasRealDevPhotos = E15_BATCH_PHOTOS.every(path => existsSync(path));
+
+  it.skipIf(!hasRealDevPhotos)('runs the default saved-look entrypoint across the 30 E15 trials', async () => {
+    const savedLook = await handBuiltMethodVersion({
+      name: 'E15 Catalogue Framing', request: E15_PROMPT, size: { width: 1000, height: 1000 },
+      margin: 0.08, background: '#ffffff', shadow: 'remove', logos: { policy: 'remove' },
+    });
+    await mkdir('.tmp', { recursive: true });
+    const work = await mkdtemp(join('.tmp', 'default-catalogue-proof-'));
+    const hashes: string[][] = [];
+    const holds: string[] = [];
+    try {
+      for (let repeat = 0; repeat < 3; repeat++) {
+        const out = join(work, `repeat-${repeat}`);
+        const receipt = await runMethodFiles({ method: savedLook.definition, input: dirname(E15_BATCH_PHOTOS[0]!), out,
+          sources: E15_BATCH_PHOTOS.map(path => basename(path)), jobs: 1 });
+        expect(receipt.providerRequests).toBe(0);
+        expect(receipt.providerSpend).toBe(0);
+        const repeatHashes: string[] = [];
+        for (const row of receipt.rows) {
+          if (row.status !== 'written') {
+            holds.push(`${row.source}: ${row.failures.join(', ')}`);
+            continue;
+          }
+          const output = row.outputs.find(item => item.path.endsWith('-result.png'));
+          if (!output) throw new Error(`Missing PNG for ${row.source}`);
+          const source = await readImageRgba(join(dirname(E15_BATCH_PHOTOS[0]!), row.source));
+          const rendered = await readImageRgba(join(out, output.path));
+          const atlas = buildCataloguePartAtlas(source, row.sourceSha256!);
+          const measurement = measureCataloguePhoto({ photoId: row.source, sourceSha256: row.sourceSha256!, source, rendered, atlas,
+            expectedBg: [255, 255, 255], outsideMatteMaxDelta: 0, cornerMarksDetected: 0, personDetected: false, enlargementScale: null });
+          expect(rendered).toMatchObject({ width: 1000, height: 1000 });
+          expect(measurement.subjectFound).toBe(true);
+          expect(measurement.backgroundResidualRms).toBeLessThanOrEqual(3);
+          expect(measurement.cornerMarkResidual).toBeLessThanOrEqual(0.015);
+          expect(measurement.fill).toBeGreaterThanOrEqual(0.76);
+          expect(measurement.fill).toBeLessThanOrEqual(0.92);
+          expect(Math.abs((measurement.center?.[0] ?? 0) - 0.5)).toBeLessThanOrEqual(0.04);
+          expect(Math.abs((measurement.center?.[1] ?? 0) - 0.5)).toBeLessThanOrEqual(0.04);
+          repeatHashes.push(output.sha256);
+        }
+        hashes.push(repeatHashes);
+      }
+      expect(holds).toEqual([]);
+      expect(hashes[0]).toHaveLength(10);
+      expect(hashes[1]).toEqual(hashes[0]);
+      expect(hashes[2]).toEqual(hashes[0]);
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }, 180_000);
 
   it.skipIf(!hasRealDevPhotos)(
     'achieves 30/30 deterministic parity across 3 repeats of the 10 real E15 catalogue photos at 0 tokens per photo',

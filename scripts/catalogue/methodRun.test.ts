@@ -23,6 +23,8 @@ import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as capabilitySandbox from './capabilityNodeSandbox';
 import * as localMethod from './localMethod';
 import * as methodWorker from './methodWorker';
+import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramRunner';
+import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, runMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
 
@@ -38,6 +40,7 @@ async function setup() {
 }
 it('executes identical method bytes through the command parser and CLI with verified PNG/native hashes, no provider, and unchanged originals', async () => {
   const fixture = await setup(), before = await readFile(join(fixture.input, 'product.png'));
+  const executeProgram = vi.spyOn(layerProgramRunner, 'executeLayerProgram');
   const fetch = vi.fn(() => { throw new Error('No network'); }); vi.stubGlobal('fetch', fetch);
   const methodJson = JSON.stringify(fixture.method), parsed = parseAutomationCommand({ command: 'run-local-method', payload: { methodJson,
     source: { width: fixture.source.width, height: fixture.source.height, rgbaBase64: Buffer.from(fixture.source.rgba).toString('base64'), identity: 'source', revision: '1', decoder: 'test-srgb', orientation: 1, profile: 'srgb' } } });
@@ -45,6 +48,9 @@ it('executes identical method bytes through the command parser and CLI with veri
   if (parsed.command?.command !== 'run-local-method') throw new Error('Command not parsed');
   const browser = await runAutomationLocalMethod(parsed.command.request);
   const cli = await runMethodFiles({ ...fixture, method: JSON.parse(methodJson) });
+  expect(executeProgram).toHaveBeenCalledOnce();
+  expect(executeProgram.mock.calls[0]?.[0].program.reframe?.kind).toBe('frame');
+  executeProgram.mockRestore();
   expect(cli).toMatchObject({ count: 1, written: 1, needsCheck: 0, providerRequests: 0, providerSpend: 0 });
   expect(cli.methodDigest).toBe(browser.receipt.methodDigest);
   expect(cli.rows[0]?.originalUnchanged).toBe(true);
@@ -73,6 +79,17 @@ it('executes identical method bytes through the command parser and CLI with veri
   expect(stored).toEqual(cli);
   expect(await digestCanonicalJson(cli, AUTOMATION_CORE_BUDGETS.parser)).toBe(await digestCanonicalJson(stored, AUTOMATION_CORE_BUDGETS.parser));
   expect(fetch).not.toHaveBeenCalled();
+});
+it('preserves the saved-look PNG and editable project bytes when rendered through a role program', async () => {
+  const fixture = await setup();
+  const work = { method: fixture.method, parameters: {}, bytes: fixture.bytes };
+  const before = await executeMethodWork(work);
+  const after = await executeMethodWork({ ...work, roleProgram: compileMethodV6ToRoleProgram(fixture.method) });
+  expect(after.status).toBe(before.status);
+  expect(after.receipt).toEqual(before.receipt);
+  expect(after.outputs.map(output => ({ name: output.name, sha256: output.sha256 })))
+    .toEqual(before.outputs.map(output => ({ name: output.name, sha256: output.sha256 })));
+  expect(after.outputs).toHaveLength(2);
 });
 it('continues after corrupt, unsupported and symlink inputs without touching them', async () => {
   const fixture = await setup(); await writeFile(join(fixture.input, 'a.png'), 'corrupt'); await writeFile(join(fixture.input, 'notes.txt'), 'private');

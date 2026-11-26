@@ -28,6 +28,8 @@ import {
 } from './methodRecipeTypes';
 import type { CapabilityDefinition, CapabilitySelfTest, CapabilityValidatedResult } from './capability/capabilityProtocol';
 import type { CapabilitySandboxFactory, CapabilitySandboxSession } from './capability/capabilityProof';
+import type { RoleProgram } from './roleProgramTypes';
+import type { PartAtlas, Raster as ProgramRaster, RgbCrop } from './layerProgramTypes';
 import { buildLocalMethodMarkEvidence, type BrandMarkSet } from './methodBrandMarks';
 import {
   admittedMatteConfidence,
@@ -225,6 +227,7 @@ export interface LocalMethodCapabilitySessionHandle {
   readonly setSummary?: Uint8Array;
 }
 export interface LocalMethodRunOptions {
+  readonly roleProgram?: RoleProgram;
   readonly photoAnalysis?: LocalMethodPhotoAnalysis;
   readonly readClassical?: PreparedClassicalReader;
   /** Pre-opened sandbox sessions keyed by `binding.capabilityId`; caller owns lifecycle. */
@@ -543,6 +546,126 @@ function compositeLogoOverPreview(previewRgba: Uint8Array, previewWidth: number,
     }
   }
   return out;
+}
+
+function methodProgramAtlas(width: number, height: number, masks: ReadonlyMap<string, Uint8Array>): PartAtlas {
+  const size = { width, height };
+  const parts = [...masks.keys()];
+  return {
+    workingSize: size, nativeSize: size,
+    getMask(ref, _grid, roi) {
+      const mask = masks.get('part' in ref ? ref.part : parts[ref.pick - 1] ?? '');
+      if (!mask || !roi) return mask ?? null;
+      const cropped = new Uint8Array(roi.width * roi.height);
+      for (let y = 0; y < roi.height; y++) {
+        const start = (roi.y + y) * width + roi.x;
+        cropped.set(mask.subarray(start, start + roi.width), y * roi.width);
+      }
+      return cropped;
+    },
+    isReliable: ref => masks.has('part' in ref ? ref.part : parts[ref.pick - 1] ?? ''),
+    listPicks: () => parts.map((_, index) => index + 1),
+    listParts: () => parts,
+  };
+}
+
+async function renderLocalMethodProgram(input: {
+  readonly template: RoleProgram;
+  readonly source: LocalMethodSource;
+  readonly cleanSource: LocalMethodSource;
+  readonly candidate: LocalMethodRasterCandidate;
+  readonly rasterPlan: LocalMethodDeferredRaster;
+  readonly sweep: ReturnType<typeof estimateStudioSweepField>;
+  readonly toneLuts: ReturnType<typeof localMethodToneLuts>;
+  readonly refractiveTrimap: boolean;
+  readonly framed: boolean;
+  readonly anchored: boolean;
+  readonly borderContact: number;
+  readonly margin: number;
+  readonly backgroundHex: string;
+  readonly pixelDigest: string;
+}): Promise<{ raster: Raster; inspection: RasterInspection; preview: Uint8Array }> {
+  const { createLayerRenderCache, executeLayerProgram } = await import('./layerProgramRunner');
+  const { compileRoleProgramToLayerProgram } = await import('./roleProgram');
+  const { resolveMatte } = await import('./matteExpr');
+  const { source, cleanSource, candidate, template } = input;
+  if (!template.reframe || template.reframe.kind !== 'frame') throw new Error('Method program requires a frame.');
+  const changedMask = new Uint8Array(cleanSource.rgba === source.rgba ? 0 : source.width * source.height);
+  let cleaned = false;
+  for (let i = 0; i < changedMask.length; i++) {
+    const p = i * 4;
+    if (source.rgba[p] !== cleanSource.rgba[p] || source.rgba[p + 1] !== cleanSource.rgba[p + 1]
+      || source.rgba[p + 2] !== cleanSource.rgba[p + 2] || source.rgba[p + 3] !== cleanSource.rgba[p + 3]) {
+      changedMask[i] = 255;
+      cleaned = true;
+    }
+  }
+  const masks = new Map<string, Uint8Array>([['subject', candidate.mask]]);
+  if (cleaned) masks.set('method-clean', changedMask);
+  // Role compilation binds names on the source grid; postAtlas supplies the actual output-grid slot.
+  if (candidate.logo) masks.set('method-logo', candidate.mask);
+  const atlas = methodProgramAtlas(source.width, source.height, masks);
+  const boundTemplate: RoleProgram = {
+    ...template,
+    pre: cleaned ? [{ id: 'method-clean', kind: 'patch', intent: 'Prepare the admitted source.',
+      where: { part: 'method-clean' }, source: { asset: 'method-clean', fit: 'contain' }, detail: 'none' }] : [],
+    reframe: { ...template.reframe, width: candidate.width, height: candidate.height, subject: { role: 'subject' } },
+    post: candidate.logo ? [{ id: 'method-logo', kind: 'patch', intent: 'Place the admitted brand mark.',
+      where: { part: 'method-logo' }, source: { asset: 'method-logo', fit: 'contain' }, detail: 'none' }] : [],
+  };
+  const compiled = compileRoleProgramToLayerProgram(boundTemplate, { sourceSha256: input.pixelDigest, atlas, tier: 'browser-only' });
+  if (compiled.missingRequiredRoles.length) throw new Error('Method program is missing an admitted role.');
+  let raster: Raster | undefined;
+  let inspection: RasterInspection | undefined;
+  const programSource: ProgramRaster = { width: source.width, height: source.height, data: source.rgba };
+  const result = await executeLayerProgram({
+    program: compiled.program, atlas, cache: createLayerRenderCache(), target: 'native-keep',
+    workingSource: programSource, resolveMatte,
+    async executeReframe(current, reframe) {
+      if (reframe.kind !== 'frame' || reframe.width !== candidate.width || reframe.height !== candidate.height
+        || reframe.margin !== input.margin || !Array.isArray(reframe.padding)
+        || reframe.padding.some((channel, index) => channel !== candidate.background[index])) {
+        throw new Error('Method frame does not match its admitted binding.');
+      }
+      const currentSource = { ...cleanSource, rgba: current.data };
+      raster = measureLocalMethodRaster('prepare.render-candidate', () => input.anchored || candidate.shadow === 'add' && input.framed
+        ? renderLocalMethodFrame(candidate, currentSource, input.sweep, input.toneLuts, input.refractiveTrimap) : null)
+        ?? await renderLocalBackground({ ...currentSource, subjectAlpha: candidate.mask, refractiveTrimap: input.refractiveTrimap,
+          fill: { rgb: candidate.background, hex: input.backgroundHex, label: 'Local method', transparent: false, frameSubject: true,
+            margin: input.margin, shadow: candidate.shadow === 'add' ? 'none' : candidate.shadow },
+          hasFace: false, sourceBorderContact: input.borderContact, matteConfidence: 'high', sweep: input.sweep, toneLuts: input.toneLuts,
+          targetSize: { width: candidate.width, height: candidate.height }, transform: candidate.transform,
+          filterStudioShadowStrokes: true, includeResampledSource: false });
+      inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate);
+      compositeLocalContactShadow(raster, candidate.background);
+      return { raster: { width: raster.width, height: raster.height, data: raster.rgba }, frame: null };
+    },
+    postAtlas() {
+      const outputMask = new Uint8Array(candidate.width * candidate.height);
+      if (candidate.logo) {
+        const { x, y, width, height } = candidate.logo.box;
+        for (let row = y; row < y + height; row++) outputMask.fill(255, row * candidate.width + x, row * candidate.width + x + width);
+      }
+      return methodProgramAtlas(candidate.width, candidate.height, new Map([['method-logo', outputMask]]));
+    },
+    async runSource(programSource, crop: RgbCrop) {
+      if (!('asset' in programSource)) throw new Error('Unsupported local method source.');
+      if (programSource.asset === 'method-logo' && candidate.logo) {
+        return { ...crop, data: compositeLogoOverPreview(crop.data, crop.width, {
+          ...candidate.logo, box: { ...candidate.logo.box, x: candidate.logo.box.x - crop.roi.x, y: candidate.logo.box.y - crop.roi.y },
+        }) };
+      }
+      if (programSource.asset !== 'method-clean') throw new Error('Unknown local method source.');
+      const data = new Uint8Array(crop.width * crop.height * 4);
+      for (let y = 0; y < crop.height; y++) {
+        const start = ((crop.roi.y + y) * source.width + crop.roi.x) * 4;
+        data.set(cleanSource.rgba.subarray(start, start + crop.width * 4), y * crop.width * 4);
+      }
+      return { ...crop, data };
+    },
+  });
+  if (!raster || !inspection || result.aborted) throw new Error('Method program did not finish.');
+  return { raster, inspection, preview: result.raster.data };
 }
 
 type LocalMethodRasterCandidate = Omit<LocalMethodCandidate, 'preview' | 'shadowAlpha' | 'background'> & {
@@ -1382,14 +1505,19 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     const preflight: LocalMethodRasterCandidate = { source, width: target.width, height: target.height, mask, transform, background, shadow,
       effects, ...(logo ? { logo } : {}) };
     const deferred = output === 'review' && framed && Math.max(target.width, target.height) > LOCAL_METHOD_REVIEW_EDGE;
-    const rendered = measureLocalMethodRaster('prepare.render-candidate', () => deferred
+    const programResult = options?.roleProgram && !deferred
+      ? await renderLocalMethodProgram({ template: options.roleProgram, source, cleanSource, candidate: preflight, rasterPlan,
+          sweep, toneLuts, refractiveTrimap, framed, anchored, borderContact: subject?.borderContact ?? 0,
+          margin, backgroundHex: target.background, pixelDigest })
+      : null;
+    const rendered = programResult ? null : measureLocalMethodRaster('prepare.render-candidate', () => deferred
       ? renderLocalMethodReview(preflight, cleanSource, working, sweep, toneLuts, refractiveTrimap)
       : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
-    const raster: Raster = rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
+    const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
       hasFace: false, sourceBorderContact: subject?.borderContact ?? 0, matteConfidence: 'high', sweep, toneLuts,
       targetSize: target, transform, filterStudioShadowStrokes: true, includeResampledSource: false });
-    const inspection = deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight);
+    const inspection = programResult?.inspection ?? (deferred ? null : inspectLocalMethodRaster(raster, rasterPlan, preflight));
     if (inspection?.failure) return refuse(inspection.failure);
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
@@ -1411,8 +1539,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       && transform.scale * (preservedBounds.y + preservedBounds.height) + transform.translateY <= target.height + 1e-5;
     values.set('source-preservation', admittedFitsFrame && transform.placedBox.left >= 0 && transform.placedBox.top >= 0 && transform.placedBox.right <= target.width && transform.placedBox.bottom <= target.height && await sha256Bytes(source.rgba) === pixelDigest ? 0 : 1);
     const checks = artifact.checks.map(check => readLocalMethodCheck(check, values, numeric, refractiveTrimap, !!deferred));
-    if (!deferred) compositeLocalContactShadow(raster, background);
-    const previewRgba = deferred ? raster.rgba : logo ? compositeLogoOverPreview(raster.rgba, raster.width, logo) : raster.rgba;
+    if (!deferred && !programResult) compositeLocalContactShadow(raster, background);
+    const previewRgba = programResult?.preview ?? (deferred ? raster.rgba : logo ? compositeLogoOverPreview(raster.rgba, raster.width, logo) : raster.rgba);
     const enlargement = transform.scale > 1.000001 ? Math.round(transform.scale * 1000) / 1000 : 1;
     const marginAdjusted = framingOptions ? isLocalMethodMarginAdjusted(box, source, target, margin, clippedEdges, framingOptions) : false;
     const fillX = (transform.placedBox.right - transform.placedBox.left) / target.width;

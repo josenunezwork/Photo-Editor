@@ -10,6 +10,7 @@ import type { CapabilitySandboxFactory } from '@/lib/automation/generalImage/cap
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { smallerLocalMethodCanvas } from '@/lib/automation/generalImage/methodLocalFraming';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
+import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import {
   admittedMatteConfidence, assessSubjectMatte, consolidateSubjectMatte, localMethodWorkingSource, methodRequiresSubject, resampleAlphaArea,
   type LocalMethodMarkEvidence,
@@ -41,6 +42,7 @@ export interface CatalogueSubjectSupport {
 }
 export interface CatalogueMethodInput {
   readonly method: unknown;
+  readonly roleProgram?: RoleProgram;
   readonly bytes: Uint8Array;
   readonly parameters?: Readonly<Record<string, number | boolean | string>>;
   readonly allowSmaller?: boolean;
@@ -161,9 +163,10 @@ export async function prepareCatalogueMethod(input: CatalogueMethodInput): Promi
       });
       activeCapabilitySessions = ownedSessions.sessions;
     }
-    const capabilityOptions = activeCapabilitySessions && activeCapabilitySessions.size > 0
-      ? { capabilitySessions: activeCapabilitySessions }
-      : undefined;
+    const capabilityOptions = {
+      ...(activeCapabilitySessions && activeCapabilitySessions.size > 0 ? { capabilitySessions: activeCapabilitySessions } : {}),
+      ...(input.roleProgram ? { roleProgram: input.roleProgram } : {}),
+    };
     const subject = input.subject
       ? await resolveCatalogueSubject(input.method, sourceWithMark, originalByteDigest, input.subject, input.subjectOverride, capabilityOptions)
       : null;

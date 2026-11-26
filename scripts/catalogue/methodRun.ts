@@ -563,6 +563,11 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   // An upgraded implementation can also invalidate the saved method. Explain the run mismatch first.
   if (savedAdmission) assertMethodSubjectAdmission(savedAdmission, subjectAdmission);
   const { invocation, entries, maximumBytes, subjects, matteDirectory } = await resolveMethodInputs(options, input);
+  const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
+  const roleProgram = compileMethodV6ToRoleProgram(invocation.method, {
+    parameters: invocation.parameters,
+    sourceMethodDigest: invocation.methodDigest,
+  });
   const numbers = numberMethodInputs(entries);
   const journalPath = join(destination, 'rows.ndjson');
   const { previous, reports, receiptRows, truncateTo } = existing && options.resume
@@ -676,6 +681,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
   const rows: MethodRunRow[] = new Array(entries.length);
   const run = {
     method: invocation.method,
+    roleProgram,
     parameters: invocation.parameters,
     ...(options.allowSmaller ? { allowSmaller: true } : {}),
     ...(matteDirectory ? { matteDirectory } : {}),
