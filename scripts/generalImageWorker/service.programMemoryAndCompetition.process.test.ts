@@ -171,7 +171,6 @@ function makeCanvas(source: GeneralImageAsset): GeneralImageCanvasPort {
         layerId: `layer-${rev}`,
         binding: { documentId: 'doc-v3b2', revision: rev, generation: 1 },
         sourceKey: `src-${rev}`,
-        pixelLockVerdict: { ok: true, outsideMaxDelta: 0, checkedPixels: source.width * source.height },
       };
     },
   };
@@ -185,6 +184,7 @@ function stubRunner(): GeneralImageComputeRunner {
       kind: 'refused',
       diagnostic: { stage: 'runtime', code: 'runtime-unavailable', exceptionClass: null, programLine: null },
     }),
+    cancel: async () => {},
   };
 }
 
@@ -253,6 +253,7 @@ async function startLoopbackWorker(propose: (req: GeneralImageModelRequest) => G
 describe('real loopback worker path: program memory safety, slider steering safety, and competition gaps', () => {
   it('enforces program memory admission safety end-to-end: refuses look-verdict admission, requires 2 distinct photos before 0-plan-token reuse, preserves intent wording, adapts scene-normalised tone/backdrop, and retires bad memory', async () => {
     let reviewMode: 'look' | 'clean' = 'look';
+    let rejectStartingDiff = false;
     const seenPlanRequests: GeneralImageModelRequest[] = [];
     const seenReviewRequests: GeneralImageModelRequest[] = [];
 
@@ -293,7 +294,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
         const layer = req.layerProgram.startingProgram.pre[0]!;
         return {
           kind: 'layer-program-diff',
-          intent: [{ id: 'diff-i-1', layerId: layer.id, say: 'Brighten the dark product without clipping highlights.' }],
+          intent: rejectStartingDiff ? [] : [{ id: 'diff-i-1', layerId: layer.id, say: 'Brighten the dark product without clipping highlights.' }],
           queries: [],
           removeLayerIds: [],
           upsertPre: [{
@@ -339,10 +340,9 @@ describe('real loopback worker path: program memory safety, slider steering safe
         binding: { documentId: 'doc-v3b2', revision: 1, generation: 1 },
         nativeSourceSize: { width: photo.width, height: photo.height },
         sharePreviews: true,
-        allowImageServices: false,
+        sourceKey: 'src-1',
         maxImageCostMicros: 0,
         maxModelCostMicros: 1_000_000,
-        pace: 'until-accepted',
       });
       const kept = await controller.keep(humanKeep ? 'human' : undefined);
       await new Promise(resolve => setTimeout(resolve, 20));
@@ -393,6 +393,18 @@ describe('real loopback worker path: program memory safety, slider steering safe
     await runAndKeep(darkPhoto2, 'Recolour the jacket to emerald green.');
     expect(seenPlanRequests.length).toBe(planCountBeforeUnrelated + 1);
     expect(seenPlanRequests[seenPlanRequests.length - 1]?.layerProgram?.startingProgram).toBeUndefined();
+
+    memory.clear();
+    await runAndKeep(darkPhoto1, 'Brighten the product.');
+    rejectStartingDiff = true;
+    const planCountBeforeRejectedDiff = seenPlanRequests.length;
+    const afterRejectedDiff = await runAndKeep(darkPhoto2, 'Brighten the product.');
+    const recoveryPlans = seenPlanRequests.slice(planCountBeforeRejectedDiff);
+    expect(recoveryPlans).toHaveLength(2);
+    expect(recoveryPlans[0]?.layerProgram?.startingProgram).toBeDefined();
+    expect(recoveryPlans[1]?.layerProgram?.startingProgram).toBeUndefined();
+    expect(afterRejectedDiff.kept.status).toBe('published');
+    expect(memory.list()[0]?.failureCount).toBe(1);
   });
 
   it('enforces adversarial scenes over loopback: two captions never widen to a union, and a different backdrop colour adapts to photo 2', async () => {
@@ -468,10 +480,9 @@ describe('real loopback worker path: program memory safety, slider steering safe
         binding: { documentId: 'doc-adv', revision: 1, generation: 1 },
         nativeSourceSize: { width: photo.width, height: photo.height },
         sharePreviews: true,
-        allowImageServices: false,
+        sourceKey: 'src-1',
         maxImageCostMicros: 0,
         maxModelCostMicros: 1_000_000,
-        pace: 'until-accepted',
       });
       await controller.keep();
       await new Promise(resolve => setTimeout(resolve, 20));
@@ -563,10 +574,9 @@ describe('real loopback worker path: program memory safety, slider steering safe
       binding: { documentId: 'doc-steer', revision: 1, generation: 1 },
       nativeSourceSize: { width: photo.width, height: photo.height },
       sharePreviews: true,
-      allowImageServices: false,
+      sourceKey: 'src-1',
       maxImageCostMicros: 0,
       maxModelCostMicros: 1_000_000,
-      pace: 'until-accepted',
     });
 
     const beforeSteer = controller.getSnapshot();
@@ -690,10 +700,9 @@ describe('real loopback worker path: program memory safety, slider steering safe
       binding: { documentId: 'doc-compete', revision: 1, generation: 1 },
       nativeSourceSize: { width: largeStripedPhoto.width, height: largeStripedPhoto.height },
       sharePreviews: true,
-      allowImageServices: false,
+      sourceKey: 'src-1',
       maxImageCostMicros: 0,
       maxModelCostMicros: 1_000_000,
-      pace: 'until-accepted',
     });
 
     // 1. Both ranking and review ran over real HTTP /v1/turn billed as role: 'critic', route: 'critic' (never 'planner'/'routine').

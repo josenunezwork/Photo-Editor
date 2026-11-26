@@ -1,4 +1,5 @@
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
 import {
   generalImageLayerProgramReplyAllowed,
@@ -560,7 +561,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ...(startingProgram && input.startingProgramInfo ? { startingProgramInfo: input.startingProgramInfo } : {}),
     });
     modelCalls += 1;
-    const reply = await propose(planCtx, null, signal);
+    let reply;
+    try {
+      reply = await propose(planCtx, null, signal);
+    } catch (error) {
+      if (!startingProgram || !(error instanceof GeneralImageModelTurnError)
+        || (error.reason !== 'invalid-proposal' && error.reason !== 'invalid-json')) {
+        throw error;
+      }
+      // The worker may reject the diff before the flow can inspect the reply.
+      reply = null;
+    }
     const halted = checkLive(null);
     if (halted) return halted;
     if (reply?.kind === 'question' && pace !== 'until-complete') {
