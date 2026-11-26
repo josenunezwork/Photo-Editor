@@ -1,5 +1,6 @@
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Text } from '@/lib/automation/core/digest';
+import { retainCreativeAssignmentProgramV1 } from './assignmentProgram';
 import type { CreativeAssignmentDraftV1, CreativeAssignmentGraphV1, ProjectContextManifestV1, ProjectContextMaterialV1, SeriesDraftManifestV1, SeriesKeepReviewV1, SeriesPublicationJournalV1 } from './assignmentTypes';
 import {
   CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentDraftV1,
@@ -29,12 +30,14 @@ export async function createCreativeAssignmentDraftV1(input: Readonly<{
     candidate = parseCreativeAssignmentDraftV1({ ...record, sourceDigest: record.graph.sourceDigest, graphDigest: '0'.repeat(64) });
   } catch { return null; }
   if (!candidate) return null;
+  retainCreativeAssignmentProgramV1(input.graph, candidate.graph);
   const graphDigest = await digestCreativeAssignmentGraphV1(candidate.graph);
   return graphDigest ? Object.freeze({ ...candidate, graphDigest }) : null;
 }
 export async function verifyCreativeAssignmentDraftV1(value: unknown): Promise<CreativeAssignmentDraftV1 | null> {
   const draft = parseCreativeAssignmentDraftV1(value);
   if (!draft) return null;
+  retainCreativeAssignmentProgramV1((value as CreativeAssignmentDraftV1).graph, draft.graph);
   return await digestCreativeAssignmentGraphV1(draft.graph) === draft.graphDigest ? draft : null;
 }
 /** The manifest's own digest is excluded from its domain-separated payload. */

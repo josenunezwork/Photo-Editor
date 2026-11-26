@@ -24,11 +24,12 @@ import type { CreativeAssignmentStagePortsV1, CreativeAssignmentStageRequestV1 }
 import type { CreativeAssignmentClauseV1, CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1, CreativeAssignmentScopeV1, CreativeAssignmentSourceV1, CreativeAssignmentSupportV1 } from './assignmentTypes';
 import { readDenseDataArray } from '@/lib/automation/core/exactData';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1, creativeAssignmentFieldRangesV1, parseCreativeAssignmentAttemptV1, parseCreativeAssignmentBriefV1, parseCreativeAssignmentCp2OperationValueV1, parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
+import { describeCreativeAssignmentProgramV1, isAdmittedCreativeAssignmentProgramV1, readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentLayerProgramV1 } from './assignmentProgram';
 import { creativeAssignmentOperationSupportV1 } from './capabilityRelease';
 import { creativeAssignmentLookV1, type CreativeAssignmentLookV1 } from './treatmentMapping';
 import {
-  applyCropIntentV1, applyDenoiseIntentV1, findWholePhotoCropV1, readCropIntentV1,
+  applyCropIntentV1, applyDenoiseIntentV1, readCropIntentV1,
   readDenoiseIntentV1, readStraightenIntentV1, stepStraightenFollowUpV1,
   type CreativeAssignmentStraightenProposalV1, type CreativeAssignmentSubjectBoundsV1,
 } from './geometryAndNoise';
@@ -93,7 +94,7 @@ export function creativeAssignmentClauseBudgetOverflowV1(value: unknown): readon
 const sameScope = (a: CreativeAssignmentScopeV1, b: CreativeAssignmentScopeV1): boolean => a.kind === b.kind && (a.kind === 'whole-photo' || b.kind === 'region' && a.regionId === b.regionId);
 const scopeKey = (scope: CreativeAssignmentScopeV1): string => scope.kind === 'whole-photo' ? 'global' : `region:${scope.regionId}`;
 const order = Object.keys(CREATIVE_ASSIGNMENT_OPERATION_FIELD_RANGES_V1);
-const sortOperations = (graph: CreativeAssignmentGraphV1, operations: CreativeAssignmentOperationV1[]): void => {
+const sortOperations = (graph: Pick<CreativeAssignmentGraphV1, 'regions'>, operations: CreativeAssignmentOperationV1[]): void => {
   const rank = (scope: CreativeAssignmentScopeV1): number => scope.kind === 'whole-photo' ? -1 : graph.regions.findIndex(region => region.regionId === scope.regionId);
   operations.sort((a, b) => rank(a.scope) - rank(b.scope) || order.indexOf(a.kind) - order.indexOf(b.kind));
 };
@@ -116,11 +117,11 @@ export const CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 = Object.freeze(order) as re
  *   answers "than last time", "same as before" and "undo the warm look" only while this visit has
  *   made no change of its own: once it has, those words refer to that change instead.
  */
-export type CreativeAssignmentConversationV1 = Readonly<{
-  lastChange: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; wordings: readonly string[] }> | null;
-  lastStep: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null;
-  firstStep?: Readonly<{ before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1 }> | null;
-  baselineGraph?: CreativeAssignmentGraphV1 | null;
+export type CreativeAssignmentConversationV1<Snapshot = CreativeAssignmentGraphV1> = Readonly<{
+  lastChange: Readonly<{ before: Snapshot; after: Snapshot; wordings: readonly string[] }> | null;
+  lastStep: Readonly<{ before: Snapshot; after: Snapshot }> | null;
+  firstStep?: Readonly<{ before: Snapshot; after: Snapshot }> | null;
+  baselineGraph?: Snapshot | null;
   triedDirections?: readonly string[];
   earlierKeep?: CreativeAssignmentEarlierKeepV1 | null;
 }>;
@@ -147,6 +148,42 @@ type InterpretInput = CreativeAssignmentStageRequestV1 & Readonly<{
   markRemovalReady?: boolean;
   stepOffset?: number;
 }>;
+
+type ProgramConversation = CreativeAssignmentConversationV1<CreativeAssignmentLayerProgramV1>;
+type ProgramInput = Omit<InterpretInput, 'graph' | 'conversation'> & Readonly<{
+  program: CreativeAssignmentLayerProgramV1;
+  conversation?: ProgramConversation | null;
+}>;
+type PlanSnapshot = CreativeAssignmentGraphV1 | CreativeAssignmentLayerProgramV1;
+type ProgramInterpretation = Omit<CreativeAssignmentSubmittedInterpretationV1, 'graph'> & Readonly<{
+  program: CreativeAssignmentLayerProgramV1;
+}>;
+
+function readProgramConversation(conversation: CreativeAssignmentConversationV1 | null | undefined): ProgramConversation | null {
+  if (!conversation) return null;
+  const readStep = (step: CreativeAssignmentConversationV1['lastStep'] | undefined) => {
+    const before = step ? readCreativeAssignmentProgramV1(step.before) : null;
+    const after = step ? readCreativeAssignmentProgramV1(step.after) : null;
+    return before && after ? { before, after } : null;
+  };
+  const last = readStep(conversation.lastChange);
+  return {
+    ...conversation,
+    lastChange: last ? { ...last, wordings: conversation.lastChange!.wordings } : null,
+    lastStep: readStep(conversation.lastStep),
+    firstStep: readStep(conversation.firstStep),
+    baselineGraph: conversation.baselineGraph ? readCreativeAssignmentProgramV1(conversation.baselineGraph) : null,
+  };
+}
+
+function readProgramInput(input: InterpretInput): ProgramInput | null {
+  const { graph, conversation, ...request } = input;
+  const program = readCreativeAssignmentProgramV1(graph);
+  return program ? { ...request, program, conversation: readProgramConversation(conversation) } : null;
+}
+
+const operationsOf = (snapshot: PlanSnapshot) =>
+  'pre' in snapshot ? snapshot.pre.map(layer => layer.operation) : snapshot.operations;
 
 // ── 2. Property Steps and Vocabulary ─────────────────────────────────────────
 
@@ -398,9 +435,9 @@ function clampField(origin: Origin, kind: OperationKind, field: string, value: n
 const parseValueFor = (origin: Origin, value: unknown): CreativeAssignmentOperationValueV1 | null =>
   origin === 'model' ? parseCreativeAssignmentCp2OperationValueV1(value) : parseCreativeAssignmentOperationValueV1(value);
 const operationOf = (origin: Origin, kind: OperationKind, values: Values): CreativeAssignmentOperationValueV1 | null => parseValueFor(origin, { kind, ...values });
-const findOperation = (graph: CreativeAssignmentGraphV1, kind: OperationKind, scope: CreativeAssignmentScopeV1) =>
-  graph.operations.find(operation => operation.kind === kind && sameScope(operation.scope, scope));
-const inversionEnabled = (graph: CreativeAssignmentGraphV1, scope: CreativeAssignmentScopeV1): boolean => {
+const findOperation = (graph: PlanSnapshot, kind: OperationKind, scope: CreativeAssignmentScopeV1) =>
+  operationsOf(graph).find(operation => operation.kind === kind && sameScope(operation.scope, scope));
+const inversionEnabled = (graph: PlanSnapshot, scope: CreativeAssignmentScopeV1): boolean => {
   const operation = findOperation(graph, 'invert', scope);
   return operation?.kind === 'invert' && operation.enabled !== false;
 };
@@ -408,10 +445,10 @@ const inversionEnabled = (graph: CreativeAssignmentGraphV1, scope: CreativeAssig
 /** One field a change moved: from its value before the change to its value after. */
 export type CreativeAssignmentFieldChangeV1 = Readonly<{ scope: CreativeAssignmentScopeV1; kind: OperationKind; field: string; from: number; to: number }>;
 /** Amount fields and toggle presence that differ between graphs, in canonical operation order. */
-export function creativeAssignmentFieldChangesV1(before: CreativeAssignmentGraphV1, after: CreativeAssignmentGraphV1): readonly CreativeAssignmentFieldChangeV1[] {
+export function creativeAssignmentFieldChangesV1(before: PlanSnapshot, after: PlanSnapshot): readonly CreativeAssignmentFieldChangeV1[] {
   const changes: CreativeAssignmentFieldChangeV1[] = [];
   const keys = new Set<string>();
-  for (const operation of [...after.operations, ...before.operations]) {
+  for (const operation of [...operationsOf(after), ...operationsOf(before)]) {
     const key = `${scopeKey(operation.scope)}:${operation.kind}`;
     if (keys.has(key)) continue;
     keys.add(key);
@@ -570,7 +607,7 @@ function namedOperationKinds(words: string): ReadonlySet<OperationKind> | null {
  * change it would undo actually moved. Otherwise the words keep their ordinary reading, so asking to remove
  * one effect never takes back a different one.
  */
-function readNamedUndoV1(wording: string, conversation: CreativeAssignmentConversationV1 | null | undefined): boolean {
+function readNamedUndoV1(wording: string, conversation: CreativeAssignmentConversationV1<PlanSnapshot> | null | undefined): boolean {
   const named = NAMED_UNDO_RE.exec(stripClauseEdges(withoutCreativeAssignmentEarlierReferenceV1(wording).toLowerCase().trim()));
   const kinds = named ? namedOperationKinds(named[1]!) : null;
   if (!kinds) return false;
@@ -587,7 +624,7 @@ export function creativeAssignmentUndoWordsV1(wording: string, conversation: Cre
 }
 
 /** Interpret intensity words only for the private background blur they continue. */
-export function creativeAssignmentContextualFollowUpV1(wording: string, request: InterpretInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
+function contextualFollowUp(wording: string, request: ProgramInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
   const ordinary = creativeAssignmentFollowUpV1(wording);
   if (ordinary) return ordinary;
   if (readNamedUndoV1(wording, request.conversation)) return { kind: 'undo', small: false };
@@ -595,8 +632,8 @@ export function creativeAssignmentContextualFollowUpV1(wording: string, request:
   const last = request.conversation?.lastChange;
   if (!last || !last.wordings.some(words => readSubjectBackgroundRequest(words, 'local')?.some(item => item.target === 'background' && item.operations.some(operation => operation.kind === 'gaussian-blur')))) return null;
   const changes = creativeAssignmentFieldChangesV1(last.before, last.after);
-  if (!changes.some(change => change.kind === 'gaussian-blur' && change.scope.kind === 'region' && request.graph.operations.some(operation => operation.kind === 'gaussian-blur' && sameScope(operation.scope, change.scope))
-    && subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, request.graph.regions.find(region => change.scope.kind === 'region' && region.regionId === change.scope.regionId)))) return null;
+  if (!changes.some(change => change.kind === 'gaussian-blur' && change.scope.kind === 'region' && operationsOf(request.program).some(operation => operation.kind === 'gaussian-blur' && sameScope(operation.scope, change.scope))
+    && subjectBackgroundCapabilityAdmitsV1(request.subjectBackgroundCapability, request.attempt.origin, request.program.regions.find(region => change.scope.kind === 'region' && region.regionId === change.scope.regionId)))) return null;
   return { kind: 'double', small: false };
 }
 
@@ -604,32 +641,32 @@ export function creativeAssignmentContextualFollowUpV1(wording: string, request:
 
 type ParsedItem = Parsed & Readonly<{ look?: CreativeAssignmentLookV1; remove?: boolean; requestedDirections?: Readonly<Record<string, number>> }>;
 const one = (item: ParsedItem): readonly ParsedItem[] => [item];
-const supportAt = (request: InterpretInput, operation: CreativeAssignmentOperationValueV1, scope: CreativeAssignmentScopeV1): CreativeAssignmentSupportV1 =>
-  creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.graph, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
+const supportAt = (request: ProgramInput, operation: CreativeAssignmentOperationValueV1, scope: CreativeAssignmentScopeV1): CreativeAssignmentSupportV1 =>
+  creativeAssignmentOperationSupportV1({ operation, scope, source: request.attempt.source, graph: request.program, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: request.attempt.origin });
 
-function continuedDraftScope(request: InterpretInput): CreativeAssignmentScopeV1 | null {
+function continuedDraftScope(request: ProgramInput): CreativeAssignmentScopeV1 | null {
   const change = request.conversation?.lastChange;
   if (!change || !request.conversation?.lastStep) return null;
   const changes = creativeAssignmentFieldChangesV1(change.before, change.after);
   const scope = changes[0]?.scope;
   // A replacement backdrop occupies its own layer. Tone words edit the photograph beneath it.
   if (scope?.kind !== 'region' || !changes.every(item => sameScope(item.scope, scope) && item.kind !== 'color-fill')
-    || !request.graph.operations.some(operation => sameScope(operation.scope, scope))) return null;
+    || !operationsOf(request.program).some(operation => sameScope(operation.scope, scope))) return null;
   return scope;
 }
 
 /** A follow-up applied to the last change: every field it moved, moved again by a fraction of that move. */
-function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, scope: CreativeAssignmentScopeV1, target?: readonly Step[]): readonly ParsedItem[] {
+function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: ProgramInput, scope: CreativeAssignmentScopeV1, target?: readonly Step[]): readonly ParsedItem[] {
   const failure = (support: CreativeAssignmentSupportV1): readonly ParsedItem[] => one({ operation: null, scope, support });
   const conversation = request.conversation;
   if (kind === 'first' || kind === 'reset') {
     if (!conversation?.lastStep) return failure('unsupported');
     const targetRaw = kind === 'first' ? conversation.firstStep?.after : conversation.baselineGraph ?? conversation.firstStep?.before;
-    const target = targetRaw ? parseCreativeAssignmentGraphV1(targetRaw) : null;
+    const target = targetRaw ?? null;
     if (!target) return failure('unsupported');
-    const diffs = creativeAssignmentFieldChangesV1(request.graph, target);
+    const diffs = creativeAssignmentFieldChangesV1(request.program, target);
     if (diffs.length === 0) {
-      const dummy = request.graph.operations[0] ?? target.operations[0];
+      const dummy = operationsOf(request.program)[0] ?? operationsOf(target)[0];
       if (!dummy) return failure('unsupported');
       const op = valuesOf(dummy) ? operationOf(request.attempt.origin, dummy.kind, valuesOf(dummy)!) : dummy;
       return op ? one({ operation: op, scope: dummy.scope, support: supportAt(request, op, dummy.scope) }) : failure('unsupported');
@@ -647,7 +684,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
         entry.values[c.field] = clampField(request.attempt.origin, c.kind, c.field, c.to);
       }
       if (entry.remove && (c.kind === 'frame-subject' || c.kind === 'floor-shadow')) {
-        entry.values = valuesOf(findOperation(request.graph, c.kind, c.scope)) ?? entry.values;
+        entry.values = valuesOf(findOperation(request.program, c.kind, c.scope)) ?? entry.values;
       }
       grouped.set(key, entry);
     }
@@ -665,12 +702,12 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
       && (scope.kind === 'whole-photo' || sameScope(scope, change.scope)));
   const targetChanged = prior && creativeAssignmentFieldChangesV1(prior.before, prior.after).some(matchesTarget);
   const referent = target && !targetChanged && conversation?.baselineGraph && request.currentDraft
-    ? { before: conversation.baselineGraph, after: request.graph } : prior;
+    ? { before: conversation.baselineGraph, after: request.program } : prior;
   // Nothing changed on this visit yet: the words refer to what an earlier visit kept, if the photo remembers one.
   if (!referent && !conversation?.lastChange && conversation?.earlierKeep) return target && scope.kind !== 'whole-photo'
     ? failure('unsupported') : earlierFollowUp(kind, small, request, conversation.earlierKeep, target);
-  const before = referent ? parseCreativeAssignmentGraphV1(referent.before) : null;
-  const after = referent ? parseCreativeAssignmentGraphV1(referent.after) : null;
+  const before = referent?.before ?? null;
+  const after = referent?.after ?? null;
   // Nothing to refer to, or only a kept change to undo: the reply says what to ask instead (`replyLine.ts`).
   if (!before || !after) return failure('unsupported');
   const rawChanges = creativeAssignmentFieldChangesV1(before, after).filter(matchesTarget);
@@ -687,7 +724,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
     ? rawChanges.filter(c => !(c.kind === 'brightness-contrast' && c.from === 0 && c.to <= 0))
     : rawChanges.filter(c => kind === 'undo' || c.kind !== 'color-fill' || c.field === 'opacityPermille');
   const toggles: ParsedItem[] = changes.filter(change => change.kind === 'invert').map(change => ({
-    operation: { kind: 'invert', enabled: kind === 'undo' ? change.from === 1 : inversionEnabled(request.graph, change.scope) }, scope: change.scope,
+    operation: { kind: 'invert', enabled: kind === 'undo' ? change.from === 1 : inversionEnabled(request.program, change.scope) }, scope: change.scope,
     support: request.attempt.origin === 'local' ? 'executable' : 'unsupported',
   }));
   const byOperation = new Map<string, { kind: OperationKind; scope: CreativeAssignmentScopeV1; values: Values }>();
@@ -708,16 +745,16 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
         const applied = applyCropIntentV1(
           { kind: tighten ? 'tighter' : 'wider', scale: scaleMode },
           request.attempt.source,
-          findWholePhotoCropV1(request.graph) ?? findWholePhotoCropV1(after),
+          wholePhotoCrop(request.program) ?? wholePhotoCrop(after),
           request.subjectBounds,
         );
-        const nextValues = applied.operation ? valuesOf(applied.operation)! : (valuesOf(findOperation(request.graph, 'crop', change.scope)) ?? { ...NEUTRAL.crop });
+        const nextValues = applied.operation ? valuesOf(applied.operation)! : (valuesOf(findOperation(request.program, 'crop', change.scope)) ?? { ...NEUTRAL.crop });
         byOperation.set(key, { kind: 'crop', scope: change.scope, values: { ...nextValues } });
       }
       continue;
     }
     if (change.kind === 'frame-subject' || change.kind === 'floor-shadow') {
-      const current = findOperation(request.graph, change.kind, change.scope);
+      const current = findOperation(request.program, change.kind, change.scope);
       const previous = findOperation(before, change.kind, change.scope);
       if (kind === 'undo' && (isSizedProductFrameV1(current) || isContactShadowV1(current)
         || isSizedProductFrameV1(previous) || isContactShadowV1(previous))) {
@@ -732,7 +769,7 @@ function followUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, reques
       if (change.field === 'squarePixels' || change.field === 'softnessPermille'
         || change.field === 'square' && isSizedProductFrameV1(current)) continue;
     }
-    const current = valuesOf(findOperation(request.graph, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
+    const current = valuesOf(findOperation(request.program, change.kind, change.scope)) ?? valuesOf(findOperation(after, change.kind, change.scope)) ?? { ...NEUTRAL[change.kind] };
     const prior = kind === 'undo' ? valuesOf(findOperation(before, change.kind, change.scope)) : null;
     const entry = byOperation.get(key) ?? { kind: change.kind, scope: change.scope, values: { ...(prior ?? current) } };
     const delta = change.to - change.from;
@@ -782,7 +819,7 @@ function earlierKeptOperations(earlier: CreativeAssignmentEarlierKeepV1): readon
  * carries the kept look, the draft stacks only the difference on top of it; when it does not,
  * the draft carries the whole aimed-for value.
  */
-function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: InterpretInput, earlier: CreativeAssignmentEarlierKeepV1, target?: readonly Step[]): readonly ParsedItem[] {
+function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean, request: ProgramInput, earlier: CreativeAssignmentEarlierKeepV1, target?: readonly Step[]): readonly ParsedItem[] {
   const kept = earlierKeptOperations(earlier);
   if (kept.length === 0) return one({ operation: null, scope: wholePhoto(), support: 'unsupported' });
   if (kind === 'undo' && !earlier.onPhoto) return one({ operation: null, scope: wholePhoto(), support: 'already-satisfied' });
@@ -801,7 +838,7 @@ function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean,
     if (fields.length === 0) continue;
     // Shape fields (a radius, a threshold) stay as kept; only the amounts start from no change.
     const neutralAmounts = Object.fromEntries(amounts.map(field => [field, neutral[field] ?? 0]));
-    const values: Values = { ...(valuesOf(findOperation(request.graph, operation.kind, wholePhoto())) ?? { ...neutral, ...keptValues, ...neutralAmounts }) };
+    const values: Values = { ...(valuesOf(findOperation(request.program, operation.kind, wholePhoto())) ?? { ...neutral, ...keptValues, ...neutralAmounts }) };
     for (const field of fields) {
       const from = neutral[field] ?? 0, to = keptValues[field] ?? from, delta = to - from;
       if (delta === 0) continue;
@@ -823,7 +860,7 @@ function earlierFollowUp(kind: CreativeAssignmentFollowUpKindV1, small: boolean,
  * an earlier Keep remembered, the clause builds on the kept values; otherwise the backward reference
  * is only emphasis and the clause reads as if it were not there.
  */
-function parseEarlierReferenceClause(wording: string, request: InterpretInput, singleClause: boolean, siblingAddsGrain: boolean): readonly ParsedItem[] | null {
+function parseEarlierReferenceClause(wording: string, request: ProgramInput, singleClause: boolean, siblingAddsGrain: boolean): readonly ParsedItem[] | null {
   const reference = readCreativeAssignmentEarlierReferenceV1(wording);
   if (!reference) return null;
   const earlier = request.conversation?.lastChange ? null : request.conversation?.earlierKeep ?? null;
@@ -840,21 +877,23 @@ function parseEarlierReferenceClause(wording: string, request: InterpretInput, s
     return parseClause(reference.text, request, singleClause, siblingAddsGrain);
   }
   // The photo no longer carries the kept look: the step starts from the kept values and keeps the rest of that look.
-  const added = kept.flatMap((operation, index) => findOperation(request.graph, operation.kind, wholePhoto()) ? []
+  const added = kept.flatMap((operation, index) => findOperation(request.program, operation.kind, wholePhoto()) ? []
     : [{ ...operation, instanceId: `earlier-keep-${index}`, scope: wholePhoto() } as CreativeAssignmentOperationV1]);
   // A graph lists whole-photo operations first, in the fixed operation order.
-  const operations = [...request.graph.operations.filter(operation => operation.scope.kind === 'whole-photo'), ...added]
+  const operations = [...operationsOf(request.program).filter(operation => operation.scope.kind === 'whole-photo'), ...added]
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
-    .concat(request.graph.operations.filter(operation => operation.scope.kind !== 'whole-photo'));
-  const stepped = parseClause(reference.text, { ...request, graph: { ...request.graph, operations } }, singleClause, siblingAddsGrain);
+    .concat(operationsOf(request.program).filter(operation => operation.scope.kind !== 'whole-photo'));
+  const program = updateCreativeAssignmentProgramV1(request.program, operations);
+  if (!program) return null;
+  const stepped = parseClause(reference.text, { ...request, program }, singleClause, siblingAddsGrain);
   if (stepped.some(item => !item.operation)) return stepped;
   const carried = kept.filter(operation => !stepped.some(item => item.operation?.kind === operation.kind && sameScope(item.scope, wholePhoto()))
-    && !findOperation(request.graph, operation.kind, wholePhoto()));
+    && !findOperation(request.program, operation.kind, wholePhoto()));
   return [...carried.map(operation => ({ operation, scope: wholePhoto(), support: supportAt(request, operation, wholePhoto()) })), ...stepped];
 }
 
 /** A shipped look the native graph can express, applied as the values it sets. */
-function look(entry: CreativeAssignmentLookV1, request: InterpretInput, scope: CreativeAssignmentScopeV1): readonly ParsedItem[] {
+function look(entry: CreativeAssignmentLookV1, request: ProgramInput, scope: CreativeAssignmentScopeV1): readonly ParsedItem[] {
   // A look the seven native operations cannot express is not approximated: the reply names it in Looks.
   // ADR 0099: a look is projected on the native ranges; the model route still may not set past CP2 § 2.
   if (!entry.operations || entry.operations.some(operation => !parseValueFor(request.attempt.origin, operation))) return one({ operation: null, scope, support: 'unsupported', look: entry });
@@ -1283,25 +1322,25 @@ function readNamedExposureRequest(text: string): string | null {
   return [match[1], 'it', match[3]].filter(Boolean).join(' ');
 }
 
-function inferredConversationRegionId(request: InterpretInput): string | null {
+function inferredConversationRegionId(request: ProgramInput): string | null {
   const last = request.conversation?.lastChange;
   if (last) {
-    const before = parseCreativeAssignmentGraphV1(last.before);
-    const after = parseCreativeAssignmentGraphV1(last.after);
+    const before = last.before;
+    const after = last.after;
     if (before && after) {
       const regionIds = [...new Set(
         creativeAssignmentFieldChangesV1(before, after)
           .flatMap(change => change.scope.kind === 'region' ? [change.scope.regionId] : []),
       )];
-      if (regionIds.length === 1 && request.graph.regions.some(region => region.regionId === regionIds[0])) {
+      if (regionIds.length === 1 && request.program.regions.some(region => region.regionId === regionIds[0])) {
         return regionIds[0]!;
       }
     }
   }
   const graphRegionIds = [...new Set(
-    request.graph.operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
+    operationsOf(request.program).flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
   )];
-  if (graphRegionIds.length === 1 && request.graph.regions.some(region => region.regionId === graphRegionIds[0])) {
+  if (graphRegionIds.length === 1 && request.program.regions.some(region => region.regionId === graphRegionIds[0])) {
     return graphRegionIds[0]!;
   }
   return null;
@@ -1350,16 +1389,16 @@ export function creativeAssignmentAlreadySatisfiedKindV1(text: string): Creative
 }
 
 /** The local product operations are whole-photo edits, even when their words name the subject. */
-export function readCreativeAssignmentShopOperationV1(wording: string, request: Pick<InterpretInput, 'graph' | 'conversation'>) {
+function readShopOperation(wording: string, request: Pick<ProgramInput, 'program' | 'conversation'>) {
   const framing = readProductFramingIntentV1(wording);
   if (framing) return framing;
   const whole = wholePhoto();
-  const activeFrame = findOperation(request.graph, 'frame-subject', whole);
+  const activeFrame = findOperation(request.program, 'frame-subject', whole);
   if (isSizedProductFrameV1(activeFrame)) {
     const stepped = stepProductFramingV1(wording, activeFrame);
     if (stepped) return stepped;
   }
-  const activeShadow = findOperation(request.graph, 'floor-shadow', whole);
+  const activeShadow = findOperation(request.program, 'floor-shadow', whole);
   if (isContactShadowV1(activeShadow)) {
     const last = request.conversation?.lastChange;
     const wasLast = last ? creativeAssignmentFieldChangesV1(last.before, last.after).some(change => change.kind === 'floor-shadow') : false;
@@ -1370,9 +1409,9 @@ export function readCreativeAssignmentShopOperationV1(wording: string, request: 
 }
 
 /** A bounded local grammar. Unconsumed meaning is a visible clause, never silently dropped. */
-function parseClause(wording: string, request: InterpretInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
+function parseClause(wording: string, request: ProgramInput, singleClause = true, siblingAddsGrain = false): readonly ParsedItem[] {
   if (request.attempt.origin === 'local') {
-    const shopOperation = readCreativeAssignmentShopOperationV1(wording, request);
+    const shopOperation = readShopOperation(wording, request);
     if (shopOperation) {
       const scope = wholePhoto();
       if (shopOperation.kind === 'invalid-product-frame') return one({ operation: null, scope, support: 'needs-clarification' });
@@ -1418,13 +1457,13 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     const wish = readMeasuredWish(wording);
     const statistics = scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics;
     if (statistics && (cast || wish)) {
-      const existingTemp = findOperation(request.graph, 'temperature', scope);
+      const existingTemp = findOperation(request.program, 'temperature', scope);
       const existingWb = existingTemp?.kind === 'temperature'
         ? { temperaturePermille: existingTemp.temperaturePermille, tintPermille: existingTemp.tintPermille }
         : undefined;
       const corrections = cast ? colourCastOperations(statistics, cast, existingWb) : measuredEnhancement(statistics, wish!);
       return corrections.map(correction => {
-        const current = valuesOf(findOperation(request.graph, correction.kind, scope)) ?? NEUTRAL[correction.kind];
+        const current = valuesOf(findOperation(request.program, correction.kind, scope)) ?? NEUTRAL[correction.kind];
         const values = { ...current };
         for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
           const delta = (correction as unknown as Readonly<Record<string, number>>)[field] ?? 0;
@@ -1438,7 +1477,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const color = readColorTreatment(wording);
   if (color) {
     if (request.attempt.origin !== 'local') return failure('unsupported');
-    const current = valuesOf(findOperation(request.graph, color.kind, scope)) ?? NEUTRAL[color.kind];
+    const current = valuesOf(findOperation(request.program, color.kind, scope)) ?? NEUTRAL[color.kind];
     const values = { ...current };
     for (const [field, delta] of Object.entries(color.deltas)) values[field] = clampField('local', color.kind, field, (current[field] ?? 0) + delta);
     const operation = operationOf('local', color.kind, values);
@@ -1475,7 +1514,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     }
     if (corrections.length === 0) return one({ operation: null, scope: target, support: 'already-satisfied' });
     return corrections.map(correction => {
-      const current = valuesOf(findOperation(request.graph, correction.kind, target)) ?? NEUTRAL[correction.kind];
+      const current = valuesOf(findOperation(request.program, correction.kind, target)) ?? NEUTRAL[correction.kind];
       const values = { ...current };
       for (const field of CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[correction.kind]) {
         const delta = (correction as unknown as Readonly<Record<string, number>>)[field] ?? 0;
@@ -1486,13 +1525,13 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     });
   }
   if (/^(?:remove|clear) (?:the |my )?vignette$/u.test(text)) {
-    const owned = findOperation(request.graph, 'vignette', scope);
+    const owned = findOperation(request.program, 'vignette', scope);
     if (request.attempt.origin !== 'local' || !owned) return failure('guided');
     return one({ operation: { kind: 'vignette', vignettePermille: 0 }, scope, support: 'executable', remove: true });
   }
   if (/^(?:invert(?: the colo[u]?rs)?|negative)$/u.test(text)) {
     if (request.attempt.origin !== 'local') return failure('unsupported');
-    const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.graph, scope) };
+    const operation = { kind: 'invert' as const, enabled: !inversionEnabled(request.program, scope) };
     return one({ operation, scope, support: supportAt(request, operation, scope) });
   }
   // A semantic noun never supplies a mask. The region review owns that identity.
@@ -1502,7 +1541,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   if (cropIntent) {
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
     if (request.attempt.origin !== 'local') return one({ operation: null, scope: wholeScope, support: 'guided' });
-    const applied = applyCropIntentV1(cropIntent, request.attempt.source, findWholePhotoCropV1(request.graph), request.subjectBounds);
+    const applied = applyCropIntentV1(cropIntent, request.attempt.source, wholePhotoCrop(request.program), request.subjectBounds);
     if (applied.support === 'already-satisfied') return one({ operation: null, scope: wholeScope, support: 'already-satisfied' });
     if (!applied.operation || applied.support !== 'executable') return one({ operation: null, scope: wholeScope, support: applied.support });
     return one({ operation: applied.operation, scope: wholeScope, support: supportAt(request, applied.operation, wholeScope) });
@@ -1512,7 +1551,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     const wholeScope: CreativeAssignmentScopeV1 = { kind: 'whole-photo' };
     if (request.attempt.origin !== 'local') return one({ operation: null, scope: wholeScope, support: 'guided' });
     if (straightenIntent.kind === 'explicit') {
-      if (straightenIntent.angleMillidegrees === 0 && !findOperation(request.graph, 'straighten', wholeScope)) {
+      if (straightenIntent.angleMillidegrees === 0 && !findOperation(request.program, 'straighten', wholeScope)) {
         return one({ operation: null, scope: wholeScope, support: 'already-satisfied' });
       }
       const op = { kind: 'straighten' as const, angleMillidegrees: straightenIntent.angleMillidegrees };
@@ -1520,7 +1559,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     }
     const proposal = request.straightenProposal;
     if (!proposal || !proposal.confident) return one({ operation: null, scope: wholeScope, support: 'guided' });
-    if (proposal.angleMillidegrees === 0 && !findOperation(request.graph, 'straighten', wholeScope)) {
+    if (proposal.angleMillidegrees === 0 && !findOperation(request.program, 'straighten', wholeScope)) {
       return one({ operation: null, scope: wholeScope, support: 'already-satisfied' });
     }
     const op = { kind: 'straighten' as const, angleMillidegrees: Math.max(-45000, Math.min(45000, Math.round(proposal.angleMillidegrees))) };
@@ -1531,11 +1570,11 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     ? { direction: 1 as const, scale: 'normal' as const, explicitPermille: null, outOfRange: false, fromGrainWording: /\bgrain(?:y)?\b/iu.test(wording) }
     : null);
   if (denoiseIntent) {
-    const existingGrain = findOperation(request.graph, 'film-grain', scope);
+    const existingGrain = findOperation(request.program, 'film-grain', scope);
     const activeAddedGrain = existingGrain?.kind === 'film-grain' && existingGrain.grainPermille > 0;
     if (!(denoiseIntent.fromGrainWording && (activeAddedGrain || siblingAddsGrain))) {
       if (request.attempt.origin !== 'local') return failure('guided');
-      const curDenoise = findOperation(request.graph, 'denoise', scope);
+      const curDenoise = findOperation(request.program, 'denoise', scope);
       const curPermille = curDenoise?.kind === 'denoise' ? curDenoise.denoisePermille : 0;
       const applied = applyDenoiseIntentV1(denoiseIntent, curPermille);
       if (applied === 'needs-clarification') return failure('needs-clarification');
@@ -1559,7 +1598,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   if (!targetReady && (CREATIVE_ASSIGNMENT_PART_TARGET_RE_V1.test(text) || /\bthem\b/u.test(text))) {
     return targetFailure('needs-target');
   }
-  const follow = creativeAssignmentContextualFollowUpV1(wording, request);
+  const follow = contextualFollowUp(wording, request);
   if (follow) {
     if (!request.conversation?.lastChange && /^(?:tone (?:it|that|this) down|tone down)$/u.test(stripClauseEdges(wording))) return parseClause('muted', request, singleClause);
     return followUp(follow.kind, follow.small, request, targetScope);
@@ -1597,7 +1636,7 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
   const steps = spec.steps;
   const values = new Map<OperationKind, Values>();
   for (const [kind] of steps) {
-    const existing = valuesOf(findOperation(request.graph, kind, targetScope));
+    const existing = valuesOf(findOperation(request.program, kind, targetScope));
     const base = existing ?? (
       kind === 'sharpen' && targetScope.kind === 'region' && request.attempt.origin === 'local'
         ? { ...NEUTRAL[kind], stdDevMilliPixels: 800, thresholdPermille: 10 }
@@ -1650,11 +1689,11 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
       items.push({ operation, scope: targetScope, support: supportAt(request, operation, targetScope) });
     }
     if ((property === 'monochrome' || property === 'noir') && request.attempt.origin === 'local') {
-      if (findOperation(request.graph, 'sepia', targetScope)) {
+      if (findOperation(request.program, 'sepia', targetScope)) {
         const neutralSepia = { kind: 'sepia' as const, sepiaPermille: 0 };
         items.push({ operation: neutralSepia, scope: targetScope, support: supportAt(request, neutralSepia, targetScope), remove: true });
       }
-      if (findOperation(request.graph, 'split-tone', targetScope)) {
+      if (findOperation(request.program, 'split-tone', targetScope)) {
         const neutralSplit = { kind: 'split-tone' as const, splitTonePermille: 0 };
         items.push({ operation: neutralSplit, scope: targetScope, support: supportAt(request, neutralSplit, targetScope), remove: true });
       }
@@ -1662,10 +1701,10 @@ function parseClause(wording: string, request: InterpretInput, singleClause = tr
     return items;
   }
   if (request.attempt.origin === 'local' && targetScope.kind === 'whole-photo' && request.photoStatistics
-    && steps.every(([kind]) => !findOperation(request.graph, kind, targetScope))) {
+    && steps.every(([kind]) => !findOperation(request.program, kind, targetScope))) {
     const planned = planPhotoAwareValues(property, direction, { small, complaint, strong, large, singleClause }, request.photoStatistics);
     if (planned === 'already-satisfied') return one({ operation: null, scope: targetScope, support: 'already-satisfied' });
-    if (planned && planned.every(([kind]) => !findOperation(request.graph, kind, targetScope))) {
+    if (planned && planned.every(([kind]) => !findOperation(request.program, kind, targetScope))) {
       const items: ParsedItem[] = [];
       for (const [kind, override] of planned) {
         const operation = operationOf(request.attempt.origin, kind, { ...NEUTRAL[kind], ...override });
@@ -1794,7 +1833,7 @@ export function isCreativeAssignmentExplorationRequestV1(wording: string): boole
 }
 
 export function chooseCreativeAssignmentExplorationDirectionV1(
-  graph: CreativeAssignmentGraphV1,
+  graph: PlanSnapshot,
   triedDirections: readonly string[] = [],
 ): string {
   const tried = new Set(triedDirections.map(item => item.toLowerCase().trim()));
@@ -1834,14 +1873,14 @@ function isNeutralOperationValue(operation: CreativeAssignmentOperationValueV1):
 }
 
 /** Combine independent fields in a native slot, but never guess between opposite directions. */
-function combineClauses(words: readonly string[], request: InterpretInput, allowOverBudget = false): readonly WordedItem[] {
+function combineClauses(words: readonly string[], request: ProgramInput, allowOverBudget = false): readonly WordedItem[] {
   const singleClause = words.length === 1;
   const siblingAddsGrain = !singleClause && words.some(w => readDenoiseIntentV1(w) === null && !isNoiseReductionRequest(w) && /\b(?:grain|grainy|film)\b/iu.test(w));
   // Sequential compound step ("undo that and try warmer"): pop the prior step first, then compile the
   // replacement clause against the stepped graph so same-slot replacements never conflict with the undo.
   if (request.attempt.origin === 'local' && words.length >= 2) {
     const leadWording = words[0]!;
-    const leadFollow = creativeAssignmentContextualFollowUpV1(leadWording, request);
+    const leadFollow = contextualFollowUp(leadWording, request);
     if (leadFollow && (leadFollow.kind === 'undo' || leadFollow.kind === 'first' || leadFollow.kind === 'reset')) {
       const leadRaw = parseClause(leadWording, request, false, siblingAddsGrain);
       if (leadRaw.length > 0 && leadRaw.every(item => item.support === 'executable' && item.operation !== null)) {
@@ -1850,14 +1889,14 @@ function combineClauses(words: readonly string[], request: InterpretInput, allow
           : leadFollow.kind === 'first'
             ? request.conversation?.firstStep?.after
             : request.conversation?.baselineGraph ?? request.conversation?.firstStep?.before;
-        const targetGraph = targetRaw ? parseCreativeAssignmentGraphV1(targetRaw) : null;
+        const targetGraph = targetRaw ?? null;
         const leadItems: WordedItem[] = leadRaw.map(item => {
           const op = item.operation!;
           const remove = item.remove === true
             || (isNeutralOperationValue(op) && (!targetGraph || !findOperation(targetGraph, op.kind, item.scope)));
           return remove ? { wording: leadWording, ...item, remove: true } : { wording: leadWording, ...item };
         });
-        const steppedOps = [...request.graph.operations];
+        const steppedOps = [...operationsOf(request.program)];
         for (let i = 0; i < leadItems.length; i += 1) {
           const item = leadItems[i]!;
           const op = item.operation!;
@@ -1870,16 +1909,18 @@ function combineClauses(words: readonly string[], request: InterpretInput, allow
             if (slot >= 0) steppedOps[slot] = built; else steppedOps.push(built);
           }
         }
-        const steppedConversation: CreativeAssignmentConversationV1 | null = request.conversation
+        const steppedConversation: ProgramConversation | null = request.conversation
           ? {
             ...request.conversation,
             lastStep: null,
             ...(leadFollow.kind === 'reset' ? { lastChange: null } : {}),
           }
           : null;
-        const steppedRequest: InterpretInput = {
+        const steppedProgram = updateCreativeAssignmentProgramV1(request.program, steppedOps, request.program.regions, 'request');
+        if (!steppedProgram) return [];
+        const steppedRequest: ProgramInput = {
           ...request,
-          graph: { ...request.graph, operations: steppedOps },
+          program: steppedProgram,
           conversation: steppedConversation,
         };
         const restItems = combineClauses(words.slice(1), steppedRequest, allowOverBudget);
@@ -1911,7 +1952,7 @@ function combineClauses(words: readonly string[], request: InterpretInput, allow
   for (const group of groups.values()) {
     if (group.length < 2 || group.some(item => read(item.wording).numbers.length > 0)) continue;
     const first = group[0]!, kind = first.operation!.kind;
-    const baseline = valuesOf(findOperation(request.graph, kind, first.scope)) ?? NEUTRAL[kind];
+    const baseline = valuesOf(findOperation(request.program, kind, first.scope)) ?? NEUTRAL[kind];
     const values = { ...valuesOf(first.operation)! };
     let conflict = group.some(item => item.remove) && !group.every(item => item.remove);
     if (kind === 'curves') {
@@ -1959,11 +2000,11 @@ function combineClauses(words: readonly string[], request: InterpretInput, allow
 const refuse = (reason: CreativeAssignmentRefusedV1['reason']): CreativeAssignmentRefusedV1 => ({ code: 'refused', reason });
 
 /** Pure interpretation only; no renderer, provider, resource, publication, or mask authority. */
-function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | 'model'): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
+function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'model'): ProgramInterpretation | CreativeAssignmentRefusedV1 {
   const attempt = parseCreativeAssignmentAttemptV1(input.attempt), brief = parseCreativeAssignmentBriefV1(input.brief);
-  const current = parseCreativeAssignmentGraphV1(input.graph);
-  let graph = current;
-  if (!attempt || !brief || !graph || typeof input.text !== 'string' || input.text.trim().length === 0 || input.text.length > 2000
+  const current = input.program;
+  let program = current;
+  if (!attempt || !brief || typeof input.text !== 'string' || input.text.trim().length === 0 || input.text.length > 2000
     || attempt.assignmentId !== brief.assignmentId || attempt.intentRevision !== brief.intentRevision) return refuse('invalid-input');
   // Parsing a graph with the requested scope validates the scope without inventing a parallel wire parser.
   const scopeProbe = parseCreativeAssignmentBriefV1({ ...brief, clauses: [{ clauseId: 'scope-probe', wording: 'scope', required: true, acceptanceMethod: 'human', operation: null,
@@ -1977,29 +2018,30 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     const previous = direction === 'undo' ? input.conversation?.lastStep?.before
       : direction === 'first' ? input.conversation?.firstStep?.after
         : direction === 'reset' ? input.conversation?.baselineGraph : null;
-    const missing = previous?.regions.filter(region => !current?.regions.some(live => live.regionId === region.regionId)) ?? [];
+    const missing = previous?.regions.filter(region => !current.regions.some(live => live.regionId === region.regionId)) ?? [];
     if (missing.length) {
-      const restored = parseCreativeAssignmentGraphV1({ ...graph, regions: [...graph.regions, ...missing] });
-      if (!restored || restored.sourceDigest !== previous?.sourceDigest) return refuse('stale-region');
-      graph = restored;
+      const restored = updateCreativeAssignmentProgramV1(program, operationsOf(program), [...program.regions, ...missing]);
+      if (!restored || restored.sourceSha256 !== previous?.sourceSha256) return refuse('stale-region');
+      program = restored;
     }
   }
-  const request: InterpretInput = { ...input, attempt, brief, graph, scope: scopeProbe.clauses[0]!.scope,
+  const request: ProgramInput = { ...input, attempt, brief, program, scope: scopeProbe.clauses[0]!.scope,
     photoStatistics: route === 'local' && attempt.origin === 'local' ? input.photoStatistics : null };
   if (route === 'local' && attempt.origin === 'local' && isCreativeAssignmentExplorationRequestV1(input.text)) {
-    const baseGraph = (input.conversation?.baselineGraph ? parseCreativeAssignmentGraphV1(input.conversation.baselineGraph) : null)
-      ?? { ...graph, operations: [], regions: graph.regions.filter(r => r.provenance !== 'local-match'), protection: graph.protection };
-    const direction = chooseCreativeAssignmentExplorationDirectionV1(graph, input.conversation?.triedDirections ?? []);
+    const baseProgram = input.conversation?.baselineGraph
+      ?? updateCreativeAssignmentProgramV1(program, [], program.regions.filter(region => region.provenance !== 'local-match'));
+    if (!baseProgram) return refuse('invalid-input');
+    const direction = chooseCreativeAssignmentExplorationDirectionV1(program, input.conversation?.triedDirections ?? []);
     const baseClauses = brief.clauses.filter(c => c.support !== 'executable' || !c.operation
-      || baseGraph.operations.some(op => op.kind === c.operation!.kind && sameScope(op.scope, c.scope)));
+      || operationsOf(baseProgram).some(op => op.kind === c.operation!.kind && sameScope(op.scope, c.scope)));
     return interpretCreativeAssignmentV1({
-      ...input, text: direction, graph: baseGraph, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
+      ...input, text: direction, program: baseProgram, brief: { ...brief, clauses: baseClauses }, scope: { kind: 'whole-photo' },
     }, 'local');
   }
   // Wording that splits into nothing at all is not a request this grammar can read; it was never
   // a budget question, so it does not borrow a budget's answer either.
   if (words.length === 0) return refuse('invalid-input');
-  const isSteeringFollowUp = route === 'local' && words.length === 1 && creativeAssignmentContextualFollowUpV1(words[0]!, request) !== null;
+  const isSteeringFollowUp = route === 'local' && words.length === 1 && contextualFollowUp(words[0]!, request) !== null;
   let activeWords = words;
   let parsed = combineClauses(activeWords, request, isSteeringFollowUp);
   if (isCompositeIntegrationRequestV1(input.text) && parsed.every(item => item.operation === null)) {
@@ -2024,7 +2066,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     ];
     const consolidatedClauses = consolidateCreativeAssignmentClausesV1({
       clauses,
-      operations: [...graph.operations],
+      operations: [...operationsOf(program)],
       submittedIds: new Set([clauseId]),
       syncCarriedExecutableToGraph: route === 'local',
     });
@@ -2033,7 +2075,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     return {
       code: 'interpreted',
       brief: nextBrief,
-      graph,
+      program,
       submittedClauseIds: Object.freeze([clauseId]),
     };
   }
@@ -2062,7 +2104,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
         skippedWords.push(candidateWord);
         continue;
       }
-      const probeOps = [...graph.operations];
+      const probeOps = [...operationsOf(program)];
       const probeKeys = new Set<string>();
       for (let i = 0; i < candidateParsed.length; i += 1) {
         const item = candidateParsed[i]!;
@@ -2076,8 +2118,8 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       }
       pruneNeutralCarriedOperationsV1(probeOps, probeKeys, CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1);
       if (route === 'local') foldCompatibleCarriedOperationsV1(probeOps, probeKeys);
-      sortOperations(graph, probeOps);
-      if (probeOps.length <= 8 && parseCreativeAssignmentGraphV1({ ...graph, operations: probeOps })) {
+      sortOperations(program, probeOps);
+      if (probeOps.length <= 8 && updateCreativeAssignmentProgramV1(program, probeOps)) {
         chosenWords.push(candidateWord);
       } else {
         skippedWords.push(candidateWord);
@@ -2092,7 +2134,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
   }
   const counts = new Map<string, number>();
   for (const item of parsed) if (item.operation) { const key = `${scopeKey(item.scope)}:${item.operation.kind}`; counts.set(key, (counts.get(key) ?? 0) + 1); }
-  const operations = [...graph.operations];
+  const operations = [...operationsOf(program)];
   const clauses: CreativeAssignmentClauseV1[] = brief.clauses.filter(clause => clause.support !== 'already-satisfied');
   const submittedIds = new Set<string>();
   const submittedSlotKeys = new Set<string>();
@@ -2127,7 +2169,7 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     if (item.remove) { if (slot >= 0) operations.splice(slot, 1); }
     else if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  const leadFollowKind = route === 'local' && activeWords.length >= 1 ? creativeAssignmentContextualFollowUpV1(activeWords[0]!, request)?.kind : undefined;
+  const leadFollowKind = route === 'local' && activeWords.length >= 1 ? contextualFollowUp(activeWords[0]!, request)?.kind : undefined;
   const followKind = leadFollowKind !== undefined && !parsed.some(item => item.wording === activeWords[0] && item.support !== 'executable')
     ? leadFollowKind
     : undefined;
@@ -2177,10 +2219,10 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
     submittedIds: new Set(boundedSubmitted),
     syncCarriedExecutableToGraph: route === 'local',
   });
-  let nextRegions = graph.regions;
+  let nextRegions = program.regions;
   const postFoldRegionIds = new Set<string>([
     ...operations.flatMap(op => op.scope.kind === 'region' ? [op.scope.regionId] : []),
-    ...(graph.protection ? [graph.protection.regionId] : []),
+    ...(program.protection ? [program.protection.regionId] : []),
   ]);
   if (followKind === 'undo' || followKind === 'first' || followKind === 'reset') {
     const targetRegions = (followKind === 'undo'
@@ -2192,23 +2234,26 @@ function interpretCreativeAssignmentV1(input: InterpretInput, route: 'local' | '
       ...postFoldRegionIds,
       ...targetRegions.map(r => r.regionId),
     ]);
-    nextRegions = graph.regions.filter(r => usedIds.has(r.regionId));
+    nextRegions = program.regions.filter(r => usedIds.has(r.regionId));
   } else if (preFoldRegionIds.size > postFoldRegionIds.size) {
-    nextRegions = graph.regions.filter(
+    nextRegions = program.regions.filter(
       r => r.provenance !== 'local-match' || !preFoldRegionIds.has(r.regionId) || postFoldRegionIds.has(r.regionId),
     );
   }
-  const ordered = route === 'local' && (graph.operationOrder === 'request' || request.stepOffset !== undefined
+  const ordered = route === 'local' && (program.operationOrder === 'request' || request.stepOffset !== undefined
     || (words.length > 1 && operations.length > 1));
-  if (!ordered) sortOperations({ ...graph, regions: nextRegions }, operations);
-  const nextGraph = parseCreativeAssignmentGraphV1({ ...graph, regions: nextRegions, operations,
-    ...(ordered ? { operationOrder: 'request' } : {}) });
+  if (!ordered) sortOperations({ regions: nextRegions }, operations);
+  const nextProgram = updateCreativeAssignmentProgramV1(program, operations, nextRegions, ordered ? 'request' : undefined);
   const nextBrief = parseCreativeAssignmentBriefV1({ ...brief, clauses: consolidatedClauses });
-  if (!nextGraph || !nextBrief) return refuse('invalid-input');
+  if (!nextProgram || !nextBrief) return refuse('invalid-input');
   return {
     code: 'interpreted',
     brief: nextBrief,
-    graph: nextGraph,
+    program: describeCreativeAssignmentProgramV1(nextProgram, nextProgram.pre.flatMap(layer => {
+      const clause = nextBrief.clauses.find(item => item.support === 'executable' && item.operation?.kind === layer.operation.kind
+        && sameScope(item.scope, layer.operation.scope));
+      return clause ? [{ id: clause.clauseId, say: clause.wording, layerId: layer.id }] : [];
+    }), attempt.intentRevision),
     submittedClauseIds: Object.freeze(boundedSubmitted),
     ...(clauseBudgetExceeded ? { clauseBudgetExceeded: true, appliedWordings, overflowWordings } : {}),
   };
@@ -2302,8 +2347,36 @@ export function canDraftCreativeAssignmentInRegionV1(
     && result.brief.clauses.every(clause => clause.support === 'executable');
 }
 
+function wholePhotoCrop(program: CreativeAssignmentLayerProgramV1) {
+  const operation = findOperation(program, 'crop', wholePhoto());
+  return operation?.kind === 'crop' ? operation : null;
+}
+
+export function creativeAssignmentContextualFollowUpV1(wording: string, request: InterpretInput): Readonly<{ kind: CreativeAssignmentFollowUpKindV1; small: boolean }> | null {
+  const input = readProgramInput(request);
+  return input ? contextualFollowUp(wording, input) : null;
+}
+
+export function readCreativeAssignmentShopOperationV1(wording: string, request: Pick<InterpretInput, 'graph' | 'conversation'>) {
+  const program = readCreativeAssignmentProgramV1(request.graph);
+  return program ? readShopOperation(wording, { program, conversation: readProgramConversation(request.conversation) }) : null;
+}
+
+export function interpretCreativeAssignmentProgramV1(input: ProgramInput): ProgramInterpretation | CreativeAssignmentRefusedV1 {
+  return isAdmittedCreativeAssignmentProgramV1(input.program) ? interpretCreativeAssignmentV1(input, 'local') : refuse('invalid-input');
+}
+
+function writeProgramInterpretation(input: InterpretInput, route: 'local' | 'model'): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
+  const request = readProgramInput(input);
+  if (!request) return refuse('invalid-input');
+  const result = interpretCreativeAssignmentV1(request, route);
+  if (result.code === 'refused') return result;
+  const { program, ...interpretation } = result;
+  return { ...interpretation, graph: writeCreativeAssignmentGraphV1(program) };
+}
+
 export function interpretCreativeAssignmentLocallyV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
-  return interpretCreativeAssignmentV1(input, 'local');
+  return writeProgramInterpretation(input, 'local');
 }
 
 /**
@@ -2313,7 +2386,7 @@ export function interpretCreativeAssignmentLocallyV1(input: InterpretInput): Cre
  * provider proposal can enter the native graph. Unsupported meaning stays visible.
  */
 export function interpretCreativeAssignmentForModelV1(input: InterpretInput): CreativeAssignmentSubmittedInterpretationV1 | CreativeAssignmentRefusedV1 {
-  return interpretCreativeAssignmentV1(input, 'model');
+  return writeProgramInterpretation(input, 'model');
 }
 
 // ── 10. Applying and Scaling Values ──────────────────────────────────────────
@@ -2324,23 +2397,35 @@ export function applyCreativeAssignmentOperationValuesV1(
   values: readonly CreativeAssignmentOperationValueV1[],
   instanceIds: readonly string[],
 ): CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1 {
-  const graph = parseCreativeAssignmentGraphV1(request.graph), attempt = parseCreativeAssignmentAttemptV1(request.attempt);
+  const program = readCreativeAssignmentProgramV1(request.graph);
+  if (!program) return refuse('invalid-input');
+  const planned = applyProgramValues(request, program, values, instanceIds);
+  return 'code' in planned ? planned : writeCreativeAssignmentGraphV1(planned);
+}
+
+function applyProgramValues(
+  request: CreativeAssignmentStageRequestV1,
+  program: CreativeAssignmentLayerProgramV1,
+  values: readonly CreativeAssignmentOperationValueV1[],
+  instanceIds: readonly string[],
+): CreativeAssignmentLayerProgramV1 | CreativeAssignmentRefusedV1 {
+  const attempt = parseCreativeAssignmentAttemptV1(request.attempt);
   const entries = readDenseDataArray(values, 8), ids = readDenseDataArray(instanceIds, 8);
-  if (!graph || !attempt || !entries || entries.length === 0 || !ids || ids.length !== entries.length
+  if (!attempt || !entries || entries.length === 0 || !ids || ids.length !== entries.length
     || ids.some(id => typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/u.test(id)) || new Set(ids).size !== ids.length) return refuse('invalid-input');
-  const operations = [...graph.operations], seen = new Set<string>();
+  const operations = [...operationsOf(program)], seen = new Set<string>();
   for (let index = 0; index < entries.length; index++) {
     const value = parseValueFor(attempt.origin, entries[index]);
     if (!value || seen.has(value.kind)) return refuse('invalid-input');
     seen.add(value.kind);
-    const support = creativeAssignmentOperationSupportV1({ operation: value, source: attempt.source, graph, scope: request.scope, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: attempt.origin });
+    const support = creativeAssignmentOperationSupportV1({ operation: value, source: attempt.source, graph: program, scope: request.scope, subjectBackgroundCapability: request.subjectBackgroundCapability, attemptOrigin: attempt.origin });
     if (support !== 'executable') return refuse(support === 'needs-target' ? 'needs-target' : 'unsupported');
     const slot = operations.findIndex(operation => operation.kind === value.kind && sameScope(operation.scope, request.scope));
     const operation: CreativeAssignmentOperationV1 = { ...value, scope: { ...request.scope }, instanceId: slot >= 0 ? operations[slot]!.instanceId : ids[index] as string };
     if (slot >= 0) operations[slot] = operation; else operations.push(operation);
   }
-  if (graph.operationOrder !== 'request') sortOperations(graph, operations);
-  return parseCreativeAssignmentGraphV1({ ...graph, operations }) ?? refuse('invalid-input');
+  if (program.operationOrder !== 'request') sortOperations(program, operations);
+  return updateCreativeAssignmentProgramV1(program, operations) ?? refuse('invalid-input');
 }
 
 /** MAGIC1 L2: the strength a draft may be set to, as a percentage of what its request asked. */
@@ -2357,8 +2442,9 @@ export function scaleCreativeAssignmentChangeV1(
   change: Readonly<{ before: CreativeAssignmentGraphV1; reference: CreativeAssignmentGraphV1 }>,
   percent: number,
 ): CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1 {
-  const before = parseCreativeAssignmentGraphV1(change.before), reference = parseCreativeAssignmentGraphV1(change.reference);
-  if (!before || !reference || !Number.isSafeInteger(percent) || percent < CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.min
+  const before = readCreativeAssignmentProgramV1(change.before), reference = readCreativeAssignmentProgramV1(change.reference);
+  const current = readCreativeAssignmentProgramV1(request.graph);
+  if (!current || !before || !reference || !Number.isSafeInteger(percent) || percent < CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.min
     || percent > CREATIVE_ASSIGNMENT_STRENGTH_RANGE_V1.max) return refuse('invalid-input');
   const changes = creativeAssignmentFieldChangesV1(before, reference).filter(change => change.kind !== 'invert');
   if (changes.length === 0) return refuse('invalid-input');
@@ -2376,29 +2462,29 @@ export function scaleCreativeAssignmentChangeV1(
     group.operations.set(item.kind, values);
     groups.set(scopeKey(item.scope), group);
   }
-  let graph: CreativeAssignmentGraphV1 | CreativeAssignmentRefusedV1 = request.graph;
+  let program: CreativeAssignmentLayerProgramV1 | CreativeAssignmentRefusedV1 = current;
   for (const group of groups.values()) {
-    if ('code' in graph) return graph;
+    if ('code' in program) return program;
     const values = [...group.operations].map(([kind, entry]) => operationOf(request.attempt.origin, kind, entry));
     if (values.some(value => value === null)) return refuse('invalid-input');
     const ids = [...group.operations.keys()].map(kind => findOperation(reference, kind, group.scope)?.instanceId ?? `strength-${scopeKey(group.scope).replace(/[^a-zA-Z0-9]/gu, '-')}-${kind}`);
-    graph = applyCreativeAssignmentOperationValuesV1({ ...request, graph, scope: group.scope }, values as CreativeAssignmentOperationValueV1[], ids);
+    program = applyProgramValues({ ...request, scope: group.scope }, program, values as CreativeAssignmentOperationValueV1[], ids);
   }
-  if (percent > 0 && !('code' in graph) && reference.operations.some(op => op.kind === 'vibrance' && op.saturationPermille === -1000)
-    && reference.operations.some(op => op.kind === 'curves') && reference.operations.some(op => op.kind === 'brightness-contrast')) {
-    const contrast = graph.operations.find(op => op.kind === 'brightness-contrast');
+  if (percent > 0 && !('code' in program) && operationsOf(reference).some(op => op.kind === 'vibrance' && op.saturationPermille === -1000)
+    && operationsOf(reference).some(op => op.kind === 'curves') && operationsOf(reference).some(op => op.kind === 'brightness-contrast')) {
+    const contrast = operationsOf(program).find(op => op.kind === 'brightness-contrast');
     if (contrast?.kind === 'brightness-contrast') {
       const safe = noirCurveEndpoints(contrast.brightnessPermille, contrast.contrastPermille);
-      graph = { ...graph, operations: graph.operations.map(op => {
+      program = updateCreativeAssignmentProgramV1(program, operationsOf(program).map(op => {
         if (op.kind !== 'curves') return op;
         const blackPermille = Math.max(op.blackPermille, safe.blackPermille), whitePermille = Math.min(op.whitePermille, safe.whitePermille);
         const hold = (value: number) => Math.max(blackPermille, Math.min(1000 + whitePermille, value));
         return { ...op, blackPermille, whitePermille, toePermille: hold(220 + op.toePermille) - 220,
           midPermille: hold(500 + op.midPermille) - 500, shoulderPermille: hold(780 + op.shoulderPermille) - 780 };
-      }) };
+      })) ?? refuse('invalid-input');
     }
   }
-  return graph;
+  return 'code' in program ? program : writeCreativeAssignmentGraphV1(program);
 }
 
 // A local spot repair hands the person's next click to Healing Brush.

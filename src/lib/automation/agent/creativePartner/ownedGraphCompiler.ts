@@ -1,7 +1,7 @@
 import { creativeAssignmentOperationStagesV1, usesOrderedAdjustmentStagesV1 } from './orderedOperations';
 import { scaleCreativeAssignmentNodeV1 } from './documentUnits';
 import { subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
-import type { Layer, LayerProgram, NamedPartQuery } from '@/lib/automation/generalImage/layerProgramTypes';
+import { readCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1, type CreativeAssignmentProgramLayerV1 } from './assignmentProgram';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
@@ -14,8 +14,7 @@ import type {
 } from './assignmentPorts';
 import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationV1, CreativeAssignmentRefusedV1 } from './assignmentTypes';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1, creativeAssignmentDefaultReleaseProfileV1, creativeAssignmentStreamedTierAdmitsV1 } from './capabilityRelease';
-import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1, mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
-import { parseCreativeAssignmentGraphV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1, CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, CREATIVE_ASSIGNMENT_W1_REGIONAL_OPERATIONS_V1 } from './treatmentMapping';
 import { classifyCreativePartnerExistingGraphV1 } from './existingGraphAdmission';
 import { preservesCreativePartnerExistingGraphV1, snapshotCreativePartnerExistingGraphV1 } from './existingGraphSnapshot';
 
@@ -105,6 +104,7 @@ function sameModel(left: unknown, right: unknown, depth = 0): boolean {
 
 function mappedStage(
   operations: readonly CreativeAssignmentOperationV1[],
+  planned: ReadonlyMap<string, CreativeAssignmentProgramLayerV1>,
   ids: readonly EffectId[],
   regional = false,
   subjectBackground = false,
@@ -126,9 +126,13 @@ function mappedStage(
     if (regional && !subjectBackground && operation.kind === 'temperature' && operation.tintPermille !== 0) return null;
     const order = CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1.indexOf(operation.kind);
     if (order < 0 || (!localAttempt && order <= previous) || id.instanceId !== operation.instanceId) return null;
-    const { instanceId: _instance, scope: _scope, ...value } = operation;
-    const node = mapCreativeAssignmentTreatmentV1(value, id.effectId);
-    if (!node) return null;
+    const layer = planned.get(operation.instanceId);
+    if (!layer || layer.kind !== 'adjust') return null;
+    const node: AdjustmentNode = {
+      id: id.effectId, type: layer.node.type, params: structuredClone(layer.node.params),
+      enabled: layer.node.enabled ?? true,
+      ...(layer.node.opacity === undefined ? {} : { opacity: layer.node.opacity }),
+    };
     // Whole-photo Undo retains its steering slots. At zero, these shaders can still round the original samples.
     const zeroTone = (operation.kind === 'brightness-contrast' && operation.brightnessPermille === 0 && operation.contrastPermille === 0)
       || (operation.kind === 'temperature' && operation.temperaturePermille === 0 && operation.tintPermille === 0);
@@ -145,18 +149,6 @@ function mappedStage(
     previous = order; nodes.push(node);
   }
   return nodes;
-}
-
-type AdjustLayer = Extract<Layer, { kind: 'adjust' }>;
-
-function nativeAdjustment(layer: AdjustLayer, id: string): AdjustmentNode {
-  return {
-    id,
-    type: layer.node.type,
-    params: structuredClone(layer.node.params),
-    enabled: layer.node.enabled ?? true,
-    ...(layer.node.opacity === undefined ? {} : { opacity: layer.node.opacity }),
-  };
 }
 
 /**
@@ -197,8 +189,9 @@ function streamedTierAdmitsSource(graph: CreativeAssignmentGraphV1, width: numbe
 export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompileInputV1): CreativeAssignmentCompiledV1 | CreativeAssignmentRefusedV1 {
   try {
     const { sourceDocument: source, anchorDocument: anchor } = input;
-    const graph = parseCreativeAssignmentGraphV1(input.graph);
-    if (!graph) return refused('invalid-input');
+    const program = readCreativeAssignmentProgramV1(input.graph);
+    if (!program) return refused('invalid-input');
+    const graph = writeCreativeAssignmentGraphV1(program);
     // Local native nodes have no policy pixel ceiling. Model-origin graphs retain their measured
     // source envelope; protected references retain their separate full-frame resource contract.
     const pristine = creativeStreamedSourceShapeIsEligibleV1(source, input.attemptOrigin === 'local' ? Number.MAX_SAFE_INTEGER : undefined);
@@ -250,11 +243,8 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     const adjustments = adjustmentIds(ids);
     const baseStage = !ordered && ids.adjustmentLayerId === null && globals.length > 0;
     if (adjustments.length + Number(baseStage) !== stageSpecs.length) return refused('ownership-changed');
-    const parts: NamedPartQuery[] = [];
-    for (const region of graph.regions) {
-      parts.push({ id: region.regionId, query: { kind: 'person-selection', regionKey: region.regionId } });
-    }
-    const adjustmentStages: { targetId: string; regionId: string | null; effects: readonly EffectId[]; layers: readonly AdjustLayer[] }[] = [];
+    const planned = new Map(program.pre.map(layer => [layer.id, layer]));
+    const adjustmentStages: { targetId: string; regionId: string | null; nodes: AdjustmentNode[] }[] = [];
     for (const [index, stage] of stageSpecs.entries()) {
       const onBase = baseStage && index === 0;
       const adjustment = onBase
@@ -264,45 +254,17 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
       const region = graph.regions.find(region => region.regionId === stage.regionId);
       const subjectBackground = region !== undefined && subjectBackgroundCapabilityAdmitsV1(input.subjectBackgroundCapability, input.attemptOrigin, region);
       const subjectSafeBlur = subjectBackground && region?.provenance === 'local-match';
-      const nodes = mappedStage(stage.operations, adjustment.effects, region !== undefined, subjectBackground, documentScale, input.documentUnitInstanceIds, localAttempt, subjectSafeBlur);
+      const nodes = mappedStage(stage.operations, planned, adjustment.effects, region !== undefined, subjectBackground, documentScale, input.documentUnitInstanceIds, localAttempt, subjectSafeBlur);
       if (!nodes) return refused('unsupported');
-      const layers: AdjustLayer[] = nodes.map((node, nodeIndex) => ({
-        id: adjustment.effects[nodeIndex]!.instanceId,
-        kind: 'adjust',
-        where: { part: region?.regionId ?? 'whole-photo' },
-        ...(graph.protection ? { protect: { part: graph.protection.regionId } } : {}),
-        node: {
-          type: node.type,
-          params: node.params,
-          ...(node.enabled ? {} : { enabled: false }),
-          ...(node.opacity === undefined ? {} : { opacity: node.opacity }),
-        },
-      }));
-      adjustmentStages.push({ targetId: adjustment.layerId, regionId: stage.regionId, effects: adjustment.effects, layers });
+      adjustmentStages.push({ targetId: adjustment.layerId, regionId: stage.regionId, nodes });
     }
-    const program: LayerProgram & Readonly<{ pre: readonly AdjustLayer[] }> = {
-      programId: 'ask-native-adjustments',
-      sourceSha256: graph.sourceDigest,
-      steerEpoch: anchor.revision,
-      intent: [],
-      queries: parts,
-      pre: adjustmentStages.flatMap(stage => stage.layers),
-      reframe: null,
-      post: [],
-      attempts: [],
-    };
 
     const document = structuredClone(source);
     document.revision = anchor.revision;
     const resourcePlan: CreativeAssignmentCompiledV1['resourcePlan'][number][] = [];
     const proofStages: CreativeAssignmentCompiledV1['proofStages'][number][] = [];
-    let layerOffset = 0;
     for (const stage of adjustmentStages) {
-      const effects = stage.effects.map((id, index) => {
-        const layer = program.pre[layerOffset + index]!;
-        return nativeAdjustment(layer, id.effectId);
-      });
-      layerOffset += effects.length;
+      const effects = stage.nodes;
       // Keep a mask around its stack so partial alpha is applied once, as in the native draft.
       if (stage.targetId === ids.baseLayerId) {
         document.layers[0]!.effects = [...document.layers[0]!.effects, ...effects];

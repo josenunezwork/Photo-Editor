@@ -10,6 +10,7 @@ import {
   parseProjectContextManifestV1, parseProjectContextMaterialV1, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1,
 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { retainCreativeAssignmentProgramV1 } from '@/lib/automation/agent/creativePartner/assignmentProgram';
 import { createCreativeAssignmentDraftV1, verifyCreativeAssignmentDraftV1, verifyProjectContextMaterialV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import type { CreativeAssignmentHostEventV1, CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type {
@@ -656,6 +657,7 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         || canonicalStableJson(brief.context, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1) !== canonicalStableJson(contextSnapshot?.manifest ?? null, CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1)) {
         stageRefused('invalid-input'); return;
       }
+      retainCreativeAssignmentProgramV1(interpreted.graph, interpretedGraph);
       request = { ...request, brief, graph: interpretedGraph };
       carriedUnmetClauseIds = carriedUnmetIds(carriedClauses, brief.clauses);
       // What this submission is answerable for. When it produced nothing the carried clauses can be
