@@ -1046,8 +1046,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           verifyResolveMatte,
           userPermissionMask,
         );
+        const postAtlasForVerify = execution.postAtlas ?? atlas;
         const postMattes = activeProgram.reframe !== null && activeProgram.post.length > 0
-          ? resolveVerificationMattes(activeProgram, activeProgram.post, scene, atlas, verifyResolveMatte, null)
+          ? resolveVerificationMattes(activeProgram, activeProgram.post, scene, postAtlasForVerify, verifyResolveMatte, null)
           : Object.freeze([]);
         const effectivePersonMask = resolveEffectivePersonMask(
           activeProgram,

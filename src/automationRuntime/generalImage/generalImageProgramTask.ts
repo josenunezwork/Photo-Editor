@@ -1218,6 +1218,13 @@ export function createGeneralImageProgramTask<RequestToken>(
         layerId: layer.id,
         matte: resolveMatteFn(layer.where, layer.protect, activeSession.atlas, 'working'),
       }));
+      const postAtlasForVerify = execution.postAtlas ?? activeSession.atlas;
+      const postMattes = steered.reframe !== null && steered.post.length > 0
+        ? steered.post.map(layer => Object.freeze({
+            layerId: layer.id,
+            matte: resolveMatteFn(layer.where, layer.protect, postAtlasForVerify, 'working'),
+          }))
+        : Object.freeze([]);
       const measured = evaluateProgramMeasuredChecks({
         program: steered,
         before: workingRaster,
@@ -1225,6 +1232,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         preReframe: execution.preReframeRaster ?? null,
         postReframe: execution.postReframeRaster ?? null,
         mattes,
+        postMattes,
         userPermissionMask,
         requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
         personMask: resolveSessionPersonMask(),

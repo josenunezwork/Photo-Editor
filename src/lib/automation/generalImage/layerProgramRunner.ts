@@ -4,8 +4,8 @@ import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTransfer';
-import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
-import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
+import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -18,6 +18,7 @@ import type {
   LayerRenderCacheEntry,
   MatteGrid,
   PartAtlas,
+  PartRef,
   PixelRect,
   Raster,
   ReframeSpec,
@@ -102,6 +103,8 @@ export interface LayerProgramExecutionResult {
   readonly preReframeRaster?: Raster | null;
   /** Snapshot immediately after `program.reframe` on the output grid (null when `program.reframe === null`). */
   readonly postReframeRaster?: Raster | null;
+  /** Effective post-reframe part atlas aligned with `postReframeRaster` when `program.post` ran. */
+  readonly postAtlas?: PartAtlas | null;
   readonly retainedPatches: readonly RetainedProgramPatchLayer[];
   readonly retainedAdjustments: readonly RetainedProgramAdjustmentLayer[];
   readonly aborted: boolean;
@@ -315,6 +318,73 @@ function expandRoiMatteToFull(matte: ResolvedMatte, fullSize: Size): Uint8Array 
     full.set(matte.alpha.subarray(srcStart, srcStart + matte.roi.width), dstStart);
   }
   return full;
+}
+
+function resampleMaskNearest(mask: Uint8Array, srcSize: Size, dstSize: Size): Uint8Array {
+  const out = new Uint8Array(dstSize.width * dstSize.height);
+  if (srcSize.width < 1 || srcSize.height < 1 || dstSize.width < 1 || dstSize.height < 1) return out;
+  if (mask.length !== srcSize.width * srcSize.height) return out;
+  for (let y = 0; y < dstSize.height; y += 1) {
+    const sy = Math.min(srcSize.height - 1, Math.floor(((y + 0.5) * srcSize.height) / dstSize.height));
+    const srcRow = sy * srcSize.width;
+    const dstRow = y * dstSize.width;
+    for (let x = 0; x < dstSize.width; x += 1) {
+      const sx = Math.min(srcSize.width - 1, Math.floor(((x + 0.5) * srcSize.width) / dstSize.width));
+      out[dstRow + x] = mask[srcRow + sx]!;
+    }
+  }
+  return out;
+}
+
+/**
+ * Projects a source-grid `PartAtlas` onto the post-reframe output grid so `post` layers and their
+ * measured checks resolve mattes in exact output coordinates rather than stale source coordinates.
+ */
+export function createReframedPartAtlas(
+  sourceAtlas: PartAtlas,
+  outputSize: Size,
+  reframeKind: ReframeSpec['kind'],
+  transform: GeneralImageFrameTransform | null,
+): PartAtlas {
+  const srcSize = sourceAtlas.workingSize;
+  const cached = new Map<string, Uint8Array | null>();
+  const canWarp =
+    reframeKind !== 'upscale'
+    && transform !== null
+    && transform.source.width === srcSize.width
+    && transform.source.height === srcSize.height
+    && transform.output.width === outputSize.width
+    && transform.output.height === outputSize.height;
+  const keyOf = (ref: PartRef) => ('part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`);
+
+  const reframed: PartAtlas = {
+    workingSize: Object.freeze({ width: outputSize.width, height: outputSize.height }),
+    nativeSize: Object.freeze({ width: outputSize.width, height: outputSize.height }),
+    getMask: (ref: PartRef) => {
+      if ('part' in ref && ref.part === 'whole-photo') {
+        return new Uint8Array(outputSize.width * outputSize.height).fill(255);
+      }
+      const key = keyOf(ref);
+      if (cached.has(key)) {
+        const hit = cached.get(key) ?? null;
+        return hit ? hit.slice() : null;
+      }
+      const srcMask = sourceAtlas.getMask(ref, 'working');
+      if (!srcMask || srcMask.length !== srcSize.width * srcSize.height) {
+        cached.set(key, null);
+        return null;
+      }
+      const mapped = canWarp
+        ? warpGeneralImageFrameMask(srcMask, transform!).mask
+        : resampleMaskNearest(srcMask, srcSize, outputSize);
+      cached.set(key, mapped);
+      return mapped.slice();
+    },
+    isReliable: (ref: PartRef) => ('part' in ref && ref.part === 'whole-photo') || sourceAtlas.isReliable(ref),
+    listPicks: () => sourceAtlas.listPicks(),
+    listParts: () => sourceAtlas.listParts(),
+  };
+  return Object.freeze(reframed);
 }
 
 /** Plans the retained frame metadata for `reframe` without running pixel resampling. */
@@ -826,11 +896,21 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     emitStepPartial('__reframe__', current);
   }
 
+  let effectivePostAtlas: PartAtlas | null = null;
   if (program.post.length > 0) {
-    const postAtlas = typeof input.postAtlas === 'function'
+    effectivePostAtlas = typeof input.postAtlas === 'function'
       ? input.postAtlas(current, target)
-      : input.postAtlas ?? atlas;
-    if (!(await runLayerList(program.post, 'post', postAtlas))) {
+      : input.postAtlas ?? (
+          program.reframe !== null
+            ? createReframedPartAtlas(
+                atlas,
+                { width: current.width, height: current.height },
+                program.reframe.kind,
+                reframeFrame?.transform ?? null,
+              )
+            : atlas
+        );
+    if (!(await runLayerList(program.post, 'post', effectivePostAtlas))) {
       return Object.freeze({
         raster: current,
         outputDigest: parentDigest,
@@ -843,6 +923,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         reframeFrame,
         preReframeRaster,
         postReframeRaster,
+        postAtlas: effectivePostAtlas,
         retainedPatches: Object.freeze(retainedPatches),
         retainedAdjustments: Object.freeze(retainedAdjustments),
         aborted: true,
@@ -862,6 +943,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     reframeFrame,
     preReframeRaster,
     postReframeRaster,
+    ...(effectivePostAtlas ? { postAtlas: effectivePostAtlas } : {}),
     retainedPatches: Object.freeze(retainedPatches),
     retainedAdjustments: Object.freeze(retainedAdjustments),
     aborted: false,
