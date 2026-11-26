@@ -23,10 +23,12 @@ import {
   describeConcreteFixForDoubt,
   describeLayerSourceKind,
   nextRepair as defaultNextRepair,
+  nextRepairWithContext,
   partitionProgramAroundLayer,
   recordLayerProgramAttempt,
   spliceLayerProgramRepair,
   tryParametricFollowupDiff,
+  type CompetitionAlternative,
 } from '@/lib/automation/generalImage/layerProgramRepair';
 import {
   computeLayerHash,
@@ -74,6 +76,7 @@ import type {
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
+  REFRAME_LAYER_ID,
   deriveChecks as defaultDeriveChecks,
   evaluateProgramMeasuredChecks,
   type ProgramMeasuredLayerInput,
@@ -769,13 +772,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const pointedQueries = new Set<string>();
   const competedLayerIds = new Set<string>();
   const competitionDefectBoxes = new Map<string, import('@/lib/automation/generalImage/layerProgramTypes').NormRect>();
+  const competitionAlternativesByLayer: Record<string, readonly CompetitionAlternative[]> = {};
   let lastRepairTargetDoubt: Doubt | null = null;
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
     : null;
   const enrichVerdictWithFixes = (raw: Verdict, currentProgram: LayerProgram): Verdict =>
     raw.state === 'look' || raw.doubts.length > 0
-      ? attachConcreteFixesToVerdict(raw, doubt => describeConcreteFixForDoubt(currentProgram, doubt, { imageServicesAllowed }))
+      ? attachConcreteFixesToVerdict(raw, doubt =>
+          describeConcreteFixForDoubt(currentProgram, doubt, {
+            imageServicesAllowed,
+            competitionAlternatives: competitionAlternativesByLayer,
+          }))
       : raw;
 
   // ── 3. Ground, render, and review ──────────────────────────────────────────
@@ -1045,6 +1053,30 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     } else if (competed.usedReviewer) {
                       competitionDefectBoxes.delete(layer.id);
                     }
+                    // Retain passing non-winning competition candidates in ranked order so review-driven repair
+                    // can escalate to a verified alternative Source at $0 before any model redo.
+                    const passingRunners = competed.candidates
+                      .filter(c => c.score.passedHardChecks && c.proposal.id !== competed.winner.proposal.id);
+                    if (passingRunners.length > 0) {
+                      const rankOrder = competed.rankDecision?.ranking ?? [];
+                      const ranked = [...passingRunners].sort((a, b) => {
+                        const ia = rankOrder.indexOf(a.proposal.label);
+                        const ib = rankOrder.indexOf(b.proposal.label);
+                        if (ia >= 0 && ib >= 0) return ia - ib;
+                        if (ia >= 0) return -1;
+                        if (ib >= 0) return 1;
+                        return b.score.compositeScore - a.score.compositeScore;
+                      });
+                      competitionAlternativesByLayer[layer.id] = Object.freeze(ranked.map(c => Object.freeze({
+                        candidateId: c.proposal.id,
+                        label: c.proposal.label,
+                        source: c.proposal.source,
+                        detail: c.proposal.detail,
+                        sourceKind: c.proposal.sourceKind,
+                        rationale: c.proposal.rationale,
+                        measuredScore: c.score.compositeScore,
+                      })));
+                    }
                     for (const refusedCand of competed.refused) {
                       const refusedKind = canonicalSourceRefusalKind(refusedCand.sourceKind);
                       refusedSources.add(refusedKind);
@@ -1299,9 +1331,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             repairSteps,
           });
         }
-        // Ensure custom deriveChecks overrides are respected if supplied.
+        // Ensure custom deriveChecks overrides are respected if supplied while preserving open reframe checks.
         const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
-        const openChecks = derivedLayerChecks.length > 0 ? measured.openChecks : [];
+        const openChecks = derivedLayerChecks.length > 0 || activeProgram.reframe !== null ? measured.openChecks : [];
 
         const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...grounding.doubts, ...measured.doubts]);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
@@ -1342,15 +1374,27 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           onPhase?.('reviewing', COPY.reviewingStatus);
           const preRaster = execution.preReframeRaster ?? execution.raster;
           const postRaster = execution.postReframeRaster;
-          const preLimit = postRaster && postMattes.length > 0 ? (mattes.length > 0 ? 2 : 0) : 4;
-          const preCrops = preLimit > 0 && (!execution.reframeFrame || mattes.length > 0)
-            ? rankCropsFn(workingSource, preRaster, mattes, preLimit)
+          const needsReframeCrops = execution.reframeFrame !== null;
+          const reserveReframeSlots = needsReframeCrops
+            ? (activeProgram.reframe?.kind === 'upscale' ? 2 : 1)
+            : 0;
+          const preBudget = postRaster && postMattes.length > 0
+            ? (mattes.length > 0 ? Math.max(1, 2 - Math.min(1, reserveReframeSlots)) : 0)
+            : Math.max(0, 4 - reserveReframeSlots);
+          const preCrops = preBudget > 0 && (!execution.reframeFrame || mattes.length > 0)
+            ? rankCropsFn(workingSource, preRaster, mattes, preBudget)
             : [];
-          const postCrops = postRaster && postMattes.length > 0
-            ? rankCropsFn(postRaster, execution.raster, postMattes, 4 - preCrops.length)
+          const postBudget = Math.max(0, 4 - preCrops.length - reserveReframeSlots);
+          const postCrops = postRaster && postMattes.length > 0 && postBudget > 0
+            ? rankCropsFn(postRaster, execution.raster, postMattes, postBudget)
                 .map(crop => Object.freeze({ ...crop, id: `post-${crop.id}` }))
             : [];
-          const crops = Object.freeze([...preCrops, ...postCrops]);
+          const remainingSlots = Math.max(0, 4 - preCrops.length - postCrops.length);
+          const reframeCrops = needsReframeCrops && remainingSlots > 0
+            ? rankCropsFn(workingSource, execution.raster, [], remainingSlots)
+                .map(crop => Object.freeze({ ...crop, id: `reframe-${crop.id}`, layerId: REFRAME_LAYER_ID }))
+            : [];
+          const crops = Object.freeze([...preCrops, ...postCrops, ...reframeCrops]);
           reviewCalls += 1;
           const reviewVerdict = await review(
             Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
@@ -1442,7 +1486,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
     // ── 4. Layer repair ────────────────────────────────────────────────────
     lastRepairTargetDoubt = gatingDoubt;
-    const step = nextRepairFn(program, gatingDoubt);
+    const step = input.nextRepair
+      ? nextRepairFn(program, gatingDoubt)
+      : nextRepairWithContext(program, gatingDoubt, {
+          competitionAlternatives: competitionAlternativesByLayer,
+        });
     if (step.kind === 'cannot-meet') {
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),

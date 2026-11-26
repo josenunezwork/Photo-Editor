@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import type { Doubt, LayerProgram } from './layerProgramTypes';
 import {
+  COMPETITION_ALT_RUNG_PREFIX,
   applyHostRepairStep,
   applyLayerProgramDiff,
+  classifyRepairRung,
   describeConcreteFixForDoubt,
   isLocalizedDoubtBox,
   nextRepair,
+  nextRepairWithContext,
   partitionProgramAroundLayer,
   recordLayerProgramAttempt,
+  resolveRepairActionForDoubt,
   spliceLayerProgramRepair,
   tryParametricFollowupDiff,
+  type CompetitionAlternative,
 } from './layerProgramRepair';
+import { REVIEW_PRIMITIVES } from './reviewContract';
 
 const baseProgram: LayerProgram = {
   programId: 'prog-1',
@@ -240,6 +246,130 @@ describe('layerProgramRepair', () => {
       expect(fallbackStep.action).toBe('touch-up-over');
       expect(fallbackStep.rung).toBe('host:touch-up-over:fallback');
       expect((fallbackStep.patch as { source?: unknown }).source).toEqual({ fill: 'match-ring' });
+    }
+  });
+
+  it('escalates to ranked competition alternatives at $0, skips no-op reframe-snap on upscale, and maps every gating doubt to a concrete rung naming unmet criteria', () => {
+    const recolorProg: LayerProgram = {
+      programId: 'prog-comp-alt',
+      sourceSha256: 'c'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-rec', say: 'Recolour the locker to slate blue.', layerId: 'l-rec' }],
+      queries: [],
+      pre: [{
+        id: 'l-rec',
+        kind: 'patch',
+        where: { pick: 1 },
+        protect: { part: 'hardware' },
+        source: { op: 'recolor-surface', params: { red: 86, green: 107, blue: 121, protectHardware: true, unmixEdges: false, featherPx: 1 } },
+        detail: 'none',
+      }],
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+    const alternatives: Readonly<Record<string, readonly CompetitionAlternative[]>> = {
+      'l-rec': [
+        {
+          candidateId: 'l-rec:rim-sharp',
+          label: 'B',
+          source: { op: 'recolor-surface', params: { red: 86, green: 107, blue: 121, protectHardware: true, unmixEdges: true, featherPx: 0 } },
+          detail: 'none',
+          sourceKind: 'op:recolor-surface',
+          rationale: 'Sharp rim unmixing to cut hardware/vent halos.',
+          measuredScore: 0.87,
+        },
+      ],
+    };
+
+    // 1. Broad surface doubt -> selects competition runner-up Source at $0 before any model redo.
+    const broadDoubt: Doubt = {
+      layerId: 'l-rec',
+      primitive: 'surface',
+      about: 'what',
+      box: null,
+      from: 'review',
+      gating: true,
+      note: 'Highlights along door frame seams clipped to white.',
+    };
+    const altAction = resolveRepairActionForDoubt(recolorProg, broadDoubt, {
+      competitionAlternatives: alternatives,
+    });
+    expect(altAction.category).toBe('competition-alternative');
+    expect(altAction.step.kind).toBe('host-step');
+    if (altAction.step.kind === 'host-step') {
+      expect(altAction.step.rung).toBe(`${COMPETITION_ALT_RUNG_PREFIX}l-rec:rim-sharp`);
+      expect((altAction.step.patch as { source?: { params?: { unmixEdges?: boolean } } }).source?.params?.unmixEdges).toBe(true);
+    }
+    expect(altAction.suggestedFix.onDevice).toBe(true);
+    expect(altAction.suggestedFix.label).toContain('competing');
+
+    // 2. `protected-detail` with `about: 'what'` expands protection ring first before switching source.
+    const hwDoubt: Doubt = {
+      layerId: 'l-rec',
+      primitive: 'protected-detail',
+      about: 'what',
+      box: { left: 4200, top: 4100, right: 5400, bottom: 5200 },
+      from: 'review',
+      gating: true,
+      note: 'Blue encroachment along the silver handle bezel.',
+    };
+    const hwStep = nextRepairWithContext(recolorProg, hwDoubt, { competitionAlternatives: alternatives });
+    expect(classifyRepairRung(hwStep)).toBe('matte-adjust');
+    expect(hwStep.kind === 'host-step' && hwStep.rung).toBe('host:adjust-matte:protect-ring');
+
+    // 3. Upscale reframe skips no-op `host:reframe-snap` and names the unmet criterion when exhausted.
+    const upscaleProg: LayerProgram = {
+      programId: 'prog-up',
+      sourceSha256: 'd'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-up', say: 'Upscale to 1000x1000 cleanly.', layerId: '__reframe__' }],
+      queries: [],
+      pre: [],
+      reframe: { kind: 'upscale', scale: 3, width: 1000, height: 1000 },
+      post: [],
+      attempts: [],
+    };
+    const blurDoubt: Doubt = {
+      layerId: '__reframe__',
+      primitive: 'surface',
+      about: 'what',
+      box: null,
+      from: 'review',
+      gating: true,
+      note: 'Vents and handles remain soft and blurry.',
+    };
+    const up1 = nextRepair(upscaleProg, blurDoubt);
+    expect(up1.kind).toBe('model-prompt');
+    expect(up1.kind === 'model-prompt' && up1.mode).toBe('repair-layer');
+    const exhaustedUp = recordLayerProgramAttempt(upscaleProg, {
+      attemptId: 'att-up',
+      layerId: '__reframe__',
+      rung: 'model:repair-layer',
+      sourceKind: 'reframe:upscale',
+      outcome: 'applied',
+    });
+    const up2 = resolveRepairActionForDoubt(exhaustedUp, blurDoubt);
+    expect(up2.category).toBe('cannot-meet');
+    expect(up2.step.kind).toBe('cannot-meet');
+    if (up2.step.kind === 'cannot-meet') {
+      expect(up2.step.reason).toContain('surface on __reframe__');
+      expect(up2.step.reason).toContain('soft and blurry');
+    }
+    expect(up2.suggestedFix.description).toContain('surface on __reframe__');
+
+    // 4. Every `(primitive x about)` gating doubt maps to a concrete rung & non-empty suggestedFix.
+    const abouts = ['where', 'what', 'intent'] as const;
+    for (const primitive of REVIEW_PRIMITIVES) {
+      for (const about of abouts) {
+        const res = resolveRepairActionForDoubt(
+          recolorProg,
+          { layerId: 'l-rec', primitive, about, box: { left: 1000, top: 1000, right: 2000, bottom: 2000 }, from: 'review', gating: true, note: `Issue on ${primitive}.` },
+          { competitionAlternatives: alternatives, imageServicesAllowed: false },
+        );
+        expect(res.suggestedFix.label.length).toBeGreaterThan(3);
+        expect(res.suggestedFix.rung.length).toBeGreaterThan(3);
+      }
     }
   });
 });

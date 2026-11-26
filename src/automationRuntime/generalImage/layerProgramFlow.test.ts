@@ -1125,4 +1125,118 @@ describe('runLayerProgramFlow', () => {
     }
     expect(propose).toHaveBeenCalledOnce();
   });
+
+  it('escalates a gating review doubt to the ranked competition runner-up Source at $0 and attaches reframe crops on upscale', async () => {
+    const width = 96;
+    const height = 80;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const v = (y % 8) < 4 ? 190 : 90;
+      for (let x = 0; x < width; x += 1) {
+        const o = (y * width + x) * 4;
+        data[o] = v;
+        data[o + 1] = v;
+        data[o + 2] = v;
+        data[o + 3] = 255;
+      }
+    }
+    const marked = paintBox({ width, height, data }, 40, 32, 50, 42, 220, 26, 28);
+    const atlas = makeAtlas(width, height, { badge: makeBoxMask(width, height, 40, 32, 50, 42) }, { 2: makeBoxMask(width, height, 40, 32, 50, 42) });
+    const rankSpy = vi.fn(async () => ({
+      winner: 'A' as const,
+      ranking: ['A' as const, 'B' as const],
+      reason: 'A picked first; B is donor runner-up.',
+      defectBox: null,
+    }));
+    const proposeSpy = vi.fn(async () => ({
+      kind: 'layer-program-plan' as const,
+      intent: [{ id: 'i-mark', say: 'Remove the red mark cleanly.', layerId: 'l-mark' }],
+      queries: [],
+      pre: [{ id: 'l-mark', kind: 'patch' as const, where: { pick: 2 }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+      reframe: null,
+      post: [],
+      summary: 'Remove red mark.',
+    }));
+    let reviewCall = 0;
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-comp-alt-repair',
+      sourceSha256: '2'.repeat(64),
+      workingSource: marked,
+      scene: { ...baseScene, working: { width, height }, native: { width, height }, inpaintDonorAvailable: true },
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      rankLayerCandidates: rankSpy,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => {
+        reviewCall += 1;
+        if (reviewCall === 1) {
+          return {
+            state: 'look',
+            doubts: [{
+              layerId: 'l-mark',
+              primitive: 'surface',
+              about: 'what',
+              box: null,
+              from: 'review',
+              gating: true,
+              note: 'Flat fill interrupts the striped texture.',
+            }],
+          };
+        }
+        return { state: 'clean', doubts: [] };
+      },
+      propose: proposeSpy,
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status === 'completed') {
+      expect(outcome.verdict.state).toBe('clean');
+      // Only 1 planner call (initial plan) — repair switched to runner-up competition Source at $0!
+      expect(outcome.modelCalls).toBe(1);
+      expect(outcome.repairSteps).toBe(1);
+      expect(outcome.program.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
+      expect(outcome.program.attempts.some(att => att.rung.startsWith('host:competition-alternative:'))).toBe(true);
+    }
+
+    // Verify upscale + post sharpen passes reframe cross-grid native crops to the reviewer.
+    let observedCropIds: string[] = [];
+    const upAtlas = makeAtlas(64, 64, { product: makeBoxMask(64, 64, 10, 10, 54, 54) }, { 1: makeBoxMask(64, 64, 10, 10, 54, 54) });
+    const striped64 = paintBox(makeSolidRaster(64, 64, 245, 245, 245), 10, 10, 54, 54, 60, 100, 160);
+    await runLayerProgramFlow({
+      programId: 'prog-upscale-crops',
+      sourceSha256: '3'.repeat(64),
+      workingSource: striped64,
+      scene: { ...baseScene, upscale: true },
+      atlas: upAtlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async (_overview, crops) => {
+        observedCropIds = crops.map(c => c.id);
+        return { state: 'clean', doubts: [] };
+      },
+      propose: async () => ({
+        kind: 'layer-program-plan' as const,
+        intent: [{ id: 'i-up', say: 'Upscale to 160x160.', layerId: 'reframe' }],
+        queries: [],
+        pre: [],
+        reframe: { kind: 'upscale' as const, scale: 2.5, width: 160, height: 160 },
+        post: [],
+        summary: 'Upscale photo.',
+      }),
+    });
+    expect(observedCropIds.some(id => id.startsWith('reframe-'))).toBe(true);
+  });
 });
