@@ -13,11 +13,6 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     qualified: 'c044a701ae5c130d55b9f8578a90b8c2d39e5cf400877856252a5cea9fc82c10',
     equivalent: '5687dac529cd0b731ab602c350afa71867e41b210fd4699051e19b28bf132a88',
   }],
-  ['scripts/catalogue/methodRun.ts', {
-    // Source lists bind collection journals. The opt-in role-program runner leaves ordinary directory runs and their journals intact.
-    qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
-    equivalent: '6aa461a73af8d4d04b0f232f017788bf1196ad07f2e6716ed52c304a20b07a90',
-  }],
   ['src/lib/export/pngWriter.ts', {
     // The writer comment names the raster finalizer. The encoded bytes are identical.
     qualified: '1fccd942b015f5488e27e3bd5349715b20425b85327b8ac91a2aed4d3130dc70',
@@ -27,10 +22,6 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     // The larger preview is opt-in for critic evidence. Local Look rendering uses the same pixel algorithms.
     qualified: 'f5a4f9433bf16be5700bf069be449ed0e9c6c74d249b2c7a053ad20681fd88e5',
     equivalent: '819949ce7f671fa9119ff4d27f941e724822a19e08b5e06afa3fc841b675570c',
-  }],
-  ['scripts/catalogue/methodWorker.ts', {
-    qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
-    equivalent: '65acad6cb3e123ac56a7314d2aff445dba73b3bf3b0808930b4fe8d245bc48e4',
   }],
   ['src/lib/automation/project/jobs/database.ts', {
     qualified: '5b3b1d59bae4409d38f90cf111d5af47d535b993f09542bb8816d5504d2df4cf',
@@ -58,9 +49,26 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
     equivalent: '364acb0965406d97bac08da6c273415d246d155e8bc4b00704c5b69bbed4a468',
   }],
   ['src/lib/automation/agent/creativePartner/assignmentValidation.ts', {
-    // The optional local Ask crop size leaves saved Look validation and pixel execution intact.
+    // Ask validates native plan input using the same fields that the saved graph parser validates.
     qualified: '8260d84c0bac0ccc81a9a130b2a5856a3fe0f0cfc7bb7d75fb7fdcc0b0c46ee8',
-    equivalent: '9c4dc848e63c7ea4ea82555f6bae25ccf75292db2589087fae9ac75db9545489',
+    equivalent: '561c17a24ad24308ecdfcce63180a9b0fa9b5ef6ee565eeb26f01667145e36b5',
+  }],
+  // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
+  ['src/lib/automation/generalImage/methodLocalRunner.ts', {
+    qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
+    equivalent: '3db2d97ca1af7d53a119e49b9172810f05536cdf66b77255f97f121f16bab34f',
+  }],
+  ['scripts/catalogue/localMethod.ts', {
+    qualified: '9302d7e6977854779cb2634e0fccddb8f76a93c63e7f6b1751829c399530af06',
+    equivalent: 'a4d9fd3295281953065ce00c0a6adb8d121c1ded12aef557ea5e796a436bc33f',
+  }],
+  ['scripts/catalogue/methodRun.ts', {
+    qualified: 'bc748a3f3d70f49b49a60349b87b8dc7869691761ec0b0526bc53b1ed11b7418',
+    equivalent: '609e2d077aa140c2bbb6179b67b3c5cfa329af4ef9a4fc288dd1a486d9504fee',
+  }],
+  ['scripts/catalogue/methodWorker.ts', {
+    qualified: 'ebef7b89dd1fc22d567fe783de0de985d2633a6856f89c819ff9480adfbc4629',
+    equivalent: '9d91925cde581a928b06c00345026db5c50034b0aed491986a244e90df694259',
   }],
   ['src/lib/marketplace/resample.ts', {
     // Area downsampling and framing resample are opt-in for on-device framing; saved Look tent resampling is unchanged.

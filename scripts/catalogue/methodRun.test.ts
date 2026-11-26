@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { unzipSync } from 'fflate';
+import jpeg from 'jpeg-js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { localMethodFixture, localMethodPixels } from '@/test/localMethodFixture';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -17,7 +18,7 @@ import { AUTOMATION_CORE_BUDGETS } from '@/lib/automation/core/budgets';
 import { digestCanonicalJson } from '@/lib/automation/core/digest';
 import { learnBrandMarks, serializeBrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
 import * as methodBrandMarksModule from '@/lib/automation/generalImage/methodBrandMarks';
-import { LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
+import { localMethodIdentity, LOCAL_METHOD_IMPLEMENTATION_DIGEST } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { SAM31_BACKEND, SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/localSamIdentity';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as capabilitySandbox from './capabilityNodeSandbox';
@@ -27,6 +28,7 @@ import * as layerProgramRunner from '@/lib/automation/generalImage/layerProgramR
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { executeMethodWork, methodWorkerCount } from './methodWorker';
 import { assertMethodDestination, runMethodFiles, runRoleProgramMethodFiles, verifyMethodOriginal, writeVerified } from './methodRun';
+import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 
 const roots: string[] = [];
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -90,6 +92,48 @@ it('preserves the saved-look PNG and editable project bytes when rendered throug
   expect(after.outputs.map(output => ({ name: output.name, sha256: output.sha256 })))
     .toEqual(before.outputs.map(output => ({ name: output.name, sha256: output.sha256 })));
   expect(after.outputs).toHaveLength(2);
+});
+
+it('binds supplied mattes to upright JPEG pixels for both swapped and unchanged dimensions', async () => {
+  const fixture = await setup();
+  const { width, height } = fixture.source;
+  const rgba = new Uint8Array(width * height * 4).fill(255);
+  const matte = new Uint8Array(rgba.length);
+  for (let y = 28; y < 119; y++) {
+    for (let x = 31; x < 107; x++) {
+      const offset = (y * width + x) * 4;
+      rgba.set([x < 70 ? 55 : 125, 75, 110, 255], offset);
+      matte[offset + 3] = 255;
+    }
+  }
+  const compressed = jpeg.encode({ width, height, data: rgba }, 98).data;
+  const mattes = join(fixture.root, 'mattes');
+  await mkdir(mattes);
+  const sources: string[] = [];
+  for (const orientation of [3, 6]) {
+    const exif = Buffer.from('ffe100224578696600004d4d002a00000008000101120003000000010000000000000000', 'hex');
+    exif.writeUInt16BE(orientation, 28);
+    const oriented = Buffer.concat([compressed.subarray(0, 2), exif, compressed.subarray(2)]);
+    const decoded = await decodeSourceSrgb(oriented);
+    if (!decoded.ok) throw new Error(decoded.reason);
+    expect(decoded.source.orientation).toBe(orientation);
+    const upright = decoded.source;
+    const uprightMatte = applyOrientation(matte, width, height, orientation);
+    const mattePng = encodeRgba8Png({ ...uprightMatte, data: uprightMatte.rgba });
+    const reference = encodeRgba8Png({ width: upright.width, height: upright.height, data: upright.rgba });
+    for (const [name, bytes] of [[`camera-${orientation}.jpg`, oriented], [`upright-${orientation}.png`, reference]] as const) {
+      await writeFile(join(fixture.input, name), bytes);
+      await writeFile(join(mattes, `${hash(bytes)}.png`), mattePng);
+      sources.push(name);
+    }
+  }
+  const result = await runRoleProgramMethodFiles({ ...fixture, sources, mattes, brandMarks: 'off' });
+  expect(result?.failedInputs).toEqual([]);
+  expect(result?.photos).toHaveLength(4);
+  for (const orientation of [3, 6]) {
+    expect(await readFile(join(fixture.out, `camera-${orientation}-result.png`)))
+      .toEqual(await readFile(join(fixture.out, `upright-${orientation}-result.png`)));
+  }
 });
 it('reports a work result only after its verified outputs and journal row exist', async () => {
   const fixture = await setup();
@@ -1055,6 +1099,16 @@ it('round-trips asymmetric replacement-logo insets (insetX, insetY) through the 
     const saved = row.outputs.find(output => output.path.endsWith('-result.png'))!;
     expect(await readFile(join(explicitOut, flatName))).toEqual(await readFile(join(out, saved.path)));
   }
+  const heldLook = { ...method, artifact: { ...method.artifact,
+    targetProfile: { ...method.artifact.targetProfile, width: 119, height: 119 },
+    checks: [...method.artifact.checks, { ...await localMethodIdentity('subject-fill'), scope: 'subject', unit: 'fraction', required: true, tolerance: 0 }],
+  } };
+  const heldOut = join(root, 'held-explicit');
+  const held = await runRoleProgramMethodFiles({ method: heldLook, input, out: heldOut, brandMarks: 'auto' });
+  expect(held?.photos).toHaveLength(0);
+  expect(held?.failedInputs).toHaveLength(3);
+  expect(held?.failedInputs.every(row => row.reason.includes('subject-fill'))).toBe(true);
+  expect(await readdir(heldOut)).toEqual(['set-summary.json']);
 });
 
 // The parity check starts separate sandboxes for serial, parallel, and resumed runs.

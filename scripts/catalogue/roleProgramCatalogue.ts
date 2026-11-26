@@ -19,7 +19,8 @@ import type {
   RoleProgramParameters,
   RoleProgramRuntimeTier,
 } from '@/lib/automation/generalImage/roleProgramTypes';
-import { encodePngBytes, readImageRgba } from '../engine-eval/imageIo';
+import { encodePngBytes } from '../engine-eval/imageIo';
+import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
 import { readRegularMethodFile } from './methodFileIO';
 import { resolveCatalogueSubject } from './localMethod';
 import { inside } from './storage';
@@ -63,26 +64,38 @@ export async function runRoleProgramCatalogueFiles(
   const failedInputs: RunRoleProgramFilesResult['failedInputs'][number][] = [];
   const names = input.photoPaths.map(path => basename(path).replace(/\.[^.]+$/, ''));
   if (new Set(names.map(name => name.toLowerCase())).size !== names.length) throw new Error('Catalogue output names would collide.');
-  for (const filePath of input.photoPaths) {
-    input.signal?.throwIfAborted();
-    const abs = resolve(filePath);
-    const photoId = basename(abs);
-    try {
-      const rawBytes = await readRegularMethodFile(abs, 128 * 1024 ** 2);
-      const sourceSha256 = createHash('sha256').update(rawBytes).digest('hex');
-      const source = await readImageRgba(abs, sourceSha256);
-      const subject = input.matteDirectory && input.matteMethod
-        ? await resolveCatalogueSubject(input.matteMethod, { width: source.width, height: source.height, rgba: source.data },
-          sourceSha256, { matteDirectory: input.matteDirectory })
-        : null;
-      if (subject?.evidence.refusalReason) {
-        failedInputs.push({ photo: photoId, reason: subject.evidence.refusalReason });
-        continue;
+  let decoder: Promise<BrowserColorDecoder> | undefined;
+  try {
+    for (const filePath of input.photoPaths) {
+      input.signal?.throwIfAborted();
+      const abs = resolve(filePath);
+      const photoId = basename(abs);
+      try {
+        const rawBytes = await readRegularMethodFile(abs, 128 * 1024 ** 2);
+        const sourceSha256 = createHash('sha256').update(rawBytes).digest('hex');
+        const decoded = await decodeSourceSrgb(rawBytes, () => decoder ??= startBrowserColorDecoder());
+        if (!decoded.ok) {
+          failedInputs.push({ photo: photoId, reason: decoded.reason });
+          continue;
+        }
+        const { width, height, rgba } = decoded.source;
+        const subject = input.matteDirectory && input.matteMethod
+          ? await resolveCatalogueSubject(input.matteMethod, { width, height, rgba },
+            sourceSha256, { matteDirectory: input.matteDirectory })
+          : null;
+        if (subject?.evidence.refusalReason) {
+          failedInputs.push({ photo: photoId, reason: subject.evidence.refusalReason });
+          continue;
+        }
+        photos.push({ photoId, source: { width, height, data: rgba }, sourceSha256,
+          ...(subject?.evidence.alpha ? { subjectMask: subject.evidence.alpha } : {}) });
+      } catch {
+        failedInputs.push({ photo: photoId, reason: 'source-could-not-be-decoded' });
       }
-      photos.push({ photoId, source, sourceSha256, ...(subject?.evidence.alpha ? { subjectMask: subject.evidence.alpha } : {}) });
-    } catch {
-      failedInputs.push({ photo: photoId, reason: 'source-could-not-be-decoded' });
     }
+  } finally {
+    // Failed decoder startup is already reflected in the affected inputs.
+    await (await decoder?.catch(() => undefined))?.close();
   }
 
   const ports = input.ports ?? createFallbackCataloguePorts(input.tier ?? 'browser-only');

@@ -576,7 +576,7 @@ async function runAdmittedRoleProgramMethodFiles(
       options.signal?.throwIfAborted();
       const captured = result?.captured;
       const output = row.outputs.find(item => item.path.endsWith('-result.png') && item.verified);
-      if (!captured || !output || !row.sourceSha256 || !row.originalUnchanged) {
+      if (row.status !== 'written' || !captured || !output || !row.sourceSha256 || !row.originalUnchanged) {
         failedInputs.push({ photo: row.source, reason: row.failures.join('; ') || 'source-could-not-be-decoded' });
         return;
       }
@@ -594,7 +594,7 @@ async function runAdmittedRoleProgramMethodFiles(
       const doubts = row.failures.map((failure, index) => ({ layerId: `method-check-${index}`, primitive: 'intent' as const,
         about: 'intent' as const, box: null, from: 'measured' as const, gating: true, note: failure }));
       photos.push({ photoId: row.source, sourceSha256: row.sourceSha256, outputSha256: await sha256Bytes(captured.raster.data),
-        verdict: { state: row.status === 'written' ? 'clean' : 'partial', doubts },
+        verdict: { state: 'clean', doubts },
         measurement, degradations: [], outlier: null, tokensUsed: 0, providerCalls: 0 });
       staged.set(row.source, { path: output.path, sha256: output.sha256 });
       if (mode === 'full') fullPhotos.set(row.source, { program: captured.program, raster: captured.raster });
