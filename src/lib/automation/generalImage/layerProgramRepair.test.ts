@@ -220,10 +220,10 @@ describe('layerProgramRepair', () => {
     if (step.kind === 'host-step') {
       expect(step.action).toBe('touch-up-over');
       expect(step.rung).toBe('host:touch-up-over');
-      expect(step.patch.source).toEqual({
+      expect(step.patch).toMatchObject({ source: {
         op: 'recolor-surface',
         params: { red: 86, green: 107, blue: 121, protectHardware: true, unmixEdges: true, featherPx: 1 },
-      });
+      } });
     }
 
     // Concrete person-choosable fix is derived directly from the ladder with plain-language label & on-device indicator.

@@ -42,7 +42,7 @@ for (const photoPath of paths) {
   const name = basename(path).replace(/\.[^.]+$/, '');
   for (const kind of MATTE_EDGE_CASES) {
     const sample = forgeMatteEdge(photo, path, kind);
-    const before = await sample.execute(true);
+    const before = timing ? null : await sample.execute(true);
     const start = performance.now();
     const after = await sample.execute();
     const elapsed = performance.now() - start;
@@ -52,13 +52,13 @@ for (const photoPath of paths) {
       photo: name,
       dimensions: `${photo.width}×${photo.height}`,
       kind,
-      before: sample.imageBandError(before.raster),
+      before: before ? sample.imageBandError(before.raster) : undefined,
       after: sample.imageBandError(after.raster),
-      holesBefore: sample.imageBandError(before.raster, sample.interiorBand),
+      holesBefore: before ? sample.imageBandError(before.raster, sample.interiorBand) : undefined,
       holesAfter: sample.imageBandError(after.raster, sample.interiorBand),
       milliseconds: elapsed,
     });
-    if (!timing) {
+    if (before) {
       const outputDir = join(output, name, kind);
       mkdirSync(outputDir, { recursive: true });
       writePng(join(outputDir, 'before.png'), before.raster);
