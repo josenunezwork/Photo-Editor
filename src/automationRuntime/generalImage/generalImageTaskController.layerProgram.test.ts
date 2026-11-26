@@ -196,7 +196,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     controller.dispose();
   });
 
-  it('pauses on ambiguous grounding and resumes cleanly when the person answers with a pick', async () => {
+  it('pauses on ambiguous grounding without photo sharing and resumes cleanly when the person answers with a pick', async () => {
     const source = makeSourceAsset(64, 64);
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
     const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, {
@@ -261,7 +261,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
       assets: [source],
       binding: { documentId: 'doc-1', revision: 1, generation: 1 },
       sourceKey: 'src-key-1',
-      sharePreviews: true,
+      sharePreviews: false,
       maxImageCostMicros: 0,
       maxModelCostMicros: 400_000,
     });

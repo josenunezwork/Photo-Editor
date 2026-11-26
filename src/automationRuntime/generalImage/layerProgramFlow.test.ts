@@ -384,7 +384,7 @@ describe('runLayerProgramFlow', () => {
     expect(observedErrors[2]!).toBe(0);
   });
 
-  it('pauses interactive Ask for ambiguous grounding and batches a numbered grounding choice in review when unattended', async () => {
+  it('offers a person a choice without photo sharing and batches a numbered grounding choice with sharing', async () => {
     const source = makeSolidRaster(64, 64, 240, 240, 240);
     const atlas = makeAtlas(64, 64, {
       subject: makeBoxMask(64, 64, 8, 8, 36, 44),
@@ -403,7 +403,7 @@ describe('runLayerProgramFlow', () => {
       summary: 'Remove the sticker.',
     };
 
-    // Interactive mode pauses with a grounding question.
+    // Interactive mode can get a pick from the person without sending the photo.
     const interactive = await runLayerProgramFlow({
       programId: 'prog-amb-1',
       sourceSha256: 'e'.repeat(64),
@@ -411,7 +411,7 @@ describe('runLayerProgramFlow', () => {
       scene: baseScene,
       atlas,
       pace: 'until-accepted',
-      sharePreviews: true,
+      sharePreviews: false,
       imageServicesAllowed: false,
       steerEpoch: 0,
       isSteerEpochCurrent: () => true,
@@ -497,7 +497,7 @@ describe('runLayerProgramFlow', () => {
     const execute = vi.fn(runSource);
     const result = await runLayerProgramFlow({
       programId: 'unresolved', sourceSha256: 'a'.repeat(64), workingSource: source, scene: baseScene,
-      atlas, pace: 'until-complete', sharePreviews, imageServicesAllowed: false,
+      atlas, pace: sharePreviews ? 'until-accepted' : 'until-complete', sharePreviews, imageServicesAllowed: false,
       steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal, propose,
       groundQuery: entry => ({
         kind: 'ambiguous', id: entry.id, query: entry.query, noun: 'sticker', reason: 'More than one sticker matches this edit.',

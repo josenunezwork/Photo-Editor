@@ -835,7 +835,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const groundHalted = checkLive(program);
       if (groundHalted) return groundHalted;
 
-      if (queryGrounding.ambiguous && pace !== 'until-complete') {
+      if (queryGrounding.ambiguous && !sharePreviews && pace !== 'until-complete') {
         const formatted = formatGroundingQuestion(queryGrounding.ambiguous);
         return Object.freeze({
           status: 'needs-input' as const,
