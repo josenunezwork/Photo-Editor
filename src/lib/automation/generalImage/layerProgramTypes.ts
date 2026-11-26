@@ -214,28 +214,12 @@ export interface ReviewGroundingQuestion {
   readonly queryId: PartId;
   readonly layerId: string;
   readonly noun: string;
-  readonly reason: string;
-  readonly currentPick: number | null;
-  readonly candidates: readonly Readonly<{
-    pick: number;
-    label: string;
-    box: NormRect;
-    grid?: Readonly<{ row: number; col: number; rows: number; cols: number }>;
-  }>[];
+  readonly candidates: readonly Readonly<{ pick: number; label: string; box: NormRect }>[];
 }
 
-/** Reviewer/planner confirmation reply for one batched numbered-overlay grounding question. */
 export interface ReviewGroundingPick {
   readonly queryId: PartId;
   readonly selectedPick: number | null;
-  readonly confirmed: boolean;
-  readonly reason?: string;
-}
-
-/** Optional batched grounding confirmation payload carried on an existing Review turn. */
-export interface ReviewGroundingBatch {
-  readonly questions: readonly ReviewGroundingQuestion[];
-  readonly overlayCandidates: readonly Readonly<{ pick: number; label: string; box: NormRect }>[];
 }
 
 export interface Verdict {
@@ -273,8 +257,6 @@ export interface PartAtlasPartMeta {
   readonly box: NormRect;
   readonly coverage: number;
   readonly dominantRgb: Rgb;
-  readonly meanLuma: number;
-  readonly isNeutral: boolean;
   readonly reliable: boolean;
   readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
 }
@@ -282,36 +264,20 @@ export interface PartAtlasPartMeta {
 /** Stated request/layer context checked inside `resolveMatte` during grounding confirmation. */
 export interface MatteGroundingContext {
   readonly intent?: string;
-  readonly queryNoun?: string;
-  readonly queryCount?: 'one' | 'all';
-  readonly layerId?: string;
-  readonly near?: NormRect;
+  readonly goal?: string;
+  readonly confirmedQuery?: boolean;
 }
 
-/** Candidate part surfaced when grounding resolves to multiple plausible parts or disagrees with attributes. */
 export interface GroundingCandidate {
   readonly pick?: number;
   readonly partId: PartId;
   readonly label: string;
   readonly box: NormRect;
-  readonly score: number;
-  readonly grid?: Readonly<{ gridId: string; row: number; col: number; rows: number; cols: number }>;
-  readonly dominantRgb?: Rgb;
-  readonly coverage?: number;
 }
 
-export type MatteGroundingStatus = 'confirmed' | 'resolved-on-device' | 'ambiguous' | 'mismatch';
-
-/** Result of the grounding confirmation step inside `resolveMatte`. */
-export interface MatteGroundingConfirmation {
-  readonly status: MatteGroundingStatus;
-  readonly reason: string;
-  readonly checkedAttributes: readonly string[];
-  readonly disagreements: readonly string[];
-  readonly candidates: readonly GroundingCandidate[];
-  readonly resolvedRef?: PartRef;
-  readonly onDevice: boolean;
-}
+export type MatteGroundingConfirmation =
+  | { readonly status: 'resolved-on-device'; readonly resolvedRef: PartRef; readonly reason: string; readonly candidates: readonly GroundingCandidate[] }
+  | { readonly status: 'ambiguous' | 'mismatch'; readonly reason: string; readonly candidates: readonly GroundingCandidate[] };
 
 /** Grid resolution requested when materialising a `MatteExpr`. */
 export type MatteGrid = 'working' | 'native-roi';
@@ -412,7 +378,7 @@ export type HostStep = Readonly<{
 export type ModelPrompt = Readonly<{
   kind: 'model-prompt';
   layerId: string;
-  mode: 'point' | 'repair-layer' | 'generative-source';
+  mode: 'repair-layer' | 'generative-source';
   doubt: Doubt;
   rung: string;
 }>;
@@ -529,7 +495,7 @@ export type ReviewDraftFn = (
   overview: ReviewOverview,
   crops: readonly CropPair[],
   intent: readonly LayerIntent[],
-  grounding?: ReviewGroundingBatch,
+  grounding?: readonly ReviewGroundingQuestion[],
 ) => Promise<Verdict>;
 
 /** Candidate letter assigned to each tile in a single-call competition contact sheet. */

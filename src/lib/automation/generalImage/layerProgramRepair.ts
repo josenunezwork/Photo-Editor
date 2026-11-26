@@ -505,16 +505,6 @@ export function nextRepairWithContext(
     }
     const compAltWhere = tryCompetitionAltStep();
     if (compAltWhere) return compAltWhere;
-    const usesQueryPart = 'part' in layer.where && program.queries.some(q => q.id === (layer.where as { part: string }).part);
-    if (usesQueryPart && !tried.has('model:point')) {
-      return Object.freeze({
-        kind: 'model-prompt' as const,
-        layerId: layer.id,
-        mode: 'point' as const,
-        doubt,
-        rung: 'model:point',
-      });
-    }
     if (!tried.has('model:repair-layer')) {
       return Object.freeze({
         kind: 'model-prompt' as const,

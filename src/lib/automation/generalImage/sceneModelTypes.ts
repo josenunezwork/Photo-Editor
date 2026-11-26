@@ -274,9 +274,9 @@ export interface PartGroundingContext {
 
 /** Outcome of grounding one `LayerProgram` `PartQuery` on the device or paired local worker. */
 export type PartGroundingResult =
-  | Readonly<{ status: 'resolved'; parts: readonly ScenePart[]; decidedOnDevice?: boolean; checkedAttributes?: readonly string[] }>
-  | Readonly<{ status: 'ambiguous'; candidates: readonly ScenePart[]; reason: string; disagreements?: readonly string[] }>
-  | Readonly<{ status: 'missing'; reason: string; disagreements?: readonly string[] }>;
+  | Readonly<{ status: 'resolved'; parts: readonly ScenePart[] }>
+  | Readonly<{ status: 'ambiguous'; candidates: readonly ScenePart[]; reason: string }>
+  | Readonly<{ status: 'missing'; reason: string }>;
 
 export interface ScenePixelOwnershipMap {
   readonly width: number;
