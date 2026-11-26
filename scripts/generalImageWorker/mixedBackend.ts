@@ -33,7 +33,6 @@ export function createGeneralImageMixedBackend(options: Readonly<{
       const imageProviderRefusal = options.providerRefusal?.(imageService?.provider);
       return { ...plannerStatus, ...(reference&&imageService&&reference.executionRevision===imageService.executionRevision?{originalReference:reference}:{}), ...(status.collectionSelection ? { collectionSelection: { ...status.collectionSelection, ready: status.collectionSelection.ready && typeof options.planner.selectRepresentative === 'function' } } : {}), imageService, ...(imageProviderRefusal ? { imageProviderRefusal } : {}) };
     },
-    ...(options.planner.selectImageVariant ? { selectImageVariant: (request, signal, deadlineAt) => options.planner.selectImageVariant!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'selectImageVariant'> : {}),
     ...(options.planner.selectRepresentative ? { selectRepresentative: (request, signal) => options.planner.selectRepresentative!(request, signal) } satisfies Pick<GeneralImageWorkerBackend, 'selectRepresentative'> : {}),
     ...(options.planner.proposeCollectionRepair ? { proposeCollectionRepair: (request, signal, deadlineAt) => options.planner.proposeCollectionRepair!(request, signal, deadlineAt) } satisfies Pick<GeneralImageWorkerBackend, 'proposeCollectionRepair'> : {}),
     propose: (request, signal, deadlineAt) => options.planner.propose(request, signal, deadlineAt),

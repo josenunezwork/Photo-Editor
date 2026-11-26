@@ -2,8 +2,7 @@ import { createGeneralImageReplayService, REPLAY_ENGINE_ID } from './replayServi
 import { candidateFixtureService } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
-import { parseGeneralImageModelTurnResult, parseGeneralImageWorkerStatus } from '@/lib/automation/generalImage/protocol';
-import { parseGeneralImageImageVariantOutcome, parseGeneralImageImageVariantsResult } from '@/lib/automation/generalImage/imageVariantProtocol';
+import { parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageWorkerStatus } from '@/lib/automation/generalImage/protocol';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
 /** Exercises the replay HTTP peer on its own port; saved settings and real providers are never loaded. */
@@ -48,26 +47,17 @@ export async function runEngineSmoke(): Promise<void> {
     const turn = parseGeneralImageModelTurnResult(await json('turn', token, planner));
     if (turn?.proposal.kind !== 'image-edit' || turn.receipt?.taskId !== planner.taskId) throw new Error();
     await json('edit-scope/whole-photo', token, { version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, turnId: 0 });
-    const variants = {
-      version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0, requestId: 'smoke-request', humanSelection: true, source, mask: null,
-      variants: Array.from({ length: 3 }, () => ({ prompt: 'Warm it', explanation: 'Smoke replay' })), imageService: candidateFixtureService,
-      maxCostMicrosPerCall: 100_000, reviewCeilingMicros: 210_000, selectorCeilingMicros: 21_000,
+    const imageEdit = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0,
+      source, mask: null, prompt: 'Warm it', imageService: candidateFixtureService, maxCostMicros: 100_000,
     };
     stage = 'result delivery';
-    const response = await call('image-variants', token, variants);
-    if (!response.ok || response.headers.get('content-type') !== 'application/x-ndjson') throw new Error();
-    const lines = (await response.text()).trim().split('\n').map(line => JSON.parse(line) as { outcome?: unknown; result?: unknown });
-    const result = parseGeneralImageImageVariantsResult(lines.at(-1)?.result);
-    if (lines.length !== 4 || !result || result.taskId !== planner.taskId || result.requestId !== variants.requestId || result.outcomes.length !== 3) throw new Error();
-    for (let index = 0; index < 3; index++) {
-      const streamed = parseGeneralImageImageVariantOutcome(lines[index]?.outcome), final = result.outcomes[index];
-      if (streamed?.kind !== 'candidate' || final?.kind !== 'candidate' || JSON.stringify(streamed) !== JSON.stringify(final)) throw new Error();
-      const pixels = decodeGeneralImagePixels(final.result.pixels);
-      if (!pixels || pixels[0] !== 10 + (index + 1) * 25 || pixels[1] !== 20 || pixels[2] !== 30 || pixels[3] !== 255) throw new Error();
-    }
+    const result = parseGeneralImageServiceResult(await json('image-edit', token, imageEdit));
+    const pixels = result && decodeGeneralImagePixels(result.pixels);
+    if (!pixels || pixels[0] !== 35 || pixels[1] !== 20 || pixels[2] !== 30 || pixels[3] !== 255) throw new Error();
     stage = 'cancellation';
     const cancelled = await json('cancel', token, { taskId: planner.taskId }) as { cancelled?: unknown };
-    if (cancelled.cancelled !== true || (await call('image-variants', token, variants)).status !== 409) throw new Error();
+    if (cancelled.cancelled !== true || (await call('image-edit', token, imageEdit)).status !== 409) throw new Error();
     stage = 'reconnection';
     const next = await connect();
     if (next === token || parseGeneralImageWorkerStatus(await json('status', next))?.workerId !== REPLAY_ENGINE_ID) throw new Error();

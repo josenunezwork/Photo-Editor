@@ -39,7 +39,6 @@ import { parseGeneralImagePairing } from './discovery';
 import { readGeneralImageWorkerStatus } from './statusDiscovery';
 export { parseGeneralImagePairing } from './discovery';
 import { GeneralImageAllowanceMismatchError, GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
-import { parseGeneralImageImageVariantOutcome, parseGeneralImageImageVariantsRequest, parseGeneralImageImageVariantsResult, parseGeneralImageImageVariantsSelectRequest, parseGeneralImageImageVariantsSelectResult, parseGeneralImageImageVariantsFinishRequest, parseGeneralImageImageVariantsFinishResult, parseGeneralImageImageVariantsRevokeRequest, parseGeneralImageImageVariantsRevokeResult } from './imageVariantProtocol';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
 import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from './pixelDigest';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
@@ -55,8 +54,8 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
-import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageRegionChainRequest, parseGeneralImageRegionChainResult, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImagePartialPreview, parseGeneralImageRegionRequest, parseGeneralImageRegionResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
-import { GENERAL_IMAGE_PROTOCOL, GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT, GENERAL_IMAGE_REGION_CHAIN_FEATURE, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
+import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 import { SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -527,7 +526,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     // Only a worker whose status advertised the local critic is sent its feature: an older worker matches image-edit features exactly.
     status: async signal => { const status = await readGeneralImageWorkerStatus(statusRequest(signal), signal); localCriticAdvertised = status.localCritic?.ready === true; return status; },
     async activateWorkingInput(input, signal) { const sent = sendable(parseGeneralImageWorkingActivationRequest(input)); const result = admitted(parseGeneralImageWorkingActivation(await request('working-input/activate', sent, signal))); for (const key of Object.keys(sent) as (keyof typeof sent)[]) { if (JSON.stringify(sent[key]) !== JSON.stringify(result[key])) throw new Error('The image worker returned an invalid activation.'); } return result; },
-    async propose({ regionChainMaxSteps, regionChainExperiment, ...input }, signal) {
+    async propose(input, signal) {
       let sent: typeof input;
       try { sent = input.actionAdmission !== undefined || input.operationScene !== undefined || input.layerProgram !== undefined || input.imageVariants !== undefined || input.modelCallCapacity !== undefined || input.originalReference !== undefined || input.originalReferenceAdmission !== undefined || input.originalReferenceEligible !== undefined || input.currentRegionInput !== undefined || input.localRepairInput !== undefined || input.repairReviewVersion !== undefined || input.repairInput !== undefined || input.qualityEvidence !== undefined || input.browserGeometry !== undefined ? sendable(parseGeneralImageModelRequest(input)) : input; } catch { throw new GeneralImageUnsentModelRequestError(); }
       try {
@@ -536,8 +535,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       } catch { throw new GeneralImageUnsentModelRequestError(); }
       let wire: unknown;
       try {
-        wire = await request(regionChainMaxSteps ? `turn?features=${GENERAL_IMAGE_REGION_CHAIN_FEATURE}` : 'turn', sent, signal,
-          undefined, undefined, regionChainExperiment ? GENERAL_IMAGE_REGION_CHAIN_EXPERIMENT : undefined);
+        wire = await request('turn', sent, signal);
       }
       catch (error) { if (error instanceof SyntaxError) throw new GeneralImageModelTurnError('invalid-model-receipt'); throw error; }
       const result = parseGeneralImageModelTurnResult(wire, sent.methodPreparedReference, sent.methodSupportSet);
@@ -546,8 +544,10 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
         resolveGeneralImageTypedFamilyAllowlist(sent.operationScene?.enabledTypedFamilies))) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt);
       if (!generalImageLayerProgramReplyAllowed(result.proposal, sent.layerProgram, sent.imageServicesAllowed)) throw new GeneralImageModelTurnError('invalid-proposal', result.receipt);
       const proposedChain = result.proposal.kind === 'chain' ? result.proposal : result.proposal.kind === 'plan' && result.proposal.initialAction?.kind === 'chain' ? result.proposal.initialAction : null;
-      if (proposedChain && !generalImageRegionChainProposalAllowed({ ...sent, regionChainMaxSteps, regionChainExperiment }, proposedChain)) throw new GeneralImageModelTurnError('invalid-model-receipt');
-      if (result.proposal.kind === 'image-edit-variants' && (sent.role !== 'planner' || !sent.imageVariants || result.proposal.variants.length > sent.imageVariants.maxVariantsNow || result.proposal.maskAssetId !== (sent.assets.find(asset => asset.role === 'mask')?.id ?? null))) throw new GeneralImageModelTurnError('invalid-model-receipt');
+      if (proposedChain || result.proposal.kind === 'region' || result.proposal.kind === 'image-edit-variants'
+        || result.proposal.kind === 'plan' && result.proposal.initialAction?.kind === 'region') {
+        throw new GeneralImageModelTurnError('invalid-model-receipt');
+      }
       if (result.proposal.kind === 'critique') {
         const evidence = result.proposal.qualityEvidence;
         if (evidence ? !sent.qualityEvidence || !validateGeneralImageQualityEvidence(evidence, sent.qualityEvidence, sent.requirements) : sent.qualityEvidence !== undefined) throw new GeneralImageModelTurnError('invalid-model-receipt');
@@ -570,65 +570,6 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const sent = sendable(parseGeneralImageSceneSamRequest(input));
       return admitted(parseGeneralImageSceneSamResult(await request('sam/scene-query', sent, signal)));
     },
-    async imageVariants(input, signal, onOutcome, onPartial) {
-      const sent = sendable(parseGeneralImageImageVariantsRequest(input));
-      const sourceDigest = await digestGeneralImagePixels(sent.source);
-      const maskDigest = sent.mask ? await digestGeneralImagePixels(sent.mask) : null;
-      signal.throwIfAborted();
-      const fitsImageCeiling = (arm: import('./imageVariantTypes').GeneralImageImageVariantOutcome) => arm.receipt.reservedMicros <= sent.maxCostMicrosPerCall
-        && (arm.receipt.reservedMicros === sent.maxCostMicrosPerCall || arm.kind === 'candidate' && arm.result.costStatus === 'upper-bound' && arm.result.chargedMicros === arm.receipt.reservedMicros);
-      let nextPartialIndex = 0;
-      let outcomeSeen = false;
-      const result = admitted(parseGeneralImageImageVariantsResult(await request('image-variants', sent, signal, LONG_REQUEST_TIMEOUT_MS, async value => {
-        const partialEvent = readExactDataRecord(value, { required: ['partial'] });
-        if (partialEvent) {
-          if (!sent.humanSelection || outcomeSeen) throw new Error('Invalid candidate stream.');
-          const partial = admitted(parseGeneralImagePartialPreview(partialEvent.partial, { width: sent.source.width, height: sent.source.height }));
-          if (partial.index < nextPartialIndex || partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) throw new Error('Invalid candidate stream.');
-          nextPartialIndex = partial.index + 1;
-          signal.throwIfAborted();
-          onPartial?.(partial);
-          return;
-        }
-        const event = readExactDataRecord(value, { required: ['outcome'] });
-        const arm = admitted(parseGeneralImageImageVariantOutcome(event?.outcome));
-        if (!sent.humanSelection || arm.receipt.taskId !== sent.taskId || arm.receipt.intentEpoch !== sent.intentEpoch || arm.receipt.ordinal >= sent.variants.length || !fitsImageCeiling(arm)) throw new Error('Invalid candidate stream.');
-        if (arm.kind === 'candidate' && (arm.result.workingOutput?.sourceSha256 !== sourceDigest || arm.result.workingOutput.protectionMaskSha256 !== maskDigest || arm.result.workingOutput.effectiveMaskSha256 !== maskDigest || await digestGeneralImagePixels(arm.result.pixels) !== arm.result.workingOutput.candidatePixelDigest)) throw new Error('Invalid streamed pixels.');
-        outcomeSeen = true;
-        signal.throwIfAborted();
-        await onOutcome?.(arm);
-      })));
-      signal.throwIfAborted();
-      if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.requestId !== sent.requestId || result.outcomes.length !== sent.variants.length || result.humanSelection !== sent.humanSelection || result.selectorHoldMicros !== (sent.humanSelection ? 0 : sent.selectorCeilingMicros)
-        || result.outcomes.some(outcome => !fitsImageCeiling(outcome) || outcome.kind === 'candidate' && (outcome.result.pixels.width !== sent.source.width || outcome.result.pixels.height !== sent.source.height || outcome.result.workingOutput?.sourceSha256 !== sourceDigest || outcome.result.workingOutput?.protectionMaskSha256 !== maskDigest || outcome.result.workingOutput?.effectiveMaskSha256 !== maskDigest))
-        || result.reviewHolds.some(hold => hold.ceilingMicros !== sent.reviewCeilingMicros)) throw new Error('The image worker returned an invalid variant binding.');
-      for (const outcome of result.outcomes) {
-        if (outcome.kind === 'candidate' && await digestGeneralImagePixels(outcome.result.pixels) !== outcome.result.workingOutput?.candidatePixelDigest) throw new Error('The image worker returned substituted variant pixels.');
-        signal.throwIfAborted();
-      }
-      return result;
-    },
-    async selectImageVariants(input, signal) {
-      const sent = sendable(parseGeneralImageImageVariantsSelectRequest(input));
-      const result = admitted(parseGeneralImageImageVariantsSelectResult(await request('image-variants/select', sent, signal)));
-      signal.throwIfAborted();
-      if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.batchId !== sent.batchId || result.selectedVariantId !== null && !sent.candidates.some(candidate => candidate.variantId === result.selectedVariantId)) throw new Error('The image worker returned an invalid variant selection.');
-      return result;
-    },
-    async finishImageVariants(input, signal) {
-      const sent = sendable(parseGeneralImageImageVariantsFinishRequest(input));
-      const result = admitted(parseGeneralImageImageVariantsFinishResult(await request('image-variants/finish', sent, signal)));
-      signal.throwIfAborted();
-      if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.batchId !== sent.batchId) throw new Error('The image worker returned an invalid variant completion.');
-      return result;
-    },
-    async revokeImageVariants(input, signal) {
-      const sent = sendable(parseGeneralImageImageVariantsRevokeRequest(input));
-      const result = admitted(parseGeneralImageImageVariantsRevokeResult(await request('image-variants/revoke', sent, signal)));
-      signal.throwIfAborted();
-      if (result.taskId !== sent.taskId || result.intentEpoch !== sent.intentEpoch || result.requestId !== sent.requestId) throw new Error('The image worker returned an invalid variant revocation.');
-      return result;
-    },
     async imageEdit(input, signal, onPartial) { const sent = input.reference === undefined && input.approvedReference === undefined && input.approvedReferences === undefined && input.approvedReferenceDigests === undefined ? input : sendable(parseGeneralImageServiceRequest(input)); const result = admitted(parseGeneralImageServiceResult(await requestImageEdit(`image-edit?features=${GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION}${sent.reference ? `,${GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA}` : ''}${localCriticAdvertised ? `,${GENERAL_IMAGE_LOCAL_CRITIC_FEATURE}` : ''}`, sent, { width: sent.source.width, height: sent.source.height }, signal, onPartial))); if (result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
     async authorizeWholePhoto(input, signal) {
       const sent = sendable(parseGeneralImageWholePhotoGrantRequest(input));
@@ -637,12 +578,6 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       return result;
     },
     async prepareMethodRegion(input, signal, preparedReferenceCapability, supportSetCapability) { if (input.method.definition.schema === 'general-image-method-v4' || input.method.definition.schema === 'general-image-method-v5') sendable(parseGeneralImageMethodRegionPreparationRequest(input, preparedReferenceCapability, supportSetCapability)); const result = admitted(parseGeneralImageMethodRegionPreparationResult(await request('method/region-prepare', input, signal), preparedReferenceCapability, supportSetCapability)); if (result.receipt.taskId !== input.taskId || result.receipt.intentEpoch !== input.intentEpoch || result.receipt.methodContentDigest !== input.method.contentDigest || result.receipt.originalInvocationDigest !== input.invocationDigest) throw new Error('The image worker returned an invalid response.'); return result; },
-    async regionChain(input, signal) {
-      const assets = input.assets.filter(asset => asset.role !== 'reference');
-      const sent = sendable(parseGeneralImageRegionChainRequest({ ...input, assets }));
-      return admitted(parseGeneralImageRegionChainResult(await request('region-chain', sent, signal)));
-    },
-    async region(input, signal) { if (input.currentRegionInput !== undefined || input.operation.kind === 'segment' && input.operation.sourceAssetId === 'CURRENT') sendable(parseGeneralImageRegionRequest(input)); return admitted(parseGeneralImageRegionResult(await request('region', input, signal))); },
     async spendLedger(assignmentId, signal) {
       const path = assignmentId ? `spend/ledger?assignmentId=${encodeURIComponent(assignmentId)}` : 'spend/ledger';
       return admitted(parseGeneralImageWorkerSpendLedgerResponse(await request(path, null, signal, SHORT_REQUEST_TIMEOUT_MS)));

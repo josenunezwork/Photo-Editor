@@ -1,7 +1,6 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { parseGeneralImageRegionResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelTurnResult } from '@/lib/automation/generalImage/types';
 import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend, type GeneralImageWorkerService, type Sam31WorkerRunner } from './service';
@@ -201,140 +200,30 @@ async function startFixture() {
 }
 
 describe('worker whole-photo region scope rule (>= 90% engine region is whole-photo scope)', () => {
-  it('reviewer reproduction (R2): union of two 50% engine regions returns 422 without whole-photo grant (nothing sent, nothing reserved), and 200 with grant', async () => {
+  it.each([89, 90])('requires a whole-photo grant at 90% of engine-origin support (coverage %s%)', async count => {
     const f = await startFixture();
-    const taskId = 'task-union-100';
-    await f.openTask(taskId, false, 100); // exact budget for 1 call: proves refused call reserves 0
-
-    const leftRes = await f.call('region', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      assets: [source],
-      operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'left-half', exemplarBox: null } },
-    });
-    expect(leftRes.status).toBe(200);
-    const leftId = parseGeneralImageRegionResult(await leftRes.json())!.regions[0]!.id;
-
-    const rightRes = await f.call('region', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      assets: [source],
-      operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'right-half', exemplarBox: null } },
-    });
-    expect(rightRes.status).toBe(200);
-    const rightId = parseGeneralImageRegionResult(await rightRes.json())!.regions[0]!.id;
-
-    const unionRes = await f.call('region', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      assets: [source],
-      operation: { kind: 'derive', operation: 'union', regionIds: [leftId, rightId] },
-    });
-    expect(unionRes.status).toBe(200);
-    const unionRegion = parseGeneralImageRegionResult(await unionRes.json())!.regions[0]!;
-    expect(unionRegion.coverage).toBe(1);
-
-    // Without user whole-photo grant -> 422, nothing sent, nothing reserved!
-    const refused = await f.call('image-edit', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      prompt: 'Edit everything via union.',
-      source,
-      mask: null,
-      targetRegionId: unionRegion.id,
-      imageService: descriptor,
-      maxCostMicros: 100,
-    });
-    expect(refused.status).toBe(422);
-    expect(await refused.json()).toMatchObject({
-      code: 'image-service-failed',
-      kind: 'input',
-      dispatch: 'notSent',
-      reason: 'local-mask-required',
-    });
-    expect(f.backend.imageEdit).not.toHaveBeenCalled();
-
-    // Grant whole-photo scope for this exact turn -> now admitted, and the 100-micro budget was untouched!
-    expect((await f.call('edit-scope/whole-photo', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      turnId: 0,
-    })).status).toBe(200);
-
-    const admitted = await f.call('image-edit', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      prompt: 'Edit everything after click.',
-      source,
-      mask: null,
-      targetRegionId: unionRegion.id,
-      imageService: descriptor,
-      maxCostMicros: 100,
-    });
-    expect(admitted.status).toBe(200);
-    expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
-  });
-
-  it('89% engine region passes as an area without a whole-photo grant; 90% engine region requires the grant (422 without)', async () => {
-    const f = await startFixture();
-    const taskId = 'task-89-vs-90';
-    await f.openTask(taskId, false, 300);
-
-    const r89Res = await f.call('region', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      assets: [source],
-      operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'area-89', exemplarBox: null } },
-    });
-    expect(r89Res.status).toBe(200);
-    const r89 = parseGeneralImageRegionResult(await r89Res.json())!.regions[0]!;
-    expect(r89.coverage).toBeCloseTo(0.89, 5);
-
-    const ok89 = await f.call('image-edit', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      prompt: 'Edit 89% area.',
-      source,
-      mask: null,
-      targetRegionId: r89.id,
-      imageService: descriptor,
-      maxCostMicros: 100,
-    });
-    expect(ok89.status).toBe(200);
-    expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
-
-    const r90Res = await f.call('region', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      assets: [source],
-      operation: { kind: 'segment', sourceAssetId: 'source', modelId: SAM31_MODEL_ID, prompt: { kind: 'text', text: 'area-90', exemplarBox: null } },
-    });
-    expect(r90Res.status).toBe(200);
-    const r90 = parseGeneralImageRegionResult(await r90Res.json())!.regions[0]!;
-    expect(r90.coverage).toBeCloseTo(0.9, 5);
-
-    const refused90 = await f.call('image-edit', {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId,
-      intentEpoch: 0,
-      prompt: 'Edit 90% area.',
-      source,
-      mask: null,
-      targetRegionId: r90.id,
-      imageService: descriptor,
-      maxCostMicros: 100,
-    });
-    expect(refused90.status).toBe(422);
-    expect(await refused90.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
-    expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
+    const taskId = 'coverage-' + count;
+    await f.openTask(taskId, false, 100);
+    const bytes = new Uint8Array(W * H * 4);
+    for (let i = 0; i < count; i++) bytes[i * 4 + 3] = 255;
+    const mask = { ...fullUserMask, ...encodeGeneralImagePixels(W, H, bytes)! };
+    const edit = {
+      version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0,
+      source, mask, maskOrigin: 'engine', imageService: descriptor,
+      prompt: 'Edit the grounded area.', maxCostMicros: 100,
+    };
+    const response = await f.call('image-edit', edit);
+    if (count === 89) {
+      expect(response.status).toBe(200);
+    } else {
+      expect(response.status).toBe(422);
+      expect(await response.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
+      expect(f.backend.imageEdit).not.toHaveBeenCalled();
+      const granted = await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId, turnId: 0 });
+      expect(granted.status).toBe(200);
+      expect((await f.call('image-edit', edit)).status).toBe(200);
+    }
+    expect(f.backend.imageEdit).toHaveBeenCalledOnce();
   });
 
   it('a user-drawn mask covering 100% of the photo with explicit maskOrigin: person is allowed without a whole-photo click, while missing or engine maskOrigin is refused at >= 90%', async () => {

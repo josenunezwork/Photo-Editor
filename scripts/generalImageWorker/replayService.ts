@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import {
   decodeImagePacket,
@@ -12,11 +11,11 @@ import {
 } from '@/lib/automation/generalImage/binaryTransport';
 import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
-import { candidateFixtureResult, candidateFixtureStatus, streamCandidateFixtureOutcomes } from '@/test/generalImageCandidateFixture';
+import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
-import { GENERAL_IMAGE_MAX_WIRE_BYTES, generalImageRegionChainProposalAllowed, parseGeneralImageRegionChainRequest, parseGeneralImageModelRequest, parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
+import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageModelRequest, parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
 import {
   isAdmittedImageEditScope,
   isWholePhotoEngineRegionCoverage,
@@ -24,33 +23,18 @@ import {
   parseGeneralImageWholePhotoGrantRequest,
   resolveGeneralImageAreaOrigin,
 } from '@/lib/automation/generalImage/editScope';
-import { parseGeneralImageImageVariantsRequest } from '@/lib/automation/generalImage/imageVariantProtocol';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { GENERAL_IMAGE_REGION_CHAIN_FEATURE, GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS, type GeneralImageModelRequest, type GeneralImageRegionChainProposal } from '@/lib/automation/generalImage/types';
+import { type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
-import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID } from '@/lib/segmentation/sam31Protocol';
-import { executeGeneralImageRegionChain, GeneralImageTaskRegionRegistry, regionChainAllowsImage, type GeneralImageRegionChainAdmission } from './taskRegionRegistry';
 
-const replayRegionCapabilities = [{ modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, scoreModes: [{ promptKind: 'geometric', scoreKind: 'predicted-iou' }] }] as const;
-function replayChain(sourceAssetId: string): GeneralImageRegionChainProposal {
-  return {
-    kind: 'chain',
-    steps: [
-      { id: '$1', operation: { kind: 'segment', modelId: SAM31_MODEL_ID, sourceAssetId, prompt: { kind: 'geometric', foreground: [[0.5, 0.5]], background: [], box: null } }, minCoverage: 0.05, maxCoverage: 0.6, minScore: 0.8, scoreKind: 'predicted-iou' },
-      { id: '$2', operation: { kind: 'derive', operation: 'invert', regionIds: ['$1'] }, minCoverage: 0.4, maxCoverage: 0.95, minScore: null, scoreKind: null },
-    ],
-    edit: { stepId: '$2', prompt: 'Place the bottle in a sunlit kitchen while preserving the bottle.' },
-    explanation: 'Protect the bottle, then edit the background.',
-  };
-}
 export const REPLAY_ENGINE_ID = 'replay-engine';
 export const REPLAY_ENGINE_LABEL = 'Replay engine — no real generation';
 
 /** A separate, credential-free HTTP peer reuses the recorded e2e scenario; it has no provider or sandbox dispatch. */
-export function createGeneralImageReplayService(options: Readonly<{ port: number; origin: string; regionChain?: boolean; criticVerdict?: 'accept' | 'revise'; criticSummary?: string }>) {
+export function createGeneralImageReplayService(options: Readonly<{ port: number; origin: string; criticVerdict?: 'accept' | 'revise'; criticSummary?: string }>) {
   const pairing = createEnginePairing();
   const imageCache = new ImagePacketCache();
-  const tasks = new Map<string, { planner: GeneralImageModelRequest; expires: number; cancelled: boolean; wholePhotoGrant?: Readonly<{ turnId: number; expiresAt: number }>; chain?: GeneralImageRegionChainAdmission; registry?: GeneralImageTaskRegionRegistry }>();
+  const tasks = new Map<string, { planner: GeneralImageModelRequest; expires: number; cancelled: boolean; wholePhotoGrant?: Readonly<{ turnId: number; expiresAt: number }> }>();
   const server = createServer((request, response) => {
     const release = pairing.hold(request.headers.authorization ?? '');
     const commonHeaders = {
@@ -88,7 +72,7 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
       if (!pairing.authorizes(request.headers.authorization ?? '')) { reply(403, { code: 'forbidden' }); return; }
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       const path = url.pathname;
-      if (request.method === 'GET' && path === '/v1/status') { reply(200, { ...candidateFixtureStatus, workerId: REPLAY_ENGINE_ID, ...(options.regionChain ? { regionCapabilities: replayRegionCapabilities } : {}) }); return; }
+      if (request.method === 'GET' && path === '/v1/status') { reply(200, { ...candidateFixtureStatus, workerId: REPLAY_ENGINE_ID }); return; }
       if (request.method === 'GET' && path === '/v1/delivery-gate/status') { reply(200, { version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1 }); return; }
       if (request.method !== 'POST') { reply(404, { code: 'replay-route-unavailable' }); return; }
       for (const [id, task] of tasks) if (task.expires <= Date.now()) { task.cancelled = true; tasks.delete(id); }
@@ -133,47 +117,22 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
           }));
           return;
         }
-        if (!turn.imageServicesAllowed || !turn.shareEvidence) { reply(400, { code: 'invalid-request' }); return; }
+        if (!turn.shareEvidence || !turn.layerProgram && !turn.imageServicesAllowed) { reply(400, { code: 'invalid-request' }); return; }
         if (!tasks.has(turn.taskId) && tasks.size >= 32) { reply(409, { code: 'replay-capacity' }); return; }
-        const source = turn.assets.find(asset => asset.role === 'source');
-        const chain = options.regionChain && url.searchParams.get('features') === GENERAL_IMAGE_REGION_CHAIN_FEATURE && source && replayChain(source.id);
-        if (chain && generalImageRegionChainProposalAllowed({ ...turn, regionChainMaxSteps: GENERAL_IMAGE_REGION_CHAIN_MAX_STEPS }, chain)) {
-          tasks.set(turn.taskId, { planner: turn, expires: Date.now() + 15 * 60_000, cancelled: false, chain: { proposal: chain, executed: false, targetRegionId: null } });
-          reply(200, generalImageTestTurn(turn, chain)); return;
-        }
         tasks.set(turn.taskId, { planner: turn, expires: Date.now() + 15 * 60_000, cancelled: false });
+        if (turn.layerProgram?.mode === 'plan') {
+          const layerId = 'warm-photo';
+          reply(200, generalImageTestTurn(turn, {
+            kind: 'layer-program-plan',
+            intent: [{ id: 'warm', layerId, say: 'Make the photo warmer.' }],
+            queries: [],
+            pre: [{ id: layerId, kind: 'adjust', where: { part: 'whole-photo' },
+              node: { type: 'exposure', params: { exposure: 0.2 } } }],
+            reframe: null, post: [], summary: REPLAY_ENGINE_LABEL,
+          }));
+          return;
+        }
         reply(200, generalImageTestTurn(turn, { kind: 'image-edit', sourceAssetId: 'source', maskAssetId: null, prompt: 'Make the photo warmer', explanation: REPLAY_ENGINE_LABEL })); return;
-      }
-      if (path === '/v1/region-chain') {
-        const parsed = parseGeneralImageRegionChainRequest(body);
-        const task = parsed ? tasks.get(parsed.taskId) : undefined;
-        if (!parsed || !task?.chain || task.chain.executed || task.cancelled || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
-        const registry = new GeneralImageTaskRegionRegistry(parsed.taskId, parsed.assets);
-        const source = registry.sourceAsset();
-        registry.useIntentEpoch(parsed.intentEpoch);
-        task.registry = registry;
-        task.chain.executed = true;
-        const result = await executeGeneralImageRegionChain(task.chain.proposal, registry, async operation => {
-          if (operation.kind === 'derive') return { regions: [registry.derive(operation)], outcome: { kind: 'derived', matchedCount: 1, returnedCount: 1, hasMore: false } };
-          if (operation.kind !== 'segment') return null;
-          const alpha = new Uint8Array(source.width * source.height);
-          for (let y = Math.floor(source.height / 4); y < Math.ceil(source.height * 3 / 4); y += 1) {
-            const row = y * source.width;
-            alpha.fill(255, row + Math.floor(source.width / 3), row + Math.ceil(source.width * 2 / 3));
-          }
-          const regions = registry.admitNative([{
-            id: 'replay-bottle', taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, sourceAssetId: source.id,
-            sourceSha256: createHash('sha256').update(decodeGeneralImagePixels(source)!).digest('hex'),
-            maskSha256: createHash('sha256').update(alpha).digest('hex'),
-            width: source.width, height: source.height, version: 1, provenance: 'model', modelId: SAM31_MODEL_ID,
-            checkpointSha256: SAM31_CHECKPOINT_SHA256, score: 0.9, scoreKind: 'predicted-iou', coverage: 1,
-            bounds: { x: 0, y: 0, width: source.width, height: source.height }, parentIds: [], overlayPreviewId: null, alpha8Base64: Buffer.from(alpha).toString('base64'),
-          }]);
-          return { regions, outcome: { kind: 'alternatives', matchedCount: 1, returnedCount: 1, hasMore: false } };
-        }, new AbortController().signal);
-        if (task.cancelled) { reply(409, { code: 'task-cancelled' }); return; }
-        task.chain.targetRegionId = result.targetRegionId;
-        await replyPacketOrJson(200, result); return;
       }
       if (path === '/v1/edit-scope/whole-photo') {
         // Security boundary mirrors the real worker: same-origin paired app code is the app itself; boundary is one
@@ -189,10 +148,6 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
       if (path === '/v1/image-edit') {
         const parsed = parseGeneralImageServiceRequest(body), task = parsed ? tasks.get(parsed.taskId) : undefined;
         if (!parsed || !task || task.cancelled || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
-        if (!regionChainAllowsImage(task.chain, parsed)) { reply(422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }); return; }
-        const effective = task.chain?.targetRegionId && task.registry?.matchesAssets([parsed.source, ...(parsed.mask ? [parsed.mask] : [])])
-          ? task.registry.getEffectiveMask(task.chain.targetRegionId) : null;
-        if (task.chain && !effective) { reply(409, { code: 'task-unavailable' }); return; }
         const hasWorkerWholePhotoGrant = Boolean(
           task.wholePhotoGrant
           && task.wholePhotoGrant.turnId === parsed.intentEpoch
@@ -200,19 +155,14 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
           && task.wholePhotoGrant.expiresAt > Date.now(),
         );
         const maskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
-        const effectiveMaskIsWholePhotoEngineRegion = Boolean(
-          effective !== null
-            ? isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(effective, parsed.source.width * parsed.source.height))
-            : parsed.mask !== null && maskOrigin !== 'person' && (() => {
-              const decoded = decodeGeneralImagePixels(parsed.mask);
-              if (!decoded) return true;
-              return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, parsed.mask.width * parsed.mask.height));
-            })(),
-        );
+        const mask = parsed.mask === null ? null : decodeGeneralImagePixels(parsed.mask);
+        if (parsed.mask && !mask) { reply(400, { code: 'invalid-request' }); return; }
+        const effectiveMaskIsWholePhotoEngineRegion = mask !== null && maskOrigin !== 'person'
+          && isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(mask, parsed.source.width * parsed.source.height));
         if (!isAdmittedImageEditScope({
           taskId: parsed.taskId,
           intentEpoch: parsed.intentEpoch,
-          hasEffectiveMask: parsed.mask !== null || Boolean(effective),
+          hasEffectiveMask: parsed.mask !== null,
           effectiveMaskIsWholePhotoEngineRegion,
           hasWorkerWholePhotoGrant,
           editScope: parsed.editScope,
@@ -220,56 +170,16 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
           reply(422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' });
           return;
         }
-        if (task.chain) task.chain.targetRegionId = null;
         const rgba = new Uint8Array(decodeGeneralImagePixels(parsed.source)!);
-        for (let offset = 0; offset < rgba.length; offset += 4) if (!effective || effective[offset / 4]) rgba[offset] = Math.min(255, rgba[offset]! + 25);
+        for (let offset = 0; offset < rgba.length; offset += 4) if (mask === null || mask[offset + 3]) rgba[offset] = Math.min(255, rgba[offset]! + 25);
         const pixels = encodeGeneralImagePixels(parsed.source.width, parsed.source.height, rgba)!;
         if (task.cancelled || task.expires <= Date.now()) { reply(409, { code: 'task-cancelled' }); return; }
         await replyPacketOrJson(200, { pixels, summary: REPLAY_ENGINE_LABEL, measurements: {}, chargedMicros: parsed.maxCostMicros, costStatus: 'upper-bound' });
         return;
       }
-      if (path === '/v1/image-variants') {
-        const parsed = parseGeneralImageImageVariantsRequest(body), task = parsed ? tasks.get(parsed.taskId) : undefined;
-        if (!parsed || !task || task.cancelled || !parsed.humanSelection || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
-        if (task.expires <= Date.now()) { reply(409, { code: 'task-cancelled' }); return; }
-        const hasWorkerWholePhotoGrant = Boolean(
-          task.wholePhotoGrant
-          && task.wholePhotoGrant.turnId === parsed.intentEpoch
-          && task.wholePhotoGrant.turnId === task.planner.intentEpoch
-          && task.wholePhotoGrant.expiresAt > Date.now(),
-        );
-        const variantMaskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
-        const variantMaskIsWholePhotoEngine = parsed.mask !== null && variantMaskOrigin !== 'person' && (() => {
-          const decoded = decodeGeneralImagePixels(parsed.mask);
-          if (!decoded) return true;
-          return isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(decoded, parsed.mask.width * parsed.mask.height));
-        })();
-        if (!isAdmittedImageEditScope({
-          taskId: parsed.taskId,
-          intentEpoch: parsed.intentEpoch,
-          hasEffectiveMask: parsed.mask !== null,
-          effectiveMaskIsWholePhotoEngineRegion: variantMaskIsWholePhotoEngine,
-          hasWorkerWholePhotoGrant,
-          editScope: parsed.editScope,
-        })) {
-          reply(422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' });
-          return;
-        }
-        response.writeHead(200, { 'Content-Type': 'application/x-ndjson', ...commonHeaders });
-        const outcomes = await streamCandidateFixtureOutcomes(parsed, task.planner, outcome => {
-          if (!response.destroyed && !response.writableEnded && !task.cancelled) {
-            response.write(JSON.stringify({ outcome }) + '\n');
-          }
-        });
-        if (!response.destroyed && !response.writableEnded) {
-          response.end(JSON.stringify({ result: candidateFixtureResult(parsed, outcomes) }) + '\n');
-        }
-        return;
-      }
       if (body && typeof body === 'object' && 'taskId' in body && typeof body.taskId === 'string') {
         const task = tasks.get(body.taskId);
         if (path === '/v1/cancel') { if (task) task.cancelled = true; tasks.delete(body.taskId); reply(200, { cancelled: true }); return; }
-        if (path === '/v1/image-variants/finish' && task) { reply(200, { ...body, finished: true }); return; }
       }
       reply(404, { code: 'replay-route-unavailable' });
     }
