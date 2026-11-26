@@ -432,17 +432,6 @@ export function measureLayerProgramExecution(input: Readonly<{
   return { measured, mattes, postMattes };
 }
 
-function sameReviewGroundingTargets(previous: readonly ReviewGroundingTarget[], current: readonly ReviewGroundingTarget[]): boolean {
-  return previous.length === current.length && current.every(({ layerId, grid, matte }, index) => {
-    const prior = previous[index]!;
-    const { roi, alpha } = matte;
-    return prior.layerId === layerId && prior.grid === grid
-      && prior.matte.roi.x === roi.x && prior.matte.roi.y === roi.y
-      && prior.matte.roi.width === roi.width && prior.matte.roi.height === roi.height
-      && prior.matte.alpha.length === alpha.length && alpha.every((value, i) => value === prior.matte.alpha[i]);
-  });
-}
-
 function canonicalSourceRefusalKind(sourceKind: string): string {
   return sourceKind.startsWith('source:') ? sourceKind : `source:${sourceKind}`;
 }
@@ -816,7 +805,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const competitionAlternativesByLayer: Record<string, readonly CompetitionAlternative[]> = {};
   const omittedSourceDoubts: Doubt[] = [];
   let sourceRefusal: Doubt | null = null;
-  let lastReview: Readonly<{ digest: string; verdict: Verdict; targets: readonly ReviewGroundingTarget[] }> | null = null;
+  let lastReview: Readonly<{ digest: string; verdict: Verdict }> | null = null;
   let lastRepairTargetDoubt: Doubt | null = null;
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
@@ -1511,8 +1500,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               .map(({ layerId, matte }) => ({ layerId, matte, grid: 'reframed' as const })),
           ];
           let reviewVerdict: Verdict | null = groundingDraftReview
-            ?? (questions.length === 0 && lastReview?.digest === execution.outputDigest
-              && sameReviewGroundingTargets(lastReview.targets, targets) ? lastReview.verdict : null);
+            ?? (questions.length === 0 && lastReview?.digest === execution.outputDigest ? lastReview.verdict : null);
           groundingDraftReview = null;
           // Reuse visual findings for the same rendered pixels. Measured checks above still run on the new program.
           if (reviewVerdict === null) {
@@ -1564,7 +1552,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
             const reviewHalted = checkLive(program);
             if (reviewHalted) return reviewHalted;
-            lastReview = { digest: execution.outputDigest, verdict: reviewVerdict, targets };
+            lastReview = { digest: execution.outputDigest, verdict: reviewVerdict };
             const updated = applyChoices(program, reviewVerdict.groundingPicks ?? []);
             if (updated !== program) {
               const selectedQuestions = questions.filter(question =>

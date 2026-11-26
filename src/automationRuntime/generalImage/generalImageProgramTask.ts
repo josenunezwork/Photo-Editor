@@ -562,6 +562,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           listPicks: () => (hasNumberedParts && baseAtlas ? baseAtlas.listPicks() : [1]),
           getPartMeta: ref => baseAtlas?.getPartMeta?.(ref) ?? null,
           listPartMeta: () => baseAtlas?.listPartMeta?.() ?? [],
+          measureGroundingColour: (id, colour, brightness) => baseAtlas?.measureGroundingColour?.(id, colour, brightness) ?? 'unknown',
           listGrids: () => baseAtlas?.listGrids?.() ?? [],
           getGridCell: (row, col, id) => baseAtlas?.getGridCell?.(row, col, id) ?? null,
           listEdgeProtectedParts: () => baseAtlas?.listEdgeProtectedParts?.() ?? [],
@@ -1076,7 +1077,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           try {
             const reply = await proposeReview({
               instructions: targetInstructions.length > 0
-                ? `${payload.instructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a finding where the draft edits the wrong part. Treat the outlines as annotations.`
+                ? `${payload.instructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a failed finding with primitive="intent" and about="intent" if the draft edits the wrong part. Treat the outlines as annotations.`
                 : payload.instructions,
               allowedLayerIds: [...new Set([...allowedLayerIds, ...(groundingQuestions ?? []).map(question => question.layerId)])],
               ...(groundingQuestions ? { groundingQuestions } : {}),

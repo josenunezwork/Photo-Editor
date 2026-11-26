@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import type {
   GroundingCandidate,
   GroundingBrightnessModifier,
@@ -518,7 +519,7 @@ export function confirmGroundingCandidates(
         : ordinal ? [ordinal] : [];
     }
     if (slots.length === 0 || count !== null && count > slots.length) {
-      return { status: 'contradicted', attribute: 'position', reason: `The requested position or count is outside the measured ${grid.rows} × ${grid.cols} grid.` };
+      return { status: 'contradicted', attribute: 'position', reason: COPY.groundingOutsideGrid(grid.rows, grid.cols) };
     }
     const eligible = new Set(slots.map(cell => cell.partId));
     const latticeParts = new Set(grid.cells.map(cell => cell.partId));
@@ -545,7 +546,7 @@ export function confirmGroundingCandidates(
   }
   if (attributes.colour) {
     const measured = pool.filter(candidate => candidate.colourEvidence !== 'contradicts');
-    if (!measured.length) return { status: 'contradicted', attribute: 'colour', reason: `The measured surface colour differs from the requested ${attributes.colour}.` };
+    if (!measured.length) return { status: 'contradicted', attribute: 'colour', reason: COPY.groundingColourMismatch(attributes.colour) };
     narrow(measured);
     const matches = pool.filter(candidate => candidate.colourEvidence === 'matches');
     if (!matches.length) return unknown;
@@ -606,15 +607,17 @@ export function confirmResolvedMatte(
     ? atlas.listGrids?.().find(item => item.gridId === current.grid?.gridId) ?? null
     : buildRegularGridIndex(peers.map(part => ({ partId: part.id, box: part.box, kind: part.kind })));
   const decision = confirmGroundingCandidates(peers, attributes, 'one', grid);
-  if (decision.status === 'contradicted') {
-    const contradictsCurrent = decision.attribute === 'position'
-      || (attributes.colour && atlas.measureGroundingColour?.(current.id, attributes.colour, attributes.brightness) === 'contradicts');
-    return contradictsCurrent ? { status: 'mismatch', candidates: [], reason: decision.reason } : unknown;
+  const selected = decision.status === 'resolved' && decision.selected.length === 1 ? decision.selected[0] : undefined;
+  if (selected?.id === current.id) return null;
+  if (!selected || decision.status !== 'resolved' || !decision.excluded.includes(current.id)) {
+    if (decision.status === 'contradicted' && decision.attribute === 'position') {
+      return { status: 'mismatch', candidates: [], reason: decision.reason };
+    }
+    if (attributes.colour && peers.find(candidate => candidate.id === current.id)?.colourEvidence === 'contradicts') {
+      return { status: 'mismatch', candidates: [], reason: COPY.groundingColourMismatch(attributes.colour) };
+    }
+    return unknown;
   }
-  if (decision.status === 'unconfirmed' || decision.selected.length !== 1) return unknown;
-  const selected = decision.selected[0]!;
-  if (selected.id === current.id) return null;
-  if (!decision.excluded.includes(current.id)) return unknown;
   return {
     status: 'resolved-on-device',
     candidates: [toGroundingCandidate(selected)],

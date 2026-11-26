@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { buildRegularGridIndex, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, measureGroundingColour, parseGroundingAttributes } from './groundingConfirmation';
 import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -1527,7 +1528,7 @@ class SceneModelImpl implements SceneModel {
     const bind = (parts: readonly ScenePart[]): PartGroundingResult => {
       const colour = attributes.colour;
       if (colour && this.measurePartColour(parts[0]!, colour, attributes.brightness) === 'contradicts') {
-        return { status: 'missing', reason: `The measured surface colour differs from the requested ${colour}.` };
+        return { status: 'missing', reason: COPY.groundingColourMismatch(colour) };
       }
       return { status: 'resolved', parts: parts.map(part => this.registerPart(part)), unconfirmed: true };
     };

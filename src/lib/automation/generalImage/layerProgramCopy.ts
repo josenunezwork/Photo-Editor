@@ -21,6 +21,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   groundingMultipleMatches: (noun: string) => `I found several matches for “${noun}”.`,
   groundingPickOption: (pick: number, label: string) => `${pick}. ${label}`,
   groundingMissing: (noun: string) => `Couldn’t find “${noun}” in this photo, so that step was skipped.`,
+  groundingColourMismatch: (colour: string) => `The measured surface colour differs from the requested ${colour}.`,
+  groundingOutsideGrid: (rows: number, cols: number) => `The requested position or count is outside the measured ${rows} × ${cols} grid.`,
   groundingUnresolved: (noun: string) => `I couldn’t confirm which part matches “${noun}”. This edit was skipped.`,
   planningStatus: 'Planning the edits…',
   rememberedEdit: 'Remembered edit',

@@ -348,7 +348,7 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
           return generalImageTestTurn(req, {
             kind: 'layer-program-review',
             findings: replay.taskId === 'H09' ? [{
-              layerId: 'isolate-lockers', primitive: 'intent', about: 'where', result: 'fail',
+              layerId: 'isolate-lockers', primitive: 'intent', about: 'intent', result: 'fail',
               box: { left: 1600, top: 1400, right: 2400, bottom: 2400 },
               preExisting: false, matchesControl: false, note: 'The outline includes an unintended part.',
             }] : [],
@@ -373,16 +373,17 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
       },
     });
     try {
+      controller.setPace('until-accepted');
       await controller.start({
         goal: replay.goal, assets: [source], binding: { documentId: replay.taskId, revision: 1, generation: 1 },
-        sourceKey: replay.taskId, sharePreviews: true, pace: 'until-accepted', maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+        sourceKey: replay.taskId, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
       });
       const snapshot = controller.getSnapshot();
       expect(snapshot.candidates.length, snapshot.error ?? snapshot.summary).toBeGreaterThan(0);
       expect(snapshot.candidates[0]!.pixels).toMatchObject({ width, height });
       if (replay.taskId === 'H09') {
         expect(snapshot.layerProgramVerdict?.doubts).toEqual(expect.arrayContaining([
-          expect.objectContaining({ layerId: 'isolate-lockers', about: 'where', from: 'review', note: 'The outline includes an unintended part.' }),
+          expect.objectContaining({ layerId: 'isolate-lockers', about: 'intent', from: 'review', note: 'The outline includes an unintended part.' }),
         ]));
       }
       expect(resolveText.mock.calls.map(([text]) => text)).toContain(replay.plan.queries[0].query.noun);
