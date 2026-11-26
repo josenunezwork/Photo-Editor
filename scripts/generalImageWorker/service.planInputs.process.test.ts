@@ -208,10 +208,23 @@ describe('LayerProgram Plan inputs (numbered overlay, qualifiedMethods, Open v6 
     });
     const port = await freePort();
     const capturedRequests: GeneralImageModelRequest[] = [];
+    let changedSizeRequested = false;
     const propose: GeneralImageWorkerBackend['propose'] = async req => {
       capturedRequests.push(req);
       if (req.layerProgram?.mode === 'plan') {
-        throw new Error('Plan model call must be skipped for a compiled v6 Open method hit.');
+        if (!changedSizeRequested) throw new Error('The selected look should run without Plan.');
+        const framing = {
+          intent: [{ id: 'frame-160', say: 'Frame to 160 × 160 px.', layerId: 'reframe' }],
+          queries: [],
+          reframe: {
+            kind: 'frame' as const, width: 160, height: 160, square: true,
+            margin: 0.1, marginPixels: null, subject: { part: 'product' }, padding: [255, 255, 255] as const,
+          },
+          summary: 'Frame to the requested size.',
+        };
+        return generalImageTestTurn(req, req.layerProgram.startingProgram
+          ? { kind: 'layer-program-diff', ...framing, removeLayerIds: [], upsertPre: [], upsertPost: [], keepReframe: false }
+          : { kind: 'layer-program-plan', ...framing, pre: [], post: [] });
       }
       return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Clean.' });
     };
@@ -229,7 +242,7 @@ describe('LayerProgram Plan inputs (numbered overlay, qualifiedMethods, Open v6 
 
     const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
     const controller = createGeneralImageTaskController(worker, makeCanvasPort(source));
-    await controller.start({
+    const task = {
       goal: 'Apply the catalogue white square look to this product photo',
       assets: [source],
       binding: { documentId: 'doc-plan-inputs', revision: 1, generation: 1 },
@@ -238,7 +251,8 @@ describe('LayerProgram Plan inputs (numbered overlay, qualifiedMethods, Open v6 
       maxImageCostMicros: 0,
       maxModelCostMicros: 500_000,
       selectedMethods: [v6Method],
-    });
+    };
+    await controller.start(task);
 
     const view = controller.getSnapshot();
     expect(view.phase).toBe('ready');
@@ -250,5 +264,13 @@ describe('LayerProgram Plan inputs (numbered overlay, qualifiedMethods, Open v6 
     expect(selected).toBeDefined();
     expect(selected!.pixels.width).toBe(128);
     expect(selected!.pixels.height).toBe(128);
+
+    changedSizeRequested = true;
+    await controller.start({ ...task, goal: 'Apply the Catalogue White Square look at 160 × 160 px.', sourceKey: 'source-key-resized-look' });
+    expect(capturedRequests.filter(r => r.layerProgram?.mode === 'plan')).toHaveLength(1);
+    const changed = controller.getSnapshot();
+    expect(changed.phase).toBe('ready');
+    expect(changed.candidates.find(c => c.id === changed.selectedCandidateId)?.pixels).toMatchObject({ width: 160, height: 160 });
+    controller.dispose();
   });
 });

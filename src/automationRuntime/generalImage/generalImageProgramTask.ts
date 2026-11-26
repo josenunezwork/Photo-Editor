@@ -98,7 +98,7 @@ import { parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automa
 import { parseGeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
 import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/methodTypes';
 import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram } from '@/lib/automation/generalImage/roleProgram';
-import { createProgramMemoryStore, extractGoalShapeFromRequest, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
+import { createProgramMemoryStore, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
 import { renderNumberedPartsOverlayPreview } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -187,6 +187,17 @@ function programUsesGenerativeSource(program: LayerProgram): boolean {
     if (layer.kind === 'patch' && 'generative' in layer.source) return true;
   }
   return false;
+}
+
+function namesSelectedMethod(goal: string, name: string): boolean {
+  const normalize = (value: string) => value.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu, ' ');
+  const request = normalize(goal).replace(/[.!?]$/u, '');
+  const methodName = normalize(name);
+  if (request === methodName) return true;
+  const application = /^(?:apply|use)\s+(?:the\s+)?(.+)$/u.exec(request);
+  if (!application) return false;
+  const target = application[1]!.replace(/\s+to\s+(?:this|the)\s+(?:product\s+)?(?:photo|image)$/u, '');
+  return target === methodName || target.replace(/\s+(?:look|method|style)$/u, '') === methodName;
 }
 
 export function createGeneralImageProgramTask<RequestToken>(
@@ -537,19 +548,13 @@ export function createGeneralImageProgramTask<RequestToken>(
             break;
           }
         }
-        // Direct fallback for an explicitly user-selected v6 method when the request text omits method keywords.
-        const topMethod = rankedQualifiedMethods[0];
-        if (
-          !compiledOpenProgram
-          && !startingProgram
-          && topMethod
-          && topMethod.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6
-          && personProtectionResolvable
-          && extractGoalShapeFromRequest(goal).actions.length === 0
-        ) {
+        // Applying a selected method by name keeps its saved settings. Additional directions go through Plan.
+        const namedMethod = rankedQualifiedMethods.find(method =>
+          method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6 && namesSelectedMethod(goal, method.definition.name));
+        if (!compiledOpenProgram && namedMethod && personProtectionResolvable) {
           try {
-            const roleProgram = compileMethodV6ToRoleProgram(topMethod.definition, {
-              sourceMethodDigest: topMethod.contentDigest,
+            const roleProgram = compileMethodV6ToRoleProgram(namedMethod.definition, {
+              sourceMethodDigest: namedMethod.contentDigest,
             });
             const missingAsset = Boolean(roleProgram.replacementAsset && !roleProgram.replacementAsset.pngBase64 && !reference);
             if (!missingAsset) {
