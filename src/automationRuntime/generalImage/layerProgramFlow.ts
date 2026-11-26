@@ -981,10 +981,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const runCompetitionSection = async (
           section: 'pre' | 'post',
           initialBase: Raster,
+          sectionAtlas: PartAtlas,
           sectionPermissionMask: Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined,
           sectionPersonMask: Uint8Array | null,
+          frame: LayerProgramExecutionResult['reframeFrame'],
         ): Promise<{ halted: LayerProgramFlowOutcome | null; finalBase: Raster }> => {
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
+          const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
           let runningBase: Raster = initialBase;
           let runningDigest = await computeRasterDigest(runningBase);
           const prefixLayers: import('@/lib/automation/generalImage/layerProgramTypes').Layer[] = [];
@@ -1008,7 +1011,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 maxCandidates: input.competitionConfig?.maxCandidates,
               });
               if (proposals.length >= 2) {
-                const rawMatte = resolveMatte(layer.where, layer.protect, atlas, 'working');
+                const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, stage.grid);
                 const matteMatchesBase =
                   rawMatte.roi.x + rawMatte.roi.width <= runningBase.width
                   && rawMatte.roi.y + rawMatte.roi.height <= runningBase.height;
@@ -1021,6 +1024,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
+                    stage,
                     proposals,
                     sharePreviews,
                     rankCandidates: input.rankLayerCandidates,
@@ -1092,12 +1096,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   program: section === 'pre'
                     ? Object.freeze({ ...activeProgram, pre: Object.freeze([...prefixLayers]), reframe: null, post: Object.freeze([]) })
                     : Object.freeze({ ...activeProgram, pre: Object.freeze([]), reframe: null, post: Object.freeze([...prefixLayers]) }),
-                  atlas,
+                  atlas: sectionAtlas,
                   cache,
                   target: 'preview',
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   resolveMatte,
-                  runSource,
+                  // Prefix replay has no reframe step, so carry the section transform into its Sources.
+                  runSource: (source, crop, alpha, band, prefixStage) =>
+                    runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
                   userPermissionMask: sectionPermissionMask,
                   signal,
                   isSteerEpochCurrent,
@@ -1121,11 +1127,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
         let postBase: Raster = workingSource;
         if (hasEligiblePreCompete) {
-          const preCompete = await runCompetitionSection('pre', workingSource, userPermissionMask, effectivePersonMaskForCompete);
+          const preCompete = await runCompetitionSection('pre', workingSource, atlas, userPermissionMask, effectivePersonMaskForCompete, null);
           if (preCompete.halted) return preCompete.halted;
           postBase = preCompete.finalBase;
         }
         if (hasEligiblePostCompete) {
+          let postFrame: LayerProgramExecutionResult['reframeFrame'] = null;
+          let canCompetePost = true;
           if (activeProgram.reframe !== null || (activeProgram.pre.length > 0 && !hasEligiblePreCompete)) {
             try {
               const preReframeExec = await executeLayerProgram({
@@ -1137,6 +1145,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 nativeSource,
                 resolveMatte,
                 runSource,
+                retainedReframe: input.retainedReframe,
                 userPermissionMask,
                 signal,
                 isSteerEpochCurrent,
@@ -1145,13 +1154,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 return checkLive(program) ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
               }
               postBase = preReframeExec.raster;
+              postFrame = preReframeExec.reframeFrame;
             } catch {
-              postBase = workingSource;
+              // The main renderer handles refusals. There is no valid post-layer base to rank yet.
+              canCompetePost = false;
             }
           }
-          const postPerm = activeProgram.reframe !== null ? null : userPermissionMask;
-          const postCompete = await runCompetitionSection('post', postBase, postPerm, effectivePersonMaskForCompete);
-          if (postCompete.halted) return postCompete.halted;
+          if (canCompetePost && (activeProgram.reframe === null || postFrame)) {
+            const postAtlas = postFrame ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postBase) : atlas;
+            const postPermission = postFrame ? reframeLayerProgramPermission(userPermissionMask, postFrame, postBase) : userPermissionMask;
+            const postPersonMask = postFrame && effectivePersonMaskForCompete
+              ? warpGeneralImageFrameMaskOnto(effectivePersonMaskForCompete, postFrame.transform, atlas.workingSize, postBase)
+              : effectivePersonMaskForCompete;
+            const postCompete = await runCompetitionSection('post', postBase, postAtlas, postPermission, postPersonMask, postFrame);
+            if (postCompete.halted) return postCompete.halted;
+          }
         }
       }
 

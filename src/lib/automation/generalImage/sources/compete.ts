@@ -395,6 +395,7 @@ export interface RunLayerCompetitionInput {
   readonly baseRaster: Raster;
   readonly matte: ResolvedMatte;
   readonly runSource: RunSourceFn;
+  readonly stage?: Omit<NonNullable<Parameters<RunSourceFn>[4]>, 'raster'>;
   readonly proposals: readonly ProposedLayerCandidate[];
   readonly sharePreviews: boolean;
   readonly rankCandidates?: CandidateRankerFn;
@@ -418,6 +419,7 @@ export async function runLayerCompetition(
   }
 
   const rgbCrop = sliceCrop(input.baseRaster, input.matte.roi);
+  const stage = input.stage ? { ...input.stage, raster: input.baseRaster } : undefined;
   const rendered: RenderedLayerCandidate[] = [];
   const refused: RefusedLayerCandidate[] = [];
 
@@ -426,7 +428,7 @@ export async function runLayerCompetition(
     if (!isOnDeviceSource(proposal.source)) continue;
     let produced: RgbCrop;
     try {
-      produced = await input.runSource(proposal.source, rgbCrop, input.matte.alpha, input.matte.band);
+      produced = await input.runSource(proposal.source, rgbCrop, input.matte.alpha, input.matte.band, stage);
     } catch (error) {
       if (error instanceof SourceUnavailableError) {
         refused.push(Object.freeze({

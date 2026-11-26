@@ -362,11 +362,23 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     controller.dispose();
   });
 
-  it('executes real recolorToTarget.py via /v1/layer-source and preserves outside pixels exactly', async () => {
+  it.each([false, true])('executes real recolorToTarget.py via /v1/layer-source with reframe=%s and preserves outside pixels exactly', async reframed => {
     const source = makeStudioProductPhoto(128, 128);
+    const outputEdge = reframed ? 384 : 128;
+    const patch = {
+      id: 'l-recolor', kind: 'patch' as const, where: { pick: 1 }, detail: 'none' as const,
+      source: { op: 'recolor-surface' as const, params: { left: 2187, top: 1562, right: 7812, bottom: 8437, red: 28, green: 52, blue: 96 } },
+    };
+    const runner = createRealPythonRunner({ qualified: true });
+    const experiment = vi.spyOn(runner, 'experiment');
     const { worker } = await startLoopbackWorker({
-      runner: createRealPythonRunner({ qualified: true }),
+      runner,
       propose: async req => {
+        const labels = req.layerProgram?.review?.candidateLabels;
+        if (labels) return generalImageTestTurn(req, {
+          kind: 'layer-program-rank',
+          decision: { winner: labels[0]!, ranking: labels, reason: 'Closest navy colour.', defectBox: null },
+        });
         if (req.layerProgram?.mode === 'review') {
           return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Clean navy recolour.' });
         }
@@ -374,15 +386,9 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
           kind: 'layer-program-plan',
           intent: [{ id: 'i-1', say: 'Recolour the tan cabinet to deep navy.', layerId: 'l-recolor' }],
           queries: [],
-          pre: [{
-            id: 'l-recolor',
-            kind: 'patch',
-            where: { pick: 1 },
-            source: { op: 'recolor-surface', params: { left: 2187, top: 1562, right: 7812, bottom: 8437, red: 28, green: 52, blue: 96 } },
-            detail: 'none',
-          }],
-          reframe: null,
-          post: [],
+          pre: reframed ? [] : [patch],
+          reframe: reframed ? { kind: 'frame', width: outputEdge, height: outputEdge, square: true, margin: 0, marginPixels: null, padding: 'auto' } : null,
+          post: reframed ? [patch] : [],
           summary: 'Recolour cabinet to navy.',
         });
       },
@@ -390,6 +396,8 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
 
     const prodMask = new Uint8Array(128 * 128);
     for (let y = 20; y < 108; y += 1) for (let x = 28; x < 100; x += 1) prodMask[y * 128 + x] = 255;
+    const userMask = new Uint8Array(128 * 128 * 4);
+    for (let y = 0; y < 128; y += 1) userMask.fill(255, y * 128 * 4, (y * 128 + 72) * 4);
 
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
     const controller = createGeneralImageTaskController(worker, canvas, {
@@ -422,7 +430,10 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
 
     await controller.start({
       goal: 'Recolour the tan cabinet to navy blue.',
-      assets: [source],
+      assets: [source, ...(reframed ? [{
+        id: 'mask', name: 'Left side', role: 'mask' as const, ...encodeGeneralImagePixels(128, 128, userMask)!,
+      }] : [])],
+      areaOrigin: 'person',
       binding: { documentId: 'doc-recolor', revision: 1, generation: 1 },
       sourceKey: 'k-recolor',
       sharePreviews: true,
@@ -431,13 +442,25 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     });
 
     const snap = controller.getSnapshot();
-    expect(snap.phase).toBe('ready');
+    expect(snap.phase, snap.error ?? snap.summary).toBe('ready');
+    expect(snap.candidates[0]!.pixels).toMatchObject({ width: outputEdge, height: outputEdge });
+    if (reframed) {
+      expect(experiment.mock.calls.length).toBeGreaterThan(1);
+      for (const [request] of experiment.mock.calls) {
+        const crop = request.assets.find(asset => asset.role === 'source');
+        expect(crop?.height).toBeGreaterThan(source.height);
+      }
+    }
     const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
     // Center of cabinet moved from tan (187,153,105) to navy (blue > red + 30).
-    const centerOff = (64 * 128 + 64) * 4;
+    const centerOff = (outputEdge / 2 * outputEdge + outputEdge / 2) * 4;
     expect(out[centerOff + 2]!).toBeGreaterThan(out[centerOff]! + 30);
     // Backdrop outside product mask stayed exact white (252,252,252,255).
     expect(Array.from(out.slice(0, 4))).toEqual([252, 252, 252, 255]);
+    if (reframed) {
+      const unselected = out.subarray(4 * (192 * outputEdge + 270));
+      expect(unselected[0]!).toBeGreaterThan(unselected[2]! + 30);
+    }
     controller.dispose();
   });
 
