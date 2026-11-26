@@ -1049,4 +1049,78 @@ describe('runLayerProgramFlow', () => {
     expect(proposeSpy).toHaveBeenCalledTimes(2);
     expect(outcome.status === 'completed' && outcome.program.pre[0]?.id).toBe('l-fresh');
   });
+
+  it('verifies post-reframe adjustments on the reframed grid without false outside-matte violations after upscale', async () => {
+    const striped = makeSolidRaster(64, 64, 245, 245, 245);
+    for (let y = 10; y < 54; y += 1) {
+      for (let x = 10; x < 54; x += 1) {
+        const o = (y * 64 + x) * 4;
+        const v = (x + y) % 2 === 0 ? 50 : 200;
+        striped.data[o] = v;
+        striped.data[o + 1] = v;
+        striped.data[o + 2] = v;
+      }
+    }
+    const subjectMask = new Uint8Array(64 * 64);
+    for (let y = 10; y < 54; y += 1) {
+      for (let x = 10; x < 54; x += 1) {
+        subjectMask[y * 64 + x] = 255;
+      }
+    }
+    const backdropMask = Uint8Array.from(subjectMask, v => (v > 0 ? 0 : 255));
+    const atlas = makeAtlas(
+      64,
+      64,
+      { product: subjectMask, backdrop: backdropMask },
+      { 1: subjectMask, 2: backdropMask },
+    );
+    const propose = vi.fn(async ctx => {
+      expect(ctx.mode).toBe('plan');
+      return {
+        kind: 'layer-program-plan' as const,
+        intent: [
+          { id: 'i-1', say: 'Upscale to 160x160.', layerId: 'reframe' },
+          { id: 'i-2', say: 'Sharpen subject details after upscale.', layerId: 'sharpen-details' },
+        ],
+        queries: [],
+        pre: [],
+        reframe: { kind: 'upscale' as const, scale: 2.5, width: 160, height: 160 },
+        post: [{
+          id: 'sharpen-details',
+          kind: 'adjust' as const,
+          where: { pick: 1 },
+          protect: { pick: 2 },
+          node: { type: 'unsharp-mask' as const, params: { stdDev: 0.8, scale: 0.7, threshold: 0.01 }, opacity: 1 },
+        }],
+        summary: 'Upscale and sharpen subject.',
+      };
+    });
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-upscale-post-flow',
+      sourceSha256: 'c'.repeat(64),
+      workingSource: striped,
+      scene: { ...baseScene, upscale: true },
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose,
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status === 'completed') {
+      expect(outcome.verdict.state).toBe('clean');
+      expect(outcome.verdict.doubts).toEqual([]);
+      expect(outcome.execution.raster.width).toBe(160);
+      expect(outcome.execution.raster.height).toBe(160);
+      expect(outcome.modelCalls).toBe(1);
+    }
+    expect(propose).toHaveBeenCalledOnce();
+  });
 });

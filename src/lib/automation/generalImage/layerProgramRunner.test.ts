@@ -419,4 +419,85 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect(staleExec.aborted).toBe(true);
     expect(staleSeen).toEqual([]);
   });
+
+  it('projects the source atlas onto the output grid for post layers after upscale and smaller frame reframes', async () => {
+    const stripedData = new Uint8Array(size.width * size.height * 4);
+    for (let y = 0; y < size.height; y += 1) {
+      for (let x = 0; x < size.width; x += 1) {
+        const o = (y * size.width + x) * 4;
+        const inSubject = x >= 16 && x < 80 && y >= 12 && y < 60;
+        const even = (x + y) % 2 === 0;
+        stripedData[o] = inSubject ? (even ? 40 : 210) : 250;
+        stripedData[o + 1] = inSubject ? (even ? 60 : 190) : 250;
+        stripedData[o + 2] = inSubject ? (even ? 90 : 170) : 250;
+        stripedData[o + 3] = 255;
+      }
+    }
+    const striped = { width: size.width, height: size.height, data: stripedData };
+    const upscaledPostProgram: LayerProgram = {
+      programId: 'prog-upscale-post',
+      sourceSha256: 'e'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i1', say: 'Upscale and sharpen subject.', layerId: 'post-sharpen' }],
+      queries: [],
+      pre: [],
+      reframe: { kind: 'upscale', scale: 2, width: 192, height: 144 },
+      post: [{
+        id: 'post-sharpen',
+        kind: 'adjust',
+        where: { part: 'subject' },
+        node: { type: 'unsharp-mask', params: { stdDev: 1, scale: 0.8, threshold: 0 }, opacity: 1 },
+      }],
+      attempts: [],
+    };
+    const upscaled = await executeLayerProgram({
+      program: upscaledPostProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: striped,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+    });
+    expect(upscaled.aborted).toBe(false);
+    expect(upscaled.raster.width).toBe(192);
+    expect(upscaled.raster.height).toBe(144);
+    expect(upscaled.retainedAdjustments[0]?.maskSize).toEqual({ width: 192, height: 144 });
+    // Sharpening must reach the upscaled subject beyond source width (x >= 96), while outer backdrop stays byte-exact.
+    let changedBeyondSource = 0;
+    for (let y = 72; y < 120; y += 1) {
+      for (let x = 96; x < 160; x += 1) {
+        const o = (y * 192 + x) * 4;
+        if (
+          upscaled.raster.data[o] !== upscaled.postReframeRaster!.data[o]
+          || upscaled.raster.data[o + 1] !== upscaled.postReframeRaster!.data[o + 1]
+          || upscaled.raster.data[o + 2] !== upscaled.postReframeRaster!.data[o + 2]
+        ) {
+          changedBeyondSource += 1;
+        }
+      }
+    }
+    expect(changedBeyondSource).toBeGreaterThan(0);
+    expect(Array.from(upscaled.raster.data.slice(0, 4))).toEqual(Array.from(upscaled.postReframeRaster!.data.slice(0, 4)));
+
+    // Downscaling via `frame` below source size must also project the post atlas without throwing RangeError.
+    const smallerFrameProgram: LayerProgram = {
+      ...upscaledPostProgram,
+      programId: 'prog-smaller-frame-post',
+      reframe: { kind: 'frame', width: 48, height: 36, square: false, margin: 0.1, marginPixels: null, padding: [255, 255, 255] },
+    };
+    const smaller = await executeLayerProgram({
+      program: smallerFrameProgram,
+      atlas,
+      cache: createLayerRenderCache(),
+      target: 'preview',
+      workingSource: striped,
+      resolveMatte: resolveTestMatte,
+      runSource: stubRunSource,
+    });
+    expect(smaller.aborted).toBe(false);
+    expect(smaller.raster.width).toBe(48);
+    expect(smaller.raster.height).toBe(36);
+    expect(smaller.retainedAdjustments[0]?.maskSize).toEqual({ width: 48, height: 36 });
+  });
 });

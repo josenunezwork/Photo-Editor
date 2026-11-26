@@ -118,6 +118,18 @@ export interface RecordedPlannerTurn {
   readonly usage?: RecordedModelUsage | null;
   readonly proposalKind: string | null;
   readonly layerProgramMode?: 'plan' | 'review' | 'repair' | 'diff' | 'point';
+  readonly layerProgramRank?: Readonly<{
+    winner: string;
+    ranking: readonly string[];
+    reason: string;
+    candidateLabels: readonly string[];
+    instructions: string | null;
+  }>;
+  readonly startingProgram?: Readonly<{
+    templateId: string;
+    name: string;
+    matchScore: number;
+  }>;
   readonly typedPlan?: true;
   readonly boundedVerification?: true;
   readonly operations?: readonly string[];
@@ -307,6 +319,7 @@ export interface RecordedLayerProgramLayer {
   readonly section: 'pre' | 'post';
   readonly kind: 'adjust' | 'patch';
   readonly sourceKind: string | null;
+  readonly sourceParams?: unknown;
   readonly adjustmentType: string | null;
   readonly detail: string | null;
 }
