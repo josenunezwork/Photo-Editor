@@ -390,6 +390,7 @@ function summarizeLayerEntry(section: 'pre' | 'post', layer: Layer): RecordedLay
     section,
     kind: 'patch',
     sourceKind: formatLayerProgramSourceKind(layer.source),
+    ...('op' in layer.source && layer.source.params !== undefined ? { sourceParams: layer.source.params } : {}),
     adjustmentType: null,
     detail: layer.detail,
   };
@@ -1811,6 +1812,28 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
               usage: turn.receipt.usage ? { ...turn.receipt.usage } : null,
               proposalKind: p.kind,
               ...(request.layerProgram ? { layerProgramMode: request.layerProgram.mode } : {}),
+              ...(p.kind === 'layer-program-rank'
+                ? {
+                    layerProgramRank: {
+                      winner: p.decision.winner,
+                      ranking: [...p.decision.ranking],
+                      reason: p.decision.reason,
+                      candidateLabels: request.layerProgram?.review?.candidateLabels ? [...request.layerProgram.review.candidateLabels] : [],
+                      instructions: request.layerProgram?.review?.instructions ?? null,
+                    },
+                  }
+                : {}),
+              ...(request.layerProgram?.startingProgram
+                ? {
+                    startingProgram: request.layerProgram.startingProgramInfo
+                      ? {
+                          templateId: request.layerProgram.startingProgramInfo.templateId,
+                          name: request.layerProgram.startingProgramInfo.name,
+                          matchScore: request.layerProgram.startingProgramInfo.matchScore,
+                        }
+                      : { templateId: 'unknown', name: '', matchScore: 0 },
+                  }
+                : {}),
               ...(request.operationScene ? { typedPlan: true as const } : {}),
               ...(request.verification ? { boundedVerification: true as const } : {}),
               ...(p.kind === 'operation-plan' ? { operations: p.operations.map(operation => operation.kind) } : {}),
@@ -1819,14 +1842,18 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
                 ? p.summary
                 : p.kind === 'layer-program-cannot-meet'
                   ? p.reason
-                  : null,
+                  : p.kind === 'layer-program-rank'
+                    ? p.decision.reason
+                    : null,
               prompt: 'prompt' in p && typeof p.prompt === 'string' ? p.prompt : null,
               program: 'program' in p && typeof p.program === 'string' ? p.program : null,
               verdict: p.kind === 'critique'
                 ? p.verdict
                 : p.kind === 'layer-program-review'
                   ? (p.findings.length === 0 ? 'clean' : 'look')
-                  : null,
+                  : p.kind === 'layer-program-rank'
+                    ? p.decision.winner
+                    : null,
               ...(p.kind === 'verification' ? { verificationChecks: p.checks } : {}),
               ...(request.role === 'critic' ? {
                 reviewedCandidateIds,

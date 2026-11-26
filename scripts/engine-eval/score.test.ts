@@ -518,6 +518,29 @@ it('summarizes LayerProgram layers, sources, verdicts, and resizes retained alph
     doubts: [{ layerId: 'l1', primitive: 'seam', about: 'what', from: 'review', gating: true, note: 'faint seam' }],
   });
 
+  const opSummary = summarizeLayerProgramForReceipt({
+    programId: 'lp-2',
+    sourceSha256: 'def',
+    steerEpoch: 0,
+    intent: [{ id: 'i1', say: 'Recolour locker', layerId: 'l1' }],
+    queries: [],
+    pre: [
+      { id: 'l1', kind: 'patch', where: { pick: 1 }, source: { op: 'recolor-surface', params: { targetRgb: [40, 55, 75], unmixEdges: false, featherPx: 0 } }, detail: 'preserve-hf' },
+    ],
+    reframe: null,
+    post: [],
+    attempts: [],
+  });
+  expect(opSummary.layers[0]).toEqual({
+    id: 'l1',
+    section: 'pre',
+    kind: 'patch',
+    sourceKind: 'op:recolor-surface',
+    sourceParams: { targetRgb: [40, 55, 75], unmixEdges: false, featherPx: 0 },
+    adjustmentType: null,
+    detail: 'preserve-hf',
+  });
+
   const resized = resizeAlpha8Bilinear(new Uint8Array([0, 255, 0, 255]), 2, 2, 4, 2);
   expect(resized.length).toBe(8);
   expect(resized[0]).toBe(0);
