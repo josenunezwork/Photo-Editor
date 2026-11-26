@@ -298,7 +298,7 @@ export const resolveMatte: ResolveMatteFn = (
   const { width: workW, height: workH } = atlas.workingSize;
   const grounding = confirmation ? confirmResolvedMatte(where, atlas, confirmation) : null;
   const effectiveWhere = grounding?.status === 'resolved-on-device' ? replaceGroundingRef(where, grounding.resolvedRef) : where;
-  if (grounding && grounding.status !== 'resolved-on-device') {
+  if (grounding?.status === 'mismatch') {
     const length = grid === 'working' ? workW * workH : 0;
     return Object.freeze({
       roi: { x: 0, y: 0, width: 0, height: 0 },

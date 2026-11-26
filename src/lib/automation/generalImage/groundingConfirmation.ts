@@ -1,6 +1,8 @@
-import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import type {
   GroundingCandidate,
+  GroundingBrightnessModifier,
+  GroundingColourName,
+  GroundingColourEvidence,
   MatteExpr,
   MatteGroundingConfirmation,
   MatteGroundingContext,
@@ -12,11 +14,9 @@ import type {
   PartId,
   PartRef,
   Rgb,
+  Raster,
+  PixelRect,
 } from './layerProgramTypes';
-
-type GroundingColourName = 'red' | 'orange' | 'yellow' | 'tan' | 'brown' | 'green' | 'teal' | 'blue'
-  | 'navy' | 'purple' | 'pink' | 'white' | 'black' | 'gray';
-type GroundingBrightnessModifier = 'dark' | 'light' | 'bright';
 
 const COLOURS = ['red', 'orange', 'yellow', 'tan', 'brown', 'green', 'teal', 'blue', 'navy',
   'purple', 'pink', 'white', 'black', 'gray'] as const;
@@ -258,7 +258,53 @@ export function colourMatchScore(
   return Math.max(0, Math.min(1, Math.round(score * 1000) / 1000));
 }
 
-/** Returns a concise human-readable colour word for a measured sRGB triple (for plain-language mismatch notes). */
+// The two margins leave weak colour matches and illumination changes open for visual review.
+const COLOUR_MATCH = 0.6;
+const COLOUR_CONTRADICTION = 0.25;
+const MIN_COLOUR_SAMPLES = 32;
+const STRONG_COLOUR_FRACTION = 0.85;
+
+export type GroundingColourEvidence = 'matches' | 'contradicts' | 'unknown';
+
+/** Samples the opaque interior; a mean RGB alone cannot disprove colour on a mixed or shaded surface. */
+export function measureGroundingColour(
+  source: Raster,
+  alpha: Uint8Array,
+  box: PixelRect,
+  colour: GroundingColourName,
+  brightness: GroundingBrightnessModifier | undefined,
+  dominantRgb: Rgb,
+  smallMark = false,
+): GroundingColourEvidence {
+  const step = Math.max(1, Math.floor(Math.sqrt(box.width * box.height / 2048)));
+  const rgb: [number, number, number] = [0, 0, 0];
+  let count = 0;
+  let matches = 0;
+  let opposed = 0;
+  for (let y = box.y; y < box.y + box.height; y += step) {
+    for (let x = box.x; x < box.x + box.width; x += step) {
+      const i = y * source.width + x;
+      if (alpha[i]! < 224 || source.data[i * 4 + 3]! < 224) continue;
+      rgb[0] = source.data[i * 4]!;
+      rgb[1] = source.data[i * 4 + 1]!;
+      rgb[2] = source.data[i * 4 + 2]!;
+      const score = colourMatchScore(colour, brightness ?? null, rgb);
+      count += 1;
+      if (score >= COLOUR_MATCH) matches += 1;
+      if (score <= COLOUR_CONTRADICTION) {
+        const { chroma, s, luma } = rgbToHsv(rgb);
+        // Neutral shadow and deep underexposure do not establish a different surface colour.
+        if (chroma >= 35 && s >= 0.25 && luma >= 65
+          && COLOURS.some(other => other !== colour && colourMatchScore(other, null, rgb) >= 0.8)) opposed += 1;
+      }
+    }
+  }
+  if (!smallMark && count >= MIN_COLOUR_SAMPLES && opposed >= count * STRONG_COLOUR_FRACTION) return 'contradicts';
+  if (matches >= 5 && (matches >= count * (smallMark ? 0.05 : 0.55)
+    || colourMatchScore(colour, brightness ?? null, dominantRgb) >= COLOUR_MATCH)) return 'matches';
+  return 'unknown';
+}
+
 export interface GridItemInput {
   readonly partId: PartId;
   readonly pick?: number;
@@ -422,137 +468,99 @@ export function buildRegularGridIndex(
 
 
 export type GroundingCandidateInput = PartAtlasPartMeta & {
-  readonly nearOverlap?: number;
-  readonly nearIoU?: number;
+  readonly colourEvidence?: GroundingColourEvidence;
 };
 
 type GroundingDecision =
-  | { readonly status: 'resolved'; readonly selected: readonly GroundingCandidateInput[] }
-  | { readonly status: 'ambiguous' | 'missing'; readonly candidates: readonly GroundingCandidateInput[]; readonly reason: string };
+  | { readonly status: 'resolved'; readonly selected: readonly GroundingCandidateInput[]; readonly excluded: readonly PartId[] }
+  | { readonly status: 'unconfirmed' }
+  | { readonly status: 'contradicted'; readonly attribute: 'position' | 'colour'; readonly reason: string };
 
 const centerX = ({ box }: GroundingCandidateInput) => (box.left + box.right) / 2;
 const centerY = ({ box }: GroundingCandidateInput) => (box.top + box.bottom) / 2;
-
-function extreme<T>(items: readonly T[], measure: (item: T) => number, direction: number, tolerance: number): T[] {
-  const best = Math.max(...items.map(item => direction * measure(item)));
-  return items.filter(item => best - direction * measure(item) <= tolerance);
-}
 
 function indexedSlot(index: number, length: number): number {
   return index < 0 ? length + index + 1 : index;
 }
 
-/** Uses measured support. Detector confidence does not distinguish two different plausible instances. */
+/** Resolves an attribute only when its measurements distinguish the candidate from its peers. */
 export function confirmGroundingCandidates(
   candidates: readonly GroundingCandidateInput[],
   attributes: Attributes,
   countMode: 'one' | 'all',
   grid: PartGridIndex | null,
-  hasNear = false,
 ): GroundingDecision {
+  const unknown = { status: 'unconfirmed' as const };
+  if (!hasGroundingAttributes(attributes)) return unknown;
   let pool = candidates.filter(candidate => candidate.reliable);
-  const noun = attributes.noun ?? 'part';
-  const missing = (reason: string): GroundingDecision => ({ status: 'missing', candidates: pool.slice(0, 8), reason });
-  if (pool.length === 0) return missing(`I couldn’t find a reliable mask for the ${noun}.`);
-  const cells = new Map(grid?.cells.map(cell => [cell.partId, cell]));
+  if (pool.length === 0 || attributes.pick) return unknown;
+  const excluded: PartId[] = [];
+  const narrow = (matching: GroundingCandidateInput[]) => {
+    const ids = new Set(matching.map(candidate => candidate.id));
+    excluded.push(...pool.filter(candidate => !ids.has(candidate.id)).map(candidate => candidate.id));
+    pool = matching;
+  };
   const row = attributes.row ?? (attributes.col && attributes.item ? attributes.item : null);
   const col = attributes.col ?? (attributes.row && attributes.item
     ? (attributes.direction === 'right' && attributes.item > 0 ? -attributes.item : attributes.item) : null);
-  if (row || col) {
-    if (!grid) {
-      return pool.length > 1
-        ? { status: 'ambiguous', candidates: pool.slice(0, 8), reason: `I couldn’t verify the requested row or column for the ${noun}.` }
-        : missing(`I couldn’t verify the requested row or column for the ${noun}.`);
-    }
-    const inSlot = pool.filter(candidate => {
-      const cell = cells.get(candidate.id);
-      return cell && (!row || cell.row === indexedSlot(row, grid.rows)) && (!col || cell.col === indexedSlot(col, grid.cols));
-    });
-    if (!inSlot.length) return missing(`I couldn’t find a ${noun} at that position in the ${grid.rows} × ${grid.cols} grid.`);
-    pool = inSlot;
-  } else if (attributes.item) {
-    const vertical = attributes.direction === 'top' || attributes.direction === 'bottom';
-    const reverse = attributes.direction === 'right' || attributes.direction === 'bottom';
-    const compare = vertical ? (a: GroundingCandidateInput, b: GroundingCandidateInput) => centerY(a) - centerY(b)
-      : (a: GroundingCandidateInput, b: GroundingCandidateInput) => centerX(a) - centerX(b);
-    if (grid && attributes.direction) {
+  const count = attributes.count ?? (countMode === 'one' ? 1 : null);
+  if (row || col || attributes.item) {
+    if (!grid) return unknown;
+    let slots = grid.cells.filter(cell => (!row || cell.row === indexedSlot(row, grid.rows))
+      && (!col || cell.col === indexedSlot(col, grid.cols)));
+    if (!row && !col && attributes.item) {
+      const vertical = attributes.direction === 'top' || attributes.direction === 'bottom';
+      const reverse = attributes.direction === 'right' || attributes.direction === 'bottom';
       const index = reverse && attributes.item > 0 ? -attributes.item : attributes.item;
-      const slot = indexedSlot(index, vertical ? grid.rows : grid.cols);
-      pool = pool.filter(candidate => (vertical ? cells.get(candidate.id)?.row : cells.get(candidate.id)?.col) === slot);
-    } else {
-      const ordered = (grid ? pool.filter(item => cells.has(item.id)) : [...pool]).sort(grid ? (a, b) => {
-        const aa = cells.get(a.id)!;
-        const bb = cells.get(b.id)!;
-        return aa.row - bb.row || aa.col - bb.col;
-      } : compare);
-      if (reverse) ordered.reverse();
-      const choice = ordered[indexedSlot(attributes.item, ordered.length) - 1];
-      pool = choice ? [choice] : [];
-      if (choice && !grid && attributes.direction) {
-        pool = ordered.filter(candidate => Math.abs(compare(choice, candidate)) < 150);
-      }
+      const axis = vertical ? 'row' : 'col';
+      const length = vertical ? grid.rows : grid.cols;
+      const ordinal = slots[indexedSlot(index, slots.length) - 1];
+      slots = attributes.direction
+        ? slots.filter(cell => cell[axis] === indexedSlot(index, length))
+        : ordinal ? [ordinal] : [];
     }
-    if (!pool.length) return missing(`I couldn’t find the requested ${noun} at that position.`);
-  }
-
-  if (attributes.pick && pool.some(candidate => candidate.pick !== undefined)) {
-    const matching = pool.filter(candidate => candidate.pick === attributes.pick);
-    if (!matching.length) return missing(`I couldn’t match number ${attributes.pick} to a ${noun}.`);
+    if (slots.length === 0 || count !== null && count > slots.length) {
+      return { status: 'contradicted', attribute: 'position', reason: `The requested position or count is outside the measured ${grid.rows} × ${grid.cols} grid.` };
+    }
+    const eligible = new Set(slots.map(cell => cell.partId));
+    const latticeParts = new Set(grid.cells.map(cell => cell.partId));
+    // A detection outside the lattice does not describe one of its numbered cells.
+    const matching = pool.filter(candidate => eligible.has(candidate.id));
+    if (!matching.length) return unknown;
+    narrow(pool.filter(candidate => eligible.has(candidate.id) || !latticeParts.has(candidate.id)));
     pool = matching;
   }
-  if (candidates.length === 1 && !grid && (attributes.horizontal || attributes.vertical || attributes.center)) {
-    const candidate = candidates[0]!;
-    const x = centerX(candidate);
-    const y = centerY(candidate);
-    if (attributes.horizontal && (x - 5000) * attributes.horizontal < 750
-      || attributes.vertical && (y - 5000) * attributes.vertical < 750
-) {
-      return missing(`I couldn’t confirm the requested position of the ${noun}.`);
-    }
-  }
-  if (attributes.horizontal) pool = extreme(pool, centerX, attributes.horizontal, 150);
-  if (attributes.vertical) pool = extreme(pool, centerY, attributes.vertical, 150);
-  if (attributes.center && pool.length > 1) {
+
+  const extreme = (measure: (item: GroundingCandidateInput) => number, tolerance: number) => {
+    const best = Math.max(...pool.map(measure));
+    const matching = pool.filter(item => best - measure(item) <= tolerance);
+    if (matching.length === pool.length) return false;
+    narrow(matching);
+    return true;
+  };
+  if (attributes.horizontal || attributes.vertical || attributes.center) {
     const middle = (Math.min(...pool.map(centerX)) + Math.max(...pool.map(centerX))) / 2;
-    pool = extreme(pool, candidate => Math.abs(centerX(candidate) - middle), -1, 150);
+    const position = attributes.horizontal ? (item: GroundingCandidateInput) => attributes.horizontal! * centerX(item)
+      : attributes.vertical ? (item: GroundingCandidateInput) => attributes.vertical! * centerY(item)
+      : (item: GroundingCandidateInput) => -Math.abs(centerX(item) - middle);
+    if (!extreme(position, 150)) return unknown;
   }
   if (attributes.colour) {
-    const colour = attributes.colour;
-    const matching = pool.filter(candidate => colourMatchScore(colour, attributes.brightness ?? null, candidate.dominantRgb) >= 0.6);
-    if (!matching.length) return missing(`I couldn’t confirm a ${colour} ${noun} in that area.`);
-    pool = matching;
+    const measured = pool.filter(candidate => candidate.colourEvidence !== 'contradicts');
+    if (!measured.length) return { status: 'contradicted', attribute: 'colour', reason: `The measured surface colour differs from the requested ${attributes.colour}.` };
+    narrow(measured);
+    const matches = pool.filter(candidate => candidate.colourEvidence === 'matches');
+    if (!matches.length) return unknown;
+    pool = matches;
   }
   if (attributes.size) {
-    const size = attributes.size;
-    const larger = size === 'large' || size === 'largest';
+    const larger = attributes.size === 'large' || attributes.size === 'largest';
     const largest = Math.max(...pool.map(candidate => candidate.coverage));
     const smallest = Math.min(...pool.map(candidate => candidate.coverage));
-    if (pool.length < 2 || largest < smallest * 1.15) {
-      return missing(`I couldn’t distinguish the requested ${size} ${noun} by size.`);
-    }
-    pool = extreme(pool, candidate => candidate.coverage, larger ? 1 : -1, largest * 0.08);
+    if (largest < smallest * 1.15 || !extreme(item => (larger ? 1 : -1) * item.coverage, largest * 0.08)) return unknown;
   }
-
-  const count = attributes.count ?? (countMode === 'one' ? 1 : null);
-  if (count !== null && pool.length < count) return missing(`I could find only ${pool.length} matching parts for the requested ${count}.`);
-  if (count === null || pool.length === count) {
-    const candidate = pool[0]!;
-    if (hasNear && !hasGroundingAttributes(attributes) && count === 1
-      && (candidate.nearIoU ?? 0) < 0.35 && (candidate.nearOverlap ?? 0) < 0.55) {
-      return missing(`The detected ${noun} extends beyond the indicated area.`);
-    }
-    return { status: 'resolved', selected: pool };
-  }
-  const score = (candidate: GroundingCandidateInput) => (candidate.nearIoU ?? 0) + (candidate.nearOverlap ?? 0);
-  if (hasNear) {
-    pool.sort((a, b) => score(b) - score(a));
-    if (count === 1 && score(pool[0]!) >= 0.55 && score(pool[0]!) - score(pool[1]!) > 0.25) {
-      return { status: 'resolved', selected: pool.slice(0, 1) };
-    }
-  }
-  // One numbered choice cannot safely stand in for a missing group.
-  if (count !== 1) return missing(`I couldn’t confirm which ${count} parts to use.`);
-  return { status: 'ambiguous', candidates: pool.slice(0, 8), reason: COPY.groundingMultipleMatches(noun) };
+  if (count !== null && pool.length !== count) return unknown;
+  return { status: 'resolved', selected: pool, excluded };
 }
 
 /** Finds the positive target of a single-part edit, leaving exclusions and other operands intact. */
@@ -584,26 +592,31 @@ export function confirmResolvedMatte(
 ): MatteGroundingConfirmation | null {
   const ref = primaryGroundingRef(where);
   const current = ref && atlas.getPartMeta?.(ref);
-  if (!current || !atlas.listPartMeta || context.confirmedQuery) return null;
+  if (context.confirmedQuery) return null;
+  const unknown: MatteGroundingConfirmation = { status: 'unconfirmed', candidates: [], reason: 'The resolved target needs visual confirmation.' };
+  if (!current || !atlas.listPartMeta) return unknown;
   const labelNoun = groundingNoun(current.label);
   const intentNoun = context.intent ? groundingNoun(context.intent) : null;
   const noun = labelNoun && labelNoun !== 'product' ? labelNoun : intentNoun;
-  if (!noun) return null;
+  if (!noun) return unknown;
   const attributes = parseGroundingAttributes({ noun, goal: context.goal, intent: context.intent });
-  if (!hasGroundingAttributes(attributes)) return null;
-  const peers = atlas.listPartMeta().filter(candidate => candidate.reliable && groundingNoun(candidate.label) === noun);
+  if (!hasGroundingAttributes(attributes)) return unknown;
+  const peers = atlas.listPartMeta().filter(candidate => candidate.reliable && (candidate.id === current.id
+    || (groundingNoun(candidate.label) === noun && (!current.grid || candidate.grid?.gridId === current.grid.gridId))))
+    .map(candidate => ({ ...candidate, colourEvidence: attributes.colour ? atlas.measureGroundingColour?.(candidate.id, attributes.colour, attributes.brightness) : undefined }));
   const grid = current.grid
     ? atlas.listGrids?.().find(item => item.gridId === current.grid?.gridId) ?? null
     : buildRegularGridIndex(peers.map(part => ({ partId: part.id, box: part.box, kind: part.kind })));
   const decision = confirmGroundingCandidates(peers, attributes, 'one', grid);
-  if (decision.status !== 'resolved') return {
-    status: decision.status === 'missing' ? 'mismatch' : 'ambiguous',
-    candidates: decision.candidates.map(toGroundingCandidate),
-    reason: decision.reason,
-  };
-  if (decision.selected.length !== 1) return { status: 'mismatch', candidates: [], reason: 'I couldn’t match this mask to the requested number of parts.' };
+  if (decision.status === 'contradicted') {
+    const contradictsCurrent = decision.attribute === 'position'
+      || (attributes.colour && atlas.measureGroundingColour?.(current.id, attributes.colour, attributes.brightness) === 'contradicts');
+    return contradictsCurrent ? { status: 'mismatch', candidates: [], reason: decision.reason } : unknown;
+  }
+  if (decision.status === 'unconfirmed' || decision.selected.length !== 1) return unknown;
   const selected = decision.selected[0]!;
   if (selected.id === current.id) return null;
+  if (!decision.excluded.includes(current.id)) return unknown;
   return {
     status: 'resolved-on-device',
     candidates: [toGroundingCandidate(selected)],

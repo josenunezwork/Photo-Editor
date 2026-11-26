@@ -17,7 +17,7 @@ import type {
 } from './layerProgramTypes';
 
 export type GroundedQueryOutcome =
-  | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect }>
+  | Readonly<{ kind: 'resolved'; id: PartId; reliable: boolean; box: NormRect; unconfirmed?: true }>
   | Readonly<{ kind: 'ambiguous'; id: PartId; query: PartQuery; noun: string; reason?: string; candidates: readonly LayerProgramPointCandidate[] }>
   | Readonly<{ kind: 'missing'; id: PartId; query: PartQuery; noun: string; reason: string }>;
 
@@ -39,6 +39,7 @@ export type PartQueryResolver = (
 
 export interface GroundingResult {
   readonly resolvedIds: readonly PartId[];
+  readonly unconfirmedLayerIds: readonly string[];
   readonly ambiguous: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }> | null;
   readonly ambiguities: readonly Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>[];
   readonly skipReframe: boolean;
@@ -95,6 +96,7 @@ export async function groundLayerProgramQueries(
 ): Promise<GroundingResult> {
   const resolvedIds: PartId[] = [];
   const missingIds: PartId[] = [];
+  const unconfirmedLayerIds = new Set<string>();
   const skippedLayerIds = new Set<string>();
   const doubts: Doubt[] = [];
   const ambiguities: Extract<GroundedQueryOutcome, { kind: 'ambiguous' }>[] = [];
@@ -122,6 +124,7 @@ export async function groundLayerProgramQueries(
       : await resolver(entry, signal, { intent, goal: targetId ? goalForGrounding(goal, targetId) : undefined });
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
+      if (outcome.unconfirmed) for (const layer of affected) unconfirmedLayerIds.add(layer.id);
       continue;
     }
     ungrounded.add(entry.id);
@@ -138,6 +141,7 @@ export async function groundLayerProgramQueries(
 
   return Object.freeze({
     resolvedIds: Object.freeze(resolvedIds),
+    unconfirmedLayerIds: Object.freeze([...unconfirmedLayerIds]),
     ambiguous: ambiguities[0] ?? null,
     ambiguities,
     skipReframe,
@@ -256,17 +260,6 @@ export function groundingDoubt(layerId: string, note: string): Doubt {
   return { layerId, primitive: 'edit-effect', about: 'where', box: null, from: 'measured', gating: true, note };
 }
 
-export interface LayerMatteAmbiguity {
-  readonly layerId: string;
-  readonly noun: string;
-  readonly candidates: readonly LayerProgramPointCandidate[];
-}
-
-export function bindLayerGroundingPick(program: LayerProgram, id: string, selected: PartRef): LayerProgram {
-  const bind = (layer: Layer): Layer => layer.id === id ? { ...layer, where: replaceGroundingRef(layer.where, selected) } : layer;
-  return { ...program, pre: program.pre.map(bind), post: program.post.map(bind) };
-}
-
 export function confirmLayerProgramMattes(
   program: LayerProgram,
   atlas: PartAtlas,
@@ -276,7 +269,7 @@ export function confirmLayerProgramMattes(
   goal?: GroundingGoal,
   retainedLayers?: ReadonlySet<string>,
 ) {
-  const ambiguous: LayerMatteAmbiguity[] = [];
+  const unconfirmedLayerIds: string[] = [];
   const skippedLayerIds: string[] = [];
   const doubts: Doubt[] = [];
   const namedQueries = new Set(program.queries.map(query => query.id));
@@ -296,11 +289,9 @@ export function confirmLayerProgramMattes(
     if (result.reliable && grounding?.status === 'resolved-on-device') {
       return { ...layer, where: replaceGroundingRef(layer.where, grounding.resolvedRef) };
     }
-    if (result.reliable) return layer;
-    const candidates = grounding?.candidates.flatMap(candidate => candidate.pick !== undefined
-      && atlas.isReliable({ pick: candidate.pick }) ? [{ pick: candidate.pick, label: candidate.label, box: candidate.box }] : []) ?? [];
-    if (grounding?.status === 'ambiguous' && candidates.length > 1) {
-      ambiguous.push({ layerId: layer.id, noun: intent ?? 'target part', candidates });
+    if (result.reliable) {
+      if (grounding?.status === 'unconfirmed') unconfirmedLayerIds.push(layer.id);
+      return layer;
     }
     skippedLayerIds.push(layer.id);
     const unresolved = [layer.where, ...(layer.protect ? [layer.protect] : [])]
@@ -313,5 +304,5 @@ export function confirmLayerProgramMattes(
   const pre = program.pre.map(inspect);
   const post = program.post.map(inspect);
   const changed = pre.some((layer, index) => layer !== program.pre[index]) || post.some((layer, index) => layer !== program.post[index]);
-  return { program: changed ? { ...program, pre, post } : program, ambiguous, skippedLayerIds, doubts };
+  return { program: changed ? { ...program, pre, post } : program, unconfirmedLayerIds, skippedLayerIds, doubts };
 }

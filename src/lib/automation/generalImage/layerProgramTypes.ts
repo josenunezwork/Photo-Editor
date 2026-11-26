@@ -277,7 +277,7 @@ export interface GroundingCandidate {
 
 export type MatteGroundingConfirmation =
   | { readonly status: 'resolved-on-device'; readonly resolvedRef: PartRef; readonly reason: string; readonly candidates: readonly GroundingCandidate[] }
-  | { readonly status: 'ambiguous' | 'mismatch'; readonly reason: string; readonly candidates: readonly GroundingCandidate[] };
+  | { readonly status: 'unconfirmed' | 'mismatch'; readonly reason: string; readonly candidates: readonly GroundingCandidate[] };
 
 /** Grid resolution requested when materialising a `MatteExpr`. */
 export type MatteGrid = 'working' | 'native-roi';
@@ -296,6 +296,11 @@ export interface ResolvedMatte {
 }
 
 /** Part lookup interface exposed by the device scene atlas to `resolveMatte` and `render`. */
+export type GroundingColourName = 'red' | 'orange' | 'yellow' | 'tan' | 'brown' | 'green' | 'teal' | 'blue'
+  | 'navy' | 'purple' | 'pink' | 'white' | 'black' | 'gray';
+export type GroundingBrightnessModifier = 'dark' | 'light' | 'bright';
+export type GroundingColourEvidence = 'matches' | 'contradicts' | 'unknown';
+
 export interface PartAtlas {
   readonly workingSize: Size;
   readonly nativeSize: Size;
@@ -306,6 +311,7 @@ export interface PartAtlas {
   listEdgeProtectedParts?(): readonly PartId[];
   getPartMeta?(ref: PartRef): PartAtlasPartMeta | null;
   listPartMeta?(): readonly PartAtlasPartMeta[];
+  measureGroundingColour?(id: PartId, colour: GroundingColourName, brightness?: GroundingBrightnessModifier): GroundingColourEvidence;
   listGrids?(): readonly PartGridIndex[];
   getGridCell?(row: number, col: number, gridId?: string): PartGridCell | null;
 }
@@ -509,11 +515,18 @@ export type RankCropsFn = (
   k: number,
 ) => readonly CropPair[];
 
+export interface ReviewGroundingTarget {
+  readonly layerId: string;
+  readonly matte: ResolvedMatte;
+  readonly grid: 'source' | 'reframed';
+}
+
 export type ReviewDraftFn = (
   overview: ReviewOverview,
   crops: readonly CropPair[],
   intent: readonly LayerIntent[],
   grounding?: readonly ReviewGroundingQuestion[],
+  unconfirmed?: Readonly<{ targets: readonly ReviewGroundingTarget[]; reframedSource: Raster | null }>,
 ) => Promise<Verdict>;
 
 /** Candidate letter assigned to each tile in a single-call competition contact sheet. */

@@ -2,6 +2,7 @@ import type { RgbaImage } from '@/lib/marketplace/types';
 import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID, type LayerProgramPointCandidate, type LayerProgramWirePart } from './layerProgramContract';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from './operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from './pixels';
+import type { ReviewGroundingTarget } from './layerProgramTypes';
 import type { SceneModel } from './sceneModelTypes';
 import type { GeneralImagePreview } from './types';
 
@@ -316,4 +317,35 @@ export function renderNumberedPartsOverlayPreview(
     'source',
     GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
   );
+}
+
+
+/** Outlines the effective edit mattes on the same grids the critic uses to compare the draft. */
+export function renderReviewGroundingOverlay(
+  source: RgbaImage,
+  targets: readonly ReviewGroundingTarget[],
+  grid: ReviewGroundingTarget['grid'],
+): { readonly preview: GeneralImagePreview; readonly labels: string } | null {
+  const matching = targets.filter(target => target.grid === grid);
+  const items = matching.map(({ matte: { alpha, roi } }, index) => {
+    const mask = new Uint8Array(source.width * source.height);
+    for (let y = 0; y < roi.height; y++) {
+      mask.set(alpha.subarray(y * roi.width, (y + 1) * roi.width), (roi.y + y) * source.width + roi.x);
+    }
+    return {
+      pick: index + 1,
+      mask,
+      box: {
+        left: Math.round(roi.x / source.width * 10000),
+        top: Math.round(roi.y / source.height * 10000),
+        right: Math.round((roi.x + roi.width) / source.width * 10000),
+        bottom: Math.round((roi.y + roi.height) / source.height * 10000),
+      },
+    };
+  });
+  const outlined = renderNumberedPartsOverlayRaster(source, items);
+  if (!outlined) return null;
+  const preview = renderGeneralImagePreviewFromBytes(outlined.width, outlined.height, outlined.data,
+    `unconfirmed-${grid}-targets`, 'source', GENERAL_IMAGE_OPERATION_PREVIEW_EDGE);
+  return { preview, labels: matching.map(({ layerId }, i) => `${i + 1} = ${layerId}`).join(', ') };
 }

@@ -109,7 +109,7 @@ import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/me
 import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram, partToSymbolicRole, srgbLumaToLinear } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleName } from '@/lib/automation/generalImage/roleProgramTypes';
 import { createProgramMemoryStore, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
-import { renderNumberedPartsOverlayPreview } from '@/lib/automation/generalImage/layerProgramOverlay';
+import { renderNumberedPartsOverlayPreview, renderReviewGroundingOverlay } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
@@ -1004,7 +1004,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       return reply?.kind === 'layer-program-rank' ? reply.decision : null;
     };
 
-    const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent, groundingQuestions) => {
+    const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent, groundingQuestions, unconfirmed) => {
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
       const checks = activeSession.program ? deriveProgramChecks(activeSession.program) : [];
       const allowedLayerIds = [
@@ -1022,7 +1022,21 @@ export function createGeneralImageProgramTask<RequestToken>(
         intent,
         async payload => {
           const reviewPreviews: GeneralImagePreview[] = [];
+          const targetInstructions: string[] = [];
           if (captured.sharePreviews) {
+            if (unconfirmed) {
+              const targetOverlays = [
+                renderReviewGroundingOverlay(overview.before, unconfirmed.targets, 'source'),
+                unconfirmed.reframedSource
+                  ? renderReviewGroundingOverlay(unconfirmed.reframedSource, unconfirmed.targets, 'reframed')
+                  : null,
+              ];
+              for (const overlay of targetOverlays) {
+                if (!overlay) continue;
+                reviewPreviews.push(overlay.preview);
+                targetInstructions.push(`${overlay.preview.assetId} (${overlay.labels})`);
+              }
+            }
             if (groundingQuestions?.length) {
               const parts = [...new Map(groundingQuestions.flatMap(question => question.candidates).map(part => [part.pick, part])).values()];
               const overlay = renderNumberedPartsOverlayPreview(workingRaster, parts, { sceneModel: activeSession.sceneModel });
@@ -1057,7 +1071,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           }
           try {
             const reply = await proposeReview({
-              instructions: payload.instructions,
+              instructions: targetInstructions.length > 0
+                ? `${payload.instructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('; ')}. Compare each contour with the requested part and report a finding where the draft edits the wrong part. Treat the outlines as annotations.`
+                : payload.instructions,
               allowedLayerIds: [...new Set([...allowedLayerIds, ...(groundingQuestions ?? []).map(question => question.layerId)])],
               ...(groundingQuestions ? { groundingQuestions } : {}),
             }, reviewPreviews);

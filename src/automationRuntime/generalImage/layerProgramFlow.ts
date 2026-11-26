@@ -14,7 +14,6 @@ import {
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   applyPointDisambiguation,
-  bindLayerGroundingPick,
   confirmLayerProgramMattes,
   filterSkippedLayers,
   formatGroundingQuestion,
@@ -83,6 +82,7 @@ import type {
   ReviewDraftFn,
   ReviewGroundingPick,
   ReviewGroundingQuestion,
+  ReviewGroundingTarget,
   RunSourceFn,
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -430,6 +430,17 @@ export function measureLayerProgramExecution(input: Readonly<{
       : null,
   });
   return { measured, mattes, postMattes };
+}
+
+function sameReviewGroundingTargets(previous: readonly ReviewGroundingTarget[], current: readonly ReviewGroundingTarget[]): boolean {
+  return previous.length === current.length && current.every(({ layerId, grid, matte }, index) => {
+    const prior = previous[index]!;
+    const { roi, alpha } = matte;
+    return prior.layerId === layerId && prior.grid === grid
+      && prior.matte.roi.x === roi.x && prior.matte.roi.y === roi.y
+      && prior.matte.roi.width === roi.width && prior.matte.roi.height === roi.height
+      && prior.matte.alpha.length === alpha.length && alpha.every((value, i) => value === prior.matte.alpha[i]);
+  });
 }
 
 function canonicalSourceRefusalKind(sourceKind: string): string {
@@ -805,7 +816,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const competitionAlternativesByLayer: Record<string, readonly CompetitionAlternative[]> = {};
   const omittedSourceDoubts: Doubt[] = [];
   let sourceRefusal: Doubt | null = null;
-  let lastReview: Readonly<{ digest: string; verdict: Verdict }> | null = null;
+  let lastReview: Readonly<{ digest: string; verdict: Verdict; targets: readonly ReviewGroundingTarget[] }> | null = null;
   let lastRepairTargetDoubt: Doubt | null = null;
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
@@ -878,7 +889,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         doubts: Object.freeze([...queryGrounding.doubts, ...matteGrounding.doubts]),
       };
       const questions: ReviewGroundingQuestion[] = [];
-      const layerQuestionIds = new Map<string, string>();
       const addQuestion = (queryId: string, layerId: string, noun: string, candidates: ReviewGroundingQuestion['candidates']) => {
         const { maxGroundingQuestions, maxPointCandidates, maxReasonChars, maxSceneParts } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
         if (questions.length >= maxGroundingQuestions) return;
@@ -896,12 +906,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const intent = program.intent.find(item => item.layerId === layerId)?.say;
           addQuestion(ambiguity.id, layerId, intent ?? ambiguity.noun, ambiguity.candidates);
         }
-        for (const ambiguity of matteGrounding.ambiguous) {
-          let queryId = `ground-layer-${layerQuestionIds.size + 1}`;
-          while (program.queries.some(query => query.id === queryId)) queryId += 'x';
-          layerQuestionIds.set(queryId, ambiguity.layerId);
-          addQuestion(queryId, ambiguity.layerId, ambiguity.noun, ambiguity.candidates);
-        }
       }
       const applyChoices = (current: LayerProgram, choices: readonly ReviewGroundingPick[]): LayerProgram => {
         let updated = current;
@@ -909,17 +913,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const question = questions.find(entry => entry.queryId === choice.queryId);
           if (choice.selectedPick === null || !question?.candidates.some(candidate => candidate.pick === choice.selectedPick)) continue;
           const ref = { pick: choice.selectedPick };
-          const layerId = layerQuestionIds.get(choice.queryId);
-          if (layerId) {
-            confirmedPicks.set(layerId, ref);
-            updated = bindLayerGroundingPick(updated, layerId, ref);
-          } else {
-            for (const layer of [...updated.pre, ...updated.post]) {
-              const primary = primaryGroundingRef(layer.where);
-              if (primary && 'part' in primary && primary.part === choice.queryId) confirmedPicks.set(layer.id, ref);
-            }
-            updated = applyPointDisambiguation(updated, choice.queryId, choice.selectedPick, null);
+          for (const layer of [...updated.pre, ...updated.post]) {
+            const primary = primaryGroundingRef(layer.where);
+            if (primary && 'part' in primary && primary.part === choice.queryId) confirmedPicks.set(layer.id, ref);
           }
+          updated = applyPointDisambiguation(updated, choice.queryId, choice.selectedPick, null);
         }
         return updated;
       };
@@ -1505,8 +1503,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             program,
           );
         } else {
+          const unconfirmed = new Set([...queryGrounding.unconfirmedLayerIds, ...matteGrounding.unconfirmedLayerIds]);
+          const targets: ReviewGroundingTarget[] = [
+            ...mattes.filter(({ layerId, matte }) => unconfirmed.has(layerId) && matte.reliable && matte.roi.width > 0)
+              .map(({ layerId, matte }) => ({ layerId, matte, grid: 'source' as const })),
+            ...postMattes.filter(({ layerId, matte }) => unconfirmed.has(layerId) && matte.reliable && matte.roi.width > 0)
+              .map(({ layerId, matte }) => ({ layerId, matte, grid: 'reframed' as const })),
+          ];
           let reviewVerdict: Verdict | null = groundingDraftReview
-            ?? (questions.length === 0 && lastReview?.digest === execution.outputDigest ? lastReview.verdict : null);
+            ?? (questions.length === 0 && lastReview?.digest === execution.outputDigest
+              && sameReviewGroundingTargets(lastReview.targets, targets) ? lastReview.verdict : null);
           groundingDraftReview = null;
           // Reuse visual findings for the same rendered pixels. Measured checks above still run on the new program.
           if (reviewVerdict === null) {
@@ -1546,6 +1552,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 crops,
                 activeProgram.intent,
                 questions.length ? questions : undefined,
+                targets.length ? {
+                  targets,
+                  reframedSource: execution.postReframeRaster ?? null,
+                } : undefined,
               );
             } catch (error) {
               if (!questions.length || !(error instanceof GeneralImageModelTurnError)) throw error;
@@ -1554,7 +1564,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
             const reviewHalted = checkLive(program);
             if (reviewHalted) return reviewHalted;
-            lastReview = { digest: execution.outputDigest, verdict: reviewVerdict };
+            lastReview = { digest: execution.outputDigest, verdict: reviewVerdict, targets };
             const updated = applyChoices(program, reviewVerdict.groundingPicks ?? []);
             if (updated !== program) {
               const selectedQuestions = questions.filter(question =>
@@ -1849,6 +1859,7 @@ export function createSceneModelQueryResolver(sceneModel: SceneModel): PartQuery
         kind: 'resolved' as const,
         id: entry.id,
         reliable: first ? !first.unreliable : true,
+        ...(result.unconfirmed ? { unconfirmed: true as const } : {}),
         box: first
           ? Object.freeze({
               left: first.bounds.normalized.left,

@@ -274,7 +274,7 @@ export interface PartGroundingContext {
 
 /** Outcome of grounding one `LayerProgram` `PartQuery` on the device or paired local worker. */
 export type PartGroundingResult =
-  | Readonly<{ status: 'resolved'; parts: readonly ScenePart[] }>
+  | Readonly<{ status: 'resolved'; parts: readonly ScenePart[]; unconfirmed?: true }>
   | Readonly<{ status: 'ambiguous'; candidates: readonly ScenePart[]; reason: string }>
   | Readonly<{ status: 'missing'; reason: string }>;
 

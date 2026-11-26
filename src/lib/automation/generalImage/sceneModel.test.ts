@@ -549,14 +549,18 @@ describe('SceneModel numbered and grouped detector candidates', () => {
     if (result.status === 'resolved') expect(result.parts[0]!.mask.resolveWorkingMask()[40 * 240 + 170]).toBe(255);
   });
 
-  it('retains every matching instance when the query explicitly requests all', async () => {
-    const result = await doorScene(false).groundPartQuery('doors', { kind: 'find', noun: 'door', count: 'all' },
+  it('keeps the ordinary all-match union when there are no measurable request attributes', async () => {
+    const scene = doorScene(false);
+    const result = await scene.groundPartQuery('doors', { kind: 'find', noun: 'door', count: 'all' },
       undefined, { goal: 'Brighten the door.' });
     expect(result.status).toBe('resolved');
     if (result.status === 'resolved') {
       const mask = result.parts[0]!.mask.resolveWorkingMask();
       expect(mask[40 * 240 + 40]).toBe(255);
-      expect(mask[170 * 240 + 170]).toBe(255);
+      expect(mask[170 * 240 + 105]).toBe(255);
+      expect(mask[170 * 240 + 170]).toBe(0);
+      expect(result.unconfirmed).toBe(true);
+      expect(scene.toPartAtlas().getGridCell?.(3, 3)).toBeTruthy();
     }
   });
 
