@@ -1435,7 +1435,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
         workingSource: workingRaster,
-        goal: ports.view().goal,
+        goal: steerDirection ?? ports.view().goal,
         scene: activeSession.scene,
         atlas: activeSession.atlas,
         cache: activeSession.cache,

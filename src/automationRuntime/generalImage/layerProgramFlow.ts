@@ -49,6 +49,7 @@ import {
   type LayerProgramRunnerDeps,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import {
+  collectMatteRefs,
   DEFAULT_MATTE_BAND_PX,
   extractMatteCrop,
   resolveMatte as defaultResolveMatte,
@@ -866,9 +867,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       };
       if (sharePreviews && !askedGrounding) {
         for (const ambiguity of queryGrounding.ambiguities) {
-          const layerId = queryGrounding.doubts.find(doubt => doubt.note === ambiguity.reason)?.layerId
-            ?? grounding.skippedLayerIds[0] ?? 'reframe';
-          addQuestion(ambiguity.id, layerId, ambiguity.noun, ambiguity.candidates);
+          const layer = [...program.pre, ...program.post].find(layer => {
+            const refs = [...collectMatteRefs(layer.where), ...(layer.protect ? collectMatteRefs(layer.protect) : [])];
+            return refs.some(ref => 'part' in ref && ref.part === ambiguity.id);
+          });
+          const layerId = layer?.id ?? REFRAME_LAYER_ID;
+          const intent = program.intent.find(item => item.layerId === layerId)?.say;
+          addQuestion(ambiguity.id, layerId, intent ?? ambiguity.noun, ambiguity.candidates);
         }
         for (const ambiguity of matteGrounding.ambiguous) {
           let queryId = `ground-layer-${layerQuestionIds.size + 1}`;
