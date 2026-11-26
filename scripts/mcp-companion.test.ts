@@ -215,9 +215,10 @@ describe('JSON-RPC lifecycle', () => {
       { headers: withSession(session) },
     );
     const tools = (list.json().result as { tools: { name: string }[] }).tools;
-    // 33 agent capabilities, the 21 project-management capabilities added with project triage, and the four saved-look commands.
-    expect(tools).toHaveLength(59);
-    expect(tools.map((tool) => tool.name)).toContain('get-status');
+    expect(tools).toHaveLength(61);
+    expect(tools.map((tool) => tool.name)).toEqual(expect.arrayContaining([
+      'get-status', 'compile-layer-program', 'run-layer-program',
+    ]));
 
     const call = await post(
       { id: 3, jsonrpc: '2.0', method: 'tools/call', params: { arguments: {}, name: 'get-status' } },
