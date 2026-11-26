@@ -1708,7 +1708,3 @@ Artifacts: `.tmp/v3live2-score/frontier-dev-v3/sequential-score.json`, `.tmp/v3l
 - **Efficiency & telemetry:** **`58`** total model calls (`20` `layer-program-rank` contact-sheet calls across 15 tasks with `0` rank errors + `38` plan/review calls; vs `v3live2` `38` / N1 `136`), **`1,209,313`** tokens (vs `v3live2` `928,877` / N1 `8,673,175`, **`7.17×` fewer than N1**), **`1,069.5 s`** total task time (vs `v3live2` `892.9 s` / N1 `3,846.4 s`, **`3.60×` faster than N1**). **Memory hits:** `0/20` (`scripts/engine-eval/run.ts` runs isolated single-trial controllers without a shared `programMemory` store, and admission requires interactive `keptByPerson: true`). **`clean` verdict precision:** `7/12` (`58.3%`); `look` false-negative rate `0/7` (`0%`).
 
 Artifacts: `.tmp/v3live3-score/frontier-dev-v2/sequential-score.json`, `.tmp/v3live3-score/frontier-dev-v2/runs/*.json`, and `.tmp/v3live3-score/budget-ledger-v2.json` (plus Run 1 under `.tmp/v3live3-score/frontier-dev-v1/`) on branch `cx/v3live3` (bench jobs `b8d9bbcddc9746e9be661dbaa16b22ff`, `8580459ce11f442e8cdb88b6a51f5b60`).
-
-
-
-
