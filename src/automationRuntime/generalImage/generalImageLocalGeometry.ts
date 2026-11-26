@@ -1,0 +1,154 @@
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
+import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
+import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageAsset, GeneralImagePixels, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
+import { generalImageUpscaleDimensions, generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
+import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
+
+type Geometry = NonNullable<LayerProgram['reframe']>;
+type ProgramWithGeometry<T extends Geometry> = LayerProgram & Readonly<{ reframe: T }>;
+
+export type LocalGeometryPlan =
+  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' }>>; draft: LocalPhotoFrameDraft }>
+  | Readonly<{ kind: 'upscale'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'upscale' }>>; sharpnessRequested: boolean }>;
+
+async function geometryProgram<T extends ReframeSpec>(
+  source: Uint8Array,
+  goal: string,
+  reframe: T,
+): Promise<ProgramWithGeometry<T>> {
+  const sourceSha256 = await sha256Bytes(source);
+  return Object.freeze({
+    programId: `local-geometry-${sourceSha256.slice(0, 16)}`,
+    sourceSha256,
+    steerEpoch: 0,
+    intent: Object.freeze([{ id: 'goal', layerId: 'reframe', say: goal }]),
+    queries: Object.freeze([]),
+    pre: Object.freeze([]),
+    reframe,
+    post: Object.freeze([]),
+    attempts: Object.freeze([]),
+  });
+}
+
+async function executeLocalGeometry(
+  program: LayerProgram,
+  source: GeneralImagePixels,
+  data: Uint8Array,
+  executeReframe: NonNullable<LayerProgramRunnerDeps['executeReframe']>,
+  signal: AbortSignal,
+) {
+  const atlas: PartAtlas = {
+    workingSize: source,
+    nativeSize: source,
+    getMask: () => null,
+    isReliable: () => false,
+    listPicks: () => [],
+    listParts: () => [],
+  };
+  const execution = await executeLayerProgram({
+    program,
+    workingSource: { width: source.width, height: source.height, data },
+    target: 'preview',
+    cache: createLayerRenderCache(),
+    atlas,
+    resolveMatte: () => { throw new Error('Local geometry resolves its subject during the reframe.'); },
+    runSource: () => { throw new Error('A local geometry plan contains no patch layers.'); },
+    executeReframe,
+    signal,
+  });
+  if (execution.aborted || signal.aborted) return null;
+  const { raster } = execution;
+  const pixels = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
+  return pixels ? { pixels: Object.freeze(pixels), frame: execution.reframeFrame } : null;
+}
+
+/** A complete local interpretation can bind one reframe. Compound requests go through Plan. */
+export async function planLocalGeometry(
+  input: GeneralImageTaskInput,
+  source: GeneralImageAsset,
+  signal: AbortSignal,
+): Promise<LocalGeometryPlan | null> {
+  const upscale = generalImageUpscaleRequestForSource(input.goal, source);
+  if (upscale) {
+    const target = generalImageUpscaleDimensions(source, upscale);
+    const bytes = decodeGeneralImagePixels(source);
+    if (!bytes || signal.aborted) return null;
+    const program = await geometryProgram(bytes, input.goal, Object.freeze({
+      kind: 'upscale',
+      ...target,
+      scale: target.width / source.width,
+    }));
+    return { kind: 'upscale', program, sharpnessRequested: /\bsharp(?:en)?\b/i.test(input.goal) };
+  }
+  if (input.assets.length !== 1 || input.areaEdit || input.canonicalRegionKey || input.canonicalRegion
+    || input.requireInitialPlan || input.selectedMethods?.length || input.originalReferenceSharing) return null;
+  const request = readLocalFrameRequest(input.goal);
+  if (!request) return null;
+  const bytes = decodeGeneralImagePixels(source);
+  if (!bytes || signal.aborted) return null;
+  const native = input.nativeSourceSize ?? source;
+  const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
+  const ratioUnits = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
+  const size = request.size ?? (aspect ? { width: ratioUnits * aspect.width, height: ratioUnits * aspect.height } : native);
+  const program = await geometryProgram(bytes, input.goal, Object.freeze({
+    kind: 'frame',
+    width: size.width,
+    height: size.height,
+    square: size.width === size.height,
+    margin: request.margin,
+    marginPixels: request.marginPixels,
+    ...(request.frame ? { subject: { part: 'product' } } : {}),
+    padding: request.background?.kind === 'solid' ? request.background.rgb : request.background?.kind === 'transparent' ? 'transparent' : 'auto',
+  }));
+  try {
+    const { executeLocalPhotoFrame, readLocalPhotoFrameFacts } = await import('@/lib/automation/generalImage/localFrameRunner');
+    if (signal.aborted) return null;
+    let measured: readonly string[] = [];
+    let opaquePixels = 0;
+    const rendered = await executeLocalGeometry(program, source, bytes, async (image, reframe) => {
+      if (reframe.kind !== 'frame') throw new Error('Expected a framing program.');
+      const facts = readLocalPhotoFrameFacts(image);
+      const frame = facts && executeLocalPhotoFrame({
+        frame: Boolean(reframe.subject),
+        square: reframe.square,
+        ratio: null,
+        size: { width: reframe.width, height: reframe.height },
+        margin: reframe.margin,
+        marginPixels: reframe.marginPixels,
+        background: reframe.padding === 'auto' ? null
+          : reframe.padding === 'transparent'
+            ? { kind: 'transparent', rgb: [0, 0, 0], label: '', isWhiteStudio: false }
+            : { kind: 'solid', rgb: reframe.padding, label: '', isWhiteStudio: false },
+      }, image, native, facts);
+      if (!frame) throw new Error('The local frame could not be measured.');
+      measured = frame.measured;
+      for (let offset = 3; offset < frame.rgba.length; offset += 4) if (frame.rgba[offset] === 255) opaquePixels++;
+      return { frame: frame.frame, raster: { ...frame.frame.transform.output, data: frame.rgba } };
+    }, signal);
+    if (!rendered?.frame || (rendered.pixels.rgbaBase64 === source.rgbaBase64 && size.width === source.width && size.height === source.height)) return null;
+    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels } };
+  } catch {
+    return null;
+  }
+}
+
+export async function renderLocalUpscaleProgram(
+  plan: Extract<LocalGeometryPlan, { kind: 'upscale' }>,
+  source: GeneralImagePixels,
+  upscale: GeneralImageUpscaler,
+  signal: AbortSignal,
+): Promise<GeneralImagePixels | null> {
+  const bytes = decodeGeneralImagePixels(source);
+  if (!bytes) return null;
+  const rendered = await executeLocalGeometry(plan.program, source, bytes, async (_image, reframe) => {
+    const pixels = await upscale(source, { width: reframe.width, height: reframe.height }, signal);
+    const data = decodeGeneralImagePixels(pixels);
+    if (!data) throw new Error('The local enlargement could not be decoded.');
+    return { frame: null, raster: { width: pixels.width, height: pixels.height, data } };
+  }, signal);
+  return rendered?.pixels ?? null;
+}

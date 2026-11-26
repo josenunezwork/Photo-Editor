@@ -1,5 +1,7 @@
+import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
+import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
-import { GeneralImageAllowanceMismatchError, type GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageAllowanceMismatchError, GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { SPEND_LEDGER_UNREADABLE_MESSAGE, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type {
@@ -18,10 +20,10 @@ interface SpendLedgerPorts {
   readonly hasSharedAllowance: () => boolean;
   readonly now: () => number;
   readonly set: (next: Partial<GeneralImageTaskView>) => void;
-  readonly journal: (text: string) => void;
+  readonly journal: (text: string, stage?: 'plan' | 'failure') => void;
 }
 
-export interface InFlightImageEdit {
+interface InFlightImageEdit {
   readonly assignmentId: string | null;
   readonly taskId: string | null;
   readonly reserved: number;
@@ -490,6 +492,201 @@ export function createGeneralImageSpendLedger(
     if (settlement) ports.journal(generalImageStopSettlementCopy(settlement));
   };
 
+  async function dispatchImageEdit<Result, RequestToken>(
+    request: Parameters<GeneralImageWorkerPort['imageEdit']>[0],
+    run: {
+      readonly signal: AbortSignal;
+      readonly live: () => boolean;
+      readonly begin: (reservedMicros: number) => RequestToken;
+      readonly end: (token: RequestToken) => void;
+      readonly onDelivered: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => Result;
+    },
+  ): Promise<Result> {
+    const { signal, onDelivered } = run;
+    const reserved = request.maxCostMicros;
+    const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
+    state.imageHeldMicros += reserved;
+    recomputeAssignmentReserved();
+    state.taskImageCeilings += reserved;
+    state.taskImageCalls += 1;
+    state.turnPaidImageCalls += 1;
+    const reservationAssignment = ports.view().assignmentId;
+    const reservationTask = ports.view().taskId;
+    const inFlight: InFlightImageEdit = {
+      assignmentId: reservationAssignment,
+      taskId: reservationTask,
+      reserved,
+      count: 1,
+      kind: 'single',
+      priorReservationIds: snapshotPriorReservationIds(),
+      callAbort: new AbortController(),
+      stopped: false,
+      settled: false,
+    };
+    openImageCalls.add(inFlight);
+    const ownsImageRun = () => run.live() && ports.view().assignmentId === reservationAssignment && ports.view().taskId === reservationTask;
+    const active = run.begin(reserved);
+    let keepActiveForLateSettlement = false;
+    ports.set({
+      phase: 'experimenting',
+      imageCostMicros: state.assignmentReserved,
+      imageHeldMicros: state.imageHeldMicros,
+      stopSettlement: null,
+      ...(approvedReferenceDigests.length > 0
+        ? { sentApprovedReferenceDigests: Object.freeze([...new Set([...(ports.view().sentApprovedReferenceDigests ?? []), ...approvedReferenceDigests])]) }
+        : {}),
+    });
+    if (!ownsImageRun() || signal.aborted) {
+      settleStoppedImageEdit(inFlight, { kind: 'notSent' }, true);
+      run.end(active);
+      throw new Error('Generative source stopped before dispatch.');
+    }
+    try {
+      const editPromise = worker.imageEdit(
+        request,
+        inFlight.callAbort.signal,
+        partial => {
+          if (ownsImageRun()) {
+            ports.set({ partialPreview: partial });
+          }
+        },
+      );
+      let detachedOnStop = false;
+      const service = await new Promise<Awaited<typeof editPromise> | null>((resolve, reject) => {
+        const onAbort = () => {
+          detachedOnStop = true;
+          keepActiveForLateSettlement = true;
+          inFlight.callAbort.abort();
+          resolve(null);
+        };
+        editPromise.then(
+          value => {
+            signal.removeEventListener('abort', onAbort);
+            if (detachedOnStop) {
+              try {
+                const validCharge =
+                  Number.isSafeInteger(value.chargedMicros)
+                  && value.chargedMicros >= 0
+                  && (value.chargedMicros <= reserved || value.costStatus === 'actual');
+                settleStoppedImageEdit(inFlight, {
+                  kind: 'receipt',
+                  receipt: validCharge
+                    ? generalImageReceiptFromResult(value)
+                    : { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved },
+                });
+              } finally {
+                run.end(active);
+              }
+              return;
+            }
+            resolve(value);
+          },
+          error => {
+            signal.removeEventListener('abort', onAbort);
+            if (detachedOnStop) {
+              try {
+                const classified = error instanceof GeneralImageImageServiceError ? error : null;
+                if (classified?.receipt) settleStoppedImageEdit(inFlight, { kind: 'receipt', receipt: classified.receipt });
+                else if (classified?.dispatch === 'notSent') settleStoppedImageEdit(inFlight, { kind: 'notSent' });
+                else if (classified?.dispatch === 'sent') {
+                  settleStoppedImageEdit(inFlight, {
+                    kind: 'receipt',
+                    receipt: { chargedMicros: reserved, costStatus: 'upper-bound', reservedMicros: reserved },
+                  });
+                } else settleStoppedImageEdit(inFlight, { kind: 'unconfirmed' });
+              } finally {
+                run.end(active);
+              }
+              return;
+            }
+            reject(error);
+          },
+        );
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      });
+      if (detachedOnStop || service === null || inFlight.settled) {
+        throw new Error('Generative source stopped before completion.');
+      }
+      inFlight.settled = true;
+      openImageCalls.delete(inFlight);
+      state.imageHeldMicros = Math.max(0, state.imageHeldMicros - reserved);
+      const validCharge =
+        Number.isSafeInteger(service.chargedMicros)
+        && service.chargedMicros >= 0
+        && (service.chargedMicros <= reserved || service.costStatus === 'actual');
+      if (validCharge && (service.costStatus === 'actual' || service.costStatus === 'reported' || service.costStatus === 'upper-bound')) {
+        state.assignmentSettled += service.chargedMicros;
+        state.taskImageCeilings -= reserved - service.chargedMicros;
+      } else {
+        state.assignmentSettled += reserved;
+      }
+      recomputeAssignmentReserved();
+      const receipt = { ...generalImageReceiptFromResult(service), reservedMicros: reserved };
+      const overcharged = service.chargedMicros > reserved;
+      if (overcharged) state.imageServiceBlocked = 'billing';
+      ports.set({
+        imageCostMicros: state.assignmentReserved,
+        imageHeldMicros: state.imageHeldMicros,
+        pendingPaidTurn: Object.freeze({ remainingImages: Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls), pausedProposalImages: null }),
+        imageReceipts: [...(ports.view().imageReceipts ?? []), receipt],
+      });
+      if (worker.spendLedger) void syncFromWorkerLedger();
+      if (!ownsImageRun()) throw new Error('Run superseded after generative source.');
+      return onDelivered(service);
+    } catch (error) {
+      if (!inFlight.settled && !keepActiveForLateSettlement) {
+        inFlight.settled = true;
+        openImageCalls.delete(inFlight);
+        state.imageHeldMicros = Math.max(0, state.imageHeldMicros - reserved);
+        const classified = error instanceof GeneralImageImageServiceError ? error : null;
+        const errReceipt = classified?.receipt;
+        if (classified?.dispatch === 'notSent') {
+          state.taskImageCeilings -= reserved;
+          state.taskImageCalls = Math.max(0, state.taskImageCalls - 1);
+          state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
+        } else if (errReceipt) {
+          const charge = errReceipt.chargedMicros;
+          state.assignmentSettled += charge;
+          state.taskImageCeilings -= reserved - charge;
+          if (charge === 0 && errReceipt.usageStatus === 'not-billed-provider-docs') {
+            state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
+          }
+        } else {
+          state.assignmentSettled += reserved;
+        }
+        recomputeAssignmentReserved();
+        const refusal = classified?.imageProviderRefusal;
+        if (classified && (classified.kind === 'billing' || classified.kind === 'auth' || classified.kind === 'model-unavailable')) {
+          state.imageServiceBlocked = classified.kind;
+        }
+        if (refusal) {
+          state.imageServiceBlocked = 'billing';
+          const text = `${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.declined(refusal)} ${GENERAL_IMAGE_PROVIDER_REFUSAL_COPY.newRequest}`;
+          ports.journal(text, 'failure');
+          ports.set({
+            imageCostMicros: state.assignmentReserved,
+            imageHeldMicros: state.imageHeldMicros,
+            pendingPaidTurn: Object.freeze({ remainingImages: Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls), pausedProposalImages: null }),
+            ...(errReceipt ? { imageReceipts: [...(ports.view().imageReceipts ?? []), errReceipt] } : {}),
+            notice: { kind: 'image-provider-refused', text },
+          });
+        } else {
+          ports.set({
+            imageCostMicros: state.assignmentReserved,
+            imageHeldMicros: state.imageHeldMicros,
+            pendingPaidTurn: Object.freeze({ remainingImages: Math.max(0, state.turnPaidImageCallLimit - state.turnPaidImageCalls), pausedProposalImages: null }),
+            ...(errReceipt ? { imageReceipts: [...(ports.view().imageReceipts ?? []), errReceipt] } : {}),
+          });
+        }
+        if (worker.spendLedger) void syncFromWorkerLedger();
+      }
+      throw error;
+    } finally {
+      if (!keepActiveForLateSettlement) run.end(active);
+    }
+  }
+
   async function prepareAssignment(
     nextAssignmentId: string,
     chosenAllowance: number,
@@ -741,23 +938,70 @@ export function createGeneralImageSpendLedger(
   }
 
 
+  function clearStop() {
+    stoppedTaskId = null;
+    stoppedBatchPriorReservationIds = null;
+  }
+
+  function startTurn(limit: number) {
+    state.turnPaidImageCalls = 0;
+    state.turnPaidImageCallLimit = limit;
+  }
+
+  function startTask(limit: number) {
+    state.taskImageCeilings = 0;
+    state.taskImageCalls = 0;
+    startTurn(limit);
+    clearStop();
+  }
+
+  function startAssignment(allowance: number, reuse: boolean, turnLimit: number) {
+    state.assignmentAllowance = allowance;
+    if (!reuse) {
+      state.assignmentSettled = 0;
+      state.imageUnconfirmedMicros = 0;
+      state.unconfirmedHolds = Object.freeze([]);
+      state.spendSnapshot = null;
+      state.clearedReservationIds.clear();
+      clearOpenImageCalls(true);
+    }
+    state.imageServiceBlocked = null;
+    startTask(turnLimit);
+    recomputeAssignmentReserved();
+  }
+
+  function viewFields() {
+    return {
+      spendSnapshot: state.spendSnapshot,
+      ledgerState: state.ledgerState,
+      ledgerMessage: state.ledgerMessage,
+      priorSpendUnknown: state.priorSpendUnknown,
+      imageCostMicros: state.assignmentReserved,
+      imageHeldMicros: state.imageHeldMicros,
+      imageUnconfirmedMicros: state.imageUnconfirmedMicros,
+      unconfirmedHolds: state.unconfirmedHolds,
+    };
+  }
+
   return {
-    state,
-    openImageCalls,
+    get state(): Readonly<typeof state> { return state; },
+    startTurn,
+    startTask,
+    startAssignment,
+    viewFields,
+    reusePaidTurnSlot() {
+      state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
+    },
+    dispose() {
+      state.clearedReservationIds.clear();
+      clearOpenImageCalls(true);
+    },
+    dispatchImageEdit,
     applyWorkerLedger,
-    clearOpenImageCalls,
     startLedgerPoll,
-    stopLedgerPoll,
     syncFromWorkerLedger,
-    snapshotPriorReservationIds,
-    settleStoppedImageEdit,
-    recomputeAssignmentReserved,
     prepareAssignment,
     claimStop,
-    clearStop() {
-      stoppedTaskId = null;
-      stoppedBatchPriorReservationIds = null;
-    },
     refreshAfterStop() {
       pollAfterStopPending = true;
       startLedgerPoll();

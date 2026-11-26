@@ -1,0 +1,53 @@
+import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
+import type { DeriveChecksFn, NextRepairFn, PartAtlas, RankCropsFn, ResolveMatteFn, ReviewDraftFn, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import type { createGeneralImagePreview } from '@/lib/automation/generalImage/pixels';
+import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
+import type { GeneralImageDeliveryGateContext } from './generalImageWorkerDeliveryGate';
+
+export interface GeneralImageTaskControllerOptions {
+  readonly now?: () => number;
+  readonly createTaskId?: () => string;
+  readonly createPreview?: typeof createGeneralImagePreview;
+  /** Local batch callers retain the same source-bound operation the canvas replays on Keep. */
+  readonly onRetainedFrame?: (pixels: GeneralImagePixels, frame: GeneralImageRetainedFrame) => void;
+  /** Per-task model-call cap for experiments (safe integer 8..48); absent means GENERAL_IMAGE_LIMITS.maxModelCalls. */
+  readonly maxModelCalls?: number;
+  /** Optional per-task wall deadline in ms (default GENERAL_IMAGE_LIMITS.taskTimeoutMs; bench runs may extend it). */
+  readonly taskTimeoutMs?: number;
+  /** Interval between worker spend-ledger polls while stopped holds are settling (default 250ms). */
+  readonly spendLedgerPollMs?: number;
+  /**
+   * Automatic paid image-service retries allowed after the first paid call (default 0; strictly capped at
+   * GENERAL_IMAGE_MAX_AUTO_IMAGE_REPAIRS = 1). Every retry starts from clean source, never a generated JPEG.
+   */
+  readonly maxAutoImageRepairs?: number;
+  /** Delivery gate policy (person identity and host checks). */
+  readonly deliveryPolicy?: Readonly<{
+    bestEffort?: boolean;
+    relaxedAccept?: boolean;
+    gateVetoesAccept?: boolean;
+    gate?: (
+      candidate: GeneralImageCandidate,
+      context?: GeneralImageDeliveryGateContext,
+    ) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
+  }>;
+  readonly upscale?: GeneralImageUpscaler;
+  /** Injectable frozen contract hooks for LayerProgram flow (real modules or test doubles). */
+  readonly layerProgramHooks?: Readonly<{
+    readonly resolveMatte?: ResolveMatteFn;
+    readonly runSource?: RunSourceFn;
+    readonly groundQuery?: PartQueryResolver;
+    readonly review?: ReviewDraftFn;
+    readonly deriveChecks?: DeriveChecksFn;
+    readonly rankCrops?: RankCropsFn;
+    readonly nextRepair?: NextRepairFn;
+    readonly buildSceneAndAtlas?: (
+      source: GeneralImageAsset,
+      nativeSize: Readonly<{ width: number; height: number }>,
+    ) => Promise<Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }>> | Readonly<{ scene: LayerProgramWireScene; atlas: PartAtlas }>;
+    readonly personMask?: Uint8Array | null;
+  }>;
+}

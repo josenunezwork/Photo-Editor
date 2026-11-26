@@ -134,7 +134,17 @@ describe('on-device upscale delivery', () => {
     const fixture = setup();
     try {
       await fixture.start();
+      const original = fixture.controller.getSnapshot();
       await fixture.controller.correct('Upscale 2×');
+      expect(fixture.controller.getSnapshot()).toMatchObject({
+        taskId: original.taskId,
+        layerProgram: {
+          programId: original.layerProgram?.programId,
+          sourceSha256: original.layerProgram?.sourceSha256,
+          steerEpoch: 1,
+          reframe: { kind: 'upscale', scale: 2, width: 16, height: 16 },
+        },
+      });
       expect(fixture.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ pixels: { width: 16, height: 16 } }] });
       expect(fixture.upscale.mock.calls.map(([input]) => input.rgbaBase64)).toEqual([source.rgbaBase64, source.rgbaBase64]);
       expect(fixture.publish).not.toHaveBeenCalled();

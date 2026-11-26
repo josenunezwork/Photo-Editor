@@ -59,7 +59,14 @@ describe('local photo framing', () => {
     await start(goal);
     expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0, pendingPaidTurn: null,
       delivery: { basis: 'best-effort' }, candidates: [{ review: 'unreviewed', pixels: { width, height } }] });
+    expect(controller.getSnapshot().layerProgram).toMatchObject({
+      sourceSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      pre: [],
+      reframe: { kind: 'frame', width, height },
+      post: [],
+    });
     const candidate = controller.getSnapshot().candidates[0]!;
+    expect(candidate.layerProgram).toBe(true);
     const rgba = decodeGeneralImagePixels(candidate.pixels)!;
     expect(Array.from(rgba.slice(0, 3))).toEqual(corner);
     if (goal === background) expect(Array.from(rgba.slice((90 * width + 90) * 4, (90 * width + 90) * 4 + 4))).toEqual([40, 65, 110, 255]);

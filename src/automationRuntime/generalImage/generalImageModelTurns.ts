@@ -3,10 +3,12 @@ import {
   generalImageModelCallCapacity,
   isModelUsageWithinPolicy,
   parseGeneralImageModelReceipt,
+  parseGeneralImageModelRoutingPolicy,
   receiptMatchesRouteProvider,
 } from '@/lib/automation/generalImage/modelRouting';
 import {
   GENERAL_IMAGE_LIMITS,
+  GENERAL_IMAGE_PROTOCOL,
   GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA,
   type GeneralImageModelRequest,
   type GeneralImageModelReceipt,
@@ -235,5 +237,57 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
     get allowance() { return modelAllowance; },
     get reserved() { return modelReserved; },
     get invalidReceipt() { return modelReceiptInvalid; },
+  };
+}
+
+type WorkerAdmissionRefusal = Readonly<{
+  message: string;
+  phase: 'failed' | 'partial';
+  notice?: 'worker-unavailable' | 'worker-changed';
+  noticeText?: string;
+}>;
+
+export function createGeneralImageWorkerAdmission() {
+  let pairedStatus: GeneralImageWorkerStatus | null = null;
+  let pairedRoutingFingerprint: string | null = null;
+
+  return {
+    reset() {
+      pairedStatus = null;
+      pairedRoutingFingerprint = null;
+    },
+    check(status: GeneralImageWorkerStatus): WorkerAdmissionRefusal | null {
+      if (status.version !== GENERAL_IMAGE_PROTOCOL || status.runtime !== 'ready') {
+        return { message: 'The paired worker is unavailable.', phase: 'failed', notice: 'worker-unavailable' };
+      }
+      if (!status.providerReady) return { message: MODEL_COPY.providerUnavailable, phase: 'partial', notice: 'worker-unavailable' };
+      if (!parseGeneralImageModelRoutingPolicy(status.modelRouting) || status.provider !== status.modelRouting.plannerProvider) {
+        return { message: MODEL_COPY.unavailable, phase: 'partial' };
+      }
+      const routingFingerprint = JSON.stringify(status.modelRouting);
+      if (pairedStatus === null) {
+        pairedStatus = status;
+        pairedRoutingFingerprint = routingFingerprint;
+        return null;
+      }
+      if (pairedRoutingFingerprint !== routingFingerprint
+        || pairedStatus.workerId !== status.workerId
+        || pairedStatus.provider !== status.provider
+        || pairedStatus.model !== status.model
+        || (status.imageService !== null
+          && (pairedStatus.imageService?.provider !== status.imageService.provider
+            || pairedStatus.imageService?.model !== status.imageService.model
+            || pairedStatus.imageService?.maxCostMicrosPerCall !== status.imageService.maxCostMicrosPerCall
+            || pairedStatus.imageService?.executionRevision !== status.imageService.executionRevision))
+      ) {
+        return {
+          message: 'The paired worker changed during this assignment. Start a new task to review the new provider choices.',
+          phase: 'failed',
+          notice: 'worker-changed',
+          noticeText: 'The paired worker changed during this assignment.',
+        };
+      }
+      return null;
+    },
   };
 }
