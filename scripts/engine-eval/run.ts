@@ -2374,7 +2374,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
           const { renderLocalMaskedTone } = await import('@/lib/automation/generalImage/operationDeviceSkill');
           result = renderLocalMaskedTone(result, maskedTone.mask, maskedTone.size, maskedTone.exposureMilliEv);
         }
-        const adjustments = frame.operationRaster.adjustments;
+        const adjustments = frame.operationRaster.programSteps ? undefined : frame.operationRaster.adjustments;
         if (adjustments && adjustments.length > 0) {
           const { applyAdjustmentNodeToRaster } = await import('@/lib/automation/generalImage/layerProgramAdjustments');
           for (const adjustment of adjustments) {

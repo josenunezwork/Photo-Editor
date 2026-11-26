@@ -87,8 +87,10 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
   return result;
 }
 
-export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): { mask: Uint8Array; retained: number } {
-  const { source, output } = transform;
+export function warpGeneralImageFrameMaskOnto(
+  mask: Uint8Array, transform: GeneralImageFrameTransform, source: Size, output: Size,
+): Uint8Array {
+  if (mask.length !== source.width * source.height) throw new Error('The mask does not match the frame source.');
   const out = new Uint8Array(output.width * output.height);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
   for (let row = 0; row < output.height; row++) {
@@ -98,6 +100,12 @@ export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralIm
       if (u >= 0 && v >= 0 && u < source.width && v < source.height) out[row * output.width + col] = mask[v * source.width + u]!;
     }
   }
+  return out;
+}
+
+export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): { mask: Uint8Array; retained: number } {
+  const { source, output, centerX: x, centerY: y } = transform;
+  const out = warpGeneralImageFrameMaskOnto(mask, transform, source, output);
   const { cos, sin } = rotationComponents(transform.rotation);
   let covered = 0, kept = 0;
   for (let index = 0; index < mask.length; index++) {

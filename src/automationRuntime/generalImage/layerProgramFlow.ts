@@ -196,7 +196,7 @@ export interface LayerProgramFlowInput {
   /** Live callbacks for controller/Ask state updates (never write History). */
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
-  readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void;
+  readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void | Promise<void>;
   readonly waitBeforeReview?: () => Promise<boolean>;
   readonly hasImageServiceCapacity?: () => boolean;
   readonly onVerdict?: (verdict: Verdict) => void;
@@ -1116,7 +1116,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
         if (!measured.fastFailed && isLive()) {
-          onDraftArrived?.(Object.freeze({
+          await onDraftArrived?.(Object.freeze({
             program, execution, verdict: null, steerEpoch,
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
           }));
