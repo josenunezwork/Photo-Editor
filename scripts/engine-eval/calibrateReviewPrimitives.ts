@@ -11,6 +11,7 @@ import {
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImagePreview } from '@/lib/automation/generalImage/types';
 import type { CropPair, PixelRect, Primitive, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import {
+  ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
   D3_MIN_CLEAN_COVERAGE,
   D4_FORGED_REAL_MAX_GAP,
   D4_LAYER_KIND_BAR,
@@ -314,6 +315,8 @@ export function summarizeForgedReviewCalibration(
   const overallTable: Partial<Record<Primitive, PrimitiveCalibrationMetrics>> = {};
   for (const row of overallRows) {
     if (row.precision !== null && row.recall !== null) {
+      const negTotal = row.tn + row.fp;
+      const forgedSpecificity = negTotal > 0 ? row.tn / negTotal : undefined;
       overallTable[row.primitive] = Object.freeze({
         precision: row.precision,
         recall: row.recall,
@@ -321,12 +324,15 @@ export function summarizeForgedReviewCalibration(
         forgedPrecision: row.precision,
         forgedRecall: row.recall,
         forgedSupport: row.support,
+        ...(forgedSpecificity !== undefined ? { forgedSpecificity } : {}),
       });
     }
   }
   const byKindTable: Partial<Record<ReviewLayerKind, Partial<Record<Primitive, PrimitiveCalibrationMetrics>>>> = {};
   for (const row of byLayerKindRows) {
     if (row.layerKind === 'all' || row.precision === null || row.recall === null) continue;
+    const negTotal = row.tn + row.fp;
+    const forgedSpecificity = negTotal > 0 ? row.tn / negTotal : undefined;
     const slot = (byKindTable[row.layerKind] ??= {});
     slot[row.primitive] = Object.freeze({
       precision: row.precision,
@@ -335,6 +341,7 @@ export function summarizeForgedReviewCalibration(
       forgedPrecision: row.precision,
       forgedRecall: row.recall,
       forgedSupport: row.support,
+      ...(forgedSpecificity !== undefined ? { forgedSpecificity } : {}),
     });
   }
 
@@ -400,6 +407,7 @@ export function mergeForgedAndConsensusCalibration(
         forgedPrecision: f.forgedPrecision ?? f.precision,
         forgedRecall: f.forgedRecall ?? f.recall,
         forgedSupport: f.forgedSupport ?? f.support,
+        ...(f.forgedSpecificity !== undefined ? { forgedSpecificity: f.forgedSpecificity } : {}),
       });
     }
     if (!f && r) {
@@ -410,6 +418,7 @@ export function mergeForgedAndConsensusCalibration(
         realPrecision: r.realPrecision ?? r.precision,
         realRecall: r.realRecall ?? r.recall,
         realSupport: r.realSupport ?? r.support,
+        ...(r.realSpecificity !== undefined ? { realSpecificity: r.realSpecificity } : {}),
       });
     }
     const fP = f!.forgedPrecision ?? f!.precision;
@@ -425,9 +434,11 @@ export function mergeForgedAndConsensusCalibration(
       forgedPrecision: fP,
       forgedRecall: fR,
       forgedSupport: fN,
+      ...(f!.forgedSpecificity !== undefined ? { forgedSpecificity: f!.forgedSpecificity } : {}),
       realPrecision: rP,
       realRecall: rR,
       realSupport: rN,
+      ...(r!.realSpecificity !== undefined ? { realSpecificity: r!.realSpecificity } : {}),
     });
   };
 
@@ -600,11 +611,11 @@ function buildForgedReviewModelRequest(
         native: Object.freeze({ width: item.before.width, height: item.before.height }),
         working: Object.freeze({ width: item.before.width, height: item.before.height }),
         backdrop: 'plain' as const,
-        subject: 'isolated' as const,
+        subject: Object.freeze({ x: 0, y: 0, width: item.before.width, height: item.before.height }),
         tilt: null,
         corners: Object.freeze([]),
         logoReference: false,
-        upscale: Object.freeze({ maxEdge: 4096, maxScale: 4 }),
+        upscale: false,
         parts: Object.freeze([]),
       }),
       refusedRungs: Object.freeze([]),
@@ -656,36 +667,41 @@ async function loadInstalledAgyProfile(): Promise<AgyCliExecutableProfile> {
 async function loadSavedTwoFamilyConsensusTable(
   replayDir: string,
   predictionsDir: string,
-): Promise<PrimitiveCalibrationTable> {
-  const { outputs, votes } = await loadCorpusOnlyReference(replayDir);
-  assertDevPath(predictionsDir);
-  const actualPredDir = await realpath(predictionsDir);
-  assertDevPath(actualPredDir);
-  const predictions = new Map<string, BoundedVerifierPrediction>();
-  const uniqueOutputs = [...new Map(outputs.map(o => [o.pixels, o])).values()];
-  for (const output of uniqueOutputs) {
-    const filePath = join(actualPredDir, `${output.pixels}.json`);
-    let text: string;
-    try {
-      text = await readFile(filePath, 'utf8');
-    } catch {
-      continue;
-    }
-    const row: unknown = JSON.parse(text);
-    if (!isRecord(row) || row.pixels !== output.pixels || typeof row.admitted !== 'boolean'
-      || row.model !== GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL || !Array.isArray(row.checks)) {
-      continue;
-    }
-    const checks: Record<string, 'pass' | 'fail' | 'unclear'> = {};
-    for (const check of row.checks) {
-      if (isRecord(check) && typeof check.id === 'string' && (check.result === 'pass' || check.result === 'fail' || check.result === 'unclear')) {
-        checks[check.id] = check.result;
+  tasksFile?: string,
+): Promise<Readonly<{ table: PrimitiveCalibrationTable; source: 'recomputed' | 'archived-two-family-consensus' }>> {
+  try {
+    const { outputs, votes } = await loadCorpusOnlyReference(replayDir, tasksFile);
+    assertDevPath(predictionsDir);
+    const actualPredDir = await realpath(predictionsDir);
+    assertDevPath(actualPredDir);
+    const predictions = new Map<string, BoundedVerifierPrediction>();
+    const uniqueOutputs = [...new Map(outputs.map(o => [o.pixels, o])).values()];
+    for (const output of uniqueOutputs) {
+      const filePath = join(actualPredDir, `${output.pixels}.json`);
+      let text: string;
+      try {
+        text = await readFile(filePath, 'utf8');
+      } catch {
+        continue;
       }
+      const row: unknown = JSON.parse(text);
+      if (!isRecord(row) || row.pixels !== output.pixels || typeof row.admitted !== 'boolean'
+        || row.model !== GENERAL_IMAGE_CALIBRATED_VERIFIER_MODEL || !Array.isArray(row.checks)) {
+        continue;
+      }
+      const checks: Record<string, 'pass' | 'fail' | 'unclear'> = {};
+      for (const check of row.checks) {
+        if (isRecord(check) && typeof check.id === 'string' && (check.result === 'pass' || check.result === 'fail' || check.result === 'unclear')) {
+          checks[check.id] = check.result;
+        }
+      }
+      predictions.set(output.pixels, { admitted: row.admitted, checks });
     }
-    predictions.set(output.pixels, { admitted: row.admitted, checks });
+    const consensus = verifierConsensus(outputs, votes, predictions);
+    return { table: consensus.primitiveCalibration.table, source: 'recomputed' };
+  } catch {
+    return { table: ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION, source: 'archived-two-family-consensus' };
   }
-  const consensus = verifierConsensus(outputs, votes, predictions);
-  return consensus.primitiveCalibration.table;
 }
 
 async function main() {
@@ -701,6 +717,7 @@ async function main() {
       'cache-dir': { type: 'string' },
       'consensus-replay': { type: 'string' },
       'consensus-predictions': { type: 'string' },
+      'consensus-tasks': { type: 'string' },
       out: { type: 'string' },
       limit: { type: 'string' },
     },
@@ -923,8 +940,15 @@ async function main() {
 
     let mergedTable: PrimitiveCalibrationTable = primarySummary.table;
     let consensusTable: PrimitiveCalibrationTable | null = null;
+    let consensusSource: 'recomputed' | 'archived-two-family-consensus' | null = null;
     if (values['consensus-replay'] && values['consensus-predictions']) {
-      consensusTable = await loadSavedTwoFamilyConsensusTable(values['consensus-replay'], values['consensus-predictions']);
+      const loaded = await loadSavedTwoFamilyConsensusTable(
+        values['consensus-replay'],
+        values['consensus-predictions'],
+        values['consensus-tasks'],
+      );
+      consensusTable = loaded.table;
+      consensusSource = loaded.source;
       mergedTable = mergeForgedAndConsensusCalibration(primarySummary.table, consensusTable);
     }
 
@@ -937,6 +961,7 @@ async function main() {
       primaryArm,
       primarySummary,
       armComparison,
+      consensusSource,
       consensusTable,
       mergedTable,
       d4Thresholds: {

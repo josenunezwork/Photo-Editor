@@ -640,22 +640,31 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       const patchH = Math.min(editBoxPx.height, Math.max(64, Math.round(editBoxPx.height * 0.45)));
       const px0 = editBoxPx.x + Math.floor((editBoxPx.width - patchW) * 0.5);
       const py0 = editBoxPx.y + Math.floor((editBoxPx.height - patchH) * 0.5);
-      for (let y = py0; y < Math.min(height, py0 + patchH); y += 1) {
-        const row = y * width;
-        for (let x = px0; x < Math.min(width, px0 + patchW); x += 1) {
-          if (edit[row + x]! < 128) continue;
-          const o = (row + x) * 4;
-          const roll = rng();
-          if (roll < density * 0.65) {
-            out[o] = 250;
-            out[o + 1] = 248;
-            out[o + 2] = 244;
-          } else if (roll < density) {
-            out[o] = 24;
-            out[o + 1] = 22;
-            out[o + 2] = 28;
+      let speckled = 0;
+      const seedSpeckles = (sx0: number, sy0: number, sx1: number, sy1: number) => {
+        for (let y = sy0; y < sy1; y += 1) {
+          const row = y * width;
+          for (let x = sx0; x < sx1; x += 1) {
+            if (edit[row + x]! < 128) continue;
+            const o = (row + x) * 4;
+            const roll = rng();
+            if (roll < density * 0.65) {
+              out[o] = 250;
+              out[o + 1] = 248;
+              out[o + 2] = 244;
+              speckled += 1;
+            } else if (roll < density) {
+              out[o] = 24;
+              out[o + 1] = 22;
+              out[o + 2] = 28;
+              speckled += 1;
+            }
           }
         }
+      };
+      seedSpeckles(px0, py0, Math.min(width, px0 + patchW), Math.min(height, py0 + patchH));
+      if (speckled < 25) {
+        seedSpeckles(editBoxPx.x, editBoxPx.y, Math.min(width, editBoxPx.x + editBoxPx.width), Math.min(height, editBoxPx.y + editBoxPx.height));
       }
       description = `${severity} artificial salt-and-pepper speckles and clipped highlight streaks across the edited surface.`;
     } else {
@@ -923,7 +932,10 @@ export function forgeReviewCalibrationCase(
     request = forged.request;
     truthMattes = forged.truthMattes;
     if (Array.isArray(forged.metadata.targetRgb) && forged.metadata.targetRgb.length === 3) {
-      targetRgb = forged.metadata.targetRgb as Rgb;
+      const [r, g, b] = forged.metadata.targetRgb as readonly number[];
+      if (typeof r === 'number' && typeof g === 'number' && typeof b === 'number') {
+        targetRgb = [r, g, b];
+      }
     }
   }
 
