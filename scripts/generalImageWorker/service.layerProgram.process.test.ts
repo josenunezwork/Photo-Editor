@@ -20,7 +20,7 @@ import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layer
 import { deriveProgramChecks } from '@/lib/automation/generalImage/measuredVerification';
 import { CALIBRATED_PRIMITIVE_CALIBRATION, programLayerKindMap, reviewDraft } from '@/lib/automation/generalImage/reviewContract';
 import { buildCatalogueFramingRoleProgram } from '@/lib/automation/generalImage/roleProgram';
-import type { Doubt, Layer, MatteExpr, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, MatteExpr, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { renderRetainedOperationRaster } from '@/lib/automation/generalImage/operationPlanRunner';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
@@ -186,7 +186,6 @@ describe('worker HTTP LayerProgram contract', () => {
       };
       let reviewLayerId = layerId;
       let reviewCount = 0;
-      let controller: ReturnType<typeof createGeneralImageTaskController>;
       const received: GeneralImageModelRequest[] = [];
       const { baseUrl } = await startService(async (request, signal) => {
         received.push(request);
@@ -228,7 +227,7 @@ describe('worker HTTP LayerProgram contract', () => {
       const host = createLargeDocumentHost(64, 64, new Uint8Array(64 * 64 * 4).fill(255));
       const capture = (await host.port.capture(new AbortController().signal))!;
       let firstCandidateId: string | null = null;
-      controller = createGeneralImageTaskController(worker, host.port, {
+      const controller = createGeneralImageTaskController(worker, host.port, {
         ...(ending === 'deadline' ? { taskTimeoutMs: 10_000 } : {}),
         ...(ending === 'delivery veto' ? { deliveryPolicy: { gate: () => {
           const passes = firstCandidateId === null;

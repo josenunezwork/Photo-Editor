@@ -1505,7 +1505,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           modelRefusalCause: cause ?? null,
           summary: reason === 'invalid-receipt' ? MODEL_COPY.invalidReceipt : LAYER_PROGRAM_COPY.repairDraftRetained,
           unmet: Object.freeze((retained.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note)),
-          delivery: reason === 'invalid-receipt' ? null : ports.deliveryOf(candidate, 'best-effort', reason, { gate, rank: [] }),
+          delivery: reason === 'invalid-receipt' ? null : ports.deliveryOf(candidate, 'best-effort', 'repair-failed', { gate, rank: [] }),
           selectedCandidateId: candidate.id,
           question: null,
           activeRequirementIds: [],
@@ -1516,6 +1516,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       return false;
     };
 
+    let repairStarted = forcedRepairDoubt !== null;
     let flowOutcome;
     try {
       flowOutcome = await runLayerProgramFlow({
@@ -1676,6 +1677,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         onPhase: (phase, summary) => {
           if (current()) ports.set({ phase, summary });
         },
+        onRepairStarted: () => { repairStarted = true; },
         onProgram: prog => {
           if (current()) {
             activeSession.program = prog;
@@ -1721,7 +1723,9 @@ export function createGeneralImageProgramTask<RequestToken>(
     } catch (error) {
       if (!current()) return;
       const reason = error instanceof ModelAdmissionError ? error.reason : 'provider-unavailable';
-      if (await deliverRetainedDraft(reason, undefined, error instanceof ModelAdmissionError ? error.refusalCause : null) || !current()) return;
+      if (repairStarted || (latestCandidate && !(error instanceof WholePhotoScopeRequiredError))) {
+        if (await deliverRetainedDraft(reason, undefined, error instanceof ModelAdmissionError ? error.refusalCause : null) || !current()) return;
+      }
       if (error instanceof WholePhotoScopeRequiredError) {
         ports.lifecycle.running = false;
         ports.journal('question', PIXEL_LOCK_COPY.showAreaHeadline);

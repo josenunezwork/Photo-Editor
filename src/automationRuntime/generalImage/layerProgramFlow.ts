@@ -230,6 +230,7 @@ export interface LayerProgramFlowInput {
   /** Live callbacks for controller/Ask state updates (never write History). */
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
+  readonly onRepairStarted?: () => void;
   readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void | Promise<void>;
   readonly waitBeforeReview?: () => Promise<boolean>;
   readonly hasImageServiceCapacity?: () => boolean;
@@ -1685,6 +1686,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     }
 
     // ── 4. Layer repair ────────────────────────────────────────────────────
+    input.onRepairStarted?.();
     lastRepairTargetDoubt = gatingDoubt;
     const step = input.nextRepair
       ? nextRepairFn(program, gatingDoubt)

@@ -371,6 +371,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const headlineShowsReview = !!state.view && ['ready', 'partial'].includes(state.view.phase) && selected !== null && !state.view.humanCandidates && selected.review !== 'pending' && selected.review !== 'unreviewed';
   const keepCheckMessage = selected && state.view?.selectedKeepCheck === 'pending' ? RESULT_COPY.checkingKeep
     : selected && state.view?.selectedKeepCheck === 'failed' ? RESULT_COPY.checkFailed : null;
+  const retainedDraftNote = selected?.layerProgram && state.view?.delivery?.candidateId === selected.id
+    && ['repair-failed', 'stopped', 'deadline-minor'].includes(state.view.delivery.stopReason ?? '')
+    ? state.view.summary : null;
   const resultAdvice = keepCheckMessage ?? (selected?.upscale
     ? selected.reviewSummary !== selected.summary ? selected.reviewSummary
       : state.view?.unmet.includes(UPSCALE_COPY.sharpnessUnverified) ? UPSCALE_COPY.sharpnessUnverified : null
@@ -1872,7 +1875,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected && deliveryGateNotes.length > 0 ? deliveryGateNotes.map(note => <p key={note} data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected?.reviewRevision === view.intentRevision
                 ? selected.verificationNotes?.map(note => <p key={note} data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
-              {resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
+              {retainedDraftNote && view.phase !== 'published' ? <p role="status" className="text-[12px] leading-4 text-secondary">{retainedDraftNote}</p> : null}
+              {!retainedDraftNote && resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{keptUndone ? COPY.keptUndone : COPY.kept}</p>

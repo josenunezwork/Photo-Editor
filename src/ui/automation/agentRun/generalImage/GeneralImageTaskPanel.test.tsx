@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImagePreview, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY } from '@/lib/automation/generalImage/upscale';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import type { OpenCollectionIndividualSourceResult } from '@/lib/automation/generalImage/collection/collectionIndividualEditTypes';
@@ -166,6 +167,18 @@ describe('GeneralImageTaskPanel', () => {
     fireEvent.compositionEnd(screen.getByLabelText(COPY.answer));
     fireEvent.click(screen.getByRole('button', { name: COPY.answer }));
     expect(task.answer).toHaveBeenCalledWith(view.goal);
+  });
+
+  it('shows the repair stop note beside a retained draft instead of showing a check in progress', async () => {
+    const retained = { ...candidate, layerProgram: true as const };
+    await pairTask(controller({
+      ...idle, taskId: 'task', phase: 'partial', source, candidates: [retained], selectedCandidateId: retained.id,
+      summary: LAYER_PROGRAM_COPY.repairDraftRetained,
+      delivery: { candidateId: retained.id, basis: 'best-effort', source: 'controller', stopReason: 'repair-failed',
+        gate: { pass: true, failures: [], measured: [] }, rank: [] },
+    }));
+    expect(screen.getAllByRole('status').some(status => status.textContent === LAYER_PROGRAM_COPY.repairDraftRetained)).toBe(true);
+    expect(screen.queryByText(RESULT_COPY.checkingDraft)).toBeNull();
   });
 
   it('separates task blockers and critiques and selects only a current retained working result', async () => {
