@@ -559,6 +559,10 @@ export function createGeneralImageProgramTask<RequestToken>(
             return baseAtlas ? baseAtlas.isReliable(ref) : true;
           },
           listPicks: () => (hasNumberedParts && baseAtlas ? baseAtlas.listPicks() : [1]),
+          getPartMeta: ref => baseAtlas?.getPartMeta?.(ref) ?? null,
+          listPartMeta: () => baseAtlas?.listPartMeta?.() ?? [],
+          listGrids: () => baseAtlas?.listGrids?.() ?? [],
+          getGridCell: (row, col, id) => baseAtlas?.getGridCell?.(row, col, id) ?? null,
           listEdgeProtectedParts: () => baseAtlas?.listEdgeProtectedParts?.() ?? [],
           listParts: () => {
             const listed = baseAtlas ? baseAtlas.listParts() : [];
