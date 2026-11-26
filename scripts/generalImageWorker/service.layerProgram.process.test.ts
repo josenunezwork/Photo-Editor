@@ -591,7 +591,6 @@ describe('worker HTTP LayerProgram contract', () => {
     }
   });
   it.each(['hold', 'each-candidate'] as const)('leaves a draft keepable while paused before review via %s', async pace => {
-    let request: ReturnType<typeof createGeneralImageTaskController> | undefined;
     const { baseUrl, propose } = await startService(async turn => {
       if (turn.layerProgram?.mode === 'plan') {
         if (pace === 'hold') expect(request?.hold()).toBe(true);
@@ -608,7 +607,7 @@ describe('worker HTTP LayerProgram contract', () => {
       return generalImageTestTurn(turn, { kind: 'layer-program-review', findings: [], summary: 'Done.' });
     });
     const publish = vi.fn();
-    request = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish });
+    const request = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish });
     try {
       if (pace === 'each-candidate') request.setPace(pace);
       const pixels = encodeGeneralImagePixels(64, 64, new Uint8Array(64 * 64 * 4).fill(255))!;

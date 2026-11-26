@@ -3,7 +3,6 @@ import {
   issueGeneralImageFrameKeep,
   parseGeneralImageFrameTransform,
   type GeneralImageFrameKeep,
-  type GeneralImageRetainedFrame,
 } from './framing';
 import { unwarpGeneralImageFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import type { LayerProgramExecutionResult } from './layerProgramRunner';

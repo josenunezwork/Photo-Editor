@@ -355,6 +355,9 @@ describe('general image protocol', () => {
     };
     const reviewReq = {
       ...base,
+      role: 'critic' as const,
+      routing: { route: 'critic' as const, reason: 'critic' as const },
+      requirements: base.requirements.map(({ id, text }) => ({ id, text })),
       previews: [preview1000],
       layerProgram: {
         mode: 'review' as const,
@@ -368,5 +371,6 @@ describe('general image protocol', () => {
     };
     expect(parseGeneralImageModelRequest(planReq)).toBeNull();
     expect(parseGeneralImageModelRequest(reviewReq)?.previews).toHaveLength(1);
+    expect(parseGeneralImageModelRequest({ ...reviewReq, role: base.role, routing: base.routing })).toBeNull();
   });
 });
