@@ -214,15 +214,16 @@ describe('layerProgramRepair', () => {
     expect(isLocalizedDoubtBox(localBevelDoubt.box)).toBe(true);
     expect(isLocalizedDoubtBox({ left: 0, top: 0, right: 9000, bottom: 9000 })).toBe(false);
 
-    // Localized residue gets a touch-up-over step first (flipping rim unmix strictly over the bevel box).
+    // The same surface operation can target the narrower repair mask.
     const step = nextRepair(recolorProg, localBevelDoubt);
     expect(step.kind).toBe('host-step');
     if (step.kind === 'host-step') {
       expect(step.action).toBe('touch-up-over');
       expect(step.rung).toBe('host:touch-up-over');
-      const touchSrc = (step.patch as { source?: { op?: string; params?: { unmixEdges?: boolean } } }).source;
-      expect(touchSrc?.op).toBe('recolor-surface');
-      expect(touchSrc?.params?.unmixEdges).toBe(false);
+      expect(step.patch.source).toEqual({
+        op: 'recolor-surface',
+        params: { red: 86, green: 107, blue: 121, protectHardware: true, unmixEdges: true, featherPx: 1 },
+      });
     }
 
     // Concrete person-choosable fix is derived directly from the ladder with plain-language label & on-device indicator.

@@ -326,9 +326,11 @@ export const resolveMatte: ResolveMatteFn = (
   const { width: natW, height: natH } = atlas.nativeSize;
   const scaleX = natW / Math.max(1, workW);
   const scaleY = natH / Math.max(1, workH);
-  const extraWorkPad = Math.max(maxRingMargin(where), maxRingMargin(protect)) + DEFAULT_MATTE_BAND_PX * 2 + 2;
-  const padX = Math.ceil(extraWorkPad * scaleX);
-  const padY = Math.ceil(extraWorkPad * scaleY);
+  const extraWorkPad = Math.max(maxRingMargin(where), maxRingMargin(protect)) + DEFAULT_MATTE_BAND_PX + 2;
+  const bandPx = Math.max(1, Math.round(DEFAULT_MATTE_BAND_PX * Math.max(scaleX, scaleY)));
+  const contextPad = Math.min(MAX_MATTE_RING_PX, bandPx) + DEFAULT_MATTE_BAND_PX + 1;
+  const padX = Math.max(Math.ceil(extraWorkPad * scaleX), contextPad);
+  const padY = Math.max(Math.ceil(extraWorkPad * scaleY), contextPad);
 
   let nativeRoi: PixelRect;
   if (exprUsesGlobalInversion(where) && workRoi.width >= workW - 2 && workRoi.height >= workH - 2) {
@@ -346,7 +348,6 @@ export const resolveMatte: ResolveMatteFn = (
     ? evaluateExpr(protect, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi)
     : null;
   const natCombined = combineWhereProtect(whereNat, protectNat);
-  const bandPx = Math.max(1, Math.round(DEFAULT_MATTE_BAND_PX * Math.max(scaleX, scaleY)));
   const band = computeRing(natCombined.alpha, nativeRoi.width, nativeRoi.height, bandPx);
   return Object.freeze({
     roi: Object.freeze(nativeRoi),

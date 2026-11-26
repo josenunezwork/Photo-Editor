@@ -418,7 +418,8 @@ export function measureOutsideMatteDelta(
     const m = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, raw) : raw;
     for (let y = m.roi.y; y < m.roi.y + m.roi.height; y++) {
       for (let x = m.roi.x; x < m.roi.x + m.roi.width; x++) {
-        if (sampleResolvedMatteBuffer(m.alpha, m.roi, x, y, width, height) > 0) {
+        if (sampleResolvedMatteBuffer(m.alpha, m.roi, x, y, width, height) > 0
+          || (m.admitsEdgeWrites && sampleResolvedMatteBuffer(m.band, m.roi, x, y, width, height) > 0)) {
           editable[y * width + x] = 1;
         }
       }

@@ -400,7 +400,8 @@ export function measureOutsideMatteViolation(
       let allowed = mattes.length === 0;
       for (let m = 0; m < mattes.length; m += 1) {
         const matte = mattes[m]!;
-        if (sampleResolvedMatteBuffer(matte.alpha, matte.roi, x, y, width, height) > 0) {
+        if (sampleResolvedMatteBuffer(matte.alpha, matte.roi, x, y, width, height) > 0
+          || (matte.admitsEdgeWrites && sampleResolvedMatteBuffer(matte.band, matte.roi, x, y, width, height) > 0)) {
           allowed = true;
           break;
         }

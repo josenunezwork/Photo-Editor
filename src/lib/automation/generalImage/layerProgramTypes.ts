@@ -225,6 +225,8 @@ export interface ResolvedMatte {
   readonly reliable: boolean;
   /** Whether the resolved contour can admit photo-confirmed coverage in its outer band. */
   readonly edge?: 'open' | 'bounded';
+  /** The outside-pixel verifier also checks the band for Sources that can use it. */
+  readonly admitsEdgeWrites?: true;
 }
 
 /** Part lookup interface exposed by the device scene atlas to `resolveMatte` and `render`. */

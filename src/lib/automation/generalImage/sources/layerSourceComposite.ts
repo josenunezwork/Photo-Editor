@@ -25,7 +25,7 @@ function edgeTreatment(source: Source): 'repair' | 'surface' | null {
 /** Source-independent edit bounds for the outside-pixel verifier. */
 export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte): ResolvedMatte {
   if (matte.edge !== 'open' || !edgeTreatment(source)) return matte;
-  return { ...matte, alpha: Uint8Array.from(matte.alpha, (value, i) => value || matte.band[i]!) };
+  return { ...matte, admitsEdgeWrites: true };
 }
 
 function solidBackgroundSource(op: Extract<Source, { op: string }>): Source {
@@ -74,8 +74,8 @@ export async function renderLayerSource(
       const fraction = open || prior === 255 ? edge.fraction[i]! : Math.min(prior, edge.fraction[i]!);
       if (repairing) {
         // Solve a clean patch beyond the mixed pixels, then crossfade only in the clean tail.
-        if (open && matte.band[i]) grewHole = true;
-        solverAlpha[i] = prior || (open && matte.band[i]) ? 255 : 0;
+        solverAlpha[i] = prior ? 255 : 0;
+        if (!prior && open && fraction > 0) grewHole = true;
         blendAlpha[i] = open
           ? Math.max(prior, Math.min(255, fraction * 8))
           : prior;
@@ -85,6 +85,18 @@ export async function renderLayerSource(
       }
     }
     workingSource = repairing ? crop : edge.foreground;
+    if (grewHole) {
+      for (let i = 0; i < alpha.length; i++) {
+        if (alpha[i] || !matte.band[i] || !edge.fraction[i]) continue;
+        const x = i % width, y = Math.floor(i / width);
+        for (let yy = Math.max(0, y - 1); yy <= Math.min(height - 1, y + 1); yy++) {
+          for (let xx = Math.max(0, x - 1); xx <= Math.min(width - 1, x + 1); xx++) {
+            const j = yy * width + xx;
+            if (matte.band[j]) solverAlpha[j] = 255;
+          }
+        }
+      }
+    }
     const ring = grewHole ? computeRing(solverAlpha, width, height, DEFAULT_MATTE_BAND_PX) : matte.band;
     let producer = source;
     if ('op' in source) {

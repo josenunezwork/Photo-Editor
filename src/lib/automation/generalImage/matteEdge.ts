@@ -25,6 +25,30 @@ function nearOpposite(alpha: Uint8Array, width: number, height: number, x: numbe
     || (alpha[lower + left]! >= 128) !== side || (alpha[lower + right]! >= 128) !== side;
 }
 
+function alongInterior(alpha: Uint8Array, width: number, height: number, x: number, y: number, value: number): boolean {
+  const i = y * width + x;
+  return (x > 0 && x + 1 < width && alpha[i - 1] === value && alpha[i + 1] === value)
+    || (y > 0 && y + 1 < height && alpha[i - width] === value && alpha[i + width] === value);
+}
+
+function markContour(alpha: Uint8Array, width: number, height: number): Uint8Array {
+  const result = new Uint8Array(alpha.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const side = alpha[i]! >= 128;
+      if ((x + 1 === width || (alpha[i + 1]! >= 128) === side)
+        && (y + 1 === height || (alpha[i + width]! >= 128) === side)) continue;
+      const left = Math.max(0, x - EDGE_RADIUS);
+      const right = Math.min(width - 1, x + EDGE_RADIUS);
+      for (let yy = Math.max(0, y - EDGE_RADIUS); yy <= Math.min(height - 1, y + EDGE_RADIUS); yy++) {
+        result.fill(1, yy * width + left, yy * width + right + 1);
+      }
+    }
+  }
+  return result;
+}
+
 /**
  * Fits the photo pixel to the line between nearby opaque samples on the two sides of
  * the matte. Ambiguous colours retain the supplied matte. Searching a fixed window
@@ -39,35 +63,51 @@ export function estimateMatteEdge(
 ): MatteEdge {
   const { width, height, data } = crop;
   const fraction = alpha.slice();
-  const separated = new Uint8Array(alpha.length);
+  const separated = markContour(alpha, width, height);
   let foreground = data;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
+      if (!separated[i]) continue;
+      separated[i] = 0;
       const prior = alpha[i]!;
       if (!prior && (!allowOuter || !outerBand[i])) continue;
       if (preserveSoftWeights && prior > 0 && prior < 255) continue;
-      if (!nearOpposite(alpha, width, height, x, y, EDGE_RADIUS)) continue;
       const p = i * 4;
       if (data[p + 3] !== 255) continue;
 
       let front = -1, back = -1;
       let frontDistance = Infinity, backDistance = Infinity;
+      let narrowFront = -1, narrowBack = -1;
+      let narrowFrontDistance = Infinity, narrowBackDistance = Infinity;
       for (let yy = Math.max(0, y - SAMPLE_RADIUS); yy <= Math.min(height - 1, y + SAMPLE_RADIUS); yy++) {
         for (let xx = Math.max(0, x - SAMPLE_RADIUS); xx <= Math.min(width - 1, x + SAMPLE_RADIUS); xx++) {
           const j = yy * width + xx;
           const a = alpha[j]!;
           const distance = (x - xx) ** 2 + (y - yy) ** 2;
           if (distance <= EDGE_RADIUS ** 2 || data[j * 4 + 3] !== 255) continue;
-          if (a === 255 && distance < frontDistance && !nearOpposite(alpha, width, height, xx, yy, 1)) {
-            front = j * 4;
-            frontDistance = distance;
-          } else if (a === 0 && distance < backDistance && !nearOpposite(alpha, width, height, xx, yy, 1)) {
-            back = j * 4;
-            backDistance = distance;
+          if (a === 255 && distance < frontDistance) {
+            if (!nearOpposite(alpha, width, height, xx, yy, 1)) {
+              front = j * 4;
+              frontDistance = distance;
+            } else if (distance < narrowFrontDistance && alongInterior(alpha, width, height, xx, yy, 255)) {
+              narrowFront = j * 4;
+              narrowFrontDistance = distance;
+            }
+          } else if (a === 0 && distance < backDistance) {
+            if (!nearOpposite(alpha, width, height, xx, yy, 1)) {
+              back = j * 4;
+              backDistance = distance;
+            } else if (distance < narrowBackDistance && alongInterior(alpha, width, height, xx, yy, 0)) {
+              narrowBack = j * 4;
+              narrowBackDistance = distance;
+            }
           }
         }
       }
+      // A narrow slot can have a stable colour along its length without a 3×3 interior.
+      if (front < 0) front = narrowFront;
+      if (back < 0) back = narrowBack;
       if (front < 0 || back < 0) continue;
       const br = SRGB8_TO_LINEAR[data[back]!]!, bg = SRGB8_TO_LINEAR[data[back + 1]!]!, bb = SRGB8_TO_LINEAR[data[back + 2]!]!;
       const dr = SRGB8_TO_LINEAR[data[front]!]! - br;
