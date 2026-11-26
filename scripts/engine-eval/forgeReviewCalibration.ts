@@ -1070,7 +1070,7 @@ const CALIBRATION_MATRIX: readonly CalibrationSlotSpec[] = Object.freeze([
   {
     layerKind: 'reframe-frame',
     forgeFamily: 'corner-badge-framing',
-    pool: 'lockers1000',
+    pool: 'cleanCorner',
     cleanCount: 4,
     defects: ['wrong-composition', 'seam'],
   },

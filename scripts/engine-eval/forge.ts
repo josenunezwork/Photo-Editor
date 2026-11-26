@@ -337,6 +337,92 @@ function deriveSubjectAndShadow(photo: Raster): {
   return { product, castShadow, backdropRgb: bRgb };
 }
 
+/**
+ * Removes small detached margin/corner components (such as brand logo pills or top headers) from a
+ * foreground matte so body-edit recipes (`recolor-variant`, `masked-tone`) never mutate corner logos.
+ */
+function stripDetachedMarginBadges(alpha: Uint8Array, width: number, height: number): Uint8Array {
+  const n = width * height;
+  const labels = new Int32Array(n);
+  const areas: number[] = [];
+  const bboxes: { minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  const queue = new Int32Array(n);
+  let nextLabel = 0;
+
+  for (let i = 0; i < n; i += 1) {
+    if (alpha[i]! < 128 || labels[i]! !== 0) continue;
+    nextLabel += 1;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = i;
+    labels[i] = nextLabel;
+    let minX = i % width;
+    let maxX = minX;
+    let minY = (i - minX) / width;
+    let maxY = minY;
+    while (head < tail) {
+      const cur = queue[head++]!;
+      const x = cur % width;
+      const y = (cur - x) / width;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (x > 0) {
+        const nb = cur - 1;
+        if (alpha[nb]! >= 128 && labels[nb]! === 0) { labels[nb] = nextLabel; queue[tail++] = nb; }
+      }
+      if (x + 1 < width) {
+        const nb = cur + 1;
+        if (alpha[nb]! >= 128 && labels[nb]! === 0) { labels[nb] = nextLabel; queue[tail++] = nb; }
+      }
+      if (y > 0) {
+        const nb = cur - width;
+        if (alpha[nb]! >= 128 && labels[nb]! === 0) { labels[nb] = nextLabel; queue[tail++] = nb; }
+      }
+      if (y + 1 < height) {
+        const nb = cur + width;
+        if (alpha[nb]! >= 128 && labels[nb]! === 0) { labels[nb] = nextLabel; queue[tail++] = nb; }
+      }
+    }
+    areas.push(tail);
+    bboxes.push({ minX, minY, maxX, maxY });
+  }
+
+  if (nextLabel <= 1) return alpha;
+  let maxArea = 0;
+  for (const area of areas) if (area > maxArea) maxArea = area;
+  const droppedBoxes: { minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  for (let lbl = 1; lbl <= nextLabel; lbl += 1) {
+    const area = areas[lbl - 1]!;
+    if (area >= maxArea * 0.12) continue;
+    const box = bboxes[lbl - 1]!;
+    const inMarginStrip =
+      box.maxY < height * 0.18
+      || box.minY > height * 0.82
+      || box.maxX < width * 0.18
+      || box.minX > width * 0.82;
+    if (inMarginStrip) droppedBoxes.push(box);
+  }
+  if (droppedBoxes.length === 0) return alpha;
+
+  const out = alpha.slice();
+  const pad = 4;
+  for (const box of droppedBoxes) {
+    const x0 = Math.max(0, box.minX - pad);
+    const y0 = Math.max(0, box.minY - pad);
+    const x1 = Math.min(width - 1, box.maxX + pad);
+    const y1 = Math.min(height - 1, box.maxY + pad);
+    for (let y = y0; y <= y1; y += 1) {
+      const row = y * width;
+      for (let x = x0; x <= x1; x += 1) {
+        out[row + x] = 0;
+      }
+    }
+  }
+  return out;
+}
+
 /** Isolates painted chromatic/body pixels inside a product matte while keeping neutral metal hardware & white holes protected. */
 function derivePaintedSurfaceAndProtect(photo: Raster, product: Uint8Array): {
   readonly painted: Uint8Array;
@@ -877,7 +963,8 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
     }
 
     case 'recolor-variant': {
-      const matte = product ?? new Uint8Array(width * height).fill(255);
+      const rawMatte = product ?? new Uint8Array(width * height).fill(255);
+      const matte = product ? stripDetachedMarginBadges(rawMatte, width, height) : rawMatte;
       const { painted, protect, medianRgb } = derivePaintedSurfaceAndProtect(photo, matte);
       const choices = RECOLOR_SWATCHES.filter(s => colorDistance(s.rgb, medianRgb) >= 55);
       const sourceSwatch = (recipe.params.sourceSwatch as Rgb | undefined)
@@ -992,7 +1079,8 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
     }
 
     case 'masked-tone': {
-      const matte = product ?? new Uint8Array(width * height).fill(255);
+      const rawMatte = product ?? new Uint8Array(width * height).fill(255);
+      const matte = product ? stripDetachedMarginBadges(rawMatte, width, height) : rawMatte;
       const ev = (recipe.params.exposureMilliEv as number | undefined) ?? -650;
       const shifted = applyOperationsPreviewRgba(photo.data, width, height, [{ kind: 'exposure', exposureMilliEv: ev }]);
       const srcData = photo.data.slice();

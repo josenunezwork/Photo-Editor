@@ -895,15 +895,15 @@ async function main() {
     const primaryRecords = await evaluateSet(primaryArm, cases);
     const primarySummary = summarizeForgedReviewCalibration(primaryArm, cases, primaryRecords);
 
-    // Optional 3-arm KT4 comparison on a balanced stratified subset (1 clean + 3 defects per layerKind).
+    // Optional 3-arm KT4 comparison on a balanced stratified subset (1 clean + 1 moderate defect per layerKind × primitive).
     let armComparison: Record<ReviewPromptArm, ForgedCalibrationSummary> | null = null;
     if (values['compare-arms']) {
       const subset: ReviewCalibrationCase[] = [];
       const seenPerBucket = new Map<string, number>();
       for (const item of cases) {
-        const key = `${item.layerKind}:${item.expectedClean ? 'clean' : item.expectedDefect?.kind ?? 'defect'}`;
+        const key = `${item.layerKind}:${item.expectedClean ? 'clean' : item.expectedDefect?.primitive ?? 'defect'}`;
         const n = seenPerBucket.get(key) ?? 0;
-        if ((item.expectedClean && n < 2) || (!item.expectedClean && item.expectedDefect?.severity === 'moderate' && n < 1)) {
+        if ((item.expectedClean && n < 1) || (!item.expectedClean && item.expectedDefect?.severity === 'moderate' && n < 1)) {
           subset.push(item);
           seenPerBucket.set(key, n + 1);
         }
