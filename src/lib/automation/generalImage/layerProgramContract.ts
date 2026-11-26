@@ -6,6 +6,8 @@ import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentN
 import type {
   Attempt,
   AttemptOutcome,
+  CandidateLabel,
+  CandidateRankDecision,
   DetailTransferMode,
   Doubt,
   DoubtAbout,
@@ -34,6 +36,9 @@ import {
 } from './operationRegistry';
 import { GENERAL_IMAGE_REMOVAL_GRID } from './operationRemoval';
 import {
+  candidateRankResponseSchema,
+  CANDIDATE_LABELS,
+  parseCandidateRankResponse,
   parseReviewModelResponse,
   REVIEW_PRIMITIVES,
   type ReviewModelFinding,
@@ -51,6 +56,8 @@ import { UPSCALE_MODEL_SCALE } from './upscale';
 /** Feature header advertised on `/v1/status` by workers that support the LayerProgram contract. */
 export const GENERAL_IMAGE_LAYER_PROGRAM_HEADER = 'X-Gimpshop-Layer-Program' as const;
 export const GENERAL_IMAGE_LAYER_PROGRAM_FEATURE = 'layer-program-v1' as const;
+export const GENERAL_IMAGE_LAYER_RANK_HEADER = 'X-Gimpshop-Layer-Candidate-Ranking' as const;
+export const GENERAL_IMAGE_LAYER_RANK_FEATURE = 'layer-candidate-ranking-v1' as const;
 
 export const GENERAL_IMAGE_LAYER_PROGRAM_LIMITS = /*#__PURE__*/ Object.freeze({
   maxIntents: 12,
@@ -247,6 +254,7 @@ export interface LayerProgramSteerContext {
 export interface LayerProgramReviewContext {
   readonly instructions: string;
   readonly allowedLayerIds: readonly string[];
+  readonly candidateLabels?: readonly CandidateLabel[];
 }
 
 export interface LayerProgramStartingProgramInfo {
@@ -333,6 +341,7 @@ export type GeneralImageLayerProgramReply =
   | GeneralImageLayerProgramDiffReply
   | GeneralImageLayerProgramPointReply
   | GeneralImageLayerProgramReviewReply
+  | Readonly<{ kind: 'layer-program-rank'; decision: CandidateRankDecision }>
   | GeneralImageLayerProgramCannotMeetReply;
 
 const LIMIT = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
@@ -945,10 +954,19 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
 
   let review: LayerProgramReviewContext | undefined;
   if (v.review !== undefined) {
-    const rv = readExactDataRecord(v.review, { required: ['instructions', 'allowedLayerIds'] });
+    const rv = readExactDataRecord(v.review, { required: ['instructions', 'allowedLayerIds'], optional: ['candidateLabels'] });
     const rawIds = rv ? readDenseDataArray(rv.allowedLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers + 2) : null;
     if (!rv || !nonEmptyText(rv.instructions, 4000) || !rawIds || !rawIds.every(safeId)) return null;
-    review = Object.freeze({ instructions: rv.instructions, allowedLayerIds: Object.freeze([...rawIds]) });
+    const labels = rv.candidateLabels === undefined ? null : readDenseDataArray(rv.candidateLabels, CANDIDATE_LABELS.length);
+    if (rv.candidateLabels !== undefined && (
+      mode !== 'review' || rawIds.length !== 1 || !labels || labels.length < 2
+      || new Set(labels).size !== labels.length || !labels.every(label => CANDIDATE_LABELS.includes(label as CandidateLabel))
+    )) return null;
+    review = Object.freeze({
+      instructions: rv.instructions,
+      allowedLayerIds: Object.freeze([...rawIds]),
+      ...(labels ? { candidateLabels: Object.freeze(labels as CandidateLabel[]) } : {}),
+    });
   }
 
   if (mode === 'repair' && (!repair || !currentProgram)) return null;
@@ -1060,6 +1078,11 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
         findings,
         summary: v.summary,
       });
+    }
+    case 'layer-program-rank': {
+      const v = readExactDataRecord(value, { required: ['kind', 'decision'] });
+      const decision = v ? parseCandidateRankResponse(v.decision, CANDIDATE_LABELS) : null;
+      return decision ? Object.freeze({ kind: 'layer-program-rank' as const, decision }) : null;
     }
     case 'layer-program-cannot-meet': {
       const v = readExactDataRecord(value, { required: ['kind', 'layerId', 'reason', 'deliverBestDraft', 'summary'] });
@@ -1194,6 +1217,11 @@ export function generalImageLayerProgramReplyAllowed(
   if (proposal.kind === 'question') return context.mode === 'plan' || context.mode === 'diff';
   const reply = parseGeneralImageLayerProgramReply(proposal);
   if (!reply) return false;
+  const candidateLabels = context.review?.candidateLabels;
+  if (candidateLabels) {
+    return context.mode === 'review' && reply.kind === 'layer-program-rank'
+      && parseCandidateRankResponse(reply.decision, candidateLabels) !== null;
+  }
 
   const knownPicks = new Set<number>();
   const knownParts = new Set<PartId>();
@@ -1624,6 +1652,24 @@ export function generalImageLayerProgramSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
 ): Record<string, unknown> {
+  if (context.mode === 'review' && context.review?.candidateLabels) {
+    return {
+      type: 'object',
+      additionalProperties: false,
+      required: ['proposal'],
+      properties: {
+        proposal: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['kind', 'decision'],
+          properties: {
+            kind: { type: 'string', enum: ['layer-program-rank'] },
+            decision: candidateRankResponseSchema(context.review.candidateLabels),
+          },
+        },
+      },
+    };
+  }
   const layerSchema = buildLayerSchema(context, imageServicesAllowed);
   const reframeSchema = buildReframeSchema(context.scene);
   const proposals: Record<string, unknown>[] = [];

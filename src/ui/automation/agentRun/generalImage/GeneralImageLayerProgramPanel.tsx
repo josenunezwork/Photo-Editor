@@ -181,12 +181,13 @@ export function GeneralImageLayerProgramPanel({
                     <button
                       type="button"
                       data-general-image-doubt-repair-button="true"
-                      aria-label={`${COPY.repairDoubtAction}: ${doubt.note}`}
+                      aria-label={`${doubt.suggestedFix?.label ?? COPY.repairDoubtAction}: ${doubt.note}`}
+                      title={doubt.suggestedFix?.description}
                       disabled={repairDisabled}
                       onClick={() => onRepairDoubt(doubt)}
                       className="focus-ring inline-flex shrink-0 items-center rounded border border-border bg-panel px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-panel-raised disabled:opacity-50"
                     >
-                      {COPY.repairDoubtAction}
+                      {doubt.suggestedFix?.label ?? COPY.repairDoubtAction}
                     </button>
                   ) : null}
                 </div>

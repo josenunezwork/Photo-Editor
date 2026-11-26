@@ -1,4 +1,5 @@
 import { GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from './criticCoverageKernel';
+import { CANDIDATE_CONTACT_SHEET_ID } from './reviewContract';
 import {
   GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS, generalImageVerificationPreviewsAllowed, generalImageVerificationRubric,
   parseGeneralImageVerificationChecks, parseGeneralImageVerificationContext,
@@ -244,6 +245,7 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
     case 'layer-program-diff':
     case 'layer-program-point':
     case 'layer-program-review':
+    case 'layer-program-rank':
     case 'layer-program-cannot-meet': return parseGeneralImageLayerProgramReply(value);
     case 'chain': return regionChainProposal(value);
     case 'diagnostic-candidate': return parseGeneralImageDiagnosticCandidateProposal(value);
@@ -610,6 +612,10 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   const layerProgram = v.layerProgram === undefined ? null : parseGeneralImageLayerProgramContext(v.layerProgram);
   if (v.layerProgram !== undefined && (!layerProgram || v.role !== 'planner' || v.operationScene !== undefined
     || v.planRequired === true || v.collectionBinding !== undefined)) return null;
+  if (layerProgram?.review?.candidateLabels && (
+    v.shareEvidence !== true || previews.length !== 1 || previews[0]?.assetId !== CANDIDATE_CONTACT_SHEET_ID
+    || previews[0].role !== 'candidate' || previews[0].crop !== undefined
+  )) return null;
   if (v.operationScene !== undefined && (!operationScene || v.role !== 'planner' || v.shareEvidence !== true
     || v.intentEpoch !== 0 || v.step !== 1 || routing.route !== 'routine' || v.planRequired === true
     || v.collectionBinding !== undefined || v.originalReferenceAdmission !== undefined || userDirections.length !== 0

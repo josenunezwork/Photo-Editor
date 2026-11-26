@@ -2089,7 +2089,9 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       ? ' A proven near-match startingProgram from program memory is already bound to this photo’s parts: prefer returning a minimal layer-program-diff editing startingProgram (keeping unchanged layers intact and setting keepReframe true unless geometry changes) rather than writing a fresh plan from scratch; return layer-program-plan only if startingProgram does not fit.'
       : '';
     const instructions = lp.mode === 'review' && lp.review
-      ? lp.review.instructions
+      ? lp.review.candidateLabels
+        ? `${lp.review.instructions}\nReturn a layer-program-rank proposal with that decision.`
+        : lp.review.instructions
       : lp.mode === 'point'
         ? `Disambiguate the ambiguous grounding query in one turn.${overlayHint} Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) as a segmenter seed. Never invent a pick outside the list.`
         : lp.mode === 'repair'

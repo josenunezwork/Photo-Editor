@@ -13,10 +13,13 @@ import { steerProgramParam, type ProgramSteerEdit } from '@/lib/automation/gener
 import { evaluateProgramMeasuredChecks } from '@/lib/automation/generalImage/measuredVerification';
 import {
   ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
+  buildCandidateRankPromptPayload,
+  CANDIDATE_CONTACT_SHEET_ID,
   programLayerKindMap,
   reviewDraft,
 } from '@/lib/automation/generalImage/reviewContract';
 import type {
+  CandidateRankerFn,
   LayerProgram,
   LayerRenderCache,
   PartAtlas,
@@ -28,6 +31,7 @@ import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
+  type LayerProgramReviewContext,
   type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
@@ -125,7 +129,7 @@ export interface GeneralImageProgramSession {
 interface ProgramTaskPorts<RequestToken> {
   readonly lifecycle: GeneralImageTaskLifecycle;
   readonly spend: ReturnType<typeof createGeneralImageSpendLedger>;
-  readonly modelTurns: Pick<ReturnType<typeof createGeneralImageModelTurns>, 'propose' | 'budgetFields'>;
+  readonly modelTurns: Pick<ReturnType<typeof createGeneralImageModelTurns>, 'propose' | 'budgetFields' | 'invalidReceipt'>;
   readonly clickScope: Pick<ReturnType<typeof createGeneralImageClickScope>, 'currentWholePhotoScope'>;
   readonly modelCallCapField: Readonly<{ maxModelCalls?: number }>;
   readonly deliveryGate: NonNullable<GeneralImageTaskControllerOptions['deliveryPolicy']>['gate'];
@@ -797,6 +801,62 @@ export function createGeneralImageProgramTask<RequestToken>(
       dispatchGenerativeSource,
     });
 
+    const proposeReview = (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[]) => {
+      const lpRequest: GeneralImageModelRequest = {
+        version: GENERAL_IMAGE_PROTOCOL,
+        layerProgram: Object.freeze({
+          mode: 'review' as const,
+          scene: activeSession.scene,
+          refusedRungs: Object.freeze([]),
+          review,
+        }),
+        taskId: ports.view().taskId!,
+        assignmentId: ports.view().assignmentId!,
+        assignmentAllowanceMicros: ports.spend.state.assignmentAllowance,
+        ...(captured.assignmentModelAllowanceMicros === undefined ? {} : { assignmentModelAllowanceMicros: captured.assignmentModelAllowanceMicros }),
+        ...(captured.assignmentTotalAllowanceMicros === undefined ? {} : { assignmentTotalAllowanceMicros: captured.assignmentTotalAllowanceMicros }),
+        ...ports.modelCallCapField,
+        ...ports.modelTurns.budgetFields(false),
+        intentEpoch: revision,
+        role: 'planner',
+        routingPolicyId: status!.modelRouting.policyId,
+        routing: { route: 'routine', reason: 'routine' },
+        maxModelCostMicros: captured.maxModelCostMicros,
+        maxImageCostMicros: captured.maxImageCostMicros,
+        imageServicesAllowed: canUseImageService(),
+        ...(status!.imageService ? { imageService: status!.imageService } : {}),
+        shareEvidence: captured.sharePreviews,
+        planAllowed: false,
+        goal: ports.view().goal,
+        assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
+        previews: reviewPreviews,
+        journal: [],
+        feedback: '',
+        previousProgram: null,
+        observations: [],
+        userDirections: [...ports.userDirections()],
+        remainingExperiments: 0,
+        remainingInspections: 0,
+        requirements: ports.view().requirements.map(({ id, text, status: reqStatus }) => ({ id, text, status: reqStatus })),
+        step: ports.view().step,
+      };
+      return ports.modelTurns.propose(runEpoch, lpRequest);
+    };
+
+    const rankLayerCandidates: CandidateRankerFn = async input => {
+      if (!current() || ports.modelTurns.budgetFields(false).remainingModelCalls <= 1) return null;
+      const { width, height, data } = input.contactSheet;
+      const payload = buildCandidateRankPromptPayload(input);
+      const reply = await proposeReview({
+        instructions: payload.instructions,
+        allowedLayerIds: [input.layerId],
+        candidateLabels: input.candidates.map(candidate => candidate.label),
+      }, [
+        renderGeneralImagePreviewFromBytes(width, height, data, CANDIDATE_CONTACT_SHEET_ID, 'candidate', GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE),
+      ]);
+      return reply?.kind === 'layer-program-rank' ? reply.decision : null;
+    };
+
     const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent) => {
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
       const allowedLayerIds = [
@@ -837,49 +897,8 @@ export function createGeneralImageProgramTask<RequestToken>(
               );
             }
           }
-          const lpRequest: GeneralImageModelRequest = {
-            version: GENERAL_IMAGE_PROTOCOL,
-            layerProgram: Object.freeze({
-              mode: 'review' as const,
-              scene: activeSession.scene,
-              refusedRungs: Object.freeze([]),
-              review: Object.freeze({
-                instructions: payload.instructions,
-                allowedLayerIds: Object.freeze(allowedLayerIds),
-              }),
-            }),
-            taskId: ports.view().taskId!,
-            assignmentId: ports.view().assignmentId!,
-            assignmentAllowanceMicros: ports.spend.state.assignmentAllowance,
-            ...(captured.assignmentModelAllowanceMicros === undefined ? {} : { assignmentModelAllowanceMicros: captured.assignmentModelAllowanceMicros }),
-            ...(captured.assignmentTotalAllowanceMicros === undefined ? {} : { assignmentTotalAllowanceMicros: captured.assignmentTotalAllowanceMicros }),
-            ...ports.modelCallCapField,
-            ...ports.modelTurns.budgetFields(false),
-            intentEpoch: revision,
-            role: 'planner',
-            routingPolicyId: status!.modelRouting.policyId,
-            routing: { route: 'routine', reason: 'routine' },
-            maxModelCostMicros: captured.maxModelCostMicros,
-            maxImageCostMicros: captured.maxImageCostMicros,
-            imageServicesAllowed: canUseImageService(),
-            ...(status!.imageService ? { imageService: status!.imageService } : {}),
-            shareEvidence: captured.sharePreviews,
-            planAllowed: false,
-            goal: ports.view().goal,
-            assets: captured.assets.map(({ id, name, role, width, height }) => ({ id, name, role, width, height })),
-            previews: reviewPreviews,
-            journal: [],
-            feedback: '',
-            previousProgram: null,
-            observations: [],
-            userDirections: [...ports.userDirections()],
-            remainingExperiments: 0,
-            remainingInspections: 0,
-            requirements: ports.view().requirements.map(({ id, text, status: reqStatus }) => ({ id, text, status: reqStatus })),
-            step: ports.view().step,
-          };
           try {
-            const reply = await ports.modelTurns.propose(runEpoch, lpRequest);
+            const reply = await proposeReview({ instructions: payload.instructions, allowedLayerIds }, reviewPreviews);
             if (reply && reply.kind === 'layer-program-review') {
               return { findings: reply.findings };
             }
@@ -1252,6 +1271,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         review: reviewFn,
         deriveChecks: options.layerProgramHooks?.deriveChecks,
         rankCrops: options.layerProgramHooks?.rankCrops,
+        rankLayerCandidates: captured.sharePreviews && status.layerCandidateRanking ? rankLayerCandidates : undefined,
         nextRepair: options.layerProgramHooks?.nextRepair,
         propose: async (lpContext, draftRaster) => {
           // One paid draft per Start: once the paid image call limit for this turn produced a draft, stop automatic repair loops.
@@ -1418,6 +1438,10 @@ export function createGeneralImageProgramTask<RequestToken>(
       return;
     }
     if (!current()) return;
+    if (ports.modelTurns.invalidReceipt) {
+      ports.fail(runEpoch, 'invalid-receipt', MODEL_COPY.invalidReceipt, latestCandidate ? 'partial' : 'failed');
+      return;
+    }
 
     if (flowOutcome.status === 'needs-input') {
       activeSession.program = flowOutcome.program;

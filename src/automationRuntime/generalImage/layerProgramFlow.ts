@@ -866,7 +866,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 runSource,
                 proposals,
                 sharePreviews,
-                rankCandidates: input.rankLayerCandidates,
+                rankCandidates: activeOpenMemoryCandidate ? undefined : input.rankLayerCandidates,
                 personMask: effectivePersonMaskForCompete,
                 targetsPerson: matteExprTargetsPerson(layer.where, personPartIdsForCompete, personPicksForCompete),
                 userPermissionMask,
@@ -904,7 +904,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 const winningLayer = Object.freeze({ ...layer, source: competed.winner.proposal.source });
                 const matteDigest = await computeMatteDigest(effectiveMatte);
                 const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
-                cache.set(runningDigest, winningLayerHash, competed.winner.raster);
+                cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop });
                 program = replaceLayerSourceInProgram(program, layer.id, competed.winner.proposal.source);
                 activeProgram = replaceLayerSourceInProgram(activeProgram, layer.id, competed.winner.proposal.source);
                 onProgram?.(program);

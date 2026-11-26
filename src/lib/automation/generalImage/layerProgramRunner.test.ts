@@ -211,6 +211,7 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect(warm.cacheMisses).toBe(0);
     expect(warm.raster.data).toEqual(cold.raster.data);
     expect(warm.outputDigest).toBe(cold.outputDigest);
+    expect(warm.retainedPatches).toEqual(cold.retainedPatches);
 
     // Conforms to the frozen RenderProgramFn signature.
     const render = createLayerProgramRenderer({

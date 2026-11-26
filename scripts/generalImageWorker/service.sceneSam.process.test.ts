@@ -439,7 +439,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     controller.dispose();
   });
 
-  it('exercises Program Memory end-to-end over real loopback worker: Keep -> 0-token exact hit -> near-match Plan diff -> fallback & retirement', async () => {
+  it('uses worker Plan and Keep to admit memory, then runs exact Open and near-match Plan diff on new photos', async () => {
     function makeStudioProductAsset(id: string, productRgb: readonly [number, number, number], badgeRgb: readonly [number, number, number]): GeneralImageAsset {
       const w = 128;
       const h = 128;
@@ -610,6 +610,10 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     expect(sawOverlayOnPlan).toBe(true);
     expect(planModesSeen.filter(m => m === 'plan')).toHaveLength(1);
     expect(memory.list()).toHaveLength(0); // Nothing admitted before Keep!
+
+    publish.mockResolvedValueOnce({ status: 'invalid' });
+    expect(await controller.keep()).toEqual({ status: 'invalid' });
+    expect(memory.list()).toHaveLength(0);
 
     const kept = await controller.keep();
     expect(kept.status).toBe('published');

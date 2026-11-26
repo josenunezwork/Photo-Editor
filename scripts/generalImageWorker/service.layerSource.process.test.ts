@@ -10,7 +10,8 @@ import {
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import type { GeneralImageLayerProgramPlanReply } from '@/lib/automation/generalImage/layerProgramContract';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { parseGeneralImageExperimentRequest } from '@/lib/automation/generalImage/protocol';
+import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
+import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
 import {
   GENERAL_IMAGE_PROTOCOL,
@@ -22,6 +23,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 import { prepareGeneralImageProgram } from './pythonPreludes';
 import {
   GENERAL_IMAGE_INPAINT_HELPER_REVISION,
@@ -832,11 +834,29 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     controller.dispose();
   });
 
-  it('runs real-worker per-layer competition (recolor & periodic removal) through /v1/layer-source and attaches concrete look fixes', async () => {
+  it('ranks real-worker periodic removal Sources through one contact sheet and attaches a concrete look fix', async () => {
     const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140);
+    let rankingCalls = 0;
     const { worker } = await startLoopbackWorker({
       runner: createRealPythonRunner({ qualified: true, includeLama: false }),
       propose: async req => {
+        const labels = req.layerProgram?.review?.candidateLabels;
+        if (labels) {
+          rankingCalls += 1;
+          const contract = prepareGeneralImageModelContract(req);
+          expect(req.shareEvidence).toBe(true);
+          expect(req.previews.map(preview => preview.assetId)).toEqual([CANDIDATE_CONTACT_SHEET_ID]);
+          expect(parseGeneralImageModelRequest({ ...req, shareEvidence: false })).toBeNull();
+          expect(parseGeneralImageModelRequest({ ...req, previews: [...req.previews, ...req.previews] })).toBeNull();
+          expect(contract.previews).toHaveLength(1);
+          expect(contract.instructions).toContain('Rank the rendered on-device layer candidates');
+          const winner = labels[1]!;
+          const proposal = validateGeneralImageModelProposal({ proposal: {
+            kind: 'layer-program-rank',
+            decision: { winner, ranking: [winner, ...labels.filter(label => label !== winner)], reason: 'The donor follows the louvers.', defectBox: null },
+          } }, req);
+          return generalImageTestTurn(req, proposal);
+        }
         if (req.layerProgram?.mode === 'review') {
           // Return an advisory 'look' doubt with a localized box to verify concrete fix attachment.
           return generalImageTestTurn(req, {
@@ -913,6 +933,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     });
 
     const snap = controller.getSnapshot();
+    expect(rankingCalls).toBe(1);
     // Competition promoted real worker donorInpaint.py over the planned fill:match-ring baseline!
     const wonLayer = snap.layerProgram?.pre[0];
     expect(wonLayer?.kind === 'patch' && wonLayer.source).toEqual({ inpaint: 'donor' });

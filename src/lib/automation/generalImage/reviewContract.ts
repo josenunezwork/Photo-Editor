@@ -1020,11 +1020,11 @@ export interface CandidateRankPromptPayload {
   readonly schema: Readonly<Record<string, unknown>>;
 }
 
-/** Builds the single-call reviewer payload and strict JSON schema to rank 2–4 candidates on one contact sheet. */
-export function buildCandidateRankPromptPayload(input: CandidateRankInput): CandidateRankPromptPayload {
-  const labels = input.candidates.map(c => c.label);
+export const CANDIDATE_CONTACT_SHEET_ID = 'layer-candidate-contact-sheet';
+
+export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
   const normCoord = { type: 'integer', minimum: 0, maximum: NORM_RECT_GRID };
-  const schema = Object.freeze({
+  return Object.freeze({
     type: 'object',
     additionalProperties: false,
     required: ['winner', 'ranking', 'reason', 'defectBox'],
@@ -1050,7 +1050,10 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput): Cand
       },
     },
   });
+}
 
+/** Builds the single-call reviewer payload and strict JSON schema to rank 2–4 candidates on one contact sheet. */
+export function buildCandidateRankPromptPayload(input: CandidateRankInput): CandidateRankPromptPayload {
   const candidateLines = input.candidates.map(
     c => `- ${c.label} (${c.sourceKind}, measured=${c.measuredScore.toFixed(3)}): ${c.summary}`,
   );
@@ -1071,7 +1074,7 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput): Cand
     cropNormRect: input.cropNormRect,
     candidates: Object.freeze([...input.candidates]),
     previewCount: 1 as const,
-    schema,
+    schema: candidateRankResponseSchema(input.candidates.map(candidate => candidate.label)),
   });
 }
 

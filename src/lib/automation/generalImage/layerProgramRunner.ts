@@ -15,6 +15,7 @@ import type {
   Layer,
   LayerProgram,
   LayerRenderCache,
+  LayerRenderCacheEntry,
   MatteGrid,
   PartAtlas,
   PixelRect,
@@ -204,22 +205,27 @@ export function computeReframeHash(
  */
 export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Readonly<{ size: () => number; clear: () => void }> {
   const limit = Math.max(1, Math.floor(maxEntries));
-  const store = new Map<string, Raster>();
+  const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
+  const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
+  const copyEntry = ({ raster, patch }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+    raster: copyRaster(raster),
+    ...(patch ? { patch: copyRaster(patch) } : {}),
+  });
 
   return Object.freeze({
-    get(parentDigest: string, layerHash: string): Raster | null {
+    get(parentDigest: string, layerHash: string): LayerRenderCacheEntry | null {
       const key = keyOf(parentDigest, layerHash);
       const hit = store.get(key);
       if (!hit) return null;
       store.delete(key);
       store.set(key, hit);
-      return { width: hit.width, height: hit.height, data: hit.data.slice() };
+      return copyEntry(hit);
     },
-    set(parentDigest: string, layerHash: string, raster: Raster): void {
+    set(parentDigest: string, layerHash: string, entry: LayerRenderCacheEntry): void {
       const key = keyOf(parentDigest, layerHash);
       if (store.has(key)) store.delete(key);
-      store.set(key, { width: raster.width, height: raster.height, data: raster.data.slice() });
+      store.set(key, copyEntry(entry));
       while (store.size > limit) {
         const oldest = store.keys().next().value;
         if (oldest === undefined) break;
@@ -642,15 +648,16 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
 
       const cached = cache.get(parentDigest, layerHash);
       if (cached) {
-        const outputDigest = await computeRasterDigest(cached);
-        if (layer.kind === 'patch') {
+        const outputDigest = await computeRasterDigest(cached.raster);
+        if (layer.kind === 'patch' && cached.patch) {
+          const workingCrop = sliceRgbCrop(current, effectiveMatte.roi);
           retainedPatches.push(Object.freeze({
             section,
             layerId: layer.id,
             roi: effectiveMatte.roi,
             sourceSize: { width: current.width, height: current.height },
-            patch: sliceRgbCrop(cached, effectiveMatte.roi),
-            workingSource: sliceRgbCrop(current, effectiveMatte.roi),
+            patch: cached.patch,
+            workingSource: cached.patch.width === workingCrop.width && cached.patch.height === workingCrop.height ? workingCrop : null,
             alpha: effectiveMatte.alpha.slice(),
             band: effectiveMatte.band.slice(),
             detail: layer.detail,
@@ -666,11 +673,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           fromCache: true,
           roi: effectiveMatte.roi,
           matteReliable: effectiveMatte.reliable,
-          changedPixels: countChangedPixels(current, cached, effectiveMatte.roi),
+          changedPixels: countChangedPixels(current, cached.raster, effectiveMatte.roi),
           outsideMatteMaxDelta: 0,
         }));
         cacheHits += 1;
-        current = cached;
+        current = cached.raster;
         parentDigest = outputDigest;
         emitStepPartial(layer.id, current);
         continue;
@@ -679,6 +686,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       cacheMisses += 1;
       let next: Raster;
       let changedPixels: number;
+      let retainedPatch: Raster | undefined;
       if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
         next = current;
@@ -711,12 +719,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         });
         next = composited.raster;
         changedPixels = composited.changedPixels;
+        retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
         retainedPatches.push(Object.freeze({
           section,
           layerId: layer.id,
           roi: effectiveMatte.roi,
           sourceSize: { width: current.width, height: current.height },
-          patch: { width: produced.width, height: produced.height, data: produced.data.slice() },
+          patch: retainedPatch,
           workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
           alpha: effectiveMatte.alpha.slice(),
           band: effectiveMatte.band.slice(),
@@ -724,7 +733,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }));
       }
 
-      cache.set(parentDigest, layerHash, next);
+      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch } : {}) });
       const outputDigest = await computeRasterDigest(next);
       traces.push(Object.freeze({
         section,
@@ -801,15 +810,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (target === 'preview') {
         reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target);
       }
-      current = cachedReframe;
-      parentDigest = await computeRasterDigest(cachedReframe);
+      current = cachedReframe.raster;
+      parentDigest = await computeRasterDigest(current);
     } else {
       cacheMisses += 1;
       const reframed = input.executeReframe
         ? await input.executeReframe(preReframe, program.reframe)
         : applyLayerReframe(preReframe, program.reframe, subjectMatte, target);
       reframeFrame = reframed.frame;
-      if (!input.executeReframe && !isStale()) cache.set(parentDigest, reframeHash, reframed.raster);
+      if (!input.executeReframe && !isStale()) cache.set(parentDigest, reframeHash, { raster: reframed.raster });
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
     }

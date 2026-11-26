@@ -6,6 +6,7 @@ import type {
   Doubt,
   LayerProgram,
   LayerRenderCache,
+  LayerRenderCacheEntry,
   MatteExpr,
   MatteGrid,
   PartAtlas,
@@ -65,12 +66,12 @@ export class InMemoryLayerRenderCache implements LayerRenderCache {
     this.inner = createLayerRenderCache(maxEntries);
   }
 
-  get(parentDigest: string, layerHash: string): Raster | null {
+  get(parentDigest: string, layerHash: string): LayerRenderCacheEntry | null {
     return this.inner.get(parentDigest, layerHash);
   }
 
-  set(parentDigest: string, layerHash: string, raster: Raster): void {
-    this.inner.set(parentDigest, layerHash, raster);
+  set(parentDigest: string, layerHash: string, entry: LayerRenderCacheEntry): void {
+    this.inner.set(parentDigest, layerHash, entry);
   }
 }
 

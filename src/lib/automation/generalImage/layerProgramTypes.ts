@@ -244,8 +244,14 @@ export type Raster = RgbaImage;
 
 /** Cache keyed by `(parentDigest, layerHash)` for incremental layer replay and repair. */
 export interface LayerRenderCache {
-  get(parentDigest: string, layerHash: string): Raster | null;
-  set(parentDigest: string, layerHash: string, raster: Raster): void;
+  get(parentDigest: string, layerHash: string): LayerRenderCacheEntry | null;
+  set(parentDigest: string, layerHash: string, entry: LayerRenderCacheEntry): void;
+}
+
+export interface LayerRenderCacheEntry {
+  readonly raster: Raster;
+  /** Keep replays the raw Source output through the matte at native size. */
+  readonly patch?: Raster;
 }
 
 export type RenderTarget = 'preview' | 'native-keep';
