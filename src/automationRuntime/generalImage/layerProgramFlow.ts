@@ -974,8 +974,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.
       const isCompeteEligibleLayer = (layer: import('@/lib/automation/generalImage/layerProgramTypes').Layer): boolean => {
         if (layer.kind !== 'patch' || competedLayerIds.has(layer.id)) return false;
-        // The repair ladder already picks the Source for its localized overlay.
-        if (layer.over && program?.attempts.some(attempt => attempt.layerId === layer.over && attempt.rung.startsWith('host:touch-up-over'))) return false;
         const kind = classifyCompetitionKind(layer.source);
         if (!kind) return false;
         const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
