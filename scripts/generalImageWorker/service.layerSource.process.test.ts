@@ -28,6 +28,7 @@ import {
   GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
   qualifiedGeneralImagePythonTools,
 } from './pythonToolContext';
+import { forge } from '../engine-eval/forge';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
 
 const execFileAsync = promisify(execFile);
@@ -662,6 +663,74 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     // Top-left studio corner outside all mattes stayed byte-identical.
     expect(Array.from(out.slice(0, 4))).toEqual([252, 252, 252, 255]);
     controller.dispose();
+  });
+
+  it('delivers forged product tone through the real scene, worker, diff, and retained-adjustment Keep paths', async () => {
+    const fixture = makeStudioProductPhoto(128, 128);
+    const forged = forge({ width: 128, height: 128, data: decodeGeneralImagePixels(fixture)! }, {
+      id: 'known-answer-tone',
+      photoPath: 'procedural-studio-product',
+      family: 'masked-tone',
+      params: { exposureMilliEv: -650 },
+      seed: 42,
+    });
+    const source = { ...fixture, ...encodeGeneralImagePixels(128, 128, forged.source.data)! };
+    const { worker } = await startLoopbackWorker({
+      runner: createRealPythonRunner(),
+      propose: async request => {
+        const context = request.layerProgram;
+        if (context?.mode === 'review') return generalImageTestTurn(request, {
+          kind: 'layer-program-review', findings: [], summary: 'The target is brighter.',
+        });
+        const layer = {
+          id: 'product-tone',
+          kind: 'adjust' as const,
+          where: { part: 'product' },
+          node: { type: 'exposure' as const, params: { exposure: context?.mode === 'diff' ? 0.65 : 0.4 } },
+        };
+        const intent = [{ id: 'tone', layerId: layer.id, say: forged.request }];
+        if (context?.mode === 'diff') {
+          expect(context.currentProgram?.pre.map(item => item.id)).toEqual([layer.id]);
+          return generalImageTestTurn(request, {
+            kind: 'layer-program-diff', intent, queries: [], removeLayerIds: [], upsertPre: [layer],
+            reframe: null, keepReframe: true, upsertPost: [], summary: 'Corrected product exposure.',
+          });
+        }
+        expect(context?.scene.parts.some(part => part.id === 'product')).toBe(true);
+        return generalImageTestTurn(request, {
+          kind: 'layer-program-plan', intent, queries: [], pre: [layer], reframe: null, post: [], summary: 'Lift product exposure.',
+        });
+      },
+    });
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async ({ binding, form }) => ({
+      status: 'published', binding, form, historyEntryId: 'kept-tone', layerId: 'adjustment', sourceKey: null,
+    }));
+    const controller = createGeneralImageTaskController(worker, { capture: async () => null, publish });
+    try {
+      await controller.start({
+        goal: forged.request, assets: [source], binding: { documentId: 'forged-tone', revision: 1, generation: 1 },
+        sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 600_000, sourceKey: null,
+      });
+      const first = controller.getSnapshot();
+      expect(first.selectedCandidateId).not.toBeNull();
+      await controller.correct('Use the target exposure from the measurement.');
+      const refined = controller.getSnapshot();
+      expect(refined.layerProgram).toMatchObject({ programId: first.layerProgram?.programId, steerEpoch: 1 });
+      const selected = refined.candidates.find(candidate => candidate.id === refined.selectedCandidateId);
+      expect(selected?.id).not.toBe(first.selectedCandidateId);
+      const output = decodeGeneralImagePixels(selected!.pixels)!;
+      const center = 4 * (64 * 128 + 64);
+      for (let channel = 0; channel < 3; channel++) {
+        expect(Math.abs(output[center + channel]! - forged.truth.data[center + channel]!)).toBeLessThanOrEqual(2);
+      }
+      expect(output.subarray(0, 4)).toEqual(forged.source.data.subarray(0, 4));
+      expect(publish).not.toHaveBeenCalled();
+      expect((await controller.keep('human')).status).toBe('published');
+      expect(publish).toHaveBeenCalledOnce();
+      expect(publish.mock.calls[0]?.[0].frameKeep?.operationRaster?.adjustments).toHaveLength(1);
+    } finally {
+      controller.dispose();
+    }
   });
 
   it('advertises and dispatches inpaint:lama over /v1/layer-source only when inpaintRegion is qualified', async () => {
