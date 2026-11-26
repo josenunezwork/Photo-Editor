@@ -898,6 +898,18 @@ describe('worker HTTP LayerProgram contract', () => {
         });
       }
       if (lp.mode === 'review') {
+        const candidateLabels = lp.review?.candidateLabels;
+        if (candidateLabels && candidateLabels.length > 0) {
+          return generalImageTestTurn(turn, {
+            kind: 'layer-program-rank',
+            decision: {
+              winner: candidateLabels[0]!,
+              ranking: [...candidateLabels],
+              reason: 'Candidate A best preserves handle edge.',
+              defectBox: null,
+            },
+          });
+        }
         reviewCount += 1;
         // First review flags a calibrated gating `protected-detail` doubt on `patch-inpaint`; after $0 repair, second review passes cleanly.
         return generalImageTestTurn(turn, {
@@ -917,17 +929,6 @@ describe('worker HTTP LayerProgram contract', () => {
           summary: reviewCount === 1 ? 'Handle rim softening detected.' : 'Clean after local matte protection repair.',
         });
       }
-      if (lp.mode === 'rank') {
-        const labels = lp.rank?.candidateLabels ?? ['A'];
-        return generalImageTestTurn(turn, {
-          kind: 'layer-program-rank',
-          winner: labels[0]!,
-          ranking: [...labels],
-          reason: 'Candidate A best preserves handle edge.',
-          defectBox: null,
-          summary: 'Ranked candidates.',
-        });
-      }
       return generalImageTestTurn(turn, {
         kind: 'layer-program-repair',
         targetLayerId: 'remove-sticker',
@@ -936,7 +937,7 @@ describe('worker HTTP LayerProgram contract', () => {
         reframe: null,
         summary: 'No replacement needed.',
       });
-    }, { imageEdit });
+    }, { imageEdit, status: async () => candidateFixtureStatus });
 
     const host = createLargeDocumentHost(width, height, photo);
     const capture = (await host.port.capture(new AbortController().signal))!;
