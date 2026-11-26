@@ -19,8 +19,6 @@ import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmi
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
-import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
-import { runRoleProgramCatalogueDirectory } from './roleProgramCatalogue';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -505,6 +503,8 @@ export async function runRoleProgramMethodFiles(
   if (invocation.method.artifact.capabilities?.length || invocation.method.artifact.logos?.policy === 'replace') {
     throw new Error('This layer program mode requires a look with built-in roles and no replacement asset.');
   }
+  const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
+  const { runRoleProgramCatalogueDirectory } = await import('./roleProgramCatalogue');
   const program = compileMethodV6ToRoleProgram(invocation.method, {
     parameters: invocation.parameters,
     sourceMethodDigest: invocation.methodDigest,

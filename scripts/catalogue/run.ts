@@ -15,7 +15,7 @@ import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, typ
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, lock, message, outputPath } from './storage';
-import { runRoleProgramCatalogueDirectory, type RunRoleProgramFilesResult } from './roleProgramCatalogue';
+import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { planSetToneMatch, productToneGroup, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 
 const REVISION = 'catalogue-prepare-v1';
@@ -409,6 +409,7 @@ export async function runCatalogue(
     const programPath = await realpath(options.program);
     const destination = await outputPath(options.out);
     if (inside(destination, programPath)) throw new CatalogueUsageError('--out must be separate from the program');
+    const { runRoleProgramCatalogueDirectory } = await import('./roleProgramCatalogue');
     const result = await runRoleProgramCatalogueDirectory({
       programOrMethod: await readJson(programPath),
       input: options.assets,

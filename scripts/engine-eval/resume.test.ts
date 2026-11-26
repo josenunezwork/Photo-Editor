@@ -809,6 +809,7 @@ describe('stop and resume evaluation', () => {
       resumeEngineRevision: _resumeEngineRevision,
       scopeFamilies: _scopeFamilies,
       scopeFromDiff: _scopeFromDiff,
+      frontierLite: _frontierLite,
       ...legacyResumeOptions
     } = parsed;
     stub.photoStarted.mockImplementationOnce(() => signal('SIGINT'));
