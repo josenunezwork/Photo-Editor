@@ -87,6 +87,14 @@ import {
 import type { Size } from '@/lib/marketplace/types';
 import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Flow contracts and measurements — Define stage ports and verify the source and output grids.
+//   2. Plan and follow-up — Open a qualified program, propose a new one, or edit the current stack.
+//   3. Ground, render, and review — Rank Sources, run measured checks, and present a keepable draft.
+//   4. Layer repair — Select a local correction or a bounded model turn.
+// Search for "── N." to jump.
+
+// ── 1. Flow contracts and measurements ──────────────────────────────────────
 export interface LayerProgramFlowGroundingQuestion {
   readonly text: string;
   readonly options: readonly string[];
@@ -473,6 +481,7 @@ function replaceLayerCandidateInProgram(
   });
 }
 
+// ── 2. Plan and follow-up ───────────────────────────────────────────────────
 /**
  * Thin LayerProgram flow controller (§3 Flow):
  * 1. Plan (or 0-token parametric / 1-call model Diff)
@@ -529,7 +538,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let attemptCounter = input.existingProgram?.attempts.length ?? 0;
   const nextAttemptId = () => `att-${++attemptCounter}`;
 
-  // ── 1. Plan, Exact-Match Open Program, or Follow-up Diff ──────────────────
   let activeOpenMemoryCandidate = !input.existingProgram && Boolean(input.openProgram);
   let program: LayerProgram | null = input.existingProgram
     ? (input.existingProgram.steerEpoch === steerEpoch
@@ -769,7 +777,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? attachConcreteFixesToVerdict(raw, doubt => describeConcreteFixForDoubt(currentProgram, doubt, { imageServicesAllowed }))
       : raw;
 
-  // ── 2–6. Ground -> Render + $0 checks -> Keepable on arrival -> Review -> Monotonic Repair ──
+  // ── 3. Ground, render, and review ──────────────────────────────────────────
   // Stops ONLY on engine judgement (`clean`, `look` without gating doubts, `cannot-meet`) or abort/steerEpoch fence.
   for (;;) {
     const preHalted = checkLive(program);
@@ -1444,7 +1452,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
     }
 
-    // ── 6. Monotonic Layer-Scoped Repair (`nextRepair`) ──
+    // ── 4. Layer repair ────────────────────────────────────────────────────
     lastRepairTargetDoubt = gatingDoubt;
     const step = nextRepairFn(program, gatingDoubt);
     if (step.kind === 'cannot-meet') {
