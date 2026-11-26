@@ -39,6 +39,7 @@ import { adaptResolveMatteForRunner, createSceneModelQueryResolver, runLayerProg
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import { renderGeneralImageFrame, unwarpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import type { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
@@ -650,6 +651,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         alpha: Uint8Array;
         ring: Uint8Array;
       }>,
+      frame: GeneralImageRetainedFrame | null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte } = req;
       const activeImageService = status?.imageService;
@@ -660,22 +662,23 @@ export function createGeneralImageProgramTask<RequestToken>(
           'Generative image service is not allowed within the current consent or spending limit.',
         );
       }
-      const fullFrameMaskRgba = new Uint8Array(source.width * source.height * 4);
-      const fullFrameAlpha = new Uint8Array(source.width * source.height);
+      const stageSize = frame?.transform.output ?? source;
+      const stageAlpha = new Uint8Array(stageSize.width * stageSize.height);
       for (let ry = 0; ry < crop.height; ry += 1) {
-        const dstRow = (crop.roi.y + ry) * source.width;
+        const dstRow = (crop.roi.y + ry) * stageSize.width;
         const srcRow = ry * crop.width;
-        for (let rx = 0; rx < crop.width; rx += 1) {
-          const idx = dstRow + crop.roi.x + rx;
-          const rawA = matte[srcRow + rx] ?? 0;
-          const a = userPermissionMask ? Math.min(rawA, userPermissionMask.alpha[idx] ?? 0) : rawA;
-          fullFrameAlpha[idx] = a;
-          const off = idx * 4;
-          fullFrameMaskRgba[off] = a;
-          fullFrameMaskRgba[off + 1] = a;
-          fullFrameMaskRgba[off + 2] = a;
-          fullFrameMaskRgba[off + 3] = a;
-        }
+        stageAlpha.set(matte.subarray(srcRow, srcRow + crop.width), dstRow + crop.roi.x);
+      }
+      const fullFrameAlpha = frame ? unwarpGeneralImageFrameMask(stageAlpha, frame.transform) : stageAlpha;
+      const fullFrameMaskRgba = new Uint8Array(source.width * source.height * 4);
+      for (let index = 0; index < fullFrameAlpha.length; index += 1) {
+        const rawA = fullFrameAlpha[index]!;
+        const a = userPermissionMask ? Math.min(rawA, userPermissionMask.alpha[index] ?? 0) : rawA;
+        fullFrameAlpha[index] = a;
+        fullFrameMaskRgba.fill(a, index * 4, index * 4 + 4);
+      }
+      if (!fullFrameAlpha.some(alpha => alpha > 0)) {
+        throw new SourceUnavailableError('source:generative', 'The layer has no permitted pixels on the original photo.');
       }
       const effectiveAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
       const matteCoverage = measureMaskEditableFraction(fullFrameMaskRgba, source.width * source.height);
@@ -730,15 +733,16 @@ export function createGeneralImageProgramTask<RequestToken>(
           onDelivered: service => {
             lastGenerativeApprovedDigests = approvedReferenceDigests;
             const sliceResultCrop = (fullPixels: GeneralImagePixels): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
-              const decoded = decodeGeneralImagePixels(fullPixels);
+              let decoded = decodeGeneralImagePixels(fullPixels);
               if (!decoded) throw new Error('Could not decode generative result.');
-              if (fullPixels.width === crop.width && fullPixels.height === crop.height && crop.roi.x === 0 && crop.roi.y === 0) {
+              if (frame) decoded = renderGeneralImageFrame({ ...fullPixels, data: decoded }, stageSize, frame.transform, null);
+              if (stageSize.width === crop.width && stageSize.height === crop.height && crop.roi.x === 0 && crop.roi.y === 0) {
                 return Object.freeze({ width: crop.width, height: crop.height, data: decoded, roi: crop.roi });
               }
               const out = new Uint8Array(crop.width * crop.height * 4);
               const rowBytes = crop.width * 4;
               for (let ry = 0; ry < crop.height; ry += 1) {
-                const srcStart = ((crop.roi.y + ry) * fullPixels.width + crop.roi.x) * 4;
+                const srcStart = ((crop.roi.y + ry) * stageSize.width + crop.roi.x) * 4;
                 out.set(decoded.subarray(srcStart, srcStart + rowBytes), ry * rowBytes);
               }
               return Object.freeze({ width: crop.width, height: crop.height, data: out, roi: crop.roi });

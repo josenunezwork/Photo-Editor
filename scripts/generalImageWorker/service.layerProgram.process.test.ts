@@ -2,6 +2,7 @@ import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
+import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_FEATURE,
   GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
@@ -136,6 +137,90 @@ function connect(baseUrl: string) {
 }
 
 describe('worker HTTP LayerProgram contract', () => {
+  it.each([false, true])('checks framed post layers in the output grid (protected person: %s)', async protectPerson => {
+    const { baseUrl } = await startService(async turn => {
+      if (turn.layerProgram?.mode === 'review') {
+        return generalImageTestTurn(turn, { kind: 'layer-program-review', findings: [], summary: 'Reviewed.' });
+      }
+      if (turn.layerProgram?.mode === 'repair') {
+        return generalImageTestTurn(turn, {
+          kind: 'layer-program-cannot-meet', layerId: null, reason: 'The person must stay unchanged.',
+          deliverBestDraft: false, summary: 'Could not protect the person.',
+        });
+      }
+      return generalImageTestTurn(turn, {
+        kind: 'layer-program-plan',
+        intent: [
+          { id: 'int-1', say: 'Darken the selected part.', layerId: 'tone' },
+          { id: 'int-2', say: 'Frame the photograph.', layerId: 'reframe' },
+          { id: 'int-3', say: 'Colour the selected part.', layerId: 'colour' },
+        ],
+        queries: [],
+        pre: [{ id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: -0.3 } } }],
+        reframe: { kind: 'frame', width: 96, height: 64, square: false, margin: 0, marginPixels: null, padding: 'auto' },
+        post: [{ id: 'colour', kind: 'patch', where: { pick: 2 }, source: { fill: [80, 170, 90] }, detail: 'none' }],
+        summary: 'Adjust and frame the photo.',
+      });
+    });
+    const size = { width: 64, height: 64 };
+    const box = (x: number, width: number) => {
+      const mask = new Uint8Array(64 * 64);
+      for (let y = 16; y < 40; y += 1) mask.fill(255, y * 64 + x, y * 64 + x + width);
+      return mask;
+    };
+    const pre = box(4, 8), post = box(20, 22), person = box(25, 3);
+    const permission = box(0, 32);
+    const rank = vi.fn(rankCrops);
+    const controller = createGeneralImageTaskController(connect(baseUrl), { capture: vi.fn(), publish: vi.fn() }, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            ...scene, native: size, working: size, subject: { x: 4, y: 16, width: 38, height: 24 }, corners: [], backdrop: 'uncertain',
+            parts: [
+              { pick: 1, id: 'left', kind: 'product', label: 'Left', box: { left: 625, right: 1875, top: 2500, bottom: 6250 }, reliable: true },
+              { pick: 2, id: 'centre', kind: 'product', label: 'Centre', box: { left: 3125, right: 6563, top: 2500, bottom: 6250 }, reliable: true },
+            ],
+          },
+          atlas: {
+            workingSize: size, nativeSize: size, listPicks: () => [1, 2], listParts: () => ['left', 'centre'],
+            isReliable: () => true, getMask: ref => ('pick' in ref ? ref.pick === 1 : ref.part === 'left') ? pre : post,
+          },
+        }),
+        rankCrops: rank,
+        ...(protectPerson ? { personMask: person } : {}),
+      },
+    });
+    try {
+      const source = encodeGeneralImagePixels(64, 64, new Uint8Array(64 * 64 * 4).fill(255))!;
+      const rgba = Uint8Array.from({ length: 64 * 64 * 4 }, (_, i) => permission[i >>> 2]!);
+      await controller.start({
+        goal: 'Darken the left area, widen the frame, and colour the centre.',
+        assets: [{ id: 'source', name: 'Source', role: 'source', ...source },
+          { id: 'mask', name: 'Selection', role: 'mask', ...encodeGeneralImagePixels(64, 64, rgba)! }],
+        binding: { documentId: 'doc', revision: 1, generation: 1 }, areaOrigin: 'person',
+        sourceKey: 'source-key', sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      });
+      const snapshot = controller.getSnapshot();
+      if (protectPerson) {
+        expect(snapshot.candidates).toHaveLength(0);
+        expect(snapshot.layerProgramVerdict?.doubts).toEqual(expect.arrayContaining([
+          expect.objectContaining({ layerId: 'colour', primitive: 'protected-detail', gating: true }),
+        ]));
+      } else {
+        expect(snapshot.phase, snapshot.summary || snapshot.error || '').toBe('ready');
+        const after = decodeGeneralImagePixels(snapshot.candidates.at(-1)!.pixels)!;
+        const pixel = (x: number) => [...after.subarray((22 * 96 + x) * 4, (22 * 96 + x) * 4 + 4)];
+        expect(pixel(24)).not.toEqual([255, 255, 255, 255]);
+        expect(pixel(40)).toEqual([80, 170, 90, 255]);
+        expect(pixel(50)).toEqual([255, 255, 255, 255]);
+        expect(rank.mock.calls.map(([before, after, mattes]) =>
+          [before.width, after.width, mattes.map(m => m.layerId)])).toEqual([[64, 64, ['tone']], [96, 96, ['colour']]]);
+      }
+    } finally {
+      controller.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
   it('makes a local repair after the only paid image slot has settled', async () => {
     let pick = 1;
     const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async req => {

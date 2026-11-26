@@ -395,6 +395,12 @@ export type RunSourceFn = (
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
   ring: Uint8Array,
+  stage?: Readonly<{
+    raster: Raster;
+    atlas: PartAtlas;
+    grid: MatteGrid;
+    frame: import('./framing').GeneralImageRetainedFrame | null;
+  }>,
 ) => RgbCrop | Promise<RgbCrop>;
 
 export type RenderProgramFn = (

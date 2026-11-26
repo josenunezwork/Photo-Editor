@@ -1,4 +1,5 @@
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { warpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
 import {
   generalImageLayerProgramReplyAllowed,
   parseGeneralImageLayerProgramReply,
@@ -33,6 +34,8 @@ import {
   createLayerRenderCache,
   executeLayerProgram,
   LayerSourceRefusedError,
+  reframeLayerProgramAtlas,
+  reframeLayerProgramPermission,
   type LayerProgramExecutionResult,
   type LayerProgramPartialListener,
 } from '@/lib/automation/generalImage/layerProgramRunner';
@@ -1048,8 +1051,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           verifyResolveMatte,
           userPermissionMask,
         );
-        const postMattes = activeProgram.reframe !== null && activeProgram.post.length > 0
-          ? resolveVerificationMattes(activeProgram, activeProgram.post, scene, atlas, verifyResolveMatte, null)
+        const postFrame = execution.reframeFrame;
+        const postPermission = postFrame ? reframeLayerProgramPermission(userPermissionMask, postFrame) : null;
+        const postMattes = postFrame && activeProgram.post.length > 0
+          ? resolveVerificationMattes(activeProgram, activeProgram.post, scene,
+              reframeLayerProgramAtlas(atlas, postFrame, 'working'), verifyResolveMatte, postPermission)
           : Object.freeze([]);
         const effectivePersonMask = resolveEffectivePersonMask(
           activeProgram,
@@ -1067,8 +1073,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           mattes,
           postMattes,
           userPermissionMask,
+          postUserPermissionMask: postPermission,
           requestedOutputSize: execution.reframeFrame?.requestedSize ?? null,
           personMask: effectivePersonMask,
+          postPersonMask: postFrame && effectivePersonMask
+            ? warpGeneralImageFrameMask(effectivePersonMask, postFrame.transform).mask
+            : null,
         });
         const openMemoryMeasuredFailed = measured.fastFailed
           || grounding.doubts.some(d => d.gating)
@@ -1139,7 +1149,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           );
         } else {
           onPhase?.('reviewing', COPY.reviewingStatus);
-          const crops = rankCropsFn(workingSource, execution.raster, mattes, 4);
+          const preRaster = execution.preReframeRaster ?? execution.raster;
+          const postRaster = execution.postReframeRaster;
+          const preLimit = postRaster && postMattes.length > 0 ? (mattes.length > 0 ? 2 : 0) : 4;
+          const preCrops = preLimit > 0 && (!postFrame || mattes.length > 0)
+            ? rankCropsFn(workingSource, preRaster, mattes, preLimit)
+            : [];
+          const postCrops = postRaster && postMattes.length > 0
+            ? rankCropsFn(postRaster, execution.raster, postMattes, 4 - preCrops.length)
+                .map(crop => Object.freeze({ ...crop, id: `post-${crop.id}` }))
+            : [];
+          const crops = Object.freeze([...preCrops, ...postCrops]);
           reviewCalls += 1;
           const reviewVerdict = await review(
             Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),

@@ -111,6 +111,25 @@ export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralIm
   return { mask: out, retained: covered === 0 ? 1 : kept / covered };
 }
 
+/** Maps a mask from the framed grid back to the original photo for a source-bound worker call. */
+export function unwarpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): Uint8Array {
+  const { source, output, centerX, centerY, scale, rotation } = transform;
+  const { cos, sin } = rotationComponents(rotation);
+  const result = new Uint8Array(source.width * source.height);
+  for (let y = 0; y < source.height; y += 1) {
+    for (let x = 0; x < source.width; x += 1) {
+      const dx = (x + 0.5 - centerX) * scale;
+      const dy = (y + 0.5 - centerY) * scale;
+      const u = Math.floor(cos * dx - sin * dy + output.width / 2);
+      const v = Math.floor(sin * dx + cos * dy + output.height / 2);
+      if (u >= 0 && u < output.width && v >= 0 && v < output.height) {
+        result[y * source.width + x] = mask[v * output.width + u]!;
+      }
+    }
+  }
+  return result;
+}
+
 export function measureGeneralImageFramingMargins(subject: Uint8Array, transform: GeneralImageFrameTransform): Record<string, number> {
   const box = alphaBoundingBox(warpGeneralImageFrameMask(subject, transform).mask, transform.output, 128);
   return box ? { leftMargin: box.x, topMargin: box.y, rightMargin: transform.output.width - box.x - box.width, bottomMargin: transform.output.height - box.y - box.height } : {};

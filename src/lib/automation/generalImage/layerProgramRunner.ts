@@ -5,7 +5,7 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
-import { planGeneralImageFrame, renderGeneralImageFrame } from './framingRaster';
+import { planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -123,7 +123,7 @@ export interface LayerProgramRunnerDeps {
   readonly resolveMatte: ResolveMatteFn;
   /** Plug-in pixel producer (`L1` production implementation or test double). */
   readonly runSource: RunSourceFn;
-  /** Optional user-drawn permission mask on the source grid (`alpha8`); strictly preserved for every `pre` layer. */
+  /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   /** Optional display-only progressive frame listener fenced by `steerEpoch`; never cached or written to History. */
   readonly onPartialPreview?: LayerProgramPartialListener;
@@ -131,6 +131,46 @@ export interface LayerProgramRunnerDeps {
   readonly signal?: AbortSignal;
   /** Optional live epoch check returning false if the person steered past `program.steerEpoch`. */
   readonly isSteerEpochCurrent?: (epoch: number) => boolean;
+}
+
+export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRetainedFrame, inputGrid: MatteGrid): PartAtlas {
+  const size = frame.transform.output;
+  const warped = new Map<string, Uint8Array | null>();
+  return {
+    workingSize: size,
+    nativeSize: size,
+    getMask(ref, _grid, roi) {
+      const key = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
+      if (!warped.has(key)) {
+        const sourceMask = atlas.getMask(ref, inputGrid);
+        warped.set(key, sourceMask ? warpGeneralImageFrameMask(sourceMask, frame.transform).mask : null);
+      }
+      const mask = warped.get(key) ?? null;
+      if (!mask || !roi) return mask;
+      const crop = new Uint8Array(roi.width * roi.height);
+      for (let row = 0; row < roi.height; row += 1) {
+        const offset = (roi.y + row) * size.width + roi.x;
+        crop.set(mask.subarray(offset, offset + roi.width), row * roi.width);
+      }
+      return crop;
+    },
+    isReliable: ref => atlas.isReliable(ref),
+    listPicks: () => atlas.listPicks(),
+    listParts: () => atlas.listParts(),
+  };
+}
+
+export function reframeLayerProgramPermission(
+  permission: LayerProgramRunnerDeps['userPermissionMask'],
+  frame: GeneralImageRetainedFrame,
+): LayerProgramRunnerDeps['userPermissionMask'] {
+  if (!permission) return null;
+  const { source, output } = frame.transform;
+  if (permission.size.width !== source.width || permission.size.height !== source.height
+    || permission.alpha.length !== source.width * source.height) {
+    throw new Error('The permission mask does not match the framing source.');
+  }
+  return Object.freeze({ alpha: warpGeneralImageFrameMask(permission.alpha, frame.transform).mask, size: output });
 }
 
 export interface ExecuteLayerProgramInput extends LayerProgramRunnerDeps {
@@ -620,14 +660,14 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     layers: readonly Layer[],
     section: 'pre' | 'post',
     sectionAtlas: PartAtlas,
+    permission: LayerProgramRunnerDeps['userPermissionMask'],
+    frame: GeneralImageRetainedFrame | null = null,
   ): Promise<boolean> => {
     for (const layer of layers) {
       if (isStale()) return false;
 
       const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, matteGrid);
-      const effectiveMatte = section === 'pre'
-        ? clampMatteToUserMask(rawMatte, { width: current.width, height: current.height }, input.userPermissionMask)
-        : rawMatte;
+      const effectiveMatte = clampMatteToUserMask(rawMatte, { width: current.width, height: current.height }, permission);
       const matteDigest = await computeMatteDigest(effectiveMatte);
       const layerHash = computeLayerHash(layer, matteDigest, target);
 
@@ -698,7 +738,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
         let produced: RgbCrop;
         try {
-          produced = await runSource(layer.source, rgbCrop, effectiveMatte.alpha, effectiveMatte.band);
+          produced = await runSource(layer.source, rgbCrop, effectiveMatte.alpha, effectiveMatte.band, {
+            raster: current, atlas: sectionAtlas, grid: matteGrid, frame,
+          });
         } catch (error) {
           if (error instanceof SourceUnavailableError) {
             throw new LayerSourceRefusedError(layer.id, error.sourceKind, error.message);
@@ -755,7 +797,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     return true;
   };
 
-  if (!(await runLayerList(program.pre, 'pre', atlas))) {
+  if (!(await runLayerList(program.pre, 'pre', atlas, input.userPermissionMask))) {
     return Object.freeze({
       raster: current,
       outputDigest: parentDigest,
@@ -807,9 +849,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      if (target === 'preview') {
-        reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target);
-      }
+      reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
@@ -827,10 +867,12 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   }
 
   if (program.post.length > 0) {
+    if (program.reframe !== null && !reframeFrame) throw new Error('Post-frame layers require a retained framing transform.');
     const postAtlas = typeof input.postAtlas === 'function'
       ? input.postAtlas(current, target)
-      : input.postAtlas ?? atlas;
-    if (!(await runLayerList(program.post, 'post', postAtlas))) {
+      : input.postAtlas ?? (reframeFrame ? reframeLayerProgramAtlas(atlas, reframeFrame, matteGrid) : atlas);
+    const postPermission = reframeFrame ? reframeLayerProgramPermission(input.userPermissionMask, reframeFrame) : input.userPermissionMask;
+    if (!(await runLayerList(program.post, 'post', postAtlas, postPermission, reframeFrame))) {
       return Object.freeze({
         raster: current,
         outputDigest: parentDigest,
