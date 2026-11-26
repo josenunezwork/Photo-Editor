@@ -63,6 +63,7 @@ function fixture(width = 2) {
   };
   const canvas: GeneralImageCanvasPort = {
     capture: vi.fn(async () => ({ asset: current, binding: { ...input.binding!, revision: published ? 2 : 1 }, sourceKey: published ? 'new-key' : 'key' })),
+    registerCanonicalRegion: vi.fn(async () => 'fixture-canonical'),
     publish: vi.fn(async publication => { published = true; current = { ...source, ...publication.pixels }; return { status: 'published' as const, historyEntryId: 'one-entry', layerId: 'one-layer', form: publication.form, binding: input.binding!, sourceKey: 'new-key' }; }),
   };
   let task = 0;
@@ -163,10 +164,14 @@ describe('ephemeral engine follow-up chain', () => {
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
     expect(canvas.publish).toHaveBeenCalledTimes(1);
     expect(vi.mocked(canvas.publish).mock.calls[0]![0].binding).toEqual(input.binding);
-    const keptBytes = decodeGeneralImagePixels(vi.mocked(canvas.publish).mock.calls[0]![0].pixels)!;
+    const publication = vi.mocked(canvas.publish).mock.calls[0]![0];
+    const keptBytes = decodeGeneralImagePixels(publication.pixels)!;
     expect(keptBytes[0]!).toBeGreaterThan(firstRed);
-    // Pixel 1 is outside the mask so the overlay leaves it transparent (alpha = 0, untouched).
-    expect(keptBytes[7]!).toBe(0);
+    expect(keptBytes.subarray(4)).toEqual(decodeGeneralImagePixels(input.assets[0]!)!.subarray(4));
+    expect(publication).toMatchObject({ areaEdit: true, canonicalRegionKey: 'fixture-canonical' });
+    const edits = publication.frameKeep?.operationRaster?.programSteps;
+    expect(edits).toHaveLength(2);
+    expect(edits?.every(step => step.kind === 'adjust' && step.adjustment.mask?.[0] === 255 && step.adjustment.mask[1] === 0)).toBe(true);
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
   });
   it('changes strength instantly without any worker call and keeps the shown blended step', async () => {
