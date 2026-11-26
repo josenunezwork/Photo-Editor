@@ -658,7 +658,7 @@ describe('runLayerProgramFlow', () => {
     if (exhausted.status === 'cannot-meet') {
       expect(exhausted.deliverBestDraft).toBe(true);
       expect(exhausted.execution).not.toBeNull();
-      expect(exhausted.verdict.state).toBe('partial');
+      expect(exhausted.verdict).toMatchObject({ state: 'look', doubts: [persistentDoubt] });
     }
   });
 

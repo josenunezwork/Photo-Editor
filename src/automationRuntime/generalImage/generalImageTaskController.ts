@@ -4,6 +4,7 @@ import {
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { createGeneralImageLocalGeometryDelivery } from './generalImageLocalGeometryDelivery';
 import { planLocalGeometry, type LocalGeometryPlan } from './generalImageLocalGeometry';
 import {
@@ -64,7 +65,7 @@ import {
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { createGeneralImageProgramTask, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
+import { createGeneralImageProgramTask, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
@@ -440,12 +441,21 @@ export function createGeneralImageTaskController(
     void retireWorker();
   };
 
+  const lastDeliverableLayerDraft = () => {
+    const session = layerProgramSession;
+    if (!session || session.taskId !== view.taskId) return null;
+    const candidate = [...view.candidates].reverse().find(entry => entry.hardChecks === 'passed' && session.drafts?.has(entry.pixels)
+      && deliveryGateDisposition(entry, settledGate(entry)) === 'pass');
+    return candidate ? { candidate, session } : null;
+  };
+
   const stopForDeadline = (task: string) => {
     if (disposed || view.taskId !== task || lifecycle.abort === null || lifecycle.abort.signal.aborted) return;
     releaseHeld();
     lifecycle.abort?.abort();
     abortWorker();
-    const latestKeepable = [...view.candidates]
+    const retained = lastDeliverableLayerDraft();
+    const latestKeepable = retained?.candidate ?? [...view.candidates]
       .reverse()
       .find(candidate => candidate.hardChecks === 'passed' && deliveryGateDisposition(candidate, settledGate(candidate)) !== 'fail');
     lifecycle.epoch += 1;
@@ -454,12 +464,13 @@ export function createGeneralImageTaskController(
     if (latestKeepable) {
       deadlineDelivery = { taskId: task, candidateId: latestKeepable.id };
       set({
+        ...(retained ? restoreLayerProgramDraft(retained.session, latestKeepable) : {}),
         phase: 'partial',
         terminalReason: 'deadline-minor',
         selectedCandidateId: latestKeepable.id,
         summary: 'The task time limit was reached; the latest draft is ready to keep.',
         unmet: Object.freeze([...view.unmet, 'Task time limit reached.']),
-        delivery: deliveryOf(latestKeepable, 'best-effort', 'deadline-minor'),
+        delivery: deliveryOf(latestKeepable, 'best-effort', 'deadline-minor', retained ? { rank: [], gate: settledGate(latestKeepable) } : undefined),
         question: null,
         activeRequirementIds: [],
       });
@@ -1484,7 +1495,14 @@ export function createGeneralImageTaskController(
               : candidate,
           ),
         );
+        const retained = lastDeliverableLayerDraft();
         set({
+          ...(retained ? {
+            ...restoreLayerProgramDraft(retained.session, retained.candidate),
+            selectedCandidateId: retained.candidate.id,
+            summary: LAYER_PROGRAM_COPY.stoppedDraftRetained,
+            delivery: deliveryOf(retained.candidate, 'best-effort', 'stopped', { rank: [], gate: settledGate(retained.candidate) }),
+          } : {}),
           phase: 'stopped',
           terminalReason: 'stopped',
           partialPreview: null,

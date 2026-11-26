@@ -189,6 +189,7 @@ export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number,
       ) {
         refundModelCall(request, reservation);
         if (error.assignment) ports.applyWorkerLedger(error.assignment);
+        if (request.layerProgram?.mode === 'repair') throw new ModelAdmissionError(error.message, 'internal');
         ports.fail(run, 'internal', error.message, 'failed');
         return null;
       }

@@ -147,7 +147,26 @@ export interface GeneralImageProgramSession {
   groundedDraftLayerIds?: ReadonlySet<string>;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
+  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; groundedLayerIds: ReadonlySet<string> }>;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
+}
+
+export function restoreLayerProgramDraft(session: GeneralImageProgramSession, candidate: GeneralImageCandidate): Partial<GeneralImageTaskView> {
+  const draft = session.drafts?.get(candidate.pixels);
+  if (!draft) return {};
+  const program = Object.freeze({ ...draft.program, steerEpoch: session.steerEpoch, attempts: session.program?.attempts ?? draft.program.attempts });
+  session.program = program;
+  session.groundedDraftLayerIds = draft.groundedLayerIds;
+  return {
+    layerProgram: program,
+    layerProgramVerdict: draft.verdict,
+    requirements: Object.freeze(program.intent.map(item => {
+      const met = candidate.metRequirementIds.includes(item.id);
+      return Object.freeze({ id: item.id, text: item.say, status: met ? 'met' as const : 'open' as const, step: null, basis: met ? 'model' as const : null });
+    })),
+    incumbentCandidateId: candidate.id,
+    groundingQuestion: null,
+  };
 }
 
 export interface GeneralImageFrameHandoff {
@@ -291,6 +310,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const status = ports.status();
     if (!captured || !status) return;
     const taskId = ports.view().taskId;
+    if (taskId === null) return;
     const source = sourceAsset(captured.assets);
     if (!source) {
       ports.fail(runEpoch, 'internal', 'No source photo is bound to this task.', 'failed');
@@ -1122,11 +1142,13 @@ export function createGeneralImageProgramTask<RequestToken>(
     let latestCandidate: GeneralImageCandidate | null = null;
     let checkedProgram: LayerProgram | null = null;
     const stagedCandidates = new WeakMap<LayerProgramExecutionResult, GeneralImageCandidate>();
+    const drafts = activeSession.drafts ??= new WeakMap();
     const stageLayerProgramDraft = async (
       execution: LayerProgramExecutionResult,
       prog: LayerProgram,
       measuredChecksPassed = false,
       stageCurrent = current,
+      verdict: Verdict | null = null,
     ): Promise<GeneralImageCandidate | null> => {
       const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
       if (!encoded) return null;
@@ -1252,7 +1274,12 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.framedCandidates.set(candidate.pixels, retainedFrame);
         options.onRetainedFrame?.(candidate.pixels, retainedFrame);
       }
-      const nextCandidates = [...ports.view().candidates.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1)), candidate];
+      const previous = ports.view().candidates;
+      const newest = previous.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1));
+      const priorDeliverable = [...previous].reverse().find(entry => drafts.has(entry.pixels)
+        && ports.deliveryGateDisposition(entry, ports.settledGate(entry)) === 'pass');
+      if (priorDeliverable && !newest.includes(priorDeliverable)) newest.splice(0, 1, priorDeliverable);
+      const nextCandidates = [...newest, candidate];
       const nextAttempts =
         generative && lastGenerativeApprovedDigests.length > 0
           ? Object.freeze([
@@ -1273,12 +1300,14 @@ export function createGeneralImageProgramTask<RequestToken>(
               }),
             ])
           : ports.view().attempts;
+      drafts.set(pixels, { program: prog, verdict, groundedLayerIds: new Set(execution.traces.map(trace => trace.layerId)) });
       ports.set({
         candidates: Object.freeze(nextCandidates),
         attempts: nextAttempts,
         selectedCandidateId: candidate.id,
         incumbentCandidateId: candidate.id,
         layerProgram: prog,
+        layerProgramVerdict: null,
         steerEpoch: prog.steerEpoch,
         partialPreview: null,
         groundingQuestion: null,
@@ -1323,7 +1352,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (ports.disposed() || ports.stopping() || ports.lifecycle.keeping || ports.lifecycle.transition !== null || !activeSession.program || ports.input() !== captured) {
         return false;
       }
-      const previousProgram = checkedProgram;
+      const selected = ports.view().candidates.find(candidate => candidate.id === ports.view().selectedCandidateId);
+      const previousProgram = (selected && drafts.get(selected.pixels)?.program) ?? checkedProgram;
       if (!previousProgram) return false;
       const steered = steerProgramParam(previousProgram, edit);
       if (!steered) return false;
@@ -1394,7 +1424,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         return true;
       }
       const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
-      const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent);
+      const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent, verdict);
       if (!candidate) return false;
       checkedProgram = steered;
       if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
@@ -1456,6 +1486,34 @@ export function createGeneralImageProgramTask<RequestToken>(
         selectedCandidateId: reviewed.id,
       });
       return true;
+    };
+
+    const deliverRetainedDraft = async (reason: GeneralImageTaskTerminalReason, excludedId?: string, cause?: GeneralImageModelRefusalCause | null): Promise<boolean> => {
+      for (const candidate of [...ports.view().candidates].reverse()) {
+        if (candidate.id === excludedId || !drafts.has(candidate.pixels) || generalImageDeliveryStaticIneligibility(candidate)) continue;
+        const gate = await ports.gateOf(candidate);
+        if (!current()) return false;
+        if (ports.deliveryGateDisposition(candidate, gate) !== 'pass') continue;
+        const retained = restoreLayerProgramDraft(activeSession, candidate);
+        ports.lifecycle.running = false;
+        ports.endDeadline();
+        ports.retainDeadlineDelivery(taskId, candidate.id);
+        ports.set({
+          ...retained,
+          phase: 'partial',
+          terminalReason: reason,
+          modelRefusalCause: cause ?? null,
+          summary: reason === 'invalid-receipt' ? MODEL_COPY.invalidReceipt : LAYER_PROGRAM_COPY.repairDraftRetained,
+          unmet: Object.freeze((retained.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note)),
+          delivery: reason === 'invalid-receipt' ? null : ports.deliveryOf(candidate, 'best-effort', reason, { gate, rank: [] }),
+          selectedCandidateId: candidate.id,
+          question: null,
+          activeRequirementIds: [],
+        });
+        ports.recordTask('partial');
+        return true;
+      }
+      return false;
     };
 
     let flowOutcome;
@@ -1619,8 +1677,8 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (current()) ports.set({ phase, summary });
         },
         onProgram: prog => {
-          activeSession.program = prog;
           if (current()) {
+            activeSession.program = prog;
             const reqs: GeneralImageRequirement[] = prog.intent.map(item =>
               Object.freeze({
                 id: item.id,
@@ -1639,11 +1697,15 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
         onDraftArrived: async arrival => {
           if (!current()) return;
-          const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed);
+          const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed, current, arrival.verdict);
           if (candidate && current()) checkedProgram = arrival.program;
         },
-        onVerdict: verdict => {
-          if (latestCandidate) {
+        onVerdict: (verdict, execution) => {
+          if (!current()) return;
+          const candidate = execution && stagedCandidates.get(execution);
+          const draftMetadata = candidate && drafts.get(candidate.pixels);
+          if (draftMetadata) draftMetadata.verdict = verdict;
+          if (candidate && candidate === latestCandidate) {
             if (verdict.state === 'clean' && verdict.doubts.length === 0 && captured.sharePreviews) {
               const draft = ports.memoryDrafts.get(latestCandidate.pixels);
               if (draft) {
@@ -1653,11 +1715,13 @@ export function createGeneralImageProgramTask<RequestToken>(
               ports.memoryDrafts.delete(latestCandidate.pixels);
             }
           }
-          if (current()) ports.set({ layerProgramVerdict: verdict });
+          ports.set({ layerProgramVerdict: verdict });
         },
       });
     } catch (error) {
       if (!current()) return;
+      const reason = error instanceof ModelAdmissionError ? error.reason : 'provider-unavailable';
+      if (await deliverRetainedDraft(reason, undefined, error instanceof ModelAdmissionError ? error.refusalCause : null) || !current()) return;
       if (error instanceof WholePhotoScopeRequiredError) {
         ports.lifecycle.running = false;
         ports.journal('question', PIXEL_LOCK_COPY.showAreaHeadline);
@@ -1694,11 +1758,13 @@ export function createGeneralImageProgramTask<RequestToken>(
     }
     if (!current()) return;
     if (ports.modelTurns.invalidReceipt) {
+      if (await deliverRetainedDraft('invalid-receipt') || !current()) return;
       ports.fail(runEpoch, 'invalid-receipt', MODEL_COPY.invalidReceipt, latestCandidate ? 'partial' : 'failed');
       return;
     }
 
     if (flowOutcome.status === 'needs-input') {
+      if (forcedRepairDoubt && (await deliverRetainedDraft('planner-complete') || !current())) return;
       activeSession.program = flowOutcome.program;
       ports.lifecycle.running = false;
       ports.journal('question', flowOutcome.question.text);
@@ -1717,6 +1783,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const settled = await ports.gateOf(candidate);
       if (!current()) return false;
       const disposition = ports.deliveryGateDisposition(candidate, settled);
+      if (disposition !== 'pass' && (await deliverRetainedDraft('planner-complete', candidate.id) || !current())) return false;
       if (disposition === 'hold-people-unchecked') {
         ports.holdUncheckedPeople(candidate, { endDeadlineTimer: true, current });
         return false;
@@ -1743,6 +1810,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     if (flowOutcome.status === 'cannot-meet') {
+      if ((flowOutcome.repairRetained || forcedRepairDoubt)
+        && (await deliverRetainedDraft('planner-complete') || !current())) return;
       activeSession.program = flowOutcome.program;
       const primaryDoubtNote = flowOutcome.verdict.doubts[0]?.note;
       const summaryText = primaryDoubtNote && primaryDoubtNote.trim().length > 0
@@ -1752,9 +1821,10 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (flowOutcome.deliverBestDraft && flowOutcome.execution && flowOutcome.program) {
         const staged = stagedCandidates.get(flowOutcome.execution);
         const candidate = staged && ports.view().candidates.some(entry => entry.id === staged.id)
-          ? staged : await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program);
+          ? staged : await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program, false, current, flowOutcome.verdict);
         if (!current()) return;
         if (!candidate) {
+          if (await deliverRetainedDraft('internal') || !current()) return;
           ports.fail(runEpoch, 'internal', 'Could not stage the best draft.', 'failed');
           return;
         }
@@ -1796,8 +1866,9 @@ export function createGeneralImageProgramTask<RequestToken>(
     activeSession.program = flowOutcome.program;
     activeSession.groundedDraftLayerIds = new Set(flowOutcome.execution.traces.map(trace => trace.layerId));
     const finalCandidate = stagedCandidates.get(flowOutcome.execution)
-      ?? await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program);
+      ?? await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program, false, current, flowOutcome.verdict);
     if (!finalCandidate) {
+      if (await deliverRetainedDraft('internal') || !current()) return;
       ports.fail(runEpoch, 'internal', 'Could not stage the final draft.', 'failed');
       return;
     }
