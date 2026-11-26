@@ -153,8 +153,9 @@ describe.skipIf(!existsSync(photoRoot))('Truth Factory dev-photo grounding', () 
     expect(result.status).toBe('resolved');
     const atlas = scene.toPartAtlas();
     expect(atlas.listGrids?.()[0]).toMatchObject({ rows: 3, cols: 3 });
-    const wrong = atlas.getGridCell?.(1, 1)!;
-    const correct = atlas.getGridCell?.(1, 3)!;
+    const wrong = atlas.getGridCell?.(1, 1);
+    const correct = atlas.getGridCell?.(1, 3);
+    if (!wrong || !correct) throw new Error('Expected both cells in the confirmed lattice.');
     const matte = resolveMatte({ pick: scene.getPickForPart(wrong.partId)! }, { part: wrong.partId }, atlas, 'working',
       { goal: 'Brighten the third door on the top row.', intent: 'Brighten the door.' });
     expect(matte.grounding).toMatchObject({ status: 'resolved-on-device', resolvedRef: { part: correct.partId } });
