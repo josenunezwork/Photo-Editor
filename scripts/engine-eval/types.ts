@@ -1,4 +1,4 @@
-import type { GeneralImagePreview, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
+import type { GeneralImagePreview, GeneralImagePublication, GeneralImageRoundTrajectory } from '@/lib/automation/generalImage/types';
 import type { GeneralImageUpstreamFailureReason } from '@/lib/automation/generalImage/types';
 import type { EvalFollowupDelta, EvalMeasure, EvalMeasureResult } from './measures';
 
@@ -437,6 +437,7 @@ export interface EvalTaskRunRecord {
   readonly plannerTurns: readonly RecordedPlannerTurn[];
   readonly layerProgram?: RecordedLayerProgramSummary;
   readonly layerProgramVerdict?: RecordedLayerProgramVerdict;
+  readonly layerProgramKeep?: GeneralImagePublication['status'];
   readonly roundTrajectory?: GeneralImageRoundTrajectory;
   readonly roundDrafts?: readonly Readonly<{ round: number; candidateId: string; file: string; review: RecordedCandidate['review'] }>[];
   readonly experimentBranches?: readonly Readonly<{ intentEpoch: number; index: number; arrivedAtMs: number; outcomeKind: string; program: string }>[];

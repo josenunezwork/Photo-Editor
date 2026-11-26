@@ -3,7 +3,7 @@ import {
   parseGeneralImageTypedFamilyList,
   type GeneralImageTypedCoverageFamily,
 } from '@/lib/automation/generalImage/operationRegistry';
-import type { GeneralImageFrameKeep, GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import { verifyGeneralImageFrameKeep, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import type { Layer, LayerProgram, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
@@ -808,10 +808,12 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     throw new Error('--require-ready-workers requires a live managed worker pool.');
   }
   if (neonProtocol) {
+    const scopedFrontier = frontierLite && onlyRaw.length > 0
+      && (imageProvider === 'none' ? budgetMicros === 0 : imageProvider === 'openai' && budgetMicros > 0);
     if (split !== registeredSplit || canary || requestedSets.length > 0
       || repeats !== (screen || frontierLite ? 1 : 3) || args.includes('--skip-judge')
       || ['--tasks', '--repeat-only'].some(flag => args.includes(flag))
-      || (args.includes('--only') && (!frontierLite || imageProvider !== 'none' || budgetMicros !== 0 || !onlyRaw.length))
+      || (args.includes('--only') && !scopedFrontier)
       || args.includes('--force') || !val('--budget-micros') || !dockerImage
       || plannerExecutable !== null || criticExecutable !== null
       || !isNeonGeminiModel(plannerModel) || !isNeonGeminiModel(criticModel)
@@ -1635,7 +1637,7 @@ export function deliveredEvalCandidate(view: Pick<GeneralImageTaskView, 'deliver
     candidate.id === view.delivery?.candidateId && candidate.hardChecks === 'passed') ?? null;
 }
 
-async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecord> {
+export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecord> {
   const { task, runKey, outRoot, baseWorker, status, budget, dryRun } = input;
   const quotaStop = input.quotaStop;
   let modelRefusal: EvalTaskRunRecord['modelRefusal'];
@@ -2364,13 +2366,23 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
 
   const framed = new WeakMap<object, GeneralImageRetainedFrame>();
   const canvasStub = createQualificationCanvasStub(sourceAsset);
-  let publishedFrameKeep: GeneralImageFrameKeep | null = null;
+  let keepingLayerProgram: GeneralImageCandidate | null = null;
+  let keptLayerProgramImage: RgbaImage | null = null;
   const controllerTaskTimeoutMs = evalTaskTimeoutMs(input.taskTimeoutSec);
   const controller = createGeneralImageTaskController(wrappedWorker, {
     ...canvasStub.port,
     async publish(publication) {
       if (publication.binding.documentId === `eval-${runKey}`) {
-        publishedFrameKeep = publication.frameKeep ?? null;
+        if (keepingLayerProgram) {
+          const keep = publication.frameKeep;
+          if (!keep?.operationRaster?.programSteps?.length
+            || publication.pixels !== keepingLayerProgram.pixels
+            || !verifyGeneralImageFrameKeep(keep, publication.binding, sourceAsset, publication.pixels)) {
+            return { status: 'invalid', reason: 'The native LayerProgram operation could not be verified.' };
+          }
+          keptLayerProgramImage = await renderNativeCandidate(keepingLayerProgram, keep);
+          if (!keptLayerProgramImage) return { status: 'invalid', reason: 'The native LayerProgram could not be rendered.' };
+        }
         return {
           status: 'published' as const,
           historyEntryId: `eval-history-${runKey}`,
@@ -2395,10 +2407,12 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     ...(deliveryPolicy ? { deliveryPolicy } : {}),
   });
 
-  async function renderNativeCandidate(candidate: GeneralImageCandidate): Promise<RgbaImage | null> {
+  async function renderNativeCandidate(
+    candidate: GeneralImageCandidate,
+    frame = framed.get(candidate.pixels),
+  ): Promise<RgbaImage | null> {
     const decoded = decodeGeneralImagePixels(candidate.pixels);
     if (!decoded) return null;
-    const frame = framed.get(candidate.pixels);
     if (candidate.frame && !frame && !candidate.layerProgram) throw new Error('A framed result is missing its retained operation.');
     if (frame) {
       const { width, height } = frame.requestedSize ?? nativeSource;
@@ -2589,6 +2603,17 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   const view = controller.getSnapshot();
   const finalMs = submissionMs !== null && view.phase === 'ready'
     ? Math.round(performance.now() - submissionMs) : null;
+  const selected = deliveredEvalCandidate(view);
+  let layerProgramKeep: EvalTaskRunRecord['layerProgramKeep'];
+  if (selected?.layerProgram) {
+    // A retained preview is diagnostic. Only Keep hands its native operation to the publication port.
+    keepingLayerProgram = selected;
+    const outcome = await controller.keep(selected.review === 'accepted' ? undefined : 'human');
+    layerProgramKeep = outcome.status;
+    if (outcome.status !== 'published') {
+      runError ??= `LayerProgram Keep returned ${outcome.status}.${outcome.status === 'invalid' && outcome.reason ? ` ${outcome.reason}` : ''}`;
+    }
+  }
   // A completed benchmark run no longer needs its grant. Wait for retirement before dispatching its replacement.
   if (retireTask && view.taskId) {
     try { await retireTask(view.taskId); }
@@ -2605,8 +2630,6 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   const recordedCandidates: RecordedCandidate[] = [];
   let resultFile: string | null = null;
   let resultImage: RgbaImage | null = null;
-
-  const selected = deliveredEvalCandidate(view);
 
   for (const candidate of view.candidates) {
     const measuredRoute = candidate.operationPlan ? 'typed' : framed.get(candidate.pixels)?.localRaster ? 'device-framing' : undefined;
@@ -2635,32 +2658,9 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   }
 
   if (selected) {
-    // Capture LayerProgram's signed frameKeep via the controller's real Keep path so native reframes,
-    // detail-transferred patches, and live adjustment nodes replay identically to interactive Keep.
-    const needsLayerProgramKeep = selected.layerProgram === true
-      && !framed.get(selected.pixels)
-      && (selected.frame !== undefined
-        || (view.layerProgram?.pre.some(layer => layer.kind === 'adjust') ?? false)
-        || (view.layerProgram?.post.some(layer => layer.kind === 'adjust') ?? false));
-    if (needsLayerProgramKeep) {
-      publishedFrameKeep = null;
-      try {
-        await controller.keep(selected.review === 'accepted' ? undefined : 'human');
-      } catch {
-        // The controller has already delivered this draft; retain its preview if native replay fails.
-      }
-      if (publishedFrameKeep !== null) {
-        const kept: GeneralImageFrameKeep = publishedFrameKeep;
-        framed.set(selected.pixels, {
-          transform: kept.transform,
-          requestedSize: kept.requestedSize,
-          subjectMask: kept.subjectMask,
-          ...(kept.localRaster ? { localRaster: kept.localRaster } : {}),
-          ...(kept.operationRaster ? { operationRaster: kept.operationRaster } : {}),
-        });
-      }
-    }
-    resultImage = await renderNativeCandidate(selected);
+    resultImage = selected.layerProgram
+      ? layerProgramKeep === 'published' ? keptLayerProgramImage : null
+      : await renderNativeCandidate(selected);
     if (resultImage) {
       resultFile = `runs/${runKey}/result.png`;
       await writePngRgba(join(outRoot, resultFile), resultImage);
@@ -2829,6 +2829,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     plannerTurns,
     ...(view.layerProgram ? { layerProgram: summarizeLayerProgramForReceipt(view.layerProgram) } : {}),
     ...(view.layerProgramVerdict ? { layerProgramVerdict: summarizeLayerProgramVerdictForReceipt(view.layerProgramVerdict) } : {}),
+    ...(layerProgramKeep ? { layerProgramKeep } : {}),
     ...(view.roundTrajectory ? { roundTrajectory: view.roundTrajectory } : {}),
     ...(roundDrafts.length > 0 ? { roundDrafts } : {}),
     ...(experimentBranches.length > 0 ? { experimentBranches } : {}),
