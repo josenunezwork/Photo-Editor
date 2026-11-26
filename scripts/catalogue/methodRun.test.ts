@@ -91,6 +91,22 @@ it('preserves the saved-look PNG and editable project bytes when rendered throug
     .toEqual(before.outputs.map(output => ({ name: output.name, sha256: output.sha256 })));
   expect(after.outputs).toHaveLength(2);
 });
+it('reports a work result only after its verified outputs and journal row exist', async () => {
+  const fixture = await setup();
+  let observed = false;
+  await runMethodFiles({ ...fixture, onWorkResult: async (row, result) => {
+    expect(result?.status).toBe('checks-passed');
+    expect(row.originalUnchanged).toBe(true);
+    expect(row.outputs).toHaveLength(2);
+    for (const output of row.outputs) {
+      expect(output.verified).toBe(true);
+      expect(hash(await readFile(join(fixture.out, output.path)))).toBe(output.sha256);
+    }
+    expect(await readFile(join(fixture.out, 'rows.ndjson'), 'utf8')).toContain(row.source);
+    observed = true;
+  } });
+  expect(observed).toBe(true);
+});
 it('continues after corrupt, unsupported and symlink inputs without touching them', async () => {
   const fixture = await setup(); await writeFile(join(fixture.input, 'a.png'), 'corrupt'); await writeFile(join(fixture.input, 'notes.txt'), 'private');
   await symlink(join(fixture.input, 'product.png'), join(fixture.input, 'linked.png'));
@@ -1154,6 +1170,16 @@ it('executes saved capabilities (including photo-and-set-summary) through the No
       const saved = row.outputs.find(output => output.path.endsWith('-result.png'))!;
       const flatName = `${row.source.replace(/\.[^.]+$/, '')}-result.png`;
       expect(await readFile(join(explicitOut, flatName))).toEqual(await readFile(join(out, saved.path)));
+    }
+    const summaryOut = join(root, 'summary');
+    const summaryOnly = await runRoleProgramMethodFiles({ method, input, out: summaryOut }, false, 'summary');
+    expect(summaryOnly?.failedInputs).toEqual(explicit?.failedInputs);
+    expect(summaryOnly?.summary).toEqual(explicit?.summary);
+    expect(summaryOnly?.photos.map(photo => photo.photoId)).toEqual(explicit?.photos.map(photo => photo.photoId));
+    expect(summaryOnly?.photos.every(photo => !('raster' in photo) && !('program' in photo))).toBe(true);
+    for (const row of receipt.rows.filter(item => item.status === 'written')) {
+      const flatName = `${row.source.replace(/\.[^.]+$/, '')}-result.png`;
+      expect(await readFile(join(summaryOut, flatName))).toEqual(await readFile(join(explicitOut, flatName)));
     }
   } finally {
     concurrency.mockRestore();

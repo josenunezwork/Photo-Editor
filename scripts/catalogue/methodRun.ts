@@ -24,6 +24,10 @@ import { readRegularMethodFile as readOriginal } from './methodFileIO';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 
+type RoleMethodOptions = Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>;
+type RolePhotoSummary = Omit<RunRoleProgramFilesResult['photos'][number], 'raster' | 'program'>;
+export type RoleMethodSummary = Omit<RunRoleProgramFilesResult, 'photos'> & { readonly photos: readonly RolePhotoSummary[] };
+
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const isDigest = (key: string) => /^[a-f0-9]{64}$/.test(key);
 const isSupportedInput = (name: string) => ['.png', '.jpg', '.jpeg', '.webp'].includes(extname(name).toLowerCase());
@@ -41,7 +45,7 @@ export interface MethodRunOptions {
   readonly brandMarks?: 'auto' | 'off';
   readonly onProgress?: (progress: { readonly completed: number; readonly count: number; readonly skipped: boolean; readonly row: MethodRunRow }) => void | Promise<void>;
   readonly captureProgram?: boolean;
-  readonly onWorkResult?: (source: string, result: MethodWorkResult) => void | Promise<void>;
+  readonly onWorkResult?: (row: MethodRunRow, result: MethodWorkResult | undefined) => void | Promise<void>;
   /** In-process execution is available for small hosts and deterministic tests. */
   readonly execute?: (work: MethodWork) => Promise<MethodWorkResult>;
 }
@@ -498,15 +502,18 @@ export async function planMethodFiles(options: MethodRunOptions) {
   };
 }
 
+export function runRoleProgramMethodFiles(options: RoleMethodOptions, dryRun: boolean, mode: 'summary'): Promise<RoleMethodSummary | null>;
+export function runRoleProgramMethodFiles(options: RoleMethodOptions, dryRun?: boolean): Promise<RunRoleProgramFilesResult | null>;
 export async function runRoleProgramMethodFiles(
-  options: Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>,
+  options: RoleMethodOptions,
   dryRun = false,
-) {
+  mode: 'full' | 'summary' = 'full',
+): Promise<RunRoleProgramFilesResult | RoleMethodSummary | null> {
   const { input, destination, existing } = await resolveMethodPaths(options);
   if (existing) throw new Error('Layer programs require a fresh --out directory.');
   const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
   if (invocation.method.artifact.capabilities?.length || invocation.method.artifact.logos?.policy === 'replace') {
-    return runAdmittedRoleProgramMethodFiles(options, invocation, input, destination, dryRun);
+    return runAdmittedRoleProgramMethodFiles(options, invocation, input, destination, dryRun, mode);
   }
   const { compileMethodV6ToRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
   const { runRoleProgramCatalogueDirectory } = await import('./roleProgramCatalogue');
@@ -532,12 +539,13 @@ export async function runRoleProgramMethodFiles(
 }
 
 async function runAdmittedRoleProgramMethodFiles(
-  options: Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>,
+  options: RoleMethodOptions,
   invocation: Awaited<ReturnType<typeof resolveLocalMethodInvocation>>,
   input: string,
   destination: string,
   dryRun: boolean,
-): Promise<RunRoleProgramFilesResult | null> {
+  mode: 'full' | 'summary',
+): Promise<RunRoleProgramFilesResult | RoleMethodSummary | null> {
   const { compileMethodV6ToRoleProgram, digestRoleProgram } = await import('@/lib/automation/generalImage/roleProgram');
   const { buildCataloguePartAtlas, createFallbackCataloguePorts, measureOutsideMatteDelta } = await import('@/lib/automation/generalImage/catalogueLayerRunner');
   const { measureCataloguePhoto, summarizeCatalogueSet, detectCatalogueOutliers, planCatalogueOutlierEscalation } = await import('@/lib/automation/generalImage/catalogueSetSummary');
@@ -553,27 +561,24 @@ async function runAdmittedRoleProgramMethodFiles(
     console.log(JSON.stringify({ type: 'dry-run', photos: entries, providerCalls: 0, spendMicros: 0 }));
     return null;
   }
-  const captures = new Map<string, MethodWorkResult>();
   const scratch = await mkdtemp(join(tmpdir(), 'gimpshop-role-method-'));
   try {
-    const receipt = await runMethodFiles({ ...options, input, out: join(scratch, 'run'), sources: entries, captureProgram: true,
-      onWorkResult: (source, result) => { captures.set(source, result); } });
+    const scratchRun = join(scratch, 'run');
     const templateDigest = await digestRoleProgram(template);
     const ports = createFallbackCataloguePorts();
-    const photos: RunRoleProgramFilesResult['photos'][number][] = [];
+    const photos: RolePhotoSummary[] = [];
+    const fullPhotos = new Map<string, Pick<RunRoleProgramFilesResult['photos'][number], 'program' | 'raster'>>();
+    const staged = new Map<string, { path: string; sha256: string }>();
     const failedInputs: RunRoleProgramFilesResult['failedInputs'][number][] = [];
     const writtenFiles: string[] = [];
-    options.signal?.throwIfAborted();
-    await mkdir(destination);
-    for (const row of receipt.rows) {
+    const receipt = await runMethodFiles({ ...options, input, out: scratchRun, sources: entries, captureProgram: true,
+      onWorkResult: async (row, result) => {
       options.signal?.throwIfAborted();
-      const result = captures.get(row.source);
       const captured = result?.captured;
-      const output = result?.outputs.find(item => item.name === 'result.png');
-      if (!captured || !output || !row.sourceSha256 || !row.originalUnchanged
-        || !row.outputs.some(item => item.path.endsWith('-result.png') && item.verified)) {
+      const output = row.outputs.find(item => item.path.endsWith('-result.png') && item.verified);
+      if (!captured || !output || !row.sourceSha256 || !row.originalUnchanged) {
         failedInputs.push({ photo: row.source, reason: row.failures.join('; ') || 'source-could-not-be-decoded' });
-        continue;
+        return;
       }
       const source = { width: captured.source.width, height: captured.source.height, data: captured.source.rgba };
       const atlas = buildCataloguePartAtlas(source, row.sourceSha256, { subjectMask: captured.subjectMask });
@@ -589,19 +594,38 @@ async function runAdmittedRoleProgramMethodFiles(
       const doubts = row.failures.map((failure, index) => ({ layerId: `method-check-${index}`, primitive: 'intent' as const,
         about: 'intent' as const, box: null, from: 'measured' as const, gating: true, note: failure }));
       photos.push({ photoId: row.source, sourceSha256: row.sourceSha256, outputSha256: await sha256Bytes(captured.raster.data),
-        program: captured.program, raster: captured.raster, verdict: { state: row.status === 'written' ? 'clean' : 'partial', doubts },
+        verdict: { state: row.status === 'written' ? 'clean' : 'partial', doubts },
         measurement, degradations: [], outlier: null, tokensUsed: 0, providerCalls: 0 });
-      const outputPath = join(destination, `${row.source.replace(/\.[^.]+$/, '')}-result.png`);
-      await writeFile(outputPath, output.bytes, { flag: 'wx' });
+      staged.set(row.source, { path: output.path, sha256: output.sha256 });
+      if (mode === 'full') fullPhotos.set(row.source, { program: captured.program, raster: captured.raster });
+    } });
+    options.signal?.throwIfAborted();
+    await mkdir(destination);
+    const published: RolePhotoSummary[] = [];
+    for (const photo of photos) {
+      options.signal?.throwIfAborted();
+      const output = staged.get(photo.photoId)!;
+      let bytes: Uint8Array;
+      try {
+        await verifyMethodOriginal(join(input, photo.photoId), photo.sourceSha256, invocation.method.artifact.limits.bytes);
+        bytes = await readOutput(scratchRun, output.path);
+        if (hash(bytes) !== output.sha256) throw new Error('output-readback-hash-mismatch');
+      } catch (error) {
+        failedInputs.push({ photo: photo.photoId, reason: error instanceof Error ? error.message : 'output-verification-failed' });
+        continue;
+      }
+      const outputPath = join(destination, `${photo.photoId.replace(/\.[^.]+$/, '')}-result.png`);
+      await writeFile(outputPath, bytes, { flag: 'wx' });
       writtenFiles.push(outputPath);
+      published.push(photo);
     }
     const targetReframe = template.reframe?.kind === 'frame'
       ? { width: template.reframe.width, height: template.reframe.height, margin: template.reframe.margin } : null;
     const learnedBrandMarkTemplates = typeof receipt.brandMarks === 'object' && 'templates' in receipt.brandMarks
       ? receipt.brandMarks.templates : 0;
-    const provisional = summarizeCatalogueSet({ templateDigest, photos, learnedBrandMarkTemplates, targetReframe });
-    const outliers = detectCatalogueOutliers({ template, summary: provisional, photos });
-    const finalized = photos.map(photo => {
+    const provisional = summarizeCatalogueSet({ templateDigest, photos: published, learnedBrandMarkTemplates, targetReframe });
+    const outliers = detectCatalogueOutliers({ template, summary: provisional, photos: published });
+    const finalized = published.map(photo => {
       const outlier = outliers.find(item => item.photoId === photo.photoId) ?? null;
       if (!outlier) return photo;
       return { ...photo, outlier, verdict: { state: outlier.severity === 'escalate' ? 'partial' as const
@@ -614,8 +638,10 @@ async function runAdmittedRoleProgramMethodFiles(
     await writeFile(summaryPath, JSON.stringify({ templateDigest, summary, outliers, escalationPlan, failedInputs,
       tokensUsed: 0, providerCalls: 0, spendMicros: 0 }, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
     writtenFiles.push(summaryPath);
-    return { templateDigest, summary, photos: finalized, outliers, escalationPlan, failedInputs, writtenFiles,
-      tokensUsed: 0, providerCalls: 0, spendMicros: 0 };
+    const result = { templateDigest, summary, photos: finalized, outliers, escalationPlan, failedInputs, writtenFiles,
+      tokensUsed: 0 as const, providerCalls: 0 as const, spendMicros: 0 as const };
+    if (mode === 'summary') return result;
+    return { ...result, photos: finalized.map(photo => ({ ...photo, ...fullPhotos.get(photo.photoId)! })) };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -842,7 +868,6 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       execution = result.receipt;
       await verifyMethodOriginal(path, photo.sourceSha256, maximumBytes);
       originalUnchanged = true;
-      await options.onWorkResult?.(source, result);
       // Numbering is per folder, so unrelated products do not move existing output paths.
       const outputBase = photoOutputBase(source, numbers.get(source)!, result.status !== 'checks-passed');
       for (const output of result.outputs) {
@@ -874,6 +899,7 @@ async function runMethodFilesWithWorkers(options: MethodRunOptions, workers: rea
       await journal.writeFile(line + '\n');
       await journal.sync();
     }
+    await options.onWorkResult?.(row, photo.kind === 'new' ? photo.result : undefined);
     await options.onProgress?.({ completed: index + 1, count: entries.length, skipped, row });
   };
 

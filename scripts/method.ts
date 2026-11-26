@@ -227,7 +227,7 @@ async function main() {
       throw usageError('--layer-program writes its own set summary to a new folder and cannot use those options.');
     }
     const { runRoleProgramMethodFiles } = await import('./catalogue/methodRun');
-    const result = await runRoleProgramMethodFiles(options, dryRun);
+    const result = await runRoleProgramMethodFiles(options, dryRun, 'summary');
     if (result) {
       const needsCheck = result.photos.filter(photo => photo.verdict.state !== 'clean' || photo.outlier !== null).length + result.failedInputs.length;
       console.log(JSON.stringify({
