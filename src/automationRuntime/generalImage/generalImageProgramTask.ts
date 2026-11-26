@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   type PartQueryResolver,
@@ -1014,41 +1014,45 @@ export function createGeneralImageProgramTask<RequestToken>(
           ...checks.map(check => check.layerId),
         ]),
       ];
+      const groundingPreviews: GeneralImagePreview[] = [];
+      const targetInstructions: string[] = [];
+      if (captured.sharePreviews) {
+        if (unconfirmed) {
+          const targetOverlays = [
+            renderReviewGroundingOverlay(overview.before, unconfirmed.targets, 'source'),
+            unconfirmed.reframedSource
+              ? renderReviewGroundingOverlay(unconfirmed.reframedSource, unconfirmed.targets, 'reframed')
+              : null,
+          ];
+          for (const overlay of targetOverlays) {
+            if (!overlay) continue;
+            groundingPreviews.push(overlay.preview);
+            targetInstructions.push(`${overlay.preview.assetId} (${overlay.labels})`);
+          }
+        }
+        if (groundingQuestions?.length) {
+          const parts = [...new Map(groundingQuestions.flatMap(question => question.candidates).map(part => [part.pick, part])).values()];
+          const overlay = renderNumberedPartsOverlayPreview(workingRaster, parts, { sceneModel: activeSession.sceneModel });
+          if (overlay) groundingPreviews.push(overlay);
+        }
+      }
+      const cropLimit = Math.floor((GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - 2 - groundingPreviews.length) / 2);
+      const attachedCrops = crops.slice(0, cropLimit);
       let groundingPicks: Verdict['groundingPicks'];
       let caughtAdmissionError: ModelAdmissionError | null = null;
       const result = await reviewDraft(
         overview,
-        crops,
+        attachedCrops,
         intent,
         async payload => {
-          const reviewPreviews: GeneralImagePreview[] = [];
-          const targetInstructions: string[] = [];
+          const reviewPreviews = [...groundingPreviews];
           if (captured.sharePreviews) {
-            if (unconfirmed) {
-              const targetOverlays = [
-                renderReviewGroundingOverlay(overview.before, unconfirmed.targets, 'source'),
-                unconfirmed.reframedSource
-                  ? renderReviewGroundingOverlay(unconfirmed.reframedSource, unconfirmed.targets, 'reframed')
-                  : null,
-              ];
-              for (const overlay of targetOverlays) {
-                if (!overlay) continue;
-                reviewPreviews.push(overlay.preview);
-                targetInstructions.push(`${overlay.preview.assetId} (${overlay.labels})`);
-              }
-            }
-            if (groundingQuestions?.length) {
-              const parts = [...new Map(groundingQuestions.flatMap(question => question.candidates).map(part => [part.pick, part])).values()];
-              const overlay = renderNumberedPartsOverlayPreview(workingRaster, parts, { sceneModel: activeSession.sceneModel });
-              if (overlay) reviewPreviews.push(overlay);
-            }
             const edge = Math.min(payload.overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE);
             reviewPreviews.push(
               renderGeneralImagePreviewFromBytes(overview.before.width, overview.before.height, overview.before.data, 'overview-before', 'source', edge),
               renderGeneralImagePreviewFromBytes(overview.after.width, overview.after.height, overview.after.data, 'overview-after', 'candidate', edge),
             );
-            for (const pair of crops.slice(0, payload.crops.length)) {
-              if (reviewPreviews.length + 2 > 10) break;
+            for (const pair of attachedCrops.slice(0, payload.crops.length)) {
               reviewPreviews.push(
                 renderGeneralImagePreviewFromBytes(
                   pair.before.width,
@@ -1072,7 +1076,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           try {
             const reply = await proposeReview({
               instructions: targetInstructions.length > 0
-                ? `${payload.instructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('; ')}. Compare each contour with the requested part and report a finding where the draft edits the wrong part. Treat the outlines as annotations.`
+                ? `${payload.instructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a finding where the draft edits the wrong part. Treat the outlines as annotations.`
                 : payload.instructions,
               allowedLayerIds: [...new Set([...allowedLayerIds, ...(groundingQuestions ?? []).map(question => question.layerId)])],
               ...(groundingQuestions ? { groundingQuestions } : {}),

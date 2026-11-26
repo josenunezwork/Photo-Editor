@@ -1,7 +1,12 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildTier0SceneModel } from '@/lib/automation/generalImage/sceneModel';
+import type { NormRect } from '@/lib/automation/generalImage/layerProgramTypes';
+import { createSceneModelQueryResolver } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import {
@@ -30,7 +35,7 @@ import {
   GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION,
   qualifiedGeneralImagePythonTools,
 } from './pythonToolContext';
-import { forge } from '../engine-eval/forge';
+import { forge, resolveSafeDevPhotoPath } from '../engine-eval/forge';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
 
 const execFileAsync = promisify(execFile);
@@ -220,6 +225,185 @@ async function startLoopbackWorker(options: {
   const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
   return { worker, port };
 }
+
+const groundingReceiptReplays = [
+  {
+    taskId: 'H07',
+    photo: '93-vented-single-tier-3wide-71352tn-u_f.jpg',
+    goal: 'Make the tan locker paint read as slate blue #52677B with the original shading. Leave the recessed silver handles, white background and logo alone.',
+    plan: {
+      kind: 'layer-program-plan',
+      intent: [{ id: 'paint', layerId: 'recolor-locker', say: 'Recolor the tan locker paint to slate blue with original shading.' }],
+      queries: [
+        { id: 'locker', query: { kind: 'find', noun: 'tan locker bank', count: 'one' } },
+        { id: 'handles', query: { kind: 'find', noun: 'recessed silver handles', count: 'all', within: { part: 'locker' } } },
+      ],
+      pre: [{
+        id: 'recolor-locker', kind: 'patch', where: { part: 'locker' }, protect: { part: 'handles' },
+        source: { op: 'recolor-surface', params: { left: 2660, top: 410, right: 7600, bottom: 9290, red: 82, green: 103, blue: 123 } },
+        detail: 'preserve-hf',
+      }],
+      post: [], reframe: null, summary: 'Recolor the tan locker paint while preserving the handles and surroundings.',
+    },
+    target: { left: 2680, top: 430, right: 7570, bottom: 8710 },
+    secondary: [{ left: 3680, top: 4120, right: 4180, bottom: 4880 }],
+    detectorLabel: 'recessed silver handles',
+  },
+  {
+    taskId: 'H09',
+    photo: '68-Band-room-3.jpg',
+    goal: 'Isolate the distant white locker bank on opaque white for the catalogue. Remove stands, chairs and the room. Preserve the arrangement and perspective of the visible lockers.',
+    plan: {
+      kind: 'layer-program-plan',
+      intent: [
+        { id: 'remove', layerId: 'remove-occluders', say: 'Inpaint the stands and chairs occluding the distant white locker bank.' },
+        { id: 'isolate', layerId: 'isolate-lockers', say: 'Isolate the visible white locker bank on opaque white.' },
+      ],
+      queries: [
+        { id: 'locker', query: { kind: 'find', noun: 'white locker bank', count: 'one' } },
+        { id: 'occluders', query: { kind: 'find', noun: 'stands and chairs', count: 'all', within: { part: 'locker' } } },
+      ],
+      pre: [
+        { id: 'remove-occluders', kind: 'patch', where: { part: 'occluders' }, source: { inpaint: 'lama' }, detail: 'none' },
+        { id: 'isolate-lockers', kind: 'patch', where: { not: { part: 'locker' } }, source: { fill: [255, 255, 255] }, detail: 'none' },
+      ],
+      post: [], reframe: null, summary: 'Remove the occluders and replace the room with opaque white.',
+    },
+    target: { left: 5150, top: 3810, right: 10000, bottom: 6900 },
+    secondary: [{ left: 5950, top: 4975, right: 6310, bottom: 5590 }],
+    detectorLabel: 'stands and chairs',
+  },
+] as const satisfies readonly {
+  taskId: string; photo: string; goal: string; plan: GeneralImageLayerProgramPlanReply;
+  target: NormRect; secondary: readonly NormRect[]; detectorLabel: string;
+}[];
+
+const commonGitDir = (await execFileAsync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'])).stdout.trim();
+const receiptPhotos = resolve(process.env.GIMPSHOP_DEV_PHOTOS ?? resolve(dirname(commonGitDir), 'tests/fixtures/photos/smb'), 'lockers');
+
+describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through the worker', () => {
+  it.each(groundingReceiptReplays)('$taskId reaches a draft and shows the unconfirmed target in ordinary review', async replay => {
+    // Run receipts preserve Source parameters and layer IDs but omit the queries and matte algebra.
+    const photo = await resolveSafeDevPhotoPath(resolve(receiptPhotos, replay.photo));
+    const bytes = await execFileAsync('python3', ['-c', [
+      'import struct, sys',
+      'from PIL import Image',
+      'im = Image.open(sys.argv[1]).convert("RGBA")',
+      'im.thumbnail((600, 600))',
+      'sys.stdout.buffer.write(struct.pack("<II", *im.size) + im.tobytes())',
+    ].join('\n'), photo], { encoding: 'buffer', maxBuffer: 2 * 1024 * 1024 });
+    const width = bytes.stdout.readUInt32LE(0);
+    const height = bytes.stdout.readUInt32LE(4);
+    const source = { id: 'source', name: replay.photo, role: 'source' as const,
+      ...encodeGeneralImagePixels(width, height, new Uint8Array(bytes.stdout.subarray(8)))! };
+    const detectorMask = ({ left, right, top, bottom }: NormRect, score: number) => {
+      const alpha = new Uint8Array(width * height);
+      for (let y = Math.floor(top * height / 10000); y < Math.floor(bottom * height / 10000); y++) {
+        alpha.fill(255, y * width + Math.floor(left * width / 10000), y * width + Math.floor(right * width / 10000));
+      }
+      return { alpha, width, height, score, scoreKind: 'detector-confidence' as const };
+    };
+    const resolveText = vi.fn(async (text: string) => {
+      if (text === replay.detectorLabel) return replay.secondary.map(box => detectorMask(box, 0.94));
+      if (text === 'handle') return null;
+      if (text === 'locker') return [detectorMask(replay.target, replay.taskId === 'H07' ? 0.60 : 0.96)];
+      if (text === (replay.taskId === 'H07' ? 'tan locker bank' : 'white locker bank')) return [detectorMask(replay.target, 0.96)];
+      return null;
+    });
+    const sceneModel = buildTier0SceneModel({
+      pixels: source, nativeSize: source, documentRevision: replay.taskId, tools: { segmentText: resolveText },
+    })!;
+
+    const real = createRealPythonRunner({ includeLama: true });
+    const invoked: string[] = [];
+    const runner: GeneralImageComputeRunner = {
+      ...real,
+      async experiment(req, signal) {
+        invoked.push(req.program);
+        if (!req.program.includes('inpaint_local_region')) return real.experiment(req, signal);
+        // Exercise the worker's closed LaMa Source without requiring GPU weights in Vitest.
+        return real.experiment({
+          ...req,
+          program: [
+            'def inpaint_local_region(src, mask):',
+            '    out = src.copy()',
+            '    out[mask, :3] = [235, 235, 235]',
+            '    return {"pixels": out, "measurements": {"lamaApplied": 1}}',
+            req.program,
+          ].join('\n'),
+        }, signal);
+      },
+    };
+    const reviews: GeneralImageModelRequest[] = [];
+    const { worker } = await startLoopbackWorker({
+      runner,
+      propose: async req => {
+        if (req.layerProgram?.mode === 'plan') return generalImageTestTurn(req, replay.plan);
+        const labels = req.layerProgram?.review?.candidateLabels;
+        if (labels) return generalImageTestTurn(req, {
+          kind: 'layer-program-rank', decision: { winner: labels[0]!, ranking: labels, reason: 'Best unchanged shading.', defectBox: null },
+        });
+        if (req.layerProgram?.mode === 'review') {
+          reviews.push(req);
+          return generalImageTestTurn(req, {
+            kind: 'layer-program-review',
+            findings: replay.taskId === 'H09' ? [{
+              layerId: 'isolate-lockers', primitive: 'intent', about: 'where', result: 'fail',
+              box: { left: 1600, top: 1400, right: 2400, bottom: 2400 },
+              preExisting: false, matchesControl: false, note: 'The outline includes an unintended part.',
+            }] : [],
+            summary: 'Reviewed the target contours.',
+          });
+        }
+        return generalImageTestTurn(req, { kind: 'layer-program-cannot-meet', layerId: null, reason: 'Review complete.', deliverBestDraft: true, summary: 'Done.' });
+      },
+    });
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width, height }, working: { width, height }, backdrop: 'plain', subject: null, tilt: null, corners: [],
+            logoReference: false, upscale: false, parts: [], markRemoval: true, inpaintLamaAvailable: true,
+            localSkills: 'evaluation', localSkillSegmentation: true,
+          },
+          atlas: sceneModel.toPartAtlas(),
+        }),
+        groundQuery: createSceneModelQueryResolver(sceneModel),
+      },
+    });
+    try {
+      await controller.start({
+        goal: replay.goal, assets: [source], binding: { documentId: replay.taskId, revision: 1, generation: 1 },
+        sourceKey: replay.taskId, sharePreviews: true, pace: 'until-accepted', maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      });
+      const snapshot = controller.getSnapshot();
+      expect(snapshot.candidates.length, snapshot.error ?? snapshot.summary).toBeGreaterThan(0);
+      expect(snapshot.candidates[0]!.pixels).toMatchObject({ width, height });
+      if (replay.taskId === 'H09') {
+        expect(snapshot.layerProgramVerdict?.doubts).toEqual(expect.arrayContaining([
+          expect.objectContaining({ layerId: 'isolate-lockers', about: 'where', from: 'review', note: 'The outline includes an unintended part.' }),
+        ]));
+      }
+      expect(resolveText.mock.calls.map(([text]) => text)).toContain(replay.plan.queries[0].query.noun);
+      expect(invoked.length).toBeGreaterThan(0);
+      expect(invoked.some(program => program.includes('inpaint_local_region'))).toBe(replay.taskId === 'H09');
+      expect(reviews).toHaveLength(1);
+      const request = reviews[0]!;
+      expect(request.role).toBe('critic');
+      expect(request.layerProgram?.review?.groundingQuestions).toBeUndefined();
+      const contract = prepareGeneralImageModelContract(request);
+      expect(contract.instructions).toContain('unconfirmed-source-targets');
+      expect(contract.instructions).toContain(replay.plan.pre[0].id);
+      const overlay = request.previews.find(preview => preview.assetId === 'unconfirmed-source-targets');
+      expect(overlay?.dataUrl).toMatch(/^data:image\/png;base64,/);
+      expect(overlay?.dataUrl).not.toBe(request.previews.find(preview => preview.assetId === 'overview-before')?.dataUrl);
+      expect(canvas.publish).not.toHaveBeenCalled();
+    } finally {
+      controller.dispose();
+    }
+  }, 60_000);
+});
 
 describe('worker /v1/layer-source real loopback execution & refusal routing', () => {
   it('advertises only runnable worker Sources in X-Gimpshop-Layer-Sources and hides unbacked Sources from Plan', async () => {

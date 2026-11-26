@@ -264,8 +264,6 @@ const COLOUR_CONTRADICTION = 0.25;
 const MIN_COLOUR_SAMPLES = 32;
 const STRONG_COLOUR_FRACTION = 0.85;
 
-export type GroundingColourEvidence = 'matches' | 'contradicts' | 'unknown';
-
 /** Samples the opaque interior; a mean RGB alone cannot disprove colour on a mixed or shaded surface. */
 export function measureGroundingColour(
   source: Raster,

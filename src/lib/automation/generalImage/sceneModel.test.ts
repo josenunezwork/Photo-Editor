@@ -535,6 +535,20 @@ describe('SceneModel numbered and grouped detector candidates', () => {
     if (result.status === 'ambiguous') expect(result.candidates.length).toBeGreaterThan(1);
   });
 
+  it('retains the exact seed-resolved bytes when a requested cell cannot be measured', async () => {
+    const query = {
+      kind: 'find' as const, noun: 'door', count: 'one' as const,
+      near: { left: 1042, top: 1042, right: 2500, bottom: 2917 },
+    };
+    const ordinary = await doorScene(true).groundPartQuery('door', query);
+    const checked = await doorScene(true).groundPartQuery('door', query, undefined, { goal: 'Paint the door in row 2 column 2.' });
+    expect(ordinary.status).toBe('resolved');
+    expect(checked).toMatchObject({ status: 'resolved', unconfirmed: true });
+    if (ordinary.status === 'resolved' && checked.status === 'resolved') {
+      expect(checked.parts[0]!.mask.resolveWorkingMask()).toEqual(ordinary.parts[0]!.mask.resolveWorkingMask());
+    }
+  });
+
   it('keeps a complete lattice when a small unrelated detection is filtered out', async () => {
     const result = await doorScene(false, true).groundPartQuery('door', { kind: 'find', noun: 'door', count: 'one' },
       undefined, { goal: 'Paint the door in row 2 column 2.' });
@@ -589,4 +603,33 @@ it('measures a coloured mark within a padded detector mask', async () => {
   const result = await scene.groundPartQuery('target', { kind: 'find', noun: 'blue badge', count: 'one' });
   expect(result.status).toBe('resolved');
   if (result.status === 'resolved') expect(result.parts[0]!.provenance).toBe('tier1-sam');
+});
+
+
+it.each([
+  { rgb: [140, 140, 140], description: 'neutral shadow', expected: 'resolved' },
+  { rgb: [55, 95, 225], description: 'strong competing paint', expected: 'missing' },
+] as const)('only withholds a white target for competing colour, with $description', async ({ rgb, expected }) => {
+  const width = 64;
+  const height = 64;
+  const data = new Uint8Array(width * height * 4).fill(255);
+  const alpha = new Uint8Array(width * height);
+  for (let y = 12; y < 52; y++) {
+    for (let x = 12; x < 52; x++) {
+      const i = y * width + x;
+      alpha[i] = 255;
+      data.set(rgb, i * 4);
+    }
+  }
+  const pixels = encodeGeneralImagePixels(width, height, data)!;
+  const scene = buildTier0SceneModel({ pixels, nativeSize: pixels, documentRevision: 'colour',
+    tools: { segmentText: async () => [{ alpha, width, height, score: 0.95, scoreKind: 'detector-confidence' }] } })!;
+  const result = await scene.groundPartQuery('target', { kind: 'find', noun: 'white locker door', count: 'one' });
+  expect(result.status).toBe(expected);
+  if (result.status === 'resolved') {
+    expect(result.unconfirmed).toBe(true);
+    expect(result.parts[0]!.mask.resolveWorkingMask()).toEqual(alpha);
+  } else {
+    expect(scene.getPart('target')).toBeNull();
+  }
 });
