@@ -2378,13 +2378,16 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if(suppliedReference&&(grant?JSON.stringify(suppliedReference)!==JSON.stringify(grant.originalReferenceAdmission):child||!parsed.imageServicesAllowed||!currentReference?.ready||suppliedReference.recipientDigest!==currentReference.recipientDigest||JSON.stringify(suppliedReference.imageService)!==JSON.stringify(currentImageService)||parsed.assets.some(asset=>asset.role==='reference'))){send(response,409,{code:'original-reference-unavailable'},origin);return;}
 
         const opensTaskForPlanning = parsed.role === 'planner' && (parsed.routing.route === 'routine' || (parsed.routing.route === 'repair' && parsed.routing.reason === 'method-development'));
-        // Local framing has a candidate before any planner call. Its first review can open a model-only grant.
+        // Local framing or a zero-plan-token memory/look program can reach review or candidate ranking before any planner call.
         const opensTaskForLocalReview = parsed.role === 'critic' && parsed.routing.route === 'critic'
-          && parsed.intentEpoch === 0 && parsed.remainingInspections === 0 && !parsed.imageServicesAllowed
-          && parsed.shareEvidence && parsed.assignmentId !== undefined && parsed.assignmentAllowanceMicros !== undefined
-          && parsed.assets.length === 1 && parsed.assets[0]?.role === 'source'
-          && parsed.previews.some(preview => preview.role === 'source' && !preview.crop)
-          && parsed.previews.some(preview => preview.role === 'candidate' && !preview.crop);
+          && parsed.remainingInspections === 0
+          && parsed.assignmentId !== undefined && parsed.assignmentAllowanceMicros !== undefined
+          && ((parsed.layerProgram?.mode === 'review' && parsed.assets.some(asset => asset.role === 'source'))
+            || (parsed.intentEpoch === 0 && !parsed.imageServicesAllowed
+              && parsed.shareEvidence
+              && parsed.assets.length === 1 && parsed.assets[0]?.role === 'source'
+              && parsed.previews.some(preview => preview.role === 'source' && !preview.crop)
+              && parsed.previews.some(preview => preview.role === 'candidate' && !preview.crop)));
         if (!grant && (opensTaskForPlanning || opensTaskForLocalReview) && !revokedUnknown.has(parsed.taskId) && !ordinaryTaskIds.has(parsed.taskId) && !collection?.hasTask(parsed.taskId)) {
           releaseAdmission = reserveTaskAdmission();
           if (!releaseAdmission) { send(response, 409, { code: 'task-unavailable' }, origin); return; }

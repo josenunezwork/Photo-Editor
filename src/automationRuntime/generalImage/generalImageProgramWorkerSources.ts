@@ -213,12 +213,7 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
         let fullFloor = sceneModel?.resolvePartMask('floor', workingDim) ?? null;
         if (!fullSubject) {
           const groundedSubject = numberedGrounded.find(({ part }) =>
-            part.name !== 'backdrop'
-            && part.name !== 'floor'
-            && part.name !== 'whole-photo'
-            && part.kind !== 'backdrop'
-            && part.kind !== 'floor'
-            && part.kind !== 'person',
+            part.kind === 'product' || part.kind === 'product-subpart' || part.kind === 'custom',
           );
           if (groundedSubject) {
             fullSubject = sceneModel?.resolvePartMask(groundedSubject.part.name, workingDim) ?? null;
@@ -267,12 +262,28 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
           }
           subjectAlpha = ctxWin.embedMask(roiSubject);
           floorAlpha = ctxWin.embedMask(roiFloor);
-        } else if (fullSubject) {
-          subjectAlpha = sliceFullMaskToRoi(fullSubject, source.width, ctxWin.win);
-          const embeddedAlpha = ctxWin.embedMask(req.alpha);
-          floorAlpha = Uint8Array.from(embeddedAlpha, (v, idx) => (subjectAlpha[idx]! > 0 ? 0 : v));
         } else {
-          throw new SourceUnavailableError('op:ground-composite', 'Ground-composite requires subject and floor masks.');
+          // Never treat the complement of the subject (`req.alpha \ subjectAlpha`) as a floor plane:
+          // that slices harmonization seams across walls, sky, backgrounds, and people.
+          throw new SourceUnavailableError(
+            'op:ground-composite',
+            'Ground-composite requires both grounded subject and floor plane masks.',
+          );
+        }
+        // Fail-closed person exclusion: never cast shadows or harmonize over any grounded person mask.
+        const personParts = sceneModel?.getPartsByKind('person') ?? [];
+        if (personParts.length > 0) {
+          subjectAlpha = subjectAlpha.slice();
+          floorAlpha = floorAlpha.slice();
+          for (const personPart of personParts) {
+            const personSlice = sliceFullMaskToRoi(personPart.mask.resolveWorkingMask(), source.width, ctxWin.win);
+            for (let i = 0; i < personSlice.length; i += 1) {
+              if (personSlice[i]! > 0) {
+                subjectAlpha[i] = 0;
+                floorAlpha[i] = 0;
+              }
+            }
+          }
         }
         const res = await worker.runLayerSource!(
           {

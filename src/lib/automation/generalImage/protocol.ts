@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from './criticCoverageKernel';
-import { CANDIDATE_CONTACT_SHEET_ID } from './reviewContract';
+import { CANDIDATE_CONTACT_SHEET_ID, CANDIDATE_CONTACT_SHEET_MAX_EDGE } from './reviewContract';
 import {
   GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS, generalImageVerificationPreviewsAllowed, generalImageVerificationRubric,
   parseGeneralImageVerificationChecks, parseGeneralImageVerificationContext,
@@ -355,7 +355,17 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
 }
 export function parseGeneralImageProposalForRole(value: unknown, role: GeneralImageModelRequest['role'], preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageProposal | null {
   const proposal = parseGeneralImageProposal(value, preparedReferenceCapability, supportSetCapability);
-  if (!proposal || (role === 'planner' && (proposal.kind === 'critique' || proposal.kind === 'verification')) || (role === 'critic' && (proposal.kind !== 'critique' && proposal.kind !== 'verification' && proposal.kind !== 'inspect' || proposal.kind === 'inspect' && proposal.views.length > LIMIT.maxInspectionViews))) return null;
+  const isCriticProposal = proposal !== null && (
+    proposal.kind === 'critique'
+    || proposal.kind === 'verification'
+    || proposal.kind === 'layer-program-review'
+    || proposal.kind === 'layer-program-rank'
+  );
+  if (
+    !proposal
+    || (role === 'planner' && isCriticProposal)
+    || (role === 'critic' && (!isCriticProposal && proposal.kind !== 'inspect' || proposal.kind === 'inspect' && proposal.views.length > LIMIT.maxInspectionViews))
+  ) return null;
   return proposal;
 }
 function measurement(value: unknown): GeneralImageMeasurement | null {
@@ -472,13 +482,16 @@ function journal(value: unknown): GeneralImageJournalEntry | null {
   if (measured === null) return null;
   return { sequence: v.sequence, stage: v.stage as GeneralImageJournalEntry['stage'], summary: v.summary, ...(v.candidateId === undefined ? {} : { candidateId: v.candidateId as string }), ...(measured ? { measurement: measured } : {}) };
 }
-function preview(value: unknown, critic: boolean, operation: boolean, verification: boolean): GeneralImagePreview | null {
+function preview(value: unknown, critic: boolean, operation: boolean, verification: boolean, contactSheet = false): GeneralImagePreview | null {
   const v = readExactDataRecord(value, { required: ['assetId', 'role', 'dataUrl', 'width', 'height'], optional: ['crop'] });
   const overview = critic && v?.crop === undefined && (v?.role === 'source' || v?.role === 'candidate');
   const verificationOverview = verification && v?.crop === undefined;
-  const edge = operation ? GENERAL_IMAGE_OPERATION_PREVIEW_EDGE : verificationOverview ? GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE
+  const isContactSheet = contactSheet && v?.crop === undefined && v?.assetId === CANDIDATE_CONTACT_SHEET_ID;
+  const edge = isContactSheet ? CANDIDATE_CONTACT_SHEET_MAX_EDGE
+    : operation ? GENERAL_IMAGE_OPERATION_PREVIEW_EDGE : verificationOverview ? GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE
     : overview ? GENERAL_IMAGE_CRITIC_OVERVIEW_EDGE : GENERAL_IMAGE_PREVIEW_EDGE;
-  const dataLimit = operation ? GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS : verificationOverview ? GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS
+  const dataLimit = isContactSheet ? Math.max(GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS, 4_500_000)
+    : operation ? GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS : verificationOverview ? GENERAL_IMAGE_VERIFICATION_OVERVIEW_CHARACTERS
     : overview ? GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT : GENERAL_IMAGE_PREVIEW_DATA_URL_LIMIT;
   if (!v || !id(v.assetId) || !['source', 'reference', 'candidate', 'region', 'diagnostic', 'diagnostic-output', 'diagnostic-map'].includes(String(v.role)) || !count(v.width, edge) || !count(v.height, edge) || v.width === 0 || v.height === 0 || !text(v.dataUrl, dataLimit) || !generalImagePngDataUrl(v.dataUrl)) return null;
   let crop: GeneralImagePreviewCrop | undefined;
@@ -606,11 +619,16 @@ export function parseGeneralImageModelRequest(value: unknown): GeneralImageModel
   const rawAssets = readDenseDataArray(v.assets, LIMIT.maxAssets); const rawJournal = readDenseDataArray(v.journal, LIMIT.maxHistory); const rawPreviews = readDenseDataArray(v.previews, LIMIT.maxAssets + 1 + LIMIT.maxInspections * LIMIT.maxInspectionViews); const rawObservations = readDenseDataArray(v.observations, LIMIT.maxHistory); const rawRegions = v.regions === undefined ? [] : readDenseDataArray(v.regions, 12); const capabilities = v.regionCapabilities === undefined ? [] : regionCapabilities(v.regionCapabilities); const userDirections = strings(v.userDirections, LIMIT.maxHistory, LIMIT.maxGoalCharacters * 2 + 64); const requestRequirements = requirements(v.requirements, v.role); const browserMeasurement = v.browserMeasurement === undefined || v.browserMeasurement === null ? null : measurement(v.browserMeasurement); const parsedBrowserGeometry = v.browserGeometry === undefined || v.browserGeometry === null ? null : browserGeometry(v.browserGeometry); const browserRegionMeasurement = v.browserRegionMeasurement === undefined || v.browserRegionMeasurement === null ? null : regionMeasurement(v.browserRegionMeasurement); const parsedVerifiedFacts = v.shareEvidence === true && v.verifiedFacts !== undefined && v.verifiedFacts !== null ? verifiedFacts(v.verifiedFacts) : null;
   if (!rawAssets || !rawJournal || !rawPreviews || !rawObservations || !rawRegions || !capabilities || !userDirections || !requestRequirements || browserMeasurement === null && v.browserMeasurement !== undefined && v.browserMeasurement !== null || v.role === 'planner' && browserMeasurement !== null || (parsedBrowserGeometry === null && v.browserGeometry !== undefined && v.browserGeometry !== null) || (parsedBrowserGeometry !== null && (v.role !== 'critic' || !v.shareEvidence)) || (browserRegionMeasurement === null && v.browserRegionMeasurement !== undefined && v.browserRegionMeasurement !== null) || (browserRegionMeasurement !== null && (v.role !== 'critic' || !v.shareEvidence)) || !count(v.step, LIMIT.maxAssignmentTasks) || v.step < 1) return null;
   const isLayerProgramReview = isExactDataRecord(v.layerProgram) && v.layerProgram.mode === 'review';
-  const assets = rawAssets.map((a) => assetInfo(a, false)); const entries = rawJournal.map(journal); const previews = rawPreviews.map(item => preview(item, v.role === 'critic' && v.shareEvidence === true && v.collectionBinding === undefined, v.operationScene !== undefined || (v.layerProgram !== undefined && !isLayerProgramReview), verification !== null || isLayerProgramReview));
+  const isLayerProgramRank = isLayerProgramReview
+    && isExactDataRecord((v.layerProgram as Record<string, unknown>).review)
+    && Array.isArray(((v.layerProgram as Record<string, unknown>).review as Record<string, unknown>).candidateLabels);
+  const assets = rawAssets.map((a) => assetInfo(a, false)); const entries = rawJournal.map(journal); const previews = rawPreviews.map(item => preview(item, v.role === 'critic' && v.shareEvidence === true && v.collectionBinding === undefined, v.operationScene !== undefined || (v.layerProgram !== undefined && !isLayerProgramReview), verification !== null || isLayerProgramReview, isLayerProgramRank));
   // Verified facts are advisory host evidence: malformed, unshared, or inconsistent facts are dropped, never a refusal.
   const operationScene = v.operationScene === undefined ? null : parseGeneralImageOperationScene(v.operationScene);
   const layerProgram = v.layerProgram === undefined ? null : parseGeneralImageLayerProgramContext(v.layerProgram);
-  if (v.layerProgram !== undefined && (!layerProgram || v.role !== 'planner' || v.operationScene !== undefined
+  if (v.layerProgram !== undefined && (!layerProgram
+    || (layerProgram.mode === 'review' ? v.role !== 'critic' : v.role !== 'planner')
+    || v.operationScene !== undefined
     || v.planRequired === true || v.collectionBinding !== undefined)) return null;
   if (layerProgram?.review?.candidateLabels && (
     v.shareEvidence !== true || previews.length !== 1 || previews[0]?.assetId !== CANDIDATE_CONTACT_SHEET_ID
