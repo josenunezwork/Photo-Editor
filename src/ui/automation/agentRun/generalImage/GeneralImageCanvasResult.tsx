@@ -503,7 +503,7 @@ export function GeneralImageCanvasResult({ options, reviewRef, candidateId, fram
         data-general-image-doubt-focus-box="true"
         role="img"
         aria-label={focusedDoubt.note}
-        className="pointer-events-none absolute rounded-sm border-2 border-amber-400 shadow-[0_0_0_2px_rgba(0,0,0,0.75)]"
+            className="pointer-events-none absolute rounded-sm border-2 border-warn shadow-[0_0_0_2px_rgba(0,0,0,0.75)]"
         style={{
           left: `${String(Math.max(0, Math.min(100, focusedDoubt.box.left / 100)))}%`,
           top: `${String(Math.max(0, Math.min(100, focusedDoubt.box.top / 100)))}%`,

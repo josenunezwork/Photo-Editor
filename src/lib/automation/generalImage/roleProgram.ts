@@ -58,6 +58,14 @@ import {
   type RoleToneSyncBinding,
 } from './roleProgramTypes';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Parsing and identity — Validate stored methods and the role-program schema.
+//   2. Catalogue templates — Build role programs from qualified methods or a framing request.
+//   3. Generalization — Map kept photo edits to reusable roles.
+//   4. Photo binding — Resolve roles and protection into an executable layer program.
+// Search for "── N." to jump.
+
+// ── 1. Parsing and identity ───────────────────────────────────────────
 const ROLE_NAME_SET = new Set<string>(ROLE_NAMES);
 const LEGACY_READ_ONLY_METHOD_SCHEMAS = new Set<string>([
   GENERAL_IMAGE_METHOD_SCHEMA,
@@ -540,6 +548,7 @@ export function digestRoleProgram(program: RoleProgram): Promise<string> {
   return sha256Text(canonicalStableJson(program, ROLE_JSON_BUDGET), { domain: ROLE_PROGRAM_SCHEMA });
 }
 
+// ── 2. Catalogue templates ────────────────────────────────────────────
 function resolveNumberBinding(
   binding: GeneralImageMethodNumberBinding,
   parameters: readonly GeneralImageMethodParameter[],
@@ -835,6 +844,7 @@ export function buildCatalogueFramingRoleProgram(options: {
   };
 }
 
+// ── 3. Generalization ─────────────────────────────────────────────────
 /** Standard part IDs in a PartAtlas that correspond to each symbolic role. */
 const ROLE_TO_PART_CANDIDATES: Readonly<Record<Exclude<RoleName, 'capability-mask'>, readonly PartId[]>> = Object.freeze({
   subject: ['subject', 'product', 'foreground'],
@@ -1189,6 +1199,7 @@ function defaultBrowserFallbackFor(source: Source): Source {
   return { fill: 'match-ring' };
 }
 
+// ── 4. Photo binding ──────────────────────────────────────────────────
 function withFailClosedPersonProtection(protect: MatteExpr | undefined): MatteExpr {
   const personRef: MatteExpr = { part: 'person' };
   if (!protect) return personRef;

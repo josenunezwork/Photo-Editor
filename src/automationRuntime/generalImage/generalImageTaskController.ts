@@ -71,12 +71,12 @@ import type { GeneralImageTaskControllerOptions } from './generalImageTaskOption
 import { createGeneralImageModelTurns, createGeneralImageWorkerAdmission } from './generalImageModelTurns';
 import { GeneralImageMethods } from './generalImageMethods';
 
-// SECTION MAP
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Contracts and pixel helpers — Pure validation and pixel handling precede task ownership.
 //   2. Assignment state and request lifetime — One controller owns cancellation, grants, accounting and task identity.
-//   3. Turn accounting and delivery — Wiring for reservations, receipts and person-identity checks.
-//   4. Program dispatch and continuation — On-device and paired planning with a source-bound session.
-//   5. Public controls — Start, steering and Stop own the task lifetime, and Keep owns publication.
+//   3. Model accounting and delivery gate — Wiring for reservations, receipts and person-identity checks.
+//   4. LayerProgram execution — On-device and paired planning with a source-bound session.
+//   5. Public controls and publication — Start, steering and Stop own the task lifetime, and Keep owns publication.
 // Search for "── N." to jump. Readers that parse this file as text: @/ui/automation/agentRun/generalImage/GeneralImageTaskHost.wholePhoto.test.tsx (authorizeWholePhoto single user-click grant scan).
 
 // ── 1. Contracts and pixel helpers ────────────────────────────────────

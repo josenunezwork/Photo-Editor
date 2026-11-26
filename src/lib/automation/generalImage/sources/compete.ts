@@ -51,7 +51,7 @@ export const COMPETITION_KIND_CALIBRATION: Readonly<Record<CandidateCompetitionK
     singleSourceMeanError: 4.355,
     competedMeanError: 3.892,
     winRate: 10 / 12,
-    note: 'Enabled: beats single-Source on forged recolor-variant (median 4.205 -> 3.844, mean 4.355 -> 3.892, W/T/L 10/4/2, oracle 3.780).',
+    note: 'Enabled: beats single-Source on forged recolor-variant (median 4.205 → 3.844, mean 4.355 → 3.892, W/T/L 10/4/2, oracle 3.780).',
   }),
   removal: Object.freeze({
     enabled: true,
@@ -61,7 +61,7 @@ export const COMPETITION_KIND_CALIBRATION: Readonly<Record<CandidateCompetitionK
     singleSourceMeanError: 31.637,
     competedMeanError: 12.399,
     winRate: 39 / 42,
-    note: 'Enabled: beats single-Source across periodic-mark, opaque-mark, overlay-text, margin-caption, corner-badge (delivery 16/52 -> 52/52, median 40.000 -> 8.896, mean 31.637 -> 12.399, W/T/L 39/10/3).',
+    note: 'Enabled: beats single-Source across periodic-mark, opaque-mark, overlay-text, margin-caption, corner-badge (delivery 16/52 → 52/52, median 40.000 → 8.896, mean 31.637 → 12.399, W/T/L 39/10/3).',
   }),
   composite: Object.freeze({
     enabled: true,
@@ -71,7 +71,7 @@ export const COMPETITION_KIND_CALIBRATION: Readonly<Record<CandidateCompetitionK
     singleSourceMeanError: 6.936,
     competedMeanError: 4.833,
     winRate: 1.0,
-    note: 'Enabled: beats single-Source on forged composite grounding (median 7.198 -> 5.006, mean 6.936 -> 4.833, W/T/L 10/0/0, oracle 2.007).',
+    note: 'Enabled: beats single-Source on forged composite grounding (median 7.198 → 5.006, mean 6.936 → 4.833, W/T/L 10/0/0, oracle 2.007).',
   }),
   cutout: Object.freeze({
     enabled: false,

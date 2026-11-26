@@ -17,6 +17,14 @@ import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverage
 import { generalImageFramePreviewSize } from './framing';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Check derivation and geometry — Translate layer operations into measurable checks and grid coordinates.
+//   2. Pixel and framing measurements — Measure effects, preservation, padding, and margins.
+//   3. Program verification — Combine per-layer checks and fail closed on preservation violations.
+//   4. Candidate scoring — Compare on-device alternatives using measurements of edges, texture, and color.
+// Search for "── N." to jump.
+
+// ── 1. Check derivation and geometry ──────────────────────────────────
 /** Canonical `0..10000` normalized grid extent shared by SceneModel, mark removal, and Doubt boxes. */
 export const NORM_RECT_GRID = 10_000;
 
@@ -349,6 +357,7 @@ export function measureGeneralImageVerticalTiltDegrees(
   return -15 + bestBin * 0.25;
 }
 
+// ── 2. Pixel and framing measurements ────────────────────────────────
 export interface OutsideMatteMeasurement {
   readonly violatedPixels: number;
   readonly maxDelta: number;
@@ -707,6 +716,7 @@ export function measureFrameMarginsCheck(
   });
 }
 
+// ── 3. Program verification ──────────────────────────────────────────
 export interface ProgramMeasuredLayerInput {
   readonly layerId: string;
   readonly matte: ResolvedMatte;
@@ -1096,7 +1106,7 @@ export function evaluateProgramMeasuredChecks(
   });
 }
 
-// ── Per-layer candidate competition measured scoring ($0, pure pixel physics) ──
+// ── 4. Candidate scoring ─────────────────────────────────────────────
 
 export type CandidateCompetitionKind = 'recolor' | 'removal' | 'composite' | 'cutout';
 

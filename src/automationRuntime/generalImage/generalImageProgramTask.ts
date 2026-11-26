@@ -109,6 +109,14 @@ import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Task ports and scene preparation — Capture the source, ground its parts, and retrieve a remembered program.
+//   2. Source dispatch — Bind the registry to local worker Sources and paid image admission.
+//   3. Review and draft retention — Build review evidence and attach the data Keep needs to each candidate.
+//   4. Steering and bounded execution — Run the flow, fence late turns, and settle delivery.
+// Search for "── N." to jump.
+
+// ── 1. Task ports and scene preparation ────────────────────────────────
 export interface GeneralImageProgramSession {
   taskId: string;
   program: LayerProgram | null;
@@ -600,6 +608,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               noun: entry.query.kind === 'find' ? entry.query.noun : entry.id,
               reason: 'Scene model unavailable for query grounding.',
             }));
+    // ── 2. Source dispatch ────────────────────────────────────────────
     const canUseImageService = () => status !== null && status.imageService !== null && ports.imageServiceCapacity();
 
     // Paid `{ generative }` Sources route through the existing reservation, spending-limit, Stop-settlement, and pixel-lock pipeline.
@@ -801,6 +810,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       dispatchGenerativeSource,
     });
 
+    // ── 3. Review and draft retention ──────────────────────────────────
     const proposeReview = (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[]) => {
       const lpRequest: GeneralImageModelRequest = {
         version: GENERAL_IMAGE_PROTOCOL,
@@ -1152,6 +1162,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       return union;
     };
 
+    // ── 4. Steering and bounded execution ──────────────────────────────
     activeSession.steerProgram = async (edit: ProgramSteerEdit): Promise<boolean> => {
       if (ports.disposed() || ports.stopping() || ports.lifecycle.keeping || ports.lifecycle.transition !== null || !activeSession.program || ports.input() !== captured) {
         return false;
