@@ -642,4 +642,91 @@ describe('runLayerProgramFlow', () => {
       expect(repaired.program.attempts).toHaveLength(1);
     }
   });
+
+  it('runs exact-match openProgram at 0 Plan calls and falls back cleanly to Plan when a measured check fails', async () => {
+    const cleanSource = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
+    const openProgram = {
+      programId: 'lp-open-exact',
+      sourceSha256: 'f'.repeat(64),
+      intent: [{ id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' }],
+      queries: [],
+      pre: [{ id: 'l-badge', kind: 'patch' as const, where: { pick: 2 }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+      reframe: null,
+      post: [],
+      attempts: [],
+      steerEpoch: 0,
+    };
+
+    // 1. Passing openProgram finishes at 0 model calls and invokes onOpenProgramSucceeded.
+    const onSucceeded = vi.fn();
+    const onFallback1 = vi.fn();
+    const propose1 = vi.fn(async () => {
+      throw new Error('Plan should not be called when exact openProgram passes checks.');
+    });
+    const ok = await runLayerProgramFlow({
+      programId: 'prog-open-ok',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: cleanSource,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      openProgram,
+      onOpenProgramSucceeded: onSucceeded,
+      onOpenProgramFallback: onFallback1,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: propose1,
+    });
+    expect(ok.status).toBe('completed');
+    expect(propose1).not.toHaveBeenCalled();
+    expect(onSucceeded).toHaveBeenCalledOnce();
+    expect(onFallback1).not.toHaveBeenCalled();
+
+    // 2. Failing measured check (solid source where fill=match-ring makes 0 pixel change) falls back to Plan and records failure!
+    const flatSource = makeSolidRaster(64, 64, 240, 240, 240);
+    const onFallback2 = vi.fn();
+    const propose2 = vi.fn(async ctx => {
+      expect(ctx.mode).toBe('plan');
+      return {
+        kind: 'layer-program-plan' as const,
+        intent: [{ id: 'i-1', say: 'Darken badge area.', layerId: 'l-adj' }],
+        queries: [],
+        pre: [{ id: 'l-adj', kind: 'adjust' as const, where: { pick: 2 }, node: { type: 'exposure' as const, params: { exposure: -0.6 }, opacity: 1 } }],
+        reframe: null,
+        post: [],
+        summary: 'Fallback plan after memory check failed.',
+      };
+    });
+    const fellBack = await runLayerProgramFlow({
+      programId: 'prog-open-fallback',
+      sourceSha256: 'f'.repeat(64),
+      workingSource: flatSource,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      openProgram,
+      onOpenProgramFallback: onFallback2,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: propose2,
+    });
+    expect(fellBack.status).toBe('completed');
+    expect(onFallback2).toHaveBeenCalledOnce();
+    expect(propose2).toHaveBeenCalledOnce();
+  });
 });

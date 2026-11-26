@@ -122,4 +122,73 @@ describe('modelContract LayerProgram integration', () => {
     expect(() => validateGeneralImageModelProposal(disallowedGen, req)).toThrow();
     expect(validateGeneralImageModelProposal(disallowedGen, { ...req, imageServicesAllowed: true }).kind).toBe('layer-program-plan');
   });
+
+  it('includes scene-numbered-parts guidance and admits layer-program-diff under the 48 KiB schema budget when startingProgram is provided', () => {
+    const startingProgram = {
+      programId: 'lp-starting',
+      sourceSha256: 'a'.repeat(64),
+      intent: [{ id: 'int-1', say: 'Remove the corner badge.', layerId: 'l-badge' }],
+      queries: [],
+      pre: [{ id: 'l-badge', kind: 'patch' as const, where: { pick: 3 }, protect: { pick: 1 }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+      reframe: null,
+      post: [],
+      attempts: [],
+      steerEpoch: 0,
+    };
+    const req = makeRequest({
+      mode: 'plan',
+      scene,
+      refusedRungs: [],
+      startingProgram,
+      startingProgramInfo: {
+        templateId: 'mem-badge-cleanup',
+        name: 'Badge Cleanup',
+        summary: 'Remove corner badge cleanly.',
+        matchScore: 0.72,
+        matchedRoles: ['subject', 'backdrop', 'corner-marks'],
+      },
+    }, {
+      previews: [
+        renderGeneralImagePreviewFromBytes(
+          1000,
+          800,
+          new Uint8Array(1000 * 800 * 4).fill(240),
+          'source',
+          'source',
+          GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
+        ),
+        renderGeneralImagePreviewFromBytes(
+          1000,
+          800,
+          new Uint8Array(1000 * 800 * 4).fill(230),
+          'scene-numbered-parts',
+          'source',
+          GENERAL_IMAGE_OPERATION_PREVIEW_EDGE,
+        ),
+      ],
+    });
+    const prepared = prepareGeneralImageModelContract(req);
+    expect(prepared.instructions).toContain('scene-numbered-parts');
+    expect(prepared.instructions).toContain('startingProgram');
+    const projected = projectAgyRequest(req);
+    expect(Buffer.byteLength(projected.schemaText)).toBeLessThan(48_000);
+
+    const diffProposal = {
+      proposal: {
+        kind: 'layer-program-diff',
+        intent: [{ id: 'int-2', say: 'Brighten the locker.', layerId: 'l-exp' }],
+        queries: [],
+        removeLayerIds: [],
+        upsertPre: [
+          { id: 'l-exp', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.25 }, opacity: 1 } },
+        ],
+        reframe: null,
+        keepReframe: true,
+        upsertPost: [],
+        summary: 'Keep badge cleanup from memory and brighten the locker.',
+      },
+    };
+    const admitted = validateGeneralImageModelProposal(diffProposal, req);
+    expect(admitted.kind).toBe('layer-program-diff');
+  });
 });

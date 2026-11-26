@@ -320,4 +320,57 @@ describe('layerProgramContract', () => {
     });
     expect(badReview && generalImageLayerProgramReplyAllowed(badReview, reviewCtx, false)).toBe(false);
   });
+
+  it('parses startingProgram on mode=plan, admits layer-program-diff against it, and stays under the 48 KiB schema cap', () => {
+    const startingProgram = {
+      programId: 'lp-mem-1',
+      sourceSha256: 'b'.repeat(64),
+      intent: [{ id: 'i-1', say: 'Remove the corner badge.', layerId: 'l-badge' }],
+      queries: [],
+      pre: [{ id: 'l-badge', kind: 'patch' as const, where: { pick: 3 }, protect: { pick: 1 }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+      reframe: null,
+      post: [],
+      attempts: [],
+      steerEpoch: 0,
+    };
+    const planWithMemory: GeneralImageLayerProgramContext = {
+      mode: 'plan',
+      scene: baseScene,
+      refusedRungs: [],
+      startingProgram,
+      startingProgramInfo: {
+        templateId: 'mem-cleanup',
+        name: 'Corner Cleanup',
+        summary: 'Remove corner badge cleanly.',
+        matchScore: 0.78,
+        matchedRoles: ['subject', 'backdrop', 'corner-marks'],
+      },
+    };
+    const parsedCtx = parseGeneralImageLayerProgramContext(planWithMemory);
+    expect(parsedCtx?.startingProgram?.programId).toBe('lp-mem-1');
+    expect(parsedCtx?.startingProgramInfo?.templateId).toBe('mem-cleanup');
+
+    const schema = generalImageLayerProgramSchema(planWithMemory, false);
+    const serialized = JSON.stringify(schema);
+    expect(serialized).not.toContain('$ref');
+    expect(Buffer.byteLength(serialized)).toBeLessThan(48_000);
+
+    const diffReply = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-diff',
+      intent: [{ id: 'i-2', say: 'Brighten the product.', layerId: 'l-tone' }],
+      queries: [],
+      removeLayerIds: [],
+      upsertPre: [
+        { id: 'l-tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.25 }, opacity: 1 } },
+      ],
+      reframe: null,
+      keepReframe: true,
+      upsertPost: [],
+      summary: 'Reuse badge cleanup and brighten the product.',
+    });
+    expect(diffReply).not.toBeNull();
+    expect(diffReply && generalImageLayerProgramReplyAllowed(diffReply, planWithMemory, false)).toBe(true);
+    // Without startingProgram, layer-program-diff is NOT allowed during mode=plan.
+    expect(diffReply && generalImageLayerProgramReplyAllowed(diffReply, planContext, false)).toBe(false);
+  });
 });

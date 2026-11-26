@@ -2080,15 +2080,23 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const operations = Object.fromEntries((Object.keys(GENERAL_IMAGE_OPERATIONS) as GeneralImageOperationKind[])
       .filter(kind => !lp.refusedRungs.includes(`source:op:${kind}`) && GENERAL_IMAGE_OPERATIONS[kind].available(opScene))
       .map(kind => [kind, GENERAL_IMAGE_OPERATIONS[kind].description]));
+    const hasNumberedOverlay = request.shareEvidence
+      && request.previews.some(preview => preview.assetId === 'scene-numbered-parts');
+    const overlayHint = hasNumberedOverlay
+      ? ' The attached scene-numbered-parts overlay draws numbered badges matching scene.parts[].pick.'
+      : '';
+    const startingProgramHint = lp.startingProgram
+      ? ' A proven near-match startingProgram from program memory is already bound to this photo’s parts: prefer returning a minimal layer-program-diff editing startingProgram (keeping unchanged layers intact and setting keepReframe true unless geometry changes) rather than writing a fresh plan from scratch; return layer-program-plan only if startingProgram does not fit.'
+      : '';
     const instructions = lp.mode === 'review' && lp.review
       ? lp.review.instructions
       : lp.mode === 'point'
-        ? 'Disambiguate the ambiguous grounding query in one turn. Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) as a detector seed. Never invent a pick outside the list.'
+        ? `Disambiguate the ambiguous grounding query in one turn.${overlayHint} Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) as a segmenter seed. Never invent a pick outside the list.`
         : lp.mode === 'repair'
           ? 'Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence. Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. Choose a distinct approach not listed in triedRungs or refusedRungs (refined matte/query, different on-device source, small touch-up layer with over set to the target layer id, or generative source only when offered). Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true if the current draft is still worth keeping.'
           : lp.mode === 'diff'
             ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. Ask a question only if the direction is ambiguous.'
-            : 'Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid. Reference numbered scene picks first ({ pick }), or named parts ({ part }) from scene.parts or your queries. Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Prefer non-destructive adjust nodes for tone/colour and deterministic on-device Sources (fill, op, inpaint, asset) before generative Sources. State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.';
+            : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid.${overlayHint} Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 strictly as a detector seed; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Prefer non-destructive adjust nodes for tone/colour and deterministic on-device Sources (fill, op, inpaint, asset) before generative Sources.${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
     const metadata = lp.mode === 'review'
       ? { mode: lp.mode, goal: request.goal, allowedLayerIds: lp.review?.allowedLayerIds ?? [] }
       : {
@@ -2100,6 +2108,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           adjustParams,
           refusedRungs: lp.refusedRungs,
           ...(lp.currentProgram ? { currentProgram: lp.currentProgram } : {}),
+          ...(lp.startingProgram ? { startingProgram: lp.startingProgram } : {}),
+          ...(lp.startingProgramInfo ? { startingProgramInfo: lp.startingProgramInfo } : {}),
           ...(lp.repair ? { repair: lp.repair } : {}),
           ...(lp.point ? { point: lp.point } : {}),
           ...(lp.steer ? { steer: lp.steer } : {}),
