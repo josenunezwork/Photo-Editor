@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
@@ -27,11 +27,19 @@ with Image.open(sys.argv[1]) as src:
 }
 
 function writePng(path: string, { width, height, data }: Raster): void {
-  execFileSync('python3', ['-c', `
+  const raw = `${path}.rgba`;
+  writeFileSync(raw, data);
+  const fd = openSync(raw, 'r');
+  try {
+    execFileSync('python3', ['-c', `
 from PIL import Image
 import sys
 Image.frombytes("RGBA", (int(sys.argv[2]), int(sys.argv[3])), sys.stdin.buffer.read()).save(sys.argv[1])
-`, path, String(width), String(height)], { input: data });
+`, path, String(width), String(height)], { stdio: [fd, 'pipe', 'pipe'], timeout: 30_000 });
+  } finally {
+    closeSync(fd);
+    unlinkSync(raw);
+  }
 }
 
 const output = '.tmp/forge-matte-edge';
@@ -95,7 +103,7 @@ for (const photoPath of paths) {
     if (nativeKeep && kind === 'tone') {
       const scale = Math.sqrt(12_000_000 / (photo.width * photo.height));
       const width = Math.ceil(photo.width * scale), height = Math.ceil(photo.height * scale);
-      const upscale = (input: Raster) => applyLayerReframe(input, { kind: 'upscale', width, height }, null, 'native-keep').raster;
+      const upscale = (input: Raster) => applyLayerReframe(input, { kind: 'upscale', scale, width, height }, null, 'native-keep').raster;
       const native = forgeMatteEdge(upscale(photo), path, kind);
       const beforeSteps = buildLayerProgramOperationRaster(before).programSteps!;
       const afterSteps = buildLayerProgramOperationRaster(after).programSteps!;

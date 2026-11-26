@@ -8,7 +8,7 @@ import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sour
 import { runSource } from '@/lib/automation/generalImage/sources';
 import { assertDevForgePhotoPath } from './forge';
 
-export const MATTE_EDGE_CASES = ['recolour', 'tone', 'fill', 'composite'] as const;
+export const MATTE_EDGE_CASES = ['recolour', 'tone', 'fill', 'composite', 'fallback'] as const;
 type EdgeCaseKind = typeof MATTE_EDGE_CASES[number];
 type Patch = Extract<Layer, { kind: 'patch' }>;
 
@@ -27,13 +27,14 @@ export function forgeMatteEdge(photo: Raster, photoPath: string, kind: EdgeCaseK
   const truth = { ...photo, data: photo.data.slice() };
   const pureForeground = kind === 'recolour' ? { ...photo, data: photo.data.slice() } : null;
   const mixedCoverage = kind === 'recolour' ? new Float32Array(count) : null;
-  const left = Math.floor(width * 0.16);
-  const right = Math.floor(width * 0.84);
-  const top = Math.floor(height * 0.17);
-  const bottom = Math.floor(height * 0.83);
+  // The repair is a small overlaid mark, within a local inpaint Source's bounded context.
+  const left = Math.floor(width * (kind === 'fill' ? 0.44 : 0.16));
+  const right = Math.floor(width * (kind === 'fill' ? 0.55 : 0.84));
+  const top = Math.floor(height * (kind === 'fill' ? 0.42 : 0.17));
+  const bottom = Math.floor(height * (kind === 'fill' ? 0.55 : 0.83));
   const holeX = Math.floor(width * 0.48);
   const holeY = Math.floor(height * 0.48);
-  const holeRadius = Math.max(4, Math.floor(Math.min(width, height) * 0.06));
+  const holeRadius = Math.max(4, Math.floor(Math.min(width, height) * (kind === 'fill' ? 0.022 : 0.06)));
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -54,18 +55,21 @@ export function forgeMatteEdge(photo: Raster, photoPath: string, kind: EdgeCaseK
         const index = i * 4 + channel;
         const photoLinear = SRGB8_TO_LINEAR[photo.data[index]!]!;
         // Keep the photograph's detail in both layers, with a controlled colour separation.
-        const back = kind === 'fill' ? photoLinear : 0.64 + photoLinear * 0.28;
-        const front = kind === 'fill' ? (channel === 0 ? 0.83 : 0.025) : 0.045 + photoLinear * 0.42;
+        const back = kind === 'fill' ? photoLinear : kind === 'fallback' ? 0.31 + photoLinear * 0.02 : 0.64 + photoLinear * 0.28;
+        const front = kind === 'fill' ? (channel === 0 ? 0.83 : 0.025)
+          : kind === 'fallback' ? back + (x < holeX ? 0 : 0.005) : 0.045 + photoLinear * 0.42;
         if (pureForeground) pureForeground.data[index] = encodeLinear(front);
         const editedFront = kind === 'tone' ? SRGB8_TO_LINEAR[encodeLinear(front * TONE_GAIN)]! : front;
         source.data[index] = encodeLinear(coverage * front + (1 - coverage) * back);
-        truth.data[index] = kind === 'fill' ? photo.data[index]!
+        truth.data[index] = kind === 'fallback'
+          ? encodeLinear(SRGB8_TO_LINEAR[source.data[index]!]! * (mask[i] ? TONE_GAIN : 1))
+          : kind === 'fill' ? photo.data[index]!
           : encodeLinear(coverage * editedFront + (1 - coverage) * (isComposite ? SRGB8_TO_LINEAR[BACKDROP[channel]!]! : back));
       }
     }
   }
 
-  const operation: Patch['source'] = kind === 'tone' ? { op: 'masked-tone', params: { exposureMilliEv: -850 } }
+  const operation: Patch['source'] = (kind === 'tone' || kind === 'fallback') ? { op: 'masked-tone', params: { exposureMilliEv: -850 } }
     : kind === 'recolour' ? { op: 'recolor-surface', params: { targetRgb: RECOLOUR_TARGET } }
     : kind === 'fill' ? { inpaint: 'lama' }
     : { op: 'replace-background', params: { mode: 'solid', red: BACKDROP[0], green: BACKDROP[1], blue: BACKDROP[2] } };
