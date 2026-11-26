@@ -35,7 +35,7 @@ import {
   type ImageToneAdjustment,
   type ProductToneSample,
 } from './toneMatch';
-import { runPresentationFrame } from './presentationFrameProgram';
+import { runPresentationFrame, type PresentationFrameContinuation, type PresentationMarkBinding } from './presentationFrameProgram';
 
 export interface AnalyzeSourceRequest {
   readonly blobUrl: string;
@@ -79,6 +79,7 @@ export interface RenderCandidateRequest {
   readonly margin: number;
   readonly sizes: readonly RenderSizeSpec[];
   readonly toneAdjustment: ImageToneAdjustment | null;
+  readonly markBinding: PresentationMarkBinding | null;
 }
 
 export interface RenderCandidateSizeResult {
@@ -86,6 +87,7 @@ export interface RenderCandidateSizeResult {
   readonly width: number;
   readonly height: number;
   readonly marketplaceOutput: MarketplaceReportOutput;
+  readonly continuation: PresentationFrameContinuation;
 }
 
 export interface RenderCandidateResponse {
@@ -638,6 +640,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         background: backgroundRgb,
         shadow: shadow === 'none' ? 'remove' : shadow === 'rebuild' ? 'add' : 'keep',
         toneSync: request.toneAdjustment ? 'set-median' : 'preserve',
+        mark: request.markBinding,
         render(source, frame, policies) {
           const padding = frame.padding;
           if (typeof padding === 'string') throw new Error('Presentation background must be a colour.');
@@ -703,6 +706,7 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         name: target.name,
         width: target.width,
         height: target.height,
+        continuation: renderedProgram.continuation,
         marketplaceOutput: {
           profileId: profile.id,
           path: `candidates/${target.name}`,

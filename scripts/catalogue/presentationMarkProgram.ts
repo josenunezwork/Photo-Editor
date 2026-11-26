@@ -1,19 +1,30 @@
-import { compileRoleProgramToLayerProgram } from '@/lib/automation/generalImage/roleProgram';
-import { ROLE_PROGRAM_SCHEMA, type RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { PartAtlas, PartRef, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { runSourceWithContext } from '@/lib/automation/generalImage/sources/runSource';
 import { markPlacement, type MarkResult } from '../studioAssets/pixels/mark';
 import { AssetHold, markOptions, raster, VISIBILITY_RULE, type MarkOptions } from '../studioAssets/pixels/contract';
+import type { PresentationFrameContinuation } from './presentationFrameProgram';
 
 export async function renderPresentationMark(
   image: Raster,
   mark: Raster,
   options: MarkOptions,
-  sourceSha256: string,
+  assetSha256: string,
+  continuation: PresentationFrameContinuation,
+  outputName: string,
 ): Promise<MarkResult> {
   markOptions(options);
+  const binding = continuation.mark;
+  const layer = continuation.program.post[0];
+  const output = binding?.outputs.find(size => size.name === outputName);
+  if (!binding || binding.sha256 !== assetSha256 || binding.options.anchor !== options.anchor
+    || binding.options.inset !== options.inset || binding.options.opacity !== options.opacity
+    || !output || output.width !== image.width || output.height !== image.height
+    || continuation.program.post.length !== 1 || layer?.kind !== 'patch' || !('asset' in layer.source)
+    || layer.source.asset !== `mark:${assetSha256}` || layer.source.fit !== 'native' || layer.source.opacity !== options.opacity) {
+    throw new Error('Presentation mark does not match its planned binding.');
+  }
   raster(image);
   raster(mark);
   for (let i = 3; i < image.data.length; i += 4) {
@@ -45,34 +56,15 @@ export async function renderPresentationMark(
       return crop;
     },
   };
-  const template: RoleProgram = {
-    schema: ROLE_PROGRAM_SCHEMA,
-    templateId: 'presentation-mark',
-    name: 'Presentation mark',
-    description: 'Place the supplied mark at its native size.',
-    execution: 'device-local',
-    parameters: [],
-    pre: [{
-      id: 'mark', kind: 'patch', intent: 'Place the supplied mark.',
-      where: { role: 'brand-mark-slot' },
-      source: { asset: 'presentation-mark', fit: 'native', opacity: options.opacity },
-      detail: 'none',
-    }],
-    reframe: null,
-    post: [],
-    policies: { personProtection: 'fail-closed', browserFallback: 'degrade' },
-  };
-  const compiled = compileRoleProgramToLayerProgram(template, { sourceSha256, atlas, tier: 'browser-only' });
-  if (compiled.missingRequiredRoles.length) throw new Error('Presentation mark placement could not be bound.');
   const result = await executeLayerProgram({
-    program: compiled.program,
+    program: { ...continuation.program, pre: continuation.program.post, reframe: null, post: [] },
     atlas,
     cache: createLayerRenderCache(),
     target: 'native-keep',
     workingSource: image,
     resolveMatte,
     runSource: (source, crop, alpha, ring) => runSourceWithContext(source, crop, alpha, ring, {
-      resolveAsset: id => id === 'presentation-mark' ? mark : null,
+      resolveAsset: id => id === `mark:${assetSha256}` ? mark : null,
     }),
   });
   let changedPixels = 0;

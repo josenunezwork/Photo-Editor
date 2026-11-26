@@ -15,7 +15,7 @@ function checkDelivery(report: Report, options: Options): void {
   if (!report.delivered || report.held && !options.allowHeld) throw new Error(`delivery-refused: ${report.delivered} delivered; ${report.held} held; proof.html lists reasons; --allow-held permits an explicit subset`);
 }
 
-export async function runAssets(raw: Options, renderMark?: (source: Raster, mark: Raster, options: MarkOptions) => Promise<MarkResult>): Promise<Report> {
+export async function runAssets(raw: Options, renderMark?: (source: Raster, mark: Raster, options: MarkOptions, assetSha256: string) => Promise<MarkResult>): Promise<Report> {
   const started = performance.now(), options = parseOptions(raw);
   await outputPath(options.out, options.input);
   const plan = await buildPlan(options, started);

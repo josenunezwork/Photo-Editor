@@ -10,6 +10,7 @@ import type {
   RenderCandidateSizeResult,
 } from './editorRuntime';
 import type { ImageToneAdjustment } from './toneMatch';
+import type { PresentationMarkBinding } from './presentationFrameProgram';
 
 export interface RenderedSizePayload extends RenderCandidateSizeResult {
   readonly rgba: Uint8Array;
@@ -37,6 +38,7 @@ export interface CatalogueEditorSession {
     readonly margin: number;
     readonly sizes: readonly { name: string; width: number; height: number }[];
     readonly toneAdjustment: ImageToneAdjustment | null;
+    readonly markBinding: PresentationMarkBinding | null;
   }): Promise<RenderedCandidatePayload>;
   close(): Promise<void>;
 }
@@ -217,6 +219,7 @@ export async function startCatalogueEditorSession(): Promise<CatalogueEditorSess
             footprintPutUrl: s.footprintPutUrl,
           })),
           toneAdjustment: input.toneAdjustment,
+          markBinding: input.markBinding,
         });
 
         const sizes: RenderedSizePayload[] = response.renderedSizes.map((resSize, idx) => {
