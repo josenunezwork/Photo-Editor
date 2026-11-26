@@ -586,6 +586,10 @@ type VerifiedCanonicalKeep = Readonly<{
   canonicalRegion: CanonicalApprovedRegion;
   verdict: CanonicalRegionDocumentVerdict;
 }>;
+type VerifiedLocalProgramKeep = Readonly<{
+  localProgramScope: GeneralImageLocalProgramKeepScope;
+  localProgramKeep: GeneralImageLocalProgramKeepConditions;
+}>;
 
 /**
  * Closed authorization union required by the single Keep commit boundary.
@@ -594,17 +598,19 @@ type VerifiedCanonicalKeep = Readonly<{
  */
 type VerifiedKeepScope =
   | Readonly<{ kind: 'keep-local-upscale'; receipt: GeneralImageUpscaleKeep }>
-  | Readonly<{ kind: 'keep-local-frame'; receipt: GeneralImageFrameKeep; output: { width: number; height: number }; canonical?: VerifiedCanonicalKeep }>
+  | Readonly<{
+      kind: 'keep-local-frame';
+      receipt: GeneralImageFrameKeep;
+      output: { width: number; height: number };
+      canonical?: VerifiedCanonicalKeep;
+      localProgram?: VerifiedLocalProgramKeep;
+    }>
   | (Readonly<{ kind: 'canonical-region' }> & VerifiedCanonicalKeep)
   | Readonly<{
       kind: 'whole-photo';
       wholePhotoScope: GeneralImageWholePhotoFlag;
     }>
-  | Readonly<{
-      kind: 'keep-local-program';
-      localProgramScope: GeneralImageLocalProgramKeepScope;
-      localProgramKeep: GeneralImageLocalProgramKeepConditions;
-    }>;
+  | (Readonly<{ kind: 'keep-local-program' }> & VerifiedLocalProgramKeep);
 
 type StagedComposition = Readonly<{
   binding: GeneralImageSourceBinding;
@@ -819,6 +825,11 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
   }>) => {
     const canonical = input.scope.kind === 'canonical-region' ? input.scope
       : input.scope.kind === 'keep-local-frame' ? input.scope.canonical : undefined;
+    const localProgram = input.scope.kind === 'keep-local-program' ? input.scope
+      : input.scope.kind === 'keep-local-frame' ? input.scope.localProgram : undefined;
+    if (localProgram && !verifyGeneralImageLocalProgramKeepScope(localProgram.localProgramScope, localProgram.localProgramKeep)) {
+      throw new Error('Keep refused: local-program scope is not verified.');
+    }
     if (canonical) {
       const { canonicalRegionKey, canonicalRegion, verdict } = canonical;
       if (
@@ -846,10 +857,6 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       if (!source || !verifyGeneralImageFrameKeep(receipt, receipt.binding, source, receipt.pixels)
         || !sameFrameSize(input.draft, output) || !sameFrameSize(output, receipt.requestedSize ?? input.target)) {
         throw new Error('Keep refused: the local framing receipt is invalid.');
-      }
-    } else if (input.scope.kind === 'keep-local-program') {
-      if (!verifyGeneralImageLocalProgramKeepScope(input.scope.localProgramScope, input.scope.localProgramKeep)) {
-        throw new Error('Keep refused: local-program scope is not verified.');
       }
     } else if (input.scope.kind === 'whole-photo' && !isGeneralImageWholePhotoFlag(input.scope.wholePhotoScope)) {
       throw new Error('Keep refused: whole-photo scope is not authorized.');
@@ -1692,6 +1699,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         const frameSize = frameKeep?.requestedSize ?? { width: target.width, height: target.height };
         const maskedTone = frameKeep?.operationRaster?.maskedTone;
         const programSteps = frameKeep?.operationRaster?.programSteps;
+        const programHasFrame = programSteps?.some(step => step.kind === 'frame') ?? false;
         const retainedAdjustments: readonly GeneralImageRetainedMaskedAdjustment[] = frameKeep?.operationRaster?.adjustments ?? [];
         if (maskedTone && (
           (!sameFrameSize(maskedTone.size, frameKeep!.transform.source) && !sameFrameSize(maskedTone.size, frameKeep!.transform.output))
@@ -1724,10 +1732,15 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           || !isIdentityGeneralImageFrameTransform(frameKeep.transform)
         );
         const isAdjustmentsOnlyKeep = frameKeep !== undefined && hasLiveAdjustments && !hasRasterSteps && !hasFrameResizeOrLocal;
+        let frameLocalProgram: VerifiedLocalProgramKeep | undefined;
         if (frameKeep !== undefined) {
           const source = capturePixels.get(binding);
+          if (programSteps && !programHasFrame && !requiresCanonicalRegion && localProgramKeep
+            && verifyGeneralImageLocalProgramKeepScope(wholePhotoScope, localProgramKeep)) {
+            frameLocalProgram = { localProgramScope: wholePhotoScope, localProgramKeep };
+          }
           if ((!programSteps && (requiresCanonicalRegion || wholePhotoScope)) || upscaleKeep || form !== 'replacement' || !source
-            || localProgramKeep || wholePhotoScope && !isGeneralImageWholePhotoFlag(wholePhotoScope)
+            || (!frameLocalProgram && (localProgramKeep || wholePhotoScope && !isGeneralImageWholePhotoFlag(wholePhotoScope)))
             || !verifyGeneralImageFrameKeep(frameKeep, binding, source, pixels)
             || Math.max(frameSize.width, frameSize.height) > (compositor.caps?.maxTextureSize ?? Infinity)) return Object.freeze({ status: 'invalid' as const });
         }
@@ -1810,7 +1823,6 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let publishedForm: GeneralImagePublicationForm = form;
         let pixelLockVerdict: CanonicalRegionDocumentVerdict | undefined;
         let programPublication: ReturnType<typeof import('@/lib/automation/generalImage/layerProgramKeep').renderLayerProgramPublication> | null = null;
-        const programHasFrame = programSteps?.some(step => step.kind === 'frame') ?? false;
         const programOffset = programSteps && area && !programHasFrame ? area.plan.cropRect : { x: 0, y: 0 };
 
         if (isAdjustmentsOnlyKeep && activeCanonicalRegion === null) {
@@ -1858,12 +1870,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 }
                 const { postPermission, postReframe, after } = programPublication;
                 if (postPermission && postReframe) {
-                  const postRegion = await createCanonicalApprovedRegion(postPermission, after.width, after.height);
-                  const verdict = verifyDocumentPixelsAgainstCanonicalRegion({
-                    canonicalRegion: postRegion,
-                    beforeDocumentRgba: postReframe.data, afterDocumentRgba: after.data,
-                  });
-                  if (verdict.outsideChangedPixels !== 0) {
+                  const { measureOutsideMatteMaxDelta } = await import('@/lib/automation/generalImage/detailTransfer');
+                  const rect = { x: 0, y: 0, width: after.width, height: after.height };
+                  if (measureOutsideMatteMaxDelta(postReframe, after, rect, postPermission) !== 0) {
                     return Object.freeze({ status: 'invalid' as const, reason: PIXEL_LOCK_COPY.keepOutsideViolation });
                   }
                 }
@@ -2195,7 +2204,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           ? Object.freeze({ canonicalRegionKey: resolvedCanonicalKey, canonicalRegion: activeCanonicalRegion, verdict: pixelLockVerdict })
           : undefined;
         if (activeCanonicalRegion && !canonical) return Object.freeze({ status: 'invalid' as const });
-        const keepScope: VerifiedKeepScope = frameKeep ? Object.freeze({ kind: 'keep-local-frame', receipt: frameKeep, output: frameSize, canonical })
+        const keepScope: VerifiedKeepScope = frameKeep ? Object.freeze({ kind: 'keep-local-frame', receipt: frameKeep, output: frameSize, canonical, localProgram: frameLocalProgram })
           : upscaleKeep ? Object.freeze({ kind: 'keep-local-upscale', receipt: upscaleKeep })
           : canonical ? Object.freeze({ kind: 'canonical-region' as const, ...canonical })
           : verifiedWholePhotoFlag !== null

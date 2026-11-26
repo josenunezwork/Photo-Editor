@@ -343,7 +343,8 @@ describe('worker HTTP LayerProgram contract', () => {
       await controller.start({
         goal: 'Retouch this photo with the specified changes in order.',
         assets: [capture.asset, ...(capture.selectionMask ? [capture.selectionMask] : [])],
-        binding: capture.binding, sourceKey: capture.sourceKey, nativeSourceSize: { width, height },
+        binding: capture.binding, sourceKey: capture.sourceKey,
+        ...(shape === 'patch-only' ? {} : { nativeSourceSize: { width, height } }),
         canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
         areaEdit: masked, areaOrigin: capture.areaOrigin, sharePreviews: true,
         maxImageCostMicros: generative ? 500_000 : 0, maxModelCostMicros: 400_000,

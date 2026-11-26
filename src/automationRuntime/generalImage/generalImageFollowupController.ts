@@ -236,6 +236,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const words = text.trim();
     if (disposed || sourceChanged || uncertain || invalidReceipt || pending || publishing || !original || !words || words.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) return;
     const action = classifyGeneralImageFollowup(words);
+    const continuingAfterKeep = kept;
     const publishedFrame = keptFrameStep();
     if (frameRequiresFreshArea(publishedFrame)) { notice = COPY.frameAreaMoved; emit(); return; }
     if (action.kind === 'undo') { if (kept && isNative(steps[selected - 2])) { notice = COPY.nativeUnavailable; emit(); return; } if (await prepareKept()) { selected = Math.max(0, selected - 1); notice = null; emit(); } return; }
@@ -319,7 +320,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       }
       const baseline = original.assets.find(asset => asset.role === 'source')!;
       // The saved plan can replay against the bound original. A stretched draft cannot be used as that native source.
-      const source = publishedFrame || replanFrame ? baseline
+      const source = continuingAfterKeep || replanFrame ? baseline
         : action.kind === 'retry' ? step?.source ?? retrySource ?? baseline : step ? { ...baseline, ...fullPixels(step) } : baseline;
       sharedAssignmentId = sharedAssignmentId ?? view.assignmentId;
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;

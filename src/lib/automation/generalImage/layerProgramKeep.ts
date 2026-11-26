@@ -26,7 +26,7 @@ export interface IssueLayerProgramFrameKeepInput {
   /** Executed preview-target result from `executeLayerProgram`. */
   readonly execution: LayerProgramExecutionResult;
   /** Target native canvas dimensions (`target.width x target.height` when un-reframed). */
-  readonly nativeSize: Size;
+  readonly nativeSize?: Size;
   /** Optional strictly inward feather radius in native pixels for retained patch steps (default `0`). */
   readonly patchFeatherPx?: number;
 }
@@ -116,7 +116,7 @@ export function issueLayerProgramFrameKeep(input: IssueLayerProgramFrameKeepInpu
   const pixels = Object.freeze(encoded);
   const operationRaster = buildLayerProgramOperationRaster(execution, input.patchFeatherPx ?? 0);
 
-  const requestedSize = execution.reframeFrame?.requestedSize ?? nativeSize;
+  const requestedSize = execution.reframeFrame?.requestedSize ?? nativeSize ?? null;
   const transform = execution.reframeFrame?.transform ?? parseGeneralImageFrameTransform({
     source: { width: sourcePixels.width, height: sourcePixels.height },
     output: { width: pixels.width, height: pixels.height },
@@ -132,7 +132,7 @@ export function issueLayerProgramFrameKeep(input: IssueLayerProgramFrameKeepInpu
     source: sourcePixels,
     pixels,
     transform,
-    requestedSize: Object.freeze({ ...requestedSize }),
+    requestedSize: requestedSize ? Object.freeze({ ...requestedSize }) : null,
     subjectMask: null,
     operationRaster,
   });

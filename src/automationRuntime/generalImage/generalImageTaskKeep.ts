@@ -322,7 +322,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
                   canonicalRegionKey: candidate.canonicalRegionKey ?? input.canonicalRegionKey ?? null,
                   ...(activeWholePhotoFlag !== null ? { wholePhotoScope: activeWholePhotoFlag } : {}),
                 }
-              : frameKeep !== null
+              : frameKeep !== null && (!isLayerProgramKeep || candidate.frame !== undefined)
                 ? {}
                 : activeWholePhotoFlag !== null
                   ? { wholePhotoScope: activeWholePhotoFlag }

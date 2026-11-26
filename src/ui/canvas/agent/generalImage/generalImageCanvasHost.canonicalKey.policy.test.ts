@@ -39,7 +39,9 @@ function collectTsFiles(dir: string, out: string[] = []): string[] {
 
 function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Array) {
   const layerBuffers = new Map<string, { width: number; height: number; offset: { x: number; y: number }; data: Uint8Array }>();
+  const maskBuffers = new Map<string, { width: number; height: number; alpha: Float32Array }>();
   const docWitness = Object.freeze(Object.create(null));
+  const hasLayerResource = (id: string) => id === 'base' || layerBuffers.has(id) || maskBuffers.has(id);
 
   const readRect = (
     doc: { width: number; height: number; layers: readonly Layer[] },
@@ -92,11 +94,9 @@ function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Arra
     captureDocumentResourceWitness: vi.fn(() => docWitness),
     documentResourceWitnessMatches: vi.fn(() => true),
     captureLayerResourceWitness: vi.fn((layerId: string) =>
-      layerId === 'base' || layerBuffers.has(layerId) ? Object.freeze({ layerId }) : null,
+      hasLayerResource(layerId) ? Object.freeze({ layerId }) : null,
     ),
-    layerResourceWitnessMatches: vi.fn((witness: { layerId: string }) =>
-      witness.layerId === 'base' || layerBuffers.has(witness.layerId),
-    ),
+    layerResourceWitnessMatches: vi.fn((witness: { layerId: string }) => hasLayerResource(witness.layerId)),
   };
 
   const bridge: LayerResourceBridge = {
@@ -105,9 +105,30 @@ function createTestHost(docWidth: number, docHeight: number, baseRgba: Uint8Arra
       return true;
     }),
     createMask: vi.fn(),
-    uploadMask: vi.fn(),
+    uploadMask: vi.fn((layerId: string, width: number, height: number, alpha: Float32Array) => {
+      maskBuffers.set(layerId, { width, height, alpha: alpha.slice() });
+    }),
+    captureDrawableTiles: vi.fn((layerId: string, _kind: string, _owner: string,
+      rects: readonly { x: number; y: number; width: number; height: number }[]) => {
+      const mask = maskBuffers.get(layerId);
+      if (!mask) return [];
+      return rects.map(rect => {
+        const glY = mask.height - rect.y - rect.height;
+        const data = new Uint8Array(rect.width * rect.height * 4);
+        for (let y = 0; y < rect.height; y += 1) {
+          for (let x = 0; x < rect.width; x += 1) {
+            const value = Math.round(mask.alpha[(glY + y) * mask.width + rect.x + x]! * 255);
+            const offset = (y * rect.width + x) * 4;
+            data[offset] = data[offset + 1] = data[offset + 2] = value;
+            data[offset + 3] = 255;
+          }
+        }
+        return { ...rect, glY, storage: 'rgba8', role: 'resource-mask', data };
+      });
+    }),
     disposeLayer: vi.fn((layerId) => {
       layerBuffers.delete(layerId);
+      maskBuffers.delete(layerId);
     }),
   } as unknown as LayerResourceBridge;
 
@@ -789,9 +810,18 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
         modelRouting: GENERAL_IMAGE_TEST_POLICY,
         imageService: null,
       }),
-      propose: vi.fn().mockImplementation(async req => {
+      propose: vi.fn<GeneralImageWorkerPort['propose']>(async req => {
         if (req.layerProgram?.mode === 'review') {
           return generalImageTestTurn(req, { kind: 'layer-program-review', findings: [], summary: 'Looks good.' });
+        }
+        if (req.layerProgram?.mode === 'diff') {
+          return generalImageTestTurn(req, {
+            kind: 'layer-program-diff', intent: [], queries: [], removeLayerIds: [],
+            keepReframe: true, reframe: null, upsertPost: [],
+            upsertPre: [{ id: 'l-1', kind: 'adjust', where: { part: 'whole-photo' },
+              node: { type: 'exposure', params: { exposure: 0.8 }, opacity: 1 } }],
+            summary: 'Refine the treatment.',
+          });
         }
         return generalImageTestTurn(req, {
           kind: 'layer-program-plan',
@@ -884,13 +914,15 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     await fu.send('Preserve fine detail');
     const expectedFollowupTaskId = followupController.getSnapshot().taskId;
     expect(expectedFollowupTaskId).toBeTruthy();
+    expect(followupController.getSnapshot().intentRevision).toBe(1);
+    expect(fu.snapshot().count).toBe(2);
     fu.strength(0.5);
     const followupKeep = await followupController.keep('human');
     expect(followupKeep.status).toBe('published');
     expect(createScopeSpy).toHaveBeenCalledTimes(2);
     expect(publishCalls[1]?.wholePhotoScope).toEqual({
       taskId: expectedFollowupTaskId,
-      turnId: 0,
+      turnId: 1,
       grantedBy: 'keep-local-program',
     });
     expect(publishCalls[1]?.localProgramKeep).toMatchObject({
@@ -901,8 +933,8 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
       hasEffectiveMask: false,
       taskId: expectedFollowupTaskId,
       currentTaskId: expectedFollowupTaskId,
-      intentRevision: 0,
-      currentIntentRevision: 0,
+      intentRevision: 1,
+      currentIntentRevision: 1,
     });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
     followupController.dispose();
