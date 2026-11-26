@@ -223,22 +223,34 @@ export function buildReviewPromptPayload(
   const hasControl = attached.some(crop => crop.reason === 'control');
   const armGuidance = arm === 'matched-pairs-control'
     ? hasControl
-      ? 'Compare each matched before/after native crop pair against the layer intent. A control pair showing an unchanged area outside the edit is attached: ignore flaws already visible in before or matching the control crop (mark preExisting/matchesControl true rather than reporting them as edit defects).'
-      : 'Compare each matched before/after native crop pair against the layer intent. Ignore flaws already present in the before image (mark preExisting true rather than reporting them as edit defects).'
+      ? 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. An unchanged control crop outside the edit is attached: pre-existing flaws already visible in before or matching the control crop are NOT edit defects (mark preExisting/matchesControl true or pass).'
+      : 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. Ignore flaws already present identically in before (mark preExisting true or pass).'
     : arm === 'matched-pairs-only'
-      ? 'Compare each matched before/after native crop pair against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.'
+      ? 'Compare the before/after overview and EVERY attached 1:1 native before/after crop pair against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.'
       : 'Inspect the 4-panel native strip alongside the before/after overview against the layer intent. Report pass, fail, or unclear per primitive with a tight 0..10000 box for any defect.';
 
+  const openVisualChecks = (options.checks ?? []).filter(check => !check.deterministic);
+  const checkLines = openVisualChecks.map(
+    check => `- [${check.layerId} / ${check.primitive}] ${check.description}`,
+  );
   const intentLines = intent.map(item => `- [${item.layerId}] ${item.say}`);
   const cropLines = attached.map(crop =>
     `- ${crop.id} (layer=${crop.layerId}, reason=${crop.reason}, box=${crop.normRect.left},${crop.normRect.top},${crop.normRect.right},${crop.normRect.bottom})`,
   );
   const instructions = [
-    'Single-turn visual review (no inspection calls).',
+    'Single-turn visual review (no inspection calls). Be strict on real introduced or missed defects at 1:1, and disciplined against false alarms on clean edits.',
     armGuidance,
-    `Primitives: ${REVIEW_PRIMITIVES.join(', ')}.`,
-    'Set about="where" for mask/placement faults, "what" for surface/colour/seam execution faults, or "intent" for missed requests.',
+    'Primitive rubric (report result="fail" ONLY for a clear visible defect, with a tight 0..10000 box):',
+    '- edit-effect: fail for skipped targets, faint mark/text/shadow ghosts, or unedited pockets inside the target (e.g. unrecolored vent/mesh patches).',
+    '- seam: fail for old-colour halos or fringes along edges or around hardware/locks/handles, jagged/aliased cutout edges, colour spill outside the target, or hard unfeathered tonal/shadow cutoff lines.',
+    '- protected-detail: fail for colour bleed, jagged mask bites, blur, or smearing on untouched hardware, handles, locks, labels, lettering, people, or background.',
+    '- surface: fail for blotchy/smeared inpainting, broken repeating textures, artificial speckles/banding/clipped white highlight streaks, or soft/blurry upscaled detail.',
+    '- composition: fail for visibly off-centre framing, uneven/clipped margins, residual vertical tilt, or broken cutout silhouettes.',
+    '- intent: fail when the visible edit applied the wrong colour/direction/padding or missed a requested clause.',
+    'Calibration discipline: Do NOT invent hypothetical flaws on clean edits—natural shading, original camera grain, pre-existing source imperfections, and requested colour/tone changes are PASS. Conversely, do NOT overlook localized 1:1 defects (2–4 px halos/fringes, faint ghost outlines, jagged handle edges, unrecolored pockets, blurry upscaled features) just because the overview looks acceptable.',
+    'Set about="where" for mask/boundary/halo/spill/placement faults, "what" for ghost/texture/speckle/blur/blending faults, or "intent" for wrong target/colour/direction or missed clauses.',
     ...(intentLines.length > 0 ? ['Layer intent:', ...intentLines] : []),
+    ...(checkLines.length > 0 ? ['Open checks:', ...checkLines] : []),
     ...(cropLines.length > 0 ? ['Attached native crops:', ...cropLines] : []),
   ].join('\n');
 
@@ -422,12 +434,15 @@ export interface PrimitiveCalibrationMetrics {
   readonly precision: number;
   readonly recall: number;
   readonly support: number;
-  /** Optional real-only vs forged-only metrics to enforce D4's >10 pp disagreement reverse rule. */
+  /** Optional real-only vs forged-only metrics to enforce D4's >10 pp negative-disagreement reverse rule. */
   readonly realPrecision?: number;
   readonly realRecall?: number;
   readonly realSupport?: number;
+  readonly realSpecificity?: number;
   readonly forgedPrecision?: number;
   readonly forgedRecall?: number;
+  readonly forgedSupport?: number;
+  readonly forgedSpecificity?: number;
 }
 
 export interface PrimitiveCalibrationTable {
@@ -450,28 +465,28 @@ export const EMPTY_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Object.fre
  */
 export const ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Object.freeze({
   overall: Object.freeze({
-    'edit-effect': Object.freeze({ precision: 8 / 16, recall: 8 / 8, support: 48, realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48 }),
-    seam: Object.freeze({ precision: 15 / 18, recall: 15 / 15, support: 32, realPrecision: 15 / 18, realRecall: 15 / 15, realSupport: 32 }),
-    'protected-detail': Object.freeze({ precision: 56 / 68, recall: 56 / 56, support: 229, realPrecision: 56 / 68, realRecall: 56 / 56, realSupport: 229 }),
-    surface: Object.freeze({ precision: 52 / 55, recall: 52 / 53, support: 61, realPrecision: 52 / 55, realRecall: 52 / 53, realSupport: 61 }),
+    'edit-effect': Object.freeze({ precision: 8 / 16, recall: 8 / 8, support: 48, realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48, realSpecificity: 32 / 40 }),
+    seam: Object.freeze({ precision: 15 / 18, recall: 15 / 15, support: 32, realPrecision: 15 / 18, realRecall: 15 / 15, realSupport: 32, realSpecificity: 14 / 17 }),
+    'protected-detail': Object.freeze({ precision: 56 / 68, recall: 56 / 56, support: 229, realPrecision: 56 / 68, realRecall: 56 / 56, realSupport: 229, realSpecificity: 161 / 173 }),
+    surface: Object.freeze({ precision: 52 / 55, recall: 52 / 53, support: 61, realPrecision: 52 / 55, realRecall: 52 / 53, realSupport: 61, realSpecificity: 5 / 8 }),
   }),
   byLayerKind: Object.freeze({
     'patch-inpaint': Object.freeze({
-      'edit-effect': Object.freeze({ precision: 8 / 16, recall: 8 / 8, support: 48, realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48 }),
-      'protected-detail': Object.freeze({ precision: 39 / 47, recall: 39 / 39, support: 92, realPrecision: 39 / 47, realRecall: 39 / 39, realSupport: 92 }),
-      seam: Object.freeze({ precision: 7 / 10, recall: 7 / 7, support: 24, realPrecision: 7 / 10, realRecall: 7 / 7, realSupport: 24 }),
+      'edit-effect': Object.freeze({ precision: 8 / 16, recall: 8 / 8, support: 48, realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48, realSpecificity: 32 / 40 }),
+      'protected-detail': Object.freeze({ precision: 39 / 47, recall: 39 / 39, support: 92, realPrecision: 39 / 47, realRecall: 39 / 39, realSupport: 92, realSpecificity: 45 / 53 }),
+      seam: Object.freeze({ precision: 7 / 10, recall: 7 / 7, support: 24, realPrecision: 7 / 10, realRecall: 7 / 7, realSupport: 24, realSpecificity: 14 / 17 }),
     }),
     'patch-generative': Object.freeze({
-      'protected-detail': Object.freeze({ precision: 1 / 2, recall: 1 / 1, support: 50, realPrecision: 1 / 2, realRecall: 1 / 1, realSupport: 50 }),
+      'protected-detail': Object.freeze({ precision: 1 / 2, recall: 1 / 1, support: 50, realPrecision: 1 / 2, realRecall: 1 / 1, realSupport: 50, realSpecificity: 48 / 49 }),
       seam: Object.freeze({ precision: 8 / 8, recall: 8 / 8, support: 8, realPrecision: 8 / 8, realRecall: 8 / 8, realSupport: 8 }),
       surface: Object.freeze({ precision: 45 / 45, recall: 45 / 46, support: 46, realPrecision: 45 / 45, realRecall: 45 / 46, realSupport: 46 }),
     }),
     'patch-op': Object.freeze({
-      'protected-detail': Object.freeze({ precision: 10 / 12, recall: 10 / 10, support: 38, realPrecision: 10 / 12, realRecall: 10 / 10, realSupport: 38 }),
-      surface: Object.freeze({ precision: 5 / 8, recall: 5 / 5, support: 13, realPrecision: 5 / 8, realRecall: 5 / 5, realSupport: 13 }),
+      'protected-detail': Object.freeze({ precision: 10 / 12, recall: 10 / 10, support: 38, realPrecision: 10 / 12, realRecall: 10 / 10, realSupport: 38, realSpecificity: 26 / 28 }),
+      surface: Object.freeze({ precision: 5 / 8, recall: 5 / 5, support: 13, realPrecision: 5 / 8, realRecall: 5 / 5, realSupport: 13, realSpecificity: 5 / 8 }),
     }),
     'reframe-frame': Object.freeze({
-      'protected-detail': Object.freeze({ precision: 6 / 7, recall: 6 / 6, support: 48, realPrecision: 6 / 7, realRecall: 6 / 6, realSupport: 48 }),
+      'protected-detail': Object.freeze({ precision: 6 / 7, recall: 6 / 6, support: 48, realPrecision: 6 / 7, realRecall: 6 / 6, realSupport: 48, realSpecificity: 41 / 42 }),
     }),
     'reframe-upscale': Object.freeze({
       surface: Object.freeze({ precision: 2 / 2, recall: 2 / 2, support: 2, realPrecision: 2 / 2, realRecall: 2 / 2, realSupport: 2 }),
@@ -481,10 +496,142 @@ export const ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTabl
 });
 
 /**
- * KT0 found forged executor ranking diverged from real consensus replay, so D4 gating defaults to real consensus labels
- * whenever real metrics are supplied alongside forged metrics.
+ * Dual-bar D4 calibration table combining the 169-case Truth Factory forged calibration
+ * (matched-pairs-control arm, real DEV shop photos, graded mild/moderate/severe defects)
+ * with the saved two-family DEV consensus archive (217 unique drafts, 1,578 Sol + Gemini votes).
+ *
+ * Cells clearing BOTH the D4 forged bars AND saved two-family consensus agreement (gating):
+ * - `surface × patch-generative` (forged 100%/100% n=9; real 100%/97.8% n=46)
+ * - `protected-detail × patch-op` (forged 100%/100% n=13; real 83.3%/100% n=38, overall neg gap 6.9 pp)
+ * - `protected-detail × patch-inpaint` (forged 100%/100% n=16; real 83.0%/100% n=92, overall neg gap 6.9 pp)
+ *
+ * All other cells remain fail-closed advisory until real consensus confirms them within D4 bars.
  */
-export const KT0_REAL_ONLY_GATING = true;
+export const CALIBRATED_PRIMITIVE_CALIBRATION: PrimitiveCalibrationTable = Object.freeze({
+  overall: Object.freeze({
+    'edit-effect': Object.freeze({
+      precision: 14 / 15, recall: 14 / 15, support: 54,
+      forgedPrecision: 14 / 15, forgedRecall: 14 / 15, forgedSupport: 54, forgedSpecificity: 38 / 39,
+      realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48, realSpecificity: 32 / 40,
+    }),
+    seam: Object.freeze({
+      precision: 29 / 29, recall: 29 / 30, support: 76,
+      forgedPrecision: 29 / 29, forgedRecall: 29 / 30, forgedSupport: 76, forgedSpecificity: 46 / 46,
+      realPrecision: 15 / 18, realRecall: 15 / 15, realSupport: 32, realSpecificity: 14 / 17,
+    }),
+    'protected-detail': Object.freeze({
+      precision: 21 / 21, recall: 21 / 21, support: 65,
+      forgedPrecision: 21 / 21, forgedRecall: 21 / 21, forgedSupport: 65, forgedSpecificity: 44 / 44,
+      realPrecision: 56 / 68, realRecall: 56 / 56, realSupport: 229, realSpecificity: 161 / 173,
+    }),
+    surface: Object.freeze({
+      precision: 18 / 18, recall: 18 / 18, support: 62,
+      forgedPrecision: 18 / 18, forgedRecall: 18 / 18, forgedSupport: 62, forgedSpecificity: 44 / 44,
+      realPrecision: 52 / 55, realRecall: 52 / 53, realSupport: 61, realSpecificity: 5 / 8,
+    }),
+    composition: Object.freeze({
+      precision: 9 / 10, recall: 9 / 9, support: 23,
+      forgedPrecision: 9 / 10, forgedRecall: 9 / 9, forgedSupport: 23, forgedSpecificity: 13 / 14,
+    }),
+    intent: Object.freeze({
+      precision: 15 / 15, recall: 15 / 18, support: 76,
+      forgedPrecision: 15 / 15, forgedRecall: 15 / 18, forgedSupport: 76, forgedSpecificity: 58 / 58,
+    }),
+  }),
+  byLayerKind: Object.freeze({
+    adjust: Object.freeze({
+      'edit-effect': Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+      'protected-detail': Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+      surface: Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+      intent: Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+    }),
+    'patch-fill': Object.freeze({
+      seam: Object.freeze({ precision: 1, recall: 1, support: 12, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 12, forgedSpecificity: 1 }),
+      'protected-detail': Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+      intent: Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+    }),
+    'patch-generative': Object.freeze({
+      'edit-effect': Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+      seam: Object.freeze({
+        precision: 1, recall: 1, support: 9,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1,
+        realPrecision: 8 / 8, realRecall: 8 / 8, realSupport: 8,
+      }),
+      'protected-detail': Object.freeze({
+        precision: 1, recall: 1, support: 9,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1,
+        realPrecision: 1 / 2, realRecall: 1 / 1, realSupport: 50, realSpecificity: 48 / 49,
+      }),
+      surface: Object.freeze({
+        precision: 1, recall: 1, support: 9,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1,
+        realPrecision: 45 / 45, realRecall: 45 / 46, realSupport: 46,
+      }),
+      intent: Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+    }),
+    'patch-inpaint': Object.freeze({
+      'edit-effect': Object.freeze({
+        precision: 1, recall: 1, support: 16,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 16, forgedSpecificity: 1,
+        realPrecision: 8 / 16, realRecall: 8 / 8, realSupport: 48, realSpecificity: 32 / 40,
+      }),
+      seam: Object.freeze({
+        precision: 1, recall: 1, support: 19,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 19, forgedSpecificity: 1,
+        realPrecision: 7 / 10, realRecall: 7 / 7, realSupport: 24, realSpecificity: 14 / 17,
+      }),
+      'protected-detail': Object.freeze({
+        precision: 1, recall: 1, support: 16,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 16, forgedSpecificity: 1,
+        realPrecision: 39 / 47, realRecall: 39 / 39, realSupport: 92, realSpecificity: 45 / 53,
+      }),
+      surface: Object.freeze({ precision: 1, recall: 1, support: 16, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 16, forgedSpecificity: 1 }),
+      intent: Object.freeze({ precision: 1, recall: 1, support: 13, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 13, forgedSpecificity: 1 }),
+    }),
+    'patch-op': Object.freeze({
+      'edit-effect': Object.freeze({ precision: 1, recall: 2 / 3, support: 13, forgedPrecision: 1, forgedRecall: 2 / 3, forgedSupport: 13, forgedSpecificity: 1 }),
+      seam: Object.freeze({ precision: 1, recall: 1, support: 16, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 16, forgedSpecificity: 1 }),
+      'protected-detail': Object.freeze({
+        precision: 1, recall: 1, support: 13,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 13, forgedSpecificity: 1,
+        realPrecision: 10 / 12, realRecall: 10 / 10, realSupport: 38, realSpecificity: 26 / 28,
+      }),
+      surface: Object.freeze({
+        precision: 1, recall: 1, support: 13,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 13, forgedSpecificity: 1,
+        realPrecision: 5 / 8, realRecall: 5 / 5, realSupport: 13, realSpecificity: 5 / 8,
+      }),
+      intent: Object.freeze({ precision: 1, recall: 1, support: 13, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 13, forgedSpecificity: 1 }),
+    }),
+    'reframe-frame': Object.freeze({
+      seam: Object.freeze({ precision: 1, recall: 5 / 6, support: 15, forgedPrecision: 1, forgedRecall: 5 / 6, forgedSupport: 15, forgedSpecificity: 1 }),
+      'protected-detail': Object.freeze({
+        precision: 6 / 7, recall: 6 / 6, support: 48,
+        realPrecision: 6 / 7, realRecall: 6 / 6, realSupport: 48, realSpecificity: 41 / 42,
+      }),
+      composition: Object.freeze({ precision: 6 / 7, recall: 1, support: 15, forgedPrecision: 6 / 7, forgedRecall: 1, forgedSupport: 15, forgedSpecificity: 8 / 9 }),
+    }),
+    'reframe-straighten': Object.freeze({
+      composition: Object.freeze({ precision: 1, recall: 1, support: 8, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 8, forgedSpecificity: 1 }),
+    }),
+    'reframe-upscale': Object.freeze({
+      'protected-detail': Object.freeze({ precision: 1, recall: 1, support: 9, forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1 }),
+      surface: Object.freeze({
+        precision: 1, recall: 1, support: 9,
+        forgedPrecision: 1, forgedRecall: 1, forgedSupport: 9, forgedSpecificity: 1,
+        realPrecision: 2 / 2, realRecall: 2 / 2, realSupport: 2,
+      }),
+    }),
+  }),
+  cleanCoverageRate: 27 / 33,
+});
+
+/**
+ * Dual-bar D4 gating is now the default: cells with both forged and saved two-family consensus metrics
+ * must clear the D4 forged bars and agree with saved consensus within `D4_FORGED_REAL_MAX_GAP` (10 pp),
+ * falling back to real consensus only when forged and real negatives disagree by more than 10 pp.
+ */
+export const KT0_REAL_ONLY_GATING = false;
 
 export interface PrimitiveGatingDecision {
   readonly gating: boolean;
@@ -492,51 +639,135 @@ export interface PrimitiveGatingDecision {
   readonly reason: string;
 }
 
-function effectiveMetrics(
+interface BarEvaluation {
+  readonly passed: boolean;
+  readonly usedRealOnly: boolean;
+  readonly reason: string;
+}
+
+function evaluateD4Bar(
   metrics: PrimitiveCalibrationMetrics,
-  preferRealOnly = KT0_REAL_ONLY_GATING,
-): Readonly<{
-  precision: number;
-  recall: number;
-  support: number;
-  usedRealOnly: boolean;
-}> {
-  if (preferRealOnly && metrics.realPrecision !== undefined && metrics.realRecall !== undefined) {
-    return {
-      precision: metrics.realPrecision,
-      recall: metrics.realRecall,
-      support: metrics.realSupport ?? metrics.support,
-      usedRealOnly: true,
-    };
-  }
-  const hasGapCheck = metrics.realPrecision !== undefined
-    && metrics.realRecall !== undefined
-    && metrics.forgedPrecision !== undefined
-    && metrics.forgedRecall !== undefined;
-  if (hasGapCheck) {
-    const precisionGap = Math.abs(metrics.forgedPrecision! - metrics.realPrecision!);
-    const recallGap = Math.abs(metrics.forgedRecall! - metrics.realRecall!);
-    if (precisionGap > D4_FORGED_REAL_MAX_GAP || recallGap > D4_FORGED_REAL_MAX_GAP) {
+  minSupport: number,
+  bar: number,
+  label: string,
+  requireRealKindBar = false,
+): BarEvaluation {
+  const hasForged = metrics.forgedPrecision !== undefined && metrics.forgedRecall !== undefined;
+  const hasReal = metrics.realPrecision !== undefined && metrics.realRecall !== undefined;
+
+  if (hasForged) {
+    const forgedSupport = metrics.forgedSupport ?? metrics.support;
+    if (forgedSupport < minSupport) {
       return {
-        precision: metrics.realPrecision!,
-        recall: metrics.realRecall!,
-        support: metrics.realSupport ?? metrics.support,
-        usedRealOnly: true,
+        passed: false,
+        usedRealOnly: false,
+        reason: `${label} forged support (${forgedSupport}) is below ${minSupport}.`,
       };
     }
+    if (metrics.forgedPrecision! < bar || metrics.forgedRecall! < bar) {
+      return {
+        passed: false,
+        usedRealOnly: false,
+        reason: `${label} forged P=${(metrics.forgedPrecision! * 100).toFixed(1)}% R=${(metrics.forgedRecall! * 100).toFixed(1)}% is below ${Math.round(bar * 100)}%.`,
+      };
+    }
+    if (!hasReal) {
+      return {
+        passed: false,
+        usedRealOnly: false,
+        reason: `${label} has no saved two-family consensus metrics to confirm forged calibration.`,
+      };
+    }
+    const realSupport = metrics.realSupport ?? metrics.support;
+    if (realSupport < minSupport) {
+      return {
+        passed: false,
+        usedRealOnly: true,
+        reason: `${label} saved two-family consensus support (${realSupport}) is below ${minSupport}.`,
+      };
+    }
+    // D4 compares forged and real negatives (specificity = TN / (TN + FP)) when available, falling back to precision.
+    const negGap = metrics.forgedSpecificity !== undefined && metrics.realSpecificity !== undefined
+      ? Math.abs(metrics.forgedSpecificity - metrics.realSpecificity)
+      : Math.abs(metrics.forgedPrecision! - metrics.realPrecision!);
+    const recallGap = Math.abs(metrics.forgedRecall! - metrics.realRecall!);
+    if (negGap > D4_FORGED_REAL_MAX_GAP || recallGap > D4_FORGED_REAL_MAX_GAP) {
+      if (metrics.realPrecision! < bar || metrics.realRecall! < bar) {
+        return {
+          passed: false,
+          usedRealOnly: true,
+          reason: `${label} forged/real disagreement exceeds 10 pp and real P=${(metrics.realPrecision! * 100).toFixed(1)}% R=${(metrics.realRecall! * 100).toFixed(1)}% is below ${Math.round(bar * 100)}%.`,
+        };
+      }
+      return {
+        passed: true,
+        usedRealOnly: true,
+        reason: `${label} cleared real two-family consensus bar under D4 >10 pp reverse rule.`,
+      };
+    }
+    if (requireRealKindBar && (metrics.realPrecision! < bar || metrics.realRecall! < bar)) {
+      return {
+        passed: false,
+        usedRealOnly: true,
+        reason: `${label} real consensus P=${(metrics.realPrecision! * 100).toFixed(1)}% R=${(metrics.realRecall! * 100).toFixed(1)}% is below ${Math.round(bar * 100)}%.`,
+      };
+    }
+    return {
+      passed: true,
+      usedRealOnly: false,
+      reason: `${label} cleared forged bar and agreed with saved two-family consensus.`,
+    };
+  }
+
+  if (hasReal) {
+    const realSupport = metrics.realSupport ?? metrics.support;
+    if (realSupport < minSupport) {
+      return {
+        passed: false,
+        usedRealOnly: true,
+        reason: `${label} real support (${realSupport}) is below ${minSupport}.`,
+      };
+    }
+    if (metrics.realPrecision! < bar || metrics.realRecall! < bar) {
+      return {
+        passed: false,
+        usedRealOnly: true,
+        reason: `${label} real P=${(metrics.realPrecision! * 100).toFixed(1)}% R=${(metrics.realRecall! * 100).toFixed(1)}% is below ${Math.round(bar * 100)}%.`,
+      };
+    }
+    return {
+      passed: true,
+      usedRealOnly: true,
+      reason: `${label} cleared real two-family consensus bar.`,
+    };
+  }
+
+  if (metrics.support < minSupport) {
+    return {
+      passed: false,
+      usedRealOnly: false,
+      reason: `${label} support (${metrics.support}) is below ${minSupport}.`,
+    };
+  }
+  if (metrics.precision < bar || metrics.recall < bar) {
+    return {
+      passed: false,
+      usedRealOnly: false,
+      reason: `${label} P=${(metrics.precision * 100).toFixed(1)}% R=${(metrics.recall * 100).toFixed(1)}% is below ${Math.round(bar * 100)}%.`,
+    };
   }
   return {
-    precision: metrics.precision,
-    recall: metrics.recall,
-    support: metrics.support,
+    passed: true,
     usedRealOnly: false,
+    reason: `${label} cleared D4 bar.`,
   };
 }
 
 /**
  * Evaluates D4 gating eligibility for one `(primitive, layerKind)` pair:
  * requires >= 85% precision and recall overall AND >= 75% precision and recall for that layer kind.
- * If forged and real negatives disagree by > 10 points, gates on real labels only.
+ * When forged calibration metrics are supplied, requires both forged D4 bars AND agreement with the
+ * saved two-family consensus drafts (falling back to real consensus only when gap > 10 pp).
  */
 export function isPrimitiveGatingForKind(
   primitive: Primitive,
@@ -547,19 +778,12 @@ export function isPrimitiveGatingForKind(
   if (!overallRaw) {
     return Object.freeze({ gating: false, usedRealOnly: false, reason: `Primitive ${primitive} has no overall calibration.` });
   }
-  const overall = effectiveMetrics(overallRaw);
-  if (overall.support < D4_MIN_OVERALL_SUPPORT) {
+  const overall = evaluateD4Bar(overallRaw, D4_MIN_OVERALL_SUPPORT, D4_OVERALL_BAR, `Primitive ${primitive} overall`, false);
+  if (!overall.passed) {
     return Object.freeze({
       gating: false,
       usedRealOnly: overall.usedRealOnly,
-      reason: `Primitive ${primitive} support (${overall.support}) is below ${D4_MIN_OVERALL_SUPPORT}.`,
-    });
-  }
-  if (overall.precision < D4_OVERALL_BAR || overall.recall < D4_OVERALL_BAR) {
-    return Object.freeze({
-      gating: false,
-      usedRealOnly: overall.usedRealOnly,
-      reason: `Primitive ${primitive} overall P=${(overall.precision * 100).toFixed(1)}% R=${(overall.recall * 100).toFixed(1)}% is below 85%.`,
+      reason: overall.reason,
     });
   }
 
@@ -571,20 +795,23 @@ export function isPrimitiveGatingForKind(
       reason: `Primitive ${primitive} has no calibration for layer kind ${layerKind}.`,
     });
   }
-  const kind = effectiveMetrics(kindRaw);
-  const usedRealOnly = overall.usedRealOnly || kind.usedRealOnly;
-  if (kind.support < D4_MIN_KIND_SUPPORT) {
+  const kind = evaluateD4Bar(kindRaw, D4_MIN_KIND_SUPPORT, D4_LAYER_KIND_BAR, `Layer kind ${layerKind}/${primitive}`, true);
+  // Fail-closed: if overall used forged calibration, require forged measurement for the layerKind too.
+  const overallHasForged = overallRaw.forgedPrecision !== undefined && overallRaw.forgedRecall !== undefined;
+  const kindHasForged = kindRaw.forgedPrecision !== undefined && kindRaw.forgedRecall !== undefined;
+  if (overallHasForged && !kindHasForged) {
     return Object.freeze({
       gating: false,
-      usedRealOnly,
-      reason: `Layer kind ${layerKind}/${primitive} support (${kind.support}) is below ${D4_MIN_KIND_SUPPORT}.`,
+      usedRealOnly: true,
+      reason: `Layer kind ${layerKind}/${primitive} has no forged calibration support.`,
     });
   }
-  if (kind.precision < D4_LAYER_KIND_BAR || kind.recall < D4_LAYER_KIND_BAR) {
+  const usedRealOnly = overall.usedRealOnly || kind.usedRealOnly;
+  if (!kind.passed) {
     return Object.freeze({
       gating: false,
       usedRealOnly,
-      reason: `Layer kind ${layerKind}/${primitive} P=${(kind.precision * 100).toFixed(1)}% R=${(kind.recall * 100).toFixed(1)}% is below 75%.`,
+      reason: kind.reason,
     });
   }
 

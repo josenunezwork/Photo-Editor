@@ -313,6 +313,136 @@ function drawTextCentered(
   }
 }
 
+/** Border-flood-fill fallback product matte when `readLocalPhotoFrameFacts` returns null on a studio photo. */
+function deriveBorderFloodProductMatte(photo: Raster): { readonly product: Uint8Array | null; readonly backdropRgb: Rgb } {
+  const { width, height, data } = photo;
+  const samples: Rgb[] = [];
+  const stepX = Math.max(1, Math.floor(width / 24));
+  const stepY = Math.max(1, Math.floor(height / 24));
+  for (let x = 0; x < width; x += stepX) {
+    const t = x * 4;
+    const b = ((height - 1) * width + x) * 4;
+    samples.push([data[t]!, data[t + 1]!, data[t + 2]!], [data[b]!, data[b + 1]!, data[b + 2]!]);
+  }
+  for (let y = 0; y < height; y += stepY) {
+    const l = (y * width) * 4;
+    const r = (y * width + width - 1) * 4;
+    samples.push([data[l]!, data[l + 1]!, data[l + 2]!], [data[r]!, data[r + 1]!, data[r + 2]!]);
+  }
+  const med = (ch: 0 | 1 | 2) => {
+    const vals = samples.map(s => s[ch]).sort((a, b) => a - b);
+    return vals[Math.floor(vals.length / 2)] ?? 255;
+  };
+  const backdropRgb: Rgb = [med(0), med(1), med(2)];
+  const n = width * height;
+  const bg = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let head = 0;
+  let tail = 0;
+  const tol = 28;
+  const isBgPixel = (idx: number) => {
+    const o = idx * 4;
+    return Math.abs(data[o]! - backdropRgb[0]) <= tol
+      && Math.abs(data[o + 1]! - backdropRgb[1]) <= tol
+      && Math.abs(data[o + 2]! - backdropRgb[2]) <= tol;
+  };
+  const trySeed = (idx: number) => {
+    if (!bg[idx] && isBgPixel(idx)) {
+      bg[idx] = 1;
+      queue[tail++] = idx;
+    }
+  };
+  for (let x = 0; x < width; x += 1) {
+    trySeed(x);
+    trySeed((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y += 1) {
+    trySeed(y * width);
+    trySeed(y * width + width - 1);
+  }
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const x = cur % width;
+    const y = (cur - x) / width;
+    if (x > 0) trySeed(cur - 1);
+    if (x + 1 < width) trySeed(cur + 1);
+    if (y > 0) trySeed(cur - width);
+    if (y + 1 < height) trySeed(cur + width);
+  }
+  const product = new Uint8Array(n);
+  let fgCount = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (!bg[i]) {
+      product[i] = 255;
+      fgCount += 1;
+    }
+  }
+  const frac = fgCount / Math.max(1, n);
+  if (frac < 0.02 || frac > 0.94) return { product: null, backdropRgb };
+  return { product, backdropRgb };
+}
+
+function frameProductWithExactMargins(
+  photo: Raster,
+  product: Uint8Array,
+  targetSize: Readonly<{ width: number; height: number }>,
+  margin: number,
+  backdropRgb: Rgb,
+): Raster {
+  const cleaned = stripDetachedMarginBadges(product, photo.width, photo.height);
+  const box = wholeProductBounds(cleaned, { width: photo.width, height: photo.height });
+  if (!box || box.width < 16 || box.height < 16) return photo;
+  const outW = targetSize.width;
+  const outH = targetSize.height;
+  const availW = Math.max(16, Math.round(outW * (1 - 2 * margin)));
+  const availH = Math.max(16, Math.round(outH * (1 - 2 * margin)));
+  const scale = Math.min(availW / box.width, availH / box.height);
+  const dstW = Math.max(16, Math.round(box.width * scale));
+  const dstH = Math.max(16, Math.round(box.height * scale));
+  const dstX = Math.round((outW - dstW) / 2);
+  const dstY = Math.round((outH - dstH) / 2);
+
+  const out = new Uint8Array(outW * outH * 4);
+  for (let i = 0; i < outW * outH; i += 1) {
+    const o = i * 4;
+    out[o] = backdropRgb[0];
+    out[o + 1] = backdropRgb[1];
+    out[o + 2] = backdropRgb[2];
+    out[o + 3] = 255;
+  }
+  for (let dy = 0; dy < dstH; dy += 1) {
+    const sy = Math.max(0, Math.min(photo.height - 1, box.y + (dy + 0.5) / scale - 0.5));
+    const y0 = Math.floor(sy);
+    const y1 = Math.min(photo.height - 1, y0 + 1);
+    const fy = sy - y0;
+    for (let dx = 0; dx < dstW; dx += 1) {
+      const sx = Math.max(0, Math.min(photo.width - 1, box.x + (dx + 0.5) / scale - 0.5));
+      const x0 = Math.floor(sx);
+      const x1 = Math.min(photo.width - 1, x0 + 1);
+      const fx = sx - x0;
+      const o00 = (y0 * photo.width + x0) * 4;
+      const o10 = (y0 * photo.width + x1) * 4;
+      const o01 = (y1 * photo.width + x0) * 4;
+      const o11 = (y1 * photo.width + x1) * 4;
+      const w00 = (1 - fx) * (1 - fy);
+      const w10 = fx * (1 - fy);
+      const w01 = (1 - fx) * fy;
+      const w11 = fx * fy;
+      const dst = ((dstY + dy) * outW + (dstX + dx)) * 4;
+      for (let c = 0; c < 3; c += 1) {
+        out[dst + c] = clampByte(
+          photo.data[o00 + c]! * w00
+          + photo.data[o10 + c]! * w10
+          + photo.data[o01 + c]! * w01
+          + photo.data[o11 + c]! * w11,
+        );
+      }
+      out[dst + 3] = 255;
+    }
+  }
+  return { width: outW, height: outH, data: out };
+}
+
 function deriveSubjectAndShadow(photo: Raster): {
   readonly product: Uint8Array | null;
   readonly castShadow: Uint8Array | null;
@@ -320,7 +450,10 @@ function deriveSubjectAndShadow(photo: Raster): {
 } {
   const facts = readLocalPhotoFrameFacts(photo);
   const backdropRgb: Rgb = [255, 255, 255];
-  if (!facts) return { product: null, castShadow: null, backdropRgb };
+  if (!facts) {
+    const fb = deriveBorderFloodProductMatte(photo);
+    return { product: fb.product, castShadow: null, backdropRgb: fb.backdropRgb };
+  }
   const sweep = !facts.sourceAlphaCutout && !facts.refractiveTrimap ? estimateStudioSweepField(facts.working) : null;
   const bRgb = sweep?.borderRgb ?? backdropRgb;
   const primary = facts.workingAlpha && framingProductMatte(facts.workingAlpha, facts.working, !facts.sourceAlphaCutout && !facts.refractiveTrimap);
@@ -334,7 +467,97 @@ function deriveSubjectAndShadow(photo: Raster): {
   );
   const product = separated ? toNative(separated.alpha) : primary ? toNative(primary) : facts.matte;
   const castShadow = separated ? toNative(separated.castShadow) : null;
+  if (!product) {
+    const fb = deriveBorderFloodProductMatte(photo);
+    return { product: fb.product, castShadow, backdropRgb: fb.backdropRgb };
+  }
   return { product, castShadow, backdropRgb: bRgb };
+}
+
+/**
+ * Removes small detached margin/corner components (such as brand logo pills or top headers) from a
+ * foreground matte so body-edit recipes (`recolor-variant`, `masked-tone`) never mutate corner logos.
+ */
+function stripDetachedMarginBadges(alpha: Uint8Array, width: number, height: number): Uint8Array {
+  const n = width * height;
+  const labels = new Int32Array(n);
+  const areas: number[] = [];
+  const bboxes: { minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  const queue = new Int32Array(n);
+  let nextLabel = 0;
+
+  for (let i = 0; i < n; i += 1) {
+    if (alpha[i]! < 128 || labels[i]! !== 0) continue;
+    nextLabel += 1;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = i;
+    labels[i] = nextLabel;
+    let minX = i % width;
+    let maxX = minX;
+    let minY = (i - minX) / width;
+    let maxY = minY;
+    while (head < tail) {
+      const cur = queue[head++]!;
+      const x = cur % width;
+      const y = (cur - x) / width;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (x > 0) {
+        const nb = cur - 1;
+        if (alpha[nb]! >= 128 && labels[nb]! === 0) { labels[nb] = nextLabel; queue[tail++] = nb; }
+      }
+      if (x + 1 < width) {
+        const nb = cur + 1;
+        if (alpha[nb]! >= 128 && labels[nb]! === 0) { labels[nb] = nextLabel; queue[tail++] = nb; }
+      }
+      if (y > 0) {
+        const nb = cur - width;
+        if (alpha[nb]! >= 128 && labels[nb]! === 0) { labels[nb] = nextLabel; queue[tail++] = nb; }
+      }
+      if (y + 1 < height) {
+        const nb = cur + width;
+        if (alpha[nb]! >= 128 && labels[nb]! === 0) { labels[nb] = nextLabel; queue[tail++] = nb; }
+      }
+    }
+    areas.push(tail);
+    bboxes.push({ minX, minY, maxX, maxY });
+  }
+
+  if (nextLabel <= 1) return alpha;
+  let maxArea = 0;
+  for (const area of areas) if (area > maxArea) maxArea = area;
+  const droppedBoxes: { minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  for (let lbl = 1; lbl <= nextLabel; lbl += 1) {
+    const area = areas[lbl - 1]!;
+    if (area >= maxArea * 0.12) continue;
+    const box = bboxes[lbl - 1]!;
+    const inMarginStrip =
+      box.maxY < height * 0.18
+      || box.minY > height * 0.82
+      || box.maxX < width * 0.18
+      || box.minX > width * 0.82;
+    if (inMarginStrip) droppedBoxes.push(box);
+  }
+  if (droppedBoxes.length === 0) return alpha;
+
+  const out = alpha.slice();
+  const pad = 4;
+  for (const box of droppedBoxes) {
+    const x0 = Math.max(0, box.minX - pad);
+    const y0 = Math.max(0, box.minY - pad);
+    const x1 = Math.min(width - 1, box.maxX + pad);
+    const y1 = Math.min(height - 1, box.maxY + pad);
+    for (let y = y0; y <= y1; y += 1) {
+      const row = y * width;
+      for (let x = x0; x <= x1; x += 1) {
+        out[row + x] = 0;
+      }
+    }
+  }
+  return out;
 }
 
 /** Isolates painted chromatic/body pixels inside a product matte while keeping neutral metal hardware & white holes protected. */
@@ -395,11 +618,17 @@ function derivePaintedSurfaceAndProtect(photo: Raster, product: Uint8Array): {
       bs.push(b);
     }
   }
+  const cleanedPainted = stripDetachedMarginBadges(painted, width, height);
+  for (let i = 0; i < n; i += 1) {
+    if (painted[i]! > 0 && cleanedPainted[i]! === 0) {
+      protect[i] = 255;
+    }
+  }
   rs.sort((a, b) => a - b);
   gs.sort((a, b) => a - b);
   bs.sort((a, b) => a - b);
   const mid = (arr: readonly number[]) => (arr.length ? arr[Math.floor(arr.length / 2)]! : 128);
-  return { painted, protect, medianRgb: [mid(rs), mid(gs), mid(bs)] };
+  return { painted: cleanedPainted, protect, medianRgb: [mid(rs), mid(gs), mid(bs)] };
 }
 
 /** Shifts painted pixels to a synthetic source swatch in linear light while preserving real lighting ratios. */
@@ -877,7 +1106,8 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
     }
 
     case 'recolor-variant': {
-      const matte = product ?? new Uint8Array(width * height).fill(255);
+      const rawMatte = product ?? new Uint8Array(width * height).fill(255);
+      const matte = product ? stripDetachedMarginBadges(rawMatte, width, height) : rawMatte;
       const { painted, protect, medianRgb } = derivePaintedSurfaceAndProtect(photo, matte);
       const choices = RECOLOR_SWATCHES.filter(s => colorDistance(s.rgb, medianRgb) >= 55);
       const sourceSwatch = (recipe.params.sourceSwatch as Rgb | undefined)
@@ -895,26 +1125,31 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
 
     case 'framing':
     case 'corner-badge-framing': {
-      const facts = readLocalPhotoFrameFacts(photo);
       const targetSize = (recipe.params.size as { readonly width: number; readonly height: number } | undefined)
         ?? { width, height };
       const margin = (recipe.params.margin as number | undefined) ?? 0.08;
-      let cleanFramed = photo;
-      if (facts) {
-        const framed = executeLocalPhotoFrame(
-          { frame: true, square: targetSize.width === targetSize.height, ratio: null, size: targetSize, margin, marginPixels: null, background: null },
-          photo,
-          { width, height },
-          facts,
-        );
-        if (framed) {
-          cleanFramed = { width: framed.frame.transform.output.width, height: framed.frame.transform.output.height, data: framed.rgba };
+      // Frame cleanly around the detached-badge-free product matte so 8% margins are always exact and pre-existing corner logos are excluded.
+      let cleanFramed = product
+        ? frameProductWithExactMargins(photo, product, targetSize, margin, backdropRgb)
+        : photo;
+      if (cleanFramed === photo) {
+        const facts = readLocalPhotoFrameFacts(photo);
+        if (facts) {
+          const framed = executeLocalPhotoFrame(
+            { frame: true, square: targetSize.width === targetSize.height, ratio: null, size: targetSize, margin, marginPixels: null, background: null },
+            photo,
+            { width, height },
+            facts,
+          );
+          if (framed) {
+            cleanFramed = { width: framed.frame.transform.output.width, height: framed.frame.transform.output.height, data: framed.rgba };
+          }
         }
       }
       truth = cleanFramed;
       // Shift source off-centre strictly inside the available margin so the product is never clipped off-canvas.
-      const framedFacts = readLocalPhotoFrameFacts(cleanFramed);
-      const framedBox = framedFacts?.matte ? wholeProductBounds(framedFacts.matte, { width: cleanFramed.width, height: cleanFramed.height }) : null;
+      const framedSubject = deriveSubjectAndShadow(cleanFramed).product;
+      const framedBox = framedSubject ? wholeProductBounds(framedSubject, { width: cleanFramed.width, height: cleanFramed.height }) : null;
       const clearance = 6;
       const maxLeft = framedBox ? Math.max(0, framedBox.x - clearance) : Math.round(cleanFramed.width * 0.04);
       const maxRight = framedBox ? Math.max(0, cleanFramed.width - (framedBox.x + framedBox.width) - clearance) : Math.round(cleanFramed.width * 0.04);
@@ -925,8 +1160,8 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
       const shiftX = rng() < 0.5 ? -Math.min(wantX, maxLeft) : Math.min(wantX, maxRight);
       const shiftY = rng() < 0.5 ? -Math.min(wantY, maxUp) : Math.min(wantY, maxDown);
       source = shiftPadCanvas(cleanFramed, shiftX, shiftY, backdropRgb, cleanFramed.width, cleanFramed.height);
-      const srcFacts = readLocalPhotoFrameFacts(source);
-      editMask = srcFacts?.matte ? srcFacts.matte.slice() : new Uint8Array(source.width * source.height).fill(255);
+      const srcSubject = deriveSubjectAndShadow(source).product;
+      editMask = srcSubject ? srcSubject.slice() : new Uint8Array(source.width * source.height).fill(255);
       protectMask = null;
       if (recipe.family === 'corner-badge-framing') {
         const corner = 'bottom-right';
@@ -992,7 +1227,13 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
     }
 
     case 'masked-tone': {
-      const matte = product ?? new Uint8Array(width * height).fill(255);
+      const rawMatte = product ?? new Uint8Array(width * height).fill(255);
+      const effRaw = new Uint8Array(width * height);
+      for (let i = 0; i < width * height; i += 1) {
+        const shadow = castShadow ? castShadow[i]! : 0;
+        effRaw[i] = Math.max(0, rawMatte[i]! - shadow);
+      }
+      const effMask = stripDetachedMarginBadges(effRaw, width, height);
       const ev = (recipe.params.exposureMilliEv as number | undefined) ?? -650;
       const shifted = applyOperationsPreviewRgba(photo.data, width, height, [{ kind: 'exposure', exposureMilliEv: ev }]);
       const srcData = photo.data.slice();
@@ -1001,8 +1242,7 @@ export function forge(photo: Raster, recipe: ForgeRecipe): ForgedCase {
       let truthLumaSum = 0;
       let truthCount = 0;
       for (let i = 0; i < width * height; i++) {
-        const shadow = castShadow ? castShadow[i]! : 0;
-        const eff = Math.max(0, matte[i]! - shadow);
+        const eff = effMask[i]!;
         editMask[i] = eff;
         protectMask[i] = eff === 0 ? 255 : 0;
         if (eff === 0) continue;

@@ -1,6 +1,8 @@
 import type {
   Attempt,
+  CandidateLabel,
   CannotMeet,
+  DetailTransferMode,
   Doubt,
   DoubtSuggestedFix,
   HostStep,
@@ -17,6 +19,32 @@ import type {
 import type { GeneralImageLayerProgramDiffReply } from './layerProgramContract';
 
 import { NORM_RECT_GRID, REFRAME_LAYER_ID } from './measuredVerification';
+
+/** Passing, distinct non-winning candidate retained from per-layer competition for $0 repair escalation. */
+export interface CompetitionAlternative {
+  readonly candidateId: string;
+  readonly label: CandidateLabel;
+  readonly source: Source;
+  readonly detail: DetailTransferMode;
+  readonly sourceKind: string;
+  readonly rationale: string;
+  readonly measuredScore: number;
+}
+
+export interface NextRepairContext {
+  /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
+  readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+}
+
+export type RepairRungCategory =
+  | 'touch-up'
+  | 'competition-alternative'
+  | 'matte-adjust'
+  | 'source-redo'
+  | 'model-redo'
+  | 'cannot-meet';
+
+export const COMPETITION_ALT_RUNG_PREFIX = 'host:competition-alternative:';
 
 const isReframeLayerId = (layerId: string): boolean => layerId === 'reframe' || layerId === REFRAME_LAYER_ID;
 
@@ -299,21 +327,71 @@ function nudgeAdjustNode(layer: Extract<Layer, { kind: 'adjust' }>, doubt: Doubt
   });
 }
 
-function cannotMeet(doubt: Doubt, reason: string): CannotMeet {
+function formatCriterionCannotMeet(doubt: Doubt, detail: string): string {
+  const criterion = `${doubt.primitive} on ${doubt.layerId}`;
+  const note = doubt.note.trim();
+  return note
+    ? `Cannot meet criterion (${criterion}): ${note} — ${detail}`
+    : `Cannot meet criterion (${criterion}): ${detail}`;
+}
+
+function cannotMeet(doubt: Doubt, detail: string): CannotMeet {
   return Object.freeze({
     kind: 'cannot-meet' as const,
     layerId: doubt.layerId,
     doubt,
-    reason,
+    reason: formatCriterionCannotMeet(doubt, detail),
   });
 }
 
+function nextCompetitionAlternativeStep(
+  layer: Extract<Layer, { kind: 'patch' }>,
+  tried: ReadonlySet<string>,
+  alternatives: readonly CompetitionAlternative[] | undefined,
+): HostStep | null {
+  if (!alternatives || alternatives.length === 0) return null;
+  // Allow at most one applied competition alternative swap before escalating to targeted model repair,
+  // while skipping any refused/unavailable source kinds monotonically.
+  for (const alt of alternatives) {
+    const rung = `${COMPETITION_ALT_RUNG_PREFIX}${alt.candidateId}`;
+    const canonicalKind = alt.sourceKind.startsWith('source:') ? alt.sourceKind : `source:${alt.sourceKind}`;
+    if (tried.has(rung) || tried.has(canonicalKind) || tried.has(alt.sourceKind)) continue;
+    return Object.freeze({
+      kind: 'host-step' as const,
+      layerId: layer.id,
+      action: 'retry-source' as const,
+      patch: Object.freeze({ source: alt.source, detail: alt.detail }),
+      rung,
+    });
+  }
+  return null;
+}
+
+function hasAppliedCompetitionAlternative(program: LayerProgram, layerId: string): boolean {
+  const refusedRungs = new Set(
+    program.attempts
+      .filter(attempt => attempt.layerId === layerId && attempt.outcome === 'refused')
+      .map(attempt => attempt.rung),
+  );
+  return program.attempts.some(
+    attempt =>
+      attempt.layerId === layerId
+      && attempt.outcome === 'applied'
+      && attempt.rung.startsWith(COMPETITION_ALT_RUNG_PREFIX)
+      && !refusedRungs.has(attempt.rung),
+  );
+}
+
 /**
- * Monotonic, layer-scoped, host-first repair ladder (§1.8).
- * Never repeats a tried or refused rung; prefers $0 host adjustments and local `over` touch-ups
- * before small model repair calls, and emits `cannot-meet` once the ladder is exhausted.
+ * Monotonic, layer-scoped, host-first repair ladder (§1.8) with optional competition runner-up alternatives.
+ * Every gating doubt maps to a concrete rung: localized touch-up, alternative Source from competition,
+ * matte/source/model redo, or `cannot-meet` explicitly naming the unmet criterion.
  */
-export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): RepairStep => {
+export function nextRepairWithContext(
+  program: LayerProgram,
+  doubt: Doubt,
+  context?: NextRepairContext,
+): RepairStep {
   const tried = triedRungsForLayer(program, doubt.layerId);
   const location = findLayerLocation(program, doubt.layerId);
   if (!location) {
@@ -323,7 +401,8 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
   // Geometry / reframe doubts.
   if (location.section === 'reframe' || (doubt.primitive === 'composition' && program.reframe !== null && location.layer === null)) {
     const reframeId = doubt.layerId;
-    if (!tried.has('host:reframe-snap')) {
+    // Only `'frame'` reframes support margin snapping; `'straighten'` and `'upscale'` skip directly to targeted layer repair.
+    if (program.reframe?.kind === 'frame' && !tried.has('host:reframe-snap')) {
       return Object.freeze({
         kind: 'host-step' as const,
         layerId: reframeId,
@@ -341,10 +420,11 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
         rung: 'model:repair-layer',
       });
     }
-    return cannotMeet(doubt, 'All framing repair options have already been tried.');
+    return cannotMeet(doubt, 'All framing/reframe repair options have already been tried.');
   }
 
   const layer = location.layer!;
+  const layerAlternatives = context?.competitionAlternatives?.[layer.id];
 
   const canLocalTouchUpForWhat =
     layer.kind === 'patch'
@@ -371,6 +451,26 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
     });
   };
 
+  const tryProtectRingStep = (): HostStep | null => {
+    const rung = 'host:adjust-matte:protect-ring';
+    if (tried.has(rung)) return null;
+    const nextProtect = layer.protect
+      ? Object.freeze({ union: Object.freeze([layer.protect, Object.freeze({ ring: layer.protect, px: 3 })]) })
+      : Object.freeze({ ring: layer.where, px: 2 });
+    return Object.freeze({
+      kind: 'host-step' as const,
+      layerId: layer.id,
+      action: 'adjust-matte' as const,
+      patch: Object.freeze({ protect: nextProtect }),
+      rung,
+    });
+  };
+
+  const tryCompetitionAltStep = (): HostStep | null => {
+    if (layer.kind !== 'patch' || hasAppliedCompetitionAlternative(program, layer.id)) return null;
+    return nextCompetitionAlternativeStep(layer, tried, layerAlternatives);
+  };
+
   // 0. Touch-up FIRST before any full-layer redo for localized `what` residue (seam/surface/edit-effect),
   //    keeping the base layer cached while compositing a targeted `over` touch-up grounded to `doubt.box`.
   if (canLocalTouchUpForWhat) {
@@ -379,22 +479,11 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
   }
 
   // 1. `where` faults: adjust matte on device first (matte boundary faults need mask expansion/protection),
-  //    then localized `over` touch-up if a localized defect box remains, then point disambiguation / repair-layer.
+  //    then localized `over` touch-up if a localized defect box remains, then competition alternative, then point / repair-layer.
   if (doubt.about === 'where') {
     if (doubt.primitive === 'protected-detail') {
-      const rung = 'host:adjust-matte:protect-ring';
-      if (!tried.has(rung)) {
-        const nextProtect = layer.protect
-          ? Object.freeze({ union: Object.freeze([layer.protect, Object.freeze({ ring: layer.protect, px: 3 })]) })
-          : Object.freeze({ ring: layer.where, px: 2 });
-        return Object.freeze({
-          kind: 'host-step' as const,
-          layerId: layer.id,
-          action: 'adjust-matte' as const,
-          patch: Object.freeze({ protect: nextProtect }),
-          rung,
-        });
-      }
+      const protectStep = tryProtectRingStep();
+      if (protectStep) return protectStep;
     } else {
       const rung = 'host:adjust-matte:ring-expand';
       if (!tried.has(rung)) {
@@ -410,10 +499,12 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
         });
       }
     }
-    if (doubt.primitive === 'seam' || doubt.primitive === 'surface') {
+    if (doubt.primitive === 'seam' || doubt.primitive === 'surface' || doubt.primitive === 'protected-detail') {
       const touchUpAfterMatte = tryTouchUpStep();
       if (touchUpAfterMatte) return touchUpAfterMatte;
     }
+    const compAltWhere = tryCompetitionAltStep();
+    if (compAltWhere) return compAltWhere;
     const usesQueryPart = 'part' in layer.where && program.queries.some(q => q.id === (layer.where as { part: string }).part);
     if (usesQueryPart && !tried.has('model:point')) {
       return Object.freeze({
@@ -436,9 +527,13 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
     return cannotMeet(doubt, 'Matte adjustment and layer-scoped re-grounding did not resolve the boundary fault.');
   }
 
-  // 2. `what` faults: host $0 rungs first (local `over` touch-up above, then deterministic Source ladder),
-  //    then targeted layer repair, then generative Source (if not tried/refused).
+  // 2. `what` faults: host $0 rungs first (local `over` touch-up above, protect-ring for protected-detail,
+  //    then competition runner-up Source, then deterministic Source ladder), then targeted layer repair, then generative Source.
   if (doubt.about === 'what') {
+    if (doubt.primitive === 'protected-detail') {
+      const protectStep = tryProtectRingStep();
+      if (protectStep) return protectStep;
+    }
     if (layer.kind === 'adjust') {
       const adjustRung = 'host:retry-source:adjust-step';
       if (!tried.has(adjustRung)) {
@@ -462,8 +557,16 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
       return cannotMeet(doubt, 'Adjustment tuning options for this layer are exhausted.');
     }
 
+    // $0 alternative Source from the layer's competition before generic Source escalation.
+    const compAltWhat = tryCompetitionAltStep();
+    if (compAltWhat) return compAltWhat;
+
     // $0 deterministic Source escalation.
-    const nextSource = nextDeterministicSource(layer.source, tried, hasAppliedDeterministicSwap(program, layer.id));
+    const nextSource = nextDeterministicSource(
+      layer.source,
+      tried,
+      hasAppliedDeterministicSwap(program, layer.id) || hasAppliedCompetitionAlternative(program, layer.id),
+    );
     if (nextSource) {
       return Object.freeze({
         kind: 'host-step' as const,
@@ -499,7 +602,9 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
     return cannotMeet(doubt, 'Every available local and model repair option for this layer has been tried or refused.');
   }
 
-  // 3. `intent` faults: one targeted model repair turn, else cannot-meet.
+  // 3. `intent` faults: try competition alternative if available, then one targeted model repair turn, else cannot-meet.
+  const compAltIntent = tryCompetitionAltStep();
+  if (compAltIntent) return compAltIntent;
   if (!tried.has('model:repair-layer')) {
     return Object.freeze({
       kind: 'model-prompt' as const,
@@ -510,7 +615,21 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
     });
   }
   return cannotMeet(doubt, 'Layer-scoped repair could not satisfy the stated intent.');
-};
+}
+
+/** Standard §3 `NextRepairFn` signature delegating to `nextRepairWithContext`. */
+export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): RepairStep =>
+  nextRepairWithContext(program, doubt);
+
+/** Classifies a resolved `RepairStep` into its canonical concrete repair rung category. */
+export function classifyRepairRung(step: RepairStep): RepairRungCategory {
+  if (step.kind === 'cannot-meet') return 'cannot-meet';
+  if (step.kind === 'model-prompt') return 'model-redo';
+  if (step.action === 'touch-up-over') return 'touch-up';
+  if (step.action === 'adjust-matte') return 'matte-adjust';
+  if (step.rung.startsWith(COMPETITION_ALT_RUNG_PREFIX)) return 'competition-alternative';
+  return 'source-redo';
+}
 
 /** Appends a monotonic `Attempt` record without mutating the input program. */
 export function recordLayerProgramAttempt(program: LayerProgram, attempt: Attempt): LayerProgram {
@@ -897,14 +1016,19 @@ export function tryParametricFollowupDiff(
 
 /**
  * Derives a concrete, person-choosable `DoubtSuggestedFix` for any doubt on a `'look'` verdict
- * directly from the monotonic `nextRepair` ladder so a person always sees what choosing the fix will do.
+ * directly from the monotonic `nextRepairWithContext` ladder so a person always sees what choosing the fix will do.
  */
 export function describeConcreteFixForDoubt(
   program: LayerProgram,
   doubt: Doubt,
-  options: Readonly<{ imageServicesAllowed?: boolean }> = {},
+  options: Readonly<{
+    imageServicesAllowed?: boolean;
+    competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+  }> = {},
 ): DoubtSuggestedFix {
-  const step = nextRepair(program, doubt);
+  const step = nextRepairWithContext(program, doubt, {
+    competitionAlternatives: options.competitionAlternatives,
+  });
   const id = `fix:${doubt.layerId}:${doubt.primitive}:${step.kind === 'cannot-meet' ? 'steer' : step.rung}`;
 
   if (step.kind === 'host-step') {
@@ -950,6 +1074,32 @@ export function describeConcreteFixForDoubt(
         label: 'Re-centre and snap margins',
         description: 'Snaps subject centering and frame margins on your device.',
         action: 'reframe-snap' as const,
+        rung: step.rung,
+        box: doubt.box,
+        onDevice: true,
+      });
+    }
+    if (step.rung.startsWith(COMPETITION_ALT_RUNG_PREFIX)) {
+      const altId = step.rung.slice(COMPETITION_ALT_RUNG_PREFIX.length);
+      const alt = options.competitionAlternatives?.[doubt.layerId]?.find(item => item.candidateId === altId);
+      const src = (step.patch as Partial<Extract<Layer, { kind: 'patch' }>>).source;
+      const label = src && 'inpaint' in src && src.inpaint === 'donor'
+        ? 'Switch to competing texture-matched pass'
+        : src && 'inpaint' in src && src.inpaint === 'lama'
+          ? 'Switch to competing local inpainting pass'
+          : src && 'op' in src && src.op === 'recolor-surface'
+            ? 'Switch to competing recolour edge pass'
+            : src && 'op' in src && src.op === 'ground-composite'
+              ? 'Switch to competing grounding pass'
+              : 'Switch to competing on-device pass';
+      return Object.freeze({
+        id,
+        layerId: doubt.layerId,
+        label,
+        description: alt?.rationale
+          ? `Tries the runner-up on-device candidate from competition: ${alt.rationale}`
+          : 'Tries the runner-up on-device candidate already verified during competition for this layer.',
+        action: 'retry-source' as const,
         rung: step.rung,
         box: doubt.box,
         onDevice: true,
@@ -1017,15 +1167,43 @@ export function describeConcreteFixForDoubt(
     });
   }
 
-  // Even when the automated ladder is exhausted, every `'look'` doubt carries a concrete, person-choosable follow-up.
+  // Even when the automated ladder is exhausted, every `'look'` doubt names the unmet criterion and offers a concrete action.
   return Object.freeze({
     id,
     layerId: doubt.layerId,
     label: doubt.box ? 'Refine this highlighted area' : 'Steer this edit step',
-    description: 'Steer Ask with a short instruction for this area, or keep this draft and touch it up directly on the canvas.',
+    description: `${step.reason} Steer Ask with a short instruction for this area, or keep this draft and touch it up directly on the canvas.`,
     action: 'repair-layer' as const,
     rung: 'person:steer-layer',
     box: doubt.box,
     onDevice: true,
+  });
+}
+
+/**
+ * Resolves both the monotonic next repair step and the concrete person-facing action for any doubt.
+ * Guarantees every gating or advisory doubt maps to an explicit rung (`touch-up`, `competition-alternative`,
+ * `matte-adjust`, `source-redo`, `model-redo`, or `cannot-meet` naming the unmet criterion).
+ */
+export function resolveRepairActionForDoubt(
+  program: LayerProgram,
+  doubt: Doubt,
+  options: Readonly<{
+    imageServicesAllowed?: boolean;
+    competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
+  }> = {},
+): Readonly<{
+  category: RepairRungCategory;
+  step: RepairStep;
+  suggestedFix: DoubtSuggestedFix;
+}> {
+  const step = nextRepairWithContext(program, doubt, {
+    competitionAlternatives: options.competitionAlternatives,
+  });
+  const suggestedFix = describeConcreteFixForDoubt(program, doubt, options);
+  return Object.freeze({
+    category: classifyRepairRung(step),
+    step,
+    suggestedFix,
   });
 }

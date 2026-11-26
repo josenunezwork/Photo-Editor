@@ -742,10 +742,35 @@ export function rankCropsWithOptions(
     return Object.freeze([]);
   }
 
-  // Cross-grid drafts (frame / straighten / upscale): pick high-detail native crops on `after` and proportional regions on `before`.
+  // Cross-grid drafts (frame / straighten / upscale): pick up to `limit` native 1:1 high-detail crops on `after`
+  // (using a bounded 288 px sweep even when `after <= 1024 px` so fine edges, hardware, vents, and logos get 1:1 crops)
+  // paired with their proportional regions on `before`.
   if (before.width !== after.width || before.height !== after.height) {
-    const rects = generalImageCrossGridDetailRects(after.data, after.width, after.height, limit);
-    const fallbackRects = rects.length > 0 ? rects : [
+    const nativeDetailEdge = Math.min(288, Math.min(after.width, after.height));
+    const afterRim = generalImageSubjectRim(after.data, after.width, after.height, null);
+    const rimWeights = new Float32Array(after.width * after.height);
+    let anyRim = false;
+    for (let i = 0; i < afterRim.length; i += 1) {
+      if (afterRim[i]) {
+        rimWeights[i] = 1;
+        anyRim = true;
+      }
+    }
+    const pickedRects: PixelRect[] = [];
+    if (anyRim) {
+      const excluded = new Uint8Array(after.width * after.height);
+      const maxDetailCrops = Math.min(limit, 3);
+      for (let pass = 0; pass < maxDetailCrops; pass += 1) {
+        const hit = findPeakWeightedBox(rimWeights, after.width, after.height, nativeDetailEdge, excluded);
+        if (!hit) break;
+        pickedRects.push(hit.roi);
+        rasterize([hit.roi], after.width, after.height, excluded);
+      }
+    }
+    const crossRects = pickedRects.length > 0
+      ? pickedRects
+      : generalImageCrossGridDetailRects(after.data, after.width, after.height, limit);
+    const fallbackRects = crossRects.length > 0 ? crossRects : [
       clampCropToTile(
         { x: Math.floor(after.width / 4), y: Math.floor(after.height / 4), width: Math.ceil(after.width / 2), height: Math.ceil(after.height / 2) },
         after.width,
@@ -1019,8 +1044,74 @@ export function rankCropsWithOptions(
     }
   }
 
-  // 6. Protected-detail regions: high-gradient source structure near the edit seam.
+  // 6. Protected-detail and interior-transition regions: prioritize internal changed<->unchanged boundaries
+  //    (locks, handles, vents, labels, and unedited interior pockets inside an edit's bounding box) so large
+  //    outer silhouette edges never crowd out interior hardware rims and perforations.
   const subjectRim = generalImageSubjectRim(before.data, width, height, null);
+  let editMinX = width;
+  let editMinY = height;
+  let editMaxX = -1;
+  let editMaxY = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    for (let x = 0; x < width; x += 1) {
+      if (delta[row + x]! >= 12) {
+        if (x < editMinX) editMinX = x;
+        if (x > editMaxX) editMaxX = x;
+        if (y < editMinY) editMinY = y;
+        if (y > editMaxY) editMaxY = y;
+      }
+    }
+  }
+  const interiorMargin = 10;
+  const hasInteriorBox = editMaxX - editMinX > interiorMargin * 3 && editMaxY - editMinY > interiorMargin * 3;
+  const interiorWeights = new Float32Array(N);
+  let anyInteriorTransition = false;
+  if (hasInteriorBox) {
+    const ix0 = Math.max(3, editMinX + interiorMargin);
+    const iy0 = Math.max(3, editMinY + interiorMargin);
+    const ix1 = Math.min(width - 4, editMaxX - interiorMargin);
+    const iy1 = Math.min(height - 4, editMaxY - interiorMargin);
+    for (let y = iy0; y <= iy1; y += 1) {
+      const row = y * width;
+      for (let x = ix0; x <= ix1; x += 1) {
+        const i = row + x;
+        if (delta[i]! >= 6) continue;
+        // Skip uniform pure-white backdrop pixels so interior weighting locks onto hardware, locks, vents, and labels.
+        const o = i * 4;
+        const r = before.data[o]!;
+        const g = before.data[o + 1]!;
+        const b = before.data[o + 2]!;
+        if (r > 240 && g > 240 && b > 240 && !subjectRim[i]) continue;
+        // Check whether this unchanged interior pixel sits right beside strongly edited pixels (changed <-> unchanged rim).
+        const nearEdited =
+          delta[i - 3]! >= 12 || delta[i + 3]! >= 12
+          || delta[i - width * 3]! >= 12 || delta[i + width * 3]! >= 12
+          || delta[i - 1]! >= 12 || delta[i + 1]! >= 12
+          || delta[i - width]! >= 12 || delta[i + width]! >= 12;
+        if (nearEdited) {
+          interiorWeights[i] = subjectRim[i] ? 24 : 10;
+          anyInteriorTransition = true;
+        }
+      }
+    }
+  }
+  if (anyInteriorTransition) {
+    const interiorExclude = new Uint8Array(N);
+    for (let pass = 0; pass < 2; pass += 1) {
+      const hit = findPeakWeightedBox(interiorWeights, width, height, 288, interiorExclude);
+      if (!hit) break;
+      candidates.push({
+        layerId: layerForRoi(hit.roi),
+        roi: hit.roi,
+        reason: 'protected-detail',
+        tier: pass === 0 ? 3 : 2,
+        score: hit.score,
+      });
+      rasterize([hit.roi], width, height, interiorExclude);
+    }
+  }
+
   const detailWeights = new Float32Array(N);
   let anyDetail = false;
   for (let i = 0; i < N; i += 1) {

@@ -7,9 +7,50 @@ import {
   type GeneralImageVerificationScope,
 } from './criticCoverageKernel';
 import { GENERAL_IMAGE_MAX_OPERATIONS, isGeneralImageOperationKind, type GeneralImageOperationKind } from './operationRegistry';
+import type { Primitive } from './layerProgramTypes';
 import {
   GENERAL_IMAGE_CRITIC_OVERVIEW_DATA_URL_LIMIT, type GeneralImageModelRequest, type GeneralImagePreview, type GeneralImageProposal,
 } from './types';
+
+/** Maps legacy bounded-verification check ids to the unified six-primitive D4 review vocabulary. */
+export function mapVerificationCheckToPrimitive(checkId: string): Primitive {
+  switch (checkId) {
+    case 'badge-removed':
+    case 'text-removed':
+    case 'surface-mark-removed':
+    case 'background-replaced':
+      return 'edit-effect';
+    case 'background-clean':
+    case 'edge-integration':
+    case 'surface-reconstructed':
+      return 'seam';
+    case 'locker-unchanged':
+    case 'product-faithful':
+    case 'hardware-and-labels':
+    case 'hardware-preserved':
+    case 'people-room-preserved':
+    case 'people-and-product-intact':
+    case 'background-preserved':
+    case 'outside-unchanged':
+    case 'surrounding-detail-preserved':
+    case 'geometry-faithful':
+    case 'product-fidelity':
+    case 'no-invented-detail':
+      return 'protected-detail';
+    case 'finish':
+    case 'glass-plausibility':
+    case 'interior-realism':
+    case 'lighting-match':
+    case 'floor-shadow':
+    case 'sharpness':
+      return 'surface';
+    case 'target-dimensions':
+    case 'framing':
+      return 'composition';
+    default:
+      return 'intent';
+  }
+}
 
 export interface GeneralImagePreservationCheck {
   readonly id: string;
