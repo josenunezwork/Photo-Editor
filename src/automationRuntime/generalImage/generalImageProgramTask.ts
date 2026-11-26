@@ -522,14 +522,14 @@ export function createGeneralImageProgramTask<RequestToken>(
               programId: `remembered-${taskId}`,
               intent: Object.freeze(compiled.intent.map((intent, index) => Object.freeze({
                 ...intent,
-                say: `Reuse edit step ${index + 1} where it serves the current request.`,
+                say: LAYER_PROGRAM_COPY.rememberedStep(index + 1),
               }))),
             }) : compiled;
             startingProgramInfo = Object.freeze({
               templateId: remembered ? 'remembered-edit' : near.entry.roleProgram.templateId,
-              name: remembered ? 'Remembered edit' : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
+              name: remembered ? LAYER_PROGRAM_COPY.rememberedEdit : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
               summary: remembered
-                ? 'These steps are grounded on the current photo.'
+                ? LAYER_PROGRAM_COPY.rememberedStepsSummary
                 : (near.entry.roleProgram.description.trim() || near.entry.roleProgram.name.trim() || near.entry.entryId).slice(0, 240),
               matchScore: Math.round(near.score * 1000) / 1000,
               matchedRoles: Object.freeze([...near.matchedRoles]),
