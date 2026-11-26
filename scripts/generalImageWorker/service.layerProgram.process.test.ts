@@ -1,6 +1,8 @@
 import { createServer } from 'node:net';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { GENERAL_IMAGE_FOLLOWUP_COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
@@ -295,7 +297,7 @@ describe('worker HTTP LayerProgram contract', () => {
         measurements: {}, chargedMicros: req.maxCostMicros, costStatus: 'upper-bound',
       };
     });
-    const { baseUrl } = await startService(
+    const { baseUrl, propose } = await startService(
       async turn => generalImageTestTurn(turn, turn.layerProgram?.mode === 'plan' ? reply :
         { kind: 'layer-program-review', findings: [], summary: 'Reviewed.' }),
       {
@@ -314,7 +316,9 @@ describe('worker HTTP LayerProgram contract', () => {
       return host.port.publish(request, mutation);
     });
     const register = vi.fn(host.port.registerCanonicalRegion!);
-    const controller = createGeneralImageTaskController(connect(baseUrl), { ...host.port, publish, registerCanonicalRegion: register }, {
+    const worker = connect(baseUrl);
+    const canvas = { ...host.port, publish, registerCanonicalRegion: register };
+    const createController = () => createGeneralImageTaskController(worker, canvas, {
       layerProgramHooks: {
         buildSceneAndAtlas: () => ({
           scene: {
@@ -332,6 +336,9 @@ describe('worker HTTP LayerProgram contract', () => {
         }),
       },
     });
+    const controller = masked
+      ? createGeneralImageFollowupController(createController, canvas, 0)
+      : createController();
     try {
       await controller.start({
         goal: 'Retouch this photo with the specified changes in order.',
@@ -358,6 +365,14 @@ describe('worker HTTP LayerProgram contract', () => {
       const doc = useEditorStore.getState().document!;
       expect(doc).toMatchObject(reframed ? requestedSize : { width, height });
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      if (masked) {
+        expect(controller.getSnapshot().canContinue).toBe(false);
+        const beforeContinuation = propose.mock.calls.length;
+        await controller.continueAssignment('Adjust it again.');
+        await generalImageFollowups(controller)!.send('Adjust it again.');
+        expect(propose).toHaveBeenCalledTimes(beforeContinuation);
+        expect(controller.getSnapshot().summary).toBe(GENERAL_IMAGE_FOLLOWUP_COPY.frameAreaMoved);
+      }
       const steps = publish.mock.calls[0]?.[0].frameKeep?.operationRaster;
       expect(steps?.programSteps?.map(step => step.kind)).toEqual([
         ...pre.map(layer => layer.kind === 'adjust' ? 'adjust' : 'masked-patch'),
@@ -615,6 +630,7 @@ describe('worker HTTP LayerProgram contract', () => {
       vi.unstubAllGlobals();
     }
   });
+
   it('advertises the LayerProgram feature header on /v1/status and admits valid layer-program-plan replies', async () => {
     const validPlan: GeneralImageLayerProgramPlanReply = {
       kind: 'layer-program-plan',

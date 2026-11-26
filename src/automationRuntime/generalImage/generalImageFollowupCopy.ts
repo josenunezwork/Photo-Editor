@@ -14,5 +14,6 @@ export const GENERAL_IMAGE_FOLLOWUP_COPY = {
   workerChanged: 'The engine or its prices changed; review the connection before sending another request.',
   uncertain: 'Keep may have completed; check History before starting another request.',
   closed: 'The photo changed; open a new request to continue.',
+  frameAreaMoved: 'Start a new request with an area marked on the reframed photo.',
   kept: 'Kept. You can keep refining this photo.',
 } as const;

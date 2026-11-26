@@ -230,9 +230,20 @@ export function createGeneralImageTaskController(
     && view.taskId !== null
     && (now() >= deadline || lifecycle.abort?.signal.aborted === true);
   const canUsePlannerAfterLocalFrame = () => input?.sharePreviews === true && input.maxModelCostMicros > 0;
+  const keptFrameCandidate = () => {
+    const lastKeep = view.steps.at(-1);
+    return lastKeep?.taskId === view.taskId
+      ? view.candidates.find(candidate => candidate.id === lastKeep.candidateId && candidate.frame !== undefined)
+      : undefined;
+  };
+  const keptFrameRequiresFreshArea = () => {
+    const candidate = keptFrameCandidate();
+    return candidate !== undefined && Boolean(candidate.areaEdit || input?.areaEdit || input?.canonicalRegionKey || (input && maskAsset(input.assets)));
+  };
   const continuationAvailable = () =>
     !disposed
     && (!isLocalFrameTask() || canUsePlannerAfterLocalFrame())
+    && !keptFrameRequiresFreshArea()
     && input !== null
     && !lifecycle.publicationUncertain
     && !modelTurns.invalidReceipt
@@ -731,6 +742,7 @@ export function createGeneralImageTaskController(
     if (
       isLocalUpscaleTask()
       || (isLocalFrameTask() && !canUsePlannerAfterLocalFrame())
+      || keptFrameRequiresFreshArea()
       || stopTeardown
       || disposed
       || lifecycle.transition !== null
@@ -773,11 +785,9 @@ export function createGeneralImageTaskController(
       if (capture === null || disposed || lifecycle.transition?.epoch !== continuationEpoch || captureAbort.signal.aborted) return;
       const protectedMask = maskAsset(input.assets);
       const lastKeep = view.steps.at(-1);
-      const keptFrame = lastKeep?.taskId === view.taskId
-        && view.candidates.some(candidate => candidate.id === lastKeep.candidateId && candidate.frame !== undefined);
-      const matchesKeptFrame = keptFrame && capture.sourceKey !== null && capture.sourceKey === lastKeep?.sourceKey
-        && capture.binding.revision === lastKeep.binding.revision && capture.binding.generation === lastKeep.binding.generation
-        && protectedMask === null && !input.areaEdit && !input.canonicalRegionKey;
+      const matchesKeptFrame = keptFrameCandidate() !== undefined && lastKeep !== undefined
+        && capture.sourceKey !== null && capture.sourceKey === lastKeep.sourceKey
+        && capture.binding.revision === lastKeep.binding.revision && capture.binding.generation === lastKeep.binding.generation;
       if (
         capture.asset.role !== 'source'
         || !isValidAsset(capture.asset)
