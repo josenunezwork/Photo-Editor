@@ -17,10 +17,15 @@ import type { Raster, ResolvedMatte, ReviewOverview } from './layerProgramTypes'
 import {
   ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
   DEFAULT_REVIEW_PROMPT_ARM,
+  attachConcreteFixesToVerdict,
+  buildCandidateContactSheet,
+  buildCandidateRankPromptPayload,
   buildReviewPromptPayload,
   createReviewer,
   isPrimitiveGatingForKind,
+  parseCandidateRankResponse,
   parseReviewModelResponse,
+  rankCandidatesWithReviewer,
   reviewDraft,
   subtractControlFlaws,
   synthesizeVerdict,
@@ -346,5 +351,82 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     });
     expect(gatingFail.critique.verdict).toBe('revise');
     expect(gatingFail.gatingIssues[0]).toContain('defect box x 80%–95%, y 80%–95%');
+  });
+
+  it('builds one peak-density contact sheet, parses strict ranking replies, and attaches concrete fixes to look verdicts', async () => {
+    const before = texturedRaster(600, 600);
+    const candA: Raster = { width: 600, height: 600, data: before.data.slice() };
+    const candB: Raster = { width: 600, height: 600, data: before.data.slice() };
+    // Introduce strong disagreement strictly near top-right bevel (x=460..540, y=20..70) so peak-density crop locks there.
+    for (let y = 20; y < 70; y += 1) {
+      for (let x = 460; x < 540; x += 1) {
+        const o = (y * 600 + x) * 4;
+        candA.data[o] = 240; candA.data[o + 1] = 240; candA.data[o + 2] = 240;
+        candB.data[o] = 75; candB.data[o + 1] = 95; candB.data[o + 2] = 115;
+      }
+    }
+    const matte = makeMatte(600, 600, [{ x: 20, y: 20, w: 540, h: 540 }]);
+    const sheet = buildCandidateContactSheet({
+      before,
+      matte,
+      candidates: [
+        { id: 'c-a', label: 'A', raster: candA },
+        { id: 'c-b', label: 'B', raster: candB },
+      ],
+      tileMaxEdge: 256,
+    });
+    expect(sheet.tiles.map(t => t.label)).toEqual(['BEFORE', 'A', 'B']);
+    // Peak-density window must cover the top-right hotspot rather than the empty center!
+    expect(sheet.cropRoi.x + sheet.cropRoi.width).toBeGreaterThanOrEqual(500);
+    expect(sheet.cropRoi.y).toBeLessThanOrEqual(70);
+
+    const rankInput = {
+      layerId: 'l-recolor',
+      intent: 'Recolour the cover smoothly.',
+      contactSheet: sheet.sheet,
+      cropNormRect: sheet.cropNormRect,
+      candidates: [
+        { label: 'A' as const, candidateId: 'c-a', sourceKind: 'op:recolor-surface', measuredScore: 0.72, summary: 'speckled' },
+        { label: 'B' as const, candidateId: 'c-b', sourceKind: 'op:recolor-surface', measuredScore: 0.88, summary: 'smooth' },
+      ],
+    };
+    const payload = buildCandidateRankPromptPayload(rankInput);
+    expect(payload.previewCount).toBe(1);
+    expect(parseCandidateRankResponse({ winner: 'B', ranking: ['B', 'A'], reason: 'B has no bevel speckles.', defectBox: null }, ['A', 'B'])?.winner).toBe('B');
+    // Rejects inconsistent ranking where winner is not first or unknown label is present.
+    expect(parseCandidateRankResponse({ winner: 'B', ranking: ['A', 'B'], reason: 'Bad.', defectBox: null }, ['A', 'B'])).toBeNull();
+    expect(parseCandidateRankResponse({ winner: 'C', ranking: ['C'], reason: 'Out of range.', defectBox: null }, ['A', 'B'])).toBeNull();
+
+    let calls = 0;
+    const ranked = await rankCandidatesWithReviewer(rankInput, async () => {
+      calls += 1;
+      return { winner: 'B', ranking: ['B', 'A'], reason: 'B is cleaner on the bevel.', defectBox: null };
+    });
+    expect(calls).toBe(1);
+    expect(ranked.usedReviewer).toBe(true);
+    expect(ranked.decision.winner).toBe('B');
+
+    // Transport error falls back cleanly to highest measured score ('B').
+    const fallback = await rankCandidatesWithReviewer(rankInput, async () => { throw new Error('offline'); });
+    expect(fallback.usedReviewer).toBe(false);
+    expect(fallback.decision.winner).toBe('B');
+
+    const look = synthesizeVerdict({
+      measuredDoubts: [],
+      reviewDoubts: [{ layerId: 'l-recolor', primitive: 'seam', about: 'what', box: { left: 7000, top: 200, right: 9200, bottom: 1200 }, from: 'review', gating: false, note: 'Bevel speckles.' }],
+    });
+    const fixed = attachConcreteFixesToVerdict(look, doubt => ({
+      id: `fix:${doubt.layerId}`,
+      layerId: doubt.layerId,
+      label: 'Touch up rim edges here',
+      description: 'Adds a local on-device touch-up.',
+      action: 'touch-up-over',
+      rung: 'host:touch-up-over',
+      box: doubt.box,
+      onDevice: true,
+    }));
+    expect(fixed.state).toBe('look');
+    expect(fixed.doubts[0]?.suggestedFix?.label).toBe('Touch up rim edges here');
+    expect(fixed.doubts[0]?.suggestedFix?.onDevice).toBe(true);
   });
 });

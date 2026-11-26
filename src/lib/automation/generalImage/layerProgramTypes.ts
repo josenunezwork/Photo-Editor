@@ -178,6 +178,18 @@ export type Primitive =
 export type DoubtAbout = 'where' | 'what' | 'intent';
 export type DoubtOrigin = 'measured' | 'review';
 
+/** Concrete, person-choosable fix carried by every doubt on a `'look'` verdict. */
+export interface DoubtSuggestedFix {
+  readonly id: string;
+  readonly layerId: string;
+  readonly label: string;
+  readonly description: string;
+  readonly action: 'touch-up-over' | 'adjust-matte' | 'retry-source' | 'reframe-snap' | 'repair-layer' | 'generative-source';
+  readonly rung: string;
+  readonly box: NormRect | null;
+  readonly onDevice: boolean;
+}
+
 /** Single measured or reviewer doubt pinned to a layer and optional defect box. */
 export interface Doubt {
   readonly layerId: string;
@@ -187,6 +199,8 @@ export interface Doubt {
   readonly from: DoubtOrigin;
   readonly gating: boolean;
   readonly note: string;
+  /** Concrete, person-choosable fix populated on `'look'` verdicts (omitted from worker wire payloads). */
+  readonly suggestedFix?: DoubtSuggestedFix;
 }
 
 /** Internal three-state draft verdict (`clean` -> Ready, `look` -> keepable with pinned doubts, `partial` -> cannot-meet). */
@@ -396,6 +410,40 @@ export type ReviewDraftFn = (
   crops: readonly CropPair[],
   intent: readonly LayerIntent[],
 ) => Promise<Verdict>;
+
+/** Candidate letter assigned to each tile in a single-call competition contact sheet. */
+export type CandidateLabel = 'A' | 'B' | 'C' | 'D';
+
+/** Summary of one rendered candidate passed to a single-call contact-sheet ranker. */
+export interface CandidateRankSummary {
+  readonly label: CandidateLabel;
+  readonly candidateId: string;
+  readonly sourceKind: string;
+  readonly measuredScore: number;
+  readonly summary: string;
+}
+
+/** Single-call contact-sheet ranking input for per-layer candidate competition. */
+export interface CandidateRankInput {
+  readonly layerId: string;
+  readonly intent: string;
+  readonly contactSheet: Raster;
+  readonly cropNormRect: NormRect;
+  readonly candidates: readonly CandidateRankSummary[];
+}
+
+/** Reviewer ranking decision returned from one contact-sheet call. */
+export interface CandidateRankDecision {
+  readonly winner: CandidateLabel;
+  readonly ranking: readonly CandidateLabel[];
+  readonly reason: string;
+  readonly defectBox: NormRect | null;
+}
+
+/** Single-call reviewer callback that ranks 2–4 rendered layer candidates from one contact sheet. */
+export type CandidateRankerFn = (
+  input: CandidateRankInput,
+) => Promise<CandidateRankDecision | null>;
 
 export type NextRepairFn = (program: LayerProgram, doubt: Doubt) => RepairStep;
 

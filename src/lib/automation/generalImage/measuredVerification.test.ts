@@ -14,9 +14,15 @@ import {
   deriveReframeChecks,
   evaluateProgramMeasuredChecks,
   isDeterministicOnlyProgram,
+  measureAddedSpeckleEnergy,
+  measureCompositeGroundingQuality,
   measureGeneralImageVerticalTiltDegrees,
+  measureRecolorFidelity,
+  measureRingContrastMatch,
+  measureSeamDiscontinuity,
   normRectToPixelRect,
   pixelRectToNormRect,
+  scoreLayerCandidate,
 } from './measuredVerification';
 
 function solidRaster(width: number, height: number, rgb: readonly [number, number, number], alpha = 255): Raster {
@@ -372,5 +378,54 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     expect(compoundFail.fastFailed).toBe(true);
     expect(compoundFail.failedCheckIds).toContain('pre-badge:effect-present');
     expect(compoundFail.failedCheckIds).toContain('post-tone:outside-matte-exact');
+  });
+
+  it('scores layer competition candidates on seam discontinuity, added speckles, recolor fidelity, and composite grounding', () => {
+    const before = solidRaster(64, 64, [180, 160, 130]);
+    const matte = rectMatte(64, 64, 16, 16, 32, 32);
+
+    // 1. Clean recolor vs speckled recolor -> clean scores strictly higher.
+    const cleanRecolor = solidRaster(64, 64, [180, 160, 130]);
+    const speckledRecolor = solidRaster(64, 64, [180, 160, 130]);
+    for (let y = 16; y < 48; y += 1) {
+      for (let x = 16; x < 48; x += 1) {
+        const o = (y * 64 + x) * 4;
+        cleanRecolor.data[o] = 42; cleanRecolor.data[o + 1] = 68; cleanRecolor.data[o + 2] = 112;
+        const spike = ((x % 3 === 0) && (y % 3 === 0)) ? 240 : 42;
+        speckledRecolor.data[o] = spike; speckledRecolor.data[o + 1] = spike === 240 ? 240 : 68; speckledRecolor.data[o + 2] = spike === 240 ? 240 : 112;
+      }
+    }
+    expect(measureAddedSpeckleEnergy(before, speckledRecolor, matte).meanAddedSpeckle)
+      .toBeGreaterThan(measureAddedSpeckleEnergy(before, cleanRecolor, matte).meanAddedSpeckle);
+    expect(measureRecolorFidelity(before, cleanRecolor, matte, [42, 68, 112]).medianTargetDeltaE).toBeLessThan(5);
+    const cleanScore = scoreLayerCandidate({ kind: 'recolor', before, after: cleanRecolor, matte, targetRgb: [42, 68, 112] });
+    const speckleScore = scoreLayerCandidate({ kind: 'recolor', before, after: speckledRecolor, matte, targetRgb: [42, 68, 112] });
+    expect(cleanScore.passedHardChecks).toBe(true);
+    expect(cleanScore.compositeScore).toBeGreaterThan(speckleScore.compositeScore);
+
+    // 2. Composite grounding: localized soft shadow beats harsh whole-matte tonal wash.
+    const softShadow = solidRaster(64, 64, [180, 160, 130]);
+    const harshWash = solidRaster(64, 64, [180, 160, 130]);
+    for (let y = 16; y < 48; y += 1) {
+      for (let x = 16; x < 48; x += 1) {
+        const o = (y * 64 + x) * 4;
+        harshWash.data[o] = 115; harshWash.data[o + 1] = 100; harshWash.data[o + 2] = 80;
+        if (y >= 42 && y < 46 && x >= 20 && x < 44) {
+          softShadow.data[o] = 162; softShadow.data[o + 1] = 144; softShadow.data[o + 2] = 117;
+        }
+      }
+    }
+    expect(measureSeamDiscontinuity(before, harshWash, matte).meanAddedStep)
+      .toBeGreaterThan(measureSeamDiscontinuity(before, softShadow, matte).meanAddedStep);
+    expect(measureCompositeGroundingQuality(before, softShadow, matte).darkenedFraction).toBeLessThan(0.2);
+    const softCompScore = scoreLayerCandidate({ kind: 'composite', before, after: softShadow, matte });
+    const washCompScore = scoreLayerCandidate({ kind: 'composite', before, after: harshWash, matte });
+    expect(softCompScore.compositeScore).toBeGreaterThan(washCompScore.compositeScore);
+
+    // 3. Removal ring contrast & hard failure on zero-change no-op or outside-matte leak.
+    const noopScore = scoreLayerCandidate({ kind: 'removal', before, after: before, matte });
+    expect(noopScore.passedHardChecks).toBe(false);
+    expect(noopScore.compositeScore).toBe(0);
+    expect(measureRingContrastMatch(before, cleanRecolor, matte).ringPixels).toBe(0);
   });
 });
