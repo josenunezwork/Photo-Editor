@@ -23,6 +23,7 @@ import { hash } from './identity';
 import type { PresentationSpec } from './spec';
 import { environmentError, json, message } from './storage';
 import { applyToneChannelLutsInPlace, blendToneRegion, buildToneChannelLuts, toneRegionMasks, type ImageToneAdjustment } from './toneMatch';
+import { renderPresentationMark } from './presentationMarkProgram';
 
 export interface StageContext {
   source: string;
@@ -271,7 +272,7 @@ export async function markOutput(item: SizedOutput, context: StageContext): Prom
     assumeSrgb: true,
     allowHeld: true,
     job: { mode: 'mark', logo: context.markFile, anchor: context.spec.mark.anchor, inset: context.spec.mark.inset, opacity: context.spec.mark.opacity },
-  });
+  }, (source, mark, options) => renderPresentationMark(source, mark, options, hash(source.data)));
   const row = report.rows[0];
   if (!row?.output || row.status !== 'delivered') throw new StageFailure('mark', row?.reason ?? 'no-output', { report });
   return { ...item, source: join(out, row.output), evidence: { sizing: item.evidence, mark: row } };

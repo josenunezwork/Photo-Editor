@@ -7,13 +7,15 @@ import { digest, inventory, readFile, type Digest } from './io';
 import { buildPlan, sourceFence, validatePlanArtwork } from './plan';
 import { produce, type Report } from './produce';
 import { proofHtml } from './proof';
+import type { MarkOptions, Raster } from './pixels/contract';
+import type { MarkResult } from './pixels/mark';
 
 interface Receipt { schemaVersion: 1; report: Report; files: Digest[] }
 function checkDelivery(report: Report, options: Options): void {
   if (!report.delivered || report.held && !options.allowHeld) throw new Error(`delivery-refused: ${report.delivered} delivered; ${report.held} held; proof.html lists reasons; --allow-held permits an explicit subset`);
 }
 
-export async function runAssets(raw: Options): Promise<Report> {
+export async function runAssets(raw: Options, renderMark?: (source: Raster, mark: Raster, options: MarkOptions) => Promise<MarkResult>): Promise<Report> {
   const started = performance.now(), options = parseOptions(raw);
   await outputPath(options.out, options.input);
   const plan = await buildPlan(options, started);
@@ -39,7 +41,7 @@ export async function runAssets(raw: Options): Promise<Report> {
   };
   await emit('RUNNING.json', json({ schemaVersion: 1, note: 'Incomplete unless COMPLETE.json exists and current verification passes.' }));
   await emit('plan.json', json(plan));
-  const report = await produce(plan, emit, started);
+  const report = await produce(plan, emit, started, renderMark);
   await emit('proof.html', proofHtml(plan, report));
   const receipt: Receipt = { schemaVersion: 1, report, files: [...files] };
   await emit('receipt.json', json(receipt));

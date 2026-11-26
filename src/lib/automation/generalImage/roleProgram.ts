@@ -224,10 +224,14 @@ function parseLocalSource(value: unknown): Source | null {
     return rec && (rec.inpaint === 'donor' || rec.inpaint === 'lama') ? { inpaint: rec.inpaint } : null;
   }
   if ('asset' in obj) {
-    const rec = readExactDataRecord(value, { required: ['asset', 'fit'] });
-    return rec && validId(rec.asset) && (rec.fit === 'contain' || rec.fit === 'corner-inset')
-      ? { asset: rec.asset, fit: rec.fit }
-      : null;
+    const rec = readExactDataRecord(value, { required: ['asset', 'fit'], optional: ['opacity'] });
+    if (!rec || !validId(rec.asset)) return null;
+    if (rec.fit === 'native') {
+      return typeof rec.opacity === 'number' && Number.isFinite(rec.opacity) && rec.opacity >= 1 && rec.opacity <= 100
+        ? { asset: rec.asset, fit: rec.fit, opacity: rec.opacity } : null;
+    }
+    return (rec.fit === 'contain' || rec.fit === 'corner-inset') && rec.opacity === undefined
+      ? { asset: rec.asset, fit: rec.fit } : null;
   }
   if ('op' in obj) {
     const rec = readExactDataRecord(value, { required: ['op', 'params'] });
@@ -1061,7 +1065,7 @@ function generalizeSourceForRole(
     return { source: { fill: source.fill } };
   }
   if ('inpaint' in source) return { source: { inpaint: source.inpaint } };
-  if ('asset' in source) return { source: { asset: source.asset, fit: source.fit } };
+  if ('asset' in source) return { source: { ...source } };
   if ('op' in source) {
     if (source.op === 'remove-corner-mark') {
       // Corner marks vary by corner from photo to photo; match-ring fills whichever corners are grounded.

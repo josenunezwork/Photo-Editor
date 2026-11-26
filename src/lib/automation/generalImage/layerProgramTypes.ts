@@ -81,6 +81,7 @@ export type Source =
   | Readonly<{ op: OperationKind; params: unknown }>
   | Readonly<{ inpaint: 'donor' | 'lama' }>
   | Readonly<{ asset: string; fit: 'contain' | 'corner-inset' }>
+  | Readonly<{ asset: string; fit: 'native'; opacity: number }>
   | Readonly<{ generative: Readonly<{ prompt: string; refs: readonly string[] }> }>;
 
 /** Single layer in a `LayerProgram`: either a live adjustment node or a matte-clamped pixel patch. */
