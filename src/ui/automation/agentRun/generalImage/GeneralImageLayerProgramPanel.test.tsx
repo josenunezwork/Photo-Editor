@@ -96,10 +96,10 @@ describe('GeneralImageLayerProgramPanel', () => {
       layerId: 'l-badge', primitive: 'edit-effect', about: 'where', box: null,
       from: 'measured', gating: true, note: 'Several parts match this edit.',
     };
-    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'partial', doubts: [doubt] }}
+    const { container } = render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={{ state: 'partial', doubts: [doubt] }}
       hasDraft={false} onRepairDoubt={vi.fn()} onSteer={vi.fn()} />);
 
-    expect(screen.getByText(COPY.verdictNoDraft)).toBeTruthy();
+    expect(container.querySelector('[data-general-image-verdict-badge="partial"]')?.textContent).toBe(COPY.verdictNoDraft);
     expect(screen.getByText(doubt.note)).toBeTruthy();
     expect(screen.queryByText(COPY.verdictPartial)).toBeNull();
     expect(screen.queryByRole('button', { name: new RegExp(COPY.repairDoubtAction) })).toBeNull();
