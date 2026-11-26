@@ -546,7 +546,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const proposedChain = result.proposal.kind === 'chain' ? result.proposal : result.proposal.kind === 'plan' && result.proposal.initialAction?.kind === 'chain' ? result.proposal.initialAction : null;
       if (proposedChain || result.proposal.kind === 'region' || result.proposal.kind === 'image-edit-variants'
         || result.proposal.kind === 'plan' && result.proposal.initialAction?.kind === 'region') {
-        throw new GeneralImageModelTurnError('invalid-model-receipt');
+        throw new GeneralImageModelTurnError('invalid-proposal', result.receipt);
       }
       if (result.proposal.kind === 'critique') {
         const evidence = result.proposal.qualityEvidence;

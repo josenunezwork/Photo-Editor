@@ -290,7 +290,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     controller.dispose();
   });
 
-  it.each(['none', 'overlap', 'unavailable'] as const)('grounds a generative matte over HTTP and enforces person protection (%s)', async people => {
+  it.each(['none', 'overlap', 'unavailable', 'stopped'] as const)('grounds a generative matte over HTTP and fences protected or stopped pixels (%s)', async people => {
     const photo = makeScenePhoto(128, 128);
     const cabinetAlpha = makeRectAlpha(128, 128, 24, 20, 76, 104);
     const personAlpha = makeRectAlpha(128, 128, 28, 24, 43, 44);
@@ -353,12 +353,18 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
       executionRevision: 'rev-1',
     };
     const statusWithImage = { ...candidateFixtureStatus, imageService };
+    let markEntered!: () => void;
+    let releaseProvider!: () => void;
+    const entered = new Promise<void>(resolve => { markEntered = resolve; });
+    const providerGate = new Promise<void>(resolve => { releaseProvider = resolve; });
     const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async req => {
+      markEntered();
+      if (people === 'stopped') await providerGate;
       const out = decodeGeneralImagePixels(req.source)!;
-      // Paint cabinet slate blue inside the received mask.
-      const m = req.mask ? decodeGeneralImagePixels(req.mask)! : null;
+      // A provider may paint beyond the supplied matte. The worker and runner clamp its reply.
+      const mask = decodeGeneralImagePixels(req.mask!)!;
       for (let i = 0; i < 128 * 128; i += 1) {
-        if (m && m[i * 4 + 3]! > 0) {
+        if (mask[i * 4 + 3] || people === 'overlap' && personAlpha[i]) {
           out[i * 4] = 85; out[i * 4 + 1] = 105; out[i * 4 + 2] = 135;
         }
       }
@@ -418,7 +424,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
     const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
     const controller = createGeneralImageTaskController(worker, canvas);
-    await controller.start({
+    const running = controller.start({
       goal: 'Repaint the cabinet slate blue.',
       assets: [photo],
       binding: { documentId: 'doc-gen-409', revision: 1, generation: 1 },
@@ -428,14 +434,45 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
       maxModelCostMicros: 400_000,
     });
 
+    if (people === 'stopped') {
+      try {
+        await Promise.race([entered, running.then(() => { throw new Error('Stopped test did not reach image dispatch.'); })]);
+        const assignmentId = controller.getSnapshot().assignmentId!;
+        const ledger = () => activeService!.spendLedgerSnapshot!(assignmentId);
+        expect(ledger()).toMatchObject({ heldMicros: 500_000 });
+        controller.stop();
+        expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [], partialPreview: null });
+        expect(ledger()).toMatchObject({ heldMicros: 500_000 });
+        releaseProvider();
+        await running;
+        await vi.waitFor(() => {
+          const imageCalls = ledger()?.calls.filter(call => call.reservedMicros === imageService.maxCostMicrosPerCall);
+          expect(imageCalls).toHaveLength(1);
+          expect(imageCalls?.[0]).toMatchObject({ status: 'settled' });
+          expect(ledger()).toMatchObject({ heldMicros: 0 });
+        });
+        expect(controller.getSnapshot()).toMatchObject({ phase: 'stopped', candidates: [], partialPreview: null });
+        expect(canvas.publish).not.toHaveBeenCalled();
+      } finally {
+        releaseProvider();
+        await running;
+        controller.dispose();
+      }
+      return;
+    }
+    await running;
+
     const snap = controller.getSnapshot();
     if (people === 'unavailable') {
       expect(imageEdit).not.toHaveBeenCalled();
       expect(snap.imageCostMicros).toBe(0);
+      const ledger = snap.assignmentId ? activeService.spendLedgerSnapshot?.(snap.assignmentId) : null;
+      expect(ledger?.heldMicros ?? 0).toBe(0);
+      expect(ledger?.calls.filter(call => call.reservedMicros === imageService.maxCostMicrosPerCall) ?? []).toEqual([]);
       controller.dispose();
       return;
     }
-    expect(snap.phase).toBe('ready');
+    expect(snap.phase, snap.error ?? snap.summary).toBe('ready');
     expect(imageEdit).toHaveBeenCalledOnce();
     expect(imageEdit.mock.calls[0]?.[0].mask).not.toBeNull();
     const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;

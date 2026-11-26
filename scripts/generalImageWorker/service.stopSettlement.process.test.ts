@@ -138,7 +138,6 @@ async function startFixture(options?: Readonly<{
       },
     })),
     imageEdit: vi.fn(),
-    selectImageVariant: vi.fn(),
   };
   const service = createGeneralImageWorkerService({
     backend,

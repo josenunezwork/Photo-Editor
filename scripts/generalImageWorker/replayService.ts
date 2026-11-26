@@ -13,6 +13,7 @@ import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { GENERAL_IMAGE_LAYER_PROGRAM_FEATURE, GENERAL_IMAGE_LAYER_PROGRAM_HEADER } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageModelRequest, parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
@@ -39,7 +40,7 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
     const release = pairing.hold(request.headers.authorization ?? '');
     const commonHeaders = {
       [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION,
-      'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}`,
+      'Access-Control-Expose-Headers': `${IMAGE_PACKET_HEADER}, ${IMAGE_PACKET_RASTERS_HEADER}, ${GENERAL_IMAGE_LAYER_PROGRAM_HEADER}`,
       'Cache-Control': 'no-store',
       'Access-Control-Allow-Origin': options.origin,
       Vary: 'Origin',
@@ -72,7 +73,12 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
       if (!pairing.authorizes(request.headers.authorization ?? '')) { reply(403, { code: 'forbidden' }); return; }
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       const path = url.pathname;
-      if (request.method === 'GET' && path === '/v1/status') { reply(200, { ...candidateFixtureStatus, workerId: REPLAY_ENGINE_ID }); return; }
+      if (request.method === 'GET' && path === '/v1/status') {
+        const { imageVariants: _retired, ...status } = candidateFixtureStatus;
+        response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
+        reply(200, { ...status, workerId: REPLAY_ENGINE_ID });
+        return;
+      }
       if (request.method === 'GET' && path === '/v1/delivery-gate/status') { reply(200, { version: GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, ready: false, segmentation: null, gateVersion: 1 }); return; }
       if (request.method !== 'POST') { reply(404, { code: 'replay-route-unavailable' }); return; }
       for (const [id, task] of tasks) if (task.expires <= Date.now()) { task.cancelled = true; tasks.delete(id); }
@@ -80,6 +86,26 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
       if (path === '/v1/turn') {
         const turn = parseGeneralImageModelRequest(body);
         if (!turn) { reply(400, { code: 'invalid-request' }); return; }
+        if (turn.layerProgram?.mode === 'review') {
+          const review = turn.layerProgram.review!;
+          const note = options.criticSummary ?? REPLAY_ENGINE_LABEL;
+          if (review.candidateLabels) {
+            reply(200, generalImageTestTurn(turn, {
+              kind: 'layer-program-rank',
+              decision: { winner: review.candidateLabels[0]!, ranking: review.candidateLabels, reason: note, defectBox: null },
+            }));
+            return;
+          }
+          reply(200, generalImageTestTurn(turn, {
+            kind: 'layer-program-review',
+            findings: options.criticVerdict === 'revise' ? review.allowedLayerIds.slice(0, 1).map(layerId => ({
+              layerId, primitive: 'intent', about: 'intent', result: 'fail', box: null,
+              preExisting: false, matchesControl: false, note,
+            })) : [],
+            summary: note,
+          }));
+          return;
+        }
         if (turn.role === 'critic') {
           const reqIds = turn.requirements.map(item => item.id);
           const sourceFull = turn.qualityEvidence?.views.find(v => v.role === 'source' && v.kind === 'individual-full')?.viewId ?? 'source-full';
@@ -127,7 +153,7 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
             intent: [{ id: 'warm', layerId, say: 'Make the photo warmer.' }],
             queries: [],
             pre: [{ id: layerId, kind: 'adjust', where: { part: 'whole-photo' },
-              node: { type: 'exposure', params: { exposure: 0.2 } } }],
+              node: { type: 'color-temperature', params: { temperature: 0.2, tint: 0 } } }],
             reframe: null, post: [], summary: REPLAY_ENGINE_LABEL,
           }));
           return;
@@ -147,7 +173,7 @@ export function createGeneralImageReplayService(options: Readonly<{ port: number
       }
       if (path === '/v1/image-edit') {
         const parsed = parseGeneralImageServiceRequest(body), task = parsed ? tasks.get(parsed.taskId) : undefined;
-        if (!parsed || !task || task.cancelled || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
+        if (!parsed || !task || !task.planner.imageServicesAllowed || task.cancelled || parsed.intentEpoch !== task.planner.intentEpoch) { reply(409, { code: 'task-unavailable' }); return; }
         const hasWorkerWholePhotoGrant = Boolean(
           task.wholePhotoGrant
           && task.wholePhotoGrant.turnId === parsed.intentEpoch

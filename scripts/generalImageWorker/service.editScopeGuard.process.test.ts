@@ -131,13 +131,6 @@ async function startFixture(options: Readonly<{ criticVerdict?: 'accept' | 'revi
         costStatus: 'upper-bound' as const,
       })),
     ),
-    selectImageVariant: vi.fn<NonNullable<GeneralImageWorkerBackend['selectImageVariant']>>(async req => ({
-      batchId: req.batchId,
-      selectionId: req.selectionId,
-      requestDigest: req.requestDigest,
-      choice: { selectedAlias: req.candidates[0]!.alias, explanation: 'First' },
-      receipt: modelTurn(baseContext('task'), criticProposal).receipt,
-    })),
   };
   const runner: GeneralImageComputeRunner = {
     available: vi.fn(async () => true),

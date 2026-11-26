@@ -1,6 +1,8 @@
 import { afterEach, expect, it } from 'vitest';
 import { request } from 'node:http';
 import { decodeImagePacket, encodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from '@/lib/automation/generalImage/binaryTransport';
+import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
+import { GENERAL_IMAGE_LAYER_PROGRAM_FEATURE, GENERAL_IMAGE_LAYER_PROGRAM_HEADER } from '@/lib/automation/generalImage/layerProgramContract';
 import { createGeneralImageReplayService, REPLAY_ENGINE_ID } from './replayService';
 import { candidateFixtureService } from '@/test/generalImageCandidateFixture';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -12,9 +14,9 @@ let service: ReturnType<typeof createGeneralImageReplayService> | null = null;
 let base: string;
 afterEach(async () => { await service?.close(); service = null; });
 
-async function startReplay() {
+async function startReplay(criticVerdict?: 'accept' | 'revise') {
   // A new listener needs its own origin in the fetch pool. Teardown closes the old listener's sockets.
-  service = createGeneralImageReplayService({ port: 0, origin });
+  service = createGeneralImageReplayService({ port: 0, origin, criticVerdict });
   const port = await service.listen();
   base = `http://127.0.0.1:${port}/v1/`;
   return port;
@@ -117,6 +119,46 @@ it('replays a masked image edit and preserves the protected subject', async () =
   expect(pixels[0]).toBe(75);
   const center = (6 * 12 + 6) * 4;
   expect(pixels.subarray(center, center + 4)).toEqual(Buffer.from(rgba.subarray(center, center + 4)));
+});
+
+it('replays an on-device plan and refuses an unapproved image-service call', async () => {
+  await startReplay('revise');
+  const token = await connect();
+  const status = await call('status', token);
+  expect(status.headers.get(GENERAL_IMAGE_LAYER_PROGRAM_HEADER)).toBe(GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
+  expect(await status.json()).not.toHaveProperty('imageVariants');
+  const size = { width: 1, height: 1 };
+  const { imageService: _imageService, ...localPlanner } = planner;
+  const scene = { native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false, parts: [] };
+  const response = await call('turn', token, {
+    ...localPlanner,
+    imageServicesAllowed: false, maxImageCostMicros: 0,
+    previews: [renderGeneralImagePreviewFromBytes(1, 1, new Uint8Array([10, 20, 30, 255]), 'source', 'source')],
+    layerProgram: {
+      mode: 'plan', refusedRungs: [],
+      scene,
+    },
+  });
+  expect(response.status).toBe(200);
+  expect(parseGeneralImageModelTurnResult(await response.json())?.proposal).toMatchObject({
+    kind: 'layer-program-plan',
+    pre: [{ kind: 'adjust', node: { type: 'color-temperature' } }],
+  });
+  const review = await call('turn', token, {
+    ...localPlanner, role: 'critic', routing: { route: 'critic', reason: 'critic' },
+    imageServicesAllowed: false, maxImageCostMicros: 0,
+    requirements: [{ id: 'req-1', text: 'Warm the photo' }],
+    layerProgram: { mode: 'review', scene, refusedRungs: [], review: { instructions: 'Review warmth.', allowedLayerIds: ['warm-photo'] } },
+  });
+  expect(review.status).toBe(200);
+  expect(parseGeneralImageModelTurnResult(await review.json())?.proposal).toMatchObject({
+    kind: 'layer-program-review', findings: [{ layerId: 'warm-photo', result: 'fail' }],
+  });
+  expect(await statusOf(call('edit-scope/whole-photo', token, { version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, turnId: 0 }))).toBe(200);
+  expect(await statusOf(call('image-edit', token, {
+    version: GENERAL_IMAGE_PROTOCOL, taskId: planner.taskId, intentEpoch: 0,
+    source, mask: null, prompt: 'Warm it.', maxCostMicros: 100_000,
+  }))).toBe(409);
 });
 
 it('binds whole-photo grant strictly to the current turn in replay service', async () => {
