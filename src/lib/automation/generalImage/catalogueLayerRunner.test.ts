@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { sha256Bytes } from '@/lib/automation/core/digest';
+import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { Raster, Rgb } from './layerProgramTypes';
-import { buildCatalogueFramingRoleProgram } from './roleProgram';
+import { bytesToBase64, encodeGeneralImagePng } from './pixels';
+import { buildCatalogueFramingRoleProgram, compileMethodV6ToRoleProgram } from './roleProgram';
 import { createFallbackCataloguePorts, runRoleProgramCatalogue, runRoleProgramPhoto } from './catalogueLayerRunner';
 import { planCatalogueOutlierEscalation } from './catalogueSetSummary';
 
@@ -208,5 +211,62 @@ describe('catalogueLayerRunner', () => {
     expect(row.degradations).toHaveLength(1);
     expect(row.verdict.state).toBe('look');
     expect(row.measurement.outsideMatteMaxDelta).toBe(0);
+  });
+
+  it('compiles v6 logos.policy=replace onto brand-mark-slot and places the replacement logo cleanly at 0 tokens', async () => {
+    const logoW = 24;
+    const logoH = 16;
+    const logoRgba = new Uint8Array(logoW * logoH * 4);
+    for (let i = 0; i < logoW * logoH; i++) {
+      logoRgba[i * 4] = 20;
+      logoRgba[i * 4 + 1] = 150;
+      logoRgba[i * 4 + 2] = 60;
+      logoRgba[i * 4 + 3] = 255;
+    }
+    const logoPng = await encodeGeneralImagePng(logoW, logoH, logoRgba);
+    const logoSha = await sha256Bytes(logoPng);
+    const saved = await handBuiltMethodVersion({
+      name: 'Brand Corner Replacement',
+      request: 'Remove old badge and place green brand logo in bottom-right corner.',
+      size: { width: 200, height: 200 },
+      margin: 0.08,
+      background: '#ffffff',
+      shadow: 'keep',
+      logos: {
+        policy: 'replace',
+        mark: {
+          pngBase64: bytesToBase64(logoPng),
+          sha256: logoSha,
+          width: logoW,
+          height: logoH,
+          corner: 'bottom-right',
+          size: 0.18,
+          insetX: 0.04,
+          insetY: 0.04,
+        },
+      },
+    });
+    const template = compileMethodV6ToRoleProgram(saved.definition, {
+      sourceMethodDigest: saved.contentDigest,
+    });
+
+    const photo = makeProductRaster({ width: 200, height: 200, bg: [252, 252, 252], cornerBadge: true });
+    const row = await runRoleProgramPhoto({
+      photoId: 'brand-replace.png',
+      source: photo,
+      template,
+    });
+    expect(row.tokensUsed).toBe(0);
+    expect(row.verdict.state).toBe('clean');
+    // Bottom-right brand-mark-slot received the green replacement logo while top-left stayed clean white.
+    let greenPixels = 0;
+    for (let y = 160; y < 196; y++) {
+      for (let x = 150; x < 196; x++) {
+        const o = (y * 200 + x) * 4;
+        if (row.raster.data[o + 1]! > 110 && row.raster.data[o]! < 60) greenPixels += 1;
+      }
+    }
+    expect(greenPixels).toBeGreaterThan(80);
+    expect(row.raster.data[4 * 200 * 4 + 16]).toBeGreaterThanOrEqual(250);
   });
 });

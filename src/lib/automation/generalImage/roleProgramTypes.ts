@@ -47,16 +47,34 @@ export const ROLE_NAMES = /*#__PURE__*/ Object.freeze([
   'subject',
   'backdrop',
   'cast-shadow',
+  'contact-shadow',
   'interior-holes',
+  'hardware',
   'corner-marks',
   'margin-text',
+  'floor',
+  'wall',
+  'glass-pane',
   'person',
   'learned-brand-marks',
+  'brand-mark-slot',
   'full-frame',
   'capability-mask',
 ] as const);
 
 export type RoleName = (typeof ROLE_NAMES)[number];
+
+/** Role-bound Tier-1 grounding query stored in a reusable RoleProgram (never holds single-photo pixel boxes). */
+export type RoleQuery =
+  | Readonly<{ kind: 'find'; noun: string; count: 'one' | 'all'; within?: RoleRef }>
+  | Readonly<{ kind: 'auto-people' }>
+  | Readonly<{ kind: 'auto-hardware' | 'interior-holes'; inside: RoleRef }>
+  | Readonly<{ kind: 'capability-mask'; capabilityId: string }>;
+
+export interface NamedRoleQuery {
+  readonly id: PartId;
+  readonly query: RoleQuery;
+}
 
 /** Execution environment tier: browser-only degrades worker-backed sources rather than refusing. */
 export type RoleProgramRuntimeTier = 'browser-only' | 'paired-worker';
@@ -177,12 +195,100 @@ export interface RoleProgram {
   readonly description: string;
   readonly execution: 'device-local';
   readonly parameters: readonly GeneralImageMethodParameter[];
+  readonly queries?: readonly NamedRoleQuery[];
   readonly pre: readonly RoleLayer[];
   readonly reframe: RoleReframeSpec | null;
   readonly post: readonly RoleLayer[];
   readonly policies: RoleProgramPolicies;
   readonly replacementAsset?: RoleProgramReplacementAsset;
   readonly sourceMethodDigest?: string;
+}
+
+export const PROGRAM_MEMORY_SCHEMA = 'program-memory-v1' as const;
+
+export type ProgramSubjectClass =
+  | 'isolated-product'
+  | 'transparent-cutout'
+  | 'scene-with-planes'
+  | 'multi-part-scene'
+  | 'full-frame';
+
+/** Photo-independent scene signature used for program memory retrieval (never contains digests or pixel coordinates). */
+export interface ProgramSceneSignature {
+  readonly backdrop: 'plain' | 'transparent' | 'scene' | 'uncertain';
+  readonly subjectClass: ProgramSubjectClass;
+  readonly partRoles: readonly RoleName[];
+  readonly hasReferenceAsset: boolean;
+}
+
+export const PROGRAM_GOAL_ACTIONS = /*#__PURE__*/ Object.freeze([
+  'remove-corner-marks',
+  'remove-margin-text',
+  'remove-mark',
+  'replace-backdrop',
+  'cutout-backdrop',
+  'recolor',
+  'adjust-tone',
+  'frame',
+  'straighten',
+  'upscale',
+  'replace-logo',
+  'ground-composite',
+  'inpaint',
+] as const);
+
+export type ProgramGoalAction = (typeof PROGRAM_GOAL_ACTIONS)[number];
+
+/** Normalized structural intent shape extracted from a request or RoleProgram. */
+export interface ProgramGoalShape {
+  readonly actions: readonly ProgramGoalAction[];
+  readonly targetRoles: readonly RoleName[];
+  readonly reframeKind: 'frame' | 'straighten' | 'upscale' | null;
+  readonly frameSize: Readonly<{ width: number; height: number; square: boolean }> | null;
+  readonly frameMargin: number | null;
+  readonly targetRgb: Rgb | null;
+  readonly toneDirection: 'brighten' | 'darken' | 'warm' | 'cool' | 'contrast' | 'vivid' | 'muted' | 'neutral' | null;
+  readonly keywords: readonly string[];
+}
+
+export type ProgramMemorySourceKind = 'kept-program' | 'catalogue-method';
+
+export interface ProgramMemoryEntry {
+  readonly entryId: string;
+  readonly templateDigest: string;
+  readonly sourceKind: ProgramMemorySourceKind;
+  readonly methodId?: string;
+  readonly roleProgram: RoleProgram;
+  readonly sceneSignature: ProgramSceneSignature;
+  readonly goalShape: ProgramGoalShape;
+  readonly keepCount: number;
+  readonly successCount: number;
+  readonly failureCount: number;
+  readonly consecutiveFailures: number;
+  readonly retired: boolean;
+  readonly createdAt: number;
+  readonly lastUsedAt: number;
+  readonly lastFailureReason?: string;
+}
+
+export interface ProgramMemorySnapshot {
+  readonly schema: typeof PROGRAM_MEMORY_SCHEMA;
+  readonly entries: readonly ProgramMemoryEntry[];
+}
+
+export type ProgramMemoryMatchKind = 'exact' | 'near';
+
+export interface RetrievedProgramMatch {
+  readonly entry: ProgramMemoryEntry;
+  readonly matchKind: ProgramMemoryMatchKind;
+  readonly score: number;
+  readonly matchedRoles: readonly RoleName[];
+  readonly compiled: RoleProgramCompileResult;
+}
+
+export interface ProgramMemoryRetrievalResult {
+  readonly exactMatch: RetrievedProgramMatch | null;
+  readonly nearMatches: readonly RetrievedProgramMatch[];
 }
 
 /** Recorded graceful degradation when a browser-only tier runs a worker-preferred source. */
@@ -293,6 +399,7 @@ export interface LayerProgramCataloguePorts {
     readonly learnedMarkMask?: Uint8Array | null;
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
+    readonly replacementAsset?: RoleProgramReplacementAsset;
   }) => PartAtlas | Promise<PartAtlas>;
   readonly resolveMatte: ResolveMatteFn;
   readonly runSource: RunSourceFn;

@@ -67,6 +67,11 @@ function overlap(goal: ReadonlySet<string>, field: string, respectNegation = tru
   return terms.size ? matches / Math.sqrt(terms.size) : 0;
 }
 
+/** Tokenizes a goal or description string into normalized non-stopword stems, respecting negations. */
+export function extractGoalTerms(goal: string, respectNegation = true): ReadonlySet<string> {
+  return goalTerms(goal, respectNegation, false);
+}
+
 /** Known missing structural inputs exclude automatic selection, never establish semantic suitability. */
 export function hasKnownImageMethodStructuralIncompatibility(method: GeneralImageMethodVersion, context: GeneralImageMethodRetrievalContext): boolean {
   return inspectGeneralImageMethodCompatibility(method, context).state === 'unavailable';

@@ -1,0 +1,1275 @@
+import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
+import type {
+  LayerProgram,
+  PartAtlas,
+  Rgb,
+} from './layerProgramTypes';
+import type { LayerProgramWireScene } from './layerProgramContract';
+import { extractGoalTerms } from './methodRetrieval';
+import {
+  GENERAL_IMAGE_METHOD_SCHEMA_V6,
+  type GeneralImageMethodVersion,
+} from './methodTypes';
+import {
+  compileMethodV6ToRoleProgram,
+  compileRoleProgramToLayerProgram,
+  digestRoleProgram,
+  generalizeLayerProgramToRoleProgram,
+  isLegacyReadOnlyMethodSchema,
+  parseRoleProgram,
+  partToSymbolicRole,
+} from './roleProgram';
+import {
+  PROGRAM_GOAL_ACTIONS,
+  PROGRAM_MEMORY_SCHEMA,
+  ROLE_NAMES,
+  type ProgramGoalAction,
+  type ProgramGoalShape,
+  type ProgramMemoryEntry,
+  type ProgramMemoryRetrievalResult,
+  type ProgramMemorySnapshot,
+  type ProgramSceneSignature,
+  type ProgramSubjectClass,
+  type RetrievedProgramMatch,
+  type RoleLayer,
+  type RoleMatteExpr,
+  type RoleName,
+  type RoleProgram,
+  type RoleProgramRuntimeTier,
+} from './roleProgramTypes';
+import type { SceneModel } from './sceneModelTypes';
+
+export const PROGRAM_MEMORY_LIMITS = /*#__PURE__*/ Object.freeze({
+  maxEntries: 64,
+  maxConsecutiveFailuresBeforeRetire: 2,
+  minTotalFailuresBeforeRetire: 3,
+  maxNearMatches: 2,
+  nearMatchScoreThreshold: 0.42,
+  maxKeywords: 24,
+  maxJsonBytes: 500_000,
+});
+
+const MEMORY_JSON_BUDGET = {
+  maxDepth: 24,
+  maxNodes: 16_000,
+  maxStringCodeUnits: 240_000,
+  maxUtf8Bytes: PROGRAM_MEMORY_LIMITS.maxJsonBytes,
+} as const;
+
+const ROLE_NAME_SET = new Set<string>(ROLE_NAMES);
+const GOAL_ACTION_SET = new Set<string>(PROGRAM_GOAL_ACTIONS);
+const SUBJECT_CLASSES = new Set<ProgramSubjectClass>([
+  'isolated-product',
+  'transparent-cutout',
+  'scene-with-planes',
+  'multi-part-scene',
+  'full-frame',
+]);
+const TONE_DIRECTIONS = new Set<NonNullable<ProgramGoalShape['toneDirection']>>([
+  'brighten',
+  'darken',
+  'warm',
+  'cool',
+  'contrast',
+  'vivid',
+  'muted',
+  'neutral',
+]);
+
+/** Common named colours mapped to reference sRGB triples for goal-shape matching (never fitted to one photo). */
+const NAMED_RGB_MAP: Readonly<Record<string, Rgb>> = Object.freeze({
+  white: [255, 255, 255],
+  'pure white': [255, 255, 255],
+  black: [18, 18, 20],
+  gray: [128, 128, 128],
+  grey: [128, 128, 128],
+  'light gray': [224, 224, 224],
+  'light grey': [224, 224, 224],
+  slate: [96, 112, 128],
+  'slate blue': [88, 108, 134],
+  navy: [32, 48, 86],
+  'navy blue': [32, 48, 86],
+  blue: [44, 96, 178],
+  red: [188, 42, 42],
+  green: [46, 130, 74],
+  'forest green': [36, 92, 56],
+  tan: [186, 162, 126],
+  beige: [210, 194, 164],
+  yellow: [224, 192, 52],
+  orange: [216, 116, 40],
+  charcoal: [56, 58, 62],
+});
+
+function sortUnique<T extends string>(items: Iterable<T>): readonly T[] {
+  return Object.freeze([...new Set(items)].sort());
+}
+
+function collectRolesFromMatteExpr(expr: RoleMatteExpr, out: Set<RoleName>): void {
+  if ('role' in expr) {
+    out.add(expr.role);
+    return;
+  }
+  if ('part' in expr) {
+    const inferred = partToSymbolicRole(expr.part);
+    if (inferred) out.add(inferred);
+    return;
+  }
+  if ('union' in expr) {
+    for (const child of expr.union) collectRolesFromMatteExpr(child, out);
+    return;
+  }
+  if ('intersect' in expr) {
+    for (const child of expr.intersect) collectRolesFromMatteExpr(child, out);
+    return;
+  }
+  if ('minus' in expr) {
+    collectRolesFromMatteExpr(expr.minus[0], out);
+    collectRolesFromMatteExpr(expr.minus[1], out);
+    return;
+  }
+  if ('ring' in expr) {
+    collectRolesFromMatteExpr(expr.ring, out);
+    return;
+  }
+  if ('holesOf' in expr) {
+    collectRolesFromMatteExpr(expr.holesOf, out);
+    return;
+  }
+  collectRolesFromMatteExpr(expr.not, out);
+}
+
+/**
+ * Extracts a photo-independent scene signature (backdrop type, subject class, part roles present)
+ * from either a `SceneModel` or a wire `LayerProgramWireScene`. Never stores digests or coordinates.
+ */
+export function extractSceneSignature(
+  scene: LayerProgramWireScene | SceneModel,
+  options?: { readonly hasReferenceAsset?: boolean },
+): ProgramSceneSignature {
+  const roles = new Set<RoleName>();
+  let backdrop: ProgramSceneSignature['backdrop'];
+  let hasReferenceAsset: boolean;
+
+  if ('listNumberedParts' in scene) {
+    backdrop = scene.geometry.backdrop;
+    hasReferenceAsset = options?.hasReferenceAsset ?? (scene.getReplacementLogo() !== null);
+    for (const part of scene.listParts()) {
+      const role = partToSymbolicRole(part.name, part.kind);
+      if (role) roles.add(role);
+    }
+    roles.add('full-frame');
+  } else {
+    backdrop = scene.backdrop;
+    hasReferenceAsset = options?.hasReferenceAsset ?? scene.logoReference;
+    for (const part of scene.parts) {
+      const role = partToSymbolicRole(part.id, part.kind);
+      if (role) roles.add(role);
+    }
+    if (scene.corners.length > 0) roles.add('corner-marks');
+    if (scene.subject !== null) roles.add('subject');
+    roles.add('full-frame');
+  }
+
+  let subjectClass: ProgramSubjectClass;
+  if (backdrop === 'transparent') {
+    subjectClass = 'transparent-cutout';
+  } else if (backdrop === 'plain' && roles.has('subject')) {
+    subjectClass = 'isolated-product';
+  } else if (roles.has('floor') || roles.has('wall')) {
+    subjectClass = 'scene-with-planes';
+  } else if (roles.size > 2) {
+    subjectClass = 'multi-part-scene';
+  } else {
+    subjectClass = 'full-frame';
+  }
+
+  return Object.freeze({
+    backdrop,
+    subjectClass,
+    partRoles: sortUnique(roles),
+    hasReferenceAsset,
+  });
+}
+
+function parseHexRgb(text: string): Rgb | null {
+  const m = /#([0-9a-f]{6})\b/i.exec(text);
+  if (!m) return null;
+  const hex = m[1]!;
+  return Object.freeze([
+    Number.parseInt(hex.slice(0, 2), 16),
+    Number.parseInt(hex.slice(2, 4), 16),
+    Number.parseInt(hex.slice(4, 6), 16),
+  ] as const);
+}
+
+function parseTargetRgbFromText(goal: string): Rgb | null {
+  const hex = parseHexRgb(goal);
+  if (hex) return hex;
+  const lower = goal.toLowerCase();
+  // Prefer explicit target phrases ("to navy", "on pure white", "slate blue background", "paint ... red").
+  const targetPhrases = [
+    /\b(?:to|into|in|on|onto|with)\s+(?:a\s+|an\s+|pure\s+|clean\s+|solid\s+)?([a-z]+(?:\s+[a-z]+)?)\b/gi,
+  ];
+  for (const re of targetPhrases) {
+    let match: RegExpExecArray | null;
+    while ((match = re.exec(lower)) !== null) {
+      const phrase = match[1]?.trim() ?? '';
+      if (phrase in NAMED_RGB_MAP) return NAMED_RGB_MAP[phrase]!;
+      const firstWord = phrase.split(/\s+/)[0] ?? '';
+      if (firstWord in NAMED_RGB_MAP) return NAMED_RGB_MAP[firstWord]!;
+    }
+  }
+  return null;
+}
+
+function parseFrameSizeFromText(goal: string): Readonly<{ width: number; height: number; square: boolean }> | null {
+  const dim = /\b(\d{2,5})\s*[×x]\s*(\d{2,5})(?:\s*px)?\b/i.exec(goal);
+  if (dim) {
+    const width = Number.parseInt(dim[1]!, 10);
+    const height = Number.parseInt(dim[2]!, 10);
+    if (width >= 16 && height >= 16 && width <= 16_384 && height <= 16_384) {
+      return Object.freeze({ width, height, square: width === height });
+    }
+  }
+  return null;
+}
+
+function parseFrameMarginFromText(goal: string, frameSize: Readonly<{ width: number; height: number }> | null): number | null {
+  const pct = /\b(\d{1,2}(?:\.\d+)?)\s*%\s*(?:margin|padding|border)\b/i.exec(goal);
+  if (pct) {
+    const v = Number.parseFloat(pct[1]!) / 100;
+    if (Number.isFinite(v) && v >= 0 && v <= 0.45) return Math.round(v * 1000) / 1000;
+  }
+  const px = /\b(\d{1,4})\s*px\s*(?:of\s+)?(?:margin|padding|border|on each (?:side|end))\b/i.exec(goal);
+  if (px && frameSize) {
+    const v = Number.parseInt(px[1]!, 10) / Math.max(frameSize.width, frameSize.height);
+    if (Number.isFinite(v) && v >= 0 && v <= 0.45) return Math.round(v * 1000) / 1000;
+  }
+  return null;
+}
+
+function parseToneDirectionFromText(goal: string): ProgramGoalShape['toneDirection'] {
+  const lower = goal.toLowerCase();
+  if (/\b(?:brighten|lighter|lift\s+(?:shadow|midtone|exposure)|brighter)\b/.test(lower)) return 'brighten';
+  if (/\b(?:darken|darker|dimmer|lower\s+exposure|reduce\s+exposure)\b/.test(lower)) return 'darken';
+  if (/\b(?:warmer|warm\s+up|warmth)\b/.test(lower)) return 'warm';
+  if (/\b(?:cooler|cool\s+down|colder)\b/.test(lower)) return 'cool';
+  if (/\b(?:contrast|punchier|clarity)\b/.test(lower)) return 'contrast';
+  if (/\b(?:vibrant|saturated|richer\s+colou?r)\b/.test(lower)) return 'vivid';
+  if (/\b(?:desaturate|muted|black\s+and\s+white|monochrome|sepia)\b/.test(lower)) return 'muted';
+  if (/\b(?:white\s+balance|neutralize|tone|exposure)\b/.test(lower)) return 'neutral';
+  return null;
+}
+
+/**
+ * Extracts a normalized structural `ProgramGoalShape` from a natural-language edit request.
+ * Uses negation-aware term extraction from `methodRetrieval.ts` and general structural cues.
+ */
+export function extractGoalShapeFromRequest(goal: string, scene?: ProgramSceneSignature): ProgramGoalShape {
+  const lower = goal.toLowerCase();
+  const actions = new Set<ProgramGoalAction>();
+  const targetRoles = new Set<RoleName>();
+  const frameSize = parseFrameSizeFromText(goal);
+  const frameMargin = parseFrameMarginFromText(goal, frameSize);
+  const targetRgb = parseTargetRgbFromText(goal);
+  const toneDirection = parseToneDirectionFromText(goal);
+
+  let reframeKind: ProgramGoalShape['reframeKind'] = null;
+  if (/\b(?:upscale|enlarge|super[\s-]?res|2x|4x|higher\s+resolution)\b/.test(lower)) {
+    actions.add('upscale');
+    reframeKind = 'upscale';
+  }
+  if (/\b(?:straighten|level|deskew|upright)\b/.test(lower)) {
+    actions.add('straighten');
+    if (reframeKind === null) reframeKind = 'straighten';
+  }
+  if (
+    frameSize !== null
+    || /\b(?:center|centre|square|frame|catalogue\s+framing|margin|padding|aspect\s+ratio)\b/.test(lower)
+  ) {
+    if (reframeKind === null) {
+      actions.add('frame');
+      reframeKind = 'frame';
+    }
+  }
+
+  if (/\b(?:replace|swap|put|add|place)\b.*\b(?:logo|brand\s+mark|watermark)\b/.test(lower)) {
+    actions.add('replace-logo');
+    targetRoles.add('brand-mark-slot');
+  }
+  if (/\b(?:remove|erase|clean|strip|delete)\b.*\b(?:corner\s+(?:brand\s+)?(?:badge|logo|mark|speck)|brand\s+badge|corner\s+specks?)\b/.test(lower)) {
+    // A detached corner badge may be classified by Tier-0 as `corner-marks` or `margin-text` depending on its offset.
+    if (scene && !scene.partRoles.includes('corner-marks') && scene.partRoles.includes('margin-text')) {
+      actions.add('remove-margin-text');
+      targetRoles.add('margin-text');
+    } else {
+      actions.add('remove-corner-marks');
+      targetRoles.add('corner-marks');
+    }
+  }
+  if (/\b(?:remove|erase|clean|strip|delete)\b.*\b(?:margin\s+(?:caption|text)|caption|text|label|watermark)\b/.test(lower)) {
+    if (scene && !scene.partRoles.includes('margin-text') && scene.partRoles.includes('corner-marks')) {
+      actions.add('remove-corner-marks');
+      targetRoles.add('corner-marks');
+    } else {
+      actions.add('remove-margin-text');
+      targetRoles.add('margin-text');
+    }
+  }
+  if (/\b(?:remove|erase|clean|delete)\b.*\b(?:sticker|tag|mark|smudge|stain|blemish|scuff|spot|badge)\b/.test(lower)
+    && !actions.has('remove-corner-marks')
+    && !actions.has('remove-margin-text')) {
+    actions.add('remove-mark');
+  }
+
+  if (/\b(?:transparent\s+background|cutout|cut\s+out|remove\s+(?:the\s+)?background)\b/.test(lower)) {
+    actions.add('cutout-backdrop');
+    targetRoles.add('backdrop');
+  } else if (
+    /\b(?:(?:pure\s+|solid\s+|clean\s+)?white\s+(?:background|backdrop)|studio\s+backdrop|replace\s+(?:the\s+)?(?:background|backdrop)|make\s+(?:the\s+)?(?:background|backdrop)\s+(?:pure\s+|solid\s+|clean\s+)?(?:white|black|gray|grey|#[0-9a-f]{6}))\b/.test(lower)
+    || (reframeKind !== 'frame' && /\b(?:pure\s+white|clean\s+white|on\s+(?:a\s+)?(?:pure\s+|solid\s+|clean\s+)?white)\b/.test(lower))
+  ) {
+    actions.add('replace-backdrop');
+    targetRoles.add('backdrop');
+  }
+
+  if (/\b(?:recolou?r|repaint|change\s+(?:the\s+)?colou?r|colour\s+variant|color\s+variant|make\s+(?:the\s+)?[a-z]+\s+(?:slate|navy|blue|red|green|tan|gray|grey|black|white|charcoal))\b/.test(lower)) {
+    actions.add('recolor');
+    targetRoles.add('subject');
+  }
+
+  if (/\b(?:ground|contact\s+shadow|composite|match\s+lighting|blend\s+into\s+(?:the\s+)?scene)\b/.test(lower)) {
+    actions.add('ground-composite');
+    targetRoles.add('subject');
+    if (scene?.partRoles.includes('floor')) targetRoles.add('floor');
+  }
+
+  if (toneDirection !== null) {
+    actions.add('adjust-tone');
+    if (/\b(?:background|backdrop)\b/.test(lower) && !/\b(?:product|subject|locker|cabinet|mailbox|item)\b/.test(lower)) {
+      targetRoles.add('backdrop');
+    } else if (/\b(?:product|subject|locker|cabinet|mailbox|item|body)\b/.test(lower)) {
+      targetRoles.add('subject');
+    } else if (scene?.partRoles.includes('subject')) {
+      targetRoles.add('subject');
+    } else {
+      targetRoles.add('full-frame');
+    }
+  }
+
+  if (reframeKind === 'frame' && scene?.partRoles.includes('subject')) {
+    targetRoles.add('subject');
+  }
+
+  const keywords = sortUnique(extractGoalTerms(goal, true)).slice(0, PROGRAM_MEMORY_LIMITS.maxKeywords);
+
+  return Object.freeze({
+    actions: sortUnique(actions),
+    targetRoles: sortUnique(targetRoles),
+    reframeKind,
+    frameSize,
+    frameMargin,
+    targetRgb,
+    toneDirection,
+    keywords: Object.freeze(keywords),
+  });
+}
+
+function classifyRoleLayerAction(layer: RoleLayer, roles: ReadonlySet<RoleName>): ProgramGoalAction {
+  if (layer.kind === 'adjust') return 'adjust-tone';
+  const src = layer.source;
+  if ('asset' in src) return 'replace-logo';
+  if ('inpaint' in src) {
+    if (roles.has('corner-marks')) return 'remove-corner-marks';
+    if (roles.has('margin-text')) return 'remove-margin-text';
+    return 'inpaint';
+  }
+  if ('op' in src) {
+    switch (src.op) {
+      case 'remove-corner-mark': return 'remove-corner-marks';
+      case 'replace-logo': return 'replace-logo';
+      case 'replace-background': return 'replace-backdrop';
+      case 'cutout-background': return 'cutout-backdrop';
+      case 'recolor-surface': return 'recolor';
+      case 'ground-composite': return 'ground-composite';
+      case 'masked-tone':
+      case 'adjust-tone-colour': return 'adjust-tone';
+      case 'remove-mark': return roles.has('margin-text') ? 'remove-margin-text' : 'remove-mark';
+      case 'upscale': return 'upscale';
+      case 'straighten': return 'straighten';
+      case 'frame': return 'frame';
+    }
+  }
+  if ('fill' in src) {
+    if (src.fill === 'transparent') return 'cutout-backdrop';
+    if (src.fill === 'match-ring') {
+      if (roles.has('corner-marks') || roles.has('learned-brand-marks')) return 'remove-corner-marks';
+      if (roles.has('margin-text')) return 'remove-margin-text';
+      return 'remove-mark';
+    }
+    if (roles.has('backdrop')) return 'replace-backdrop';
+    return 'remove-mark';
+  }
+  return 'inpaint';
+}
+
+function extractToneDirectionFromLayers(layers: readonly RoleLayer[]): ProgramGoalShape['toneDirection'] {
+  for (const layer of layers) {
+    if (layer.kind !== 'adjust') continue;
+    const { type, params } = layer.node;
+    if (type === 'exposure') {
+      const ev = typeof params.exposure === 'number' ? params.exposure : 0;
+      return ev > 0.05 ? 'brighten' : ev < -0.05 ? 'darken' : 'neutral';
+    }
+    if (type === 'brightness-contrast') {
+      const b = typeof params.brightness === 'number' ? params.brightness : 0;
+      const c = typeof params.contrast === 'number' ? params.contrast : 0;
+      if (Math.abs(b) >= Math.abs(c)) return b >= 0 ? 'brighten' : 'darken';
+      return 'contrast';
+    }
+    if (type === 'shadows-highlights') {
+      const s = typeof params.shadows === 'number' ? params.shadows : 0;
+      return s >= 0 ? 'brighten' : 'darken';
+    }
+    if (type === 'color-temperature') {
+      const t = typeof params.temperature === 'number' ? params.temperature : 0;
+      return t >= 0 ? 'warm' : 'cool';
+    }
+    if (type === 'vibrance') {
+      const v = (typeof params.vibrance === 'number' ? params.vibrance : 0)
+        + (typeof params.saturation === 'number' ? params.saturation : 0);
+      return v >= 0 ? 'vivid' : 'muted';
+    }
+    if (type === 'black-white' || type === 'sepia' || type === 'desaturate') return 'muted';
+    if (type === 'clarity') return 'contrast';
+  }
+  return null;
+}
+
+function extractRgbFromRoleProgram(program: RoleProgram): Rgb | null {
+  for (const layer of [...program.pre, ...program.post]) {
+    if (layer.kind !== 'patch') continue;
+    if ('op' in layer.source && layer.source.op === 'recolor-surface') {
+      const p = layer.source.params as Record<string, unknown> | undefined;
+      if (p && typeof p.red === 'number' && typeof p.green === 'number' && typeof p.blue === 'number') {
+        return Object.freeze([Math.round(p.red), Math.round(p.green), Math.round(p.blue)] as const);
+      }
+    }
+  }
+  for (const layer of [...program.pre, ...program.post]) {
+    if (layer.kind !== 'patch') continue;
+    if ('fill' in layer.source && Array.isArray(layer.source.fill)) {
+      return Object.freeze([layer.source.fill[0], layer.source.fill[1], layer.source.fill[2]] as const);
+    }
+    if ('op' in layer.source && (layer.source.op === 'replace-background' || layer.source.op === 'cutout-background')) {
+      const p = layer.source.params as Record<string, unknown> | undefined;
+      if (p && typeof p.red === 'number' && typeof p.green === 'number' && typeof p.blue === 'number') {
+        return Object.freeze([Math.round(p.red), Math.round(p.green), Math.round(p.blue)] as const);
+      }
+    }
+  }
+  if (program.reframe?.kind === 'frame' && Array.isArray(program.reframe.padding)) {
+    return Object.freeze([program.reframe.padding[0], program.reframe.padding[1], program.reframe.padding[2]] as const);
+  }
+  return null;
+}
+
+/** Derives a normalized `ProgramGoalShape` directly from a `RoleProgram` (and optional goal wording). */
+export function extractGoalShapeFromRoleProgram(program: RoleProgram, goal?: string): ProgramGoalShape {
+  const actions = new Set<ProgramGoalAction>();
+  const targetRoles = new Set<RoleName>();
+  const allLayers = [...program.pre, ...program.post];
+
+  for (const layer of allLayers) {
+    const layerRoles = new Set<RoleName>();
+    collectRolesFromMatteExpr(layer.where, layerRoles);
+    for (const r of layerRoles) targetRoles.add(r);
+    actions.add(classifyRoleLayerAction(layer, layerRoles));
+  }
+
+  let reframeKind: ProgramGoalShape['reframeKind'] = null;
+  let frameSize: ProgramGoalShape['frameSize'] = null;
+  let frameMargin: number | null = null;
+  if (program.reframe) {
+    reframeKind = program.reframe.kind;
+    actions.add(program.reframe.kind);
+    if (program.reframe.kind === 'frame') {
+      frameSize = Object.freeze({
+        width: program.reframe.width,
+        height: program.reframe.height,
+        square: program.reframe.square,
+      });
+      frameMargin = program.reframe.margin;
+      if (program.reframe.subject) collectRolesFromMatteExpr(program.reframe.subject, targetRoles);
+      else targetRoles.add('subject');
+    }
+  }
+
+  const targetRgb = extractRgbFromRoleProgram(program);
+  const toneDirection = extractToneDirectionFromLayers(allLayers);
+  const keywordText = [program.name, program.description, goal ?? '', ...allLayers.map(l => l.intent)].join(' ');
+  const keywords = sortUnique(extractGoalTerms(keywordText, true)).slice(0, PROGRAM_MEMORY_LIMITS.maxKeywords);
+
+  return Object.freeze({
+    actions: sortUnique(actions),
+    targetRoles: sortUnique(targetRoles),
+    reframeKind,
+    frameSize,
+    frameMargin,
+    targetRgb,
+    toneDirection,
+    keywords: Object.freeze(keywords),
+  });
+}
+
+function deriveSceneSignatureFromRoleProgram(program: RoleProgram): ProgramSceneSignature {
+  const roles = new Set<RoleName>(['full-frame']);
+  for (const layer of [...program.pre, ...program.post]) {
+    collectRolesFromMatteExpr(layer.where, roles);
+    if (layer.protect) collectRolesFromMatteExpr(layer.protect, roles);
+  }
+  if (program.reframe?.kind === 'frame') {
+    if (program.reframe.subject) collectRolesFromMatteExpr(program.reframe.subject, roles);
+    else roles.add('subject');
+  }
+  const hasReferenceAsset = Boolean(program.replacementAsset)
+    || [...program.pre, ...program.post].some(l => l.kind === 'patch' && 'asset' in l.source);
+  const backdrop: ProgramSceneSignature['backdrop'] = roles.has('backdrop') || roles.has('subject')
+    ? 'plain'
+    : roles.has('floor') || roles.has('wall')
+      ? 'scene'
+      : 'uncertain';
+  const subjectClass: ProgramSubjectClass = backdrop === 'plain' && roles.has('subject')
+    ? 'isolated-product'
+    : roles.has('floor') || roles.has('wall')
+      ? 'scene-with-planes'
+      : 'full-frame';
+
+  return Object.freeze({
+    backdrop,
+    subjectClass,
+    partRoles: sortUnique(roles),
+    hasReferenceAsset,
+  });
+}
+
+function backdropsCompatible(a: ProgramSceneSignature['backdrop'], b: ProgramSceneSignature['backdrop']): boolean {
+  if (a === b) return true;
+  if ((a === 'scene' && b === 'uncertain') || (a === 'uncertain' && b === 'scene')) return true;
+  return false;
+}
+
+function sameSortedStrings(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function rgbWithinTolerance(a: Rgb, b: Rgb, maxDiff = 18): boolean {
+  return Math.abs(a[0] - b[0]) <= maxDiff
+    && Math.abs(a[1] - b[1]) <= maxDiff
+    && Math.abs(a[2] - b[2]) <= maxDiff;
+}
+
+function jaccard(a: readonly string[], b: readonly string[]): number {
+  if (a.length === 0 && b.length === 0) return 0;
+  const setA = new Set(a);
+  const setB = new Set(b);
+  let inter = 0;
+  for (const item of setA) if (setB.has(item)) inter += 1;
+  const union = setA.size + setB.size - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+/** Optional extra-request guard terms that should downgrade an exact hit to a near match if unhandled by the entry. */
+const EXTRA_SCOPE_KEYWORDS = new Set([
+  'glass', 'pane', 'window', 'shadow', 'sticker', 'badge', 'logo', 'watermark', 'caption', 'text',
+  'straighten', 'upscale', 'recolor', 'recolour', 'composite', 'person', 'people', 'hardware', 'handle', 'hole',
+]);
+
+function hasUnhandledExtraRequestCue(requestGoal: ProgramGoalShape, entryGoal: ProgramGoalShape): boolean {
+  const entryKw = new Set(entryGoal.keywords);
+  for (const kw of requestGoal.keywords) {
+    if (EXTRA_SCOPE_KEYWORDS.has(kw) && !entryKw.has(kw)) return true;
+  }
+  return false;
+}
+
+function collectRequiredRolesFromMatteExpr(expr: RoleMatteExpr, out: Set<RoleName>): void {
+  if ('role' in expr) {
+    out.add(expr.role);
+    return;
+  }
+  if ('part' in expr) {
+    const inferred = partToSymbolicRole(expr.part);
+    if (inferred) out.add(inferred);
+    return;
+  }
+  if ('union' in expr) {
+    for (const child of expr.union) collectRequiredRolesFromMatteExpr(child, out);
+    return;
+  }
+  if ('intersect' in expr) {
+    for (const child of expr.intersect) collectRequiredRolesFromMatteExpr(child, out);
+    return;
+  }
+  if ('minus' in expr) {
+    // Only the minuend (left) is required; subtracting an absent optional part (e.g. cast-shadow) is a valid no-op.
+    collectRequiredRolesFromMatteExpr(expr.minus[0], out);
+    return;
+  }
+  if ('ring' in expr) {
+    collectRequiredRolesFromMatteExpr(expr.ring, out);
+    return;
+  }
+  if ('holesOf' in expr) {
+    collectRequiredRolesFromMatteExpr(expr.holesOf, out);
+    return;
+  }
+  collectRequiredRolesFromMatteExpr(expr.not, out);
+}
+
+function requiredRolesForProgram(program: RoleProgram): readonly RoleName[] {
+  const required = new Set<RoleName>();
+  for (const layer of [...program.pre, ...program.post]) {
+    if (layer.optional) continue;
+    collectRequiredRolesFromMatteExpr(layer.where, required);
+  }
+  if (program.reframe?.kind === 'frame') {
+    if (program.reframe.subject) collectRequiredRolesFromMatteExpr(program.reframe.subject, required);
+    else required.add('subject');
+  }
+  required.delete('person');
+  return sortUnique(required);
+}
+
+function isExactMatch(
+  entry: ProgramMemoryEntry,
+  requestGoal: ProgramGoalShape,
+  sceneSignature: ProgramSceneSignature,
+  missingRequiredRoles: readonly RoleName[],
+): boolean {
+  if (missingRequiredRoles.length > 0) return false;
+  if (!backdropsCompatible(entry.sceneSignature.backdrop, sceneSignature.backdrop)) return false;
+  if (entry.sceneSignature.hasReferenceAsset && !sceneSignature.hasReferenceAsset) return false;
+  if (requestGoal.actions.length === 0 || entry.goalShape.actions.length === 0) return false;
+
+  // Allow an optional corner-marks layer on a framing template when the photo has no corner marks and the prompt didn't ask for it,
+  // or require exact action equality otherwise.
+  const entryRequiredActions = new Set<ProgramGoalAction>();
+  for (const layer of [...entry.roleProgram.pre, ...entry.roleProgram.post]) {
+    if (layer.optional) continue;
+    const roles = new Set<RoleName>();
+    collectRolesFromMatteExpr(layer.where, roles);
+    entryRequiredActions.add(classifyRoleLayerAction(layer, roles));
+  }
+  if (entry.roleProgram.reframe) entryRequiredActions.add(entry.roleProgram.reframe.kind);
+
+  const actionsMatchExact = sameSortedStrings(requestGoal.actions, entry.goalShape.actions)
+    || (requestGoal.actions.every(a => entry.goalShape.actions.includes(a))
+      && [...entryRequiredActions].every(a => requestGoal.actions.includes(a)));
+  if (!actionsMatchExact) return false;
+
+  if (requestGoal.reframeKind !== entry.goalShape.reframeKind) return false;
+
+  if (requestGoal.reframeKind === 'frame') {
+    if (requestGoal.frameSize !== null) {
+      const es = entry.goalShape.frameSize;
+      if (!es || es.width !== requestGoal.frameSize.width || es.height !== requestGoal.frameSize.height) return false;
+    }
+    if (requestGoal.frameMargin !== null) {
+      const em = entry.goalShape.frameMargin;
+      if (em === null || Math.abs(em - requestGoal.frameMargin) > 0.015) return false;
+    }
+  }
+
+  if (requestGoal.targetRgb !== null) {
+    if (!entry.goalShape.targetRgb || !rgbWithinTolerance(requestGoal.targetRgb, entry.goalShape.targetRgb)) {
+      return false;
+    }
+  }
+
+  if (requestGoal.actions.includes('adjust-tone')) {
+    if (requestGoal.toneDirection === null || requestGoal.toneDirection !== entry.goalShape.toneDirection) {
+      return false;
+    }
+  }
+
+  if (requestGoal.targetRoles.length > 0) {
+    const entryRoles = new Set(entry.goalShape.targetRoles);
+    for (const role of requestGoal.targetRoles) {
+      if (role === 'full-frame') continue;
+      if (!entryRoles.has(role)) return false;
+    }
+  }
+
+  if (hasUnhandledExtraRequestCue(requestGoal, entry.goalShape)) return false;
+
+  return true;
+}
+
+function scoreEntrySimilarity(
+  entry: ProgramMemoryEntry,
+  requestGoal: ProgramGoalShape,
+  sceneSignature: ProgramSceneSignature,
+  matchedRoles: readonly RoleName[],
+): number {
+  const backdropScore = backdropsCompatible(entry.sceneSignature.backdrop, sceneSignature.backdrop) ? 1 : 0;
+  if (backdropScore === 0) return 0;
+  if (entry.sceneSignature.hasReferenceAsset && !sceneSignature.hasReferenceAsset) return 0;
+
+  const actionScore = jaccard(requestGoal.actions, entry.goalShape.actions);
+  const roleScore = jaccard(sceneSignature.partRoles, entry.sceneSignature.partRoles);
+  const targetRoleScore = requestGoal.targetRoles.length > 0
+    ? jaccard(requestGoal.targetRoles, entry.goalShape.targetRoles)
+    : (matchedRoles.length > 0 ? 0.5 : 0);
+  const keywordScore = jaccard(requestGoal.keywords, entry.goalShape.keywords);
+  const reframeBonus = requestGoal.reframeKind !== null && requestGoal.reframeKind === entry.goalShape.reframeKind ? 0.12 : 0;
+  const provenanceBonus = Math.min(0.08, Math.log2(1 + entry.keepCount + entry.successCount) * 0.025);
+  const failurePenalty = Math.min(0.25, entry.consecutiveFailures * 0.12 + entry.failureCount * 0.03);
+
+  const raw = actionScore * 0.45
+    + targetRoleScore * 0.2
+    + roleScore * 0.15
+    + keywordScore * 0.2
+    + reframeBonus
+    + provenanceBonus
+    - failurePenalty;
+
+  return Math.max(0, Math.min(1, Math.round(raw * 1000) / 1000));
+}
+
+function shouldRetire(entry: Pick<ProgramMemoryEntry, 'consecutiveFailures' | 'failureCount' | 'successCount'>): boolean {
+  return entry.consecutiveFailures >= PROGRAM_MEMORY_LIMITS.maxConsecutiveFailuresBeforeRetire
+    || (entry.failureCount >= PROGRAM_MEMORY_LIMITS.minTotalFailuresBeforeRetire && entry.failureCount > entry.successCount);
+}
+
+// ── Strict Serialization & Parsing (on-device only) ──────────────────────────
+
+function parseSceneSignature(value: unknown): ProgramSceneSignature | null {
+  const rec = readExactDataRecord(value, { required: ['backdrop', 'subjectClass', 'partRoles', 'hasReferenceAsset'] });
+  if (!rec) return null;
+  if (rec.backdrop !== 'plain' && rec.backdrop !== 'transparent' && rec.backdrop !== 'scene' && rec.backdrop !== 'uncertain') return null;
+  if (typeof rec.subjectClass !== 'string' || !SUBJECT_CLASSES.has(rec.subjectClass as ProgramSubjectClass)) return null;
+  if (typeof rec.hasReferenceAsset !== 'boolean') return null;
+  const roles = readDenseDataArray(rec.partRoles, ROLE_NAMES.length);
+  if (!roles || !roles.every((r): r is RoleName => typeof r === 'string' && ROLE_NAME_SET.has(r))) return null;
+  return Object.freeze({
+    backdrop: rec.backdrop,
+    subjectClass: rec.subjectClass as ProgramSubjectClass,
+    partRoles: sortUnique(roles),
+    hasReferenceAsset: rec.hasReferenceAsset,
+  });
+}
+
+function parseGoalShape(value: unknown): ProgramGoalShape | null {
+  const rec = readExactDataRecord(value, {
+    required: ['actions', 'targetRoles', 'reframeKind', 'frameSize', 'frameMargin', 'targetRgb', 'toneDirection', 'keywords'],
+  });
+  if (!rec) return null;
+  const actions = readDenseDataArray(rec.actions, PROGRAM_GOAL_ACTIONS.length);
+  const targetRoles = readDenseDataArray(rec.targetRoles, ROLE_NAMES.length);
+  const keywords = readDenseDataArray(rec.keywords, PROGRAM_MEMORY_LIMITS.maxKeywords);
+  if (
+    !actions || !actions.every((a): a is ProgramGoalAction => typeof a === 'string' && GOAL_ACTION_SET.has(a))
+    || !targetRoles || !targetRoles.every((r): r is RoleName => typeof r === 'string' && ROLE_NAME_SET.has(r))
+    || !keywords || !keywords.every((k): k is string => typeof k === 'string' && k.length >= 1 && k.length <= 64)
+  ) {
+    return null;
+  }
+  if (rec.reframeKind !== null && rec.reframeKind !== 'frame' && rec.reframeKind !== 'straighten' && rec.reframeKind !== 'upscale') {
+    return null;
+  }
+  let frameSize: ProgramGoalShape['frameSize'] = null;
+  if (rec.frameSize !== null) {
+    const fs = readExactDataRecord(rec.frameSize, { required: ['width', 'height', 'square'] });
+    if (!fs || typeof fs.width !== 'number' || !Number.isSafeInteger(fs.width) || fs.width < 16 || fs.width > 16_384
+      || typeof fs.height !== 'number' || !Number.isSafeInteger(fs.height) || fs.height < 16 || fs.height > 16_384
+      || typeof fs.square !== 'boolean') {
+      return null;
+    }
+    frameSize = Object.freeze({ width: fs.width, height: fs.height, square: fs.square });
+  }
+  if (rec.frameMargin !== null && (typeof rec.frameMargin !== 'number' || !Number.isFinite(rec.frameMargin) || rec.frameMargin < 0 || rec.frameMargin > 0.49)) {
+    return null;
+  }
+  let targetRgb: Rgb | null = null;
+  if (rec.targetRgb !== null) {
+    const arr = readDenseDataArray(rec.targetRgb, 3);
+    if (!arr || arr.length !== 3 || !arr.every(c => typeof c === 'number' && Number.isSafeInteger(c) && c >= 0 && c <= 255)) {
+      return null;
+    }
+    targetRgb = Object.freeze([arr[0] as number, arr[1] as number, arr[2] as number] as const);
+  }
+  if (rec.toneDirection !== null && (typeof rec.toneDirection !== 'string' || !TONE_DIRECTIONS.has(rec.toneDirection as NonNullable<ProgramGoalShape['toneDirection']>))) {
+    return null;
+  }
+  return Object.freeze({
+    actions: sortUnique(actions),
+    targetRoles: sortUnique(targetRoles),
+    reframeKind: rec.reframeKind,
+    frameSize,
+    frameMargin: rec.frameMargin,
+    targetRgb,
+    toneDirection: rec.toneDirection as ProgramGoalShape['toneDirection'],
+    keywords: sortUnique(keywords),
+  });
+}
+
+function parseMemoryEntry(value: unknown): ProgramMemoryEntry | null {
+  const rec = readExactDataRecord(value, {
+    required: [
+      'entryId', 'templateDigest', 'sourceKind', 'roleProgram', 'sceneSignature', 'goalShape',
+      'keepCount', 'successCount', 'failureCount', 'consecutiveFailures', 'retired', 'createdAt', 'lastUsedAt',
+    ],
+    optional: ['methodId', 'lastFailureReason'],
+  });
+  if (!rec) return null;
+  if (typeof rec.entryId !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(rec.entryId)) return null;
+  if (typeof rec.templateDigest !== 'string' || !/^[a-f0-9]{64}$/.test(rec.templateDigest)) return null;
+  if (rec.sourceKind !== 'kept-program' && rec.sourceKind !== 'catalogue-method') return null;
+  const roleProgram = parseRoleProgram(rec.roleProgram);
+  const sceneSignature = parseSceneSignature(rec.sceneSignature);
+  const goalShape = parseGoalShape(rec.goalShape);
+  if (!roleProgram || !sceneSignature || !goalShape) return null;
+  const nonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+  if (!nonNegInt(rec.keepCount) || !nonNegInt(rec.successCount) || !nonNegInt(rec.failureCount)
+    || !nonNegInt(rec.consecutiveFailures) || typeof rec.retired !== 'boolean'
+    || !nonNegInt(rec.createdAt) || !nonNegInt(rec.lastUsedAt)) {
+    return null;
+  }
+  if (rec.methodId !== undefined && (typeof rec.methodId !== 'string' || rec.methodId.length === 0 || rec.methodId.length > 128)) {
+    return null;
+  }
+  if (rec.lastFailureReason !== undefined && (typeof rec.lastFailureReason !== 'string' || rec.lastFailureReason.length > 400)) {
+    return null;
+  }
+  return Object.freeze({
+    entryId: rec.entryId,
+    templateDigest: rec.templateDigest,
+    sourceKind: rec.sourceKind,
+    ...(rec.methodId !== undefined ? { methodId: rec.methodId } : {}),
+    roleProgram,
+    sceneSignature,
+    goalShape,
+    keepCount: rec.keepCount,
+    successCount: rec.successCount,
+    failureCount: rec.failureCount,
+    consecutiveFailures: rec.consecutiveFailures,
+    retired: rec.retired,
+    createdAt: rec.createdAt,
+    lastUsedAt: rec.lastUsedAt,
+    ...(rec.lastFailureReason !== undefined ? { lastFailureReason: rec.lastFailureReason } : {}),
+  });
+}
+
+/** Fail-closed parser for a persisted on-device `ProgramMemorySnapshot`. */
+export function parseProgramMemorySnapshot(raw: unknown): ProgramMemorySnapshot | null {
+  try {
+    canonicalStableJson(raw, MEMORY_JSON_BUDGET);
+  } catch {
+    return null;
+  }
+  const rec = readExactDataRecord(raw, { required: ['schema', 'entries'] });
+  if (!rec || rec.schema !== PROGRAM_MEMORY_SCHEMA) return null;
+  const list = readDenseDataArray(rec.entries, PROGRAM_MEMORY_LIMITS.maxEntries);
+  if (!list) return null;
+  const entries: ProgramMemoryEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    const entry = parseMemoryEntry(item);
+    if (!entry || seen.has(entry.entryId)) return null;
+    seen.add(entry.entryId);
+    entries.push(entry);
+  }
+  return Object.freeze({ schema: PROGRAM_MEMORY_SCHEMA, entries: Object.freeze(entries) });
+}
+
+export function serializeProgramMemorySnapshot(snapshot: ProgramMemorySnapshot): string {
+  return canonicalStableJson(snapshot, MEMORY_JSON_BUDGET);
+}
+
+// ── Unified Program Memory Store (kept programs + catalogue methods) ─────────
+
+export interface AdmitKeptProgramInput {
+  readonly program: LayerProgram;
+  readonly scene: LayerProgramWireScene | SceneModel;
+  readonly goal: string;
+  readonly name?: string;
+  /** Admission requires the person's explicit Keep action. */
+  readonly keptByPerson: boolean;
+  /** Admission requires all measured checks to have passed with zero gating doubts. */
+  readonly measuredChecksPassed: boolean;
+  /** Admission requires exact outside-matte preservation (`0` max delta). */
+  readonly outsideMatteMaxDelta?: number;
+  /** Admission requires fail-closed person protection to hold. */
+  readonly personProtected?: boolean;
+  readonly nowMs?: number;
+}
+
+export interface AdmitCatalogueMethodInput {
+  readonly methodVersion?: GeneralImageMethodVersion;
+  readonly roleProgram?: RoleProgram;
+  readonly methodId?: string;
+  readonly qualified: boolean;
+  readonly goal?: string;
+  readonly sceneSignature?: ProgramSceneSignature;
+  readonly nowMs?: number;
+}
+
+export type ProgramMemoryAdmitResult =
+  | Readonly<{ status: 'admitted' | 'reinforced'; entry: ProgramMemoryEntry }>
+  | Readonly<{ status: 'rejected'; reason: string }>;
+
+export interface ProgramMemoryRetrieveInput {
+  readonly goal: string;
+  readonly sceneSignature: ProgramSceneSignature;
+  readonly atlas: PartAtlas;
+  readonly tier: RoleProgramRuntimeTier;
+  readonly sourceSha256: string;
+  readonly steerEpoch?: number;
+  readonly maxNearMatches?: number;
+}
+
+export interface ProgramMemoryStore {
+  list(options?: { readonly includeRetired?: boolean }): readonly ProgramMemoryEntry[];
+  get(entryId: string): ProgramMemoryEntry | null;
+  admitKeptProgram(input: AdmitKeptProgramInput): Promise<ProgramMemoryAdmitResult>;
+  admitCatalogueMethod(input: AdmitCatalogueMethodInput): Promise<ProgramMemoryAdmitResult>;
+  retrieve(input: ProgramMemoryRetrieveInput): ProgramMemoryRetrievalResult;
+  recordSuccess(entryId: string, nowMs?: number): ProgramMemoryEntry | null;
+  recordFailure(entryId: string, reason: string, nowMs?: number): ProgramMemoryEntry | null;
+  snapshot(): ProgramMemorySnapshot;
+}
+
+export function createProgramMemoryStore(
+  initial?: ProgramMemorySnapshot | readonly ProgramMemoryEntry[],
+  onChange?: (snapshot: ProgramMemorySnapshot) => void,
+): ProgramMemoryStore {
+  const entries = new Map<string, ProgramMemoryEntry>();
+  const initialList = initial ? (Array.isArray(initial) ? initial : (initial as ProgramMemorySnapshot).entries) : [];
+  for (const item of initialList) {
+    const parsed = parseMemoryEntry(item);
+    if (parsed && entries.size < PROGRAM_MEMORY_LIMITS.maxEntries) {
+      entries.set(parsed.entryId, parsed);
+    }
+  }
+
+  const notify = () => {
+    if (!onChange) return;
+    onChange(Object.freeze({
+      schema: PROGRAM_MEMORY_SCHEMA,
+      entries: Object.freeze([...entries.values()]),
+    }));
+  };
+
+  const enforceCapacity = () => {
+    if (entries.size <= PROGRAM_MEMORY_LIMITS.maxEntries) return;
+    // Evict retired entries first, then least recently used low-keep entries.
+    const ordered = [...entries.values()].sort((a, b) =>
+      (Number(b.retired) - Number(a.retired))
+      || (a.keepCount - b.keepCount)
+      || (a.lastUsedAt - b.lastUsedAt),
+    );
+    while (entries.size > PROGRAM_MEMORY_LIMITS.maxEntries && ordered.length > 0) {
+      const victim = ordered.shift()!;
+      entries.delete(victim.entryId);
+    }
+  };
+
+  const upsertEntry = async (params: {
+    readonly roleProgram: RoleProgram;
+    readonly sceneSignature: ProgramSceneSignature;
+    readonly goalShape: ProgramGoalShape;
+    readonly sourceKind: ProgramMemoryEntry['sourceKind'];
+    readonly methodId?: string;
+    readonly nowMs: number;
+  }): Promise<ProgramMemoryAdmitResult> => {
+    const templateDigest = await digestRoleProgram(params.roleProgram);
+    const entryId = params.methodId
+      ? `method:${params.methodId}:${templateDigest.slice(0, 12)}`
+      : `mem:${templateDigest.slice(0, 16)}`;
+    const existing = entries.get(entryId);
+    if (existing) {
+      const updated: ProgramMemoryEntry = Object.freeze({
+        ...existing,
+        roleProgram: params.roleProgram,
+        sceneSignature: params.sceneSignature,
+        goalShape: params.goalShape,
+        keepCount: existing.keepCount + 1,
+        successCount: existing.successCount + 1,
+        consecutiveFailures: 0,
+        retired: false,
+        lastUsedAt: params.nowMs,
+      });
+      entries.set(entryId, updated);
+      notify();
+      return Object.freeze({ status: 'reinforced' as const, entry: updated });
+    }
+    const created: ProgramMemoryEntry = Object.freeze({
+      entryId,
+      templateDigest,
+      sourceKind: params.sourceKind,
+      ...(params.methodId ? { methodId: params.methodId } : {}),
+      roleProgram: params.roleProgram,
+      sceneSignature: params.sceneSignature,
+      goalShape: params.goalShape,
+      keepCount: 1,
+      successCount: 1,
+      failureCount: 0,
+      consecutiveFailures: 0,
+      retired: false,
+      createdAt: params.nowMs,
+      lastUsedAt: params.nowMs,
+    });
+    entries.set(entryId, created);
+    enforceCapacity();
+    notify();
+    return Object.freeze({ status: 'admitted' as const, entry: created });
+  };
+
+  return {
+    list(options) {
+      const includeRetired = options?.includeRetired === true;
+      return Object.freeze(
+        [...entries.values()]
+          .filter(e => includeRetired || !e.retired)
+          .sort((a, b) => (b.lastUsedAt - a.lastUsedAt) || a.entryId.localeCompare(b.entryId)),
+      );
+    },
+
+    get(entryId) {
+      return entries.get(entryId) ?? null;
+    },
+
+    async admitKeptProgram(input) {
+      if (!input.keptByPerson) {
+        return Object.freeze({ status: 'rejected' as const, reason: 'Program memory admission requires the person’s Keep.' });
+      }
+      if (!input.measuredChecksPassed) {
+        return Object.freeze({ status: 'rejected' as const, reason: 'Program memory admission requires passing measured checks.' });
+      }
+      if ((input.outsideMatteMaxDelta ?? 0) > 0) {
+        return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses edits with non-zero outside-matte delta.' });
+      }
+      if (input.personProtected === false) {
+        return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses edits that failed person protection.' });
+      }
+      const roleProgram = generalizeLayerProgramToRoleProgram({
+        program: input.program,
+        scene: input.scene,
+        goal: input.goal,
+        name: input.name,
+      });
+      if (!roleProgram) {
+        return Object.freeze({
+          status: 'rejected' as const,
+          reason: 'Program could not be generalized to photo-independent symbolic roles (generative or single-photo coordinate-bound).',
+        });
+      }
+      const sceneSignature = extractSceneSignature(input.scene);
+      const goalShape = extractGoalShapeFromRoleProgram(roleProgram, input.goal);
+      return upsertEntry({
+        roleProgram,
+        sceneSignature,
+        goalShape,
+        sourceKind: 'kept-program',
+        nowMs: Math.max(0, Math.floor(input.nowMs ?? Date.now())),
+      });
+    },
+
+    async admitCatalogueMethod(input) {
+      if (!input.qualified) {
+        return Object.freeze({ status: 'rejected' as const, reason: 'Catalogue method must be qualified before entering program memory.' });
+      }
+      let roleProgram: RoleProgram;
+      let methodId = input.methodId;
+      let goal = input.goal;
+      if (input.roleProgram) {
+        const parsed = parseRoleProgram(input.roleProgram);
+        if (!parsed) return Object.freeze({ status: 'rejected' as const, reason: 'Invalid RoleProgram.' });
+        roleProgram = parsed;
+      } else if (input.methodVersion) {
+        if (isLegacyReadOnlyMethodSchema(input.methodVersion.definition.schema)) {
+          return Object.freeze({ status: 'rejected' as const, reason: 'Legacy v1-v5 methods stay strictly read-only.' });
+        }
+        if (input.methodVersion.definition.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) {
+          return Object.freeze({ status: 'rejected' as const, reason: 'Only v6 catalogue methods unify into role-bound program memory.' });
+        }
+        try {
+          roleProgram = compileMethodV6ToRoleProgram(input.methodVersion.definition, {
+            sourceMethodDigest: input.methodVersion.contentDigest,
+          });
+        } catch (error) {
+          return Object.freeze({
+            status: 'rejected' as const,
+            reason: error instanceof Error ? error.message : 'Failed to compile v6 method to RoleProgram.',
+          });
+        }
+        methodId = methodId ?? input.methodVersion.methodId;
+        goal = goal ?? `${input.methodVersion.definition.name} ${input.methodVersion.definition.purpose}`.trim();
+      } else {
+        return Object.freeze({ status: 'rejected' as const, reason: 'Either roleProgram or methodVersion is required.' });
+      }
+      const sceneSignature = input.sceneSignature ?? deriveSceneSignatureFromRoleProgram(roleProgram);
+      const goalShape = extractGoalShapeFromRoleProgram(roleProgram, goal);
+      return upsertEntry({
+        roleProgram,
+        sceneSignature,
+        goalShape,
+        sourceKind: 'catalogue-method',
+        methodId,
+        nowMs: Math.max(0, Math.floor(input.nowMs ?? Date.now())),
+      });
+    },
+
+    retrieve(input) {
+      const requestGoal = extractGoalShapeFromRequest(input.goal, input.sceneSignature);
+      const maxNear = input.maxNearMatches ?? PROGRAM_MEMORY_LIMITS.maxNearMatches;
+      const scoredExact: RetrievedProgramMatch[] = [];
+      const scoredNear: RetrievedProgramMatch[] = [];
+      const sceneRoleSet = new Set<RoleName>(input.sceneSignature.partRoles);
+
+      for (const entry of entries.values()) {
+        if (entry.retired) continue;
+        // Retrieval strictly uses sceneSignature and goalShape — never sourceSha256 or pixel coordinates.
+        const requiredRoles = requiredRolesForProgram(entry.roleProgram);
+        const matchedRoles = sortUnique(entry.sceneSignature.partRoles.filter(r => sceneRoleSet.has(r)));
+        const score = scoreEntrySimilarity(entry, requestGoal, input.sceneSignature, matchedRoles);
+
+        const compiled = compileRoleProgramToLayerProgram(entry.roleProgram, {
+          sourceSha256: input.sourceSha256,
+          atlas: input.atlas,
+          tier: input.tier,
+          steerEpoch: input.steerEpoch ?? 0,
+        });
+        const hasCompiledWork = compiled.program.pre.length > 0
+          || compiled.program.reframe !== null
+          || compiled.program.post.length > 0;
+        if (!hasCompiledWork) continue;
+
+        const requiredPresentInScene = requiredRoles.every(r => sceneRoleSet.has(r) || r === 'full-frame');
+        if (
+          requiredPresentInScene
+          && isExactMatch(entry, requestGoal, input.sceneSignature, compiled.missingRequiredRoles)
+        ) {
+          scoredExact.push(Object.freeze({
+            entry,
+            matchKind: 'exact' as const,
+            score: Math.max(score, 0.95),
+            matchedRoles,
+            compiled,
+          }));
+        } else if (score >= PROGRAM_MEMORY_LIMITS.nearMatchScoreThreshold) {
+          scoredNear.push(Object.freeze({
+            entry,
+            matchKind: 'near' as const,
+            score,
+            matchedRoles,
+            compiled,
+          }));
+        }
+      }
+
+      const sortMatches = (a: RetrievedProgramMatch, b: RetrievedProgramMatch) =>
+        (b.score - a.score)
+        || (b.entry.keepCount - a.entry.keepCount)
+        || (b.entry.lastUsedAt - a.entry.lastUsedAt)
+        || a.entry.entryId.localeCompare(b.entry.entryId);
+
+      scoredExact.sort(sortMatches);
+      scoredNear.sort(sortMatches);
+
+      const exactMatch = scoredExact[0] ?? null;
+      const nearCandidates = exactMatch
+        ? [...scoredExact.slice(1).map(m => Object.freeze({ ...m, matchKind: 'near' as const })), ...scoredNear]
+        : scoredNear;
+      nearCandidates.sort(sortMatches);
+
+      return Object.freeze({
+        exactMatch,
+        nearMatches: Object.freeze(nearCandidates.slice(0, maxNear)),
+      });
+    },
+
+    recordSuccess(entryId, nowMs) {
+      const existing = entries.get(entryId);
+      if (!existing) return null;
+      const updated: ProgramMemoryEntry = Object.freeze({
+        ...existing,
+        successCount: existing.successCount + 1,
+        consecutiveFailures: 0,
+        lastUsedAt: Math.max(0, Math.floor(nowMs ?? Date.now())),
+      });
+      entries.set(entryId, updated);
+      notify();
+      return updated;
+    },
+
+    recordFailure(entryId, reason, nowMs) {
+      const existing = entries.get(entryId);
+      if (!existing) return null;
+      const failureCount = existing.failureCount + 1;
+      const consecutiveFailures = existing.consecutiveFailures + 1;
+      const retired = shouldRetire({
+        consecutiveFailures,
+        failureCount,
+        successCount: existing.successCount,
+      });
+      const updated: ProgramMemoryEntry = Object.freeze({
+        ...existing,
+        failureCount,
+        consecutiveFailures,
+        retired,
+        lastUsedAt: Math.max(0, Math.floor(nowMs ?? Date.now())),
+        lastFailureReason: reason.trim().slice(0, 400) || 'Measured check or grounding failed.',
+      });
+      entries.set(entryId, updated);
+      notify();
+      return updated;
+    },
+
+    snapshot() {
+      return Object.freeze({
+        schema: PROGRAM_MEMORY_SCHEMA,
+        entries: Object.freeze([...entries.values()]),
+      });
+    },
+  };
+}
+
+export const DEFAULT_PROGRAM_MEMORY_STORAGE_KEY = 'gimpshop.generalImage.programMemory.v1' as const;
+
+/**
+ * Browser on-device persistence wrapper for `ProgramMemoryStore`.
+ * Never uploads anything; falls back gracefully to in-memory storage if localStorage is unavailable or corrupt.
+ */
+export function createLocalStorageProgramMemoryStore(
+  storageKey: string = DEFAULT_PROGRAM_MEMORY_STORAGE_KEY,
+  storage?: Pick<Storage, 'getItem' | 'setItem'>,
+): ProgramMemoryStore {
+  const targetStorage = storage ?? (typeof globalThis !== 'undefined' && 'localStorage' in globalThis ? globalThis.localStorage : undefined);
+  let initial: ProgramMemorySnapshot | undefined;
+  if (targetStorage) {
+    try {
+      const raw = targetStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = parseProgramMemorySnapshot(JSON.parse(raw));
+        if (parsed) initial = parsed;
+      }
+    } catch {
+      initial = undefined;
+    }
+  }
+  return createProgramMemoryStore(initial, snapshot => {
+    if (!targetStorage) return;
+    try {
+      targetStorage.setItem(storageKey, serializeProgramMemorySnapshot(snapshot));
+    } catch {
+      // Ignore quota/storage errors on device; memory stays live in-process.
+    }
+  });
+}
