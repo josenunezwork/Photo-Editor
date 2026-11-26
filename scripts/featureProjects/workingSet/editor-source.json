@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "4f8e8f303337e5f3747ba8592450a5ad3f3a0ea7",
-  "editorRevision": "4f8e8f303337e5f3747ba8592450a5ad3f3a0ea7",
+  "qualifiedBase": "dc9add0791d4f807b3a9f302857e31e09e9c6434",
+  "editorRevision": "dc9add0791d4f807b3a9f302857e31e09e9c6434",
   "files": [
     {
       "path": "index.html",
@@ -2841,8 +2841,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "8994fcb9009ca2bff8d8aa7da58fdc8beaf95819e1bc1277f487ad13620eaf7a",
-      "bytes": 75438
+      "sha256": "6f68a8b2db86f97b0129fe5ba9a915fd327e48c7078c69d78c46052d4304148b",
+      "bytes": 76210
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -2868,6 +2868,11 @@
       "path": "src/automationRuntime/generalImage/generalImageRegionState.ts",
       "sha256": "101cd42d5fc4abeb653093f7c82005fb8b93b5696cb08b171090e53fb8398e36",
       "bytes": 6415
+    },
+    {
+      "path": "src/automationRuntime/generalImage/generalImageRememberedProgram.ts",
+      "sha256": "0617d00e7b7a4a86cd3cd0b30fa74ce0205114a16112cd9f6b6a17b322cdcc69",
+      "bytes": 3166
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageRepairFootprint.ts",
@@ -5476,8 +5481,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramGrounding.ts",
-      "sha256": "f733d0479e3c6bac718efc687dc00d9b1c449479f88cab2e0d5f6077a4ad76e6",
-      "bytes": 9137
+      "sha256": "344c2fb22e8bd8c48b58bcf573c8f9fa09fee683eaedcd8954e27e5a93bf721e",
+      "bytes": 8548
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramKeep.ts",
@@ -5556,8 +5561,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/matteExpr.ts",
-      "sha256": "1c31567b9ed4e181dcf29007093b3301b028a1c845c8dbaf30bd429dbdea3180",
-      "bytes": 21974
+      "sha256": "d0bd265b5e0ccade74eec47219cd57d369dabb8925c80837d709f23e0ea4f785",
+      "bytes": 22740
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
@@ -6021,13 +6026,13 @@
     },
     {
       "path": "src/lib/automation/generalImage/roleProgram.ts",
-      "sha256": "cbd9bd97836f1e7ab906f014a25b0a7f3498454978e738983172eb336ca7002d",
-      "bytes": 66563
+      "sha256": "df107ff76afe7153b2e1951af4c6d481772fd323fdc2d39464ccb57555c78703",
+      "bytes": 66611
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramMemory.ts",
-      "sha256": "39a76eeb3989cd3a87aa9730d4fde22b8372a807eb0d0ec6b67553718b32db99",
-      "bytes": 50389
+      "sha256": "dabdac4922c1c01bb73e1b8288daeede30cd151246b82fa14ed8188006fad8bc",
+      "bytes": 51082
     },
     {
       "path": "src/lib/automation/generalImage/roleProgramTypes.ts",
