@@ -547,10 +547,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         atlas = {
           workingSize: baseAtlas?.workingSize ?? { width: source.width, height: source.height },
           nativeSize: baseAtlas?.nativeSize ?? nativeSize,
-          getMask: (ref, grid) => {
+          getMask: (ref, grid, roi) => {
             if ('part' in ref && ref.part === 'whole-photo') return fullMask();
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask();
-            return baseAtlas ? baseAtlas.getMask(ref, grid) : fullMask();
+            return baseAtlas ? baseAtlas.getMask(ref, grid, roi) : fullMask();
           },
           isReliable: ref => {
             if ('part' in ref && ref.part === 'whole-photo') return true;
@@ -558,6 +558,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             return baseAtlas ? baseAtlas.isReliable(ref) : true;
           },
           listPicks: () => (hasNumberedParts && baseAtlas ? baseAtlas.listPicks() : [1]),
+          listEdgeProtectedParts: () => baseAtlas?.listEdgeProtectedParts?.() ?? [],
           listParts: () => {
             const listed = baseAtlas ? baseAtlas.listParts() : [];
             return listed.includes('whole-photo') ? listed : [...listed, 'whole-photo'];

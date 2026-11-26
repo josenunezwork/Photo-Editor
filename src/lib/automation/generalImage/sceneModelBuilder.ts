@@ -1732,6 +1732,9 @@ class SceneModelImpl implements SceneModel {
         if (!part && 'part' in ref && this.confirmedEmptyParts.has(ref.part)) return true;
         return part !== null && !part.unreliable;
       },
+      listEdgeProtectedParts: () => [...this.parts.values()]
+        .filter(part => /^(?:person|occluder|label|logo|text|hardware|cast-shadow|contact-shadow|glass-pane)$/.test(part.kind))
+        .map(part => part.name),
       listPicks: (): readonly number[] => Object.freeze([...this.pickToName.keys()].sort((a, b) => a - b)),
       listParts: (): readonly PartId[] => Object.freeze([...new Set([...this.parts.keys(), ...this.confirmedEmptyParts])]),
     });

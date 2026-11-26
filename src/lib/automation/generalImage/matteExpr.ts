@@ -583,3 +583,18 @@ export function parseMatteExpr(
   if (!parsed) return null;
   return countMatteTerms(parsed) <= maxTerms ? parsed : null;
 }
+
+/** Removes grounded neighbouring objects from the band before it is hashed or rendered. */
+export function protectMatteEdgeBand(matte: ResolvedMatte, atlas: PartAtlas, grid: MatteGrid): ResolvedMatte {
+  const parts = atlas.listEdgeProtectedParts?.();
+  if (!parts?.length || matte.edge !== 'open') return matte;
+  const band = matte.band.slice();
+  for (const part of parts) {
+    const protectedMask = atlas.getMask({ part }, grid, matte.roi);
+    if (!protectedMask || protectedMask.length !== band.length) continue;
+    for (let i = 0; i < band.length; i++) {
+      if (protectedMask[i]) band[i] = 0;
+    }
+  }
+  return { ...matte, band };
+}

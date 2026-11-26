@@ -1,7 +1,8 @@
 import { compositeDetailTransferPatch } from '@/lib/automation/generalImage/detailTransfer';
-import type { DetailTransferMode, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { DetailTransferMode, LayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { compositeMatteEdge, estimateMatteEdge } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
+import { SourceUnavailableError } from './types';
 
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
   if ('inpaint' in source) return 'repair';
@@ -11,11 +12,12 @@ function edgeTreatment(source: Source): 'repair' | 'surface' | null {
       case 'remove-mark':
       case 'remove-corner-mark':
         return 'repair';
-      case 'recolor-surface':
+      case 'recolor-surface': {
+        const params = (source.params ?? {}) as Readonly<Record<string, unknown>>;
+        return params.unmixEdges !== undefined || params.featherPx !== undefined ? null : 'surface';
+      }
       case 'masked-tone':
       case 'adjust-tone-colour':
-      case 'cutout-background':
-      case 'replace-background':
         return 'surface';
     }
   }
@@ -28,24 +30,12 @@ export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatt
   return { ...matte, admitsEdgeWrites: true };
 }
 
-function solidBackgroundSource(op: Extract<Source, { op: string }>): Source {
-  const params = (op.params ?? {}) as Readonly<Record<string, unknown>>;
-  if (params.mode === 'transparent') return { fill: 'transparent' };
-  const rgb = Array.isArray(params.targetRgb) ? params.targetRgb : [params.red, params.green, params.blue];
-  return {
-    fill: [
-      typeof rgb[0] === 'number' ? rgb[0] : 255,
-      typeof rgb[1] === 'number' ? rgb[1] : 255,
-      typeof rgb[2] === 'number' ? rgb[2] : 255,
-    ],
-  };
-}
-
 export interface CompositedLayerSource {
   readonly raster: Raster;
   readonly changedPixels: number;
   readonly patch: RgbCrop;
   readonly alpha: Uint8Array;
+  readonly nativeReplay?: LayerEdgeReplay;
 }
 
 /** Runs the same Source preparation and compositor for the render and competition paths. */
@@ -59,71 +49,86 @@ export async function renderLayerSource(
   detail: DetailTransferMode,
 ): Promise<CompositedLayerSource> {
   const treatment = matte.edge ? edgeTreatment(source) : null;
+  const { width, height } = crop;
   let patch: RgbCrop, alpha = matte.alpha;
-  let workingSource = crop;
-  if (treatment) {
+  let nativeReplay: LayerEdgeReplay | undefined;
+  if (treatment && matte.edge) {
     const open = matte.edge === 'open';
-    const edge = estimateMatteEdge(crop, matte.alpha, matte.band, open, !open);
+    const { band } = matte;
+    const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
     const repairing = treatment === 'repair';
-    const { width, height } = crop;
-    const solverAlpha = new Uint8Array(alpha.length);
-    const blendAlpha = new Uint8Array(alpha.length);
-    let grewHole = false;
-    for (let i = 0; i < alpha.length; i++) {
-      const prior = alpha[i]!;
-      const fraction = open || prior === 255 ? edge.fraction[i]! : Math.min(prior, edge.fraction[i]!);
-      if (repairing) {
-        // Solve a clean patch beyond the mixed pixels, then crossfade only in the clean tail.
-        solverAlpha[i] = prior ? 255 : 0;
-        if (!prior && open && fraction > 0) grewHole = true;
-        blendAlpha[i] = open
-          ? Math.max(prior, Math.min(255, fraction * 8))
-          : prior;
-      } else {
-        solverAlpha[i] = fraction ? 255 : 0;
-        blendAlpha[i] = fraction;
-      }
-    }
-    workingSource = repairing ? crop : edge.foreground;
-    if (grewHole) {
+    const recoloring = 'op' in source && source.op === 'recolor-surface';
+    if (!edge.fitted.some(Boolean)) {
+      patch = await runSource(source, crop, alpha, matte.band, stage);
+      nativeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch };
+    } else {
+      const solverAlpha = new Uint8Array(alpha.length);
+      const outer = repairing && open ? new Uint8Array(alpha.length) : null;
       for (let i = 0; i < alpha.length; i++) {
-        if (alpha[i] || !matte.band[i] || !edge.fraction[i]) continue;
-        const x = i % width, y = Math.floor(i / width);
-        for (let yy = Math.max(0, y - 1); yy <= Math.min(height - 1, y + 1); yy++) {
-          for (let xx = Math.max(0, x - 1); xx <= Math.min(width - 1, x + 1); xx++) {
-            const j = yy * width + xx;
-            if (matte.band[j]) solverAlpha[j] = 255;
-          }
+        const prior = alpha[i]!;
+        const fraction = edge.fraction[i]!;
+        if (outer && !prior && fraction) outer[i] = 255;
+        solverAlpha[i] = repairing ? prior : (prior || fraction) ? 255 : 0;
+      }
+      const grewHole = outer?.some(Boolean);
+      if (grewHole) {
+        // The solver samples beyond the contaminated rim. Only fitted pixels can publish.
+        const tail = computeRing(outer!, width, height, 1);
+        for (let i = 0; i < alpha.length; i++) {
+          if (band[i] && (outer![i] || tail[i])) solverAlpha[i] = 255;
         }
       }
-    }
-    const ring = grewHole ? computeRing(solverAlpha, width, height, DEFAULT_MATTE_BAND_PX) : matte.band;
-    let producer = source;
-    if ('op' in source) {
-      if (source.op === 'recolor-surface') {
-        producer = { ...source, params: { ...(source.params as object), featherPx: 0, unmixEdges: false } };
-      } else if (source.op === 'replace-background' || source.op === 'cutout-background') {
-        producer = solidBackgroundSource(source);
+      const ring = grewHole ? computeRing(solverAlpha, width, height, DEFAULT_MATTE_BAND_PX) : matte.band;
+      const producer = recoloring
+        ? { ...source, params: { ...(source.params as object), featherPx: 0, unmixEdges: false } }
+        : source;
+      const needsFallback = grewHole || (!repairing && !('fill' in source));
+      let raw: RgbCrop;
+      try {
+        raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
+      } catch (error) {
+        if (!(error instanceof SourceUnavailableError) || !needsFallback) throw error;
+        return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail);
       }
-    }
-    patch = await runSource(producer, workingSource, solverAlpha, ring, stage);
-    if (patch.width !== width || patch.height !== height || patch.data.length !== crop.data.length) {
-      throw new RangeError('Edge Source returned a patch on a different grid.');
-    }
-    alpha = blendAlpha;
-    if (!repairing && edge.foreground.data !== crop.data) {
-      const output = patch.data.slice();
+      let fallback = raw;
+      if (needsFallback) {
+        try {
+          fallback = await runSource(source, crop, alpha, matte.band, stage);
+        } catch (error) {
+          if (!(error instanceof SourceUnavailableError) || !repairing) throw error;
+        }
+      }
+      if ([raw, fallback].some(p => p.width !== width || p.height !== height || p.data.length !== crop.data.length)) {
+        throw new RangeError('Edge Source returned a patch on a different grid.');
+      }
+      nativeReplay = { kind: 'edge', treatment, matte: { alpha, band, edge: matte.edge }, patch: raw,
+        ...(fallback !== raw ? { fallback } : {}), ...(repairing ? { solverAlpha } : {}) };
+      const output = fallback.data.slice();
+      const previewAlpha = alpha.slice();
       for (let i = 0; i < alpha.length; i++) {
-        const weight = alpha[i]!;
-        if (!weight || weight === 255 || !edge.separated[i]) continue;
-        compositeMatteEdge(crop.data, edge.foreground.data, patch.data, output, i * 4, weight / 255);
-        alpha[i] = 255;
+        const prior = alpha[i]!;
+        const fraction = edge.fraction[i]!;
+        if (!edge.fitted[i] || (repairing && prior)) continue;
+        if (!fraction) {
+          previewAlpha[i] = 0;
+          continue;
+        }
+        const offset = i * 4;
+        if (edge.separated[i]) {
+          compositeMatteEdge(crop.data, edge.foreground.data, raw.data, output, offset, fraction / 255);
+        } else {
+          output.set(raw.data.subarray(offset, offset + 4), offset);
+        }
+        previewAlpha[i] = 255;
       }
-      patch = { ...patch, data: output };
-      workingSource = crop;
+      alpha = previewAlpha;
+      patch = { ...raw, data: output };
     }
   } else {
     patch = await runSource(source, crop, alpha, matte.band, stage);
+    if ('op' in source && (source.op === 'replace-background' || source.op === 'cutout-background')) {
+      nativeReplay = { kind: 'background', source, bounded: matte.edge === 'bounded' };
+    }
   }
 
   const composited = compositeDetailTransferPatch({
@@ -132,8 +137,8 @@ export async function renderLayerSource(
     alpha,
     band: matte.band,
     patch,
-    workingSource: workingSource.width === patch.width && workingSource.height === patch.height ? workingSource : null,
+    workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
     detail,
   });
-  return { raster: composited.raster, changedPixels: composited.changedPixels, patch, alpha };
+  return { raster: composited.raster, changedPixels: composited.changedPixels, patch, alpha, nativeReplay };
 }

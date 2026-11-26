@@ -237,6 +237,7 @@ export interface PartAtlas {
   isReliable(ref: PartRef): boolean;
   listPicks(): readonly number[];
   listParts(): readonly PartId[];
+  listEdgeProtectedParts?(): readonly PartId[];
 }
 
 /** Straight-RGBA pixel crop passed to and returned from a `Source`. */
@@ -253,11 +254,34 @@ export interface LayerRenderCache {
   set(parentDigest: string, layerHash: string, entry: LayerRenderCacheEntry): void;
 }
 
+export type LayerEdgeReplay =
+  | Readonly<{
+      kind: 'edge';
+      treatment: 'surface' | 'repair';
+      matte: Readonly<{ alpha: Uint8Array; band: Uint8Array; edge: 'open' | 'bounded' }>;
+      patch: Raster;
+      fallback?: Raster;
+      solverAlpha?: Uint8Array;
+    }>
+  | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>;
+
+export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
+  if (replay.kind === 'background') return { ...replay, source: structuredClone(replay.source) };
+  return {
+    ...replay,
+    matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },
+    patch: { ...replay.patch, data: replay.patch.data.slice() },
+    ...(replay.fallback ? { fallback: { ...replay.fallback, data: replay.fallback.data.slice() } } : {}),
+    ...(replay.solverAlpha ? { solverAlpha: replay.solverAlpha.slice() } : {}),
+  };
+}
+
 export interface LayerRenderCacheEntry {
   readonly raster: Raster;
   /** Keep replays the raw Source output through the matte at native size. */
   readonly patch?: Raster;
   readonly patchAlpha?: Uint8Array;
+  readonly nativeReplay?: LayerEdgeReplay;
 }
 
 export type RenderTarget = 'preview' | 'native-keep';

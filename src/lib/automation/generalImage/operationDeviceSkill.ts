@@ -44,7 +44,7 @@ export function renderLocalMaskedTone(source: RgbaImage, mask: Uint8Array, maskS
 }
 
 export function renderLocalCutout(source: RgbaImage, alpha: Uint8Array, native: Size, operation: CutoutSkill,
-  variant: GeneralImageLocalSkillVariant<'cutout-background'>): { image: RgbaImage; frame: GeneralImageRetainedFrame; loss: number } | null {
+  variant: GeneralImageLocalSkillVariant<'cutout-background'>, options?: Readonly<{ sourceGrid?: boolean }>): { image: RgbaImage; frame: GeneralImageRetainedFrame; loss: number } | null {
   const { width, height } = source;
   const { mode, red, green, blue } = operation.parameters;
   const matte = Uint8Array.from(alpha, value => value === 0 || value === 255 ? value :
@@ -53,7 +53,7 @@ export function renderLocalCutout(source: RgbaImage, alpha: Uint8Array, native: 
   const result = executeLocalPhotoFrame({
     frame: false, square: false, ratio: null, size: null, margin: null, marginPixels: null,
     background: mode === 'transparent' ? resolveBackgroundColourName('transparent') : { kind: 'solid', rgb: [red, green, blue], label: '', isWhiteStudio: false },
-  }, source, native, { matte, working: localMethodWorkingSource({ width, height, rgba: source.data }), sourceAlphaCutout, refractiveTrimap: false });
+  }, source, native, { matte, working: localMethodWorkingSource({ width, height, rgba: source.data }), sourceAlphaCutout, refractiveTrimap: false }, options);
   if (!result) return null;
   // Edge entropy describes the amount of mixed matte, not whether the boundary follows the subject.
   let fringe = 0, perimeter = 0;

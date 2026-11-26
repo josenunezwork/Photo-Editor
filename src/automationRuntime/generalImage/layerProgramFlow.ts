@@ -47,6 +47,7 @@ import {
 import {
   DEFAULT_MATTE_BAND_PX,
   extractMatteCrop,
+  protectMatteEdgeBand,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
@@ -231,7 +232,7 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
     const matte = baseResolveMatte(where, protect, atlas, grid);
     const expectedRoiLen = matte.roi.width * matte.roi.height;
     if (matte.alpha.length === expectedRoiLen && matte.band.length === expectedRoiLen) {
-      return matte;
+      return protectMatteEdgeBand(matte, atlas, grid);
     }
     const gridSize = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
     if (matte.roi.width === 0 || matte.roi.height === 0) {
@@ -250,13 +251,13 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
     const y1 = Math.min(gridSize.height, matte.roi.y + matte.roi.height + pad);
     const paddedRoi = Object.freeze({ x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) });
     const cropped = extractMatteCrop(matte, gridSize, paddedRoi);
-    return Object.freeze({
+    return protectMatteEdgeBand(Object.freeze({
       roi: paddedRoi,
       alpha: cropped.alpha,
       band: cropped.band,
       reliable: matte.reliable,
       edge: matte.edge,
-    });
+    }), atlas, grid);
   };
 }
 
@@ -1127,7 +1128,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     });
                     const matteDigest = await computeMatteDigest(effectiveMatte);
                     const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
-                    cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha });
+                    cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     onProgram?.(program);

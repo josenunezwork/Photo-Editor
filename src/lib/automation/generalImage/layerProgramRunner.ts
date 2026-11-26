@@ -10,11 +10,13 @@ import { planGeneralImageFrame, renderGeneralImageFrame, unwarpGeneralImageFrame
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
+import { copyLayerEdgeReplay } from './layerProgramTypes';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
   Layer,
   LayerProgram,
+  LayerEdgeReplay,
   LayerRenderCache,
   LayerRenderCacheEntry,
   MatteGrid,
@@ -77,6 +79,7 @@ export interface RetainedProgramPatchLayer {
   readonly alpha: Uint8Array;
   readonly band: Uint8Array;
   readonly detail: DetailTransferMode;
+  readonly nativeReplay?: LayerEdgeReplay;
 }
 
 export interface RetainedProgramAdjustmentLayer {
@@ -159,6 +162,7 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     isReliable: ref => atlas.isReliable(ref),
     listPicks: () => atlas.listPicks(),
     listParts: () => atlas.listParts(),
+    listEdgeProtectedParts: () => atlas.listEdgeProtectedParts?.() ?? [],
   };
 }
 
@@ -248,10 +252,11 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
   const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
-  const copyEntry = ({ raster, patch, patchAlpha }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+  const copyEntry = ({ raster, patch, patchAlpha, nativeReplay }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
     raster: copyRaster(raster),
     ...(patch ? { patch: copyRaster(patch) } : {}),
     ...(patchAlpha ? { patchAlpha: patchAlpha.slice() } : {}),
+    ...(nativeReplay ? { nativeReplay: copyLayerEdgeReplay(nativeReplay) } : {}),
   });
 
   return Object.freeze({
@@ -744,6 +749,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             patch: cached.patch,
             workingSource: cached.patch.width === workingCrop.width && cached.patch.height === workingCrop.height ? workingCrop : null,
             alpha: (cached.patchAlpha ?? effectiveMatte.alpha).slice(),
+            nativeReplay: cached.nativeReplay,
             band: effectiveMatte.band.slice(),
             detail: layer.detail,
           }));
@@ -773,6 +779,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let changedPixels: number;
       let retainedPatch: Raster | undefined;
       let retainedAlpha: Uint8Array | undefined;
+      let nativeReplay: LayerEdgeReplay | undefined;
       if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
         next = current;
@@ -800,6 +807,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const produced = composited.patch;
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
         retainedAlpha = composited.alpha.slice();
+        nativeReplay = composited.nativeReplay;
         retainedPatches.push(Object.freeze({
           section,
           layerId: layer.id,
@@ -808,12 +816,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           patch: retainedPatch,
           workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
           alpha: retainedAlpha,
+          nativeReplay,
           band: effectiveMatte.band.slice(),
           detail: layer.detail,
         }));
       }
 
-      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha } : {}) });
+      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha, nativeReplay } : {}) });
       const outputDigest = await computeRasterDigest(next);
       traces.push(Object.freeze({
         section,

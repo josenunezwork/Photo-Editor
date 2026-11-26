@@ -134,14 +134,15 @@ export function localFrameProductMatte(facts: LocalPhotoFrameFacts, sourceSize: 
 
 const MAX_LOCAL_FRAME_ENLARGEMENT = 4;
 
-export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts) {
+export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts,
+  options?: Readonly<{ sourceGrid?: boolean }>) {
   const { working, refractiveTrimap, sourceAlphaCutout } = facts;
   const sourceSize = { width: sourceImage.width, height: sourceImage.height };
   const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
   const units = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
   const requestedSize = request.size ?? (!aspect ? { width: native.width, height: native.height }
     : { width: units * aspect.width, height: units * aspect.height });
-  const output = generalImageFramePreviewSize(requestedSize);
+  const output = options?.sourceGrid ? sourceSize : generalImageFramePreviewSize(requestedSize);
   if (!output) return null;
   const { matte, renderedMatte, separated, primary, border, sweep, backdrop } = measureLocalFrameSubject(facts, sourceSize);
   const box = wholeProductBounds(matte, sourceSize);
@@ -181,7 +182,7 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
       snappedCenterY = Math.max(0, Math.min(sourceSize.height, (requestedSize.height / 2 - Math.round(requestedSize.height / 2 - centerY * ratioY)) / ratioY));
     }
   }
-  const transform = parseGeneralImageFrameTransform({ source: sourceSize, output, centerX: snappedCenterX, centerY: snappedCenterY, scale, rotation: 0 });
+  const transform = parseGeneralImageFrameTransform({ source: sourceSize, output, centerX: snappedCenterX, centerY: snappedCenterY, scale, rotation: 0 }, options?.sourceGrid);
   if (!transform) return null;
   const padding = !request.background && border ? [Math.round(border.mean[0]!), Math.round(border.mean[1]!), Math.round(border.mean[2]!)] as const
     : !request.background && !sourceAlphaCutout ? (sweep ?? estimateStudioSweepField(working))?.borderRgb ?? null : null;

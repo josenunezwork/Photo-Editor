@@ -1,10 +1,12 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { compositeDetailTransferPatch } from './detailTransfer';
+import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
 import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
-import type { AdjustmentNodeValue, DetailTransferMode, PixelRect } from './layerProgramTypes';
+import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
+import { replayNativeMatteEdge } from './matteEdge';
+import { renderBackgroundLayerSource } from './sources/opSource';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { LocalFrameRequest } from './localFrameRequest';
 import { executeLocalPhotoFrame, readLocalPhotoFrameFacts, renderRetainedLocalPhotoFrame, type LocalPhotoFrameDraft } from './localFrameRunner';
@@ -26,6 +28,7 @@ export interface GeneralImageMaskedPatchStep {
   readonly band?: Uint8Array | null;
   readonly featherPx: number;
   readonly detail: DetailTransferMode;
+  readonly nativeReplay?: LayerEdgeReplay;
 }
 
 export interface GeneralImageRetainedMaskedAdjustment {
@@ -132,7 +135,35 @@ export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageM
     }
     return out;
   };
-  let nativeAlpha = step.mask ? project(step.mask) : null;
+  const replay = sameGrid ? undefined : step.nativeReplay;
+  const workingAlpha = replay?.kind === 'edge' ? replay.matte.alpha : step.mask;
+  const workingBand = replay?.kind === 'edge' ? replay.matte.band : step.band;
+  const fitAlpha = workingAlpha ? project(workingAlpha) : null;
+  let nativeAlpha = fitAlpha;
+  const scaleX = step.sourceSize.width / current.width;
+  const scaleY = step.sourceSize.height / current.height;
+  const mapX = (x: number) => (nativeRoi.x + x + 0.5) * scaleX - workingRoi.x - 0.5;
+  const mapY = (y: number) => (nativeRoi.y + y + 0.5) * scaleY - workingRoi.y - 0.5;
+  if (replay && workingAlpha && fitAlpha) {
+    nativeAlpha = fitAlpha.slice();
+    const { width, height } = workingRoi;
+    const bounded = permission || (replay.kind === 'edge' ? replay.matte.edge === 'bounded' : replay.bounded);
+    for (let y = 0; y < nativeRoi.height; y += 1) {
+      const sy = Math.max(0, Math.min(height - 1, mapY(y)));
+      const y0 = Math.floor(sy), y1 = Math.min(y0 + 1, height - 1), fy = sy - y0;
+      for (let x = 0; x < nativeRoi.width; x += 1) {
+        const i = y * nativeRoi.width + x;
+        if (!fitAlpha[i] && bounded) continue;
+        const sx = Math.max(0, Math.min(width - 1, mapX(x)));
+        const x0 = Math.floor(sx), x1 = Math.min(x0 + 1, width - 1), fx = sx - x0;
+        const a = workingAlpha[y0 * width + x0]! * (1 - fx) + workingAlpha[y0 * width + x1]! * fx;
+        const b = workingAlpha[y1 * width + x0]! * (1 - fx) + workingAlpha[y1 * width + x1]! * fx;
+        const weight = Math.round(a * (1 - fy) + b * fy);
+        // Edge replay can extend only through its fitted and protected outer band.
+        nativeAlpha[i] = bounded ? Math.min(weight, fitAlpha[i]!) : replay.kind === 'edge' && !fitAlpha[i] ? 0 : weight;
+      }
+    }
+  }
   if (permission) {
     nativeAlpha = nativeAlpha?.slice() ?? new Uint8Array(nativeRoi.width * nativeRoi.height).fill(255);
     for (let y = 0; y < nativeRoi.height; y += 1) {
@@ -143,18 +174,24 @@ export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageM
       }
     }
   }
-  const nativeBand = step.band ? project(step.band) : null;
-
-  return compositeDetailTransferPatch({
+  const nativeBand = workingBand ? project(workingBand) : null;
+  const patch = replay?.kind === 'background' && nativeAlpha
+    ? renderBackgroundLayerSource(replay.source, { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) }, nativeAlpha)
+    : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch;
+  const result = compositeDetailTransferPatch({
     destination: current,
     roi: nativeRoi,
     alpha: nativeAlpha,
     band: nativeBand,
-    patch: step.patch,
+    patch,
     workingSource: step.workingSource ?? null,
     detail: step.detail,
     inwardFeatherPx: step.featherPx,
   }).raster;
+  if (replay?.kind === 'edge' && fitAlpha && nativeAlpha && nativeBand && !permission) {
+    replayNativeMatteEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
+  }
+  return result;
 }
 
 /** Projects the adjustment once so the native replay and the editable node use the same mask. */

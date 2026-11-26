@@ -15,6 +15,7 @@ import {
   type GeneralImageRetainedMaskedAdjustment,
   type GeneralImageRetainedOperationRaster,
 } from './operationPlanRunner';
+import { copyLayerEdgeReplay } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
 import type { GeneralImagePixels, GeneralImageSourceBinding } from './types';
 
@@ -58,6 +59,7 @@ export function buildLayerProgramOperationRaster(
       band: patch.band.slice(),
       featherPx: patchFeatherPx,
       detail: patch.detail,
+      ...(patch.nativeReplay ? { nativeReplay: copyLayerEdgeReplay(patch.nativeReplay) } : {}),
     }),
   })]));
   const adjusted = new Map(execution.retainedAdjustments.map(adj => [adj.layerId, Object.freeze({

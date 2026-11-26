@@ -427,7 +427,7 @@ function estimatePatchGrainSigma(
   return robustSigmaFromAbsResiduals(samples);
 }
 
-function sliceDestinationRoi(destination: Raster, roi: PixelRect): Uint8Array {
+export function sliceDestinationRoi(destination: Raster, roi: PixelRect): Uint8Array {
   const out = new Uint8Array(roi.width * roi.height * 4);
   const rowBytes = roi.width * 4;
   for (let row = 0; row < roi.height; row += 1) {

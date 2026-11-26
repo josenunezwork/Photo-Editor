@@ -129,57 +129,9 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
         return { width, height, roi: { ...roi }, data: out };
       }
 
-      case 'replace-background': {
-        const mode = params.mode === 'transparent' ? 'transparent' : 'solid';
-        const rgb = readRgb(params) ?? ([255, 255, 255] as const);
-        // `alpha` here is the background matte to replace; subject matte is its complement.
-        const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
-        const sourceAlphaCutout = rgbCrop.data.some((v, idx) => idx % 4 === 3 && v < 255);
-        const framed = executeLocalPhotoFrame({
-          frame: false,
-          square: false,
-          ratio: null,
-          size: null,
-          margin: null,
-          marginPixels: null,
-          background: mode === 'transparent'
-            ? resolveBackgroundColourName('transparent')
-            : { kind: 'solid', rgb, label: '', isWhiteStudio: rgb[0] >= 250 && rgb[1] >= 250 && rgb[2] >= 250 },
-        }, { width, height, data: rgbCrop.data }, ctx.nativeSize ?? { width, height }, {
-          matte: subjectMatte,
-          working: localMethodWorkingSource({ width, height, rgba: rgbCrop.data }),
-          workingAlpha: null,
-          sourceAlphaCutout,
-          refractiveTrimap: false,
-        });
-        if (!framed) {
-          throw new SourceUnavailableError('op:replace-background', 'Background replacement could not frame the subject matte.');
-        }
-        return { width, height, roi: { ...roi }, data: framed.rgba };
-      }
-
-      case 'cutout-background': {
-        const mode = params.mode === 'transparent' ? 'transparent' : 'solid';
-        const rgb = readRgb(params) ?? ([255, 255, 255] as const);
-        const edgeSoftness = readNumber(params, 'edgeSoftness', 1);
-        const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
-        const op: CutoutSkill = {
-          kind: 'cutout-background',
-          parameters: { left: 0, top: 0, right: 10_000, bottom: 10_000, mode, red: rgb[0], green: rgb[1], blue: rgb[2] },
-          variants: [{ edgeSoftness }],
-        };
-        const cutout = renderLocalCutout(
-          { width, height, data: rgbCrop.data },
-          subjectMatte,
-          ctx.nativeSize ?? { width, height },
-          op,
-          { edgeSoftness },
-        );
-        if (!cutout) {
-          throw new SourceUnavailableError('op:cutout-background', 'Cutout background could not render the subject matte.');
-        }
-        return { width, height, roi: { ...roi }, data: cutout.image.data };
-      }
+      case 'replace-background':
+      case 'cutout-background':
+        return renderBackgroundLayerSource(source, rgbCrop, alpha);
 
       case 'recolor-surface': {
         const targetRgb = readRgb(params);
@@ -236,3 +188,54 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
     }
   },
 });
+
+/** A LayerProgram background Source renders on the supplied photo grid, including during Keep. */
+export function renderBackgroundLayerSource(source: Extract<Source, { op: string }>, rgbCrop: RgbCrop, alpha: Uint8Array): RgbCrop {
+  const { roi, width, height } = rgbCrop;
+  const params = readRecord(source.params);
+  const mode = params.mode === 'transparent' ? 'transparent' : 'solid';
+  const rgb = readRgb(params) ?? ([255, 255, 255] as const);
+  const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
+  if (source.op === 'replace-background') {
+    const sourceAlphaCutout = rgbCrop.data.some((v, idx) => idx % 4 === 3 && v < 255);
+    const framed = executeLocalPhotoFrame({
+      frame: false,
+      square: false,
+      ratio: null,
+      size: null,
+      margin: null,
+      marginPixels: null,
+      background: mode === 'transparent'
+        ? resolveBackgroundColourName('transparent')
+        : { kind: 'solid', rgb, label: '', isWhiteStudio: rgb[0] >= 250 && rgb[1] >= 250 && rgb[2] >= 250 },
+    }, { width, height, data: rgbCrop.data }, { width, height }, {
+      matte: subjectMatte,
+      working: localMethodWorkingSource({ width, height, rgba: rgbCrop.data }),
+      workingAlpha: null,
+      sourceAlphaCutout,
+      refractiveTrimap: false,
+    }, { sourceGrid: true });
+    if (!framed) {
+      throw new SourceUnavailableError('op:replace-background', 'Background replacement could not frame the subject matte.');
+    }
+    return { width, height, roi: { ...roi }, data: framed.rgba };
+  }
+  const edgeSoftness = readNumber(params, 'edgeSoftness', 1);
+  const op: CutoutSkill = {
+    kind: 'cutout-background',
+    parameters: { left: 0, top: 0, right: 10_000, bottom: 10_000, mode, red: rgb[0], green: rgb[1], blue: rgb[2] },
+    variants: [{ edgeSoftness }],
+  };
+  const cutout = renderLocalCutout(
+    { width, height, data: rgbCrop.data },
+    subjectMatte,
+    { width, height },
+    op,
+    { edgeSoftness },
+    { sourceGrid: true },
+  );
+  if (!cutout) {
+    throw new SourceUnavailableError('op:cutout-background', 'Cutout background could not render the subject matte.');
+  }
+  return { width, height, roi: { ...roi }, data: cutout.image.data };
+}

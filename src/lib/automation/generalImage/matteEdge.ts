@@ -1,5 +1,6 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
-import type { RgbCrop } from './layerProgramTypes';
+import { sliceDestinationRoi } from './detailTransfer';
+import type { LayerEdgeReplay, PixelRect, Raster, RgbCrop } from './layerProgramTypes';
 
 const EDGE_RADIUS = 2;
 const SAMPLE_RADIUS = 5;
@@ -12,6 +13,8 @@ export interface MatteEdge {
   readonly foreground: RgbCrop;
   /** Marks pixels whose original colour contains a separable background contribution. */
   readonly separated: Uint8Array;
+  /** A validated fit, including pure foreground and background. */
+  readonly fitted: Uint8Array;
 }
 
 function nearOpposite(alpha: Uint8Array, width: number, height: number, x: number, y: number, radius: number): boolean {
@@ -28,7 +31,11 @@ function nearOpposite(alpha: Uint8Array, width: number, height: number, x: numbe
 function alongInterior(alpha: Uint8Array, width: number, height: number, x: number, y: number, value: number): boolean {
   const i = y * width + x;
   return (x > 0 && x + 1 < width && alpha[i - 1] === value && alpha[i + 1] === value)
-    || (y > 0 && y + 1 < height && alpha[i - width] === value && alpha[i + width] === value);
+    || (y > 0 && y + 1 < height && alpha[i - width] === value && alpha[i + width] === value)
+    || (x > 0 && x + 1 < width && y > 0 && y + 1 < height && (
+      (alpha[i - width - 1] === value && alpha[i + width + 1] === value)
+      || (alpha[i - width + 1] === value && alpha[i + width - 1] === value)
+    ));
 }
 
 function markContour(alpha: Uint8Array, width: number, height: number): Uint8Array {
@@ -63,13 +70,14 @@ export function estimateMatteEdge(
 ): MatteEdge {
   const { width, height, data } = crop;
   const fraction = alpha.slice();
-  const separated = markContour(alpha, width, height);
+  const fitted = markContour(alpha, width, height);
+  const separated = new Uint8Array(alpha.length);
   let foreground = data;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
-      if (!separated[i]) continue;
-      separated[i] = 0;
+      if (!fitted[i]) continue;
+      fitted[i] = 0;
       const prior = alpha[i]!;
       if (!prior && (!allowOuter || !outerBand[i])) continue;
       if (preserveSoftWeights && prior > 0 && prior < 255) continue;
@@ -124,9 +132,17 @@ export function estimateMatteEdge(
       // Bound perpendicular error and extrapolation so unrelated texture cannot open the matte.
       if (er * er + eg * eg + eb * eb > Math.min(0.0016, separation * 0.04)) continue;
       if (fit < -0.08 || fit > 1.08) continue;
+      // A darkening along the backdrop's own chromaticity also fits a cast shadow.
+      // Outside the segment, the photo alone cannot distinguish it from the subject.
+      if (!prior && dr + dg + db < 0) {
+        const backdropPower = br * br + bg * bg + bb * bb;
+        const crossRG = dr * bg - dg * br, crossRB = dr * bb - db * br, crossGB = dg * bb - db * bg;
+        if (crossRG ** 2 + crossRB ** 2 + crossGB ** 2 <= backdropPower * separation * 0.015) continue;
+      }
+      fitted[i] = 1;
       // Treat near-endpoint matches as pure to avoid writing sensor and quantization noise into the surround.
       const amount = projected < 0.025 ? 0 : projected > 0.975 ? 1 : projected;
-      fraction[i] = Math.round(amount * 255);
+      fraction[i] = prior === 0 && amount === 1 ? 0 : Math.round(amount * 255);
       if (amount === 0 || amount === 1) continue;
 
       if (foreground === data) foreground = data.slice();
@@ -139,7 +155,7 @@ export function estimateMatteEdge(
       foreground[p + 2] = encodeLinear(bb + db + residualGain * eb);
     }
   }
-  return { fraction, foreground: { ...crop, data: foreground }, separated };
+  return { fraction, foreground: { ...crop, data: foreground }, separated, fitted };
 }
 
 /**
@@ -148,16 +164,87 @@ export function estimateMatteEdge(
  * only the edited fraction and returns straight RGB for the remaining alpha.
  */
 export function compositeMatteEdge(
-  original: Uint8Array, foreground: Uint8Array, edited: Uint8Array, out: Uint8Array, offset: number, weight: number, editedOffset = offset,
+  original: Uint8Array, foreground: Uint8Array, edited: Uint8Array, out: Uint8Array, offset: number, weight: number, editedOffset = offset, outOffset = editedOffset,
 ): void {
   const editedAlpha = edited[editedOffset + 3]! / 255;
   const alpha = 1 - weight * (1 - editedAlpha);
-  out[editedOffset + 3] = Math.round(alpha * 255);
+  out[outOffset + 3] = Math.round(alpha * 255);
   for (let channel = 0; channel < 3; channel++) {
     const p = offset + channel;
-    out[editedOffset + channel] = encodeLinear((
+    out[outOffset + channel] = encodeLinear((
       SRGB8_TO_LINEAR[original[p]!]!
       + weight * (editedAlpha * SRGB8_TO_LINEAR[edited[editedOffset + channel]!]! - SRGB8_TO_LINEAR[foreground[p]!]!)
     ) / alpha);
+  }
+}
+
+/** Refits the edge against the native photo before admitting any retained Source pixels into the band. */
+export function replayNativeMatteEdge(
+  original: Raster,
+  destination: Raster,
+  roi: PixelRect,
+  nativeAlpha: Uint8Array,
+  fitAlpha: Uint8Array,
+  band: Uint8Array,
+  replay: Extract<LayerEdgeReplay, { kind: 'edge' }>,
+  mapX: (x: number) => number,
+  mapY: (y: number) => number,
+): void {
+  const { width, height } = roi;
+  const crop = { width, height, roi, data: sliceDestinationRoi(original, roi) };
+  const open = replay.matte.edge === 'open';
+  const edge = estimateMatteEdge(crop, fitAlpha, band, open, !open);
+  const patch = replay.patch;
+  const repairing = replay.treatment === 'repair';
+  const edited = new Uint8Array(4);
+  const offsets = new Int32Array(4);
+  const weights = new Float64Array(4);
+  for (let y = 0; y < height; y++) {
+    const sy = Math.max(0, Math.min(patch.height - 1, mapY(y)));
+    const y0 = Math.floor(sy), y1 = Math.min(y0 + 1, patch.height - 1), fy = sy - y0;
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const prior = fitAlpha[i]!;
+      if (!edge.fitted[i] || (repairing && prior)) continue;
+      const dest = ((roi.y + y) * original.width + roi.x + x) * 4;
+      const fraction = open ? edge.fraction[i]! : Math.min(nativeAlpha[i]!, edge.fraction[i]!);
+      if (!fraction) {
+        destination.data.set(original.data.subarray(dest, dest + 4), dest);
+        continue;
+      }
+      const sx = Math.max(0, Math.min(patch.width - 1, mapX(x)));
+      const x0 = Math.floor(sx), x1 = Math.min(x0 + 1, patch.width - 1), fx = sx - x0;
+      offsets[0] = y0 * patch.width + x0;
+      offsets[1] = y0 * patch.width + x1;
+      offsets[2] = y1 * patch.width + x0;
+      offsets[3] = y1 * patch.width + x1;
+      weights[0] = (1 - fx) * (1 - fy);
+      weights[1] = fx * (1 - fy);
+      weights[2] = (1 - fx) * fy;
+      weights[3] = fx * fy;
+      let weight = 0, opacity = 0, r = 0, g = 0, b = 0;
+      for (let j = 0; j < 4; j++) {
+        const index = offsets[j]!;
+        if (repairing && !replay.solverAlpha?.[index]) continue;
+        const w = weights[j]!;
+        const p = index * 4;
+        const a = w * patch.data[p + 3]! / 255;
+        weight += w;
+        opacity += a;
+        r += a * SRGB8_TO_LINEAR[patch.data[p]!]!;
+        g += a * SRGB8_TO_LINEAR[patch.data[p + 1]!]!;
+        b += a * SRGB8_TO_LINEAR[patch.data[p + 2]!]!;
+      }
+      if (weight === 0) continue;
+      edited[0] = opacity > 0 ? encodeLinear(r / opacity) : 0;
+      edited[1] = opacity > 0 ? encodeLinear(g / opacity) : 0;
+      edited[2] = opacity > 0 ? encodeLinear(b / opacity) : 0;
+      edited[3] = Math.round(255 * opacity / weight);
+      if (fraction === 255) {
+        destination.data.set(edited, dest);
+      } else {
+        compositeMatteEdge(crop.data, edge.foreground.data, edited, destination.data, i * 4, fraction / 255, 0, dest);
+      }
+    }
   }
 }

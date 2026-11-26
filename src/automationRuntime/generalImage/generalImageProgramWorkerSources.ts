@@ -1,4 +1,3 @@
-import { compositeMatteEdge, estimateMatteEdge } from '@/lib/automation/generalImage/matteEdge';
 import type { Size } from '@/lib/marketplace/types';
 import type { RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
@@ -301,11 +300,7 @@ function workerSourcesForStage(
             }
           }
         }
-        // The floor and subject have independent coverage even when the layer edits their union.
-        // Keep the subject fit inside its grounded bounds so it cannot paint across the floor or a person.
-        const original = { ...ctxWin.win, roi: ctxWin.win, data: ctxWin.rgba };
-        const edge = estimateMatteEdge(original, subjectAlpha, subjectAlpha, false);
-        const encodedCrop = encodeGeneralImagePixels(original.width, original.height, edge.foreground.data);
+        const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
         if (!encodedCrop) throw new SourceUnavailableError('op:ground-composite', 'Could not encode ground-composite crop.');
         const res = await worker.runLayerSource!(
           {
@@ -320,20 +315,7 @@ function workerSourcesForStage(
           },
           signal,
         );
-        const patch = decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
-        for (let y = 0; y < roi.height; y++) {
-          for (let x = 0; x < roi.width; x++) {
-            const index = (y + ctxWin.offY) * original.width + x + ctxWin.offX;
-            const target = (y * roi.width + x) * 4;
-            if (!subjectAlpha[index]) continue;
-            if (edge.fraction[index] === 0) {
-              patch.data.set(original.data.subarray(index * 4, index * 4 + 4), target);
-            } else if (edge.separated[index]) {
-              compositeMatteEdge(original.data, edge.foreground.data, patch.data, patch.data, index * 4, edge.fraction[index]! / 255, target);
-            }
-          }
-        }
-        return patch;
+        return decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
       }
     : undefined;
   const dispatchUpscale = upscale || typeof document !== 'undefined'
