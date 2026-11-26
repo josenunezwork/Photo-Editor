@@ -108,7 +108,9 @@ export function createGeneralImageWorkerDeliveryGate(worker: Pick<GeneralImageWo
         return promise;
       };
       let targetAlpha8Base64: string | null = null;
-      if (context.target && context.target.width === candidate.pixels.width && context.target.height === candidate.pixels.height) {
+      // Framed identity checks align source to output via `frame` and require `targetAlpha8Base64: null`
+      // (`deliveryGateProtocol.ts`); `context.target` stays on the pre-reframe source grid even when dimensions match.
+      if (!candidate.frame && context.target && context.target.width === candidate.pixels.width && context.target.height === candidate.pixels.height) {
         const rgba = decodeGeneralImagePixels(context.target);
         if (!rgba) throw new Error('Invalid identity check target.');
         const alpha = new Uint8Array(rgba.length / 4);

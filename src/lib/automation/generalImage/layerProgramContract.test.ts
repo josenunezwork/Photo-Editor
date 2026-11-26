@@ -373,4 +373,144 @@ describe('layerProgramContract', () => {
     // Without startingProgram, layer-program-diff is NOT allowed during mode=plan.
     expect(diffReply && generalImageLayerProgramReplyAllowed(diffReply, planContext, false)).toBe(false);
   });
+
+  it('preserves bounded competition and repair tuning params when serializing currentProgram into repair turns', () => {
+    const tunedProgram = {
+      programId: 'lp-tuned-1',
+      sourceSha256: 'c'.repeat(64),
+      steerEpoch: 0,
+      intent: [
+        { id: 'i-1', say: 'Ground the lockers on the concrete floor.', layerId: 'ground-lockers' },
+        { id: 'i-2', say: 'Recolor the painted doors.', layerId: 'recolor-doors' },
+      ],
+      queries: [],
+      pre: [
+        {
+          id: 'ground-lockers',
+          kind: 'patch' as const,
+          where: { pick: 1 },
+          source: {
+            op: 'ground-composite' as const,
+            params: {
+              left: 0, top: 850, right: 6080, bottom: 10000,
+              floorLeft: 2100, floorTop: 5500, floorRight: 10000, floorBottom: 10000,
+              harmonize: 0, contact: 0.65,
+            },
+          },
+          detail: 'none' as const,
+        },
+        {
+          id: 'recolor-doors',
+          kind: 'patch' as const,
+          where: { pick: 1 },
+          source: {
+            op: 'recolor-surface' as const,
+            params: {
+              left: 2440, top: 420, right: 7580, bottom: 9310,
+              red: 28, green: 52, blue: 96,
+              protectHardware: true, unmixEdges: false, featherPx: 1,
+            },
+          },
+          detail: 'none' as const,
+        },
+      ],
+      reframe: null,
+      post: [],
+      attempts: [{
+        attemptId: 'att-1',
+        layerId: 'ground-lockers',
+        rung: 'host:retry-source:composite-shadow-only',
+        sourceKind: 'source:op:ground-composite',
+        outcome: 'applied' as const,
+      }],
+    };
+    const repairCtx: GeneralImageLayerProgramContext = {
+      mode: 'repair',
+      scene: baseScene,
+      refusedRungs: ['source:generative'],
+      currentProgram: tunedProgram,
+      repair: {
+        targetLayerId: 'ground-lockers',
+        doubt: {
+          layerId: 'ground-lockers',
+          primitive: 'edit-effect',
+          about: 'what',
+          box: null,
+          from: 'measured',
+          gating: true,
+          note: 'Layer matte changed across only 0.12% of its area.',
+        },
+        triedRungs: ['host:retry-source:composite-shadow-only'],
+        frozenLayerIds: [],
+        replayLayerIds: ['recolor-doors'],
+      },
+    };
+    const parsedCtx = parseGeneralImageLayerProgramContext(repairCtx);
+    expect(parsedCtx?.currentProgram?.pre[0]).toMatchObject({
+      id: 'ground-lockers',
+      source: { op: 'ground-composite', params: { harmonize: 0, contact: 0.65 } },
+    });
+    expect(parsedCtx?.currentProgram?.pre[1]).toMatchObject({
+      id: 'recolor-doors',
+      source: { op: 'recolor-surface', params: { protectHardware: true, unmixEdges: false, featherPx: 1 } },
+    });
+
+    const wireRequest: GeneralImageModelRequest = {
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'task-repair-1',
+      intentEpoch: 0,
+      role: 'planner',
+      goal: 'Ground the lockers on the floor.',
+      assets: [{ id: 'source', name: 'Original', role: 'source', width: 1200, height: 900 }],
+      journal: [],
+      previews: [],
+      feedback: '',
+      previousProgram: null,
+      shareEvidence: false,
+      remainingExperiments: 1,
+      remainingInspections: 0,
+      observations: [],
+      userDirections: [],
+      imageServicesAllowed: false,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 0,
+      routingPolicyId: GENERAL_IMAGE_TEST_POLICY.policyId,
+      routing: { route: 'repair', reason: 'candidate-revision' },
+      requirements: [{ id: 'req-1', text: 'Ground the lockers.', status: 'open' }],
+      step: 1,
+      planAllowed: false,
+      layerProgram: repairCtx,
+    };
+    expect(parseGeneralImageModelRequest(wireRequest)).not.toBeNull();
+
+    // Unknown or out-of-range optional op params still fail closed.
+    const badRange = {
+      ...repairCtx,
+      currentProgram: {
+        ...tunedProgram,
+        pre: [{
+          ...tunedProgram.pre[0]!,
+          source: {
+            op: 'ground-composite' as const,
+            params: { ...tunedProgram.pre[0]!.source.params, contact: 5 },
+          },
+        }],
+      },
+    };
+    expect(parseGeneralImageLayerProgramContext(badRange)).toBeNull();
+    const badUnknown = {
+      ...repairCtx,
+      currentProgram: {
+        ...tunedProgram,
+        pre: [{
+          ...tunedProgram.pre[0]!,
+          source: {
+            op: 'ground-composite' as const,
+            params: { ...tunedProgram.pre[0]!.source.params, arbitraryKey: true },
+          },
+        }],
+      },
+    };
+    expect(parseGeneralImageLayerProgramContext(badUnknown)).toBeNull();
+  });
 });

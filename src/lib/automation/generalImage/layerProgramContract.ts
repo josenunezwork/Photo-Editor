@@ -29,6 +29,7 @@ import type {
   Source,
 } from './layerProgramTypes';
 import {
+  GENERAL_IMAGE_LOCAL_SKILL_VARIANTS,
   GENERAL_IMAGE_OPERATION_CORNERS,
   GENERAL_IMAGE_OPERATIONS,
   GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES,
@@ -492,28 +493,62 @@ export function parseMatteExpr(value: unknown, depth = 0): MatteExpr | null {
   return null;
 }
 
+type OperationParamRule =
+  | { readonly type: 'integer'; readonly minimum: number; readonly maximum: number }
+  | { readonly type: 'number'; readonly minimum: number; readonly maximum: number }
+  | { readonly type: 'string'; readonly enum: readonly string[] }
+  | { readonly type: 'boolean' };
+
+// Bounded tuning parameters attached by on-device competition (`compete.ts`) and host repair (`layerProgramRepair.ts`)
+// that must survive `parseLayerProgram` round-trips in `repair`, `diff`, `point`, and program-memory turns.
+const LAYER_PROGRAM_OPTIONAL_OP_PARAMS: Partial<Record<OperationKind, Readonly<Record<string, OperationParamRule>>>> = {
+  'recolor-surface': {
+    ...GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['recolor-surface'],
+    protectHardware: { type: 'boolean' },
+    unmixEdges: { type: 'boolean' },
+  },
+  'ground-composite': GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['ground-composite'],
+  'remove-mark': {
+    inpaintQualified: { type: 'boolean' },
+    ventGuard: { type: 'boolean' },
+  },
+  'cutout-background': {
+    edgeSoftness: { type: 'number', minimum: 0, maximum: 2 },
+  },
+  'masked-tone': GENERAL_IMAGE_LOCAL_SKILL_VARIANTS['masked-tone'],
+};
+
+function validOperationParamValue(rule: OperationParamRule, val: unknown): boolean {
+  if (rule.type === 'integer') return safeInt(val, rule.minimum, rule.maximum);
+  if (rule.type === 'number') return finiteNum(val, rule.minimum, rule.maximum);
+  if (rule.type === 'boolean') return typeof val === 'boolean';
+  return typeof val === 'string' && rule.enum.includes(val);
+}
+
 function parseOperationParams(op: OperationKind, raw: unknown): Readonly<Record<string, unknown>> | null {
   const def = GENERAL_IMAGE_OPERATIONS[op];
   const keys = Object.keys(def.parameters);
-  const v = readExactDataRecord(raw, { required: keys });
+  const optionalRules = LAYER_PROGRAM_OPTIONAL_OP_PARAMS[op];
+  const optionalKeys = optionalRules ? Object.keys(optionalRules) : [];
+  const v = readExactDataRecord(raw, {
+    required: keys,
+    ...(optionalKeys.length > 0 ? { optional: optionalKeys } : {}),
+  });
   if (!v) return null;
   const out: Record<string, unknown> = {};
   for (const key of keys) {
-    const rule = def.parameters[key as keyof typeof def.parameters] as
-      | { readonly type: 'integer' | 'number'; readonly minimum: number; readonly maximum: number }
-      | { readonly type: 'string'; readonly enum: readonly string[] }
-      | { readonly type: 'boolean' };
+    const rule = def.parameters[key as keyof typeof def.parameters] as OperationParamRule;
     const val = v[key];
-    if (rule.type === 'integer') {
-      if (!safeInt(val, rule.minimum, rule.maximum)) return null;
-    } else if (rule.type === 'number') {
-      if (!finiteNum(val, rule.minimum, rule.maximum)) return null;
-    } else if (rule.type === 'boolean') {
-      if (typeof val !== 'boolean') return null;
-    } else if (rule.type === 'string') {
-      if (typeof val !== 'string' || !rule.enum.includes(val)) return null;
-    }
+    if (!validOperationParamValue(rule, val)) return null;
     out[key] = val;
+  }
+  if (optionalRules) {
+    for (const key of optionalKeys) {
+      if (!Object.hasOwn(v, key)) continue;
+      const val = v[key];
+      if (!validOperationParamValue(optionalRules[key]!, val)) return null;
+      out[key] = val;
+    }
   }
   return Object.freeze(out);
 }

@@ -299,11 +299,14 @@ export function proposeLayerCandidates(
       pushCandidate('lama', Object.freeze({ inpaint: 'lama' as const }), 'Local LaMa inpainting.', 'none');
     }
     if (options.markRemovalAvailable !== false) {
+      const baseRemoveParams = 'op' in layer.source && layer.source.op === 'remove-mark'
+        ? readParams(layer.source.params)
+        : { left: 0, top: 0, right: 10_000, bottom: 10_000 };
       pushCandidate(
         'remove-mark',
         Object.freeze({
           op: 'remove-mark' as const,
-          params: Object.freeze({ inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
+          params: Object.freeze({ ...baseRemoveParams, inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
         }),
         'Measured mark removal / overlay unmix.',
         'none',
@@ -344,11 +347,14 @@ export function proposeLayerCandidates(
     );
   } else if (kind === 'cutout' && 'op' in layer.source && (layer.source.op === 'cutout-background' || layer.source.op === 'replace-background')) {
     const p = readParams(layer.source.params);
+    const baseCutoutParams = layer.source.op === 'cutout-background'
+      ? p
+      : { left: 0, top: 0, right: 10_000, bottom: 10_000, ...p };
     pushCandidate(
       'cutout-crisp',
       Object.freeze({
         op: 'cutout-background' as const,
-        params: Object.freeze({ ...p, edgeSoftness: 0 }),
+        params: Object.freeze({ ...baseCutoutParams, edgeSoftness: 0 }),
       }),
       'Crisp hard-edge cutout (edgeSoftness=0).',
       'none',
@@ -357,7 +363,7 @@ export function proposeLayerCandidates(
       'cutout-soft',
       Object.freeze({
         op: 'cutout-background' as const,
-        params: Object.freeze({ ...p, edgeSoftness: 2 }),
+        params: Object.freeze({ ...baseCutoutParams, edgeSoftness: 2 }),
       }),
       'Softer anti-aliased cutout edge (edgeSoftness=2).',
       'none',
