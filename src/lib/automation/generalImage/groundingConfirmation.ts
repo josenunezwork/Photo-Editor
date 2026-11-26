@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import type {
   GroundingCandidate,
   MatteExpr,
@@ -551,7 +552,7 @@ export function confirmGroundingCandidates(
   }
   // One numbered choice cannot safely stand in for a missing group.
   if (count !== 1) return missing(`I couldn’t confirm which ${count} parts to use.`);
-  return { status: 'ambiguous', candidates: pool.slice(0, 8), reason: `More than one ${noun} matches this edit.` };
+  return { status: 'ambiguous', candidates: pool.slice(0, 8), reason: COPY.groundingMultipleMatches(noun) };
 }
 
 /** Finds the positive target of a single-part edit, leaving exclusions and other operands intact. */
