@@ -1,0 +1,239 @@
+import { GeneralImageAllowanceMismatchError, GeneralImageModelTurnError, GeneralImageUnsentModelRequestError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
+import {
+  generalImageModelCallCapacity,
+  isModelUsageWithinPolicy,
+  parseGeneralImageModelReceipt,
+  receiptMatchesRouteProvider,
+} from '@/lib/automation/generalImage/modelRouting';
+import {
+  GENERAL_IMAGE_LIMITS,
+  GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA,
+  type GeneralImageModelRequest,
+  type GeneralImageModelReceipt,
+  type GeneralImageProposal,
+  type GeneralImageSpendLedgerSnapshot,
+  type GeneralImageTaskInput,
+  type GeneralImageTaskTerminalReason,
+  type GeneralImageTaskView,
+  type GeneralImageWorkerPort,
+  type GeneralImageWorkerStatus,
+} from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
+
+interface ModelTurnPorts<RequestToken> {
+  readonly view: () => GeneralImageTaskView;
+  readonly set: (next: Partial<GeneralImageTaskView>) => void;
+  readonly status: () => GeneralImageWorkerStatus | null;
+  readonly input: () => GeneralImageTaskInput | null;
+  readonly disposed: () => boolean;
+  readonly live: (run: number) => boolean;
+  readonly signal: () => AbortSignal;
+  readonly beginRequest: (kind: 'critic' | 'planner', detail: { reservedMicros: number }) => RequestToken;
+  readonly endRequest: (request: RequestToken) => void;
+  readonly applyWorkerLedger: (ledger: GeneralImageSpendLedgerSnapshot) => void;
+  readonly fail: (run: number, reason: GeneralImageTaskTerminalReason, message: string, phase: 'failed') => void;
+  readonly propose: GeneralImageWorkerPort['propose'];
+}
+
+export class ModelAdmissionError extends Error {
+  constructor(
+    message: string,
+    readonly reason: GeneralImageTaskTerminalReason,
+    readonly refusalCause: GeneralImageModelRefusalCause | null = null,
+  ) {
+    super(message);
+  }
+}
+
+export function createGeneralImageModelTurns<RequestToken>(modelCallCap: number, ports: ModelTurnPorts<RequestToken>) {
+  let modelAllowance = 0;
+  let modelReserved = 0;
+  let taskModelReserved = 0;
+  let repairModelCalls = 0;
+  let modelReceiptInvalid = false;
+
+  function resetTask() {
+    taskModelReserved = 0;
+    repairModelCalls = 0;
+  }
+
+  const plannerCallBudget = (repair: boolean) =>
+    generalImageModelCallCapacity({
+      criticCeiling: ports.status()?.modelRouting.critic.maxCostMicrosPerCall ?? 0,
+      expertCriticCeiling: ports.status()?.modelRouting['expert-critic'].maxCostMicrosPerCall ?? 0,
+      modelCalls: ports.view().modelCalls,
+      maxModelCalls: modelCallCap,
+      repairCalls: repairModelCalls,
+      maxRepairCalls: repair ? ports.status()?.modelRouting.maxRepairCallsPerTask ?? 0 : null,
+      ceiling: ports.status()?.modelRouting[repair ? 'repair' : 'routine'].maxCostMicrosPerCall ?? 0,
+      assignmentReserved: modelReserved,
+      assignmentAllowance: modelAllowance,
+      taskReserved: taskModelReserved,
+      taskAllowance: ports.input()?.maxModelCostMicros ?? 0,
+    });
+  const plannerCallBudgetFields = (repair: boolean) => {
+    const capacity = plannerCallBudget(repair);
+    const advertised = ports.status()?.modelCallCapacity;
+    return {
+      remainingModelCalls: capacity?.remainingPlannerCalls ?? 0,
+      ...(capacity && advertised?.version === GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA && advertised.ready === true
+        ? { modelCallCapacity: capacity }
+        : {}),
+    };
+  };
+
+  const reserveModelCall = (request: GeneralImageModelRequest): Readonly<{ ceiling: number; assignmentId: string | null }> => {
+    const status = ports.status();
+    const policy = status?.modelRouting;
+    const input = ports.input();
+    if (!policy || status?.provider !== policy.plannerProvider || policy.policyId !== request.routingPolicyId || !input) {
+      throw new ModelAdmissionError(MODEL_COPY.unavailable, 'provider-unavailable');
+    }
+    if (ports.view().modelCalls >= modelCallCap) throw new ModelAdmissionError(MODEL_COPY.limit, 'model-call-limit');
+    if (request.routing.route === 'repair' && repairModelCalls >= policy.maxRepairCallsPerTask) {
+      throw new ModelAdmissionError(MODEL_COPY.repairLimit, 'repair-limit');
+    }
+    const ceiling = policy[request.routing.route].maxCostMicrosPerCall;
+    if (modelReserved + ceiling > modelAllowance || taskModelReserved + ceiling > input.maxModelCostMicros) {
+      throw new ModelAdmissionError(MODEL_COPY.allowance, 'model-allowance');
+    }
+    const assignmentId = ports.view().assignmentId;
+    modelReserved += ceiling;
+    taskModelReserved += ceiling;
+    if (request.routing.route === 'repair') repairModelCalls += 1;
+    ports.set({ modelCalls: ports.view().modelCalls + 1, modelCostMicros: modelReserved });
+    return { ceiling, assignmentId };
+  };
+
+  const refundModelCall = (request: GeneralImageModelRequest, reservation: ReturnType<typeof reserveModelCall>): void => {
+    if (ports.disposed() || ports.view().assignmentId !== reservation.assignmentId) return;
+    modelReserved -= reservation.ceiling;
+    const sameTask = ports.view().taskId === request.taskId;
+    if (sameTask) {
+      taskModelReserved -= reservation.ceiling;
+      if (request.routing.route === 'repair') repairModelCalls -= 1;
+    }
+    const tasks = ports.view().tasks.some(task => task.taskId === request.taskId)
+      ? Object.freeze(
+          ports.view().tasks.map(task => (task.taskId === request.taskId ? Object.freeze({ ...task, modelCalls: task.modelCalls - 1 }) : task)),
+        )
+      : ports.view().tasks;
+    ports.set({ modelCostMicros: modelReserved, ...(sameTask ? { modelCalls: ports.view().modelCalls - 1 } : {}), tasks });
+  };
+
+  const reconcileModelReceipt = (
+    value: unknown,
+    request: GeneralImageModelRequest,
+    reservation: Readonly<{ ceiling: number; assignmentId: string | null }>,
+    run: number,
+  ): void => {
+    if (!ports.live(run) || ports.view().assignmentId !== reservation.assignmentId || ports.view().taskId !== request.taskId || ports.view().intentRevision !== request.intentEpoch) {
+      return;
+    }
+    const receipt = parseGeneralImageModelReceipt(value);
+    const policy = ports.status()?.modelRouting;
+    if (
+      !receipt
+      || !policy
+      || receipt.taskId !== request.taskId
+      || receipt.intentEpoch !== request.intentEpoch
+      || receipt.policyId !== request.routingPolicyId
+      || receipt.route !== request.routing.route
+      || !receiptMatchesRouteProvider(receipt, policy, request.routing.route)
+      || receipt.model !== policy[request.routing.route].model
+      || receipt.reservedMicros > reservation.ceiling
+      || (receipt.usage === null && receipt.reservedMicros !== reservation.ceiling)
+      || (receipt.usage !== null && !isModelUsageWithinPolicy(receipt.usage, policy, request.routing.route))
+    ) {
+      modelReceiptInvalid = true;
+      throw new ModelAdmissionError(MODEL_COPY.invalidReceipt, 'invalid-receipt');
+    }
+    modelReserved -= reservation.ceiling - receipt.reservedMicros;
+    taskModelReserved -= reservation.ceiling - receipt.reservedMicros;
+    const retained: GeneralImageModelReceipt = Object.freeze({
+      ...receipt,
+      usage: receipt.usage === null ? null : Object.freeze({ ...receipt.usage }),
+    });
+    ports.set({
+      modelCostMicros: modelReserved,
+      modelReceipts: Object.freeze([...ports.view().modelReceipts, retained].slice(-modelCallCap * GENERAL_IMAGE_LIMITS.maxAssignmentTasks)),
+    });
+  };
+
+  const proposeModelTurn = async (run: number, request: GeneralImageModelRequest): Promise<GeneralImageProposal | null> => {
+    if (!ports.live(run) || request.intentEpoch !== ports.view().intentRevision) return null;
+    const reservation = reserveModelCall(request);
+    if (!ports.live(run) || request.intentEpoch !== ports.view().intentRevision) return null;
+    const active = ports.beginRequest(request.layerProgram?.mode === 'review' ? 'critic' : 'planner', { reservedMicros: reservation.ceiling });
+    try {
+      const result = await ports.propose(request, ports.signal());
+      reconcileModelReceipt(result.receipt, request, reservation, run);
+      return result.proposal;
+    } catch (error) {
+      if (
+        error instanceof GeneralImageUnsentModelRequestError
+        && ports.live(run)
+        && ports.view().assignmentId === reservation.assignmentId
+        && ports.view().taskId === request.taskId
+      ) {
+        refundModelCall(request, reservation);
+        throw error;
+      }
+      if (
+        error instanceof GeneralImageAllowanceMismatchError
+        && ports.live(run)
+        && ports.view().assignmentId === reservation.assignmentId
+        && ports.view().taskId === request.taskId
+      ) {
+        refundModelCall(request, reservation);
+        if (error.assignment) ports.applyWorkerLedger(error.assignment);
+        ports.fail(run, 'internal', error.message, 'failed');
+        return null;
+      }
+      if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-model-receipt') {
+        if (!ports.live(run) || ports.view().assignmentId !== reservation.assignmentId || ports.view().taskId !== request.taskId || ports.view().intentRevision !== request.intentEpoch) {
+          return null;
+        }
+        modelReceiptInvalid = true;
+        throw new ModelAdmissionError(MODEL_COPY.invalidReceipt, 'invalid-receipt');
+      }
+      if (error instanceof GeneralImageModelTurnError && error.receipt !== null) {
+        reconcileModelReceipt(error.receipt, request, reservation, run);
+      }
+      if (error instanceof GeneralImageModelTurnError && error.reason === 'model-budget-exhausted') {
+        throw new ModelAdmissionError(MODEL_COPY.allowance, 'model-allowance');
+      }
+      if (error instanceof GeneralImageModelTurnError && error.reason === 'model-repair-limit-reached') {
+        throw new ModelAdmissionError(MODEL_COPY.repairLimit, 'repair-limit');
+      }
+      if (error instanceof GeneralImageModelTurnError && error.reason === 'routing-policy-changed') {
+        throw new ModelAdmissionError(MODEL_COPY.policyChanged, 'provider-unavailable');
+      }
+      if (error instanceof GeneralImageModelTurnError && (error.reason === 'model-provider-unavailable' || error.reason === 'provider-refused')) {
+        throw new ModelAdmissionError(
+          error.refusalCause ? MODEL_COPY.refusal[error.refusalCause] : MODEL_COPY.providerUnavailable,
+          'provider-unavailable',
+          error.refusalCause,
+        );
+      }
+      throw error;
+    } finally {
+      ports.endRequest(active);
+    }
+  };
+
+  return {
+    propose: proposeModelTurn,
+    budgetFields: plannerCallBudgetFields,
+    resetTask,
+    startAssignment(allowance: number, reuse: boolean) {
+      if (!reuse) modelReserved = 0;
+      modelAllowance = allowance;
+      modelReceiptInvalid = false;
+      resetTask();
+    },
+    get allowance() { return modelAllowance; },
+    get reserved() { return modelReserved; },
+    get invalidReceipt() { return modelReceiptInvalid; },
+  };
+}

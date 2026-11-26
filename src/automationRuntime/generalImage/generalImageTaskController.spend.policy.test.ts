@@ -764,7 +764,7 @@ describe('Stop always settles in-flight paid reservations without timeout releas
     walk(srcRoot);
     const expectedAllowed = [
       'automationRuntime/generalImage/generalImageFollowupController.ts',
-      'automationRuntime/generalImage/generalImageTaskController.ts',
+      'automationRuntime/generalImage/generalImageSpendLedger.ts',
       'lib/automation/generalImage/client.ts',
       'ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx',
     ];
