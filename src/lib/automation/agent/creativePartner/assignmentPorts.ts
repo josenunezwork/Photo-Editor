@@ -1,4 +1,5 @@
 import type { SubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
+import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { Document } from '@/model/Document';
 import type { CreativeAssignmentHostEventV1, CreativeAssignmentInputV1 } from './assignmentEvents';
 import type { CreativeAssignmentViewV1 } from './assignmentView';
@@ -52,6 +53,7 @@ export interface CreativeAssignmentCompileInputV1 {
 export interface CreativeAssignmentCompiledV1 {
   readonly code: 'compiled';
   readonly strategy: CreativeAssignmentNativeStrategyV1;
+  readonly program?: LayerProgram;
   readonly document: Document;
   readonly resourcePlan: readonly CreativeAssignmentResourcePlanEntryV1[];
   /** Ordered stages are derived from this exact compiled graph. CP02 derives prefix and

@@ -65,6 +65,8 @@ export interface AdjustmentNodeValue {
   readonly type: AdjustmentOpType;
   readonly params: Readonly<Record<string, AdjustmentParamValue>>;
   readonly opacity?: number;
+  /** Local native drafts can retain a disabled steering slot at its neutral value. */
+  readonly enabled?: boolean;
 }
 
 /** High-frequency detail restoration mode when compositing a working-resolution patch at native size. */

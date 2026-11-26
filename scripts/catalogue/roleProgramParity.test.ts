@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import {
@@ -12,7 +13,10 @@ import {
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { readImageRgba, resizeRgbaBilinear } from '../engine-eval/imageIo';
-import { catalogueFramingRoleProgramFromPrompt, runRoleProgramCatalogueFiles } from './roleProgramCatalogue';
+import { catalogueFramingRoleProgramFromPrompt } from './roleProgramCatalogue';
+import { parseRoleCatalogueArgs } from './args';
+import { runCatalogue } from './run';
+import { runRoleProgramMethodFiles } from './methodRun';
 
 const DEV_PHOTO_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb';
 const E15_BATCH_PHOTOS = [
@@ -89,39 +93,56 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
       let totalClean = 0;
       let totalTrials = 0;
 
-      for (let repeat = 0; repeat < 3; repeat++) {
-        const result = await runRoleProgramCatalogueFiles({
-          programOrMethod: roleProgram,
-          photoPaths: E15_BATCH_PHOTOS,
-          tier: 'browser-only',
-          writeOutputs: false,
-          perPhotoCapMicros: 500_000,
-        });
+      await mkdir('.tmp', { recursive: true });
+      const work = await mkdtemp(join('.tmp', 'role-catalogue-proof-'));
+      try {
+        const programPath = join(work, 'program.json');
+        await writeFile(programPath, JSON.stringify(roleProgram), { flag: 'wx' });
+        for (let repeat = 0; repeat < 3; repeat++) {
+          const out = join(work, `repeat-${repeat}`);
+          const result = repeat === 2
+            ? await runRoleProgramMethodFiles({
+                method: savedLook.definition,
+                input: dirname(E15_BATCH_PHOTOS[0]!),
+                out,
+                sources: E15_BATCH_PHOTOS.map(path => basename(path)),
+              })
+            : await runCatalogue(parseRoleCatalogueArgs([
+                '--program', programPath, '--assets', dirname(E15_BATCH_PHOTOS[0]!),
+                '--out', out, '--local-only',
+                ...E15_BATCH_PHOTOS.flatMap(path => ['--photo', basename(path)]),
+              ]), () => {});
+          if (!result) throw new Error('Catalogue run produced no receipt.');
+          expect(result.failedInputs).toEqual([]);
+          expect(result.writtenFiles).toHaveLength(11);
+          expect(result.tokensUsed).toBe(0);
+          expect(result.providerCalls).toBe(0);
+          expect(result.spendMicros).toBe(0);
+          expect(result.photos).toHaveLength(10);
+          expect(result.outliers).toEqual([]);
+          expect(result.escalationPlan).toBeNull();
+          expect(result.summary.cleanCount).toBe(10);
 
-        expect(result.tokensUsed).toBe(0);
-        expect(result.providerCalls).toBe(0);
-        expect(result.spendMicros).toBe(0);
-        expect(result.photos).toHaveLength(10);
-        expect(result.outliers).toEqual([]);
-        expect(result.escalationPlan).toBeNull();
-        expect(result.summary.cleanCount).toBe(10);
-
-        const digests: string[] = [];
-        for (const row of result.photos) {
-          totalTrials++;
-          if (row.verdict.state === 'clean') totalClean++;
-          digests.push(row.outputSha256);
-          expect(row.raster.width).toBe(1000);
-          expect(row.raster.height).toBe(1000);
-          expect(row.measurement.subjectFound).toBe(true);
-          expect(row.measurement.backgroundResidualRms).toBeLessThanOrEqual(3.0);
-          expect(row.measurement.cornerMarkResidual).toBeLessThanOrEqual(0.015);
-          expect(row.measurement.fill).toBeGreaterThanOrEqual(0.76);
-          expect(row.measurement.fill).toBeLessThanOrEqual(0.92);
-          expect(Math.abs((row.measurement.center?.[0] ?? 0) - 0.5)).toBeLessThanOrEqual(0.04);
-          expect(Math.abs((row.measurement.center?.[1] ?? 0) - 0.5)).toBeLessThanOrEqual(0.04);
+          const digests: string[] = [];
+          for (const row of result.photos) {
+            totalTrials++;
+            if (row.verdict.state === 'clean') totalClean++;
+            digests.push(row.outputSha256);
+            expect(row.raster.width).toBe(1000);
+            expect(row.raster.height).toBe(1000);
+            expect(row.measurement.subjectFound).toBe(true);
+            expect(row.measurement.backgroundResidualRms).toBeLessThanOrEqual(3.0);
+            expect(row.measurement.cornerMarkResidual).toBeLessThanOrEqual(0.015);
+            expect(row.measurement.fill).toBeGreaterThanOrEqual(0.76);
+            expect(row.measurement.fill).toBeLessThanOrEqual(0.92);
+            expect(Math.abs((row.measurement.center?.[0] ?? 0) - 0.5)).toBeLessThanOrEqual(0.04);
+            expect(Math.abs((row.measurement.center?.[1] ?? 0) - 0.5)).toBeLessThanOrEqual(0.04);
+          }
+          repeatDigests.push(digests);
         }
-        repeatDigests.push(digests);
+
+      } finally {
+        await rm(work, { recursive: true, force: true });
       }
 
       expect(totalTrials).toBe(30);

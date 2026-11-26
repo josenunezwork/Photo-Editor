@@ -234,8 +234,8 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
     }
 
     expect(authorizeCallers.sort()).toEqual([
+      'src/automationRuntime/generalImage/generalImageClickScope.ts',
       'src/automationRuntime/generalImage/generalImageFollowupController.ts',
-      'src/automationRuntime/generalImage/generalImageTaskController.ts',
       'src/lib/automation/generalImage/client.ts',
       'src/ui/automation/agentRun/creative/partner/useAskSetController.ts',
       'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx',
@@ -287,24 +287,24 @@ describe('Whole-photo button wiring, grant retirement, and explicit-click bounda
       }
     }
 
-    // 1) In all production code under src/, ONLY generalImageTaskController.ts creates a `grantedBy: 'user-click'` object,
+    // 1) In all production code under src/, ONLY generalImageClickScope.ts creates a `grantedBy: 'user-click'` object,
     //    and ONLY once — strictly inside `async authorizeWholePhoto()`.
     expect(userClickCreators).toEqual([
-      'src/automationRuntime/generalImage/generalImageTaskController.ts',
+      'src/automationRuntime/generalImage/generalImageClickScope.ts',
     ]);
     const controllerText = readFileSync(
-      join(REPO_ROOT, 'src/automationRuntime/generalImage/generalImageTaskController.ts'),
+      join(REPO_ROOT, 'src/automationRuntime/generalImage/generalImageClickScope.ts'),
       'utf8',
     );
     const controllerCode = stripCommentsAndTypeLines(controllerText);
     const userClickMatches = [...controllerCode.matchAll(/\bgrantedBy\s*:\s*['"]user-click['"]/g)];
     expect(userClickMatches).toHaveLength(1);
 
-    const authorizeStart = controllerText.indexOf('async authorizeWholePhoto()');
-    const answerStart = controllerText.indexOf('async answer(', authorizeStart);
+    const authorizeStart = controllerText.indexOf('async function authorizeWholePhoto()');
+    const returnStart = controllerText.indexOf('  return {', authorizeStart);
     expect(authorizeStart).toBeGreaterThan(-1);
-    expect(answerStart).toBeGreaterThan(authorizeStart);
-    const authorizeBody = controllerText.slice(authorizeStart, answerStart);
+    expect(returnStart).toBeGreaterThan(authorizeStart);
+    const authorizeBody = controllerText.slice(authorizeStart, returnStart);
     expect(authorizeBody).toMatch(/\bgrantedBy\s*:\s*['"]user-click['"]/);
 
     // Non-null assignment to wholePhotoFlag also occurs ONLY inside authorizeWholePhoto().

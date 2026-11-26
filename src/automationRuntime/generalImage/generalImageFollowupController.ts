@@ -499,11 +499,8 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         if (!disposed && ticket === generation && pass === active) emit();
       }
     },
-    retryFailedOption: option => active.retryFailedOption?.(option) ?? Promise.resolve(),
     steerLayerProgram: edit => active.steerLayerProgram?.(edit) ?? Promise.resolve(false),
     repairLayerProgramDoubt: doubt => active.repairLayerProgramDoubt?.(doubt) ?? Promise.resolve(),
-    tryThreeMore: () => active.tryThreeMore?.() ?? Promise.resolve(),
-    continueWithThreeOptions: direction => active.continueWithThreeOptions?.(direction) ?? Promise.resolve(),
     clearUnconfirmedHold: (reservationId, assignmentId) => active.clearUnconfirmedHold?.(reservationId, assignmentId) ?? Promise.resolve(false),
     setAssignmentAllowance: allowanceMicros => active.setAssignmentAllowance?.(allowanceMicros) ?? Promise.resolve(false),
     resetUnreadableSpendLedger: () => active.resetUnreadableSpendLedger?.() ?? Promise.resolve(false),

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { lstat, mkdir, readdir, realpath, writeFile } from 'node:fs/promises';
+import { basename, extname, join, resolve } from 'node:path';
 import {
   buildCatalogueFramingRoleProgram,
   compileMethodV6ToRoleProgram,
@@ -20,6 +20,8 @@ import type {
   RoleProgramRuntimeTier,
 } from '@/lib/automation/generalImage/roleProgramTypes';
 import { encodePngBytes, readImageRgba } from '../engine-eval/imageIo';
+import { readRegularMethodFile } from './methodFileIO';
+import { inside } from './storage';
 
 export interface RunRoleProgramFilesInput {
   /** Either a parsed `RoleProgram` or a `general-image-method-v6` definition object. */
@@ -32,10 +34,12 @@ export interface RunRoleProgramFilesInput {
   readonly perPhotoCapMicros?: number | null;
   readonly learnBrandMarks?: boolean;
   readonly writeOutputs?: boolean;
+  readonly signal?: AbortSignal;
 }
 
 export interface RunRoleProgramFilesResult extends RunRoleProgramCatalogueResult {
   readonly writtenFiles: readonly string[];
+  readonly failedInputs: readonly { readonly photo: string; readonly reason: string }[];
 }
 
 function resolveRoleProgramInput(programOrMethod: unknown, parameters?: RoleProgramParameters): RoleProgram {
@@ -53,16 +57,21 @@ export async function runRoleProgramCatalogueFiles(
 ): Promise<RunRoleProgramFilesResult> {
   const template = resolveRoleProgramInput(input.programOrMethod, input.parameters);
   const photos: CataloguePhotoInput[] = [];
+  const failedInputs: RunRoleProgramFilesResult['failedInputs'][number][] = [];
+  const names = input.photoPaths.map(path => basename(path).replace(/\.[^.]+$/, ''));
+  if (new Set(names.map(name => name.toLowerCase())).size !== names.length) throw new Error('Catalogue output names would collide.');
   for (const filePath of input.photoPaths) {
+    input.signal?.throwIfAborted();
     const abs = resolve(filePath);
-    const rawBytes = await readFile(abs);
-    const sourceSha256 = createHash('sha256').update(rawBytes).digest('hex');
-    const source = await readImageRgba(abs);
-    photos.push({
-      photoId: basename(abs),
-      source,
-      sourceSha256,
-    });
+    const photoId = basename(abs);
+    try {
+      const rawBytes = await readRegularMethodFile(abs, 128 * 1024 ** 2);
+      const sourceSha256 = createHash('sha256').update(rawBytes).digest('hex');
+      const source = await readImageRgba(abs, sourceSha256);
+      photos.push({ photoId, source, sourceSha256 });
+    } catch {
+      failedInputs.push({ photo: photoId, reason: 'source-could-not-be-decoded' });
+    }
   }
 
   const ports = input.ports ?? createFallbackCataloguePorts(input.tier ?? 'browser-only');
@@ -80,11 +89,13 @@ export async function runRoleProgramCatalogueFiles(
   const writtenFiles: string[] = [];
   if (input.outDir && input.writeOutputs !== false) {
     const outDir = resolve(input.outDir);
-    await mkdir(outDir, { recursive: true });
+    input.signal?.throwIfAborted();
+    await mkdir(outDir);
     for (const row of result.photos) {
       const targetName = `${row.photoId.replace(/\.[^.]+$/, '')}-result.png`;
       const targetPath = join(outDir, targetName);
-      await writeFile(targetPath, encodePngBytes(row.raster));
+      input.signal?.throwIfAborted();
+      await writeFile(targetPath, encodePngBytes(row.raster), { flag: 'wx' });
       writtenFiles.push(targetPath);
     }
     const summaryPath = join(outDir, 'set-summary.json');
@@ -95,16 +106,56 @@ export async function runRoleProgramCatalogueFiles(
         summary: result.summary,
         outliers: result.outliers,
         escalationPlan: result.escalationPlan,
+        failedInputs,
         tokensUsed: result.tokensUsed,
         providerCalls: result.providerCalls,
         spendMicros: result.spendMicros,
       }, null, 2) + '\n',
-      'utf8',
+      { encoding: 'utf8', flag: 'wx' },
     );
     writtenFiles.push(summaryPath);
   }
 
-  return { ...result, writtenFiles };
+  return { ...result, writtenFiles, failedInputs };
+}
+
+export async function runRoleProgramCatalogueDirectory(input: {
+  readonly programOrMethod: unknown;
+  readonly input: string;
+  readonly outDir: string;
+  readonly photoNames?: readonly string[];
+  readonly parameters?: RoleProgramParameters;
+  readonly learnBrandMarks?: boolean;
+  readonly signal?: AbortSignal;
+  readonly dryRun?: boolean;
+  readonly log?: (line: string) => void;
+}): Promise<RunRoleProgramFilesResult | null> {
+  const template = resolveRoleProgramInput(input.programOrMethod, input.parameters);
+  const root = await realpath(input.input);
+  const outDir = resolve(input.outDir);
+  if (inside(root, outDir) || inside(outDir, root)) throw new Error('Input and output must be separate.');
+  const supported = (name: string) => ['.jpeg', '.jpg', '.png', '.webp'].includes(extname(name).toLowerCase());
+  const photos = input.photoNames?.length ? [...input.photoNames] :
+    (await readdir(root, { withFileTypes: true })).filter(entry => entry.isFile() && supported(entry.name)).map(entry => entry.name).sort();
+  if (!photos.length || new Set(photos).size !== photos.length || photos.some(name => basename(name) !== name || !supported(name))) {
+    throw new Error('Provide a nonempty set of distinct photo filenames from the input directory.');
+  }
+  const photoPaths = photos.map(name => join(root, name));
+  for (const path of photoPaths) {
+    if (!(await lstat(path)).isFile() || await realpath(path) !== path) throw new Error('Catalogue input must be a regular photo file.');
+  }
+  if (input.dryRun) {
+    input.log?.(JSON.stringify({ type: 'dry-run', photos, providerCalls: 0, spendMicros: 0 }));
+    return null;
+  }
+  return runRoleProgramCatalogueFiles({
+    programOrMethod: template,
+    photoPaths,
+    outDir,
+    parameters: input.parameters,
+    learnBrandMarks: input.learnBrandMarks,
+    signal: input.signal,
+  });
 }
 
 /**

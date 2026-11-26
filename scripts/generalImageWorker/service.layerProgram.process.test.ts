@@ -150,6 +150,38 @@ describe('worker HTTP LayerProgram contract', () => {
     expect(body.proposal.reframe?.kind).toBe('frame');
   });
 
+  it('declines retired continuation routes before reading a body or contacting a model', async () => {
+    const { baseUrl, propose } = await startService({ kind: 'finish', outcome: 'unsupported', summary: 'Unused.', unmet: [] });
+    for (const endpoint of [
+      'native-adjustment/attest-base', 'native-adjustment/consume-base',
+      'repair-input/activate', 'repair-input/local-activate', 'working-input/activate',
+    ]) {
+      const response = await fetch(`${baseUrl}/v1/${endpoint}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, Origin: origin, 'Content-Type': 'application/json' },
+        body: 'deliberately-invalid-json',
+      });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ code: 'not-found' });
+    }
+    expect(propose).not.toHaveBeenCalled();
+  });
+
+  it('refuses the retired operation-scene planner input before model dispatch', async () => {
+    const { baseUrl, propose } = await startService({ kind: 'finish', outcome: 'unsupported', summary: 'Unused.', unmet: [] });
+    const { native, working, subject, tilt, corners, logoReference, upscale } = scene;
+    const response = await fetch(`${baseUrl}/v1/turn`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...baseRequest, layerProgram: undefined,
+        operationScene: { native, working, subject, tilt, corners, logoReference, upscale, backdrop: 'plain' },
+      }),
+    });
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({ code: 'operation-plan-retired' });
+    expect(propose).not.toHaveBeenCalled();
+  });
+
   it('rejects a generative Source over HTTP when imageServicesAllowed is false', async () => {
     const genPlan: GeneralImageLayerProgramPlanReply = {
       kind: 'layer-program-plan',

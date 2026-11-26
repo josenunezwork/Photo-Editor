@@ -29,6 +29,7 @@ const usage = [
   '  --logo-inset FRACTION Distance from both edges (0–0.15, default 0.02).',
   '',
   'Run options',
+  '  --layer-program        Apply a v6 look as a role program to one folder, writing PNGs and a set summary.',
   '  --json                 Write one summary JSON object to stdout. Progress goes to stderr.',
   '  --dry-run              List inputs and validate settings without decoding photos or writing files. Prints JSON.',
   '  --resume               Verify journaled sources and outputs, then continue unfinished photos.',
@@ -195,7 +196,7 @@ async function main() {
   const flags = parseFlags(args, [
     '--method', '--in', '--out', '--parameters', '--jobs', '--mattes', '--subject-map', '--brand-marks',
     '--proof-sheet', '--image-cost-micros',
-  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes']);
+  ], ['--resume', '--dry-run', '--json', '--allow-smaller', '--escalate', '--yes', '--layer-program']);
   const input = requiredFlag(flags, '--in');
   const out = requiredFlag(flags, '--out');
   const methodPath = requiredFlag(flags, '--method');
@@ -221,6 +222,22 @@ async function main() {
     ...(flags.has('--subject-map') ? { subjectMap: flags.get('--subject-map')! } : {}),
     ...(brandMarks !== undefined ? { brandMarks } : {}),
   };
+  if (flags.has('--layer-program')) {
+    if (['--resume', '--allow-smaller', '--mattes', '--subject-map', '--jobs', '--proof-sheet', '--escalate'].some(flag => flags.has(flag))) {
+      throw usageError('--layer-program uses built-in roles and writes its own set summary to a new folder.');
+    }
+    const { runRoleProgramMethodFiles } = await import('./catalogue/methodRun');
+    const result = await runRoleProgramMethodFiles(options, dryRun);
+    if (result) {
+      const needsCheck = result.photos.filter(photo => photo.verdict.state !== 'clean' || photo.outlier !== null).length + result.failedInputs.length;
+      console.log(JSON.stringify({
+        type: 'summary', programDigest: result.templateDigest, count: result.photos.length + result.failedInputs.length,
+        needsCheck, providerRequests: result.providerCalls, providerSpend: result.spendMicros, tokensUsed: result.tokensUsed,
+      }));
+      process.exitCode = needsCheck ? 2 : 0;
+    }
+    return;
+  }
   const { planMethodFiles, runMethodFiles } = await import('./catalogue/methodRun');
   if (dryRun) {
     const plan = await planMethodFiles(options);
