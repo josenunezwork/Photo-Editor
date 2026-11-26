@@ -2,19 +2,21 @@ import type {
   Attempt,
   CannotMeet,
   Doubt,
+  DoubtSuggestedFix,
   HostStep,
   Layer,
   LayerIntent,
   LayerProgram,
   NamedPartQuery,
   NextRepairFn,
+  NormRect,
   ReframeSpec,
   RepairStep,
   Source,
 } from './layerProgramTypes';
 import type { GeneralImageLayerProgramDiffReply } from './layerProgramContract';
 
-import { REFRAME_LAYER_ID } from './measuredVerification';
+import { NORM_RECT_GRID, REFRAME_LAYER_ID } from './measuredVerification';
 
 const isReframeLayerId = (layerId: string): boolean => layerId === 'reframe' || layerId === REFRAME_LAYER_ID;
 
@@ -114,6 +116,23 @@ function triedRungsForLayer(program: LayerProgram, layerId: string): ReadonlySet
   return tried;
 }
 
+const MAX_LOCAL_TOUCHUP_AREA_FRACTION = 0.45;
+
+/** True when `box` covers a genuinely localized area (<= 45% of the frame) suitable for an `over` touch-up rather than a full redo. */
+export function isLocalizedDoubtBox(box: NormRect | null): box is NormRect {
+  if (!box) return false;
+  const w = Math.max(0, box.right - box.left);
+  const h = Math.max(0, box.bottom - box.top);
+  if (w === 0 || h === 0) return false;
+  return (w * h) / (NORM_RECT_GRID * NORM_RECT_GRID) <= MAX_LOCAL_TOUCHUP_AREA_FRACTION;
+}
+
+function readParamObject(params: unknown): Readonly<Record<string, unknown>> {
+  return params && typeof params === 'object' && !Array.isArray(params)
+    ? (params as Readonly<Record<string, unknown>>)
+    : {};
+}
+
 function hasAppliedDeterministicSwap(program: LayerProgram, layerId: string): boolean {
   const refusedSources = new Set(
     program.attempts
@@ -124,9 +143,80 @@ function hasAppliedDeterministicSwap(program: LayerProgram, layerId: string): bo
     attempt =>
       attempt.layerId === layerId
       && attempt.outcome === 'applied'
-      && (attempt.rung === 'host:retry-source:inpaint:donor' || attempt.rung === 'host:retry-source:inpaint:lama')
+      && (
+        attempt.rung === 'host:retry-source:inpaint:donor'
+        || attempt.rung === 'host:retry-source:inpaint:lama'
+        || attempt.rung === 'host:retry-source:recolor-rim-alt'
+        || attempt.rung === 'host:retry-source:composite-shadow-only'
+      )
       && !refusedSources.has(attempt.sourceKind),
   );
+}
+
+function hasAppliedTouchUp(program: LayerProgram, layerId: string): boolean {
+  const refusedRungs = new Set(
+    program.attempts
+      .filter(attempt => attempt.layerId === layerId && attempt.outcome === 'refused')
+      .map(attempt => attempt.rung),
+  );
+  return program.attempts.some(
+    attempt =>
+      attempt.layerId === layerId
+      && attempt.outcome === 'applied'
+      && (attempt.rung === 'host:touch-up-over' || attempt.rung === 'host:touch-up-over:fallback')
+      && !refusedRungs.has(attempt.rung),
+  );
+}
+
+/**
+ * Chooses the localized `over` touch-up Source for a near-miss defect box based on the base layer's Source
+ * and which sources have already been tried or refused.
+ */
+function chooseTouchUpSource(
+  layer: Extract<Layer, { kind: 'patch' }>,
+  doubt: Doubt,
+  tried: ReadonlySet<string>,
+  fallback: boolean,
+): Source | null {
+  const src = layer.source;
+  if ('op' in src && src.op === 'recolor-surface') {
+    const p = readParamObject(src.params);
+    if (!fallback && !tried.has('source:op:recolor-surface')) {
+      const nextUnmix = p.unmixEdges === false;
+      return Object.freeze({
+        op: 'recolor-surface' as const,
+        params: Object.freeze({
+          ...p,
+          unmixEdges: nextUnmix,
+          featherPx: nextUnmix ? 0 : 1,
+          protectHardware: doubt.primitive === 'protected-detail' ? true : p.protectHardware !== false,
+        }),
+      });
+    }
+    return Object.freeze({ fill: 'match-ring' as const });
+  }
+  if ('op' in src && src.op === 'ground-composite') {
+    const p = readParamObject(src.params);
+    if (!fallback && !tried.has('source:op:ground-composite')) {
+      const prevContact = typeof p.contact === 'number' && Number.isFinite(p.contact) ? p.contact : 0.5;
+      return Object.freeze({
+        op: 'ground-composite' as const,
+        params: Object.freeze({
+          ...p,
+          harmonize: 0,
+          contact: Math.min(0.75, Math.max(0.35, prevContact)),
+        }),
+      });
+    }
+    return Object.freeze({ fill: 'match-ring' as const });
+  }
+  if (!fallback && !tried.has('source:inpaint:donor')) {
+    return Object.freeze({ inpaint: 'donor' as const });
+  }
+  if (!tried.has('source:inpaint:lama') && (!('inpaint' in src) || src.inpaint !== 'lama')) {
+    return Object.freeze({ inpaint: 'lama' as const });
+  }
+  return Object.freeze({ fill: 'match-ring' as const });
 }
 
 function nextDeterministicSource(
@@ -163,6 +253,27 @@ function nextDeterministicSource(
       if (!tried.has('source:inpaint:lama') && !tried.has('host:retry-source:inpaint:lama')) {
         return { rung: 'host:retry-source:inpaint:lama', source: Object.freeze({ inpaint: 'lama' as const }) };
       }
+    }
+    if (source.op === 'recolor-surface' && !tried.has('source:op:recolor-surface') && !tried.has('host:retry-source:recolor-rim-alt')) {
+      const p = readParamObject(source.params);
+      const nextUnmix = p.unmixEdges === false;
+      return {
+        rung: 'host:retry-source:recolor-rim-alt',
+        source: Object.freeze({
+          op: 'recolor-surface' as const,
+          params: Object.freeze({ ...p, unmixEdges: nextUnmix, featherPx: nextUnmix ? 0 : 1 }),
+        }),
+      };
+    }
+    if (source.op === 'ground-composite' && !tried.has('source:op:ground-composite') && !tried.has('host:retry-source:composite-shadow-only')) {
+      const p = readParamObject(source.params);
+      return {
+        rung: 'host:retry-source:composite-shadow-only',
+        source: Object.freeze({
+          op: 'ground-composite' as const,
+          params: Object.freeze({ ...p, harmonize: 0, contact: 0.65 }),
+        }),
+      };
     }
     return null;
   }
@@ -235,7 +346,40 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
 
   const layer = location.layer!;
 
-  // 1. `where` faults: adjust matte on device first, then point disambiguation, then targeted layer repair.
+  const canLocalTouchUpForWhat =
+    layer.kind === 'patch'
+    && doubt.about === 'what'
+    && isLocalizedDoubtBox(doubt.box)
+    && (doubt.primitive === 'seam' || doubt.primitive === 'surface' || doubt.primitive === 'edit-effect');
+
+  const tryTouchUpStep = (): HostStep | null => {
+    if (layer.kind !== 'patch' || !isLocalizedDoubtBox(doubt.box) || hasAppliedTouchUp(program, layer.id)) {
+      return null;
+    }
+    const primaryTried = tried.has('host:touch-up-over');
+    const fallbackTried = tried.has('host:touch-up-over:fallback');
+    if (primaryTried && fallbackTried) return null;
+    const rung = primaryTried ? 'host:touch-up-over:fallback' : 'host:touch-up-over';
+    const touchUpSource = chooseTouchUpSource(layer, doubt, tried, primaryTried);
+    if (!touchUpSource) return null;
+    return Object.freeze({
+      kind: 'host-step' as const,
+      layerId: layer.id,
+      action: 'touch-up-over' as const,
+      patch: Object.freeze({ over: layer.id, source: touchUpSource, detail: 'preserve-hf' as const }),
+      rung,
+    });
+  };
+
+  // 0. Touch-up FIRST before any full-layer redo for localized `what` residue (seam/surface/edit-effect),
+  //    keeping the base layer cached while compositing a targeted `over` touch-up grounded to `doubt.box`.
+  if (canLocalTouchUpForWhat) {
+    const touchUp = tryTouchUpStep();
+    if (touchUp) return touchUp;
+  }
+
+  // 1. `where` faults: adjust matte on device first (matte boundary faults need mask expansion/protection),
+  //    then localized `over` touch-up if a localized defect box remains, then point disambiguation / repair-layer.
   if (doubt.about === 'where') {
     if (doubt.primitive === 'protected-detail') {
       const rung = 'host:adjust-matte:protect-ring';
@@ -266,6 +410,10 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
         });
       }
     }
+    if (doubt.primitive === 'seam' || doubt.primitive === 'surface') {
+      const touchUpAfterMatte = tryTouchUpStep();
+      if (touchUpAfterMatte) return touchUpAfterMatte;
+    }
     const usesQueryPart = 'part' in layer.where && program.queries.some(q => q.id === (layer.where as { part: string }).part);
     if (usesQueryPart && !tried.has('model:point')) {
       return Object.freeze({
@@ -288,7 +436,7 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
     return cannotMeet(doubt, 'Matte adjustment and layer-scoped re-grounding did not resolve the boundary fault.');
   }
 
-  // 2. `what` faults: host $0 rungs first (local `over` touch-up for localized residue, then deterministic Source ladder),
+  // 2. `what` faults: host $0 rungs first (local `over` touch-up above, then deterministic Source ladder),
   //    then targeted layer repair, then generative Source (if not tried/refused).
   if (doubt.about === 'what') {
     if (layer.kind === 'adjust') {
@@ -312,20 +460,6 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
         });
       }
       return cannotMeet(doubt, 'Adjustment tuning options for this layer are exhausted.');
-    }
-
-    // Patch layer: localized residue with a defect box gets a small touch-up `over` the result first.
-    if (doubt.box !== null && (doubt.primitive === 'seam' || doubt.primitive === 'surface') && !tried.has('host:touch-up-over')) {
-      const touchUpSource: Source = !tried.has('source:inpaint:donor')
-        ? Object.freeze({ inpaint: 'donor' as const })
-        : Object.freeze({ fill: 'match-ring' as const });
-      return Object.freeze({
-        kind: 'host-step' as const,
-        layerId: layer.id,
-        action: 'touch-up-over' as const,
-        patch: Object.freeze({ over: layer.id, source: touchUpSource, detail: 'preserve-hf' as const }),
-        rung: 'host:touch-up-over',
-      });
     }
 
     // $0 deterministic Source escalation.
@@ -732,4 +866,139 @@ export function tryParametricFollowupDiff(
   }
 
   return null;
+}
+
+/**
+ * Derives a concrete, person-choosable `DoubtSuggestedFix` for any doubt on a `'look'` verdict
+ * directly from the monotonic `nextRepair` ladder so a person always sees what choosing the fix will do.
+ */
+export function describeConcreteFixForDoubt(
+  program: LayerProgram,
+  doubt: Doubt,
+  options: Readonly<{ imageServicesAllowed?: boolean }> = {},
+): DoubtSuggestedFix {
+  const step = nextRepair(program, doubt);
+  const id = `fix:${doubt.layerId}:${doubt.primitive}:${step.kind === 'cannot-meet' ? 'steer' : step.rung}`;
+
+  if (step.kind === 'host-step') {
+    if (step.action === 'touch-up-over') {
+      const src = (step.patch as Partial<Extract<Layer, { kind: 'patch' }>>).source;
+      const label = src && 'op' in src && src.op === 'recolor-surface'
+        ? 'Touch up rim edges here'
+        : src && 'op' in src && src.op === 'ground-composite'
+          ? 'Soften the base seam here'
+          : doubt.primitive === 'seam'
+            ? 'Blend this seam locally'
+            : 'Touch up residue in this area';
+      return Object.freeze({
+        id,
+        layerId: doubt.layerId,
+        label,
+        description: 'Adds a localized on-device touch-up over this area without redoing the rest of the edit.',
+        action: 'touch-up-over' as const,
+        rung: step.rung,
+        box: doubt.box,
+        onDevice: true,
+      });
+    }
+    if (step.action === 'adjust-matte') {
+      const isProtect = step.rung === 'host:adjust-matte:protect-ring';
+      return Object.freeze({
+        id,
+        layerId: doubt.layerId,
+        label: isProtect ? 'Protect adjacent detail edge' : 'Expand edge coverage slightly',
+        description: isProtect
+          ? 'Widens protection around the adjacent detail on your device so the edit stops cleanly at the edge.'
+          : 'Expands the edit boundary by a few pixels on your device to clear the remaining edge fringe.',
+        action: 'adjust-matte' as const,
+        rung: step.rung,
+        box: doubt.box,
+        onDevice: true,
+      });
+    }
+    if (step.action === 'reframe-snap') {
+      return Object.freeze({
+        id,
+        layerId: doubt.layerId,
+        label: 'Re-centre and snap margins',
+        description: 'Snaps subject centering and frame margins on your device.',
+        action: 'reframe-snap' as const,
+        rung: step.rung,
+        box: doubt.box,
+        onDevice: true,
+      });
+    }
+    const src = (step.patch as Partial<Extract<Layer, { kind: 'patch' }>>).source;
+    const label = src && 'inpaint' in src && src.inpaint === 'donor'
+      ? 'Match texture from nearby area'
+      : src && 'inpaint' in src && src.inpaint === 'lama'
+        ? 'Try local inpainting'
+        : src && 'op' in src && src.op === 'recolor-surface'
+          ? 'Switch recolour edge blending'
+          : src && 'op' in src && src.op === 'ground-composite'
+            ? 'Keep shadow only without colour shift'
+            : 'Adjust this edit’s strength';
+    return Object.freeze({
+      id,
+      layerId: doubt.layerId,
+      label,
+      description: 'Tries an alternate on-device pass for this layer only, keeping earlier layers intact.',
+      action: 'retry-source' as const,
+      rung: step.rung,
+      box: doubt.box,
+      onDevice: true,
+    });
+  }
+
+  if (step.kind === 'model-prompt') {
+    if (step.mode === 'generative-source') {
+      const canGenerate = options.imageServicesAllowed !== false;
+      return Object.freeze({
+        id,
+        layerId: doubt.layerId,
+        label: canGenerate ? 'Generate a clean fill for this area' : 'Refine this area with a different edit',
+        description: canGenerate
+          ? 'Uses the image service (within your spending limit) strictly inside this area.'
+          : 'Re-plans this layer on your device with a different local approach.',
+        action: canGenerate ? ('generative-source' as const) : ('repair-layer' as const),
+        rung: canGenerate ? step.rung : 'model:repair-layer',
+        box: doubt.box,
+        onDevice: !canGenerate,
+      });
+    }
+    if (step.mode === 'point') {
+      return Object.freeze({
+        id,
+        layerId: doubt.layerId,
+        label: 'Re-pick the target part',
+        description: 'Re-grounds which part of the photo this layer targets.',
+        action: 'repair-layer' as const,
+        rung: step.rung,
+        box: doubt.box,
+        onDevice: true,
+      });
+    }
+    return Object.freeze({
+      id,
+      layerId: doubt.layerId,
+      label: 'Refine this edit step',
+      description: 'Revises only this layer based on the flagged issue while keeping the rest of the edit cached.',
+      action: 'repair-layer' as const,
+      rung: step.rung,
+      box: doubt.box,
+      onDevice: true,
+    });
+  }
+
+  // Even when the automated ladder is exhausted, every `'look'` doubt carries a concrete, person-choosable follow-up.
+  return Object.freeze({
+    id,
+    layerId: doubt.layerId,
+    label: doubt.box ? 'Refine this highlighted area' : 'Steer this edit step',
+    description: 'Steer Ask with a short instruction for this area, or keep this draft and touch it up directly on the canvas.',
+    action: 'repair-layer' as const,
+    rung: 'person:steer-layer',
+    box: doubt.box,
+    onDevice: true,
+  });
 }
