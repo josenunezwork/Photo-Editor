@@ -171,6 +171,46 @@ describe('runLayerProgramFlow', () => {
     expect(outcome.program?.attempts.some(attempt => attempt.rung === 'host:adjust-matte:protect-ring')).toBe(true);
   });
 
+  it('keeps a checked draft if a later repair Source is refused and cannot be replaced', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 210, 210, 210), 40, 40, 54, 54, 230, 20, 25);
+    const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 40, 40, 54, 54) });
+    const existingProgram: LayerProgram = {
+      programId: 'retain-checked-draft', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'i-remove', say: 'Remove the badge.', layerId: 'remove' }], queries: [],
+      pre: [{ id: 'remove', kind: 'patch', where: { pick: 2 }, source: { fill: [210, 210, 210] }, detail: 'none' }],
+      reframe: null, post: [], attempts: [],
+    };
+    const outcome = await runLayerProgramFlow({
+      programId: existingProgram.programId, sourceSha256: existingProgram.sourceSha256,
+      existingProgram, workingSource: source, scene: baseScene, atlas,
+      pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      groundQuery: okGroundQuery,
+      runSource: (candidate, ...args) => {
+        if ('inpaint' in candidate) throw new SourceUnavailableError('worker:layer-source', 'Inpaint unavailable.');
+        if ('fill' in candidate && candidate.fill === 'match-ring') {
+          throw new SourceUnavailableError('fill:match-ring', 'Surround fill unavailable.');
+        }
+        return runSource(candidate, ...args);
+      },
+      review: async () => ({
+        state: 'look', doubts: [{
+          layerId: 'remove', primitive: 'surface', about: 'what', box: null, from: 'review',
+          gating: true, note: 'The fill needs surface texture.',
+        }],
+      }),
+      propose: async () => ({
+        kind: 'layer-program-cannot-meet', layerId: 'remove', reason: 'Texture Sources are unavailable.',
+        deliverBestDraft: false, summary: 'Cannot reconstruct the texture.',
+      }),
+    });
+    expect(outcome.status).toBe('cannot-meet');
+    if (outcome.status !== 'cannot-meet') throw new Error('Expected a partial draft.');
+    expect(outcome.modelCalls).toBe(1);
+    expect(outcome.deliverBestDraft).toBe(true);
+    expect(outcome.execution?.raster.data[(45 * 64 + 45) * 4]).toBe(210);
+  });
+
   it('delivers keepable draft on arrival before async Review completes and fences late review by steerEpoch', async () => {
     const truth = makeSolidRaster(64, 64, 240, 240, 240);
     const source = paintBox(truth, 46, 46, 60, 60, 220, 30, 30);

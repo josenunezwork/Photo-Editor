@@ -1714,15 +1714,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           continue;
         }
       }
+      const deliverBestDraft = bestExecution !== null && (parsedRepair.deliverBestDraft || sourceRefusal !== null);
       const finalVerdict: Verdict = Object.freeze({ state: 'partial', doubts: verdict.doubts });
       onVerdict?.(finalVerdict);
       return Object.freeze({
         status: 'cannot-meet' as const,
         program: bestProgram,
-        execution: parsedRepair.deliverBestDraft ? bestExecution : null,
+        execution: deliverBestDraft ? bestExecution : null,
         verdict: finalVerdict,
         reason: parsedRepair.reason,
-        deliverBestDraft: parsedRepair.deliverBestDraft && bestExecution !== null,
+        deliverBestDraft,
         modelCalls,
         reviewCalls,
         repairSteps,
