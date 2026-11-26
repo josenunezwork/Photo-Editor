@@ -7,6 +7,7 @@ import {
   computeRing,
   countMatteTerms,
   extractMatteCrop,
+  normalizeMatteExpr,
   parseMatteExpr,
   resolveMatte,
 } from './matteExpr';
@@ -67,6 +68,19 @@ function makeTestAtlas(w: number, h: number, masks: Record<string, Uint8Array>, 
 }
 
 describe('matteExpr and resolveMatte', () => {
+  it('flattens equivalent host expressions while keeping union order and soft alpha', () => {
+    const first = { part: 'first' } as const;
+    const second = { part: 'second' } as const;
+    const expr: MatteExpr = { union: [first, { union: [first, { intersect: [{ not: { not: second } }, second] }] }] };
+    const normalized = normalizeMatteExpr(expr, 6);
+    expect(normalized).toEqual({ union: [first, second] });
+    const atlas = makeTestAtlas(24, 24, {
+      first: makeRectMask(24, 24, 3, 3, 15, 13, 85),
+      second: makeRectMask(24, 24, 8, 5, 18, 15, 120),
+    }, 2);
+    expect(resolveMatte(normalized, undefined, atlas, 'working')).toEqual(resolveMatte(expr, undefined, atlas, 'working'));
+    expect(resolveMatte(normalized, undefined, atlas, 'native-roi')).toEqual(resolveMatte(expr, undefined, atlas, 'native-roi'));
+  });
   it('evaluates union, intersect, minus, not, ring, holesOf, and clamp01(where - protect)', () => {
     const w = 40;
     const h = 40;

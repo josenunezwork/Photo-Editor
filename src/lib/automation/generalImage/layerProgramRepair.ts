@@ -9,6 +9,7 @@ import type {
   Layer,
   LayerIntent,
   LayerProgram,
+  MatteExpr,
   NamedPartQuery,
   NextRepairFn,
   NormRect,
@@ -16,7 +17,8 @@ import type {
   RepairStep,
   Source,
 } from './layerProgramTypes';
-import type { GeneralImageLayerProgramDiffReply } from './layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLayerProgramDiffReply } from './layerProgramContract';
+import { normalizeMatteExpr } from './matteExpr';
 
 import { NORM_RECT_GRID, REFRAME_LAYER_ID } from './measuredVerification';
 
@@ -47,6 +49,25 @@ export type RepairRungCategory =
 export const COMPETITION_ALT_RUNG_PREFIX = 'host:competition-alternative:';
 
 const isReframeLayerId = (layerId: string): boolean => layerId === 'reframe' || layerId === REFRAME_LAYER_ID;
+
+function expandMatte(expr: MatteExpr, px: number): MatteExpr | null {
+  const { maxMatteTerms, maxRingPx } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
+  const base = normalizeMatteExpr(expr, maxMatteTerms);
+  if ('ring' in base) {
+    return base.px >= maxRingPx ? null : parseMatteExpr({ ring: base.ring, px: Math.min(maxRingPx, base.px + px) });
+  }
+  if ('union' in base) {
+    const edge = base.union.at(-1);
+    if (edge && 'ring' in edge) {
+      const interior = normalizeMatteExpr({ union: base.union.slice(0, -1) }, maxMatteTerms);
+      if (JSON.stringify(interior) === JSON.stringify(edge.ring)) {
+        if (edge.px >= maxRingPx) return null;
+        return parseMatteExpr({ union: [...base.union.slice(0, -1), { ring: interior, px: Math.min(maxRingPx, edge.px + px) }] });
+      }
+    }
+  }
+  return parseMatteExpr(normalizeMatteExpr({ union: [base, { ring: base, px }] }, maxMatteTerms));
+}
 
 /** Canonical source kind label recorded in `Attempt.sourceKind` and `refusedRungs`. */
 export function describeLayerSourceKind(layer: Layer): string {
@@ -455,8 +476,9 @@ export function nextRepairWithContext(
     const rung = 'host:adjust-matte:protect-ring';
     if (tried.has(rung)) return null;
     const nextProtect = layer.protect
-      ? Object.freeze({ union: Object.freeze([layer.protect, Object.freeze({ ring: layer.protect, px: 3 })]) })
-      : Object.freeze({ ring: layer.where, px: 2 });
+      ? expandMatte(layer.protect, 3)
+      : parseMatteExpr(normalizeMatteExpr({ ring: layer.where, px: 2 }, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxMatteTerms));
+    if (!nextProtect) return null;
     return Object.freeze({
       kind: 'host-step' as const,
       layerId: layer.id,
@@ -486,10 +508,8 @@ export function nextRepairWithContext(
       if (protectStep) return protectStep;
     } else {
       const rung = 'host:adjust-matte:ring-expand';
-      if (!tried.has(rung)) {
-        const expandedWhere = Object.freeze({
-          union: Object.freeze([layer.where, Object.freeze({ ring: layer.where, px: 4 })]),
-        });
+      const expandedWhere = !tried.has(rung) ? expandMatte(layer.where, 4) : null;
+      if (expandedWhere) {
         return Object.freeze({
           kind: 'host-step' as const,
           layerId: layer.id,

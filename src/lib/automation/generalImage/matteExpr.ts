@@ -32,6 +32,30 @@ export const MATTE_EXPR_LIMITS = /*#__PURE__*/ Object.freeze({
 
 const PART_ID_RE = /^[a-z0-9][a-z0-9:_-]{0,63}$/u;
 
+/** Simplify trusted, host-built expressions without changing their alpha or grounding order. */
+export function normalizeMatteExpr(expr: MatteExpr, maxChildren: number = MATTE_EXPR_LIMITS.maxBranchChildren): MatteExpr {
+  const visit = (child: MatteExpr) => normalizeMatteExpr(child, maxChildren);
+  if ('pick' in expr) return Object.freeze({ pick: expr.pick });
+  if ('part' in expr) return Object.freeze({ part: expr.part });
+  if ('ring' in expr) return Object.freeze({ ring: visit(expr.ring), px: expr.px });
+  if ('holesOf' in expr) return Object.freeze({ holesOf: visit(expr.holesOf) });
+  if ('not' in expr) {
+    const child = visit(expr.not);
+    return 'not' in child ? child.not : Object.freeze({ not: child });
+  }
+  if ('minus' in expr) return Object.freeze({ minus: Object.freeze([visit(expr.minus[0]), visit(expr.minus[1])] as const) });
+
+  const kind = 'union' in expr ? 'union' : 'intersect';
+  const children = ('union' in expr ? expr.union : expr.intersect).map(visit);
+  const flat = children.flatMap(child => kind === 'union' && 'union' in child && child.union.length ? child.union
+    : kind === 'intersect' && 'intersect' in child && child.intersect.length ? child.intersect : [child]);
+  const unique = (items: readonly MatteExpr[]) => [...new Map(items.map(child => [JSON.stringify(child), child])).values()];
+  const flattened = unique(flat);
+  const terms = flattened.length <= maxChildren ? flattened : unique(children);
+  if (terms.length === 1) return terms[0]!;
+  return kind === 'union' ? Object.freeze({ union: Object.freeze(terms) }) : Object.freeze({ intersect: Object.freeze(terms) });
+}
+
 export function mapMattePartRefs(expr: MatteExpr, map: (ref: PartRef) => PartRef): MatteExpr {
   const visit = (child: MatteExpr) => mapMattePartRefs(child, map);
   if ('pick' in expr || 'part' in expr) return map(expr);
