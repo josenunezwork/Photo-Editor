@@ -19,6 +19,8 @@ import { assertMethodSubjectAdmission, methodSubjectAdmission, MethodSubjectAdmi
 import { createMethodWorker, methodWorkerCount, prepareMethodSetPhoto, type MethodWork, type MethodWorkResult } from './methodWorker';
 import { runOrderedMethodBatch } from './methodBatch';
 import { readRegularMethodFile as readOriginal } from './methodFileIO';
+import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
+import { runRoleProgramCatalogueDirectory } from './roleProgramCatalogue';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -491,6 +493,33 @@ export async function planMethodFiles(options: MethodRunOptions) {
     needsCheck,
     photos,
   };
+}
+
+export async function runRoleProgramMethodFiles(
+  options: Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal'>,
+  dryRun = false,
+) {
+  const { input, destination, existing } = await resolveMethodPaths(options);
+  if (existing) throw new Error('Layer programs require a fresh --out directory.');
+  const invocation = await resolveLocalMethodInvocation(options.method, options.parameters);
+  if (invocation.method.artifact.capabilities?.length || invocation.method.artifact.logos?.policy === 'replace') {
+    throw new Error('This layer program mode requires a look with built-in roles and no replacement asset.');
+  }
+  const program = compileMethodV6ToRoleProgram(invocation.method, {
+    parameters: invocation.parameters,
+    sourceMethodDigest: invocation.methodDigest,
+  });
+  return runRoleProgramCatalogueDirectory({
+    programOrMethod: program,
+    input,
+    outDir: destination,
+    photoNames: options.sources,
+    parameters: invocation.parameters,
+    learnBrandMarks: options.brandMarks !== 'off',
+    signal: options.signal,
+    dryRun,
+    log: console.log,
+  });
 }
 
 export async function runMethodFiles(options: MethodRunOptions) {

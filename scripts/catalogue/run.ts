@@ -7,7 +7,7 @@ import type { Rect } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
-import type { Options } from './args';
+import type { Options, RoleCatalogueOptions } from './args';
 import { startCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
@@ -15,6 +15,7 @@ import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, typ
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, lock, message, outputPath } from './storage';
+import { runRoleProgramCatalogueDirectory, type RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { planSetToneMatch, productToneGroup, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 
 const REVISION = 'catalogue-prepare-v1';
@@ -398,7 +399,34 @@ async function processRow(
   row.complete = true;
 }
 
-export async function runCatalogue(options: Options, log: (line: string) => void = console.log): Promise<Manifest | null> {
+export function runCatalogue(options: Options, log?: (line: string) => void): Promise<Manifest | null>;
+export function runCatalogue(options: RoleCatalogueOptions, log?: (line: string) => void): Promise<RunRoleProgramFilesResult | null>;
+export async function runCatalogue(
+  options: Options | RoleCatalogueOptions,
+  log: (line: string) => void = console.log,
+): Promise<Manifest | RunRoleProgramFilesResult | null> {
+  if ('program' in options) {
+    const programPath = await realpath(options.program);
+    const destination = await outputPath(options.out);
+    if (inside(destination, programPath)) throw new CatalogueUsageError('--out must be separate from the program');
+    const result = await runRoleProgramCatalogueDirectory({
+      programOrMethod: await readJson(programPath),
+      input: options.assets,
+      outDir: destination,
+      photoNames: options.photos,
+      dryRun: options.dryRun,
+      log,
+    });
+    if (result) log(JSON.stringify({
+      count: result.photos.length + result.failedInputs.length,
+      clean: result.summary.cleanCount,
+      needsCheck: result.photos.length - result.summary.cleanCount + result.failedInputs.length,
+      tokensUsed: result.tokensUsed,
+      providerCalls: result.providerCalls,
+      spendMicros: result.spendMicros,
+    }));
+    return result;
+  }
   const input = await readJson(options.listings), spec = parseSpec(await readJson(options.spec));
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
   const assets = await realpath(options.assets), root = await outputPath(options.out);
