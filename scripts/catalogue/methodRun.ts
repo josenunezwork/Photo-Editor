@@ -494,7 +494,7 @@ export async function planMethodFiles(options: MethodRunOptions) {
 }
 
 export async function runRoleProgramMethodFiles(
-  options: Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal'>,
+  options: Pick<MethodRunOptions, 'method' | 'input' | 'out' | 'parameters' | 'sources' | 'brandMarks' | 'signal' | 'mattes'>,
   dryRun = false,
 ) {
   const { input, destination, existing } = await resolveMethodPaths(options);
@@ -509,6 +509,8 @@ export async function runRoleProgramMethodFiles(
     parameters: invocation.parameters,
     sourceMethodDigest: invocation.methodDigest,
   });
+  const matteDirectory = options.mattes ? await realpath(options.mattes) : undefined;
+  if (matteDirectory && !(await lstat(matteDirectory)).isDirectory()) throw new Error('--mattes must be a directory.');
   return runRoleProgramCatalogueDirectory({
     programOrMethod: program,
     input,
@@ -516,6 +518,8 @@ export async function runRoleProgramMethodFiles(
     photoNames: options.sources,
     parameters: invocation.parameters,
     learnBrandMarks: options.brandMarks !== 'off',
+    matteMethod: invocation.method,
+    matteDirectory,
     signal: options.signal,
     dryRun,
     log: console.log,

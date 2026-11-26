@@ -223,7 +223,7 @@ async function main() {
     ...(brandMarks !== undefined ? { brandMarks } : {}),
   };
   if (flags.has('--layer-program')) {
-    if (['--resume', '--allow-smaller', '--mattes', '--subject-map', '--jobs', '--proof-sheet', '--escalate'].some(flag => flags.has(flag))) {
+    if (['--resume', '--allow-smaller', '--subject-map', '--jobs', '--proof-sheet', '--escalate'].some(flag => flags.has(flag))) {
       throw usageError('--layer-program uses built-in roles and writes its own set summary to a new folder.');
     }
     const { runRoleProgramMethodFiles } = await import('./catalogue/methodRun');

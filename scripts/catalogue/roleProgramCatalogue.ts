@@ -21,6 +21,7 @@ import type {
 } from '@/lib/automation/generalImage/roleProgramTypes';
 import { encodePngBytes, readImageRgba } from '../engine-eval/imageIo';
 import { readRegularMethodFile } from './methodFileIO';
+import { resolveCatalogueSubject } from './localMethod';
 import { inside } from './storage';
 
 export interface RunRoleProgramFilesInput {
@@ -33,6 +34,8 @@ export interface RunRoleProgramFilesInput {
   readonly parameters?: RoleProgramParameters;
   readonly perPhotoCapMicros?: number | null;
   readonly learnBrandMarks?: boolean;
+  readonly matteMethod?: unknown;
+  readonly matteDirectory?: string;
   readonly writeOutputs?: boolean;
   readonly signal?: AbortSignal;
 }
@@ -68,7 +71,15 @@ export async function runRoleProgramCatalogueFiles(
       const rawBytes = await readRegularMethodFile(abs, 128 * 1024 ** 2);
       const sourceSha256 = createHash('sha256').update(rawBytes).digest('hex');
       const source = await readImageRgba(abs, sourceSha256);
-      photos.push({ photoId, source, sourceSha256 });
+      const subject = input.matteDirectory && input.matteMethod
+        ? await resolveCatalogueSubject(input.matteMethod, { width: source.width, height: source.height, rgba: source.data },
+          sourceSha256, { matteDirectory: input.matteDirectory })
+        : null;
+      if (subject?.evidence.refusalReason) {
+        failedInputs.push({ photo: photoId, reason: subject.evidence.refusalReason });
+        continue;
+      }
+      photos.push({ photoId, source, sourceSha256, ...(subject?.evidence.alpha ? { subjectMask: subject.evidence.alpha } : {}) });
     } catch {
       failedInputs.push({ photo: photoId, reason: 'source-could-not-be-decoded' });
     }
@@ -126,6 +137,8 @@ export async function runRoleProgramCatalogueDirectory(input: {
   readonly photoNames?: readonly string[];
   readonly parameters?: RoleProgramParameters;
   readonly learnBrandMarks?: boolean;
+  readonly matteMethod?: unknown;
+  readonly matteDirectory?: string;
   readonly signal?: AbortSignal;
   readonly dryRun?: boolean;
   readonly log?: (line: string) => void;
@@ -154,6 +167,8 @@ export async function runRoleProgramCatalogueDirectory(input: {
     outDir,
     parameters: input.parameters,
     learnBrandMarks: input.learnBrandMarks,
+    matteMethod: input.matteMethod,
+    matteDirectory: input.matteDirectory,
     signal: input.signal,
   });
 }

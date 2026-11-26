@@ -4,7 +4,7 @@ import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/proje
 import type { Raster, Rgb } from './layerProgramTypes';
 import { bytesToBase64, encodeGeneralImagePng } from './pixels';
 import { buildCatalogueFramingRoleProgram, compileMethodV6ToRoleProgram } from './roleProgram';
-import { createFallbackCataloguePorts, runRoleProgramCatalogue, runRoleProgramPhoto } from './catalogueLayerRunner';
+import { buildCataloguePartAtlas, createFallbackCataloguePorts, runRoleProgramCatalogue, runRoleProgramPhoto } from './catalogueLayerRunner';
 import { planCatalogueOutlierEscalation } from './catalogueSetSummary';
 
 function makeProductRaster(options: {
@@ -71,6 +71,17 @@ function makeProductRaster(options: {
 }
 
 describe('catalogueLayerRunner', () => {
+  it('binds the admitted subject matte and its complement to the catalogue atlas', () => {
+    const photo = makeProductRaster({ width: 40, height: 40 });
+    const matte = new Uint8Array(40 * 40);
+    for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) matte[y * 40 + x] = 255;
+    const atlas = buildCataloguePartAtlas(photo, 'a'.repeat(64), { subjectMask: matte });
+    expect(atlas.getMask({ part: 'subject' }, 'working')).toEqual(matte);
+    expect(atlas.getMask({ part: 'backdrop' }, 'working')?.[0]).toBe(255);
+    expect(atlas.getMask({ part: 'backdrop' }, 'working')?.[15 * 40 + 15]).toBe(0);
+    expect(() => buildCataloguePartAtlas(photo, 'a'.repeat(64), { subjectMask: new Uint8Array(2) }))
+      .toThrow('Subject matte dimensions do not match the source.');
+  });
   it('runs a clean multi-photo catalogue at 0 tokens per photo with zero outliers', async () => {
     const template = buildCatalogueFramingRoleProgram({
       name: 'Square white catalogue',
