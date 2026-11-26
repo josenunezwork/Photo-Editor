@@ -111,12 +111,13 @@ function refused(kind: GeneralImageLayerSourceRequest['kind'], reason: string): 
 function buildRecolorProgram(req: Extract<GeneralImageLayerSourceRequest, { kind: 'recolor-surface' }>): string {
   const [r, g, b] = req.targetRgb;
   const hasProtect = Boolean(req.protect8Base64);
+  const edgeOptions = req.featherPx === 0 && !req.unmixEdges ? 'refine_edges=False, grow_px=0, ' : '';
   return [
     'def edit(images, context):',
     '    source = images[context["sourceAssetId"]]',
     '    mask = images["mask"][..., 3] > 0',
     hasProtect ? '    protect = images["protect"][..., 3] > 0' : '    protect = None',
-    `    res = recolor_to_target(source, mask, (${r}, ${g}, ${b}), strength=${req.strength}, feather_px=${req.featherPx}, protect_mask=protect, keep_details=True, protect_hardware=${req.protectHardware ? 'True' : 'False'}, unmix_edges=${req.unmixEdges ? 'True' : 'False'}, exclude_white_holes=True)`,
+    `    res = recolor_to_target(source, mask, (${r}, ${g}, ${b}), strength=${req.strength}, ${edgeOptions}feather_px=${req.featherPx}, protect_mask=protect, keep_details=True, protect_hardware=${req.protectHardware ? 'True' : 'False'}, unmix_edges=${req.unmixEdges ? 'True' : 'False'}, exclude_white_holes=True)`,
     '    return {"pixels": res["pixels"], "summary": "Recoloured the masked surface.", "measurements": dict(res["measurements"])}',
   ].join('\n');
 }
@@ -155,8 +156,7 @@ function buildGroundCompositeProgram(req: Extract<GeneralImageLayerSourceRequest
     '    floor = (images["floor-mask"][..., 3] > 0) & ~subject',
     '    if not subject.any() or not floor.any():',
     '        return {"pixels": source.copy(), "summary": "A subject and floor outside the subject are required.", "measurements": {"groundApplied": 0}}',
-    '    rim = defringe_subject_edges(source, subject, edit_mask=subject, alpha_source="mask")',
-    `    harmonized = harmonize_subject_to_scene(rim["pixels"], subject, strength=${req.harmonize}, edit_mask=subject, fill_holes=False)`,
+    `    harmonized = harmonize_subject_to_scene(source, subject, strength=${req.harmonize}, edit_mask=subject, fill_holes=False)`,
     `    shadow = add_contact_shadow(source, subject, ground_mask=floor, edit_mask=floor, contact_strength=${req.contact}, cast_strength=0)`,
     '    merged = composite_floor_shadow(harmonized["pixels"], shadow["pixels"], floor, source_rgba=source, subject_mask=subject, edit_mask=floor, feather_px=0)',
     '    out = source.copy()',

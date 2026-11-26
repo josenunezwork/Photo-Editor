@@ -1,3 +1,4 @@
+import { compositeMatteEdge, estimateMatteEdge } from '@/lib/automation/generalImage/matteEdge';
 import type { Size } from '@/lib/marketplace/types';
 import type { RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
@@ -58,7 +59,7 @@ function workerSourcesForStage(
     return out;
   };
   const photo = stage?.raster ?? { width: source.width, height: source.height, data: workingBytes };
-  // Worker pixel solvers (`measuredMarkRemoval.py` far ring, LaMa 32 px context, recolor rim matting,
+  // Worker pixel solvers (`measuredMarkRemoval.py` far ring, LaMa 32 px context, recolor shade estimation,
   // ground-composite harmonization/shadow) require exterior photo context beyond the tight 12 px runner band.
   const padWorkerSourceContext = (
     roi: Readonly<{ x: number; y: number; width: number; height: number }>,
@@ -212,8 +213,6 @@ function workerSourcesForStage(
     ? async (req: import('@/lib/automation/generalImage/sources').WorkerGroundCompositeRequest) => {
         const roi = req.rgbCrop.roi;
         const ctxWin = padWorkerSourceContext(roi, req.rgbCrop.data, WORKER_SOURCE_CONTEXT_PAD_PX);
-        const encodedCrop = encodeGeneralImagePixels(ctxWin.win.width, ctxWin.win.height, ctxWin.rgba);
-        if (!encodedCrop) throw new SourceUnavailableError('op:ground-composite', 'Could not encode ground-composite crop.');
         const p = req.params && typeof req.params === 'object' && !Array.isArray(req.params)
           ? req.params as Readonly<Record<string, unknown>>
           : {};
@@ -302,6 +301,12 @@ function workerSourcesForStage(
             }
           }
         }
+        // The floor and subject have independent coverage even when the layer edits their union.
+        // Keep the subject fit inside its grounded bounds so it cannot paint across the floor or a person.
+        const original = { ...ctxWin.win, roi: ctxWin.win, data: ctxWin.rgba };
+        const edge = estimateMatteEdge(original, subjectAlpha, subjectAlpha, false);
+        const encodedCrop = encodeGeneralImagePixels(original.width, original.height, edge.foreground.data);
+        if (!encodedCrop) throw new SourceUnavailableError('op:ground-composite', 'Could not encode ground-composite crop.');
         const res = await worker.runLayerSource!(
           {
             version: GENERAL_IMAGE_PROTOCOL,
@@ -315,7 +320,20 @@ function workerSourcesForStage(
           },
           signal,
         );
-        return decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
+        const patch = decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
+        for (let y = 0; y < roi.height; y++) {
+          for (let x = 0; x < roi.width; x++) {
+            const index = (y + ctxWin.offY) * original.width + x + ctxWin.offX;
+            const target = (y * roi.width + x) * 4;
+            if (!subjectAlpha[index]) continue;
+            if (edge.fraction[index] === 0) {
+              patch.data.set(original.data.subarray(index * 4, index * 4 + 4), target);
+            } else if (edge.separated[index]) {
+              compositeMatteEdge(original.data, edge.foreground.data, patch.data, patch.data, index * 4, edge.fraction[index]! / 255, target);
+            }
+          }
+        }
+        return patch;
       }
     : undefined;
   const dispatchUpscale = upscale || typeof document !== 'undefined'

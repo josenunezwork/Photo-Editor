@@ -1,3 +1,4 @@
+import { layerSourceVerificationMatte } from './sources/layerSourceComposite';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -107,6 +108,7 @@ function resolveCatalogueMatte(
     alpha: cropped.alpha,
     band: cropped.band,
     reliable: matte.reliable,
+    edge: matte.edge,
   });
 }
 
@@ -412,7 +414,8 @@ export function measureOutsideMatteDelta(
   const n = width * height;
   const editable = new Uint8Array(n);
   for (const layer of program.pre) {
-    const m = resolveMatte(layer.where, layer.protect, atlas, 'working');
+    const raw = resolveMatte(layer.where, layer.protect, atlas, 'working');
+    const m = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, raw) : raw;
     for (let y = m.roi.y; y < m.roi.y + m.roi.height; y++) {
       for (let x = m.roi.x; x < m.roi.x + m.roi.width; x++) {
         if (sampleResolvedMatteBuffer(m.alpha, m.roi, x, y, width, height) > 0) {

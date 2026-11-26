@@ -1,4 +1,4 @@
-import { compositeDetailTransferPatch } from '@/lib/automation/generalImage/detailTransfer';
+import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import type {
   CandidateLabel,
   CandidateRankDecision,
@@ -108,6 +108,7 @@ export interface RenderedLayerCandidate {
   readonly proposal: ProposedLayerCandidate;
   readonly raster: Raster;
   readonly crop: RgbCrop;
+  readonly alpha: Uint8Array;
   readonly score: CandidateMeasuredScore;
 }
 
@@ -252,42 +253,9 @@ export function proposeLayerCandidates(
 
   // Fill remaining slots (up to 4) from the per-kind table, also testing `detail: 'none'` when `preserve-hf` could re-inject highlights or marks.
   if (kind === 'recolor' && 'op' in layer.source && layer.source.op === 'recolor-surface') {
-    const p = readParams(layer.source.params);
     if (layer.detail !== 'none') {
-      pushCandidate(
-        'no-hf-detail',
-        layer.source,
-        'Recolour with detail=none so high-frequency transfer does not re-inject original specular speckles.',
-        'none',
-      );
+      pushCandidate('no-hf-detail', layer.source, 'Recolour with detail transfer disabled.', 'none');
     }
-    pushCandidate(
-      'rim-sharp',
-      Object.freeze({
-        op: 'recolor-surface' as const,
-        params: Object.freeze({ ...p, protectHardware: true, unmixEdges: true, featherPx: 0 }),
-      }),
-      'Recolour with sharp rim unmixing (featherPx=0) and detail=none to cut hardware/vent halos and speckles.',
-      'none',
-    );
-    pushCandidate(
-      'no-unmix',
-      Object.freeze({
-        op: 'recolor-surface' as const,
-        params: Object.freeze({ ...p, protectHardware: true, unmixEdges: false, featherPx: 1 }),
-      }),
-      'Recolour without rim unmixing and detail=none to avoid bevel highlight speckles.',
-      'none',
-    );
-    pushCandidate(
-      'no-unmix-sharp',
-      Object.freeze({
-        op: 'recolor-surface' as const,
-        params: Object.freeze({ ...p, protectHardware: true, unmixEdges: false, featherPx: 0 }),
-      }),
-      'Recolour without rim unmixing, zero feathering, and detail=none.',
-      'none',
-    );
   } else if (kind === 'removal') {
     if (layer.detail !== 'none') {
       pushCandidate('no-hf-detail', layer.source, 'Removal with detail=none so high-frequency transfer does not re-inject erased strokes.', 'none');
@@ -345,29 +313,8 @@ export function proposeLayerCandidates(
       'Moderate tone match with softer base shadow.',
       'none',
     );
-  } else if (kind === 'cutout' && 'op' in layer.source && (layer.source.op === 'cutout-background' || layer.source.op === 'replace-background')) {
-    const p = readParams(layer.source.params);
-    const baseCutoutParams = layer.source.op === 'cutout-background'
-      ? p
-      : { left: 0, top: 0, right: 10_000, bottom: 10_000, ...p };
-    pushCandidate(
-      'cutout-crisp',
-      Object.freeze({
-        op: 'cutout-background' as const,
-        params: Object.freeze({ ...baseCutoutParams, edgeSoftness: 0 }),
-      }),
-      'Crisp hard-edge cutout (edgeSoftness=0).',
-      'none',
-    );
-    pushCandidate(
-      'cutout-soft',
-      Object.freeze({
-        op: 'cutout-background' as const,
-        params: Object.freeze({ ...baseCutoutParams, edgeSoftness: 2 }),
-      }),
-      'Softer anti-aliased cutout edge (edgeSoftness=2).',
-      'none',
-    );
+  } else if (kind === 'cutout' && layer.detail !== 'none') {
+    pushCandidate('no-hf-detail', layer.source, 'Cutout with detail transfer disabled.', 'none');
   }
 
   return Object.freeze(out);
@@ -432,9 +379,9 @@ export async function runLayerCompetition(
   for (const proposal of input.proposals) {
     if (input.signal?.aborted) return null;
     if (!isOnDeviceSource(proposal.source)) continue;
-    let produced: RgbCrop;
+    let composited: CompositedLayerSource;
     try {
-      produced = await input.runSource(proposal.source, rgbCrop, input.matte.alpha, input.matte.band, stage);
+      composited = await renderLayerSource(proposal.source, rgbCrop, input.matte, stage, input.runSource, input.baseRaster, proposal.detail);
     } catch (error) {
       if (error instanceof SourceUnavailableError) {
         refused.push(Object.freeze({
@@ -448,21 +395,11 @@ export async function runLayerCompetition(
     }
     if (input.signal?.aborted) return null;
 
-    // Device arithmetic pixel lock: every candidate composites strictly through `input.matte.alpha`.
-    const composited = compositeDetailTransferPatch({
-      destination: input.baseRaster,
-      roi: input.matte.roi,
-      alpha: input.matte.alpha,
-      band: input.matte.band,
-      patch: produced,
-      workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
-      detail: proposal.detail,
-    });
     const score = scoreLayerCandidate({
       kind,
       before: input.baseRaster,
       after: composited.raster,
-      matte: input.matte,
+      matte: layerSourceVerificationMatte(proposal.source, input.matte),
       targetRgb: extractTargetRgb(proposal.source),
       personMask: input.personMask,
       targetsPerson: input.targetsPerson,
@@ -471,7 +408,8 @@ export async function runLayerCompetition(
     rendered.push(Object.freeze({
       proposal,
       raster: composited.raster,
-      crop: produced,
+      crop: composited.patch,
+      alpha: composited.alpha,
       score,
     }));
   }

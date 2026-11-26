@@ -83,12 +83,11 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     const proposals = proposeLayerCandidates(recolorLayer, {
       planCandidates: [
         { generative: { prompt: 'must be ignored', refs: [] } },
-        { op: 'recolor-surface', params: { red: 28, green: 52, blue: 96, protectHardware: true, unmixEdges: false, featherPx: 0.5 } },
+        { op: 'recolor-surface', params: { red: 28, green: 52, blue: 96, protectHardware: true, strength: 0.5 } },
       ],
       maxCandidates: 4,
     });
-    expect(proposals.length).toBe(4);
-    expect(proposals.map(p => p.label)).toEqual(['A', 'B', 'C', 'D']);
+    expect(proposals.map(p => p.label)).toEqual(['A', 'B']);
     expect(proposals.every(p => isOnDeviceSource(p.source))).toBe(true);
     expect(proposals[1]!.id).toBe('l-rec:plan-2');
 
@@ -387,7 +386,7 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
         kind: 'patch',
         where: { pick: 1 },
         source: { op: 'replace-background', params: { mode: 'solid', red: 255, green: 255, blue: 255 } },
-        detail: 'none',
+        detail: 'preserve-hf',
       },
     ];
     for (const layer of layers) {

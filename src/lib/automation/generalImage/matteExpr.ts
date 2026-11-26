@@ -266,6 +266,17 @@ function combineWhereProtect(
   return { alpha, reliable: whereEval.reliable && (protectEval ? protectEval.reliable : true) };
 }
 
+/** Subtracted regions are explicit exclusions, including those inside a compound expression. */
+function hasSubtraction(expr: MatteExpr): boolean {
+  if ('minus' in expr) return true;
+  if ('union' in expr) return expr.union.some(hasSubtraction);
+  if ('intersect' in expr) return expr.intersect.some(hasSubtraction);
+  if ('ring' in expr) return hasSubtraction(expr.ring);
+  if ('holesOf' in expr) return hasSubtraction(expr.holesOf);
+  if ('not' in expr) return hasSubtraction(expr.not);
+  return false;
+}
+
 /**
  * Evaluates `clamp01(where - max(protect))` over grounded parts in `atlas`.
  *
@@ -285,6 +296,7 @@ export const resolveMatte: ResolveMatteFn = (
   const whereWork = evaluateExpr(where, atlas, 'working', workW, workH);
   const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH) : null;
   const workCombined = combineWhereProtect(whereWork, protectWork);
+  const edge = protect || hasSubtraction(where) ? 'bounded' : 'open';
   const workRoi = tightBounds(workCombined.alpha, workW, workH);
 
   if (grid === 'working') {
@@ -296,6 +308,7 @@ export const resolveMatte: ResolveMatteFn = (
       alpha: workCombined.alpha,
       band,
       reliable: workCombined.reliable,
+      ...(workCombined.reliable ? { edge } : {}),
     });
   }
 
@@ -306,13 +319,14 @@ export const resolveMatte: ResolveMatteFn = (
       alpha: new Uint8Array(0),
       band: new Uint8Array(0),
       reliable: workCombined.reliable,
+      ...(workCombined.reliable ? { edge } : {}),
     });
   }
 
   const { width: natW, height: natH } = atlas.nativeSize;
   const scaleX = natW / Math.max(1, workW);
   const scaleY = natH / Math.max(1, workH);
-  const extraWorkPad = Math.max(maxRingMargin(where), maxRingMargin(protect)) + DEFAULT_MATTE_BAND_PX + 2;
+  const extraWorkPad = Math.max(maxRingMargin(where), maxRingMargin(protect)) + DEFAULT_MATTE_BAND_PX * 2 + 2;
   const padX = Math.ceil(extraWorkPad * scaleX);
   const padY = Math.ceil(extraWorkPad * scaleY);
 
@@ -339,6 +353,7 @@ export const resolveMatte: ResolveMatteFn = (
     alpha: natCombined.alpha,
     band,
     reliable: natCombined.reliable,
+    ...(natCombined.reliable ? { edge } : {}),
   });
 };
 

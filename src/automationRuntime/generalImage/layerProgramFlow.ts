@@ -1,3 +1,4 @@
+import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
@@ -254,6 +255,7 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
       alpha: cropped.alpha,
       band: cropped.band,
       reliable: matte.reliable,
+      edge: matte.edge,
     });
   };
 }
@@ -287,7 +289,7 @@ function clampResolvedMatteToUserMask(
     || userPermissionMask.size.height !== gridSize.height
     || userPermissionMask.alpha.length !== gridSize.width * gridSize.height
   ) {
-    return Object.freeze({ roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, reliable: matte.reliable });
+    return Object.freeze({ ...matte, roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy });
   }
   const fullGridLen = gridSize.width * gridSize.height;
   if (alphaCopy.length === fullGridLen) {
@@ -305,7 +307,7 @@ function clampResolvedMatteToUserMask(
       }
     }
   }
-  return Object.freeze({ roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, reliable: matte.reliable });
+  return Object.freeze({ ...matte, roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, ...(matte.edge ? { edge: 'bounded' as const } : {}) });
 }
 
 function resolveEffectivePersonMask(
@@ -368,7 +370,8 @@ function resolveVerificationMattes(
   for (const layer of layers) {
     // Evaluate fresh from the immutable atlas and clone alpha so verification is independent of runner clamp buffers.
     const rawMatte: ResolvedMatte = resolveVerificationMatte(layer.where, layer.protect, atlas, 'working');
-    const matte = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
+    const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
+    const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped) : clamped;
     const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
     entries.push(Object.freeze({ layerId: layer.id, matte, targetsPerson }));
   }
@@ -1124,7 +1127,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     });
                     const matteDigest = await computeMatteDigest(effectiveMatte);
                     const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
-                    cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop });
+                    cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha });
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     activeProgram = replaceLayerCandidateInProgram(activeProgram, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);
                     onProgram?.(program);

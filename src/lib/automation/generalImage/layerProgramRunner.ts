@@ -3,7 +3,8 @@ import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
-import { compositeDetailTransferPatch, resampleRgbaCatmullRom } from './detailTransfer';
+import { resampleRgbaCatmullRom } from './detailTransfer';
+import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { planGeneralImageFrame, renderGeneralImageFrame, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
@@ -199,16 +200,18 @@ export async function computeRasterDigest(raster: Raster): Promise<string> {
 
 /** Computes a SHA-256 digest over a resolved matte's ROI and alpha bytes so matte refinements bust cache. */
 export async function computeMatteDigest(matte: ResolvedMatte): Promise<string> {
-  const header = new Uint8Array(17);
+  const header = new Uint8Array(18);
   const view = new DataView(header.buffer);
   view.setUint32(0, matte.roi.x, false);
   view.setUint32(4, matte.roi.y, false);
   view.setUint32(8, matte.roi.width, false);
   view.setUint32(12, matte.roi.height, false);
   header[16] = matte.reliable ? 1 : 0;
-  const combined = new Uint8Array(17 + matte.alpha.byteLength);
+  header[17] = matte.edge === 'open' ? 1 : matte.edge === 'bounded' ? 2 : 0;
+  const combined = new Uint8Array(header.length + matte.alpha.byteLength + matte.band.byteLength);
   combined.set(header, 0);
-  combined.set(matte.alpha, 17);
+  combined.set(matte.alpha, header.length);
+  combined.set(matte.band, header.length + matte.alpha.byteLength);
   return sha256Bytes(combined);
 }
 
@@ -304,7 +307,7 @@ function clampMatteToUserMask(
       clamped[mRow + rx] = allowed < desired ? allowed : desired;
     }
   }
-  return Object.freeze({ ...matte, alpha: clamped });
+  return Object.freeze({ ...matte, alpha: clamped, ...(matte.edge ? { edge: 'bounded' as const } : {}) });
 }
 
 function estimateBorderRgb(raster: Raster): Rgb {
@@ -739,7 +742,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             sourceSize: { width: current.width, height: current.height },
             patch: cached.patch,
             workingSource: cached.patch.width === workingCrop.width && cached.patch.height === workingCrop.height ? workingCrop : null,
-            alpha: effectiveMatte.alpha.slice(),
+            alpha: (cached.patchAlpha ?? effectiveMatte.alpha).slice(),
             band: effectiveMatte.band.slice(),
             detail: layer.detail,
           }));
@@ -768,6 +771,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let next: Raster;
       let changedPixels: number;
       let retainedPatch: Raster | undefined;
+      let retainedAlpha: Uint8Array | undefined;
       if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
         next = current;
@@ -777,11 +781,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else {
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);
-        let produced: RgbCrop;
+        let composited: CompositedLayerSource;
         try {
-          produced = await runSource(layer.source, rgbCrop, effectiveMatte.alpha, effectiveMatte.band, {
+          composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
             raster: current, atlas: sectionAtlas, grid: matteGrid, frame,
-          });
+          }, runSource, current, layer.detail);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {
             throw new LayerSourceRefusedError(layer.id, error.sourceKind, error.message);
@@ -790,19 +794,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         if (isStale()) return false;
 
-        // Device owns where: every patch composites strictly through `effectiveMatte.alpha`.
-        const composited = compositeDetailTransferPatch({
-          destination: current,
-          roi: effectiveMatte.roi,
-          alpha: effectiveMatte.alpha,
-          band: effectiveMatte.band,
-          patch: produced,
-          workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
-          detail: layer.detail,
-        });
         next = composited.raster;
         changedPixels = composited.changedPixels;
+        const produced = composited.patch;
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
+        retainedAlpha = composited.alpha.slice();
         retainedPatches.push(Object.freeze({
           section,
           layerId: layer.id,
@@ -810,13 +806,13 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           sourceSize: { width: current.width, height: current.height },
           patch: retainedPatch,
           workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
-          alpha: effectiveMatte.alpha.slice(),
+          alpha: retainedAlpha,
           band: effectiveMatte.band.slice(),
           detail: layer.detail,
         }));
       }
 
-      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch } : {}) });
+      cache.set(parentDigest, layerHash, { raster: next, ...(retainedPatch ? { patch: retainedPatch, patchAlpha: retainedAlpha } : {}) });
       const outputDigest = await computeRasterDigest(next);
       traces.push(Object.freeze({
         section,

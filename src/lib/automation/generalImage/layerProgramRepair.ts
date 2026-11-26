@@ -210,13 +210,10 @@ function chooseTouchUpSource(
   if ('op' in src && src.op === 'recolor-surface') {
     const p = readParamObject(src.params);
     if (!fallback && !tried.has('source:op:recolor-surface')) {
-      const nextUnmix = p.unmixEdges === false;
       return Object.freeze({
         op: 'recolor-surface' as const,
         params: Object.freeze({
           ...p,
-          unmixEdges: nextUnmix,
-          featherPx: nextUnmix ? 0 : 1,
           protectHardware: doubt.primitive === 'protected-detail' ? true : p.protectHardware !== false,
         }),
       });
@@ -281,17 +278,6 @@ function nextDeterministicSource(
       if (!tried.has('source:inpaint:lama') && !tried.has('host:retry-source:inpaint:lama')) {
         return { rung: 'host:retry-source:inpaint:lama', source: Object.freeze({ inpaint: 'lama' as const }) };
       }
-    }
-    if (source.op === 'recolor-surface' && !tried.has('source:op:recolor-surface') && !tried.has('host:retry-source:recolor-rim-alt')) {
-      const p = readParamObject(source.params);
-      const nextUnmix = p.unmixEdges === false;
-      return {
-        rung: 'host:retry-source:recolor-rim-alt',
-        source: Object.freeze({
-          op: 'recolor-surface' as const,
-          params: Object.freeze({ ...p, unmixEdges: nextUnmix, featherPx: nextUnmix ? 0 : 1 }),
-        }),
-      };
     }
     if (source.op === 'ground-composite' && !tried.has('source:op:ground-composite') && !tried.has('host:retry-source:composite-shadow-only')) {
       const p = readParamObject(source.params);

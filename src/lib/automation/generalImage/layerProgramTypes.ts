@@ -223,6 +223,8 @@ export interface ResolvedMatte {
   readonly alpha: Uint8Array;
   readonly band: Uint8Array;
   readonly reliable: boolean;
+  /** Whether the resolved contour can admit photo-confirmed coverage in its outer band. */
+  readonly edge?: 'open' | 'bounded';
 }
 
 /** Part lookup interface exposed by the device scene atlas to `resolveMatte` and `render`. */
@@ -253,6 +255,7 @@ export interface LayerRenderCacheEntry {
   readonly raster: Raster;
   /** Keep replays the raw Source output through the matte at native size. */
   readonly patch?: Raster;
+  readonly patchAlpha?: Uint8Array;
 }
 
 export type RenderTarget = 'preview' | 'native-keep';
