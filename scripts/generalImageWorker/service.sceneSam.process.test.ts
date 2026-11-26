@@ -503,18 +503,21 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
         if (req.layerProgram?.startingProgram) {
           sawStartingProgramOnPlan = true;
           expect(req.layerProgram.startingProgramInfo?.templateId).toBe('remembered-edit');
-          expect(JSON.stringify(req.layerProgram.startingProgram)).not.toContain('Remove the corner badge.');
+          // Original intent wording is preserved for the planner/reviewer while internal layer ids are normalized.
+          expect(JSON.stringify(req.layerProgram.startingProgram.intent)).toContain('Remove the corner badge.');
           expect(JSON.stringify(req.layerProgram.startingProgram)).not.toContain('l-badge');
+          const wants240 = req.goal.includes('240');
+          const targetEdge = wants240 ? 240 : 200;
           return generalImageTestTurn(req, {
             kind: 'layer-program-diff',
-            intent: [{ id: 'i-frame-240', say: 'Frame to 240x240 square.', layerId: 'reframe' }],
+            intent: [{ id: `i-frame-${targetEdge}`, say: `Frame to ${targetEdge}x${targetEdge} square on white.`, layerId: 'reframe' }],
             queries: [],
             removeLayerIds: [],
             upsertPre: [],
             reframe: {
               kind: 'frame',
-              width: 240,
-              height: 240,
+              width: targetEdge,
+              height: targetEdge,
               square: true,
               margin: 0.08,
               marginPixels: null,
@@ -523,7 +526,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
             },
             keepReframe: false,
             upsertPost: [],
-            summary: 'Reuse corner-badge removal and adjust frame to 240x240 square.',
+            summary: `Reuse corner-badge removal and frame to ${targetEdge}x${targetEdge} square.`,
           });
         }
         const cornerPick = req.layerProgram?.scene.parts.find(
@@ -633,7 +636,8 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
       || admittedEntry.goalShape.actions.includes('remove-margin-text'),
     ).toBe(true);
 
-    // 2. Photo 2 (different photo, exact same role/goal shape): runs at 0 Plan calls!
+    // 2. Photo 2 (second distinct photo): single-Keep memory is NOT yet eligible for 0-plan-token reuse,
+    //    so Plan receives it as a startingProgram (preserving original intent wording), and Keeping qualifies it on 2 photos!
     const plansBeforePhoto2 = planModesSeen.filter(m => m === 'plan').length;
     await controller.start({
       goal: 'Remove corner badge and frame to 200x200 square on white.',
@@ -646,14 +650,38 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     });
     const snap2 = controller.getSnapshot();
     expect(snap2.phase).toBe('ready');
-    expect(JSON.stringify(snap2.layerProgram?.intent)).not.toContain('Remove the corner badge.');
-    expect(memory.list()[0]?.lastFailureReason).toBeUndefined();
-    expect(memory.list()[0]?.successCount).toBe(2);
-    expect(planModesSeen.filter(m => m === 'plan').length).toBe(plansBeforePhoto2);
-    expect(snap2.candidates[0]?.pixels.width).toBe(200);
-    expect(snap2.candidates[0]?.pixels.height).toBe(200);
+    expect(sawStartingProgramOnPlan).toBe(true);
+    expect(JSON.stringify(snap2.layerProgram?.intent)).toContain('Remove the corner badge.');
+    expect(planModesSeen.filter(m => m === 'plan').length).toBe(plansBeforePhoto2 + 1);
+    const kept2 = await controller.keep();
+    expect(kept2.status).toBe('published');
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(memory.list()).toHaveLength(1);
+    expect(memory.list()[0]?.qualifiedPhotoHashes).toHaveLength(2);
 
-    // 3. Photo 3 (near match: 240x240 instead of 200x200): Plan receives startingProgram and edits via layer-program-diff!
+    // 3. Photo 3 (third distinct photo, exact same role/goal shape after 2-photo qualification): runs at 0 Plan calls!
+    const photo2b = makeStudioProductAsset('photo-2b', [160, 92, 68], [190, 45, 45]);
+    const plansBeforePhoto3Exact = planModesSeen.filter(m => m === 'plan').length;
+    await controller.start({
+      goal: 'Remove corner badge and frame to 200x200 square on white.',
+      assets: [photo2b],
+      binding: { documentId: 'doc-mem-2b', revision: 1, generation: 1 },
+      sourceKey: 'k-mem-2b',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+    const snap2b = controller.getSnapshot();
+    expect(snap2b.phase).toBe('ready');
+    expect(JSON.stringify(snap2b.layerProgram?.intent)).toContain('Remove the corner badge.');
+    expect(memory.list()[0]?.lastFailureReason).toBeUndefined();
+    expect(memory.list()[0]?.successCount).toBe(3);
+    expect(planModesSeen.filter(m => m === 'plan').length).toBe(plansBeforePhoto3Exact);
+    expect(snap2b.candidates[0]?.pixels.width).toBe(200);
+    expect(snap2b.candidates[0]?.pixels.height).toBe(200);
+
+    // 4. Photo 4 (near match: 240x240 instead of 200x200): Plan receives startingProgram and edits via layer-program-diff!
+    sawStartingProgramOnPlan = false;
     await controller.start({
       goal: 'Remove corner badge and frame to 240x240 square on white.',
       assets: [photo3],

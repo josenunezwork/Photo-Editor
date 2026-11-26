@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /** User-facing plain-language copy for the LayerProgram flow and Ask intent/doubt panel. */
 export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   planTitle: 'What Ask is doing',
@@ -21,6 +23,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   rememberedEdit: 'Remembered edit',
   rememberedStepsSummary: 'These steps are grounded on the current photo.',
   rememberedStep: (step: number) => `Reuse edit step ${step} where it serves the current request.`,
+  rememberedEditsCount: (count: number) => `${countNoun(count, 'remembered edit')} for this project`,
+  clearRememberedEdits: 'Clear remembered edits',
   groundingStatus: 'Finding the parts to edit…',
   renderingStatus: 'Rendering the draft…',
   reviewingStatus: 'Checking the draft…',

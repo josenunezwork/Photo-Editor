@@ -4,6 +4,7 @@ import type {
   CandidateRankDecision,
   CandidateRankerFn,
   CandidateRankSummary,
+  DetailTransferMode,
   Layer,
   PixelRect,
   Raster,
@@ -98,6 +99,7 @@ export interface ProposedLayerCandidate {
   readonly id: string;
   readonly label: CandidateLabel;
   readonly source: Source;
+  readonly detail: DetailTransferMode;
   readonly sourceKind: string;
   readonly rationale: string;
 }
@@ -183,7 +185,7 @@ function extractTargetRgb(source: Source): Rgb | null {
   return null;
 }
 
-function sourceFingerprint(source: Source): string {
+function sourceFingerprint(source: Source, detail: DetailTransferMode): string {
   const normalize = (value: unknown): unknown => {
     if (value === null || typeof value !== 'object') return value;
     if (Array.isArray(value)) return value.map(normalize);
@@ -194,7 +196,7 @@ function sourceFingerprint(source: Source): string {
     }
     return out;
   };
-  return JSON.stringify(normalize(source));
+  return JSON.stringify({ source: normalize(source), detail });
 }
 
 export interface ProposeCandidatesOptions {
@@ -221,12 +223,12 @@ export function proposeLayerCandidates(
   const seen = new Set<string>();
   const out: ProposedLayerCandidate[] = [];
 
-  const pushCandidate = (idSuffix: string, source: Source, rationale: string) => {
+  const pushCandidate = (idSuffix: string, source: Source, rationale: string, detail: DetailTransferMode = layer.detail) => {
     if (out.length >= cap) return;
     if (!isOnDeviceSource(source)) return;
     const sk = describeSourceKind(source);
     if (refused.has(sk) || refused.has(`source:${sk}`)) return;
-    const fp = sourceFingerprint(source);
+    const fp = sourceFingerprint(source, detail);
     if (seen.has(fp)) return;
     seen.add(fp);
     const label = CANDIDATE_LABELS[out.length]!;
@@ -234,29 +236,39 @@ export function proposeLayerCandidates(
       id: `${layer.id}:${idSuffix}`,
       label,
       source,
+      detail,
       sourceKind: sk,
       rationale,
     }));
   };
 
-  // Candidate A is always the planned baseline Source.
-  pushCandidate('baseline', layer.source, 'Planned baseline Source.');
+  // Candidate A is always the planned baseline Source and detail mode.
+  pushCandidate('baseline', layer.source, 'Planned baseline Source.', layer.detail);
 
   // Incorporate any plan-proposed on-device candidate variants first.
   for (let i = 0; i < (options.planCandidates?.length ?? 0); i += 1) {
-    pushCandidate(`plan-${i + 1}`, options.planCandidates![i]!, 'Plan-proposed on-device variant.');
+    pushCandidate(`plan-${i + 1}`, options.planCandidates![i]!, 'Plan-proposed on-device variant.', layer.detail);
   }
 
-  // Fill remaining slots (up to 4) from the per-kind table.
+  // Fill remaining slots (up to 4) from the per-kind table, also testing `detail: 'none'` when `preserve-hf` could re-inject highlights or marks.
   if (kind === 'recolor' && 'op' in layer.source && layer.source.op === 'recolor-surface') {
     const p = readParams(layer.source.params);
+    if (layer.detail !== 'none') {
+      pushCandidate(
+        'no-hf-detail',
+        layer.source,
+        'Recolour with detail=none so high-frequency transfer does not re-inject original specular speckles.',
+        'none',
+      );
+    }
     pushCandidate(
       'rim-sharp',
       Object.freeze({
         op: 'recolor-surface' as const,
         params: Object.freeze({ ...p, protectHardware: true, unmixEdges: true, featherPx: 0 }),
       }),
-      'Recolour with sharp rim unmixing (featherPx=0) to cut hardware/vent halos.',
+      'Recolour with sharp rim unmixing (featherPx=0) and detail=none to cut hardware/vent halos and speckles.',
+      'none',
     );
     pushCandidate(
       'no-unmix',
@@ -264,7 +276,8 @@ export function proposeLayerCandidates(
         op: 'recolor-surface' as const,
         params: Object.freeze({ ...p, protectHardware: true, unmixEdges: false, featherPx: 1 }),
       }),
-      'Recolour without rim unmixing to avoid bevel highlight speckles.',
+      'Recolour without rim unmixing and detail=none to avoid bevel highlight speckles.',
+      'none',
     );
     pushCandidate(
       'no-unmix-sharp',
@@ -272,14 +285,18 @@ export function proposeLayerCandidates(
         op: 'recolor-surface' as const,
         params: Object.freeze({ ...p, protectHardware: true, unmixEdges: false, featherPx: 0 }),
       }),
-      'Recolour without rim unmixing and zero feathering.',
+      'Recolour without rim unmixing, zero feathering, and detail=none.',
+      'none',
     );
   } else if (kind === 'removal') {
+    if (layer.detail !== 'none') {
+      pushCandidate('no-hf-detail', layer.source, 'Removal with detail=none so high-frequency transfer does not re-inject erased strokes.', 'none');
+    }
     if (options.inpaintDonorAvailable !== false) {
-      pushCandidate('donor', Object.freeze({ inpaint: 'donor' as const }), 'Same-photo periodic/texture donor patch.');
+      pushCandidate('donor', Object.freeze({ inpaint: 'donor' as const }), 'Same-photo periodic/texture donor patch.', 'none');
     }
     if (options.inpaintLamaAvailable === true) {
-      pushCandidate('lama', Object.freeze({ inpaint: 'lama' as const }), 'Local LaMa inpainting.');
+      pushCandidate('lama', Object.freeze({ inpaint: 'lama' as const }), 'Local LaMa inpainting.', 'none');
     }
     if (options.markRemovalAvailable !== false) {
       pushCandidate(
@@ -289,11 +306,15 @@ export function proposeLayerCandidates(
           params: Object.freeze({ inpaintQualified: options.inpaintLamaAvailable === true, ventGuard: false }),
         }),
         'Measured mark removal / overlay unmix.',
+        'none',
       );
     }
-    pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.');
+    pushCandidate('match-ring', Object.freeze({ fill: 'match-ring' as const }), 'Surround-matched shading fill.', 'none');
   } else if (kind === 'composite' && 'op' in layer.source && layer.source.op === 'ground-composite') {
     const p = readParams(layer.source.params);
+    if (layer.detail !== 'none') {
+      pushCandidate('no-hf-detail', layer.source, 'Composite grounding with detail=none.', 'none');
+    }
     pushCandidate(
       'shadow-only',
       Object.freeze({
@@ -301,6 +322,7 @@ export function proposeLayerCandidates(
         params: Object.freeze({ ...p, harmonize: 0, contact: 0.65 }),
       }),
       'Contact shadow only (harmonize=0) to prevent mid-frame tonal seams.',
+      'none',
     );
     pushCandidate(
       'gentle-ground',
@@ -309,6 +331,7 @@ export function proposeLayerCandidates(
         params: Object.freeze({ ...p, harmonize: 0.25, contact: 0.65 }),
       }),
       'Gentle lighting match (harmonize=0.25) with crisp base contact shadow.',
+      'none',
     );
     pushCandidate(
       'soft-contact',
@@ -317,6 +340,7 @@ export function proposeLayerCandidates(
         params: Object.freeze({ ...p, harmonize: 0.4, contact: 0.35 }),
       }),
       'Moderate tone match with softer base shadow.',
+      'none',
     );
   } else if (kind === 'cutout' && 'op' in layer.source && (layer.source.op === 'cutout-background' || layer.source.op === 'replace-background')) {
     const p = readParams(layer.source.params);
@@ -327,6 +351,7 @@ export function proposeLayerCandidates(
         params: Object.freeze({ ...p, edgeSoftness: 0 }),
       }),
       'Crisp hard-edge cutout (edgeSoftness=0).',
+      'none',
     );
     pushCandidate(
       'cutout-soft',
@@ -335,6 +360,7 @@ export function proposeLayerCandidates(
         params: Object.freeze({ ...p, edgeSoftness: 2 }),
       }),
       'Softer anti-aliased cutout edge (edgeSoftness=2).',
+      'none',
     );
   }
 
@@ -422,7 +448,7 @@ export async function runLayerCompetition(
       band: input.matte.band,
       patch: produced,
       workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
-      detail: input.layer.detail,
+      detail: proposal.detail,
     });
     const score = scoreLayerCandidate({
       kind,

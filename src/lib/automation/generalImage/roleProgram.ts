@@ -42,6 +42,7 @@ import {
   ROLE_PROGRAM_SCHEMA,
   type CatalogueSetSummary,
   type NamedRoleQuery,
+  type RoleColorTarget,
   type RoleLayer,
   type RoleMatteExpr,
   type RoleName,
@@ -150,9 +151,13 @@ function parseRoleMatteExpr(value: unknown, depth = 0): RoleMatteExpr | null {
       const cap = readExactDataRecord(value, { required: ['role', 'capabilityId'] });
       return cap && validId(cap.capabilityId) ? { role: 'capability-mask', capabilityId: cap.capabilityId } : null;
     }
-    const ref = readExactDataRecord(value, { required: ['role'] });
+    const ref = readExactDataRecord(value, { required: ['role'], optional: ['selection'] });
     if (!ref || typeof ref.role !== 'string' || !ROLE_NAME_SET.has(ref.role) || ref.role === 'capability-mask') return null;
-    return { role: ref.role as Exclude<RoleName, 'capability-mask'> };
+    if (ref.selection !== undefined && ref.selection !== 'one' && ref.selection !== 'all') return null;
+    return {
+      role: ref.role as Exclude<RoleName, 'capability-mask'>,
+      ...(ref.selection !== undefined ? { selection: ref.selection } : {}),
+    };
   }
   if (keys.includes('part')) {
     const ref = readExactDataRecord(value, { required: ['part'] });
@@ -247,7 +252,7 @@ function parseAdjustmentNode(value: unknown): AdjustmentNodeValue | null {
 function parseToneSync(value: unknown): RoleToneSyncBinding | null {
   const rec = readExactDataRecord(value, {
     required: ['mode', 'maxExposureEv', 'matchWhiteBalance'],
-    optional: ['referenceLuminance', 'referenceLinearRgb'],
+    optional: ['referenceLuminance', 'referenceLinearRgb', 'direction'],
   });
   if (!rec || (rec.mode !== 'set-median' && rec.mode !== 'reference')) return null;
   if (!validFinite(rec.maxExposureEv, 0, ROLE_PROGRAM_LIMITS.maxToneEv) || typeof rec.matchWhiteBalance !== 'boolean') {
@@ -260,6 +265,9 @@ function parseToneSync(value: unknown): RoleToneSyncBinding | null {
       return null;
     }
   }
+  if (rec.direction !== undefined && rec.direction !== 'brighten' && rec.direction !== 'darken' && rec.direction !== 'neutral') {
+    return null;
+  }
   return {
     mode: rec.mode,
     maxExposureEv: rec.maxExposureEv,
@@ -268,7 +276,24 @@ function parseToneSync(value: unknown): RoleToneSyncBinding | null {
     ...(rec.referenceLinearRgb !== undefined
       ? { referenceLinearRgb: rec.referenceLinearRgb as readonly [number, number, number] | null }
       : {}),
+    ...(rec.direction !== undefined ? { direction: rec.direction } : {}),
   };
+}
+
+function parseColorTarget(value: unknown): RoleColorTarget | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const kind = (value as { kind?: unknown }).kind;
+  if (kind === 'explicit') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'rgb'] });
+    return rec && validRgb(rec.rgb) ? { kind: 'explicit', rgb: [rec.rgb[0], rec.rgb[1], rec.rgb[2]] } : null;
+  }
+  if (kind === 'scene-role') {
+    const rec = readExactDataRecord(value, { required: ['kind', 'role'] });
+    return rec && (rec.role === 'backdrop' || rec.role === 'surround')
+      ? { kind: 'scene-role', role: rec.role }
+      : null;
+  }
+  return null;
 }
 
 function parseRoleLayer(value: unknown): RoleLayer | null {
@@ -300,15 +325,18 @@ function parseRoleLayer(value: unknown): RoleLayer | null {
   if (kind === 'patch') {
     const rec = readExactDataRecord(value, {
       required: ['id', 'kind', 'intent', 'where', 'source', 'detail'],
-      optional: ['protect', 'over', 'browserFallback', 'optional'],
+      optional: ['protect', 'over', 'colorTarget', 'browserFallback', 'optional'],
     });
     if (!rec || !validId(rec.id) || !validText(rec.intent, 240)) return null;
     if (rec.detail !== 'none' && rec.detail !== 'preserve-hf' && rec.detail !== 'match-grain') return null;
     const where = parseRoleMatteExpr(rec.where);
     const protect = rec.protect === undefined ? undefined : parseRoleMatteExpr(rec.protect);
     const source = parseLocalSource(rec.source);
+    const colorTarget = rec.colorTarget === undefined ? undefined : parseColorTarget(rec.colorTarget);
     const browserFallback = rec.browserFallback === undefined ? undefined : parseLocalSource(rec.browserFallback);
-    if (!where || (rec.protect !== undefined && !protect) || !source || (rec.browserFallback !== undefined && !browserFallback)) {
+    if (!where || (rec.protect !== undefined && !protect) || !source
+      || (rec.colorTarget !== undefined && !colorTarget)
+      || (rec.browserFallback !== undefined && !browserFallback)) {
       return null;
     }
     if (rec.over !== undefined && !validId(rec.over)) return null;
@@ -322,6 +350,7 @@ function parseRoleLayer(value: unknown): RoleLayer | null {
       ...(rec.over !== undefined ? { over: rec.over } : {}),
       source,
       detail: rec.detail,
+      ...(colorTarget ? { colorTarget } : {}),
       ...(browserFallback ? { browserFallback } : {}),
       ...(rec.optional ? { optional: true } : {}),
     };
@@ -435,9 +464,13 @@ function parseRoleRef(value: unknown): RoleRef | null {
       const cap = readExactDataRecord(value, { required: ['role', 'capabilityId'] });
       return cap && validId(cap.capabilityId) ? { role: 'capability-mask', capabilityId: cap.capabilityId } : null;
     }
-    const ref = readExactDataRecord(value, { required: ['role'] });
+    const ref = readExactDataRecord(value, { required: ['role'], optional: ['selection'] });
     if (!ref || typeof ref.role !== 'string' || !ROLE_NAME_SET.has(ref.role) || ref.role === 'capability-mask') return null;
-    return { role: ref.role as Exclude<RoleName, 'capability-mask'> };
+    if (ref.selection !== undefined && ref.selection !== 'one' && ref.selection !== 'all') return null;
+    return {
+      role: ref.role as Exclude<RoleName, 'capability-mask'>,
+      ...(ref.selection !== undefined ? { selection: ref.selection } : {}),
+    };
   }
   if ('part' in obj) {
     const ref = readExactDataRecord(value, { required: ['part'] });
@@ -624,7 +657,7 @@ export function compileMethodV6ToRoleProgram(
 
   if (logosPolicy === 'remove' || logosPolicy === 'replace') {
     const markWhere: RoleMatteExpr = {
-      union: [{ role: 'corner-marks' }, { role: 'learned-brand-marks' }],
+      union: [{ role: 'corner-marks', selection: 'all' }, { role: 'learned-brand-marks' }],
     };
     pre.push({
       id: 'remove-corner-marks',
@@ -779,7 +812,7 @@ export function buildCatalogueFramingRoleProgram(options: {
       id: 'remove-corner-marks',
       kind: 'patch',
       intent: 'Remove any old corner brand badge while keeping the product intact.',
-      where: { union: [{ role: 'corner-marks' }, { role: 'learned-brand-marks' }] },
+      where: { union: [{ role: 'corner-marks', selection: 'all' }, { role: 'learned-brand-marks' }] },
       protect: { union: [{ role: 'subject' }, { role: 'person' }] },
       source: { fill: 'match-ring' },
       browserFallback: { fill: 'match-ring' },
@@ -901,17 +934,138 @@ export function partToSymbolicRole(partId: PartId, partKind?: string): Exclude<R
   return null;
 }
 
-function stripSinglePhotoSourceCoords(source: Source): Source | null {
+const MULTI_INSTANCE_ROLES = new Set<RoleName>(['margin-text', 'corner-marks', 'interior-holes', 'glass-pane']);
+
+const EXPLICIT_NAMED_RGB: Readonly<Record<string, Rgb>> = Object.freeze({
+  white: [255, 255, 255],
+  'pure white': [255, 255, 255],
+  black: [18, 18, 20],
+  gray: [128, 128, 128],
+  grey: [128, 128, 128],
+  'light gray': [224, 224, 224],
+  'light grey': [224, 224, 224],
+  slate: [96, 112, 128],
+  'slate blue': [88, 108, 134],
+  navy: [32, 48, 86],
+  'navy blue': [32, 48, 86],
+  blue: [44, 96, 178],
+  red: [188, 42, 42],
+  green: [46, 130, 74],
+  'forest green': [36, 92, 56],
+  tan: [186, 162, 126],
+  beige: [210, 194, 164],
+  yellow: [224, 192, 52],
+  orange: [216, 116, 40],
+  charcoal: [56, 58, 62],
+});
+
+function extractExplicitGoalRgbs(goal: string): readonly Rgb[] {
+  const out: Rgb[] = [];
+  const hexRe = /#([0-9a-f]{6})\b/gi;
+  let hexMatch: RegExpExecArray | null;
+  while ((hexMatch = hexRe.exec(goal)) !== null) {
+    const hex = hexMatch[1]!;
+    out.push([
+      Number.parseInt(hex.slice(0, 2), 16),
+      Number.parseInt(hex.slice(2, 4), 16),
+      Number.parseInt(hex.slice(4, 6), 16),
+    ]);
+  }
+  const lower = goal.toLowerCase();
+  for (const [name, rgb] of Object.entries(EXPLICIT_NAMED_RGB)) {
+    const escaped = name.replace(/\s+/g, '\\s+');
+    if (new RegExp(`\\b${escaped}\\b`, 'i').test(lower)) out.push(rgb);
+  }
+  return out;
+}
+
+function rgbClose(a: Rgb, b: Rgb, maxDiff = 28): boolean {
+  return Math.abs(a[0] - b[0]) <= maxDiff
+    && Math.abs(a[1] - b[1]) <= maxDiff
+    && Math.abs(a[2] - b[2]) <= maxDiff;
+}
+
+function rgbMatchesExplicitGoal(rgb: Rgb, explicitRgbs: readonly Rgb[]): boolean {
+  return explicitRgbs.some(candidate => rgbClose(rgb, candidate, 32));
+}
+
+function hasExplicitNumericToneAmount(goal: string): boolean {
+  return /\b(?:[+-]?\d+(?:\.\d+)?\s*(?:ev|stops?|%))\b/i.test(goal);
+}
+
+/** Converts an 8-bit sRGB luma (0..255) to scene-linear luminance (0..1). */
+export function srgbLumaToLinear(luma255: number): number {
+  const c = Math.max(0, Math.min(1, luma255 / 255));
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+function goalAsksForAllOfRole(goal: string, role: RoleName): boolean {
+  const lower = goal.toLowerCase();
+  if (/\b(?:all|both|every)\b/.test(lower)) return true;
+  if (role === 'margin-text' && /\b(?:captions|labels|watermarks)\b/.test(lower)) return true;
+  if (role === 'corner-marks' && /\b(?:badges|logos|marks|specks)\b/.test(lower)) return true;
+  return false;
+}
+
+function primaryRoleFromMatteExpr(expr: RoleMatteExpr): RoleName | null {
+  if ('role' in expr) return expr.role;
+  if ('part' in expr) return partToSymbolicRole(expr.part);
+  if ('union' in expr) {
+    for (const child of expr.union) {
+      const r = primaryRoleFromMatteExpr(child);
+      if (r && r !== 'full-frame') return r;
+    }
+    return expr.union[0] ? primaryRoleFromMatteExpr(expr.union[0]) : null;
+  }
+  if ('intersect' in expr) return expr.intersect[0] ? primaryRoleFromMatteExpr(expr.intersect[0]) : null;
+  if ('minus' in expr) return primaryRoleFromMatteExpr(expr.minus[0]);
+  if ('ring' in expr) return primaryRoleFromMatteExpr(expr.ring);
+  if ('holesOf' in expr) return primaryRoleFromMatteExpr(expr.holesOf);
+  return primaryRoleFromMatteExpr(expr.not);
+}
+
+function extractOpRgb(params: Record<string, unknown>): Rgb | null {
+  if (Array.isArray(params.targetRgb) && params.targetRgb.length === 3
+    && params.targetRgb.every(v => typeof v === 'number' && Number.isFinite(v))) {
+    return [Math.round(params.targetRgb[0]!), Math.round(params.targetRgb[1]!), Math.round(params.targetRgb[2]!)];
+  }
+  if (typeof params.red === 'number' && typeof params.green === 'number' && typeof params.blue === 'number') {
+    return [Math.round(params.red), Math.round(params.green), Math.round(params.blue)];
+  }
+  return null;
+}
+
+function generalizeSourceForRole(
+  source: Source,
+  where: RoleMatteExpr,
+  explicitRgbs: readonly Rgb[],
+  backdropRgb: Rgb | null,
+): { readonly source: Source; readonly colorTarget?: RoleColorTarget } | null {
   if ('generative' in source) return null;
   if ('fill' in source) {
-    return Array.isArray(source.fill) ? { fill: [source.fill[0], source.fill[1], source.fill[2]] as Rgb } : { fill: source.fill };
+    if (Array.isArray(source.fill)) {
+      const rgb: Rgb = [source.fill[0], source.fill[1], source.fill[2]];
+      if (rgbMatchesExplicitGoal(rgb, explicitRgbs)) {
+        return {
+          source: { fill: [rgb[0], rgb[1], rgb[2]] },
+          colorTarget: { kind: 'explicit', rgb: [rgb[0], rgb[1], rgb[2]] },
+        };
+      }
+      const primaryRole = primaryRoleFromMatteExpr(where);
+      if (primaryRole === 'backdrop' || (backdropRgb !== null && rgbClose(rgb, backdropRgb, 36))) {
+        return { source: { fill: 'match-ring' }, colorTarget: { kind: 'scene-role', role: 'backdrop' } };
+      }
+      // Refuse to freeze an arbitrary literal RGB sampled from Photo 1 that was not named in the request.
+      return null;
+    }
+    return { source: { fill: source.fill } };
   }
-  if ('inpaint' in source) return { inpaint: source.inpaint };
-  if ('asset' in source) return { asset: source.asset, fit: source.fit };
+  if ('inpaint' in source) return { source: { inpaint: source.inpaint } };
+  if ('asset' in source) return { source: { asset: source.asset, fit: source.fit } };
   if ('op' in source) {
     if (source.op === 'remove-corner-mark') {
       // Corner marks vary by corner from photo to photo; match-ring fills whichever corners are grounded.
-      return { fill: 'match-ring' };
+      return { source: { fill: 'match-ring' } };
     }
     const rawParams = source.params && typeof source.params === 'object' && !Array.isArray(source.params)
       ? { ...(source.params as Record<string, unknown>) }
@@ -923,7 +1077,30 @@ function stripSinglePhotoSourceCoords(source: Source): Source | null {
       rawParams.right = 10_000;
       rawParams.bottom = 10_000;
     }
-    return { op: source.op, params: rawParams };
+    if (source.op === 'replace-background' || source.op === 'cutout-background') {
+      const rgb = extractOpRgb(rawParams);
+      if (rgb && !rgbMatchesExplicitGoal(rgb, explicitRgbs)) {
+        delete rawParams.red;
+        delete rawParams.green;
+        delete rawParams.blue;
+        delete rawParams.targetRgb;
+        return { source: { op: source.op, params: rawParams }, colorTarget: { kind: 'scene-role', role: 'backdrop' } };
+      }
+      if (rgb) {
+        return { source: { op: source.op, params: rawParams }, colorTarget: { kind: 'explicit', rgb } };
+      }
+    }
+    if (source.op === 'recolor-surface') {
+      const rgb = extractOpRgb(rawParams);
+      if (rgb && !rgbMatchesExplicitGoal(rgb, explicitRgbs)) {
+        // Never freeze an unnamed target colour sampled from Photo 1.
+        return null;
+      }
+      if (rgb) {
+        return { source: { op: source.op, params: rawParams }, colorTarget: { kind: 'explicit', rgb } };
+      }
+    }
+    return { source: { op: source.op, params: rawParams } };
   }
   return null;
 }
@@ -934,12 +1111,18 @@ export interface GeneralizeLayerProgramInput {
   readonly goal: string;
   readonly name?: string;
   readonly templateId?: string;
+  /** Measured scene-linear luminance (0..1) per symbolic role from Photo 1 for relative tone normalization. */
+  readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
+  /** Measured backdrop RGB from Photo 1 so sampled backdrop fills generalize to a scene role rather than literal RGB. */
+  readonly backdropRgb?: Rgb | null;
 }
 
 /**
  * Generalizes a kept `LayerProgram` into a photo-independent, role-bound `RoleProgram`.
- * Replaces all concrete pick numbers and part ids with symbolic roles, strips single-photo
- * pixel boxes, and fails closed (returns null) for generative or pixel-coordinate-only programs.
+ * Replaces concrete pick numbers and part ids with symbolic roles (preserving single-instance vs all selection
+ * semantics), normalizes qualitative tone adjustments relative to measured luminance, converts sampled backdrop
+ * colours to scene roles instead of freezing Photo 1 RGB, strips single-photo pixel boxes, and fails closed
+ * (returns null) for generative, coordinate-only, or unnormalizable photo-specific programs.
  */
 export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgramInput): RoleProgram | null {
   const { program, scene, goal } = input;
@@ -947,14 +1130,44 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
 
   const pickToRole = new Map<number, RoleRef>();
   const partToRole = new Map<PartId, RoleRef>();
+  const measuredLumaByRole = new Map<RoleName, number>();
+  const explicitRgbs = extractExplicitGoalRgbs(goal);
+  const explicitToneAmount = hasExplicitNumericToneAmount(goal);
+  let backdropRgb: Rgb | null = input.backdropRgb ?? null;
+
+  if (input.partLuminanceByRole) {
+    for (const [role, luma] of Object.entries(input.partLuminanceByRole)) {
+      if (typeof luma === 'number' && Number.isFinite(luma) && luma > 0 && luma <= 1) {
+        measuredLumaByRole.set(role as RoleName, luma);
+      }
+    }
+  }
+
+  const isConcreteSingleInstancePart = (partId: PartId, role: Exclude<RoleName, 'capability-mask'>): boolean => {
+    if (!MULTI_INSTANCE_ROLES.has(role)) return false;
+    return partId !== 'corner-marks' && partId !== 'margin-text' && partId !== 'interior-holes' && partId !== 'glass-pane:bank';
+  };
 
   if ('listNumberedParts' in scene) {
+    if (backdropRgb === null && scene.geometry.backdropRgb) {
+      backdropRgb = [scene.geometry.backdropRgb[0], scene.geometry.backdropRgb[1], scene.geometry.backdropRgb[2]];
+    }
     for (const { pick, part } of scene.listNumberedParts()) {
       const role = partToSymbolicRole(part.name, part.kind);
       if (role) {
-        const ref: RoleRef = { role };
+        const single = isConcreteSingleInstancePart(part.name, role) && !goalAsksForAllOfRole(goal, role);
+        const ref: RoleRef = single ? { role, selection: 'one' } : { role };
         pickToRole.set(pick, ref);
         partToRole.set(part.name, ref);
+        if (!measuredLumaByRole.has(role) && Number.isFinite(part.surface.meanLuma)) {
+          measuredLumaByRole.set(role, Math.max(0.005, srgbLumaToLinear(part.surface.meanLuma)));
+        }
+      }
+    }
+    for (const part of scene.listParts()) {
+      const role = partToSymbolicRole(part.name, part.kind);
+      if (role && !measuredLumaByRole.has(role) && Number.isFinite(part.surface.meanLuma)) {
+        measuredLumaByRole.set(role, Math.max(0.005, srgbLumaToLinear(part.surface.meanLuma)));
       }
     }
     partToRole.set('whole-photo', { role: 'full-frame' });
@@ -963,7 +1176,8 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
     for (const part of scene.parts) {
       const role = partToSymbolicRole(part.id, part.kind);
       if (role) {
-        const ref: RoleRef = { role };
+        const single = isConcreteSingleInstancePart(part.id, role) && !goalAsksForAllOfRole(goal, role);
+        const ref: RoleRef = single ? { role, selection: 'one' } : { role };
         if (part.pick !== undefined) pickToRole.set(part.pick, ref);
         partToRole.set(part.id, ref);
       }
@@ -972,19 +1186,28 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
 
   const cloneRoleRef = (ref: RoleRef): RoleRef =>
     'role' in ref
-      ? (ref.role === 'capability-mask' ? { role: 'capability-mask', capabilityId: ref.capabilityId } : { role: ref.role })
+      ? (ref.role === 'capability-mask'
+          ? { role: 'capability-mask', capabilityId: ref.capabilityId }
+          : { role: ref.role, ...(ref.selection !== undefined ? { selection: ref.selection } : {}) })
       : { part: ref.part };
 
   const mapPartRef = (ref: PartRef, liftedQueryIds: ReadonlySet<PartId>): RoleRef | null => {
     if ('pick' in ref) {
       const mapped = pickToRole.get(ref.pick);
-      return mapped ? cloneRoleRef(mapped) : null;
+      if (!mapped) return null;
+      // A single `{ pick }` on a multi-instance role never widens into a union of all instances.
+      if ('role' in mapped && mapped.role !== 'capability-mask' && MULTI_INSTANCE_ROLES.has(mapped.role) && !goalAsksForAllOfRole(goal, mapped.role)) {
+        return { role: mapped.role, selection: 'one' };
+      }
+      return cloneRoleRef(mapped);
     }
     const known = partToRole.get(ref.part);
     if (known) return cloneRoleRef(known);
     if (liftedQueryIds.has(ref.part)) return { part: ref.part };
     const inferred = partToSymbolicRole(ref.part);
-    return inferred ? { role: inferred } : null;
+    if (!inferred) return null;
+    const single = isConcreteSingleInstancePart(ref.part, inferred) && !goalAsksForAllOfRole(goal, inferred);
+    return single ? { role: inferred, selection: 'one' } : { role: inferred };
   };
 
   // Lift generalizable queries (never storing single-photo `near` boxes, `mark-stroke`, or `person-selection`).
@@ -1086,17 +1309,54 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       if (layer.protect && !protect) return null;
       const intent = ((intentByLayer.get(layer.id) ?? goal.trim()) || `Apply ${layer.id}`).slice(0, 240);
       if (layer.kind === 'adjust') {
+        const { type, params } = layer.node;
+        // Unnormalizable curve/levels tables are fitted to Photo 1's histogram and cannot replay safely across photos.
+        if ((type === 'curves' || type === 'levels' || type === 'color-balance') && !explicitToneAmount) {
+          return null;
+        }
+        let normalizedNode = layer.node;
+        let toneSync: RoleToneSyncBinding | undefined;
+        if (!explicitToneAmount && (type === 'exposure' || type === 'brightness-contrast')) {
+          const ev = type === 'exposure'
+            ? (typeof params.exposure === 'number' ? params.exposure : 0)
+            : (typeof params.brightness === 'number' ? params.brightness * 1.5 : 0);
+          if (Math.abs(ev) > 0.02) {
+            const targetRole = primaryRoleFromMatteExpr(where) ?? 'subject';
+            const srcLinear = measuredLumaByRole.get(targetRole) ?? measuredLumaByRole.get('subject') ?? measuredLumaByRole.get('full-frame');
+            if (srcLinear === undefined) {
+              // Never freeze Photo 1's absolute EV/brightness without a measured luminance baseline.
+              return null;
+            }
+            const targetLinear = Math.max(0.02, Math.min(0.88, srcLinear * (2 ** ev)));
+            const direction: RoleToneSyncBinding['direction'] = ev > 0.05 ? 'brighten' : ev < -0.05 ? 'darken' : 'neutral';
+            toneSync = {
+              mode: 'reference',
+              referenceLuminance: Math.round(targetLinear * 10000) / 10000,
+              maxExposureEv: Math.round(Math.max(0.25, Math.min(ROLE_PROGRAM_LIMITS.maxToneEv, Math.abs(ev))) * 1000) / 1000,
+              matchWhiteBalance: false,
+              direction,
+            };
+            normalizedNode = {
+              ...layer.node,
+              params: type === 'exposure'
+                ? { ...params, exposure: 0 }
+                : { ...params, brightness: 0 },
+            };
+          }
+        }
         out.push({
           id: layer.id,
           kind: 'adjust',
           intent,
           where,
           ...(protect ? { protect } : {}),
-          node: layer.node,
+          node: normalizedNode,
+          ...(toneSync ? { toneSync } : {}),
         });
       } else {
-        const cleanSource = stripSinglePhotoSourceCoords(layer.source);
-        if (!cleanSource) return null;
+        const generalized = generalizeSourceForRole(layer.source, where, explicitRgbs, backdropRgb);
+        if (!generalized) return null;
+        const cleanSource = generalized.source;
         out.push({
           id: layer.id,
           kind: 'patch',
@@ -1105,6 +1365,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
           ...(protect ? { protect } : {}),
           ...(layer.over !== undefined ? { over: layer.over } : {}),
           source: cleanSource,
+          ...(generalized.colorTarget ? { colorTarget: generalized.colorTarget } : {}),
           ...(sourcePrefersPairedWorker(cleanSource) ? { browserFallback: defaultBrowserFallbackFor(cleanSource) } : {}),
           detail: layer.detail,
         });
@@ -1132,7 +1393,10 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
         marginPixels: program.reframe.marginPixels,
         subject,
         padding: Array.isArray(program.reframe.padding)
-          ? [program.reframe.padding[0], program.reframe.padding[1], program.reframe.padding[2]] as Rgb
+          ? (() => {
+              const padRgb: Rgb = [program.reframe.padding[0], program.reframe.padding[1], program.reframe.padding[2]];
+              return rgbMatchesExplicitGoal(padRgb, explicitRgbs) ? padRgb : 'auto';
+            })()
           : program.reframe.padding,
       };
     } else if (program.reframe.kind === 'straighten') {
@@ -1211,13 +1475,18 @@ export interface RoleProgramCompileContext {
   readonly steerEpoch?: number;
   readonly setSummary?: CatalogueSetSummary;
   readonly photoExposureLog2?: number | null;
+  /** Measured scene-linear luminance (0..1) per symbolic role on the current photo. */
+  readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
+  /** Measured backdrop RGB on the current photo for resolving scene-role backdrop colours. */
+  readonly backdropRgb?: Rgb | null;
   readonly parameters?: RoleProgramParameters;
 }
 
 /**
  * Compiles a reusable `RoleProgram` into a concrete per-photo `LayerProgram` at 0 LLM tokens.
- * Resolves symbolic roles against `atlas`, enforces fail-closed person protection on every layer,
- * and degrades worker-preferred sources in `browser-only` mode rather than refusing.
+ * Resolves symbolic roles against `atlas` (preserving single-instance vs all selection semantics),
+ * adapts scene-normalized tone and backdrop colour roles to the current photo, enforces fail-closed
+ * person protection on every layer, and degrades worker-preferred sources in `browser-only` mode.
  */
 export function compileRoleProgramToLayerProgram(
   template: RoleProgram,
@@ -1228,6 +1497,8 @@ export function compileRoleProgramToLayerProgram(
   const queries: NamedPartQuery[] = [];
   const addedQueryIds = new Set<string>();
   const missingRequiredRoles = new Set<RoleName>();
+  const ambiguousRoles = new Set<RoleName>();
+  const incompatibleParameters: string[] = [];
   const skippedOptionalLayerIds: string[] = [];
   const degradations: RoleProgramDegradation[] = [];
 
@@ -1357,20 +1628,34 @@ export function compileRoleProgramToLayerProgram(
       return { matte: null, missing: [] };
     }
     if ('role' in expr) {
+      const selection = expr.role === 'capability-mask' ? undefined : expr.selection;
       if (expr.role === 'corner-marks') {
         const cornerParts = [...availableParts].filter(id =>
           id === 'corner-marks' || id.startsWith('corner-mark') || id.startsWith('corner_mark') || id.startsWith('corner-badge'));
-        if (cornerParts.length > 1) {
-          boundRoles['corner-marks'] = cornerParts[0]!;
-          return { matte: { union: cornerParts.map(part => ({ part })) }, missing: [] };
+        const concreteCorners = cornerParts.filter(id => id !== 'corner-marks');
+        const effectiveCorners = concreteCorners.length > 0 ? concreteCorners : cornerParts;
+        if (effectiveCorners.length > 1) {
+          if (selection === 'one') {
+            ambiguousRoles.add('corner-marks');
+            return { matte: null, missing: optional ? [] : ['corner-marks'] };
+          }
+          boundRoles['corner-marks'] = effectiveCorners[0]!;
+          return { matte: { union: effectiveCorners.map(part => ({ part })) }, missing: [] };
         }
       }
       if (expr.role === 'margin-text') {
         const marginParts = [...availableParts].filter(id =>
           id === 'margin-text' || id.startsWith('margin-mark') || id === 'text:overlay');
-        if (marginParts.length > 1) {
-          boundRoles['margin-text'] = marginParts[0]!;
-          return { matte: { union: marginParts.map(part => ({ part })) }, missing: [] };
+        const concreteMargins = marginParts.filter(id => id !== 'margin-text');
+        const effectiveMargins = concreteMargins.length > 0 ? concreteMargins : marginParts;
+        if (effectiveMargins.length > 1) {
+          // Never widen a single picked margin caption into a union of all captions unless explicitly marked `selection: 'all'`.
+          if (selection !== 'all') {
+            ambiguousRoles.add('margin-text');
+            return { matte: null, missing: optional ? [] : ['margin-text'] };
+          }
+          boundRoles['margin-text'] = effectiveMargins[0]!;
+          return { matte: { union: effectiveMargins.map(part => ({ part })) }, missing: [] };
         }
       }
       const bound = resolveRole(expr.role, expr.role === 'capability-mask' ? expr.capabilityId : undefined);
@@ -1435,23 +1720,54 @@ export function compileRoleProgramToLayerProgram(
 
       if (roleLayer.kind === 'adjust') {
         let node = roleLayer.node;
-        if (roleLayer.toneSync && context.photoExposureLog2 !== undefined && context.photoExposureLog2 !== null) {
-          const targetExp = roleLayer.toneSync.mode === 'reference' && roleLayer.toneSync.referenceLuminance !== undefined
-            ? Math.log2(Math.max(0.001, roleLayer.toneSync.referenceLuminance))
-            : context.setSummary?.exposureLog2?.median ?? null;
-          if (targetExp !== null) {
-            const deltaEv = Math.max(
-              -roleLayer.toneSync.maxExposureEv,
-              Math.min(roleLayer.toneSync.maxExposureEv, targetExp - context.photoExposureLog2),
-            );
-            if (Math.abs(deltaEv) < 0.03 && optional) {
+        if (roleLayer.toneSync) {
+          const targetRole = primaryRoleFromMatteExpr(roleLayer.where) ?? 'subject';
+          const roleLinear = context.partLuminanceByRole?.[targetRole]
+            ?? context.partLuminanceByRole?.subject
+            ?? context.partLuminanceByRole?.['full-frame'];
+          const photoExpLog2 = roleLinear !== undefined && Number.isFinite(roleLinear) && roleLinear > 0
+            ? Math.log2(Math.max(0.001, roleLinear))
+            : context.photoExposureLog2 ?? null;
+          if (photoExpLog2 !== null) {
+            const targetExp = roleLayer.toneSync.mode === 'reference' && roleLayer.toneSync.referenceLuminance !== undefined
+              ? Math.log2(Math.max(0.001, roleLayer.toneSync.referenceLuminance))
+              : context.setSummary?.exposureLog2?.median ?? null;
+            if (targetExp !== null) {
+              const rawDeltaEv = targetExp - photoExpLog2;
+              const direction = roleLayer.toneSync.direction;
+              if (direction === 'brighten' && rawDeltaEv <= 0.05) {
+                // Photo is already at or brighter than Photo 1's achieved luminance; fall back to Plan instead of clipping or darkening.
+                incompatibleParameters.push(`${roleLayer.id}:tone-already-bright`);
+              } else if (direction === 'darken' && rawDeltaEv >= -0.05) {
+                incompatibleParameters.push(`${roleLayer.id}:tone-already-dark`);
+              }
+              const headroomEv = Math.log2(0.9) - photoExpLog2;
+              const maxAllowedEv = direction === 'brighten'
+                ? Math.min(roleLayer.toneSync.maxExposureEv, Math.max(0, headroomEv))
+                : roleLayer.toneSync.maxExposureEv;
+              const deltaEv = Math.max(
+                -roleLayer.toneSync.maxExposureEv,
+                Math.min(maxAllowedEv, rawDeltaEv),
+              );
+              if (Math.abs(deltaEv) < 0.03 && optional) {
+                skippedOptionalLayerIds.push(roleLayer.id);
+                continue;
+              }
+              node = node.type === 'brightness-contrast'
+                ? {
+                    ...node,
+                    params: { ...node.params, brightness: Math.round(Math.max(-1, Math.min(1, deltaEv / 1.5)) * 1000) / 1000 },
+                  }
+                : {
+                    ...node,
+                    params: { ...node.params, exposure: Math.round(deltaEv * 1000) / 1000 },
+                  };
+            } else if (optional) {
               skippedOptionalLayerIds.push(roleLayer.id);
               continue;
             }
-            node = {
-              ...node,
-              params: { ...node.params, exposure: Math.round(deltaEv * 1000) / 1000 },
-            };
+          } else if (roleLayer.toneSync.mode === 'reference' && !optional) {
+            incompatibleParameters.push(`${roleLayer.id}:tone-unmeasured`);
           } else if (optional) {
             skippedOptionalLayerIds.push(roleLayer.id);
             continue;
@@ -1470,6 +1786,21 @@ export function compileRoleProgramToLayerProgram(
           throw new Error('Local role-bound programs cannot compile generative sources.');
         }
         let source: Source = roleLayer.source;
+        if (roleLayer.colorTarget?.kind === 'scene-role' && roleLayer.colorTarget.role === 'backdrop') {
+          if (context.backdropRgb) {
+            const rgb: Rgb = [context.backdropRgb[0], context.backdropRgb[1], context.backdropRgb[2]];
+            if ('fill' in source) {
+              source = { fill: rgb };
+            } else if ('op' in source && (source.op === 'replace-background' || source.op === 'cutout-background')) {
+              const prevParams = source.params && typeof source.params === 'object' && !Array.isArray(source.params)
+                ? source.params as Record<string, unknown>
+                : {};
+              source = { op: source.op, params: { ...prevParams, red: rgb[0], green: rgb[1], blue: rgb[2] } };
+            }
+          } else {
+            incompatibleParameters.push(`${roleLayer.id}:backdrop-rgb-missing`);
+          }
+        }
         if (context.tier === 'browser-only' && sourcePrefersPairedWorker(source)) {
           const fallback = roleLayer.browserFallback ?? defaultBrowserFallbackFor(source);
           degradations.push({
@@ -1539,6 +1870,8 @@ export function compileRoleProgramToLayerProgram(
     boundRoles,
     skippedOptionalLayerIds,
     missingRequiredRoles: [...missingRequiredRoles],
+    ...(ambiguousRoles.size > 0 ? { ambiguousRoles: [...ambiguousRoles] } : {}),
+    ...(incompatibleParameters.length > 0 ? { incompatibleParameters } : {}),
     degradations,
     tokensUsed: 0,
     providerCalls: 0,

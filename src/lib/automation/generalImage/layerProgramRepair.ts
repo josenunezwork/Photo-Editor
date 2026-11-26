@@ -366,7 +366,7 @@ export const nextRepair: NextRepairFn = (program: LayerProgram, doubt: Doubt): R
       kind: 'host-step' as const,
       layerId: layer.id,
       action: 'touch-up-over' as const,
-      patch: Object.freeze({ over: layer.id, source: touchUpSource, detail: 'preserve-hf' as const }),
+      patch: Object.freeze({ over: layer.id, source: touchUpSource, detail: 'none' as const }),
       rung,
     });
   };
@@ -549,26 +549,37 @@ export function applyHostRepairStep(
     return Object.freeze({ ...program, reframe: snapped, attempts: Object.freeze([...program.attempts, attempt]) });
   }
 
-  const updateList = (layers: readonly Layer[], queries: NamedPartQuery[]): { layers: readonly Layer[]; sourceKind: string } | null => {
+  const updateList = (
+    layers: readonly Layer[],
+    queries: NamedPartQuery[],
+    intents: LayerIntent[],
+  ): { layers: readonly Layer[]; sourceKind: string } | null => {
     const idx = layers.findIndex(l => l.id === step.layerId);
     if (idx < 0) return null;
     const target = layers[idx]!;
     if (step.action === 'touch-up-over' && doubt.box !== null && target.kind === 'patch') {
-      const touchQueryId = `${target.id}_touchup_${program.attempts.length + 1}`;
+      const seq = program.attempts.length + 1;
+      const touchQueryId = `${target.id}_touchup_${seq}`;
+      const touchLayerId = `${target.id}_over_${seq}`;
       queries.push(Object.freeze({
         id: touchQueryId,
         query: Object.freeze({ kind: 'mark-stroke' as const, near: doubt.box }),
       }));
       const touchPatch = step.patch as Partial<Extract<Layer, { kind: 'patch' }>>;
       const touchLayer: Layer = Object.freeze({
-        id: `${target.id}_over_${program.attempts.length + 1}`,
+        id: touchLayerId,
         kind: 'patch' as const,
         where: Object.freeze({ part: touchQueryId }),
         ...(target.protect ? { protect: target.protect } : {}),
         over: target.id,
         source: touchPatch.source ?? Object.freeze({ fill: 'match-ring' as const }),
-        detail: touchPatch.detail ?? 'preserve-hf',
+        detail: touchPatch.detail ?? 'none',
       });
+      intents.push(Object.freeze({
+        id: `intent-${touchLayerId}`,
+        layerId: touchLayerId,
+        say: (doubt.note.trim() || `Touch up residual artifact on ${target.id}.`).slice(0, 240),
+      }));
       const nextLayers = [...layers.slice(0, idx + 1), touchLayer, ...layers.slice(idx + 1)];
       return { layers: Object.freeze(nextLayers), sourceKind: describeLayerSourceKind(touchLayer) };
     }
@@ -592,7 +603,8 @@ export function applyHostRepairStep(
   };
 
   const nextQueries = [...program.queries];
-  const preRes = updateList(program.pre, nextQueries);
+  const nextIntents = [...program.intent];
+  const preRes = updateList(program.pre, nextQueries, nextIntents);
   if (preRes) {
     const attempt: Attempt = Object.freeze({
       attemptId,
@@ -604,12 +616,13 @@ export function applyHostRepairStep(
     });
     return Object.freeze({
       ...program,
+      intent: Object.freeze(nextIntents),
       queries: Object.freeze(nextQueries),
       pre: preRes.layers,
       attempts: Object.freeze([...program.attempts, attempt]),
     });
   }
-  const postRes = updateList(program.post, nextQueries);
+  const postRes = updateList(program.post, nextQueries, nextIntents);
   if (postRes) {
     const attempt: Attempt = Object.freeze({
       attemptId,
@@ -621,6 +634,7 @@ export function applyHostRepairStep(
     });
     return Object.freeze({
       ...program,
+      intent: Object.freeze(nextIntents),
       queries: Object.freeze(nextQueries),
       post: postRes.layers,
       attempts: Object.freeze([...program.attempts, attempt]),
@@ -714,19 +728,32 @@ export function applyLayerProgramDiff(
   const mergedQueries = new Map<string, NamedPartQuery>(program.queries.map(q => [q.id, q]));
   for (const q of diff.queries) mergedQueries.set(q.id, q);
 
+  const nextPre = mergeLayerList(program.pre, diff.upsertPre);
+  const nextPost = mergeLayerList(program.post, diff.upsertPost);
+  const nextReframe = diff.keepReframe ? program.reframe : diff.reframe;
+  const survivingLayerIds = new Set([
+    ...nextPre.map(l => l.id),
+    ...nextPost.map(l => l.id),
+    ...(nextReframe ? ['reframe', '__reframe__'] : []),
+  ]);
+  const replacedIntentLayers = new Set(diff.intent.map(item => item.layerId));
   const mergedIntents = new Map<string, LayerIntent>(
-    program.intent.filter(item => !removed.has(item.layerId)).map(item => [item.id, item]),
+    program.intent
+      .filter(item => !removed.has(item.layerId) && survivingLayerIds.has(item.layerId) && !replacedIntentLayers.has(item.layerId))
+      .map(item => [item.id, item]),
   );
-  for (const item of diff.intent) mergedIntents.set(item.id, item);
+  for (const item of diff.intent) {
+    if (survivingLayerIds.has(item.layerId)) mergedIntents.set(item.id, item);
+  }
 
   return Object.freeze({
     ...program,
     steerEpoch: nextSteerEpoch,
     intent: Object.freeze([...mergedIntents.values()]),
     queries: Object.freeze([...mergedQueries.values()]),
-    pre: mergeLayerList(program.pre, diff.upsertPre),
-    reframe: diff.keepReframe ? program.reframe : diff.reframe,
-    post: mergeLayerList(program.post, diff.upsertPost),
+    pre: nextPre,
+    reframe: nextReframe,
+    post: nextPost,
   });
 }
 

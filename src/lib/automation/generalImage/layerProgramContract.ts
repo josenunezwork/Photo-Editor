@@ -1319,6 +1319,10 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
     if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
+    // Near-match startingProgram diffs must declare the current request's own intents rather than inheriting blank or stale ones.
+    if (context.mode === 'plan' && reply.intent.length === 0) return false;
+    const survivingIntents = baseProgram.intent.filter(item => !reply.removeLayerIds.includes(item.layerId) && allIds.has(item.layerId));
+    if (survivingIntents.length + reply.intent.length === 0) return false;
     return true;
   }
 
@@ -1684,7 +1688,7 @@ export function generalImageLayerProgramSchema(
         required: ['kind', 'intent', 'queries', 'removeLayerIds', 'upsertPre', 'reframe', 'keepReframe', 'upsertPost', 'summary'],
         properties: {
           kind: { type: 'string', enum: ['layer-program-diff'] },
-          intent: { type: 'array', maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
+          intent: { type: 'array', minItems: 1, maxItems: LIMIT.maxIntents, items: LAYER_INTENT_SCHEMA },
           queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
           removeLayerIds: { type: 'array', maxItems: LIMIT.maxPreLayers + LIMIT.maxPostLayers, items: { type: 'string' } },
           upsertPre: { type: 'array', maxItems: LIMIT.maxPreLayers, items: layerSchema },

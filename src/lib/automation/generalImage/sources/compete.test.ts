@@ -273,4 +273,85 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     });
     expect(allFail).toBeNull();
   });
+
+  it('varies layer detail in recolour competition so detail=none avoids preserve-hf specular speckle re-injection', async () => {
+    const width = 48;
+    const height = 48;
+    const baseData = new Uint8Array(width * height * 4);
+    const alpha = new Uint8Array(width * height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const o = (y * width + x) * 4;
+        const inSubject = x >= 8 && x < 40 && y >= 8 && y < 40;
+        if (inSubject) {
+          alpha[y * width + x] = 255;
+          // Macro shading preserved by recolorToTarget + bright 1px specular speckles that preserve-hf re-injects.
+          const macro = Math.round(((x - 8) / 32) * 32);
+          const isSpeckle = (x === 18 && y === 18) || (x === 24 && y === 24) || (x === 30 && y === 30);
+          baseData[o] = isSpeckle ? 252 : 112 + macro;
+          baseData[o + 1] = isSpeckle ? 244 : 112 + macro;
+          baseData[o + 2] = isSpeckle ? 216 : 112 + macro;
+          baseData[o + 3] = 255;
+        } else {
+          baseData[o] = 245;
+          baseData[o + 1] = 245;
+          baseData[o + 2] = 245;
+          baseData[o + 3] = 255;
+        }
+      }
+    }
+    const matte: ResolvedMatte = {
+      roi: { x: 0, y: 0, width, height },
+      alpha,
+      band: computeRing(alpha, width, height, 4),
+      reliable: true,
+    };
+    const recolorLayer: Extract<Layer, { kind: 'patch' }> = {
+      id: 'l-recolor-hf',
+      kind: 'patch',
+      where: { pick: 1 },
+      source: { op: 'recolor-surface', params: { red: 36, green: 58, blue: 98, protectHardware: true, unmixEdges: true, featherPx: 1 } },
+      detail: 'preserve-hf',
+    };
+    const proposals = proposeLayerCandidates(recolorLayer, { maxCandidates: 4 });
+    expect(proposals[0]?.detail).toBe('preserve-hf');
+    expect(proposals.some(p => p.detail === 'none')).toBe(true);
+
+    // Clean working-res navy patch (half of native 48x48 ROI) preserving macro shading without speckles.
+    const cleanNavySource: RunSourceFn = (_src, crop) => {
+      const pw = Math.max(1, Math.floor(crop.width / 2));
+      const ph = Math.max(1, Math.floor(crop.height / 2));
+      const out = new Uint8Array(pw * ph * 4);
+      for (let py = 0; py < ph; py += 1) {
+        for (let px = 0; px < pw; px += 1) {
+          const i = (py * pw + px) * 4;
+          const shade = Math.round((px / pw) * 18);
+          out[i] = 36 + shade;
+          out[i + 1] = 58 + shade;
+          out[i + 2] = 98 + shade;
+          out[i + 3] = 255;
+        }
+      }
+      return { width: pw, height: ph, roi: crop.roi, data: out };
+    };
+    const res = await runLayerCompetition({
+      layer: recolorLayer,
+      intent: 'Recolour the cover to slate navy.',
+      baseRaster: { width, height, data: baseData },
+      matte,
+      runSource: cleanNavySource,
+      proposals,
+      sharePreviews: false,
+    });
+    expect(res).not.toBeNull();
+    const hfCand = res!.candidates.find(c => c.proposal.detail === 'preserve-hf')!;
+    const noneCand = res!.candidates.find(c => c.proposal.detail === 'none')!;
+    // At a specular speckle pixel (18, 18), preserve-hf re-injects high-frequency brightness while detail=none stays cleanly navy.
+    const speckOff = (18 * width + 18) * 4;
+    const hfSum = hfCand.raster.data[speckOff]! + hfCand.raster.data[speckOff + 1]! + hfCand.raster.data[speckOff + 2]!;
+    const noneSum = noneCand.raster.data[speckOff]! + noneCand.raster.data[speckOff + 1]! + noneCand.raster.data[speckOff + 2]!;
+    expect(hfCand.raster.data[speckOff + 2]!).toBeGreaterThan(noneCand.raster.data[speckOff + 2]! + 8);
+    expect(hfSum).toBeGreaterThan(noneSum + 15);
+    expect(res!.winner.proposal.detail).toBe('none');
+  });
 });

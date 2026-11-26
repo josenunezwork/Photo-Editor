@@ -770,6 +770,9 @@ const CONTACT_TILE_MAX_EDGE = 384;
 const CONTACT_BORDER_PX = 8;
 const CONTACT_BADGE_PAD = 4;
 
+/** Maximum native 1:1 edge of a 3×2 candidate contact sheet (shared by sheet builder, client, and worker protocol). */
+export const CANDIDATE_CONTACT_SHEET_MAX_EDGE = 3 * CONTACT_TILE_MAX_EDGE + 4 * CONTACT_BORDER_PX;
+
 // Minimal 5x7 uppercase glyphs for tile badges (`BEFORE`, `A`, `B`, `C`, `D`).
 const SHEET_GLYPHS: Readonly<Record<string, readonly string[]>> = {
   A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],

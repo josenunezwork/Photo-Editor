@@ -60,7 +60,7 @@ export function projectRememberedLayerProgram(program: LayerProgram, taskId: str
     intent: program.intent.map((intent, index) => ({
       id: `remembered-intent-${index + 1}`,
       layerId: layerIds.get(intent.layerId) ?? 'reframe',
-      say: COPY.rememberedStep(index + 1),
+      say: intent.say.trim() || goal.trim() || COPY.rememberedStep(index + 1),
     })),
     attempts: [],
   });

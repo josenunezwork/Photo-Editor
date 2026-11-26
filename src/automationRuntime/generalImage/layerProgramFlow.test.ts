@@ -3,6 +3,7 @@ import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerP
 import type {
   CandidateRankInput,
   Doubt,
+  LayerProgram,
   PartAtlas,
   Raster,
   RgbCrop,
@@ -856,5 +857,196 @@ describe('runLayerProgramFlow', () => {
     expect(fellBack.status).toBe('completed');
     expect(onFallback2).toHaveBeenCalledOnce();
     expect(propose2).toHaveBeenCalledOnce();
+  });
+
+  it('competes post layers, keeps ranking active on openProgram memory candidates, and retains rankDecision.defectBox', async () => {
+    // Periodic striped raster with a red mark in the post layer so match-ring and donor produce distinct outputs.
+    const width = 96;
+    const height = 80;
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      const v = (y % 8) < 4 ? 190 : 90;
+      for (let x = 0; x < width; x += 1) {
+        const o = (y * width + x) * 4;
+        data[o] = v;
+        data[o + 1] = v;
+        data[o + 2] = v;
+        data[o + 3] = 255;
+      }
+    }
+    const marked = paintBox({ width, height, data }, 40, 32, 50, 42, 220, 26, 28);
+    const atlas = makeAtlas(width, height, { badge: makeBoxMask(width, height, 40, 32, 50, 42) }, { 2: makeBoxMask(width, height, 40, 32, 50, 42) });
+    const rankSpy = vi.fn(async () => ({
+      winner: 'B' as const,
+      ranking: ['B' as const, 'A' as const],
+      reason: 'Donor keeps stripes intact; minor edge speck remains.',
+      defectBox: { left: 3750, top: 3500, right: 5833, bottom: 6000 },
+    }));
+    const onFallback = vi.fn();
+    const openProgram: LayerProgram = {
+      programId: 'prog-open-post-compete',
+      sourceSha256: '1'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-post', say: 'Remove the red mark on the stripes.', layerId: 'l-post-mark' }],
+      queries: [],
+      pre: [],
+      reframe: null,
+      post: [{ id: 'l-post-mark', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      attempts: [],
+    };
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-open-post-compete',
+      sourceSha256: '1'.repeat(64),
+      workingSource: marked,
+      scene: { ...baseScene, working: { width, height }, native: { width, height }, inpaintDonorAvailable: true },
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      openProgram,
+      onOpenProgramFallback: onFallback,
+      rankLayerCandidates: rankSpy,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async () => { throw new Error('Should not call planner for openProgram.'); },
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    // Ranking ran on the post layer EVEN THOUGH openProgram was active!
+    expect(rankSpy).toHaveBeenCalledTimes(1);
+    expect(outcome.program.post[0]?.kind === 'patch' && outcome.program.post[0].source).toEqual({ inpaint: 'donor' });
+    // rankDecision.defectBox was retained onto the verdict doubts and recorded failure on openProgram.
+    expect(outcome.verdict.doubts.some(d => d.layerId === 'l-post-mark' && d.box?.left === 3750)).toBe(true);
+    expect(onFallback).toHaveBeenCalledTimes(1);
+  });
+
+  it('escalates past a skipped mark-stroke touch-up on soft seams without re-reviewing cached identical pixels', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 40, 40, 56, 56, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 40, 40, 56, 56) }, { 2: makeBoxMask(64, 64, 40, 40, 56, 56) });
+    const existingProgram: LayerProgram = {
+      programId: 'prog-touchup-skip',
+      sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' }],
+      queries: [],
+      pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+    const softSeamDoubt: Doubt = {
+      layerId: 'l-badge',
+      primitive: 'seam',
+      about: 'what',
+      box: { left: 6000, top: 6000, right: 8800, bottom: 8800 },
+      from: 'review',
+      gating: true,
+      note: 'Soft ghost seam remains along the edge.',
+    };
+    const reviewSpy = vi.fn(async () => ({ state: 'clean' as const, doubts: [] }));
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-touchup-skip',
+      sourceSha256: 'a'.repeat(64),
+      workingSource: source,
+      scene: { ...baseScene, inpaintDonorAvailable: true },
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      existingProgram,
+      forcedRepairDoubt: softSeamDoubt,
+      steerEpoch: 1,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      // Simulate mark-stroke returning 'missing' on a soft seam.
+      groundQuery: async entry => ({
+        kind: 'missing',
+        id: entry.id,
+        query: entry.query,
+        noun: entry.id,
+        reason: 'No high-contrast stroke on soft seam.',
+      }),
+      review: reviewSpy,
+      propose: async () => ({ kind: 'layer-program-cannot-meet', layerId: 'l-badge', reason: 'stop', deliverBestDraft: true, summary: 'stop' }),
+    });
+    expect(outcome.status).toBe('completed');
+    if (outcome.status !== 'completed') return;
+    // Touch-up rung was marked refused without wasting a review on unchanged pixels, and repair escalated to donor inpaint!
+    expect(outcome.program.attempts.some(a => a.rung === 'host:touch-up-over' && a.outcome === 'refused')).toBe(true);
+    expect(outcome.program.pre[0]?.kind === 'patch' && outcome.program.pre[0].source).toEqual({ inpaint: 'donor' });
+    expect(reviewSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls onStartingProgramFailed and falls back to fresh Plan when a near-match diff fails admission', async () => {
+    const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 40, 40, 56, 56, 200, 40, 40);
+    const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 40, 40, 56, 56) }, { 2: makeBoxMask(64, 64, 40, 40, 56, 56) });
+    const startingProgram: LayerProgram = {
+      programId: 'prog-near-start',
+      sourceSha256: 'a'.repeat(64),
+      steerEpoch: 0,
+      intent: [{ id: 'i-s', say: 'Remove old badge.', layerId: 'remembered-layer-1' }],
+      queries: [],
+      pre: [{ id: 'remembered-layer-1', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null,
+      post: [],
+      attempts: [],
+    };
+    const onStartingFailed = vi.fn();
+    const proposeSpy = vi.fn(async ctx => {
+      if (ctx.startingProgram) {
+        // Invalid diff with empty intent -> rejected by generalImageLayerProgramReplyAllowed!
+        return {
+          kind: 'layer-program-diff' as const,
+          intent: [],
+          queries: [],
+          removeLayerIds: [],
+          upsertPre: [],
+          reframe: null,
+          keepReframe: true,
+          upsertPost: [],
+          summary: 'Empty intent diff.',
+        };
+      }
+      return {
+        kind: 'layer-program-plan' as const,
+        intent: [{ id: 'i-fresh', say: 'Remove the badge cleanly.', layerId: 'l-fresh' }],
+        queries: [],
+        pre: [{ id: 'l-fresh', kind: 'patch' as const, where: { pick: 2 }, source: { fill: 'match-ring' as const }, detail: 'none' as const }],
+        reframe: null,
+        post: [],
+        summary: 'Fresh plan.',
+      };
+    });
+    const outcome = await runLayerProgramFlow({
+      programId: 'prog-near-fallback',
+      sourceSha256: 'a'.repeat(64),
+      workingSource: source,
+      scene: baseScene,
+      atlas,
+      pace: 'until-accepted',
+      sharePreviews: true,
+      imageServicesAllowed: false,
+      startingProgram,
+      onStartingProgramFailed: onStartingFailed,
+      steerEpoch: 0,
+      isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal,
+      resolveMatte,
+      runSource,
+      groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }),
+      propose: proposeSpy,
+    });
+    expect(outcome.status).toBe('completed');
+    expect(onStartingFailed).toHaveBeenCalledTimes(1);
+    expect(proposeSpy).toHaveBeenCalledTimes(2);
+    expect(outcome.status === 'completed' && outcome.program.pre[0]?.id).toBe('l-fresh');
   });
 });

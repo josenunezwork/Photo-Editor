@@ -81,7 +81,7 @@ export type RoleProgramRuntimeTier = 'browser-only' | 'paired-worker';
 
 /** Symbolic role reference resolved against a photo's PartAtlas during zero-token compilation. */
 export type RoleRef =
-  | Readonly<{ role: Exclude<RoleName, 'capability-mask'> }>
+  | Readonly<{ role: Exclude<RoleName, 'capability-mask'>; selection?: 'one' | 'all' }>
   | Readonly<{ role: 'capability-mask'; capabilityId: string }>
   | Readonly<{ part: PartId }>;
 
@@ -95,14 +95,21 @@ export type RoleMatteExpr =
   | Readonly<{ holesOf: RoleMatteExpr }>
   | Readonly<{ not: RoleMatteExpr }>;
 
-/** Optional dynamic binding to set-summary tone targets for an adjustment layer. */
+/** Optional dynamic binding to set-summary or scene-relative tone targets for an adjustment layer. */
 export interface RoleToneSyncBinding {
   readonly mode: 'set-median' | 'reference';
   readonly maxExposureEv: number;
   readonly matchWhiteBalance: boolean;
   readonly referenceLuminance?: number;
   readonly referenceLinearRgb?: readonly [number, number, number] | null;
+  /** Direction of the qualitative request so a scene-normalised adjustment never contradicts intent. */
+  readonly direction?: 'brighten' | 'darken' | 'neutral';
 }
+
+/** Colour binding stored in a reusable patch layer: either explicitly named by the person or resolved from the photo's scene role. */
+export type RoleColorTarget =
+  | Readonly<{ kind: 'explicit'; rgb: Rgb }>
+  | Readonly<{ kind: 'scene-role'; role: 'backdrop' | 'surround' }>;
 
 /** Single layer inside a reusable role-bound program template. */
 export type RoleLayer =
@@ -125,6 +132,7 @@ export type RoleLayer =
       over?: string;
       source: Source;
       detail: DetailTransferMode;
+      colorTarget?: RoleColorTarget;
       /** Optional browser-only fallback when `source` prefers a paired local worker. */
       browserFallback?: Source;
       optional?: boolean;
@@ -261,6 +269,8 @@ export interface ProgramMemoryEntry {
   readonly roleProgram: RoleProgram;
   readonly sceneSignature: ProgramSceneSignature;
   readonly goalShape: ProgramGoalShape;
+  /** Salted hashes of distinct photos where this entry earned a clean Keep (never raw sourceSha256). */
+  readonly qualifiedPhotoHashes?: readonly string[];
   readonly keepCount: number;
   readonly successCount: number;
   readonly failureCount: number;
@@ -304,6 +314,8 @@ export interface RoleProgramCompileResult {
   readonly boundRoles: Readonly<Record<string, PartId>>;
   readonly skippedOptionalLayerIds: readonly string[];
   readonly missingRequiredRoles: readonly RoleName[];
+  readonly ambiguousRoles?: readonly RoleName[];
+  readonly incompatibleParameters?: readonly string[];
   readonly degradations: readonly RoleProgramDegradation[];
   readonly tokensUsed: 0;
   readonly providerCalls: 0;
