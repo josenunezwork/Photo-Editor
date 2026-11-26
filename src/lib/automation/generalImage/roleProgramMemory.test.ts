@@ -286,6 +286,46 @@ describe('roleProgramMemory', () => {
     expect(nearRetrieval.nearMatches[0]?.entry.entryId).toBe(admitted.entry.entryId);
   });
 
+  it('drops exact reuse for a changed adjustment amount or a mismatched square frame', async () => {
+    const store = createProgramMemoryStore();
+    const scene = makeProductScene();
+    const program = makeKeptCleanupAndFrameProgram();
+    const evidence = { scene, keptByPerson: true, measuredChecksPassed: true, outsideMatteMaxDelta: 0 };
+    const toneGoal = 'Brighten the product by 0.25 EV.';
+    const tone = await store.admitKeptProgram({
+      ...evidence,
+      goal: toneGoal,
+      program: {
+        ...program,
+        intent: [{ id: 'tone-intent', layerId: 'tone', say: toneGoal }],
+        pre: [{ id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: 0.25 } } }],
+        reframe: null,
+      },
+    });
+    const inputs = {
+      sceneSignature: extractSceneSignature(scene),
+      atlas: makeProductAtlas(),
+      tier: 'paired-worker' as const,
+      sourceSha256: '7'.repeat(64),
+    };
+    expect(tone.status).toBe('admitted');
+    expect(store.retrieve({ ...inputs, goal: toneGoal }).exactMatch).not.toBeNull();
+    expect(store.retrieve({ ...inputs, goal: 'Brighten the product by 2 EV.' }).exactMatch).toBeNull();
+
+    if (program.reframe?.kind !== 'frame') throw new Error('The fixture requires a frame.');
+    const requestedSquare = 'Frame the product as a square.';
+    const rectangle = await store.admitKeptProgram({
+      ...evidence,
+      goal: requestedSquare,
+      program: {
+        ...program, pre: [], intent: [],
+        reframe: { ...program.reframe, width: 1400, square: false },
+      },
+    });
+    expect(rectangle.status).toBe('admitted');
+    expect(store.retrieve({ ...inputs, goal: requestedSquare }).exactMatch).toBeNull();
+  });
+
   it('retires entries after repeated failures and restores them only on a fresh verified Keep', async () => {
     const store = createProgramMemoryStore();
     const scene = makeProductScene();

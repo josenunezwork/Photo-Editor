@@ -98,7 +98,7 @@ import { parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automa
 import { parseGeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
 import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/methodTypes';
 import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram } from '@/lib/automation/generalImage/roleProgram';
-import { createProgramMemoryStore, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
+import { createProgramMemoryStore, extractGoalShapeFromRequest, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
 import { renderNumberedPartsOverlayPreview } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -108,7 +108,7 @@ import type { GeneralImageTaskLifecycle, ProgramMemoryDraft } from './generalIma
 import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
-import type { RetrievedProgramMatch } from '@/lib/automation/generalImage/roleProgramTypes';
+import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Task ports and scene preparation — Capture the source, ground its parts, and retrieve a remembered program.
@@ -187,20 +187,6 @@ function programUsesGenerativeSource(program: LayerProgram): boolean {
     if (layer.kind === 'patch' && 'generative' in layer.source) return true;
   }
   return false;
-}
-
-function bindRetrievedProgram(match: RetrievedProgramMatch, taskId: string): LayerProgram {
-  const { program } = match.compiled;
-  if (match.entry.sourceKind !== 'kept-program') return program;
-  // Reuse grounded steps while keeping the past request wording on the device.
-  return Object.freeze({
-    ...program,
-    programId: `remembered-${taskId}`,
-    intent: Object.freeze(program.intent.map((intent, index) => Object.freeze({
-      ...intent,
-      say: LAYER_PROGRAM_COPY.rememberedStep(index + 1),
-    }))),
-  });
 }
 
 export function createGeneralImageProgramTask<RequestToken>(
@@ -494,6 +480,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         let openProgramEntryId: string | null = null;
         let startingProgram: LayerProgram | null = null;
         let startingProgramInfo: LayerProgramStartingProgramInfo | null = null;
+        const goal = ports.view().goal;
         const hasV6Selected = rankedQualifiedMethods.some(m => m.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6);
         if (options.programMemory || hasV6Selected) {
           const retrievalStore = createProgramMemoryStore(options.programMemory?.snapshot());
@@ -510,13 +497,19 @@ export function createGeneralImageProgramTask<RequestToken>(
             hasReferenceAsset: Boolean(reference),
           });
           const retrieval = retrievalStore.retrieve({
-            goal: ports.view().goal,
+            goal,
             sceneSignature,
             atlas,
             tier: memoryTier,
             sourceSha256,
             steerEpoch: 0,
           });
+          const methodWasSelected = (entry: NonNullable<typeof retrieval.exactMatch>['entry']) =>
+            entry.sourceKind === 'catalogue-method' && rankedQualifiedMethods.some(method =>
+              method.methodId === entry.methodId && method.contentDigest === entry.roleProgram.sourceMethodDigest);
+          const bindRetrievedProgram = (match: NonNullable<typeof retrieval.exactMatch>) => methodWasSelected(match.entry)
+            ? match.compiled.program
+            : projectRememberedLayerProgram(match.compiled.program, taskId!, goal);
           const exact = retrieval.exactMatch;
           const exactMissingAsset = Boolean(
             exact?.entry.roleProgram.replacementAsset
@@ -524,13 +517,14 @@ export function createGeneralImageProgramTask<RequestToken>(
             && !reference,
           );
           if (exact && personProtectionResolvable && !exactMissingAsset) {
-            compiledOpenProgram = bindRetrievedProgram(exact, taskId!);
-            openProgramEntryId = options.programMemory?.get(exact.entry.entryId) ? exact.entry.entryId : null;
+            compiledOpenProgram = bindRetrievedProgram(exact);
+            if (compiledOpenProgram && options.programMemory?.get(exact.entry.entryId)) openProgramEntryId = exact.entry.entryId;
           }
-          const near = retrieval.nearMatches[0] ?? (!compiledOpenProgram && exact && !exactMissingAsset ? exact : null);
-          if (near) {
-            const remembered = near.entry.sourceKind === 'kept-program';
-            startingProgram = bindRetrievedProgram(near, taskId!);
+          const nearMatches = [...retrieval.nearMatches, ...(!compiledOpenProgram && exact && !exactMissingAsset ? [exact] : [])];
+          for (const near of nearMatches) {
+            startingProgram = bindRetrievedProgram(near);
+            if (!startingProgram) continue;
+            const remembered = !methodWasSelected(near.entry);
             startingProgramInfo = Object.freeze({
               templateId: remembered ? 'remembered-edit' : near.entry.roleProgram.templateId,
               name: remembered ? LAYER_PROGRAM_COPY.rememberedEdit : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
@@ -540,15 +534,18 @@ export function createGeneralImageProgramTask<RequestToken>(
               matchScore: Math.round(near.score * 1000) / 1000,
               matchedRoles: Object.freeze([...near.matchedRoles]),
             });
+            break;
           }
         }
         // Direct fallback for an explicitly user-selected v6 method when the request text omits method keywords.
         const topMethod = rankedQualifiedMethods[0];
         if (
           !compiledOpenProgram
+          && !startingProgram
           && topMethod
           && topMethod.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6
           && personProtectionResolvable
+          && extractGoalShapeFromRequest(goal).actions.length === 0
         ) {
           try {
             const roleProgram = compileMethodV6ToRoleProgram(topMethod.definition, {

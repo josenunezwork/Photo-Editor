@@ -1,4 +1,5 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import { mapMattePartRefs } from './matteExpr';
 import type { LayerProgramPointCandidate } from './layerProgramContract';
 import type {
   Doubt,
@@ -139,16 +140,8 @@ export function applyPointDisambiguation(
   near: NormRect | null,
 ): LayerProgram {
   if (selectedPick !== null) {
-    const rewriteExpr = (expr: MatteExpr): MatteExpr => {
-      if ('pick' in expr) return expr;
-      if ('part' in expr) return expr.part === queryId ? Object.freeze({ pick: selectedPick }) : expr;
-      if ('union' in expr) return Object.freeze({ union: Object.freeze(expr.union.map(rewriteExpr)) });
-      if ('intersect' in expr) return Object.freeze({ intersect: Object.freeze(expr.intersect.map(rewriteExpr)) });
-      if ('minus' in expr) return Object.freeze({ minus: Object.freeze([rewriteExpr(expr.minus[0]), rewriteExpr(expr.minus[1])] as const) });
-      if ('ring' in expr) return Object.freeze({ ring: rewriteExpr(expr.ring), px: expr.px });
-      if ('holesOf' in expr) return Object.freeze({ holesOf: rewriteExpr(expr.holesOf) });
-      return Object.freeze({ not: rewriteExpr(expr.not) });
-    };
+    const rewriteExpr = (expr: MatteExpr): MatteExpr => mapMattePartRefs(expr, ref =>
+      'part' in ref && ref.part === queryId ? Object.freeze({ pick: selectedPick }) : ref);
     const rewriteLayer = (layer: Layer): Layer => Object.freeze({
       ...layer,
       where: rewriteExpr(layer.where),

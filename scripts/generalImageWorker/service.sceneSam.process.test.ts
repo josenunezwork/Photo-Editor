@@ -504,6 +504,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
           sawStartingProgramOnPlan = true;
           expect(req.layerProgram.startingProgramInfo?.templateId).toBe('remembered-edit');
           expect(JSON.stringify(req.layerProgram.startingProgram)).not.toContain('Remove the corner badge.');
+          expect(JSON.stringify(req.layerProgram.startingProgram)).not.toContain('l-badge');
           return generalImageTestTurn(req, {
             kind: 'layer-program-diff',
             intent: [{ id: 'i-frame-240', say: 'Frame to 240x240 square.', layerId: 'reframe' }],

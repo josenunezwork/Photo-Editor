@@ -31,6 +31,17 @@ export const MATTE_EXPR_LIMITS = /*#__PURE__*/ Object.freeze({
 
 const PART_ID_RE = /^[a-z0-9][a-z0-9:_-]{0,63}$/u;
 
+export function mapMattePartRefs(expr: MatteExpr, map: (ref: PartRef) => PartRef): MatteExpr {
+  const visit = (child: MatteExpr) => mapMattePartRefs(child, map);
+  if ('pick' in expr || 'part' in expr) return map(expr);
+  if ('union' in expr) return Object.freeze({ union: Object.freeze(expr.union.map(visit)) });
+  if ('intersect' in expr) return Object.freeze({ intersect: Object.freeze(expr.intersect.map(visit)) });
+  if ('minus' in expr) return Object.freeze({ minus: Object.freeze([visit(expr.minus[0]), visit(expr.minus[1])] as const) });
+  if ('ring' in expr) return Object.freeze({ ring: visit(expr.ring), px: expr.px });
+  if ('holesOf' in expr) return Object.freeze({ holesOf: visit(expr.holesOf) });
+  return Object.freeze({ not: visit(expr.not) });
+}
+
 interface EvaluatedMask {
   readonly alpha: Uint8Array;
   readonly reliable: boolean;

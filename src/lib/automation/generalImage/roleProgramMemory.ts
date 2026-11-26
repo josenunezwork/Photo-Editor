@@ -646,13 +646,25 @@ function requiredRolesForProgram(program: RoleProgram): readonly RoleName[] {
   return sortUnique(required);
 }
 
+function comparableRequest(goal: string): string {
+  // Keep amounts, qualifiers, and negation. The structural goal shape alone cannot prove their equivalence.
+  return goal.normalize('NFKC').toLowerCase()
+    .replace(/\b(?:make|replace)\s+(?:the\s+)?(?:background|backdrop)(?:\s+with)?\b/gu, ' background')
+    .replace(/\b(?:the|and)\b/gu, ' ')
+    .replace(/(\d)\s*[×x]\s*(?=\d)/gu, '$1x')
+    .replace(/[,!;?]|\.(?!\d)/gu, ' ')
+    .trim().replace(/\s+/gu, ' ');
+}
+
 function isExactMatch(
   entry: ProgramMemoryEntry,
+  goal: string,
   requestGoal: ProgramGoalShape,
   sceneSignature: ProgramSceneSignature,
   missingRequiredRoles: readonly RoleName[],
 ): boolean {
   if (missingRequiredRoles.length > 0) return false;
+  if (comparableRequest(goal) !== comparableRequest(entry.roleProgram.description)) return false;
   if (!backdropsCompatible(entry.sceneSignature.backdrop, sceneSignature.backdrop)) return false;
   if (entry.sceneSignature.hasReferenceAsset && !sceneSignature.hasReferenceAsset) return false;
   if (requestGoal.actions.length === 0 || entry.goalShape.actions.length === 0) return false;
@@ -676,6 +688,7 @@ function isExactMatch(
   if (requestGoal.reframeKind !== entry.goalShape.reframeKind) return false;
 
   if (requestGoal.reframeKind === 'frame') {
+    if (/\bsquare\b/iu.test(goal) && entry.goalShape.frameSize?.square !== true) return false;
     if (requestGoal.frameSize !== null) {
       const es = entry.goalShape.frameSize;
       if (!es || es.width !== requestGoal.frameSize.width || es.height !== requestGoal.frameSize.height) return false;
@@ -1154,7 +1167,7 @@ export function createProgramMemoryStore(
         const requiredPresentInScene = requiredRoles.every(r => sceneRoleSet.has(r) || r === 'full-frame');
         if (
           requiredPresentInScene
-          && isExactMatch(entry, requestGoal, input.sceneSignature, compiled.missingRequiredRoles)
+          && isExactMatch(entry, input.goal, requestGoal, input.sceneSignature, compiled.missingRequiredRoles)
         ) {
           scoredExact.push(Object.freeze({
             entry,

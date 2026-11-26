@@ -67,13 +67,6 @@ import {
 
 // ── 1. Parsing and identity ───────────────────────────────────────────
 const ROLE_NAME_SET = new Set<string>(ROLE_NAMES);
-const LEGACY_READ_ONLY_METHOD_SCHEMAS = new Set<string>([
-  GENERAL_IMAGE_METHOD_SCHEMA,
-  GENERAL_IMAGE_METHOD_SCHEMA_V2,
-  GENERAL_IMAGE_METHOD_SCHEMA_V3,
-  GENERAL_IMAGE_METHOD_SCHEMA_V4,
-  GENERAL_IMAGE_METHOD_SCHEMA_V5,
-]);
 
 const ROLE_JSON_BUDGET = {
   maxDepth: 20,
@@ -101,7 +94,12 @@ const validRgb = (value: unknown): value is Rgb =>
 
 /** Returns true for legacy v1..v5 method schemas that remain strictly read-only. */
 export function isLegacyReadOnlyMethodSchema(schema: unknown): boolean {
-  return typeof schema === 'string' && LEGACY_READ_ONLY_METHOD_SCHEMAS.has(schema);
+  // The image task and project method chunks can be entered in either order, so read these bindings at invocation.
+  return schema === GENERAL_IMAGE_METHOD_SCHEMA
+    || schema === GENERAL_IMAGE_METHOD_SCHEMA_V2
+    || schema === GENERAL_IMAGE_METHOD_SCHEMA_V3
+    || schema === GENERAL_IMAGE_METHOD_SCHEMA_V4
+    || schema === GENERAL_IMAGE_METHOD_SCHEMA_V5;
 }
 
 /**
