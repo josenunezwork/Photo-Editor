@@ -112,6 +112,10 @@ vi.mock('@/automationRuntime/generalImage/generalImageTaskController', () => ({
       getSnapshot: () => ({
         phase: 'ready', modelCalls: 0, selectedCandidateId: source ? 'draft' : null,
         candidates: source ? [{ id: 'draft', pixels: source, hardChecks: 'passed', review: 'accepted' }] : [],
+        delivery: source ? {
+          candidateId: 'draft', basis: 'accepted', source: 'controller', stopReason: null, rank: [],
+          gate: { pass: true, failures: [], measured: [] },
+        } : null,
       }),
     };
   },

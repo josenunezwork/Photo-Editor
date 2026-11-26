@@ -861,7 +861,7 @@ describe('worker HTTP LayerProgram contract', () => {
     expect(errBody.reason).toBe('invalid-proposal');
   });
 
-  it('reviews an Ask engine plan and applies the mapped $0 protect-ring repair', async () => {
+  it('keeps a calibrated Ask finding when the mapped $0 protect-ring repair leaves the same pixels', async () => {
     const width = 200;
     const height = 200;
     const photo = new Uint8Array(width * height * 4);
@@ -946,12 +946,11 @@ describe('worker HTTP LayerProgram contract', () => {
         });
       }
       return generalImageTestTurn(turn, {
-        kind: 'layer-program-repair',
-        targetLayerId: 'remove-sticker',
-        queries: [],
-        replacementLayers: [],
-        reframe: null,
-        summary: 'No replacement needed.',
+        kind: 'layer-program-cannot-meet',
+        layerId: 'remove-sticker',
+        reason: 'The rim could not be repaired locally.',
+        deliverBestDraft: true,
+        summary: 'The rim remains visible.',
       });
     }, { imageEdit, status: async () => candidateFixtureStatus });
 
@@ -969,13 +968,13 @@ describe('worker HTTP LayerProgram contract', () => {
         maxModelCostMicros: 400_000,
       });
       const snap = controller.getSnapshot();
-      expect(snap.phase, snap.summary || snap.error || '').toBe('ready');
+      expect(snap.phase, snap.summary || snap.error || '').toBe('partial');
       expect(snap.imageCostMicros).toBe(0);
       expect(imageEdit).not.toHaveBeenCalled();
-      expect(reviewCount).toBe(2);
+      expect(reviewCount).toBe(1);
       const turns = propose.mock.calls.map(([req]) => req);
       expect(turns.filter(req => req.layerProgram?.mode === 'plan')).toHaveLength(1);
-      expect(turns.filter(req => req.layerProgram?.mode === 'repair')).toHaveLength(0);
+      expect(turns.filter(req => req.layerProgram?.mode === 'repair')).toHaveLength(1);
       const reviews = turns.filter(req => req.layerProgram?.mode === 'review' && !req.layerProgram.review?.candidateLabels);
       expect(reviews[0]?.layerProgram?.review?.instructions.length).toBeGreaterThan(4_000);
       expect(reviews[0]?.layerProgram?.review?.instructions).toContain('Open checks:');
@@ -984,9 +983,11 @@ describe('worker HTTP LayerProgram contract', () => {
       expect(snap.layerProgram?.attempts).toEqual(expect.arrayContaining([
         expect.objectContaining({ layerId: 'remove-sticker', rung: 'host:adjust-matte:protect-ring', costMicros: 0 }),
       ]));
-      expect(snap.layerProgramVerdict).toEqual({ state: 'clean', doubts: [] });
+      expect(snap.layerProgramVerdict).toMatchObject({ state: 'partial', doubts: [
+        expect.objectContaining({ layerId: 'remove-sticker', primitive: 'protected-detail', gating: true }),
+      ] });
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
-      expect((await controller.keep()).status).toBe('published');
+      expect((await controller.keep('human')).status).toBe('published');
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     } finally {
       controller.dispose();

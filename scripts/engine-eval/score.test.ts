@@ -20,7 +20,7 @@ import {
   artifactRootFor, assertPrivateEvalLedger, installPrivateEvalDocker, prepareEvalArtifactRoots, preparePrivateEvalScratch,
 } from './splitArtifacts';
 import { isFreshHoldout } from './taskSets';
-import { loadEvalTaskSelection } from './tasks';
+import { loadEvalTaskSelection, parseEvalTaskSets } from './tasks';
 
 it('requires complete cohorts, a known provider recipe and a declared score budget', () => {
   const args = ['--score', '--out', '/tmp/score', '--budget-micros', '8000000', '--docker-image', 'worker:local'];
@@ -444,7 +444,7 @@ it('supports informational --frontier-lite under protocol 5-neon and rejects inv
 });
 
 it('dispatches only the declared first development frontier repeats', async () => {
-  const { tasks } = await loadEvalTaskSelection('scripts/engine-eval/tasks.json', ['all'], 'dev');
+  const { tasks } = await loadEvalTaskSelection('scripts/engine-eval/tasks.json', parseEvalTaskSets(['all']), 'dev');
   const items = planEvalQueueItems(tasks, {
     only: ['H09', 'T2-composite', 'T11-recolor-92'], runTag: null, runTags: null, repeats: 3,
     repeatOnly: null, repeatTag: 'r2',
