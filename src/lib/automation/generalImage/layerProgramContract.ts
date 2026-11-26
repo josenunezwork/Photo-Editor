@@ -839,7 +839,7 @@ export function describeLayerProgramRejection(program: LayerProgram): string {
   if (!parseAttempts(program.attempts)) return 'Invalid repair attempt list.';
   for (const section of ['pre', 'post'] as const) {
     if (program[section].length > (section === 'pre' ? LIMIT.maxPreLayers : LIMIT.maxPostLayers)) {
-      return `Too many ${section} layers.`;
+      return `${section} exceeds the layer limit.`;
     }
     for (const [index, layer] of program[section].entries()) {
       for (const field of ['where', 'protect'] as const) {
