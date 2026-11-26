@@ -17,6 +17,7 @@ import {
 import {
   applyHostRepairStep,
   applyLayerProgramDiff,
+  describeConcreteFixForDoubt,
   describeLayerSourceKind,
   nextRepair as defaultNextRepair,
   partitionProgramAroundLayer,
@@ -25,6 +26,9 @@ import {
   tryParametricFollowupDiff,
 } from '@/lib/automation/generalImage/layerProgramRepair';
 import {
+  computeLayerHash,
+  computeMatteDigest,
+  computeRasterDigest,
   createLayerRenderCache,
   executeLayerProgram,
   LayerSourceRefusedError,
@@ -37,9 +41,18 @@ import {
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
-import { runSource as defaultRunSource, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
+import {
+  classifyCompetitionKind,
+  isCompetitionEnabledForKind,
+  proposeLayerCandidates,
+  runLayerCompetition,
+  runSource as defaultRunSource,
+  SourceUnavailableError,
+  type LayerCompetitionConfig,
+} from '@/lib/automation/generalImage/sources';
 import type {
   Attempt,
+  CandidateRankerFn,
   DeriveChecksFn,
   Doubt,
   LayerProgram,
@@ -60,6 +73,7 @@ import {
   type ProgramMeasuredLayerInput,
 } from '@/lib/automation/generalImage/measuredVerification';
 import {
+  attachConcreteFixesToVerdict,
   shouldSkipReview,
   synthesizeVerdict,
   verdictToExternalOutcome,
@@ -150,6 +164,10 @@ export interface LayerProgramFlowInput {
   readonly runSource?: RunSourceFn;
   readonly groundQuery: PartQueryResolver;
   readonly review: ReviewDraftFn;
+  /** Optional single-call contact-sheet ranker for per-layer on-device candidate competition. */
+  readonly rankLayerCandidates?: CandidateRankerFn;
+  /** Optional calibration/enablement overrides for per-layer candidate competition. */
+  readonly competitionConfig?: LayerCompetitionConfig;
   readonly deriveChecks?: DeriveChecksFn;
   readonly rankCrops?: RankCropsFn;
   readonly nextRepair?: NextRepairFn;
@@ -358,6 +376,37 @@ function buildErrorScore(a: Raster, b: Raster): number {
     sum += Math.abs(a.data[i]! - b.data[i]!) + Math.abs(a.data[i + 1]! - b.data[i + 1]!) + Math.abs(a.data[i + 2]! - b.data[i + 2]!);
   }
   return sum / Math.max(1, (a.data.length / 4) * 3);
+}
+
+/** Projects a `Doubt` to its strict 7-field worker wire shape (`parseDoubt` rejects extra UI-only fields). */
+function toWireDoubt(doubt: Doubt): Doubt {
+  return Object.freeze({
+    layerId: doubt.layerId,
+    primitive: doubt.primitive,
+    about: doubt.about,
+    box: doubt.box,
+    from: doubt.from,
+    gating: doubt.gating,
+    note: doubt.note,
+  });
+}
+
+function replaceLayerSourceInProgram(
+  program: LayerProgram,
+  layerId: string,
+  winningSource: import('@/lib/automation/generalImage/layerProgramTypes').Source,
+): LayerProgram {
+  const updateList = (layers: readonly import('@/lib/automation/generalImage/layerProgramTypes').Layer[]) =>
+    Object.freeze(layers.map(layer =>
+      layer.id === layerId && layer.kind === 'patch'
+        ? Object.freeze({ ...layer, source: winningSource })
+        : layer,
+    ));
+  return Object.freeze({
+    ...program,
+    pre: updateList(program.pre),
+    post: updateList(program.post),
+  });
 }
 
 /**
@@ -573,9 +622,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let bestProgram: LayerProgram = program;
   let bestDoubtCount = Number.POSITIVE_INFINITY;
   const pointedQueries = new Set<string>();
+  const competedLayerIds = new Set<string>();
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
     : null;
+  const enrichVerdictWithFixes = (raw: Verdict, currentProgram: LayerProgram): Verdict =>
+    raw.state === 'look' || raw.doubts.length > 0
+      ? attachConcreteFixesToVerdict(raw, doubt => describeConcreteFixForDoubt(currentProgram, doubt, { imageServicesAllowed }))
+      : raw;
 
   // ── 2–6. Ground -> Render + $0 checks -> Keepable on arrival -> Review -> Monotonic Repair ──
   // Stops ONLY on engine judgement (`clean`, `look` without gating doubts, `cannot-meet`) or abort/steerEpoch fence.
@@ -645,11 +699,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
       }
 
-      const activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
+      let activeProgram = filterSkippedLayers(program, grounding.skippedLayerIds);
       const hadPlannedWork = program.pre.length > 0 || program.reframe !== null || program.post.length > 0;
       const hasExecutableWork = activeProgram.pre.length > 0 || activeProgram.reframe !== null || activeProgram.post.length > 0;
       if (hadPlannedWork && !hasExecutableWork) {
-        const skipVerdict: Verdict = Object.freeze({ state: 'partial' as const, doubts: grounding.doubts });
+        const skipVerdict: Verdict = enrichVerdictWithFixes(
+          Object.freeze({ state: 'partial' as const, doubts: grounding.doubts }),
+          program,
+        );
         onVerdict?.(skipVerdict);
         return Object.freeze({
           status: 'cannot-meet' as const,
@@ -662,6 +719,163 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           reviewCalls,
           repairSteps,
         });
+      }
+
+      // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
+      // Runs only for calibrated-enabled on-device patch layers (or layers with plan-proposed variants).
+      const hasEligibleCompeteLayer = activeProgram.pre.some(layer => {
+        if (layer.kind !== 'patch' || competedLayerIds.has(layer.id)) return false;
+        const kind = classifyCompetitionKind(layer.source);
+        if (!kind) return false;
+        const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
+        return isCompetitionEnabledForKind(kind, input.competitionConfig) || (planVariants !== undefined && planVariants.length > 0);
+      });
+      if (hasEligibleCompeteLayer) {
+        onPhase?.('experimenting', COPY.renderingStatus);
+        const refusedSources = new Set(collectRefusedRungs(program, imageServicesAllowed));
+        const effectivePersonMaskForCompete = resolveEffectivePersonMask(
+          activeProgram,
+          scene,
+          atlas,
+          personMask,
+          input.resolvePersonMask,
+        );
+        const personPartIdsForCompete = new Set<string>(
+          scene.parts.filter(part => part.kind === 'person').map(part => part.id),
+        );
+        const personPicksForCompete = new Set<number>(
+          scene.parts
+            .filter((part): part is typeof part & { readonly pick: number } => part.kind === 'person' && part.pick !== undefined)
+            .map(part => part.pick),
+        );
+        for (const q of activeProgram.queries) {
+          if (q.query.kind === 'auto-people') personPartIdsForCompete.add(q.id);
+        }
+
+        let runningBase: Raster = workingSource;
+        let runningDigest = await computeRasterDigest(runningBase);
+        const prefixLayers: import('@/lib/automation/generalImage/layerProgramTypes').Layer[] = [];
+
+        for (let idx = 0; idx < activeProgram.pre.length; idx += 1) {
+          const competeHalted = checkLive(program);
+          if (competeHalted) return competeHalted;
+
+          const layer = activeProgram.pre[idx]!;
+          const kind = layer.kind === 'patch' ? classifyCompetitionKind(layer.source) : null;
+          const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
+          const shouldCompete =
+            layer.kind === 'patch'
+            && kind !== null
+            && !competedLayerIds.has(layer.id)
+            && (isCompetitionEnabledForKind(kind, input.competitionConfig) || (planVariants !== undefined && planVariants.length > 0));
+
+          if (shouldCompete) {
+            competedLayerIds.add(layer.id);
+            const proposals = proposeLayerCandidates(layer, {
+              inpaintDonorAvailable: scene.inpaintDonorAvailable === true,
+              inpaintLamaAvailable: scene.inpaintLamaAvailable === true,
+              markRemovalAvailable: scene.markRemoval === true,
+              refusedSourceKinds: refusedSources,
+              planCandidates: planVariants,
+              maxCandidates: input.competitionConfig?.maxCandidates,
+            });
+            if (proposals.length >= 2) {
+              const rawMatte = resolveMatte(layer.where, layer.protect, atlas, 'working');
+              const effectiveMatte = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
+              const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
+              const competed = await runLayerCompetition({
+                layer,
+                intent: layerIntent,
+                baseRaster: runningBase,
+                matte: effectiveMatte,
+                runSource,
+                proposals,
+                sharePreviews,
+                rankCandidates: input.rankLayerCandidates,
+                personMask: effectivePersonMaskForCompete,
+                targetsPerson: matteExprTargetsPerson(layer.where, personPartIdsForCompete, personPicksForCompete),
+                userPermissionMask,
+                signal,
+              });
+              const postCompeteHalted = checkLive(program);
+              if (postCompeteHalted) return postCompeteHalted;
+              if (competed) {
+                if (competed.usedReviewer) reviewCalls += 1;
+                for (const refusedCand of competed.refused) {
+                  const refusedKind = canonicalSourceRefusalKind(refusedCand.sourceKind);
+                  refusedSources.add(refusedKind);
+                  program = recordLayerProgramAttempt(program, {
+                    attemptId: nextAttemptId(),
+                    layerId: layer.id,
+                    rung: refusedKind,
+                    sourceKind: refusedKind,
+                    outcome: 'refused',
+                    reason: refusedCand.reason,
+                    costMicros: 0,
+                  });
+                }
+                const baselineRefused = competed.refused.some(r => r.proposal.label === 'A');
+                if (baselineRefused && competed.winner.proposal.label !== 'A') {
+                  const winKind = canonicalSourceRefusalKind(competed.winner.proposal.sourceKind);
+                  program = recordLayerProgramAttempt(program, {
+                    attemptId: nextAttemptId(),
+                    layerId: layer.id,
+                    rung: `host:retry-source:${competed.winner.proposal.sourceKind}`,
+                    sourceKind: winKind,
+                    outcome: 'applied',
+                    costMicros: 0,
+                  });
+                }
+                const winningLayer = Object.freeze({ ...layer, source: competed.winner.proposal.source });
+                const matteDigest = await computeMatteDigest(effectiveMatte);
+                const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
+                cache.set(runningDigest, winningLayerHash, competed.winner.raster);
+                program = replaceLayerSourceInProgram(program, layer.id, competed.winner.proposal.source);
+                activeProgram = replaceLayerSourceInProgram(activeProgram, layer.id, competed.winner.proposal.source);
+                onProgram?.(program);
+                runningBase = competed.winner.raster;
+                runningDigest = await computeRasterDigest(runningBase);
+                prefixLayers.push(winningLayer);
+                continue;
+              }
+            }
+          }
+
+          // Advance `runningBase` through non-competed preceding layers using the shared cache so later competed layers see exact upstream pixels.
+          prefixLayers.push(layer);
+          const hasLaterCompete = activeProgram.pre.slice(idx + 1).some(nextLayer => {
+            if (nextLayer.kind !== 'patch' || competedLayerIds.has(nextLayer.id)) return false;
+            const nextKind = classifyCompetitionKind(nextLayer.source);
+            if (!nextKind) return false;
+            const nextPlanVariants = input.competitionConfig?.planCandidatesByLayerId?.[nextLayer.id];
+            return isCompetitionEnabledForKind(nextKind, input.competitionConfig)
+              || (nextPlanVariants !== undefined && nextPlanVariants.length > 0);
+          });
+          if (hasLaterCompete) {
+            try {
+              const stepExec = await executeLayerProgram({
+                program: Object.freeze({ ...activeProgram, pre: Object.freeze([...prefixLayers]), reframe: null, post: Object.freeze([]) }),
+                atlas,
+                cache,
+                target: 'preview',
+                workingSource,
+                resolveMatte,
+                runSource,
+                userPermissionMask,
+                signal,
+                isSteerEpochCurrent,
+              });
+              if (stepExec.aborted) {
+                return checkLive(program) ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
+              }
+              runningBase = stepExec.raster;
+              runningDigest = stepExec.outputDigest;
+            } catch {
+              // Let the main render block handle refusal/unavailable errors monotonically.
+              break;
+            }
+          }
+        }
       }
 
       // ── Render + $0 checks ──
@@ -781,10 +995,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           || shouldSkipReview(activeProgram, openChecks);
 
         if (skipModelReview) {
-          verdict = synthesizeVerdict({
-            measuredDoubts: initialMeasuredDoubts,
-            reviewDoubts: Object.freeze([]),
-          });
+          verdict = enrichVerdictWithFixes(
+            synthesizeVerdict({
+              measuredDoubts: initialMeasuredDoubts,
+              reviewDoubts: Object.freeze([]),
+            }),
+            program,
+          );
         } else {
           onPhase?.('reviewing', COPY.reviewingStatus);
           const crops = rankCropsFn(workingSource, execution.raster, mattes, 4);
@@ -799,11 +1016,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (reviewHalted) return reviewHalted;
 
           const combinedDoubts = Object.freeze([...initialMeasuredDoubts, ...reviewVerdict.doubts]);
-          verdict = synthesizeVerdict({
-            measuredDoubts: initialMeasuredDoubts,
-            reviewDoubts: reviewVerdict.doubts,
-            cannotMeet: reviewVerdict.state === 'partial',
-          });
+          verdict = enrichVerdictWithFixes(
+            synthesizeVerdict({
+              measuredDoubts: initialMeasuredDoubts,
+              reviewDoubts: reviewVerdict.doubts,
+              cannotMeet: reviewVerdict.state === 'partial',
+            }),
+            program,
+          );
           if (combinedDoubts.length <= bestDoubtCount) {
             bestExecution = execution;
             bestProgram = program;
@@ -983,7 +1203,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       currentProgram: program,
       repair: Object.freeze({
         targetLayerId: step.layerId,
-        doubt: gatingDoubt,
+        doubt: toWireDoubt(gatingDoubt),
         triedRungs: Object.freeze(triedRungs),
         frozenLayerIds: partition.frozenLayerIds,
         replayLayerIds: partition.replayLayerIds,

@@ -24,3 +24,18 @@ export {
   runSourceWithContext,
   runSource,
 } from './runSource';
+export {
+  COMPETITION_KIND_CALIBRATION,
+  classifyCompetitionKind,
+  isCompetitionEnabledForKind,
+  isOnDeviceSource,
+  proposeLayerCandidates,
+  runLayerCompetition,
+  type CompetitionKindCalibrationEntry,
+  type LayerCompetitionConfig,
+  type LayerCompetitionResult,
+  type ProposeCandidatesOptions,
+  type ProposedLayerCandidate,
+  type RefusedLayerCandidate,
+  type RenderedLayerCandidate,
+} from './compete';

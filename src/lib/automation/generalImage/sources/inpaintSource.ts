@@ -1,4 +1,5 @@
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
+import type { RgbaImage } from '@/lib/marketplace/types';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { fillMatchRing } from './fillSource';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
@@ -6,14 +7,64 @@ import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin 
 /**
  * Pure-CPU on-device same-photo donor patcher for periodic/repeating surfaces (browser-safe $0 fallback
  * when the paired Python worker's FFT+Poisson `donorInpaint.py` solver is not attached).
- * Searches clean unmasked donor shifts inside `rgbCrop`, aligns the surround ring via high-pass
- * luminance + colour matching, and harmonises slow illumination differences across the seam.
+ * Searches clean unmasked donor shifts inside `fullPhoto` (when supplied and larger than `rgbCrop`) or `rgbCrop`,
+ * aligns the surround ring via illumination-compensated colour matching, and returns the exact `rgbCrop` ROI.
  */
 export function runDeviceDonorInpaint(
   rgbCrop: RgbCrop,
   alpha: Uint8Array,
   ring: Uint8Array,
+  fullPhoto?: RgbaImage,
 ): RgbCrop {
+  // When `fullPhoto` is larger than `rgbCrop`, search a wider window (up to 96 px extra context)
+  // so marks wider than the tight 12 px runner pad still find clean non-overlapping same-photo donors.
+  if (
+    fullPhoto
+    && fullPhoto.width >= rgbCrop.roi.x + rgbCrop.width
+    && fullPhoto.height >= rgbCrop.roi.y + rgbCrop.height
+    && (fullPhoto.width > rgbCrop.width || fullPhoto.height > rgbCrop.height)
+  ) {
+    const pad = Math.min(96, Math.max(rgbCrop.width, rgbCrop.height) + 16);
+    const wx0 = Math.max(0, rgbCrop.roi.x - pad);
+    const wy0 = Math.max(0, rgbCrop.roi.y - pad);
+    const wx1 = Math.min(fullPhoto.width, rgbCrop.roi.x + rgbCrop.width + pad);
+    const wy1 = Math.min(fullPhoto.height, rgbCrop.roi.y + rgbCrop.height + pad);
+    const ww = wx1 - wx0;
+    const wh = wy1 - wy0;
+    if (ww > rgbCrop.width || wh > rgbCrop.height) {
+      const offX = rgbCrop.roi.x - wx0;
+      const offY = rgbCrop.roi.y - wy0;
+      const winData = new Uint8Array(ww * wh * 4);
+      for (let y = 0; y < wh; y += 1) {
+        const srcOff = ((wy0 + y) * fullPhoto.width + wx0) * 4;
+        winData.set(fullPhoto.data.subarray(srcOff, srcOff + ww * 4), y * ww * 4);
+      }
+      // Stamp `rgbCrop.data` over the window ROI so upstream layer edits inside `rgbCrop` are preserved.
+      for (let y = 0; y < rgbCrop.height; y += 1) {
+        const dstOff = ((offY + y) * ww + offX) * 4;
+        winData.set(rgbCrop.data.subarray(y * rgbCrop.width * 4, (y + 1) * rgbCrop.width * 4), dstOff);
+      }
+      const winAlpha = new Uint8Array(ww * wh);
+      const winRing = new Uint8Array(ww * wh);
+      for (let y = 0; y < rgbCrop.height; y += 1) {
+        const dstRow = (offY + y) * ww + offX;
+        const srcRow = y * rgbCrop.width;
+        winAlpha.set(alpha.subarray(srcRow, srcRow + rgbCrop.width), dstRow);
+        winRing.set(ring.subarray(srcRow, srcRow + rgbCrop.width), dstRow);
+      }
+      const wideResult = runDeviceDonorInpaint(
+        { width: ww, height: wh, roi: { x: wx0, y: wy0, width: ww, height: wh }, data: winData },
+        winAlpha,
+        winRing,
+      );
+      const sliced = new Uint8Array(rgbCrop.width * rgbCrop.height * 4);
+      for (let y = 0; y < rgbCrop.height; y += 1) {
+        const srcOff = ((offY + y) * ww + offX) * 4;
+        sliced.set(wideResult.data.subarray(srcOff, srcOff + rgbCrop.width * 4), y * rgbCrop.width * 4);
+      }
+      return { width: rgbCrop.width, height: rgbCrop.height, roi: { ...rgbCrop.roi }, data: sliced };
+    }
+  }
   const { width, height, data, roi } = rgbCrop;
   const maskBox = maskBoundingBox(alpha, width, height, 128);
   if (!maskBox) return { width, height, roi: { ...roi }, data: data.slice() };
@@ -167,7 +218,7 @@ export const inpaintSourcePlugin: SourcePlugin = Object.freeze({
       if (ctx.runWorkerDonorInpaint) {
         return ctx.runWorkerDonorInpaint({ rgbCrop, alpha, ring, fullPhoto: ctx.fullPhoto });
       }
-      return runDeviceDonorInpaint(rgbCrop, alpha, ring);
+      return runDeviceDonorInpaint(rgbCrop, alpha, ring, ctx.fullPhoto);
     }
     if (!ctx.runWorkerLamaInpaint) {
       throw new SourceUnavailableError('inpaint:lama', 'Paired local worker LaMa inpainting is unavailable.');

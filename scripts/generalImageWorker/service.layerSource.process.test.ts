@@ -762,4 +762,118 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
     expect(Array.from(out.slice(innerOff, innerOff + 3))).toEqual([252, 252, 252]);
     controller.dispose();
   });
+
+  it('runs real-worker per-layer competition (recolor & periodic removal) through /v1/layer-source and attaches concrete look fixes', async () => {
+    const { asset, cleanData, markBox } = makePeriodicStripedPhoto(140, 140);
+    const { worker } = await startLoopbackWorker({
+      runner: createRealPythonRunner({ qualified: true, includeLama: false }),
+      propose: async req => {
+        if (req.layerProgram?.mode === 'review') {
+          // Return an advisory 'look' doubt with a localized box to verify concrete fix attachment.
+          return generalImageTestTurn(req, {
+            kind: 'layer-program-review',
+            findings: [{
+              layerId: 'l-mark',
+              primitive: 'seam',
+              about: 'what',
+              result: 'fail',
+              box: { left: 3800, top: 3400, right: 5500, bottom: 5100 },
+              preExisting: false,
+              matchesControl: false,
+              note: 'Faint edge seam around the removed mark.',
+            }],
+            summary: 'Check the removed mark edge.',
+          });
+        }
+        // Plan proposes flat match-ring baseline; per-layer competition must run real worker donorInpaint.py alongside it and pick donor!
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-plan',
+          intent: [{ id: 'i-1', say: 'Remove the red mark from the louvers.', layerId: 'l-mark' }],
+          queries: [],
+          pre: [{ id: 'l-mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' }],
+          reframe: null,
+          post: [],
+          summary: 'Remove red mark.',
+        });
+      },
+    });
+
+    const markMask = new Uint8Array(140 * 140);
+    for (let y = markBox.y; y < markBox.y + markBox.height; y += 1) {
+      for (let x = markBox.x; x < markBox.x + markBox.width; x += 1) {
+        markMask[y * 140 + x] = 255;
+      }
+    }
+    const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => null), publish: vi.fn() };
+    const controller = createGeneralImageTaskController(worker, canvas, {
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({
+          scene: {
+            native: { width: 140, height: 140 },
+            working: { width: 140, height: 140 },
+            backdrop: 'uncertain',
+            subject: null,
+            tilt: null,
+            corners: [],
+            logoReference: false,
+            upscale: false,
+            markRemoval: true,
+            inpaintDonorAvailable: true,
+            parts: [{ pick: 1, id: 'mark', kind: 'mark', label: 'Red mark', box: { left: 3857, top: 3428, right: 5428, bottom: 5000 }, reliable: true }],
+          },
+          atlas: {
+            workingSize: { width: 140, height: 140 },
+            nativeSize: { width: 140, height: 140 },
+            getMask: () => markMask,
+            isReliable: () => true,
+            listPicks: () => [1],
+            listParts: () => ['mark'],
+          },
+        }),
+      },
+    });
+
+    await controller.start({
+      goal: 'Remove the red mark from the louvered panel.',
+      assets: [asset],
+      binding: { documentId: 'doc-compete-real', revision: 1, generation: 1 },
+      sourceKey: 'k-compete-real',
+      sharePreviews: true,
+      maxImageCostMicros: 0,
+      maxModelCostMicros: 400_000,
+    });
+
+    const snap = controller.getSnapshot();
+    // Competition promoted real worker donorInpaint.py over the planned fill:match-ring baseline!
+    const wonLayer = snap.layerProgram?.pre[0];
+    expect(wonLayer?.kind === 'patch' && wonLayer.source).toEqual({ inpaint: 'donor' });
+    // Advisory `'look'` verdict MUST carry a concrete, person-choosable touch-up fix!
+    expect(snap.layerProgramVerdict?.state).toBe('look');
+    const lookDoubt = snap.layerProgramVerdict?.doubts[0];
+    expect(lookDoubt?.suggestedFix).toBeDefined();
+    expect(lookDoubt?.suggestedFix?.action).toBe('touch-up-over');
+    expect(lookDoubt?.suggestedFix?.onDevice).toBe(true);
+    expect(lookDoubt?.suggestedFix?.box).toEqual({ left: 3800, top: 3400, right: 5500, bottom: 5100 });
+
+    const out = decodeGeneralImagePixels(snap.candidates[0]!.pixels)!;
+    const orig = decodeGeneralImagePixels(asset)!;
+    let maxOutside = 0;
+    let insideErr = 0;
+    let insideN = 0;
+    for (let i = 0; i < markMask.length; i += 1) {
+      const o = i * 4;
+      if (markMask[i] === 0) {
+        for (let ch = 0; ch < 4; ch += 1) {
+          maxOutside = Math.max(maxOutside, Math.abs(out[o + ch]! - orig[o + ch]!));
+        }
+      } else {
+        insideErr += Math.abs(out[o]! - cleanData[o]!) + Math.abs(out[o + 1]! - cleanData[o + 1]!) + Math.abs(out[o + 2]! - cleanData[o + 2]!);
+        insideN += 1;
+      }
+    }
+    expect(maxOutside).toBe(0);
+    // Real full-photo donorInpaint.py recovered periodic stripes far better than flat fill:match-ring!
+    expect(insideErr / (insideN * 3)).toBeLessThan(6);
+    controller.dispose();
+  });
 });
