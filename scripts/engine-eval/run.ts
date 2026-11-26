@@ -36,6 +36,7 @@ import {
   type GeneralImageApprovedImageReferenceInput,
   type GeneralImageAsset,
   type GeneralImageCandidate,
+  type GeneralImageTaskView,
   type GeneralImageModelRoute,
   type GeneralImageUpstreamFailureReason,
   type GeneralImageWorkerPort,
@@ -809,7 +810,8 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   if (neonProtocol) {
     if (split !== registeredSplit || canary || requestedSets.length > 0
       || repeats !== (screen || frontierLite ? 1 : 3) || args.includes('--skip-judge')
-      || ['--tasks', '--only', '--repeat-only'].some(flag => args.includes(flag))
+      || ['--tasks', '--repeat-only'].some(flag => args.includes(flag))
+      || (args.includes('--only') && (!frontierLite || imageProvider !== 'none' || budgetMicros !== 0 || !onlyRaw.length))
       || args.includes('--force') || !val('--budget-micros') || !dockerImage
       || plannerExecutable !== null || criticExecutable !== null
       || !isNeonGeminiModel(plannerModel) || !isNeonGeminiModel(criticModel)
@@ -1624,6 +1626,13 @@ async function judgeEvalPhoto(
   }
 
   return null;
+}
+
+export function deliveredEvalCandidate(view: Pick<GeneralImageTaskView, 'delivery' | 'candidates'>): GeneralImageCandidate | null {
+  // Selection can point to a preview held for human review. Only controller delivery authorizes a result PNG.
+  if (!view.delivery?.gate.pass) return null;
+  return view.candidates.find(candidate =>
+    candidate.id === view.delivery?.candidateId && candidate.hardChecks === 'passed') ?? null;
 }
 
 async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecord> {
@@ -2597,10 +2606,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
   let resultFile: string | null = null;
   let resultImage: RgbaImage | null = null;
 
-  // Respect the controller's terminal selection strictly: never resurrect an unselected or gate-failed candidate.
-  const selected = view.selectedCandidateId === null
-    ? null
-    : view.candidates.find(c => c.id === view.selectedCandidateId) ?? null;
+  const selected = deliveredEvalCandidate(view);
 
   for (const candidate of view.candidates) {
     const measuredRoute = candidate.operationPlan ? 'typed' : framed.get(candidate.pixels)?.localRaster ? 'device-framing' : undefined;
@@ -2641,7 +2647,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
       try {
         await controller.keep(selected.review === 'accepted' ? undefined : 'human');
       } catch {
-        // Fall back to the staged preview raster if Keep was declined (for example by a delivery gate veto).
+        // The controller has already delivered this draft; retain its preview if native replay fails.
       }
       if (publishedFrameKeep !== null) {
         const kept: GeneralImageFrameKeep = publishedFrameKeep;
@@ -2802,7 +2808,7 @@ async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskRunRecor
     finalPhase: view.phase,
     terminalReason: view.terminalReason ?? null,
     finalSummary: view.summary ?? null,
-    deliveryBasis: view.delivery?.basis ?? null,
+    deliveryBasis: selected ? view.delivery?.basis ?? null : null,
     selectedCandidateId: selected?.id ?? null,
     resultFile,
     resultWidth: resultImage?.width ?? null,
@@ -3162,6 +3168,20 @@ export async function runTaskQueue<TItem, TWorker, TResult>(options: {
 
 // ── 4. Entry Point ───────────────────────────────────────────────────────────
 export { groupEvalDispatch, planEvalQueueItems, type EvalQueueItem } from './evalPlan';
+
+export function selectFrontierLiteItems(
+  items: readonly EvalQueueItem[],
+  tiers: ReadonlyMap<string, TaskPassCounts>,
+  only: readonly string[] | null,
+): EvalQueueItem[] {
+  const frontier = items.filter(item => item.runTag === 'r1' && classifyTaskTier(tiers.get(item.task.id)!) === 'frontier');
+  if (only === null) return frontier;
+  const available = new Set(frontier.map(item => item.task.id));
+  const unknown = only.filter(id => !available.has(id));
+  if (unknown.length) throw new Error(`--frontier-lite --only requires development frontier tasks: ${unknown.join(', ')}`);
+  const requested = new Set(only);
+  return frontier.filter(item => requested.has(item.task.id));
+}
 
 interface PoolWorkerHandle {
   readonly slot: number;
@@ -3543,7 +3563,8 @@ async function executeEval(
   const removalTasks = options.removalDev ? await loadRemovalRouteTasks(options.removalDev) : [];
   const tasks = options.removalMain ? removalTasks : options.framingMain ? framingTasks
     : [...taskFile.tasks, ...(options.extendedCohorts || options.framingBaselines || includeFramingForOnly ? framingTasks : []), ...removalTasks];
-  const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary || options.frontierLite ? { ...options, repeats: 3 } : options);
+  const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary || options.frontierLite
+    ? { ...options, only: null, repeats: 3 } : options);
   let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
   const standardDev = devArchiveItems.filter(item => !isSupplementalScoreTask(item.task));
@@ -3691,8 +3712,7 @@ async function executeEval(
         devTierCounts = devTierRegistry(standardDev);
         devBaselineRubric = await scoreArchiveMeasurements(baselineA.trials, () => dirname(baselineA!.scoreFile));
         if (options.frontierLite) {
-          plannedItems = standardDev.filter(item =>
-            item.runTag === 'r1' && classifyTaskTier(devTierCounts!.get(item.task.id)!) === 'frontier');
+          plannedItems = selectFrontierLiteItems(standardDev, devTierCounts, options.only);
           pooledBaseline = singleMainBaseline(plannedItems, devBaselineRubric, []);
         } else {
           const schedule = tieredCandidateItems(devArchiveItems, devTierCounts, []);

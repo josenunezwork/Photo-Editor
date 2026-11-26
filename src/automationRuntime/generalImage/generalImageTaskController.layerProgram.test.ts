@@ -3,7 +3,7 @@ import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/err
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
@@ -31,6 +31,65 @@ function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: 
 }
 
 describe('generalImageTaskController LayerProgram integration', () => {
+  it('waits for the delivery guard before publishing the best draft from a cannot-meet repair', async () => {
+    const settled = Promise.withResolvers<GeneralImageDeliveryGateResult>();
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>();
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => {
+      if (req.layerProgram?.mode === 'repair') {
+        return generalImageTestTurn(req, {
+          kind: 'layer-program-cannot-meet', layerId: 'remove',
+          reason: 'The original texture is unavailable.', deliverBestDraft: true, summary: 'Removal is incomplete.',
+        });
+      }
+      return generalImageTestTurn(req, {
+        kind: 'layer-program-plan',
+        intent: [{ id: 'i-remove', say: 'Remove the badge.', layerId: 'remove' }],
+        queries: [],
+        pre: [{ id: 'remove', kind: 'patch', where: { pick: 2 }, source: { fill: [240, 240, 240] }, detail: 'none' }],
+        reframe: null, post: [], summary: 'Remove the badge.',
+      });
+    });
+    const scene: LayerProgramWireScene = {
+      native: { width: 64, height: 64 }, working: { width: 64, height: 64 },
+      backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false,
+      parts: [{ pick: 2, id: 'badge', kind: 'mark', label: 'Badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true }],
+    };
+    const atlas: PartAtlas = {
+      workingSize: scene.working, nativeSize: scene.native,
+      getMask: () => makeBoxMask(64, 64, 46, 46, 60, 60),
+      isReliable: () => true, listPicks: () => [2], listParts: () => ['badge'],
+    };
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
+      propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
+    }, { capture: vi.fn(async () => null), publish }, {
+      deliveryPolicy: { gate: () => settled.promise, gateVetoesAccept: true },
+      layerProgramHooks: {
+        buildSceneAndAtlas: () => ({ scene, atlas }),
+        review: async () => ({ state: 'look', doubts: [{
+          layerId: 'remove', primitive: 'intent', about: 'intent', box: null, from: 'review',
+          gating: true, note: 'Texture remains incomplete.',
+        }] }),
+      },
+    });
+    try {
+      const run = controller.start({
+        goal: 'Remove the badge.', assets: [makeSourceAsset(64, 64)],
+        binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-key-1',
+        sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      });
+      await vi.waitFor(() => expect(propose).toHaveBeenCalledTimes(2));
+      expect(controller.getSnapshot().phase).toBe('experimenting');
+      expect(controller.getSnapshot().delivery).toBeNull();
+      settled.resolve({ pass: false, failures: ['person-identity'], measured: ['person-identity'] });
+      await run;
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', delivery: null, selectedCandidateId: null });
+      expect(publish).not.toHaveBeenCalled();
+    } finally {
+      controller.dispose();
+    }
+  });
+
   it('runs Plan -> Ground -> Render -> Keepable on arrival -> Review -> Keep and supports 0-token parametric follow-up', async () => {
     const source = makeSourceAsset(64, 64);
     const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({

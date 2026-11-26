@@ -1078,6 +1078,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
 
     let latestCandidate: GeneralImageCandidate | null = null;
+    const stagedCandidates = new WeakMap<LayerProgramExecutionResult, GeneralImageCandidate>();
     const stageLayerProgramDraft = async (
       execution: LayerProgramExecutionResult,
       prog: LayerProgram,
@@ -1242,6 +1243,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       });
       if (!stageCurrent()) return candidate;
       if (ports.deliveryGate && generalImageDeliveryStaticIneligibility(candidate) === null) void ports.gateOf(candidate);
+      stagedCandidates.set(execution, candidate);
       latestCandidate = candidate;
       return candidate;
     };
@@ -1661,23 +1663,63 @@ export function createGeneralImageProgramTask<RequestToken>(
       return;
     }
 
+    const checkDelivery = async (candidate: GeneralImageCandidate): Promise<boolean> => {
+      if (!ports.deliveryGate) return current();
+      const settled = await ports.gateOf(candidate);
+      if (!current()) return false;
+      const disposition = ports.deliveryGateDisposition(candidate, settled);
+      if (disposition === 'hold-people-unchecked') {
+        ports.holdUncheckedPeople(candidate, { endDeadlineTimer: true, current });
+        return false;
+      }
+      if (disposition === 'fail') {
+        ports.lifecycle.running = false;
+        ports.endDeadline();
+        const vetoSummary = generalImageDeliveryGateVetoCopy(settled);
+        const reviewed = ports.updateCandidate(candidate, 'revise', vetoSummary, []);
+        ports.set({
+          phase: 'partial',
+          terminalReason: 'planner-complete',
+          summary: vetoSummary,
+          unmet: Object.freeze([...settled.failures]),
+          layerProgram: activeSession.program,
+          delivery: null,
+          selectedCandidateId: reviewed.id,
+          activeRequirementIds: [],
+        });
+        ports.recordTask('partial');
+        return false;
+      }
+      return true;
+    };
+
     if (flowOutcome.status === 'cannot-meet') {
       activeSession.program = flowOutcome.program;
-      ports.lifecycle.running = false;
-      ports.endDeadline();
       const primaryDoubtNote = flowOutcome.verdict.doubts[0]?.note;
       const summaryText = primaryDoubtNote && primaryDoubtNote.trim().length > 0
         ? primaryDoubtNote
         : LAYER_PROGRAM_COPY.cannotMeetSummary(flowOutcome.reason);
       const unmet = Object.freeze(flowOutcome.verdict.doubts.map(d => d.note));
-      if (flowOutcome.deliverBestDraft && latestCandidate) {
-        const reviewed = ports.updateCandidate(latestCandidate, 'revise', summaryText, []);
+      if (flowOutcome.deliverBestDraft && flowOutcome.execution && flowOutcome.program) {
+        const staged = stagedCandidates.get(flowOutcome.execution);
+        const candidate = staged && ports.view().candidates.some(entry => entry.id === staged.id)
+          ? staged : await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program);
+        if (!current()) return;
+        if (!candidate) {
+          ports.fail(runEpoch, 'internal', 'Could not stage the best draft.', 'failed');
+          return;
+        }
+        if (!await checkDelivery(candidate)) return;
+        ports.lifecycle.running = false;
+        ports.endDeadline();
+        const reviewed = ports.updateCandidate(candidate, 'revise', summaryText, []);
         ports.retainDeadlineDelivery(ports.view().taskId!, reviewed.id);
         ports.set({
           phase: 'partial',
           terminalReason: 'planner-complete',
           summary: summaryText,
           unmet,
+          layerProgram: flowOutcome.program,
           layerProgramVerdict: flowOutcome.verdict,
           delivery: ports.deliveryOf(reviewed, 'best-effort', 'cannot-meet', { gate: ports.settledGate(reviewed), rank: [] }),
           selectedCandidateId: reviewed.id,
@@ -1685,6 +1727,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         });
         ports.recordTask('partial');
       } else {
+        ports.lifecycle.running = false;
+        ports.endDeadline();
         ports.set({
           phase: 'unsupported',
           terminalReason: 'planner-unsupported',
@@ -1700,40 +1744,13 @@ export function createGeneralImageProgramTask<RequestToken>(
 
     if (flowOutcome.status !== 'completed') return;
     activeSession.program = flowOutcome.program;
-    const finalCandidate = latestCandidate ?? await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program);
+    const finalCandidate = stagedCandidates.get(flowOutcome.execution)
+      ?? await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program);
     if (!finalCandidate) {
       ports.fail(runEpoch, 'internal', 'Could not stage the final draft.', 'failed');
       return;
     }
-    if (ports.deliveryGate) {
-      const rawGate = ports.gateOf(finalCandidate);
-      const settled = rawGate instanceof Promise ? await rawGate : rawGate;
-      if (!current()) return;
-      const disposition = ports.deliveryGateDisposition(finalCandidate, settled);
-      if (disposition === 'hold-people-unchecked') {
-        ports.holdUncheckedPeople(finalCandidate, { endDeadlineTimer: true, current });
-        return;
-      }
-      if (disposition === 'fail') {
-        ports.lifecycle.running = false;
-        ports.endDeadline();
-        const vetoSummary = generalImageDeliveryGateVetoCopy(settled);
-        const reviewed = ports.updateCandidate(finalCandidate, 'revise', vetoSummary, []);
-        ports.set({
-          phase: 'partial',
-          terminalReason: 'planner-complete',
-          summary: vetoSummary,
-          unmet: Object.freeze([...settled.failures]),
-          layerProgram: flowOutcome.program,
-          layerProgramVerdict: flowOutcome.verdict,
-          delivery: null,
-          selectedCandidateId: reviewed.id,
-          activeRequirementIds: [],
-        });
-        ports.recordTask('partial');
-        return;
-      }
-    }
+    if (!await checkDelivery(finalCandidate)) return;
     ports.lifecycle.running = false;
     ports.endDeadline();
     const isClean = flowOutcome.verdict.state === 'clean';

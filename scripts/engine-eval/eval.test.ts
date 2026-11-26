@@ -45,6 +45,7 @@ import {
   createLoopbackPortRouter,
   createEvalQuotaStop,
   detectAgyQuotaBlock,
+  deliveredEvalCandidate,
   expectedEvalRouteModel,
   extractImageEditUpstreamFailure,
   formatModelTurnError,
@@ -60,6 +61,23 @@ import { classifyEvalCliProcess } from './processObservation';
 import { buildAllSheetsAndSummary, oneRoundForecastCalibration } from './sheet';
 import { loadEvalTasks, parseEvalTaskFile } from './tasks';
 import type { EvalTaskRunRecord } from './types';
+
+it('exports only controller-delivered drafts with a passing delivery guard', () => {
+  const draft = {
+    id: 'draft', hardChecks: 'passed',
+    pixels: { width: 1, height: 1, rgbaBase64: 'AAAA/w==' },
+    measurement: { changedPixels: 1, totalPixels: 1, meanAbsoluteDelta: 1, maxOutsideMaskDelta: null, opaquePixels: 1 },
+    summary: '', review: 'pending', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [],
+  } as const;
+  const held = { candidates: [draft], selectedCandidateId: draft.id, delivery: null };
+  expect(deliveredEvalCandidate(held)).toBeNull();
+  const delivery = {
+    candidateId: draft.id, basis: 'best-effort', source: 'controller', stopReason: 'cannot-meet', rank: [],
+    gate: { pass: false, failures: ['person-identity'], measured: ['product-lettering'] },
+  } as const;
+  expect(deliveredEvalCandidate({ ...held, delivery })).toBeNull();
+  expect(deliveredEvalCandidate({ ...held, delivery: { ...delivery, gate: { pass: true, failures: [], measured: [] } } })).toBe(draft);
+});
 
 it('requires a paired score and an immutable baseline image pin for a sandbox candidate', () => {
   const id = 'sha256:' + 'b'.repeat(64);

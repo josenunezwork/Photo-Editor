@@ -8,7 +8,7 @@ import { EvalBudgetTracker } from './budget';
 import { EVAL_MODEL_RETRY_BACKOFF_MS, runEvalModelTurn } from './modelRefusals';
 import {
   buildManagedEngineArgs, createEvalQuotaStop, formatLayerProgramSourceKind, groupEvalDispatch, isCompleteScoreReceipt, parseCliArgs,
-  planEvalQueueItems, projectDevBudget, recoverScoreDispatch, resizeAlpha8Bilinear, runTaskQueue,
+  planEvalQueueItems, projectDevBudget, recoverScoreDispatch, resizeAlpha8Bilinear, runTaskQueue, selectFrontierLiteItems,
   summarizeLayerProgramForReceipt, summarizeLayerProgramVerdictForReceipt,
 } from './run';
 import {
@@ -431,12 +431,29 @@ it('supports informational --frontier-lite under protocol 5-neon and rejects inv
   expect(parsedNoImage).toMatchObject({
     frontierLite: true, neonProtocol: true, imageProvider: 'none', budgetMicros: 0,
   });
+  expect(parseCliArgs([...noImage, '--only', 'H09,T2-composite'])).toMatchObject({
+    only: ['H09', 'T2-composite'], repeats: 1,
+  });
+  expect(() => parseCliArgs([...base, '--only', 'H09'])).toThrow();
   // Official non-frontier-lite registered scores still refuse --image-provider none.
   expect(() => parseCliArgs(noImage.filter(arg => arg !== '--frontier-lite'))).toThrow();
   expect(buildManagedEngineArgs({ ...parsedNoImage, computeSlots: undefined })).toEqual(
     expect.arrayContaining(['--image-provider', 'none']),
   );
   expect(buildManagedEngineArgs({ ...parsedNoImage, computeSlots: undefined })).not.toContain('--image-cost-micros');
+});
+
+it('dispatches only the declared first development frontier repeats', async () => {
+  const { tasks } = await loadEvalTaskSelection('scripts/engine-eval/tasks.json', ['all'], 'dev');
+  const items = planEvalQueueItems(tasks, {
+    only: ['H09', 'T2-composite', 'T11-recolor-92'], runTag: null, runTags: null, repeats: 3,
+    repeatOnly: null, repeatTag: 'r2',
+  });
+  const tiers = new Map([
+    ['H09', [0, 1]], ['T2-composite', [0, 0]], ['T11-recolor-92', [2, 2]],
+  ] as const);
+  expect(selectFrontierLiteItems(items, tiers, ['T2-composite']).map(item => item.runKey)).toEqual(['T2-composite__r1']);
+  expect(() => selectFrontierLiteItems(items, tiers, ['H09', 'T11-recolor-92'])).toThrow('T11-recolor-92');
 });
 
 it('matches archived protocol with agy CLI patch drift or image-service off only when explicitly enabled', () => {
