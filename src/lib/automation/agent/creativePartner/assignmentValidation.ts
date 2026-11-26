@@ -153,8 +153,9 @@ function region(value: unknown): boolean {
   return match !== null && match[1] === String(value.width) && match[2] === String(value.height) && match[3] === String(value.width * value.height)
     && [match[4], match[5]].every(part => part !== undefined && String(Number(part)) === part && integer(Number(part), 0, 0xffffffff));
 }
-function graph(value: unknown): boolean {
-  if (!fields(value, 'version sourceDigest operations regions protection', 'operationOrder') || value.version !== 'creative-assignment-graph-v1' || !digest(value.sourceDigest)
+type CreativeAssignmentPlanInputV1 = Omit<CreativeAssignmentGraphV1, 'version' | 'sourceDigest'> & Readonly<{ sourceSha256: string }>;
+function planFields(value: Data, sourceSha256: unknown): boolean {
+  if (!digest(sourceSha256)
     || (value.operationOrder !== undefined && value.operationOrder !== 'request')
     || !list(value.operations, 8, item => operation(item, true)) || !list(value.regions, 3, region)) return false;
   const regions = value.regions as Data[];
@@ -187,6 +188,10 @@ function graph(value: unknown): boolean {
   // separately inspected frozen frame, not necessarily the frame used to accept that mask.
   return target !== undefined && id(p.referenceBranchId) && id(p.referenceFrameId) && digest(p.referenceGraphDigest)
     && regions.every(item => item.polarity !== 'protect-inside' || item.regionId === p.regionId);
+}
+function graph(value: unknown): boolean {
+  return fields(value, 'version sourceDigest operations regions protection', 'operationOrder')
+    && value.version === 'creative-assignment-graph-v1' && planFields(value, value.sourceDigest);
 }
 function contextDependency(value: unknown): boolean {
   return fields(value, 'kind id revision digest') && oneOf(value.kind, 'project-brief|direction|preference|veto|unresolved-choice') && id(value.id) && integer(value.revision) && digest(value.digest);
@@ -559,6 +564,8 @@ export function creativeAssignmentGraphWithinCp2BoundsV1(graph: CreativeAssignme
 }
 export const parseCreativeAssignmentRegionV1 = parser<CreativeAssignmentRegionV1>(region);
 export const parseCreativeAssignmentGraphV1 = parser<CreativeAssignmentGraphV1>(graph);
+export const parseCreativeAssignmentPlanInputV1 = parser<CreativeAssignmentPlanInputV1>(value =>
+  fields(value, 'sourceSha256 operations regions protection', 'operationOrder') && planFields(value, value.sourceSha256));
 export const parseProjectContextManifestV1 = parser<ProjectContextManifestV1>(contextManifest);
 export const parseCreativeAssignmentBriefV1 = parser<CreativeAssignmentBriefV1>(brief);
 /** Shape and internal correlation only. Use verifyCreativeAssignmentDraftV1 for the graph digest. */

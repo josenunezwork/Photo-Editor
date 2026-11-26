@@ -1,7 +1,7 @@
 import type { Layer, LayerProgram, MatteExpr } from '@/lib/automation/generalImage/layerProgramTypes';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1, type CreativeAssignmentGraphV1, type CreativeAssignmentOperationV1 } from './assignmentTypes';
-import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentGraphV1 } from './assignmentValidation';
+import { CREATIVE_ASSIGNMENT_CANONICAL_BUDGET_V1, parseCreativeAssignmentGraphV1, parseCreativeAssignmentPlanInputV1 } from './assignmentValidation';
 import { mapCreativeAssignmentTreatmentV1 } from './treatmentMapping';
 
 type LocalNativeLayer = Readonly<{
@@ -93,19 +93,32 @@ export function readCreativeAssignmentProgramV1(graph: CreativeAssignmentGraphV1
   if (existing) return existing;
   const admitted = parseCreativeAssignmentGraphV1(graph);
   if (!admitted) return null;
-  const program: CreativeAssignmentLayerProgramV1 = Object.freeze({
+  const program = makeProgram({
     programId: 'ask-native-adjustments', sourceSha256: admitted.sourceDigest, steerEpoch: 0,
     intent: Object.freeze([]), reframe: null, post: Object.freeze([]), attempts: Object.freeze([]),
-    queries: freezeData(admitted.regions.map(region => ({ id: region.regionId, query: { kind: 'person-selection' as const, regionKey: region.regionId } }))),
-    pre: Object.freeze(admitted.operations.map(creativeAssignmentProgramLayerV1)),
-    regions: admitted.regions,
     protection: admitted.protection,
     ...(admitted.operationOrder ? { operationOrder: admitted.operationOrder } : {}),
-  });
+  }, admitted.operations, admitted.regions);
   imported.set(admitted, program);
   receipts.set(program, admitted);
-  admittedPrograms.add(program);
   return program;
+}
+
+function makeProgram(
+  program: Omit<CreativeAssignmentLayerProgramV1, 'pre' | 'queries' | 'regions'>,
+  operations: readonly CreativeAssignmentOperationV1[],
+  regions: CreativeAssignmentLayerProgramV1['regions'],
+): CreativeAssignmentLayerProgramV1 {
+  const pre = Object.freeze(operations.map(creativeAssignmentProgramLayerV1));
+  const next = Object.freeze({
+    ...program,
+    regions,
+    intent: Object.freeze(program.intent.filter(item => pre.some(layer => layer.id === item.layerId))),
+    queries: freezeData(regions.map(region => ({ id: region.regionId, query: { kind: 'person-selection' as const, regionKey: region.regionId } }))),
+    pre,
+  });
+  admittedPrograms.add(next);
+  return next;
 }
 
 export function updateCreativeAssignmentProgramV1(
@@ -114,9 +127,15 @@ export function updateCreativeAssignmentProgramV1(
   regions = program.regions,
   operationOrder = program.operationOrder,
 ): CreativeAssignmentLayerProgramV1 | null {
-  return readCreativeAssignmentProgramV1({
-    version: CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1, sourceDigest: program.sourceSha256,
+  if (!admittedPrograms.has(program)) return null;
+  const admitted = parseCreativeAssignmentPlanInputV1({
+    sourceSha256: program.sourceSha256,
     operations, regions, protection: program.protection,
     ...(operationOrder ? { operationOrder } : {}),
   });
+  if (!admitted) return null;
+  return makeProgram({
+    ...program, protection: admitted.protection,
+    ...(admitted.operationOrder ? { operationOrder: admitted.operationOrder } : {}),
+  }, admitted.operations, admitted.regions);
 }

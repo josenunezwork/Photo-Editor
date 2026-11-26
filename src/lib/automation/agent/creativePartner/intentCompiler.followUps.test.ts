@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
 import { createCreativeAssignmentDraftV1 } from './assignmentCanonical';
-import { readCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from './assignmentProgram';
+import { readCreativeAssignmentProgramV1, updateCreativeAssignmentProgramV1, writeCreativeAssignmentGraphV1 } from './assignmentProgram';
 import {
   creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentSourceFixtureV1,
 } from './assignmentFixtures';
@@ -69,6 +69,11 @@ it('steers an admitted layer program by its existing layer and preserves the rec
   const draft = await createCreativeAssignmentDraftV1({ assignmentId: 'assignment', branchId: 'draft', parentBranchId: null, intentRevision: 2, graph });
   expect(draft).not.toBeNull();
   expect(readCreativeAssignmentProgramV1(draft!.graph)).toBe(more.program);
+  const amended = updateCreativeAssignmentProgramV1(more.program, more.program.pre.map(layer => layer.operation));
+  expect(amended?.sourceSha256).toBe(more.program.sourceSha256);
+  expect(amended?.intent).toEqual(more.program.intent);
+  expect(amended?.steerEpoch).toBe(2);
+  expect(updateCreativeAssignmentProgramV1(more.program, [])?.intent).toEqual([]);
   const tampered = { ...more.program, pre: [] };
   expect(interpretCreativeAssignmentProgramV1({ ...request('a bit more'), program: tampered, conversation: null }))
     .toEqual({ code: 'refused', reason: 'invalid-input' });
