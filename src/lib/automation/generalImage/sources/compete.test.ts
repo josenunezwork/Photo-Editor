@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import type { Layer, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import {
@@ -353,5 +354,52 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(hfCand.raster.data[speckOff + 2]!).toBeGreaterThan(noneCand.raster.data[speckOff + 2]! + 8);
     expect(hfSum).toBeGreaterThan(noneSum + 15);
     expect(res!.winner.proposal.detail).toBe('none');
+  });
+
+  it('proposes competition candidates whose sources all survive parseSource wire round-trips', () => {
+    const layers: readonly Extract<Layer, { kind: 'patch' }>[] = [
+      {
+        id: 'l-rec',
+        kind: 'patch',
+        where: { pick: 1 },
+        source: { op: 'recolor-surface', params: { left: 100, top: 100, right: 9000, bottom: 9000, red: 28, green: 52, blue: 96 } },
+        detail: 'preserve-hf',
+      },
+      {
+        id: 'l-rem-fill',
+        kind: 'patch',
+        where: { part: 'mark' },
+        source: { fill: 'match-ring' },
+        detail: 'none',
+      },
+      {
+        id: 'l-comp',
+        kind: 'patch',
+        where: { pick: 1 },
+        source: {
+          op: 'ground-composite',
+          params: { left: 0, top: 850, right: 6080, bottom: 10000, floorLeft: 2100, floorTop: 5500, floorRight: 10000, floorBottom: 10000 },
+        },
+        detail: 'preserve-hf',
+      },
+      {
+        id: 'l-cut',
+        kind: 'patch',
+        where: { pick: 1 },
+        source: { op: 'replace-background', params: { mode: 'solid', red: 255, green: 255, blue: 255 } },
+        detail: 'none',
+      },
+    ];
+    for (const layer of layers) {
+      const proposals = proposeLayerCandidates(layer, {
+        inpaintDonorAvailable: true,
+        inpaintLamaAvailable: true,
+        markRemovalAvailable: true,
+      });
+      expect(proposals.length).toBeGreaterThanOrEqual(2);
+      for (const proposal of proposals) {
+        expect(parseSource(proposal.source)).not.toBeNull();
+      }
+    }
   });
 });
