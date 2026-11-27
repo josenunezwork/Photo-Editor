@@ -288,7 +288,7 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
       program, before: src, after, subjectBoxAfter: { x: 12, y: 12, width: 96, height: 96 },
     }).passedCheckIds).toContain(`${REFRAME_LAYER_ID}:margins`);
     expect(evaluateProgramMeasuredChecks({
-      program, before: src, after, subjectBoxAfter: { x: 12, y: 12, width: 70, height: 96 },
+      program, before: src, after, requireCenteredFrame: true, subjectBoxAfter: { x: 12, y: 12, width: 70, height: 96 },
     }).failedCheckIds).toContain(`${REFRAME_LAYER_ID}:margins`);
   });
 

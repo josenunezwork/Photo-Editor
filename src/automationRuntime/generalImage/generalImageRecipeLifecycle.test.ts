@@ -76,8 +76,8 @@ async function setup({
   const create = () => createGeneralImageTaskController(worker, canvas, {
     programMemory: memory,
     layerProgramHooks: {
-      buildSceneAndAtlas: () => ({ scene: contextOnly ? { ...scene, backdrop: 'scene' } : scene, atlas }),
-      groundQuery: async entry => ({ kind: 'resolved', id: entry.id }),
+      buildSceneAndAtlas: () => ({ scene: contextOnly ? { ...scene, backdrop: 'uncertain' } : scene, atlas }),
+      groundQuery: async entry => ({ kind: 'resolved', id: entry.id, reliable: true, box: part.box }),
       review: async () => ({ state: 'clean', doubts: [] }),
     },
   });

@@ -698,7 +698,8 @@ export function measureFrameMarginsCheck(
     return Object.freeze({ ok: false, observedMargins, subjectBox, note: 'The framed output clips the subject.' });
   }
   if (requestedMinPx !== null && requestedMinPx > 0) {
-    const tol = Math.max(MARGIN_PIXEL_TOLERANCE_MIN, Math.round(MARGIN_FRACTION_TOLERANCE * requestedMinPx));
+    const toleranceBasis = requireCenteredFrame ? requestedMinPx : Math.min(after.width, after.height);
+    const tol = Math.max(MARGIN_PIXEL_TOLERANCE_MIN, Math.round(MARGIN_FRACTION_TOLERANCE * toleranceBasis));
     if (minObserved === 0) {
       return Object.freeze({
         ok: false,
