@@ -118,7 +118,6 @@ export interface GeneralImageSelectedMethodEvidence {
   readonly methodId: string;
   readonly contentDigest: string;
   readonly sourceDigest: string;
-  readonly sampleProven?: true;
   readonly serviceContextDigest?: string;
   readonly qualification?: GeneralImageMethodQualification;
   readonly preparation?: GeneralImageMethodRegionPreparationSummary;

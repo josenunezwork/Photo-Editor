@@ -130,10 +130,9 @@ export interface GeneralImageTaskPanelProps {
    * A request sent straight to a connected engine shows it until the engine's first image arrives.
    */
   readonly renderQuickVersion?: (text: string, longEdge: number, signal: AbortSignal) => Promise<string | null>;
-  /** Count of active remembered edits scoped to the current project (on-device only). */
-  readonly countRememberedEdits?: (projectId: string) => number;
-  readonly clearProjectRememberedEdits?: (projectId: string) => void;
-  /** Clears all remembered edits for the current project without affecting other projects. */
+  /** Reads and clears remembered edits for the current project or standalone scope. */
+  readonly countRememberedEdits?: (projectId: string | null) => number;
+  readonly clearProjectRememberedEdits?: (projectId: string | null) => void;
 }
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. State, limits and helpers — Panel state shape, allowance defaults and capture helpers.
@@ -249,8 +248,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const startingRef = useRef<{ controller: GeneralImageTaskController; previousTaskId: string | null } | null>(null);
   const currentProjectId = useRef(projectId);
   currentProjectId.current = projectId;
-  const rememberedCount = projectId ? countRememberedEdits?.(projectId) ?? 0 : 0;
-  const clearRemembered = projectId && clearProjectRememberedEdits
+  const rememberedCount = countRememberedEdits?.(projectId) ?? 0;
+  const clearRemembered = clearProjectRememberedEdits
     ? () => clearProjectRememberedEdits(projectId)
     : undefined;
   const [goal, setGoal] = useState(initialGoal);
@@ -943,7 +942,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
         ...(hasCapturedArea || importedMask ? { areaEdit: true } : {}),
         ...(taskAreaOrigin !== undefined ? { areaOrigin: taskAreaOrigin } : {}),
-        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true, programMemoryProjectId: projectId } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { programMemoryProjectId: projectId } : {}), ...(methodsForTask.length ? { requireInitialPlan: true, selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
       if (revisionHandoff) {
         if (!await revisionHandoff.session.start(controller, taskInput, revisionHandoff.store)) setError(REVISION_COPY.admissionUnavailable);
@@ -994,7 +993,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     setDismissed(true);
     revisionHandoff?.session.stop();
     if (generalImageFollowups(state.controller)) generalImageFollowups(state.controller)!.discard();
-    else state.controller?.stop();
+    else { state.controller?.rejectReplayedProgram?.(); state.controller?.stop(); }
     if (onComplete && !activeCollectionHandoff) onComplete({ outcome: 'discarded' });
     else { revokeCapture(); onClose(); }
   }
@@ -1774,7 +1773,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
           {!locked ? <div className="border-t border-border pt-2"><GeneralImageCandidateOptions ceiling={state.worker?.imageService?.maxCostMicrosPerCall} disabled={starting || pairing} /></div> : null}
           {rememberedCount > 0 && clearRemembered ? (
             <div data-general-image-remembered-memory="true" className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
-              <span className="text-[12px] leading-4 text-secondary">{LAYER_PROGRAM_COPY.rememberedEditsCount(rememberedCount)}</span>
+              <span className="text-[12px] leading-4 text-secondary">{LAYER_PROGRAM_COPY.rememberedEditsCount(rememberedCount, projectId === null)}</span>
               <button
                 type="button"
                 data-general-image-clear-memory="true"

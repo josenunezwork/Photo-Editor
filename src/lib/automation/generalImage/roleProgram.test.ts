@@ -27,6 +27,11 @@ function mockAtlas(parts: readonly string[]): PartAtlas {
 const SHA_A = 'a'.repeat(64);
 
 describe('roleProgram contract and compiler', () => {
+  it('admits source-relative dimensions only in remembered geometry', () => {
+    const base = buildCatalogueFramingRoleProgram({ name: 'Square', width: 1000, height: 1000, margin: 0.08 });
+    expect(parseRoleProgram({ ...base, reframe: { ...base.reframe, width: 0, height: 0 } })).toBeNull();
+  });
+
   it('round-trips a valid RoleProgram and rejects generative sources or unknown keys', async () => {
     const program = buildCatalogueFramingRoleProgram({
       name: 'Studio square',

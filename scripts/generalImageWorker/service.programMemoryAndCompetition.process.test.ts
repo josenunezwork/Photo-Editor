@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -251,7 +252,7 @@ async function startLoopbackWorker(propose: (req: GeneralImageModelRequest) => G
 }
 
 describe('real loopback worker path: program memory safety, slider steering safety, and competition gaps', () => {
-  it('enforces program memory admission safety end-to-end: refuses look-verdict admission, requires 2 distinct photos before 0-plan-token reuse, preserves intent wording, adapts scene-normalised tone/backdrop, and retires bad memory', async () => {
+  it('enforces program memory admission safety end-to-end: refuses look-verdict admission, requires 2 distinct photos before 0-plan-token reuse, keeps earlier intent wording local, adapts scene-normalised tone/backdrop, and retires bad memory', async () => {
     let reviewMode: 'look' | 'clean' = 'look';
     let rejectStartingDiff = false;
     const seenPlanRequests: GeneralImageModelRequest[] = [];
@@ -363,11 +364,11 @@ describe('real loopback worker path: program memory safety, slider steering safe
     expect(memory.list()).toHaveLength(1);
     const planCountAfterPhoto1 = seenPlanRequests.length;
 
-    // 3. Photo 2 MUST still run Plan (using startingProgram with ORIGINAL intent wording preserved, NOT "Remembered step 1")!
+    // Photo 2 still plans, with the symbolic steps and a static label.
     await runAndKeep(darkPhoto2, 'Brighten the product.');
     expect(seenPlanRequests.length).toBe(planCountAfterPhoto1 + 1);
     const photo2Plan = seenPlanRequests[seenPlanRequests.length - 1]!;
-    expect(photo2Plan.layerProgram?.startingProgram?.intent[0]?.say).toBe('Brighten the dark product without clipping highlights.');
+    expect(photo2Plan.layerProgram?.startingProgram?.intent[0]?.say).toBe(COPY.rememberedStep(1));
 
     // Now qualified on 2 distinct photos!
     expect(memory.list()[0]?.qualifiedPhotoHashes).toHaveLength(2);

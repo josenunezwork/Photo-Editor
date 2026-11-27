@@ -1,5 +1,9 @@
-import type { Check, LayerProgram } from './layerProgramTypes';
-import { deriveProgramChecks, REFRAME_LAYER_ID, type ProgramMeasuredVerificationResult } from './measuredVerification';
+import { sampleResolvedMatteBuffer } from './criticCoverageKernel';
+import type { Check, Layer, LayerProgram, Raster, ResolvedMatte } from './layerProgramTypes';
+import {
+  REFRAME_LAYER_ID,
+  type ProgramMeasuredLayerInput, type ProgramMeasuredVerificationInput, type ProgramMeasuredVerificationResult,
+} from './measuredVerification';
 
 function checkSlots(program: LayerProgram, checks: readonly Check[]) {
   const positions = new Map<string, string>([[REFRAME_LAYER_ID, 'reframe']]);
@@ -8,16 +12,6 @@ function checkSlots(program: LayerProgram, checks: readonly Check[]) {
   return checks.filter(check => check.deterministic).map(check => ({
     check, key: `${positions.get(check.layerId)}:${check.kind}`,
   }));
-}
-
-/** The current program must pass its geometry and effect checks before a saved method can be offered. */
-export function requiredRoleProgramReplayChecks(program: LayerProgram): readonly string[] | undefined {
-  if ([...program.pre, ...program.post].some(layer => layer.kind === 'patch'
-    && ('asset' in layer.source || 'generative' in layer.source))) return undefined;
-  const keys = checkSlots(program, deriveProgramChecks(program))
-    .filter(({ check }) => check.kind !== 'person-protected')
-    .map(({ key }) => key);
-  return keys.length ? Object.freeze(keys) : undefined;
 }
 
 /** Records check kinds by operation position so rekeying a program for a new photo preserves its obligations. */
@@ -37,4 +31,42 @@ export function passedRoleProgramReplayChecks(
     }
   }
   return keys.length > 0 ? Object.freeze(keys) : undefined;
+}
+
+function preservesExposureHeadroom(before: Raster | null, after: Raster | null, matte: ResolvedMatte | undefined): boolean {
+  if (!before || !after || !matte?.reliable || before.width !== after.width || before.height !== after.height
+    || before.data.length !== before.width * before.height * 4 || before.data.length !== after.data.length) return false;
+
+  const { width, height } = before;
+  const { roi, alpha } = matte;
+  let available = false;
+  for (let y = Math.max(0, roi.y); y < Math.min(height, roi.y + roi.height); y++) {
+    for (let x = Math.max(0, roi.x); x < Math.min(width, roi.x + roi.width); x++) {
+      const offset = (y * width + x) * 4;
+      if (before.data[offset + 3] === 0 || sampleResolvedMatteBuffer(alpha, roi, x, y, width, height) < 128) continue;
+      available = true;
+      for (let channel = 0; channel < 3; channel++) {
+        const original = before.data[offset + channel]!;
+        const rendered = after.data[offset + channel]!;
+        if (original !== rendered && (rendered === 255 || rendered === 0)) return false;
+      }
+    }
+  }
+  return available;
+}
+
+/** A changed preview alone does not show whether a saved numeric exposure lost current-photo detail. */
+export function hasMeasuredReplayExposureHeadroom(input: Pick<ProgramMeasuredVerificationInput,
+  'program' | 'before' | 'after' | 'preReframe' | 'postReframe' | 'mattes' | 'postMattes'
+>): boolean {
+  const checkStage = (layers: readonly Layer[], before: Raster | null, after: Raster | null, mattes: readonly ProgramMeasuredLayerInput[] = []) =>
+    layers.every(layer => layer.kind !== 'adjust' || layer.node.type !== 'exposure'
+      || preservesExposureHeadroom(before, after, mattes.find(entry => entry.layerId === layer.id)?.matte));
+
+  const { program, before, after, mattes, postMattes } = input;
+  if (program.reframe === null) {
+    return checkStage([...program.pre, ...program.post], before, after, mattes);
+  }
+  return checkStage(program.pre, before, input.preReframe ?? null, mattes)
+    && checkStage(program.post, input.postReframe ?? null, after, postMattes);
 }

@@ -2,20 +2,37 @@ import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramCon
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { Layer, LayerProgram, MatteExpr, NamedPartQuery, PartAtlas, PartRef } from '@/lib/automation/generalImage/layerProgramTypes';
 import { mapMattePartRefs } from '@/lib/automation/generalImage/matteExpr';
-import { groundingNoun, hasGroundingAttributes, parseGroundingAttributes } from '@/lib/automation/generalImage/groundingConfirmation';
 
 const comparableWords = (text: string) => (text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+
+function requestedWholeProductExposure(goal: string): number | null {
+  const request = /^(?:please\s+)?(brighten|darken)\s+(?:the\s+)?(?:(?:entire|whole)\s+)?product\s+by\s+([+-]?\d+(?:\.\d+)?)\s*ev\b(.*)$/isu.exec(goal.trim());
+  if (!request) return null;
+  const action = request[1]!.toLowerCase();
+  const amount = request[2]!;
+  const exposure = Number(amount);
+  if (!Number.isFinite(exposure) || exposure === 0
+    || (action === 'brighten' ? exposure < 0 : amount.startsWith('+'))) return null;
+
+  // Other instructions need grounding unless they describe the exposure node or preserve pixels outside its matte.
+  const constraints = request[3]!.trim().replace(/^[.,;]\s*/u, '').replace(/[.!?]+$/u, '').trim();
+  const implementation = /^use\s+(?:an?\s+)?(?:(?:editable|non[- ]destructive)\s+)?exposure\s+(?:layer|adjustment(?:\s+layer)?)$/iu;
+  const preservation = /^(?:keep|leave)\s+(?:the\s+)?(?:backdrop|background|(?:rest|remainder)\s+of\s+(?:the\s+)?(?:photo|image))\s+(?:unchanged|untouched|intact)$/iu;
+  if (constraints && !constraints.split(/\s*(?:[.;,](?:\s*and\b)?|\band\b)\s*/iu)
+    .every(clause => implementation.test(clause) || preservation.test(clause))) return null;
+  return action === 'darken' ? -Math.abs(exposure) : exposure;
+}
 
 /** The current scene's reliable product mask establishes a whole-product target for an unqualified exposure request. */
 export function confirmedRecipeGrounding(program: LayerProgram, atlas: PartAtlas, goal: string): ReadonlyMap<string, PartRef> {
   const confirmed = new Map<string, PartRef>();
-  const noun = groundingNoun(goal);
-  if (noun !== 'product' || hasGroundingAttributes(parseGroundingAttributes({ noun, goal }))) return confirmed;
-  for (const layer of [...program.pre, ...program.post]) {
-    if (layer.kind !== 'adjust' || layer.node.type !== 'exposure' || !('part' in layer.where)) continue;
-    const part = atlas.getPartMeta?.(layer.where);
-    if (part?.kind === 'product' && part.reliable && atlas.isReliable(layer.where)) confirmed.set(layer.id, layer.where);
-  }
+  const exposure = requestedWholeProductExposure(goal);
+  const [layer, ...additionalLayers] = [...program.pre, ...program.post];
+  if (exposure === null || additionalLayers.length || program.reframe !== null || layer?.kind !== 'adjust'
+    || layer.node.type !== 'exposure' || layer.node.params.exposure !== exposure
+    || !('part' in layer.where) || !['product', 'subject', 'foreground'].includes(layer.where.part)) return confirmed;
+  const part = atlas.getPartMeta?.(layer.where);
+  if (part?.kind === 'product' && part.reliable && atlas.isReliable(layer.where)) confirmed.set(layer.id, layer.where);
   return confirmed;
 }
 
@@ -74,7 +91,7 @@ export function projectRememberedLayerProgram(program: LayerProgram, taskId: str
     intent: program.intent.map((intent, index) => ({
       id: `remembered-intent-${index + 1}`,
       layerId: layerIds.get(intent.layerId) ?? 'reframe',
-      say: intent.say.trim() || goal.trim() || COPY.rememberedStep(index + 1),
+      say: COPY.rememberedStep(index + 1),
     })),
     attempts: [],
   });

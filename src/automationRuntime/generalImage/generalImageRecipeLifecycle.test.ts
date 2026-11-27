@@ -69,7 +69,7 @@ async function setup({
     status: 'published', layerId: 'layer', historyEntryId: 'history', form: 'replacement', binding, sourceKey: 'kept',
   }));
   const canvas = { publish, capture: async () => ({ binding: { ...binding, revision: 2 }, asset, sourceKey: 'kept' }) };
-  const worker = {
+  const worker: GeneralImageWorkerPort = {
     status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
     propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
   };
@@ -152,6 +152,7 @@ it('keeps a sample-proven catalogue Look on the ordinary open-program path', asy
   expect(await saveProjectRecipeMethod('test-project', initial.fence, context, proof, () => true)).toEqual({ status: 'saved' });
   const saved = await listProjectMethods('test-project');
   if (saved.status !== 'ready') throw new Error('Missing saved Look');
+  expect(saved.evidence[0]?.summary.sampleProof).toEqual(proof);
   const { controller, startInput, propose } = await setup({ seed: false });
   await controller.start({ ...startInput, goal: context.version.definition.name, selectedMethods: saved.methods, selectedMethodEvidence: saved.selectedEvidence });
   expect(propose).not.toHaveBeenCalled();

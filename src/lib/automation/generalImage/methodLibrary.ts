@@ -346,8 +346,7 @@ const digest = (value: unknown): value is string => typeof value === 'string' &&
 const issuedEvidence = new WeakMap<object, string>();
 const EVIDENCE_CANONICAL_BUDGET = { maxDepth: 12, maxNodes: 5000, maxStringCodeUnits: 60000, maxUtf8Bytes: 150000 };
 const evidenceIdentity = (item: GeneralImageSelectedMethodEvidence) => canonicalStableJson({ methodId: item.methodId, contentDigest: item.contentDigest,
-  sourceDigest: item.sourceDigest, serviceContextDigest: item.serviceContextDigest ?? null, qualification: item.qualification ?? null,
-  ...(item.sampleProven ? { sampleProven: true } : {}), ...(item.preparation ? { preparation: item.preparation } : {}) }, EVIDENCE_CANONICAL_BUDGET);
+  sourceDigest: item.sourceDigest, serviceContextDigest: item.serviceContextDigest ?? null, qualification: item.qualification ?? null, ...(item.preparation ? { preparation: item.preparation } : {}) }, EVIDENCE_CANONICAL_BUDGET);
 export function verifyProjectMethodEvidence(items: readonly GeneralImageSelectedMethodEvidence[]): boolean {
   try {
     return Array.isArray(items) && items.every(item => {
@@ -569,10 +568,8 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
       return { ...row, evidence: Object.freeze({ ...row.evidence, ...(qualification ? { qualification } : {}), ...(preparation ? { preparation } : {}) }) };
     });
     const selectedEvidence = hydrated.flatMap(row => {
-      const sourceDigest = row.evidence.sourceDigest ?? row.evidence.sampleProof?.trials[0]?.sample.pixelDigest;
-      if (!sourceDigest) return [];
-      const item = Object.freeze({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, sourceDigest,
-        ...(row.evidence.sampleProof ? { sampleProven: true as const } : {}),
+      if (!row.evidence.sourceDigest) return [];
+      const item = Object.freeze({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, sourceDigest: row.evidence.sourceDigest,
         ...(row.evidence.serviceContextDigest ? { serviceContextDigest: row.evidence.serviceContextDigest } : {}),
         ...(row.evidence.qualification ? { qualification: row.evidence.qualification } : {}),
         ...(row.evidence.preparation ? { preparation: row.evidence.preparation } : {}) });

@@ -1,8 +1,16 @@
 import { expect, it } from 'vitest';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type { LayerProgram, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { confirmedRecipeGrounding, projectRememberedLayerProgram } from './generalImageRememberedProgram';
 
-it('confirms a reliable whole-product exposure target and leaves qualified targets open for grounding checks', () => {
+it.each([
+  ['Brighten the product by 0.3 EV.', true],
+  ['Brighten the entire product by +0.3 EV. Use an editable exposure adjustment and leave the rest of the photo untouched.', true],
+  ['Brighten the red product by 0.3 EV.', false],
+  ['Brighten the product door by +0.3 EV', false],
+  ['Brighten the left product and the right product by +0.3 EV', false],
+  ['Brighten the product by +0.3 EV. Leave the doors untouched.', false],
+])('checks whether the atlas confirms the target of “%s”', (goal, confirmed) => {
   const size = { width: 64, height: 64 };
   const atlas: PartAtlas = {
     workingSize: size, nativeSize: size,
@@ -21,9 +29,8 @@ it('confirms a reliable whole-product exposure target and leaves qualified targe
     pre: [{ kind: 'adjust', id: 'exposure', where: { part: 'product' },
       node: { type: 'exposure', params: { exposure: 0.3 } } }],
   };
-  expect(confirmedRecipeGrounding(program, atlas, 'Brighten the product by 0.3 EV.').get('exposure')).toEqual({ part: 'product' });
-  expect(confirmedRecipeGrounding(program, atlas, 'Brighten the red product by 0.3 EV.').size).toBe(0);
-  expect(confirmedRecipeGrounding(program, { ...atlas, isReliable: () => false }, 'Brighten the product by 0.3 EV.').size).toBe(0);
+  expect(confirmedRecipeGrounding(program, atlas, goal).get('exposure')).toEqual(confirmed ? { part: 'product' } : undefined);
+  expect(confirmedRecipeGrounding(program, { ...atlas, isReliable: () => false }, goal).size).toBe(0);
 });
 
 it('binds remembered queries and layer references only when their object is named in the current request', () => {
@@ -50,12 +57,12 @@ it('binds remembered queries and layer references only when their object is name
   expect(projected?.intent[0]).toEqual({
     id: 'remembered-intent-1',
     layerId: 'remembered-layer-1',
-    say: 'Text retained from the previous request.',
+    say: COPY.rememberedStep(1),
   });
   expect(projected?.pre[1]).toMatchObject({
     id: 'remembered-layer-2', over: 'remembered-layer-1', where: { ring: { part: 'remembered-part-1' }, px: 2 },
   });
-  // Layer, query, and program ids are sanitized while each intent preserves its original wording for reviewDraft.
+  expect(JSON.stringify(projected)).not.toContain('Text retained from the previous request.');
   expect(projected?.programId).toBe('current-task');
   expect(projected?.pre[0]?.id).toBe('remembered-layer-1');
   expect(projected?.queries[0]?.id).toBe('remembered-part-1');

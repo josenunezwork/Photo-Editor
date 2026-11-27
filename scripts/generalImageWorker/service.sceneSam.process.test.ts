@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
@@ -558,8 +559,9 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
         if (req.layerProgram?.startingProgram) {
           sawStartingProgramOnPlan = true;
           expect(req.layerProgram.startingProgramInfo?.templateId).toBe('remembered-edit');
-          // Original intent wording is preserved for the planner/reviewer while internal layer ids are normalized.
-          expect(JSON.stringify(req.layerProgram.startingProgram.intent)).toContain('Remove the corner badge.');
+          // Prior vision wording stays in local memory while the planner receives static labels.
+          expect(req.layerProgram.startingProgram.intent[0]?.say).toBe(COPY.rememberedStep(1));
+          expect(JSON.stringify(req.layerProgram.startingProgram.intent)).not.toContain('Remove the corner badge.');
           expect(JSON.stringify(req.layerProgram.startingProgram)).not.toContain('l-badge');
           const wants240 = req.goal.includes('240');
           const targetEdge = wants240 ? 240 : 200;
@@ -692,7 +694,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     ).toBe(true);
 
     // 2. Photo 2 (second distinct photo): single-Keep memory is NOT yet eligible for 0-plan-token reuse,
-    //    so Plan receives it as a startingProgram (preserving original intent wording), and Keeping qualifies it on 2 photos!
+    //    so Plan receives it as a startingProgram with static intent labels, and Keeping qualifies it on 2 photos!
     const plansBeforePhoto2 = planModesSeen.filter(m => m === 'plan').length;
     await controller.start({
       goal: 'Remove corner badge and frame to 200x200 square on white.',
@@ -706,7 +708,7 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
     const snap2 = controller.getSnapshot();
     expect(snap2.phase).toBe('ready');
     expect(sawStartingProgramOnPlan).toBe(true);
-    expect(JSON.stringify(snap2.layerProgram?.intent)).toContain('Remove the corner badge.');
+    expect(snap2.layerProgram?.intent[0]?.say).toBe(COPY.rememberedStep(1));
     expect(planModesSeen.filter(m => m === 'plan').length).toBe(plansBeforePhoto2 + 1);
     const kept2 = await controller.keep();
     expect(kept2.status).toBe('published');

@@ -36,6 +36,7 @@ import {
   type GeneralImageMethodNumberBinding,
 } from './methodRecipeTypes';
 import { parseStoredGeneralImageMethodDefinition } from './methodProtocol';
+import { generalImageFramePreviewSize, isProportionalEnlargement } from './framing';
 import {
   ROLE_NAMES,
   ROLE_PROGRAM_LIMITS,
@@ -362,15 +363,17 @@ function parseRoleLayer(value: unknown): RoleLayer | null {
   return null;
 }
 
-function parseRoleReframe(value: unknown): RoleReframeSpec | null {
+function parseRoleReframe(value: unknown, bindRememberedGeometry: boolean): RoleReframeSpec | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const kind = (value as { kind?: unknown }).kind;
+  const validSize = (width: unknown, height: unknown) =>
+    (bindRememberedGeometry && width === 0 && height === 0) || validRoleReframeSize(width, height);
   if (kind === 'frame') {
     const rec = readExactDataRecord(value, {
       required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'],
       optional: ['subject', 'maxEnlargement', 'whenTooSmall', 'keepSizeMinFill'],
     });
-    if (!rec || !validRoleReframeSize(rec.width, rec.height)
+    if (!rec || !validSize(rec.width, rec.height)
       || typeof rec.square !== 'boolean') return null;
     if (rec.margin !== null && !validFinite(rec.margin, ROLE_PROGRAM_LIMITS.minMargin, ROLE_PROGRAM_LIMITS.maxMargin)) return null;
     if (rec.marginPixels !== null && !validInt(rec.marginPixels, 0, ROLE_PROGRAM_LIMITS.maxDimension)) return null;
@@ -397,23 +400,21 @@ function parseRoleReframe(value: unknown): RoleReframeSpec | null {
   }
   if (kind === 'straighten') {
     const rec = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'rotationDegrees'] });
-    if (!rec || !validRoleReframeSize(rec.width, rec.height)) return null;
+    if (!rec || !validSize(rec.width, rec.height)) return null;
     if (rec.rotationDegrees !== null && !validFinite(rec.rotationDegrees, -15, 15)) return null;
     return { kind: 'straighten', width: rec.width as number, height: rec.height as number, rotationDegrees: rec.rotationDegrees };
   }
   if (kind === 'upscale') {
     const rec = readExactDataRecord(value, { required: ['kind', 'scale', 'width', 'height'] });
     if (!rec || !validFinite(rec.scale, 1, 4)
-      || !validRoleReframeSize(rec.width, rec.height)) return null;
+      || !validSize(rec.width, rec.height)) return null;
     return { kind: 'upscale', scale: rec.scale, width: rec.width as number, height: rec.height as number };
   }
   return null;
 }
 
 function validRoleReframeSize(width: unknown, height: unknown): boolean {
-  // Zero dimensions bind to the current native photo at compilation time.
-  return (width === 0 && height === 0)
-    || (validInt(width, 16, ROLE_PROGRAM_LIMITS.maxDimension) && validInt(height, 16, ROLE_PROGRAM_LIMITS.maxDimension));
+  return validInt(width, 16, ROLE_PROGRAM_LIMITS.maxDimension) && validInt(height, 16, ROLE_PROGRAM_LIMITS.maxDimension);
 }
 
 function parsePolicies(value: unknown): RoleProgramPolicies | null {
@@ -528,7 +529,7 @@ function parseNamedRoleQueries(value: unknown): readonly NamedRoleQuery[] | null
 }
 
 /** Structural fail-closed parser for a serialized `RoleProgram`. */
-export function parseRoleProgram(value: unknown): RoleProgram | null {
+export function parseRoleProgram(value: unknown, options?: Readonly<{ bindRememberedGeometry: true }>): RoleProgram | null {
   try {
     canonicalStableJson(value, ROLE_JSON_BUDGET);
   } catch {
@@ -556,7 +557,7 @@ export function parseRoleProgram(value: unknown): RoleProgram | null {
   const paramNames = (parameters as GeneralImageMethodParameter[]).map(p => p.name);
   const layerIds = [...(pre as RoleLayer[]), ...(post as RoleLayer[])].map(l => l.id);
   if (new Set(paramNames).size !== paramNames.length || new Set(layerIds).size !== layerIds.length) return null;
-  const reframe = rec.reframe === null ? null : parseRoleReframe(rec.reframe);
+  const reframe = rec.reframe === null ? null : parseRoleReframe(rec.reframe, options?.bindRememberedGeometry === true);
   if (rec.reframe !== null && !reframe) return null;
   const policies = parsePolicies(rec.policies);
   if (!policies) return null;
@@ -1124,6 +1125,21 @@ export interface GeneralizeLayerProgramInput {
   readonly backdropRgb?: Rgb | null;
 }
 
+export function parseFrameSizeFromText(goal: string): Readonly<{ width: number; height: number; square: boolean }> | null {
+  const match = /\b(\d{2,5})\s*[×x]\s*(\d{2,5})(?:\s*px)?\b/iu.exec(goal);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  return validRoleReframeSize(width, height) ? { width, height, square: width === height } : null;
+}
+
+export function parseFrameMarginPixelsFromText(goal: string): number | null {
+  const match = /\b(\d{1,5})\s*px\s*(?:of\s+)?(?:margin|padding|border|on each (?:side|end))\b/iu.exec(goal)
+    ?? /\b(?:margin|padding|border)\s+(?:of\s+)?(\d{1,5})\s*px\b/iu.exec(goal);
+  const pixels = match ? Number(match[1]) : null;
+  return validInt(pixels, 0, ROLE_PROGRAM_LIMITS.maxDimension) ? pixels : null;
+}
+
 /**
  * Generalizes a kept `LayerProgram` into a photo-independent, role-bound `RoleProgram`.
  * Replaces concrete pick numbers and part ids with symbolic roles (preserving single-instance vs all selection
@@ -1137,10 +1153,11 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
 
   const pickToRole = new Map<number, RoleRef>();
   const partToRole = new Map<PartId, RoleRef>();
+  const singleProductPartIds = new Set<PartId>();
   const measuredLumaByRole = new Map<RoleName, number>();
   const explicitRgbs = extractExplicitGoalRgbs(goal);
   const explicitToneAmount = hasExplicitNumericToneAmount(goal);
-  const explicitOutputSize = /\b\d{2,5}\s*[×x]\s*\d{2,5}\b/iu.test(goal);
+  const explicitOutputSize = parseFrameSizeFromText(goal);
   let backdropRgb: Rgb | null = input.backdropRgb ?? null;
 
   if (input.partLuminanceByRole) {
@@ -1156,12 +1173,22 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
     return partId !== 'corner-marks' && partId !== 'margin-text' && partId !== 'interior-holes' && partId !== 'glass-pane:bank';
   };
 
+  // A numbered product instance identifies an object in this photo. Erasing its ID changes the matte to the whole subject.
+  const reusableSceneRole = (partId: PartId, kind: string): Exclude<RoleName, 'capability-mask'> | null => {
+    const role = partToSymbolicRole(partId, kind);
+    if (role === 'subject' && !ROLE_TO_PART_CANDIDATES.subject.includes(partId)) {
+      singleProductPartIds.add(partId);
+      return null;
+    }
+    return role;
+  };
+
   if ('listNumberedParts' in scene) {
     if (backdropRgb === null && scene.geometry.backdropRgb) {
       backdropRgb = [scene.geometry.backdropRgb[0], scene.geometry.backdropRgb[1], scene.geometry.backdropRgb[2]];
     }
     for (const { pick, part } of scene.listNumberedParts()) {
-      const role = partToSymbolicRole(part.name, part.kind);
+      const role = reusableSceneRole(part.name, part.kind);
       if (role) {
         const single = isConcreteSingleInstancePart(part.name, role) && !goalAsksForAllOfRole(goal, role);
         const ref: RoleRef = single ? { role, selection: 'one' } : { role };
@@ -1173,7 +1200,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       }
     }
     for (const part of scene.listParts()) {
-      const role = partToSymbolicRole(part.name, part.kind);
+      const role = reusableSceneRole(part.name, part.kind);
       if (role && !measuredLumaByRole.has(role) && Number.isFinite(part.surface.meanLuma)) {
         measuredLumaByRole.set(role, Math.max(0.005, srgbLumaToLinear(part.surface.meanLuma)));
       }
@@ -1182,7 +1209,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
     partToRole.set('full-frame', { role: 'full-frame' });
   } else {
     for (const part of scene.parts) {
-      const role = partToSymbolicRole(part.id, part.kind);
+      const role = reusableSceneRole(part.id, part.kind);
       if (role) {
         const single = isConcreteSingleInstancePart(part.id, role) && !goalAsksForAllOfRole(goal, role);
         const ref: RoleRef = single ? { role, selection: 'one' } : { role };
@@ -1209,6 +1236,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       }
       return cloneRoleRef(mapped);
     }
+    if (singleProductPartIds.has(ref.part)) return null;
     const known = partToRole.get(ref.part);
     if (known) return cloneRoleRef(known);
     if (liftedQueryIds.has(ref.part)) return { part: ref.part };
@@ -1249,14 +1277,8 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
       continue;
     }
     if (q.kind === 'find') {
-      // A `find` query with a single-photo `near` seed and `count: 'one'` may have been disambiguating
-      // one-off pixel coordinates unless its noun maps cleanly to a reusable role or `within` scope.
-      if (q.near !== undefined && q.count === 'one' && !q.within) {
-        const directRole = partToSymbolicRole(q.noun.toLowerCase().trim());
-        if (directRole) {
-          partToRole.set(entry.id, { role: directRole });
-          continue;
-        }
+      // The containing part can still hold multiple instances; it cannot replace a photo-specific point.
+      if (q.near !== undefined) {
         ungeneralizableQueryIds.add(entry.id);
         continue;
       }
@@ -1388,17 +1410,27 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
 
   let reframe: RoleReframeSpec | null = null;
   if (program.reframe) {
+    if (explicitOutputSize && (explicitOutputSize.width !== program.reframe.width
+      || explicitOutputSize.height !== program.reframe.height)) return null;
     if (program.reframe.kind === 'frame') {
       if (program.reframe.expand) return null;
       const subject = program.reframe.subject ? liftMatte(program.reframe.subject) : { role: 'subject' as const };
       if (!subject) return null;
+      const shortEdge = Math.min(program.reframe.width, program.reframe.height);
+      const explicitMarginPixels = parseFrameMarginPixelsFromText(goal);
+      const sourceMargin = program.reframe.marginPixels ?? (program.reframe.margin === null || shortEdge === 0
+        ? null : Math.round(program.reframe.margin * shortEdge));
+      if (explicitMarginPixels !== null && explicitMarginPixels !== sourceMargin) return null;
+      const relativeMargin = program.reframe.marginPixels !== null && shortEdge > 0
+        ? program.reframe.marginPixels / shortEdge : program.reframe.margin;
+      if (program.reframe.marginPixels !== null && explicitMarginPixels === null && shortEdge === 0) return null;
       reframe = {
         kind: 'frame',
-        width: program.reframe.width,
-        height: program.reframe.height,
+        width: explicitOutputSize?.width ?? 0,
+        height: explicitOutputSize?.height ?? 0,
         square: program.reframe.square,
-        margin: program.reframe.margin !== null ? Math.min(ROLE_PROGRAM_LIMITS.maxMargin, program.reframe.margin) : null,
-        marginPixels: program.reframe.marginPixels,
+        margin: explicitMarginPixels === null ? relativeMargin : null,
+        marginPixels: explicitMarginPixels,
         subject,
         padding: Array.isArray(program.reframe.padding)
           ? (() => {
@@ -1444,7 +1476,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
     },
   };
 
-  return parseRoleProgram(candidate);
+  return parseRoleProgram(candidate, { bindRememberedGeometry: true });
 }
 
 function sourceKindTag(source: Source): string {
@@ -1841,39 +1873,54 @@ export function compileRoleProgramToLayerProgram(
 
   let reframe: ReframeSpec | null = null;
   if (template.reframe) {
+    const native = context.atlas.nativeSize;
+    const rememberedAbsoluteSize = context.bindRememberedGeometry ? parseFrameSizeFromText(template.description) : null;
     const resolveSize = (scale: number, square = false) => {
-      const native = context.atlas.nativeSize;
       const width = square ? Math.max(native.width, native.height) : native.width;
       const height = square ? width : native.height;
-      const size = { width: Math.round(width * scale), height: Math.round(height * scale) };
-      if (!validRoleReframeSize(size.width, size.height)) incompatibleParameters.push('reframe:output-size');
-      return size;
+      return { width: Math.round(width * scale), height: Math.round(height * scale) };
     };
+    const storedSize = { width: template.reframe.width, height: template.reframe.height };
     if (template.reframe.kind === 'frame') {
+      const size = context.bindRememberedGeometry && !rememberedAbsoluteSize
+        ? resolveSize(1, template.reframe.square) : storedSize;
       const subjectCompiled = template.reframe.subject
         ? compileExpr(template.reframe.subject, false)
         : compileExpr({ role: 'subject' }, false);
       if (!subjectCompiled.matte) {
         for (const missing of subjectCompiled.missing) missingRequiredRoles.add(missing);
       }
+      const { padding, square } = template.reframe;
+      const savedMarginPixels = template.reframe.marginPixels;
+      const pixelMarginWasRequested = !context.bindRememberedGeometry || parseFrameMarginPixelsFromText(template.description) !== null;
+      const margin = !pixelMarginWasRequested && savedMarginPixels !== null && storedSize.width > 0
+        ? savedMarginPixels / Math.min(storedSize.width, storedSize.height) : template.reframe.margin;
+      const marginPixels = pixelMarginWasRequested ? savedMarginPixels : null;
+      if (context.bindRememberedGeometry && (marginPixels ?? 0) >= 0.49 * Math.min(size.width, size.height)) {
+        incompatibleParameters.push('reframe:margins');
+      }
       reframe = {
-        kind: 'frame',
-        ...(context.bindRememberedGeometry && template.reframe.width === 0 ? resolveSize(1, template.reframe.square)
-          : { width: template.reframe.width, height: template.reframe.height }),
-        square: template.reframe.square,
-        margin: template.reframe.margin,
-        marginPixels: template.reframe.marginPixels,
+        kind: 'frame', ...size,
+        square, margin, marginPixels, padding,
         ...(subjectCompiled.matte ? { subject: subjectCompiled.matte } : {}),
-        padding: template.reframe.padding,
       };
     } else if (context.bindRememberedGeometry && template.reframe.kind === 'straighten') {
-      const rotationDegrees = template.reframe.rotationDegrees ?? context.sceneTilt ?? null;
+      const rotationDegrees = context.sceneTilt ?? null;
       if (rotationDegrees === null || Math.abs(rotationDegrees) < 0.25) incompatibleParameters.push('reframe:tilt');
-      reframe = { ...template.reframe, ...(template.reframe.width === 0 ? resolveSize(1) : {}), rotationDegrees };
+      reframe = { kind: 'straighten', ...(rememberedAbsoluteSize ? storedSize : resolveSize(1)), rotationDegrees };
     } else if (context.bindRememberedGeometry && template.reframe.kind === 'upscale') {
-      reframe = { ...template.reframe, ...(template.reframe.width === 0 ? resolveSize(template.reframe.scale) : {}) };
+      const size = rememberedAbsoluteSize ? storedSize : resolveSize(template.reframe.scale);
+      const scale = rememberedAbsoluteSize
+        ? Math.max(size.width / native.width, size.height / native.height) : template.reframe.scale;
+      if (!isProportionalEnlargement(native, size) || scale > 4) incompatibleParameters.push('reframe:upscale');
+      reframe = { kind: 'upscale', ...size, scale };
     } else {
       reframe = template.reframe;
+    }
+    if (!validRoleReframeSize(reframe.width, reframe.height) || (context.bindRememberedGeometry && !generalImageFramePreviewSize(reframe))
+      || (rememberedAbsoluteSize && (storedSize.width !== rememberedAbsoluteSize.width || storedSize.height !== rememberedAbsoluteSize.height))) {
+      incompatibleParameters.push('reframe:output-size');
+      reframe = null;
     }
   }
 

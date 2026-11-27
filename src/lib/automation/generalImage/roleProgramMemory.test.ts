@@ -3,7 +3,9 @@ import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/proje
 import type { LayerProgram, PartAtlas } from './layerProgramTypes';
 import type { LayerProgramWireScene } from './layerProgramContract';
 import type { GeneralImageMethodVersion } from './methodTypes';
+import { applyLayerReframe } from './layerProgramRunner';
 import { generalizeLayerProgramToRoleProgram } from './roleProgram';
+import { applyPointDisambiguation } from './layerProgramGrounding';
 import {
   createLocalStorageProgramMemoryStore,
   createProgramMemoryStore,
@@ -139,6 +141,66 @@ async function makeV6CatalogueMethod(): Promise<GeneralImageMethodVersion> {
 }
 
 describe('roleProgramMemory', () => {
+  it('rebinds square framing with requested pixel padding to a 13 MP photo', async () => {
+    const store = createProgramMemoryStore();
+    const scene = makeProductScene();
+    const goal = 'Square framing with 120 px padding';
+    const program: LayerProgram = {
+      ...makeKeptCleanupAndFrameProgram(),
+      pre: [],
+      intent: [{ id: 'frame', layerId: 'reframe', say: goal }],
+      reframe: {
+        kind: 'frame', width: 1200, height: 1200, square: true,
+        margin: null, marginPixels: 120, subject: { pick: 1 }, padding: [220, 220, 220],
+      },
+    };
+    expect(await store.admitKeptProgram({
+      program, scene, goal, keptByPerson: true, measuredChecksPassed: true, verdictState: 'clean',
+      replayChecks: ['reframe:output-size', 'reframe:margins'],
+    })).toMatchObject({ status: 'admitted' });
+    const atlas = { ...makeProductAtlas(), nativeSize: { width: 3600, height: 3600 } };
+    const reframe = store.retrieve({
+      goal, atlas, sceneSignature: extractSceneSignature(scene), tier: 'browser-only', sourceSha256: 'b'.repeat(64),
+    }).exactMatch?.compiled.program.reframe;
+    expect(reframe).toMatchObject({
+      width: 3600, height: 3600, marginPixels: 120, padding: 'auto',
+    });
+    if (reframe?.kind !== 'frame') throw new Error('Expected a reusable frame.');
+    const { nativeSize } = atlas;
+    const data = new Uint8Array(nativeSize.width * nativeSize.height * 4).fill(255);
+    const roi = { x: 80, y: 100, width: 3360, height: 3360 };
+    const subjectRow = new Uint8Array(roi.width * 4).fill(50);
+    for (let i = 3; i < subjectRow.length; i += 4) subjectRow[i] = 255;
+    for (let y = roi.y; y < roi.y + roi.height; y++) data.set(subjectRow, (y * nativeSize.width + roi.x) * 4);
+    const { raster } = applyLayerReframe({ ...nativeSize, data }, reframe, {
+      roi, alpha: new Uint8Array(roi.width * roi.height).fill(255), band: new Uint8Array(roi.width * roi.height), reliable: true,
+    }, 'native-keep');
+    expect(raster).toMatchObject(nativeSize);
+    expect(raster.data[(120 * raster.width + 119) * 4]).toBe(255);
+    expect(raster.data[(120 * raster.width + 120) * 4]).toBe(50);
+    expect(raster.data[(3479 * raster.width + 3479) * 4]).toBe(50);
+    expect(raster.data[(3479 * raster.width + 3480) * 4]).toBe(255);
+  });
+
+  it('refuses an absolute upscale request that would shrink the next photo', async () => {
+    const store = createProgramMemoryStore();
+    const scene = makeProductScene();
+    const goal = 'Upscale to 1500 × 1500';
+    const program: LayerProgram = {
+      ...makeKeptCleanupAndFrameProgram(), pre: [],
+      intent: [{ id: 'upscale', layerId: 'reframe', say: goal }],
+      reframe: { kind: 'upscale', scale: 1.5, width: 1500, height: 1500 },
+    };
+    expect(await store.admitKeptProgram({
+      program, scene, goal, keptByPerson: true, measuredChecksPassed: true, verdictState: 'clean',
+      replayChecks: ['reframe:output-size'],
+    })).toMatchObject({ status: 'admitted' });
+    const atlas = { ...makeProductAtlas(), nativeSize: { width: 2000, height: 2000 } };
+    expect(store.retrieve({
+      goal, atlas, sceneSignature: extractSceneSignature(scene), tier: 'browser-only', sourceSha256: 'c'.repeat(64),
+    }).exactMatch).toBeNull();
+  });
+
   it('rebinds a checked kept recipe to a new photo and sends it to the planner when photo traits differ', async () => {
     const store = createProgramMemoryStore();
     const scene = makeProductScene();
@@ -413,6 +475,82 @@ describe('roleProgramMemory', () => {
     });
     expect(rectangle.status).toBe('admitted');
     expect(store.retrieve({ ...inputs, goal: requestedSquare }).exactMatch).toBeNull();
+  });
+
+  it.each([
+    {
+      first: 'Brighten the product, and the background, by +0.3 EV.',
+      next: 'Brighten the product background by +0.3 EV.',
+      native: { width: 1001, height: 1000 },
+    },
+    {
+      first: 'Brighten the product by +0.3 EV',
+      next: 'Brighten the product by +0.3 EV',
+      native: { width: 3000, height: 1000 },
+    },
+  ])('requires the same intent and aspect to replay $first on $native', async ({ first, next, native }) => {
+    const store = createProgramMemoryStore();
+    const scene = makeProductScene({ native: { width: 1001, height: 1000 } });
+    const program: LayerProgram = {
+      ...makeKeptCleanupAndFrameProgram(), intent: [], reframe: null,
+      pre: [{ id: 'tone', kind: 'adjust', where: { part: 'product' }, node: { type: 'exposure', params: { exposure: 0.3 } } }],
+    };
+    expect(await store.admitKeptProgram({
+      program, scene, goal: first, keptByPerson: true, measuredChecksPassed: true, verdictState: 'clean',
+      replayChecks: ['pre-0:outside-matte-exact', 'pre-0:effect-present'],
+    })).toMatchObject({ status: 'admitted' });
+    const reloaded = createProgramMemoryStore(parseProgramMemorySnapshot(JSON.parse(serializeProgramMemorySnapshot(store.snapshot())))!);
+    const request = {
+      goal: first, sceneSignature: extractSceneSignature(scene),
+      atlas: { ...makeProductAtlas(), nativeSize: scene.native },
+      tier: 'paired-worker' as const, sourceSha256: '7'.repeat(64),
+    };
+    expect(reloaded.retrieve(request).exactMatch).not.toBeNull();
+    expect(reloaded.retrieve({ ...request, goal: next, atlas: { ...request.atlas, nativeSize: native } }).exactMatch).toBeNull();
+    const entry = reloaded.list()[0]!;
+    reloaded.recordFailure(entry.entryId, 'Rejected saved edit.');
+    expect(reloaded.retrieve(request)).toMatchObject({ exactMatch: null, nearMatches: [{ referenceOnly: true }] });
+  });
+
+  it.each(['selected pick', 'scoped seed'])('refuses single-photo locker grounding by %s', method => {
+    const scene = makeProductScene({
+      parts: [
+        { pick: 1, id: 'product', kind: 'product', label: 'Product', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true },
+        { pick: 2, id: 'locker:right', kind: 'product', label: 'Right locker', box: { left: 6000, top: 1000, right: 8000, bottom: 9000 }, reliable: true },
+      ],
+    });
+    const goal = 'Brighten the product by +0.3 EV';
+    const program: LayerProgram = {
+      ...makeKeptCleanupAndFrameProgram(), intent: [], reframe: null,
+      queries: [{ id: 'which-locker', query: { kind: 'find', noun: 'locker', count: 'one', within: { part: 'product' } } }],
+      pre: [{ id: 'tone', kind: 'adjust', where: { part: 'which-locker' }, node: { type: 'exposure', params: { exposure: 0.3 } } }],
+    };
+    const chosen = method === 'selected pick'
+      ? applyPointDisambiguation(program, 'which-locker', 2, null)
+      : applyPointDisambiguation(program, 'which-locker', null, { left: 7100, top: 4500, right: 7400, bottom: 5000 });
+    expect(generalizeLayerProgramToRoleProgram({ program: chosen, scene, goal })).toBeNull();
+  });
+
+  it('leaves whole-photo exposures on the existing path when learning or loading a saved edit', async () => {
+    const store = createProgramMemoryStore();
+    const goal = 'Brighten the photo by +0.3 EV';
+    const scene = makeProductScene();
+    const program: LayerProgram = {
+      ...makeKeptCleanupAndFrameProgram(), intent: [], reframe: null,
+      pre: [{ id: 'tone', kind: 'adjust', where: { part: 'whole-photo' }, node: { type: 'exposure', params: { exposure: 0.3 } } }],
+    };
+    const replayChecks = ['pre-0:outside-matte-exact', 'pre-0:effect-present'];
+    const evidence = { scene, goal, keptByPerson: true, measuredChecksPassed: true, verdictState: 'clean' as const };
+    expect(await store.admitKeptProgram({ ...evidence, program, sharePreviews: false, replayChecks })).toMatchObject({ status: 'rejected' });
+    const ordinary = await store.admitKeptProgram({ ...evidence, program, sharePreviews: true, replayChecks });
+    expect(ordinary.status).toBe('admitted');
+    if (ordinary.status === 'rejected') throw new Error(ordinary.reason);
+    expect(ordinary.entry.replayChecks).toBeUndefined();
+
+    const old = { ...ordinary.entry, replayChecks, photoOrientation: 'square' };
+    const reloaded = createProgramMemoryStore(parseProgramMemorySnapshot({ schema: 'program-memory-v1', entries: [old] })!);
+    expect(reloaded.get(old.entryId)?.qualifiedPhotoHashes).toEqual(ordinary.entry.qualifiedPhotoHashes);
+    expect(reloaded.get(old.entryId)?.replayChecks).toBeUndefined();
   });
 
   it('retires entries after repeated failures and restores them only on a fresh verified Keep', async () => {

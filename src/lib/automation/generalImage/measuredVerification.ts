@@ -671,6 +671,7 @@ export function measureFrameMarginsCheck(
   reframe: Extract<ReframeSpec, { kind: 'frame' }>,
   suppliedSubjectBox?: PixelRect | null,
   requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
+  requireCenteredFrame = false,
 ): FrameMarginsMeasurement {
   const requested = generalImageFrameMarginPixels(reframe, after,
     requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0 ? requestedOutputSize : after);
@@ -716,7 +717,7 @@ export function measureFrameMarginsCheck(
     }
   }
 
-  if (Math.abs(left - right) > MARGIN_PIXEL_TOLERANCE_MIN || Math.abs(top - bottom) > MARGIN_PIXEL_TOLERANCE_MIN) {
+  if (requireCenteredFrame && (Math.abs(left - right) > MARGIN_PIXEL_TOLERANCE_MIN || Math.abs(top - bottom) > MARGIN_PIXEL_TOLERANCE_MIN)) {
     return Object.freeze({ ok: false, observedMargins, subjectBox, note: 'Measured subject margins are off-center.' });
   }
 
@@ -759,6 +760,7 @@ export interface ProgramMeasuredVerificationInput {
   readonly postPersonMask?: Uint8Array | null;
   /** Optional subject box in `after` coordinates for framing margin checks. */
   readonly subjectBoxAfter?: PixelRect | null;
+  readonly requireCenteredFrame?: boolean;
   readonly resolveProductReview?: (layer: Layer, before: Raster, matte: ResolvedMatte, postReframe: boolean) => ProductReviewRegion | null;
 }
 
@@ -1067,7 +1069,7 @@ export function evaluateProgramMeasuredChecks(
           });
         }
       }
-      margins = measureFrameMarginsCheck(framed, reframe, input.subjectBoxAfter, input.requestedOutputSize);
+      margins = measureFrameMarginsCheck(framed, reframe, input.subjectBoxAfter, input.requestedOutputSize, input.requireCenteredFrame);
       if (margins.subjectBox && !margins.ok) {
         marginFailed = true;
         markFail(marginCheckId, {

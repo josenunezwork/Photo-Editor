@@ -1,6 +1,7 @@
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
+import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
-import { passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
+import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -420,6 +421,7 @@ export function measureLayerProgramExecution(input: Readonly<{
   userPermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   personMask?: Uint8Array | null;
   resolvePersonMask?: () => Uint8Array | null;
+  requireCenteredFrame?: boolean;
 }>) {
   const { program, execution, workingSource, scene, atlas, resolveMatte, userPermissionMask } = input;
   const preLayers = program.reframe ? program.pre : [...program.pre, ...program.post];
@@ -427,6 +429,28 @@ export function measureLayerProgramExecution(input: Readonly<{
   const postFrame = execution.reframeFrame;
   const postRaster = execution.postReframeRaster ?? null;
   const postSize = postRaster ? { width: postRaster.width, height: postRaster.height } : null;
+  const frameTransform = postFrame?.transform;
+  const subject = program.reframe?.kind === 'frame' && !program.reframe.expand && program.reframe.padding === 'auto'
+    ? program.reframe.subject : undefined;
+  const subjectMatte = subject && frameTransform && frameTransform.rotation === 0 && postSize
+    && postSize.width === frameTransform.output.width && postSize.height === frameTransform.output.height
+    && workingSource.width === frameTransform.source.width && workingSource.height === frameTransform.source.height
+    ? resolveMatte(subject, undefined, atlas, 'working') : null;
+  const fullAlpha = subjectMatte?.alpha.length === workingSource.width * workingSource.height;
+  const subjectGrid = fullAlpha ? workingSource : subjectMatte?.roi;
+  const subjectBounds = subjectMatte?.reliable && subjectGrid && subjectMatte.alpha.length === subjectGrid.width * subjectGrid.height
+    ? alphaBoundingBox(subjectMatte.alpha, subjectGrid, 128) : null;
+  let subjectBoxAfter = null;
+  if (frameTransform && subjectMatte && subjectBounds) {
+    const { output, centerX, centerY, scale } = frameTransform;
+    const left = ((fullAlpha ? 0 : subjectMatte.roi.x) + subjectBounds.x - centerX) * scale + output.width / 2;
+    const top = ((fullAlpha ? 0 : subjectMatte.roi.y) + subjectBounds.y - centerY) * scale + output.height / 2;
+    const right = Math.round(left + subjectBounds.width * scale);
+    const bottom = Math.round(top + subjectBounds.height * scale);
+    const x = Math.round(left);
+    const y = Math.round(top);
+    subjectBoxAfter = { x, y, width: right - x, height: bottom - y };
+  }
   const postPermission = postFrame && postSize ? reframeLayerProgramPermission(userPermissionMask, postFrame, postSize) : null;
   const postAtlas = postFrame && postSize && program.post.length > 0
     ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize) : null;
@@ -446,6 +470,8 @@ export function measureLayerProgramExecution(input: Readonly<{
     postUserPermissionMask: postPermission,
     requestedOutputSize: postFrame?.requestedSize ?? null,
     nativeSourceSize: atlas.nativeSize,
+    subjectBoxAfter,
+    requireCenteredFrame: input.requireCenteredFrame,
     resolveProductReview: (layer, before, matte, post) =>
       resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal),
     personMask,
@@ -588,15 +614,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let attemptCounter = input.existingProgram?.attempts.length ?? 0;
   const nextAttemptId = () => `att-${++attemptCounter}`;
 
-  let activeOpenMemoryCandidate = !input.existingProgram && Boolean(input.openProgram);
+  const openProgram = input.openRecipeChecks && sharePreviews ? null : input.openProgram;
+  let activeOpenMemoryCandidate = !input.existingProgram && Boolean(openProgram);
   let program: LayerProgram | null = input.existingProgram
     ? (input.existingProgram.steerEpoch === steerEpoch
         ? input.existingProgram
         : Object.freeze({ ...input.existingProgram, steerEpoch }))
-    : input.openProgram
-      ? (input.openProgram.steerEpoch === steerEpoch
-          ? input.openProgram
-          : Object.freeze({ ...input.openProgram, steerEpoch }))
+    : openProgram
+      ? (openProgram.steerEpoch === steerEpoch
+          ? openProgram
+          : Object.freeze({ ...openProgram, steerEpoch }))
       : null;
 
   let startingProgramActive = false;
@@ -607,16 +634,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     input.onStartingProgramFailed?.(reason);
   };
 
-  const runInitialPlanCall = async (allowStartingProgram = true, recipeExample?: LayerProgram): Promise<LayerProgramFlowOutcome | null> => {
+  const runInitialPlanCall = async (allowStartingProgram = true): Promise<LayerProgramFlowOutcome | null> => {
     onPhase?.('planning', COPY.planningStatus);
-    const startingProgram = allowStartingProgram ? recipeExample ?? input.startingProgram ?? undefined : undefined;
+    const startingProgram = allowStartingProgram ? input.startingProgram ?? undefined : undefined;
     const planCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'plan',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
       refusedRungs: imageServicesAllowed ? Object.freeze([]) : Object.freeze(['source:generative']),
       ...(startingProgram ? { startingProgram } : {}),
-      ...(allowStartingProgram && !recipeExample && input.startingProgramInfo ? { startingProgramInfo: input.startingProgramInfo } : {}),
+      ...(allowStartingProgram && input.startingProgramInfo ? { startingProgramInfo: input.startingProgramInfo } : {}),
     });
     modelCalls += 1;
     let reply;
@@ -831,7 +858,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     activeOpenMemoryCandidate = false;
     input.onOpenProgramFallback?.(reason);
     program = null;
-    const outcome = await runInitialPlanCall(true, input.openProgram ?? undefined);
+    const outcome = await runInitialPlanCall(false);
     if (program) bestProgram = program;
     return outcome;
   };
@@ -1496,11 +1523,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           userPermissionMask,
           personMask,
           resolvePersonMask: input.resolvePersonMask,
+          requireCenteredFrame: replayingRecipe,
         });
         const replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
         if (replayingRecipe) {
           const verdict = withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] }), measured.productFacts);
-          const checksPassed = replayChecks && input.openRecipeChecks!.every(check => replayChecks.includes(check));
+          const checksPassed = replayChecks && input.openRecipeChecks!.every(check => replayChecks.includes(check))
+            && hasMeasuredReplayExposureHeadroom({
+              program: activeProgram,
+              before: workingSource,
+              after: execution.raster,
+              preReframe: execution.preReframeRaster,
+              postReframe: execution.postReframeRaster,
+              mattes,
+              postMattes,
+            });
           const failure = checksPassed && !verdict.productConcerns?.length && input.acceptRecipeDraft
             ? await input.acceptRecipeDraft({ program: activeProgram, execution, verdict, steerEpoch, measuredChecksPassed: true, replayChecks })
             : measured.doubts[0]?.note ?? 'The saved edit did not pass all of its local checks on this photo.';

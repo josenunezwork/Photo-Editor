@@ -273,6 +273,7 @@ export interface ProgramMemoryEntry {
   readonly qualifiedPhotoHashes?: readonly string[];
   readonly replayChecks?: readonly string[];
   readonly photoOrientation?: 'portrait' | 'square' | 'landscape';
+  readonly photoAspectRatio?: number;
   readonly keepCount: number;
   readonly successCount: number;
   readonly failureCount: number;

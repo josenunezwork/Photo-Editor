@@ -85,6 +85,76 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each([true, false])('requires current subject bounds before offering an auto-padding replay (%s)', async available => {
+    const openProgram: LayerProgram = {
+      programId: 'checked-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'frame', layerId: 'reframe', say: 'Square framing with 12 px padding' }],
+      queries: [], pre: [], post: [], attempts: [],
+      reframe: {
+        kind: 'frame', width: 96, height: 96, square: true, margin: null, marginPixels: 12,
+        padding: 'auto', subject: { part: 'subject' },
+      },
+    };
+    const subject = makeBoxMask(64, 64, 8, 8, 40, 48);
+    const workingSource = paintBox(makeSolidRaster(64, 64, 220, 220, 220), 8, 8, 40, 48, 40, 60, 80);
+    const acceptRecipeDraft = vi.fn(async () => null);
+    const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async () => ({
+      kind: 'layer-program-cannot-meet', layerId: 'reframe', reason: 'Planner declined.', deliverBestDraft: false, summary: 'No draft.',
+    }));
+    const outcome = await runLayerProgramFlow({
+      programId: openProgram.programId, sourceSha256: openProgram.sourceSha256, openProgram,
+      openRecipeChecks: ['reframe:output-size', 'reframe:margins'], acceptRecipeDraft,
+      workingSource, scene: baseScene, atlas: makeAtlas(64, 64, available ? { subject } : {}, available ? { 1: subject } : {}),
+      pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery, review: async () => ({ state: 'clean', doubts: [] }), propose,
+    });
+    if (available) {
+      expect(outcome).toMatchObject({ status: 'completed', externalPhase: 'ready', modelCalls: 0 });
+      expect(acceptRecipeDraft).toHaveBeenCalledWith(expect.objectContaining({ replayChecks: ['reframe:output-size', 'reframe:margins'] }));
+      expect(propose).not.toHaveBeenCalled();
+    } else {
+      expect(acceptRecipeDraft).not.toHaveBeenCalled();
+      expect(propose).toHaveBeenCalledOnce();
+    }
+  });
+
+  it.each([80, 225])('checks that replaying +0.8 EV preserves highlight detail on a product at %i/255', async rgb => {
+    const goal = 'Brighten the product by +0.8 EV';
+    const openProgram: LayerProgram = {
+      programId: 'replay-product-exposure', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'level', say: goal, layerId: 'tone' }], queries: [], attempts: [], reframe: null, post: [],
+      pre: [{ id: 'tone', kind: 'adjust', where: { part: 'product' }, node: { type: 'exposure', params: { exposure: 0.8 } } }],
+    };
+    const product = makeBoxMask(64, 64, 8, 8, 40, 48);
+    const atlas = {
+      ...makeAtlas(64, 64, { product }, { 1: product }),
+      getPartMeta: () => ({ ...baseScene.parts[0]!, pick: 1, id: 'product', kind: 'product' as const, coverage: 0.31, dominantRgb: [rgb, rgb, rgb] as const }),
+    };
+    const acceptRecipeDraft = vi.fn(async () => null);
+    const review = vi.fn(async () => { throw new Error('Unchecked replay must reach the planner first.'); });
+    const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async () => ({
+      kind: 'layer-program-cannot-meet', layerId: 'tone', reason: 'Planner declined.', deliverBestDraft: false, summary: 'No draft.',
+    }));
+    const outcome = await runLayerProgramFlow({
+      programId: openProgram.programId, sourceSha256: openProgram.sourceSha256, goal, openProgram,
+      openRecipeChecks: ['pre-0:effect-present', 'pre-0:outside-matte-exact'],
+      acceptRecipeDraft, workingSource: paintBox(makeSolidRaster(64, 64, 255, 255, 255), 8, 8, 40, 48, rgb, rgb, rgb),
+      scene: baseScene, atlas, pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      groundQuery: okGroundQuery, review, propose, resolveMatte,
+    });
+    expect(review).not.toHaveBeenCalled();
+    if (rgb === 225) {
+      expect(outcome).toMatchObject({ status: 'cannot-meet', modelCalls: 1 });
+      expect(acceptRecipeDraft).not.toHaveBeenCalled();
+      expect(propose).toHaveBeenCalledOnce();
+    } else {
+      expect(outcome).toMatchObject({ status: 'completed', externalPhase: 'ready', modelCalls: 0 });
+      expect(acceptRecipeDraft).toHaveBeenCalledOnce();
+      expect(propose).not.toHaveBeenCalled();
+    }
+  });
+
   it.each(['passes', 'measured check fails', 'delivery check fails'])('replays a checked recipe before any model call when %s', async result => {
     const openProgram: LayerProgram = {
       programId: 'checked-upscale', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
@@ -103,7 +173,7 @@ describe('runLayerProgramFlow', () => {
       openRecipeChecks: result === 'measured check fails' ? ['reframe:tilt'] : ['reframe:output-size'],
       acceptRecipeDraft, onOpenProgramFallback,
       workingSource: makeSolidRaster(64, 64, 120, 120, 120), scene: baseScene,
-      atlas: makeAtlas(64, 64, {}, {}), pace: 'until-accepted', sharePreviews: true, imageServicesAllowed: false,
+      atlas: makeAtlas(64, 64, {}, {}), pace: 'until-accepted', sharePreviews: false, imageServicesAllowed: false,
       steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
       groundQuery: okGroundQuery, review, propose,
     });
@@ -116,7 +186,8 @@ describe('runLayerProgramFlow', () => {
     } else {
       expect(outcome).toMatchObject({ status: 'cannot-meet', modelCalls: 1, deliverBestDraft: false });
       expect(propose).toHaveBeenCalledOnce();
-      expect(propose.mock.calls[0]?.[0]).toMatchObject({ mode: 'plan', startingProgram: openProgram });
+      expect(propose.mock.calls[0]?.[0]).toMatchObject({ mode: 'plan' });
+      expect(propose.mock.calls[0]?.[0].startingProgram).toBeUndefined();
       expect(onOpenProgramFallback).toHaveBeenCalledOnce();
       expect(acceptRecipeDraft).toHaveBeenCalledTimes(result === 'delivery check fails' ? 1 : 0);
     }
