@@ -1,3 +1,5 @@
+import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
+import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import type {
   CandidateLabel,
@@ -9,7 +11,6 @@ import type {
   PixelRect,
   Raster,
   ResolvedMatte,
-  Rgb,
   RgbCrop,
   RunSourceFn,
   Source,
@@ -173,18 +174,6 @@ function readParams(params: unknown): Readonly<Record<string, unknown>> {
   return params && typeof params === 'object' && !Array.isArray(params)
     ? (params as Readonly<Record<string, unknown>>)
     : {};
-}
-
-function extractTargetRgb(source: Source): Rgb | null {
-  if (!('op' in source) || source.op !== 'recolor-surface') return null;
-  const p = readParams(source.params);
-  if (Array.isArray(p.targetRgb) && p.targetRgb.length === 3 && p.targetRgb.every(v => typeof v === 'number' && Number.isFinite(v))) {
-    return [Math.round(p.targetRgb[0]!), Math.round(p.targetRgb[1]!), Math.round(p.targetRgb[2]!)] as const;
-  }
-  if (typeof p.red === 'number' && typeof p.green === 'number' && typeof p.blue === 'number') {
-    return [Math.round(p.red), Math.round(p.green), Math.round(p.blue)] as const;
-  }
-  return null;
 }
 
 function sourceFingerprint(source: Source, detail: DetailTransferMode): string {
@@ -455,7 +444,7 @@ export async function runLayerCompetition(
       before: input.baseRaster,
       after: composited.raster,
       matte: layerSourceVerificationMatte(proposal.source, input.matte),
-      targetRgb: extractTargetRgb(proposal.source),
+      targetRgb: recolorReviewTarget(proposal.source),
       personMask: input.personMask,
       targetsPerson: input.targetsPerson,
       userPermissionMask: input.userPermissionMask,
@@ -505,13 +494,20 @@ export async function runLayerCompetition(
         raster: item.cand.raster,
       })),
     });
-    const summaries: CandidateRankSummary[] = labeled.map(item => Object.freeze({
-      label: item.label,
-      candidateId: item.cand.proposal.id,
-      sourceKind: item.cand.proposal.sourceKind,
-      measuredScore: item.cand.score.compositeScore,
-      summary: item.cand.score.summary,
-    }));
+    const summaries: CandidateRankSummary[] = labeled.map(item => {
+      const layer = { ...input.layer, source: item.cand.proposal.source };
+      const region = input.stage
+        ? resolveProductReviewRegion(layer, input.stage.atlas, input.baseRaster, input.matte, [])
+        : null;
+      return Object.freeze({
+        label: item.label,
+        candidateId: item.cand.proposal.id,
+        sourceKind: item.cand.proposal.sourceKind,
+        measuredScore: item.cand.score.compositeScore,
+        summary: item.cand.score.summary,
+        ...(region ? { productFacts: measureProductReview(input.baseRaster, item.cand.raster, layer.id, region) } : {}),
+      });
+    });
     try {
       const decision = await input.rankCandidates(Object.freeze({
         layerId: input.layer.id,

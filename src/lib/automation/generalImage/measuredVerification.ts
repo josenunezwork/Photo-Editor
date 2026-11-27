@@ -15,6 +15,7 @@ import type {
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
 import { generalImageFramePreviewSize } from './framing';
+import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -749,10 +750,12 @@ export interface ProgramMeasuredVerificationInput {
   readonly postPersonMask?: Uint8Array | null;
   /** Optional subject box in `after` coordinates for framing margin checks. */
   readonly subjectBoxAfter?: PixelRect | null;
+  readonly resolveProductReview?: (layer: Layer, before: Raster, matte: ResolvedMatte, postReframe: boolean) => ProductReviewRegion | null;
 }
 
 export interface ProgramMeasuredVerificationResult {
   readonly fastFailed: boolean;
+  readonly productFacts: readonly ProductReviewFact[];
   readonly checks: readonly Check[];
   readonly doubts: readonly Doubt[];
   readonly decidedCheckIds: readonly string[];
@@ -1103,11 +1106,22 @@ export function evaluateProgramMeasuredChecks(
     }
   }
 
+  const productFacts = input.resolveProductReview && failed.size === 0 ? allLayers.flatMap(layer => {
+    const post = program.reframe !== null && postLayerIds.has(layer.id);
+    const stageBefore = post ? input.postReframe : before;
+    const stageAfter = post ? after : preAfter;
+    const matte = (post ? postMatteByLayer : matteByLayer).get(layer.id)?.matte;
+    if (!stageBefore || !stageAfter || !matte) return [];
+    const region = input.resolveProductReview?.(layer, stageBefore, matte, post);
+    return region ? measureProductReview(stageBefore, stageAfter, layer.id, region) : [];
+  }) : [];
+
   const decidedSet = new Set([...passed, ...failed]);
   const openChecks = checks.filter(check => !decidedSet.has(check.id));
 
   return Object.freeze({
     fastFailed: failed.size > 0,
+    productFacts: Object.freeze(productFacts),
     checks,
     doubts: Object.freeze(doubts),
     decidedCheckIds: Object.freeze([...decidedSet]),

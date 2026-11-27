@@ -1,3 +1,4 @@
+import { productReviewDoubts } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
@@ -1399,7 +1400,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const steerCurrent = () =>
         !ports.disposed() && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
       const rawVerdict = synthesizeVerdict({
-        measuredDoubts: measured.doubts,
+        measuredDoubts: [...measured.doubts, ...productReviewDoubts(measured.productFacts)],
         reviewDoubts: priorReviewDoubts,
         cannotMeet: measured.fastFailed || measured.doubts.some(doubt => doubt.gating),
       });
@@ -1423,7 +1424,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         });
         return true;
       }
-      const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
+      const measuredClean = !measured.fastFailed && verdict.state === 'clean';
       const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent, verdict);
       if (!candidate) return false;
       checkedProgram = steered;

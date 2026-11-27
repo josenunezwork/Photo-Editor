@@ -1,3 +1,5 @@
+import { productReviewDoubts } from '@/lib/automation/generalImage/productReviewMeasurements';
+import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -412,9 +414,10 @@ export function measureLayerProgramExecution(input: Readonly<{
   const postRaster = execution.postReframeRaster ?? null;
   const postSize = postRaster ? { width: postRaster.width, height: postRaster.height } : null;
   const postPermission = postFrame && postSize ? reframeLayerProgramPermission(userPermissionMask, postFrame, postSize) : null;
-  const postMattes = postFrame && postSize && program.post.length > 0
-    ? resolveVerificationMattes(program, program.post, scene,
-        reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize), resolveMatte, postPermission)
+  const postAtlas = postFrame && postSize && program.post.length > 0
+    ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize) : null;
+  const postMattes = postAtlas
+    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission)
     : Object.freeze([]);
   const personMask = resolveEffectivePersonMask(program, scene, atlas, input.personMask, input.resolvePersonMask);
   const measured = evaluateProgramMeasuredChecks({
@@ -428,6 +431,8 @@ export function measureLayerProgramExecution(input: Readonly<{
     userPermissionMask,
     postUserPermissionMask: postPermission,
     requestedOutputSize: postFrame?.requestedSize ?? null,
+    resolveProductReview: (layer, before, matte, post) =>
+      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent),
     personMask,
     postPersonMask: postFrame && postSize && personMask
       ? warpGeneralImageFrameMaskOnto(personMask, postFrame.transform, atlas.workingSize, postSize)
@@ -1475,7 +1480,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
         const openChecks = derivedLayerChecks.length > 0 || activeProgram.reframe !== null ? measured.openChecks : [];
 
-        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts]);
+        const productDoubts = productReviewDoubts(measured.productFacts);
+        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([
+          ...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts, ...productDoubts,
+        ]);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
         if (!measured.fastFailed && isLive()) {
@@ -1559,7 +1567,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
             try {
               reviewVerdict = await review(
-                Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
+                Object.freeze({
+                  before: workingSource, after: execution.raster, maxEdge: 1024, productFacts: measured.productFacts,
+                }),
                 crops,
                 activeProgram.intent,
                 questions.length ? questions : undefined,
@@ -1596,11 +1606,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }
 
           // Ranking compares variants. The full draft review decides whether a defect remains.
-          const enrichedReviewDoubts = reviewVerdict.doubts.map(doubt => {
-            if (doubt.box !== null) return doubt;
-            const box = competitionDefectBoxes.get(doubt.layerId);
-            return box ? Object.freeze({ ...doubt, box }) : doubt;
-          });
+          const enrichedReviewDoubts = reviewVerdict.doubts
+            .filter(doubt => doubt.from !== 'measured' || !productDoubts.some(productDoubt =>
+              productDoubt.layerId === doubt.layerId && productDoubt.note === doubt.note))
+            .map(doubt => {
+              if (doubt.box !== null) return doubt;
+              const box = competitionDefectBoxes.get(doubt.layerId);
+              return box ? Object.freeze({ ...doubt, box }) : doubt;
+            });
 
           verdict = enrichVerdictWithFixes(
             synthesizeVerdict({
