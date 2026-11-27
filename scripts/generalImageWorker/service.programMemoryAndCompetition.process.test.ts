@@ -620,8 +620,16 @@ describe('real loopback worker path: program memory safety, slider steering safe
       kind: 'adjust-param', layerId: 'tone-1', paramName: 'exposure', value: 0,
     })).toBe(true);
     const neutral = controller.getSnapshot();
+    expect(neutral).toMatchObject({
+      phase: 'partial',
+      delivery: { basis: 'minor' },
+      layerProgramVerdict: { state: 'look' },
+    });
     expect(neutral.layerProgramVerdict?.doubts).toEqual(expect.arrayContaining([
-      expect.objectContaining({ layerId: 'tone-1', from: 'measured', primitive: 'edit-effect', gating: true }),
+      expect.objectContaining({
+        layerId: 'tone-1', from: 'measured', primitive: 'edit-effect', gating: false,
+        note: expect.stringContaining('zero changed pixels'),
+      }),
     ]));
 
     personMask[40 * photo.width + 40] = 255;
