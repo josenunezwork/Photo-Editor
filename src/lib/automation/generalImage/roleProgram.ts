@@ -1133,6 +1133,11 @@ export function parseFrameSizeFromText(goal: string): Readonly<{ width: number; 
   return validRoleReframeSize(width, height) ? { width, height, square: width === height } : null;
 }
 
+function requestedUpscaleFactor(goal: string): number | null {
+  const match = /(?<![\p{L}\p{N}.,])([0-9]+(?:\.[0-9]+)?)\s*[×x](?!\s*[0-9]|[\p{L}_])/iu.exec(goal);
+  return match ? Number(match[1]) : null;
+}
+
 export function parseFrameMarginPixelsFromText(goal: string): number | null {
   const match = /\b(\d{1,5})\s*px\s*(?:of\s+)?(?:margin|padding|border|on each (?:side|end))\b/iu.exec(goal)
     ?? /\b(?:margin|padding|border)\s+(?:of\s+)?(\d{1,5})\s*px\b/iu.exec(goal);
@@ -1448,9 +1453,18 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
         rotationDegrees: null,
       };
     } else {
+      const factor = explicitOutputSize ? null : requestedUpscaleFactor(goal);
+      if (factor !== null) {
+        const native = 'listNumberedParts' in scene ? scene.geometry.native : scene.native;
+        const matches = program.reframe.width === 0 && program.reframe.height === 0
+          ? program.reframe.scale === factor
+          : program.reframe.width === Math.round(native.width * factor)
+            && program.reframe.height === Math.round(native.height * factor);
+        if (!matches) return null;
+      }
       reframe = {
         kind: 'upscale',
-        scale: program.reframe.scale,
+        scale: factor ?? program.reframe.scale,
         width: explicitOutputSize ? program.reframe.width : 0,
         height: explicitOutputSize ? program.reframe.height : 0,
       };
@@ -1912,7 +1926,10 @@ export function compileRoleProgramToLayerProgram(
       const size = rememberedAbsoluteSize ? storedSize : resolveSize(template.reframe.scale);
       const scale = rememberedAbsoluteSize
         ? Math.max(size.width / native.width, size.height / native.height) : template.reframe.scale;
-      if (!isProportionalEnlargement(native, size) || scale > 4) incompatibleParameters.push('reframe:upscale');
+      const requestedFactor = rememberedAbsoluteSize ? null : requestedUpscaleFactor(template.description);
+      if (!isProportionalEnlargement(native, size) || scale > 4 || (requestedFactor !== null && requestedFactor !== scale)) {
+        incompatibleParameters.push('reframe:upscale');
+      }
       reframe = { kind: 'upscale', ...size, scale };
     } else {
       reframe = template.reframe;

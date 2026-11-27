@@ -182,6 +182,20 @@ describe('roleProgramMemory', () => {
     expect(raster.data[(3479 * raster.width + 3480) * 4]).toBe(255);
   });
 
+  it('does not learn a planner enlargement that differs from the requested factor', async () => {
+    const store = createProgramMemoryStore();
+    const goal = 'Enlarge this photo by 1.5x its original dimensions. Keep the original composition, lettering and hardware.';
+    const program: LayerProgram = {
+      ...makeKeptCleanupAndFrameProgram(), pre: [], post: [], intent: [], queries: [],
+      reframe: { kind: 'upscale', scale: 1.25, width: 1250, height: 1250 },
+    };
+    const scene = { ...makeProductScene(), native: { width: 1000, height: 1000 } };
+    expect(await store.admitKeptProgram({
+      program, scene, goal, keptByPerson: true, measuredChecksPassed: true, verdictState: 'clean',
+      sharePreviews: false, replayChecks: ['reframe:output-size'],
+    })).toMatchObject({ status: 'rejected' });
+  });
+
   it('refuses an absolute upscale request that would shrink the next photo', async () => {
     const store = createProgramMemoryStore();
     const scene = makeProductScene();
