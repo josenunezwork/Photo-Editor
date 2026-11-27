@@ -14,14 +14,6 @@ export interface LocalFrameRequest {
   readonly background: Background | null;
 }
 
-export function localFrameRequestedSize(request: LocalFrameRequest, native: Size): Size {
-  if (request.size) return request.size;
-  const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
-  if (!aspect) return native;
-  const units = Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height));
-  return { width: units * aspect.width, height: units * aspect.height };
-}
-
 const subject = '(?:(?:the |this )?(?:(?:whole|entire) )?(?:subject|product|item|object|photo|image)|it)';
 const center = new RegExp(`^(?:reframe|frame|fit|cent(?:er|re)) ${subject}(?: (?:in|on) the (?:frame|canvas))?$`, 'iu');
 const dimensions = '(\\d{1,9})\\s*[×x]\\s*(\\d{1,9})(?:\\s*(?:px|pixels?))?';

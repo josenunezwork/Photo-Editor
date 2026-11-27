@@ -135,7 +135,7 @@ export function localFrameProductMatte(facts: LocalPhotoFrameFacts, sourceSize: 
 const MAX_LOCAL_FRAME_ENLARGEMENT = 4;
 
 export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: RgbaImage, native: Size, facts: LocalPhotoFrameFacts,
-  options?: Readonly<{ sourceGrid?: boolean }>) {
+  options?: Readonly<{ sourceGrid?: boolean; literalPixelMargins?: boolean }>) {
   const { working, refractiveTrimap, sourceAlphaCutout } = facts;
   const sourceSize = { width: sourceImage.width, height: sourceImage.height };
   const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
@@ -148,7 +148,15 @@ export function executeLocalPhotoFrame(request: LocalFrameRequest, sourceImage: 
   const box = wholeProductBounds(matte, sourceSize);
   if (!box) return null;
   const limitingEdge = output.width / box.width <= output.height / box.height ? requestedSize.width : requestedSize.height;
-  const margin = request.margin ?? (request.marginPixels === null ? 0.075 : request.marginPixels / limitingEdge);
+  let margin = request.margin ?? (request.marginPixels === null ? 0.075 : request.marginPixels / limitingEdge);
+  if (options?.literalPixelMargins && request.marginPixels !== null) {
+    const innerScale = Math.min(
+      output.width * (1 - 2 * request.marginPixels / requestedSize.width) / box.width,
+      output.height * (1 - 2 * request.marginPixels / requestedSize.height) / box.height,
+    );
+    const fullScale = Math.min(output.width / box.width, output.height / box.height);
+    margin = (1 - innerScale / fullScale) / 2;
+  }
   if (margin >= 0.5) return null;
   const placement = request.frame ? planLocalMethodLayout(box, sourceSize, output, margin) : null;
   if (request.frame && !placement) return null;

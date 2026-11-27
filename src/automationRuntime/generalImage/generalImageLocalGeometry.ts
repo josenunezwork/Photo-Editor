@@ -2,7 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
-import { localFrameRequestedSize, readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageAsset, GeneralImagePixels, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
 import { generalImageUpscaleDimensions, generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
@@ -12,7 +12,7 @@ type Geometry = NonNullable<LayerProgram['reframe']>;
 type ProgramWithGeometry<T extends Geometry> = LayerProgram & Readonly<{ reframe: T }>;
 
 export type LocalGeometryPlan =
-  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' }>>; draft: LocalPhotoFrameDraft; framingVerified: boolean }>
+  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' }>>; draft: LocalPhotoFrameDraft }>
   | Readonly<{ kind: 'upscale'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'upscale' }>>; sharpnessRequested: boolean }>;
 
 async function geometryProgram<T extends ReframeSpec>(
@@ -87,11 +87,14 @@ export async function planLocalGeometry(
   if (input.assets.length !== 1 || input.areaEdit || input.canonicalRegionKey || input.canonicalRegion
     || input.requireInitialPlan || input.selectedMethods?.length || input.originalReferenceSharing) return null;
   const request = readLocalFrameRequest(input.goal);
-  if (!request) return null;
+  // The typed frame sets the same minimum on all four sides.
+  if (!request || (request.margin !== null && /\b(?:longest|shortest) side\b/iu.test(input.goal))) return null;
   const bytes = decodeGeneralImagePixels(source);
   if (!bytes || signal.aborted) return null;
   const native = input.nativeSourceSize ?? source;
-  const size = localFrameRequestedSize(request, native);
+  const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
+  const ratioUnits = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
+  const size = request.size ?? (aspect ? { width: ratioUnits * aspect.width, height: ratioUnits * aspect.height } : native);
   const program = await geometryProgram(bytes, input.goal, Object.freeze({
     kind: 'frame',
     width: size.width,
@@ -121,17 +124,17 @@ export async function planLocalGeometry(
           : reframe.padding === 'transparent'
             ? { kind: 'transparent', rgb: [0, 0, 0], label: '', isWhiteStudio: false }
             : { kind: 'solid', rgb: reframe.padding, label: '', isWhiteStudio: false },
-      }, image, native, facts);
+      }, image, native, facts, { literalPixelMargins: true });
       if (!frame) throw new Error('The local frame could not be measured.');
       measured = frame.measured;
       for (let offset = 3; offset < frame.rgba.length; offset += 4) if (frame.rgba[offset] === 255) opaquePixels++;
       return { frame: frame.frame, raster: { ...frame.frame.transform.output, data: frame.rgba } };
     }, signal);
     if (!rendered?.frame || (rendered.pixels.rgbaBase64 === source.rgbaBase64 && size.width === source.width && size.height === source.height)) return null;
-    const framingVerified = request.background === null && measured.includes('output-size') && measured.includes('subject-position')
-      && ((request.margin === null && request.marginPixels === null) || measured.includes('subject-fill'));
-    if (request.background === null && !framingVerified && input.sharePreviews && input.maxModelCostMicros > 0) return null;
-    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels }, framingVerified };
+    const explicitMargin = request.margin !== null || request.marginPixels !== null;
+    if (request.background === null && explicitMargin && !measured.includes('subject-fill')
+      && input.sharePreviews && input.maxModelCostMicros > 0) return null;
+    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels } };
   } catch {
     return null;
   }

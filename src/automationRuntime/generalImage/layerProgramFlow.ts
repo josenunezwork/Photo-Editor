@@ -7,7 +7,6 @@ import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
 import { primaryGroundingRef } from '@/lib/automation/generalImage/groundingConfirmation';
 import { warpGeneralImageFrameMaskOnto } from '@/lib/automation/generalImage/framingRaster';
-import { localFrameRequestedSize, readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
   describeLayerProgramRejection,
@@ -99,8 +98,6 @@ import {
   REFRAME_LAYER_ID,
   deriveChecks as defaultDeriveChecks,
   evaluateProgramMeasuredChecks,
-  measureBorderPaddingCheck,
-  measureFrameMarginsCheck,
   type ProgramMeasuredLayerInput,
 } from '@/lib/automation/generalImage/measuredVerification';
 import {
@@ -482,38 +479,7 @@ export function measureLayerProgramExecution(input: Readonly<{
       ? warpGeneralImageFrameMaskOnto(personMask, postFrame.transform, atlas.workingSize, postSize)
       : null,
   });
-  return { measured, mattes, postMattes, subjectBoxAfter };
-}
-
-function hasMeasuredFramingIntent(
-  input: LayerProgramFlowInput,
-  program: LayerProgram,
-  execution: LayerProgramExecutionResult,
-  verification: ReturnType<typeof measureLayerProgramExecution>,
-): boolean {
-  const { reframe } = program;
-  const { measured, subjectBoxAfter } = verification;
-  const frame = execution.reframeFrame;
-  if (reframe?.kind !== 'frame' || reframe.expand || reframe.padding !== 'auto' || !reframe.subject
-    || program.pre.length || program.post.length || program.queries.length || input.existingProgram || input.steerDirection
-    || input.userPermissionMask || input.scene.logoReference || input.scene.backdrop !== 'plain'
-    || !subjectBoxAfter || !frame?.requestedSize || !frame.localRaster?.padding || !measured.measurements.outputSizeMatch
-    || measured.doubts.length || measured.failedCheckIds.length) return false;
-
-  const request = readLocalFrameRequest(input.goal ?? '');
-  if (!request?.frame || request.background || request.margin !== reframe.margin || request.marginPixels !== reframe.marginPixels) return false;
-  const requested = localFrameRequestedSize(request, input.atlas.nativeSize);
-  if (requested.width !== frame.requestedSize.width || requested.height !== frame.requestedSize.height) return false;
-
-  const products = input.scene.parts.filter(part => part.kind === 'product' && part.reliable);
-  const subject = reframe.subject;
-  if (products.length !== 1 || !products.some(part => ('pick' in subject && part.pick === subject.pick)
-    || ('part' in subject && part.id === subject.part))) return false;
-
-  // An unresolved source border can make auto padding visibly discontinuous even when the geometry passes.
-  const raster = input.workingSource;
-  if (raster.width < 4 || raster.height < 4 || measureBorderPaddingCheck(raster, frame.localRaster.padding).defectFraction > 0) return false;
-  return measureFrameMarginsCheck(execution.raster, reframe, subjectBoxAfter, frame.requestedSize, true).ok;
+  return { measured, mattes, postMattes };
 }
 
 function canonicalSourceRefusalKind(sourceKind: string): string {
@@ -1546,7 +1512,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           return renderHalted ?? Object.freeze({ status: 'stale' as const, program, steerEpoch, modelCalls });
         }
 
-        const verification = measureLayerProgramExecution({
+        const { measured, mattes, postMattes } = measureLayerProgramExecution({
           program: activeProgram,
           goal: input.goal,
           execution,
@@ -1559,7 +1525,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           resolvePersonMask: input.resolvePersonMask,
           requireCenteredFrame: replayingRecipe,
         });
-        const { measured, mattes, postMattes } = verification;
         const replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
         if (replayingRecipe) {
           const verdict = withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] }), measured.productFacts);
@@ -1643,7 +1608,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // ── Review (single stateless call, skipped for deterministic-only programs or !sharePreviews) ──
         const skipModelReview = measured.fastFailed
           || !sharePreviews
-          || (initialMeasuredDoubts.length === 0 && questions.length === 0 && hasMeasuredFramingIntent(input, activeProgram, execution, verification))
           || shouldSkipReview(activeProgram, openChecks);
 
         if (skipModelReview && questions.length) {
