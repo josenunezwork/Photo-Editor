@@ -1384,6 +1384,8 @@ export function createProgramMemoryStore(
         const requiredRoles = requiredRolesForProgram(entry.roleProgram);
         const matchedRoles = sortUnique(entry.sceneSignature.partRoles.filter(r => sceneRoleSet.has(r)));
         const score = scoreEntrySimilarity(entry, requestGoal, input.sceneSignature, matchedRoles, input.goal);
+        const sameCheckedIntent = entry.replayChecks
+          && comparableRequest(entry.roleProgram.description) === comparableRequest(input.goal);
 
         const compiled = compileRoleProgramToLayerProgram(entry.roleProgram, {
           sourceSha256: input.sourceSha256,
@@ -1401,7 +1403,7 @@ export function createProgramMemoryStore(
           (compiled.ambiguousRoles?.length ?? 0) > 0
           || (compiled.incompatibleParameters?.length ?? 0) > 0;
         if (!hasCompiledWork || hasAmbiguityOrIncompatible || compiled.missingRequiredRoles.length > 0) {
-          if (entry.replayChecks && comparableRequest(entry.roleProgram.description) === comparableRequest(input.goal)) {
+          if (sameCheckedIntent) {
             scoredNear.push(Object.freeze({ entry, matchKind: 'near', score, matchedRoles, compiled, referenceOnly: true }));
           }
           if (!hasCompiledWork || entry.replayChecks) continue;
@@ -1428,6 +1430,8 @@ export function createProgramMemoryStore(
             matchedRoles,
             compiled,
           }));
+        } else if (sameCheckedIntent && (!exactStructuralMatch || !samePhotoTraits)) {
+          scoredNear.push(Object.freeze({ entry, matchKind: 'near', score, matchedRoles, compiled, referenceOnly: true }));
         } else if (
           exactStructuralMatch
           || (!hasAmbiguityOrIncompatible && score >= PROGRAM_MEMORY_LIMITS.nearMatchScoreThreshold)

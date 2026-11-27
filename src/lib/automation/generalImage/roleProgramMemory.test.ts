@@ -173,7 +173,7 @@ describe('roleProgramMemory', () => {
     expect(JSON.stringify(snapshot)).not.toContain(program.sourceSha256);
     expect(reloaded.retrieve({
       ...options, atlas: { ...options.atlas, nativeSize: { width: 1200, height: 800 } },
-    })).toMatchObject({ exactMatch: null, nearMatches: [{ entry: { entryId: exact?.entry.entryId } }] });
+    })).toMatchObject({ exactMatch: null, nearMatches: [{ referenceOnly: true, entry: { entryId: exact?.entry.entryId } }] });
     expect(reloaded.retrieve({
       ...options, atlas: { ...options.atlas, nativeSize: { width: 16_000, height: 16_000 } },
     })).toMatchObject({ exactMatch: null, nearMatches: [{ referenceOnly: true }] });
