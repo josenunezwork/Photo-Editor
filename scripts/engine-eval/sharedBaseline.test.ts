@@ -226,6 +226,18 @@ it('isolates protocol 5-neon shared baselines from Sol arms and rejects non-Neon
   expect(() => parseCliArgs([...imageOff, '--budget-micros', '0', '--repeats', '3'])).toThrow('repeat schedule');
   expect(() => parseCliArgs([...imageOff, '--budget-micros', '0', '--only', 'other'])).toThrow('no task ID filters');
 
+  const generationPair = [
+    ...imageOff.slice(0, -2), '--image-provider', 'openai', '--image-cost-micros', '500000', '--budget-micros', '2000000',
+    '--generation-pair', '/tmp/neon/image-off/qualification-summary.json',
+  ];
+  expect(parseCliArgs(generationPair)).toMatchObject({
+    generationPair: '/tmp/neon/image-off/qualification-summary.json', repeats: 1, concurrency: 4,
+    imageProvider: 'openai', budgetMicros: 2_000_000, imageCostMicros: 500_000,
+  });
+  expect(() => parseCliArgs([...generationPair, '--repeats', '3'])).toThrow('repeat schedule');
+  expect(() => parseCliArgs([...generationPair, '--concurrency', '3'])).toThrow('Protocol 5-neon');
+  expect(() => parseCliArgs([...imageOff, '--budget-micros', '0', ...generationPair.slice(-2)])).toThrow('--generation-pair');
+
   // Never allow Claude/GPT models or codex-cli judge in protocol 5-neon.
   expect(() => parseCliArgs(['--out', '/tmp/neon/dev', '--score', '--dev-only', '--single-main', '--planner-model', 'claude-opus-5-5-low', ...neonCommon]))
     .toThrow('Protocol 5-neon');

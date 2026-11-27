@@ -75,6 +75,27 @@ Use `--extended-cohorts --removal-dev "$MARKED_DEV" --agy-judge` to include the 
 
 Use the same extended cohort arguments, both score archives and the pinned `--comparison-main` for the candidate. Run `--screen`, then `--score` for sequential development. After efficacy, `--qualify-heldout` starts a standalone run from the same candidate commit. It verifies the frozen main arms and uses the embedded fresh verdicts. The operator can share `qualification-summary.json` from the run parent. It contains cohort and family statistics, measured route costs and the catalogue identity audit.
 
+### Qualify against Neon N1 with the image provider off
+
+Use Node 24.20.0 and the registered N1 Docker image. Set `MARKED_DEV` to the registered development mark fixtures or an exact regenerated copy, and set `OUT` to a fresh local path. With the image provider off, the evaluator still uses agy Gemini for planning, review and judging under Protocol 5-neon.
+
+```sh
+export DOCKER_HOST="unix://$HOME/.colima/gimpshop-image-agent/docker.sock"
+VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- \
+  --qualify-heldout --shared-baseline --single-main --extended-cohorts \
+  --comparison-main 887f3f166863bbf077116b1aee4c04f5323876ed \
+  --removal-dev "$MARKED_DEV" --out "$OUT/heldout" \
+  --planner-provider agy-cli --planner-model gemini-4-neon-low \
+  --critic-provider agy-cli --critic-model gemini-4-neon-low \
+  --judge-provider agy-cli --agy-judge --image-provider none --budget-micros 0 \
+  --repeats 1 --concurrency 4 --docker-image gimpshop/general-image-worker:cx-lama1-v4 \
+  --port 49382
+```
+
+The evaluator checks all three N1 repeats before pairing the candidate with N1’s `r1`. When `--near-miss-root` is omitted, it restores the registered follow-up drafts from N1 into private scratch and verifies the manifest SHA-256 for each draft. The operator supplies the original photo fixtures. If the development mark fixtures have moved, recover them with the preparation step in `scripts/engine-eval/replayMarkRemoval.py` and point `--removal-dev` at the recovered directory. The evaluator checks each regenerated development mark input against N1’s archived source pixels before accepting its new path.
+
+For an authorized paired image-on rerun, add `--generation-pair "$OFF_OUT/qualification-summary.json"`, use a fresh `--out`, and set `--image-provider openai --image-cost-micros 500000 --budget-micros "$CAP_MICROS"`. Submit the benchmark command with the OpenAI key wrapper through the lane scheduler. The evaluator reruns the requests N1 made paid calls on and carries forward the other image-off receipts with their byte-verified verdicts. The new aggregate summary gives the three comparisons and separately counts where both arms made a paid call.
+
 Main A2 is registered for engine `b0e43295ba774388f6318af8c9f5652271385261` using evaluator commit `5e783236cc57aece4cff12483e1cd1aec8362015` at local ref `refs/engine-eval/baselines/v2fix1b`. Its archive is `/Users/josenunez/.gimpshop-worktrees/cx-v2fix1b/.tmp/v2fix1b-operator/main-a2/score.json`. The protocol SHA-256 is `b933236cb6c488039cb3ca653b609e551fec833567e2c8833e21754e7725ad8c`, the development fixture digest is `a534d4c59ddb88c2a006a811b0503e325933cdc390647a9475ddee3e3de50f9c` and the full fixture digest is `9e831fe55f567ff314002e3fa0f958a9c8e28889c3b311a584008a723ed1d86a`. Wait for a valid Main B2 `score.json` with the same identities before using the comparison pair. See [the registration receipt](ledger.md#current-main-expanded-registration-2026-11-23).
 
 The registered `MARKED_DEV` is `cx-v2phase2b/removal-dev` and the registered `NEAR_MISS_ROOT` is `codex/out/engbench18b.report`, both relative to `/private/tmp/claude-501/-Users-josenunez--claude-spares-spare-HM34va/9338108a-b2be-4bf6-b52f-720f3f41bf21/scratchpad`. Use those paths when reproducing the fixture digest.

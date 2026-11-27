@@ -191,7 +191,7 @@ export async function reusableEvalTrial(
   return await trialEvidenceDigest(root, record) === resume.evidenceDigest ? record : null;
 }
 
-async function trialEvidenceDigest(root: string, record: EvalTaskRunRecord): Promise<string | null> {
+export async function trialEvidenceDigest(root: string, record: EvalTaskRunRecord): Promise<string | null> {
   const canonicalRoot = await realpath(root);
   const digests: string[] = [];
   for (const file of [record.sourceFile, record.resultFile, record.followup?.originalFile]) {
