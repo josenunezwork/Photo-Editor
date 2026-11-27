@@ -207,6 +207,7 @@ import {
   warmHistoryNearCursor,
   type Command,
   type CommandSpillController,
+  notifyHistoryCommandUndone,
   type HistoryPushPlan,
   type HistoryState,
   type HistoryTrimSignal,
@@ -3725,6 +3726,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
     if (verifiedPreimage !== null) {
       verifiedUndoPublications.set(result.history, { command: result.command, preimage: verifiedPreimage });
+      notifyHistoryCommandUndone(result.command);
     }
     return verifiedPreimage;
   };

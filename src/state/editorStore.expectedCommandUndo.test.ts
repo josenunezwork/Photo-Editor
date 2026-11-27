@@ -243,3 +243,25 @@ describe('expected-command Undo after a pending edit is saved first', () => {
     expect(useEditorStore.getState().history.redoStack).toHaveLength(0);
   });
 });
+
+it.each(['editor', 'expected'] as const)('notifies an exact Keep observer once after %s Undo', async kind => {
+  const { useEditorStore } = await loadStore();
+  const { observeHistoryCommandUndo } = await import('./history');
+  const before = createBlankDocument(4, 4, 'Photo');
+  useEditorStore.getState().setDocument(before);
+  useEditorStore.getState().commitCompletedDocumentResourceCommand(
+    'Keep', before, { ...before, width: 2, height: 2 }, () => {}, () => {}, undefined, 1024,
+  );
+  const command = useEditorStore.getState().history.undoStack.at(-1)!;
+  const onUndo = vi.fn(() => expect(useEditorStore.getState().history.redoStack.at(-1)).toBe(command));
+  observeHistoryCommandUndo(command, onUndo);
+  useEditorStore.getState().setLayerName(before.activeLayerId!, 'Other edit');
+  useEditorStore.getState().undo();
+  expect(onUndo).not.toHaveBeenCalled();
+  if (kind === 'editor') useEditorStore.getState().undo();
+  else expect(useEditorStore.getState().undoExpectedCommand(command).code).toBe('undone');
+  expect(onUndo).toHaveBeenCalledOnce();
+  useEditorStore.getState().redo();
+  useEditorStore.getState().undo();
+  expect(onUndo).toHaveBeenCalledOnce();
+});

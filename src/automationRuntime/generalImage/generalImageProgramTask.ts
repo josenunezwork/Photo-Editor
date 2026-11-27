@@ -111,13 +111,12 @@ import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/me
 import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram, partToSymbolicRole, srgbLumaToLinear } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleName } from '@/lib/automation/generalImage/roleProgramTypes';
 import { createProgramMemoryStore, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
-import { requiredRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { renderNumberedPartsOverlayPreview, renderReviewGroundingOverlay } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
-import type { GeneralImageTaskLifecycle, ProgramMemoryDraft } from './generalImageTaskKeep';
+import type { GeneralImageTaskLifecycle, ProgramMemoryDraft, ReplayedProgram } from './generalImageTaskKeep';
 import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
@@ -194,6 +193,8 @@ interface ProgramTaskPorts<RequestToken> {
   readonly paidImageCandidateIds: Set<string>;
   readonly framedCandidates: WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>;
   readonly memoryDrafts: WeakMap<GeneralImagePixels, ProgramMemoryDraft>;
+  readonly replayedPrograms: WeakMap<GeneralImagePixels, ReplayedProgram>;
+  readonly rejectReplayedProgram: (candidateId?: string) => void;
   readonly input: () => GeneralImageTaskInput | null;
   readonly status: () => GeneralImageWorkerStatus | null;
   readonly view: () => GeneralImageTaskView;
@@ -325,9 +326,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     const userMask = maskAsset(captured.assets);
     const signal = ports.lifecycle.abort!.signal;
     const revision = ports.view().intentRevision;
-    const programMemory = options.programMemory ?? (captured.programMemoryProjectId
-      ? options.programMemoryForProject?.(captured.programMemoryProjectId)
-      : undefined);
+    const programMemory = options.programMemory ?? options.programMemoryForProject?.(captured.programMemoryProjectId ?? null);
     const current = () => ports.live(runEpoch) && ports.input() === captured && ports.view().intentRevision === revision && !ports.hasPendingDirection();
 
     const workingBytes = decodeGeneralImagePixels(source);
@@ -347,13 +346,39 @@ export function createGeneralImageProgramTask<RequestToken>(
       let scene: LayerProgramWireScene;
       let atlas: PartAtlas;
       let sceneModel: SceneModel | null = null;
+      const hasWorkerSam = Boolean(worker.sceneSamQuery && status.regionCapabilities && status.regionCapabilities.length > 0);
+      const selectedMethodsList = captured.selectedMethods ?? [];
+      const selectedEvidenceList = captured.selectedMethodEvidence ?? [];
+      const parsedSupportSetCap = parseGeneralImageMethodSupportSetCapability(
+        ordinaryGeneralImageSupportSetCapability(status, captured.assets),
+      );
+      const parsedPreparedRefCap = parseGeneralImageMethodPreparedReferenceCapability(
+        ordinaryGeneralImageReferenceCapability(status, captured.assets),
+      );
+      const retrievalContext = {
+        goal: ports.view().goal,
+        referenceCount: captured.assets.filter(asset => asset.role === 'reference').length,
+        supportsRegions: hasWorkerSam,
+        ...(parsedSupportSetCap ? { methodSupportSet: parsedSupportSetCap } : {}),
+        ...(parsedPreparedRefCap ? { methodPreparedReference: parsedPreparedRefCap } : {}),
+      };
+      const qualifiedCandidates = selectedMethodsList.filter(method => {
+        const isV6Recipe = method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6;
+        if (!isV6Recipe && hasKnownImageMethodStructuralIncompatibility(method, retrievalContext)) return false;
+        const hasQualifiedEvidence = selectedEvidenceList.some(
+          ev => ev.methodId === method.methodId && ev.contentDigest === method.contentDigest && ev.qualification !== undefined,
+        );
+        return hasQualifiedEvidence || isV6Recipe;
+      });
+      const rankedQualifiedMethods = qualifiedCandidates.length > 0
+        ? rankImageMethods(qualifiedCandidates, retrievalContext)
+        : [];
       if (options.layerProgramHooks?.buildSceneAndAtlas) {
         const built = await options.layerProgramHooks.buildSceneAndAtlas(source, nativeSize);
         if (!current()) return;
         scene = built.scene;
         atlas = built.atlas;
       } else {
-        const hasWorkerSam = Boolean(worker.sceneSamQuery && status.regionCapabilities && status.regionCapabilities.length > 0);
         const samSourcePixels = { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 };
         const userMaskDecoded = userMask ? decodeGeneralImagePixels(userMask) : null;
         const sceneTools: import('@/lib/automation/generalImage/sceneModelTypes').SceneModelTools = Object.freeze({
@@ -517,32 +542,6 @@ export function createGeneralImageProgramTask<RequestToken>(
             }),
           );
         }
-        const selectedMethodsList = captured.selectedMethods ?? [];
-        const selectedEvidenceList = captured.selectedMethodEvidence ?? [];
-        const parsedSupportSetCap = parseGeneralImageMethodSupportSetCapability(
-          ordinaryGeneralImageSupportSetCapability(status, captured.assets),
-        );
-        const parsedPreparedRefCap = parseGeneralImageMethodPreparedReferenceCapability(
-          ordinaryGeneralImageReferenceCapability(status, captured.assets),
-        );
-        const retrievalContext = {
-          goal: ports.view().goal,
-          referenceCount: captured.assets.filter(asset => asset.role === 'reference').length,
-          supportsRegions: hasWorkerSam,
-          ...(parsedSupportSetCap ? { methodSupportSet: parsedSupportSetCap } : {}),
-          ...(parsedPreparedRefCap ? { methodPreparedReference: parsedPreparedRefCap } : {}),
-        };
-        const qualifiedCandidates = selectedMethodsList.filter(method => {
-          const isV6Recipe = method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6;
-          if (!isV6Recipe && hasKnownImageMethodStructuralIncompatibility(method, retrievalContext)) return false;
-          const hasQualifiedEvidence = selectedEvidenceList.some(
-            ev => ev.methodId === method.methodId && ev.contentDigest === method.contentDigest && ev.qualification !== undefined,
-          );
-          return hasQualifiedEvidence || isV6Recipe;
-        });
-        const rankedQualifiedMethods = qualifiedCandidates.length > 0
-          ? rankImageMethods(qualifiedCandidates, retrievalContext)
-          : [];
         const wireQualifiedMethods = rankedQualifiedMethods
           .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxQualifiedMethods)
           .map(method =>
@@ -599,163 +598,137 @@ export function createGeneralImageProgramTask<RequestToken>(
             return listed.includes('whole-photo') ? listed : [...listed, 'whole-photo'];
           },
         };
-        const memoryTier = workerLayerSources.size > 0 || hasWorkerSam ? 'paired-worker' : 'browser-only';
-        const personProtectionResolvable =
-          hasWorkerSam || atlas.isReliable({ part: 'person' }) || Boolean(options.layerProgramHooks?.groundQuery);
-        const sceneMetrics = measureSceneRoleMetrics(sceneModel, workingRaster, atlas);
-        let compiledOpenProgram: LayerProgram | null = null;
-        let openProgramEntryId: string | null = null;
-        let openRecipeChecks: readonly string[] | undefined;
-        let startingProgram: LayerProgram | null = null;
-        let startingProgramEntryId: string | null = null;
-        let startingProgramInfo: LayerProgramStartingProgramInfo | null = null;
-        const goal = ports.view().goal;
-        const canReplayHere = !userMask && !captured.areaEdit && !captured.canonicalRegionKey && !reference;
-        const checksForProvenMethod = (program: LayerProgram, methodId: string | undefined, digest: string | undefined) =>
-          canReplayHere && captured.programMemoryProjectId && selectedEvidenceList.some(evidence =>
-            evidence.methodId === methodId && evidence.contentDigest === digest && evidence.sampleProven)
-            ? requiredRoleProgramReplayChecks(program)
-            : undefined;
-        const hasV6Selected = rankedQualifiedMethods.some(m => m.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6);
-        if (programMemory || hasV6Selected) {
-          const retrievalStore = createProgramMemoryStore(programMemory?.snapshot());
-          for (const method of rankedQualifiedMethods) {
-            if (method.definition.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) continue;
-            await retrievalStore.admitCatalogueMethod({
-              methodVersion: method,
-              qualified: true,
-              nowMs: ports.now(),
-            });
-            if (!current()) return;
-          }
-          const sceneSignature = extractSceneSignature(sceneModel ?? scene, {
-            hasReferenceAsset: Boolean(reference),
+      }
+      const memoryTier = Boolean(worker.runLayerSource && status.layerSources?.length) || hasWorkerSam ? 'paired-worker' : 'browser-only';
+      const personProtectionResolvable =
+        hasWorkerSam || atlas.isReliable({ part: 'person' }) || Boolean(options.layerProgramHooks?.groundQuery);
+      const sceneMetrics = measureSceneRoleMetrics(sceneModel, workingRaster, atlas);
+      let compiledOpenProgram: LayerProgram | null = null;
+      let openProgramEntryId: string | null = null;
+      let openRecipeChecks: readonly string[] | undefined;
+      let startingProgram: LayerProgram | null = null;
+      let startingProgramEntryId: string | null = null;
+      let startingProgramInfo: LayerProgramStartingProgramInfo | null = null;
+      const goal = ports.view().goal;
+      const hasV6Selected = rankedQualifiedMethods.some(m => m.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6);
+      const canReplayHere = Boolean(captured.programMemoryProjectId) && !captured.sharePreviews && !hasV6Selected
+        && !captured.skipProgramMemory && !ports.userDirections().length
+        && !userMask && !captured.areaEdit && !captured.canonicalRegionKey && !reference;
+      const recalledEntries = captured.skipProgramMemory || ports.userDirections().length
+        ? undefined : programMemory?.snapshot();
+      const eligibleEntries = recalledEntries && {
+        ...recalledEntries,
+        entries: recalledEntries.entries.filter(entry => !entry.replayChecks || canReplayHere),
+      };
+      if (eligibleEntries || hasV6Selected) {
+        const retrievalStore = createProgramMemoryStore(eligibleEntries);
+        for (const method of rankedQualifiedMethods) {
+          if (method.definition.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) continue;
+          await retrievalStore.admitCatalogueMethod({
+            methodVersion: method,
+            qualified: true,
+            nowMs: ports.now(),
           });
-          const retrieval = retrievalStore.retrieve({
-            goal,
-            sceneSignature,
-            atlas,
-            tier: memoryTier,
-            sourceSha256,
-            steerEpoch: 0,
-            partLuminanceByRole: sceneMetrics.partLuminanceByRole,
-            backdropRgb: sceneMetrics.backdropRgb,
-            sceneTilt: scene.tilt,
-          });
-          const methodWasSelected = (entry: NonNullable<typeof retrieval.exactMatch>['entry']) =>
-            entry.sourceKind === 'catalogue-method' && rankedQualifiedMethods.some(method =>
-              method.methodId === entry.methodId && method.contentDigest === entry.roleProgram.sourceMethodDigest);
-          const bindRetrievedProgram = (match: NonNullable<typeof retrieval.exactMatch>) => methodWasSelected(match.entry)
-            ? match.compiled.program
-            : projectRememberedLayerProgram(match.compiled.program, taskId!, goal);
-          const exact = retrieval.exactMatch;
-          const exactMissingAsset = Boolean(
-            exact?.entry.roleProgram.replacementAsset
-            && !exact.entry.roleProgram.replacementAsset.pngBase64
-            && !reference,
-          );
-          const geometryOnly = exact?.compiled.program.pre.length === 0 && exact.compiled.program.post.length === 0;
-          if (exact && (personProtectionResolvable || geometryOnly && exact.entry.replayChecks)
-            && !exactMissingAsset && (!exact.entry.replayChecks || canReplayHere)) {
-            compiledOpenProgram = bindRetrievedProgram(exact);
-            if (compiledOpenProgram && programMemory?.get(exact.entry.entryId)) {
-              openProgramEntryId = exact.entry.entryId;
-              openRecipeChecks = exact.entry.replayChecks;
-            }
-            if (compiledOpenProgram && methodWasSelected(exact.entry) && exact.compiled.degradations.length === 0) {
-              openRecipeChecks = checksForProvenMethod(compiledOpenProgram, exact.entry.methodId, exact.entry.roleProgram.sourceMethodDigest);
-            }
-          }
-          const nearMatches = [...retrieval.nearMatches, ...(!compiledOpenProgram && exact && !exactMissingAsset ? [exact] : [])];
-          for (const near of nearMatches) {
-            startingProgram = near.referenceOnly ? null : bindRetrievedProgram(near);
-            if (!startingProgram && !near.referenceOnly) continue;
-            if (startingProgram && programMemory?.get(near.entry.entryId)) startingProgramEntryId = near.entry.entryId;
-            const remembered = !methodWasSelected(near.entry);
-            const example = [...near.entry.roleProgram.pre, ...near.entry.roleProgram.post].map(layer => layer.intent).join(' ')
-              || near.entry.roleProgram.description;
-            startingProgramInfo = Object.freeze({
-              templateId: remembered ? 'remembered-edit' : near.entry.roleProgram.templateId,
-              name: remembered ? LAYER_PROGRAM_COPY.rememberedEdit : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
-              summary: near.referenceOnly ? example.slice(0, 240) : remembered
-                ? LAYER_PROGRAM_COPY.rememberedStepsSummary
-                : (near.entry.roleProgram.description.trim() || near.entry.roleProgram.name.trim() || near.entry.entryId).slice(0, 240),
-              matchScore: Math.round(near.score * 1000) / 1000,
-              matchedRoles: Object.freeze([...near.matchedRoles]),
-            });
-            break;
-          }
+          if (!current()) return;
         }
-        // Applying a selected method by name keeps its saved settings. Additional directions go through Plan.
-        const namedMethod = rankedQualifiedMethods.find(method =>
-          method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6 && namesSelectedMethod(goal, method.definition.name));
-        if (!compiledOpenProgram && namedMethod && personProtectionResolvable) {
-          try {
-            const roleProgram = compileMethodV6ToRoleProgram(namedMethod.definition, {
-              sourceMethodDigest: namedMethod.contentDigest,
-            });
-            const missingAsset = Boolean(roleProgram.replacementAsset && !roleProgram.replacementAsset.pngBase64 && !reference);
-            if (!missingAsset) {
-              const compiled = compileRoleProgramToLayerProgram(roleProgram, {
-                sourceSha256,
-                atlas,
-                tier: memoryTier,
-                steerEpoch: 0,
-              });
-              const hasCompiledWork =
-                compiled.program.pre.length > 0 || compiled.program.reframe !== null || compiled.program.post.length > 0;
-              if (compiled.missingRequiredRoles.length === 0 && hasCompiledWork) {
-                compiledOpenProgram = compiled.program;
-                if (!compiled.ambiguousRoles?.length && !compiled.incompatibleParameters?.length && !compiled.degradations.length) {
-                  openRecipeChecks = checksForProvenMethod(compiledOpenProgram, namedMethod.methodId, namedMethod.contentDigest);
-                }
-              }
-            }
-          } catch {
-            compiledOpenProgram = null;
-          }
-        }
-        session = {
-          taskId: ports.view().taskId!,
-          program: null,
-          openProgram: compiledOpenProgram,
-          openProgramEntryId,
-          openRecipeChecks,
-          startingProgram,
-          startingProgramEntryId,
-          startingProgramInfo,
+        const sceneSignature = extractSceneSignature(sceneModel ?? scene, {
+          hasReferenceAsset: Boolean(reference),
+        });
+        const retrieval = retrievalStore.retrieve({
+          goal,
+          sceneSignature,
+          atlas,
+          tier: memoryTier,
+          sourceSha256,
+          steerEpoch: 0,
           partLuminanceByRole: sceneMetrics.partLuminanceByRole,
           backdropRgb: sceneMetrics.backdropRgb,
-          cache: createLayerRenderCache(),
-          scene,
-          atlas,
-          sceneModel,
-          steerEpoch: 0,
-          pendingSteerDirection: null,
-        };
-        ports.saveSession(session);
+          sceneTilt: scene.tilt,
+        });
+        const methodWasSelected = (entry: NonNullable<typeof retrieval.exactMatch>['entry']) =>
+          entry.sourceKind === 'catalogue-method' && rankedQualifiedMethods.some(method =>
+            method.methodId === entry.methodId && method.contentDigest === entry.roleProgram.sourceMethodDigest);
+        const bindRetrievedProgram = (match: NonNullable<typeof retrieval.exactMatch>) => methodWasSelected(match.entry)
+          ? match.compiled.program
+          : projectRememberedLayerProgram(match.compiled.program, taskId!, goal);
+        const exact = retrieval.exactMatch;
+        const exactMissingAsset = Boolean(
+          exact?.entry.roleProgram.replacementAsset
+          && !exact.entry.roleProgram.replacementAsset.pngBase64
+          && !reference,
+        );
+        const geometryOnly = exact?.compiled.program.pre.length === 0 && exact.compiled.program.post.length === 0;
+        if (exact && (personProtectionResolvable || geometryOnly && exact.entry.replayChecks)
+          && !exactMissingAsset && (!exact.entry.replayChecks || canReplayHere)) {
+          compiledOpenProgram = bindRetrievedProgram(exact);
+          if (compiledOpenProgram && programMemory?.get(exact.entry.entryId)) {
+            openProgramEntryId = exact.entry.entryId;
+            openRecipeChecks = exact.entry.replayChecks;
+          }
+        }
+        const nearMatches = [...retrieval.nearMatches, ...(!compiledOpenProgram && exact && !exactMissingAsset ? [exact] : [])];
+        for (const near of nearMatches) {
+          startingProgram = near.referenceOnly ? null : bindRetrievedProgram(near);
+          if (!startingProgram && !near.referenceOnly) continue;
+          if (startingProgram && programMemory?.get(near.entry.entryId)) startingProgramEntryId = near.entry.entryId;
+          const remembered = !methodWasSelected(near.entry);
+          startingProgramInfo = Object.freeze({
+            templateId: remembered ? 'remembered-edit' : near.entry.roleProgram.templateId,
+            name: remembered ? LAYER_PROGRAM_COPY.rememberedEdit : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
+            summary: remembered
+              ? LAYER_PROGRAM_COPY.rememberedStepsSummary
+              : (near.entry.roleProgram.description.trim() || near.entry.roleProgram.name.trim() || near.entry.entryId).slice(0, 240),
+            matchScore: Math.round(near.score * 1000) / 1000,
+            matchedRoles: Object.freeze([...near.matchedRoles]),
+          });
+          break;
+        }
       }
-      if (!session) {
-        const fallbackMetrics = measureSceneRoleMetrics(sceneModel, workingRaster, atlas);
-        session = {
-          taskId: ports.view().taskId!,
-          program: null,
-          openProgram: null,
-          openProgramEntryId: null,
-          startingProgram: null,
-          startingProgramEntryId: null,
-          startingProgramInfo: null,
-          partLuminanceByRole: fallbackMetrics.partLuminanceByRole,
-          backdropRgb: fallbackMetrics.backdropRgb,
-          cache: createLayerRenderCache(),
-          scene,
-          atlas,
-          sceneModel,
-          steerEpoch: 0,
-          pendingSteerDirection: null,
-        };
-        ports.saveSession(session);
+      // Applying a selected method by name keeps its saved settings. Additional directions go through Plan.
+      const namedMethod = rankedQualifiedMethods.find(method =>
+        method.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6 && namesSelectedMethod(goal, method.definition.name));
+      if (!compiledOpenProgram && namedMethod && personProtectionResolvable) {
+        try {
+          const roleProgram = compileMethodV6ToRoleProgram(namedMethod.definition, {
+            sourceMethodDigest: namedMethod.contentDigest,
+          });
+          const missingAsset = Boolean(roleProgram.replacementAsset && !roleProgram.replacementAsset.pngBase64 && !reference);
+          if (!missingAsset) {
+            const compiled = compileRoleProgramToLayerProgram(roleProgram, {
+              sourceSha256,
+              atlas,
+              tier: memoryTier,
+              steerEpoch: 0,
+            });
+            const hasCompiledWork =
+              compiled.program.pre.length > 0 || compiled.program.reframe !== null || compiled.program.post.length > 0;
+            if (compiled.missingRequiredRoles.length === 0 && hasCompiledWork) {
+              compiledOpenProgram = compiled.program;
+            }
+          }
+        } catch {
+          compiledOpenProgram = null;
+        }
       }
+      session = {
+        taskId: ports.view().taskId!,
+        program: null,
+        openProgram: compiledOpenProgram,
+        openProgramEntryId,
+        openRecipeChecks,
+        startingProgram,
+        startingProgramEntryId,
+        startingProgramInfo,
+        partLuminanceByRole: sceneMetrics.partLuminanceByRole,
+        backdropRgb: sceneMetrics.backdropRgb,
+        cache: createLayerRenderCache(),
+        scene,
+        atlas,
+        sceneModel,
+        steerEpoch: 0,
+        pendingSteerDirection: null,
+      };
+      ports.saveSession(session);
       if (localFrame) {
         session.localFrame = localFrame;
         session.program = localFrame.program;
@@ -1198,7 +1171,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       stageCurrent = current,
       verdict: Verdict | null = null,
       replayChecks?: readonly string[],
-      requirePassingDelivery = false,
+      replayedProgram?: ReplayedProgram,
     ): Promise<GeneralImageCandidate | null> => {
       const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
       if (!encoded) return null;
@@ -1289,19 +1262,21 @@ export function createGeneralImageProgramTask<RequestToken>(
           : {}),
       });
       if (targetMask) ports.candidateDeliveryTargets.set(candidate.id, targetMask);
-      if (requirePassingDelivery) {
+      if (replayedProgram) {
         const passed = !ports.deliveryGate || ports.deliveryGateDisposition(candidate, await ports.gateOf(candidate)) === 'pass';
         if (!passed || !stageCurrent()) {
           ports.candidateDeliveryTargets.delete(candidate.id);
           return null;
         }
       }
+      if (replayedProgram) ports.replayedPrograms.set(pixels, replayedProgram);
       ports.candidateOrigins.set(candidate.id, Object.freeze({ taskId: ports.view().taskId!, intentRevision: revision }));
       if (generative) {
         ports.paidImageCandidateIds.add(candidate.id);
       } else {
         ports.candidatePrograms.set(candidate.id, JSON.stringify(prog));
-        if (programMemory && measuredChecksPassed && (captured.sharePreviews || replayChecks) && !hasAreaScope && !reference
+        if (!replayedProgram && programMemory && !ports.userDirections().length && measuredChecksPassed
+          && (captured.sharePreviews || captured.programMemoryProjectId && replayChecks) && !hasAreaScope && !reference
           && !ports.view().imageReceipts?.length) {
           ports.memoryDrafts.set(pixels, {
             store: programMemory,
@@ -1312,7 +1287,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             measuredChecksPassed: true,
             sharePreviews: captured.sharePreviews,
             verdictState: 'pending',
-            replayChecks,
+            replayChecks: captured.programMemoryProjectId ? replayChecks : undefined,
             partLuminanceByRole: activeSession.partLuminanceByRole,
             backdropRgb: activeSession.backdropRgb,
           });
@@ -1420,6 +1395,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (!previousProgram) return false;
       const steered = steerProgramParam(previousProgram, edit);
       if (!steered) return false;
+      if (selected) ports.rejectReplayedProgram(selected.id);
       // Preserve prior visual review doubts so a slider nudge never turns `'look'` into `'clean'` without fresh review.
       const priorReviewDoubts = Object.freeze(
         (ports.view().layerProgramVerdict?.doubts ?? []).filter(doubt => doubt.from === 'review'),
@@ -1619,7 +1595,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         openProgram: activeSession.openProgram,
         openRecipeChecks: activeSession.openRecipeChecks,
         acceptRecipeDraft: async arrival => {
-          const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, true, current, arrival.verdict, undefined, true);
+          const entryId = activeSession.openProgramEntryId;
+          if (!programMemory || !entryId) return 'The saved edit is no longer available.';
+          const candidate = await stageLayerProgramDraft(
+            arrival.execution, arrival.program, true, current, arrival.verdict, undefined, { store: programMemory, entryId },
+          );
           return candidate ? null : 'The saved edit did not pass the delivery checks on this photo.';
         },
         startingProgram: activeSession.startingProgram,
@@ -1639,8 +1619,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           const entryId = activeSession.openProgramEntryId;
           activeSession.openProgram = null;
           activeSession.openProgramEntryId = null;
+          const checkedReplay = activeSession.openRecipeChecks !== undefined;
           activeSession.openRecipeChecks = undefined;
-          if (entryId && programMemory) {
+          if (!checkedReplay && entryId && programMemory) {
             programMemory.recordSuccess(entryId, ports.now());
           }
         },

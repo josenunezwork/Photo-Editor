@@ -326,6 +326,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
       spentModel += view.modelCostMicros;
       // Stop before replacing the subscription so a late review cannot extend the frozen step or its costs.
+      if (!continuingAfterKeep && step) step.owner.rejectReplayedProgram?.(step.candidate.id);
       unsubscribe();
       if (!active.freezeForFollowup?.()) active.stop();
       steps = steps.slice(0, selected);
@@ -344,6 +345,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const effectiveAssignmentAllowance = view.spendSnapshot?.allowanceMicros ?? original.maxImageCostMicros;
       await pass.start({
         ...passBase,
+        skipProgramMemory: true,
         candidateCount: 1,
         ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
         originalReferenceSharing: undefined,
@@ -405,6 +407,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     const pixels = blendGeneralImageResult(generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!), generalImageFollowupPreview(step.candidate.pixels), value);
     if (!pixels) return;
     notice = value === 1 && step.strength === 1 ? COPY.full : null;
+    if (value !== step.strength) step.owner.rejectReplayedProgram?.(step.candidate.id);
     step.strength = value; step.pixels = pixels; step.full = undefined; emit();
   }
   const controller: GeneralImageTaskController = {
@@ -553,7 +556,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       if (kept && isNative(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });
     },
-    discard() { controller.dispose(); },
+    discard() {
+      const step = chosen();
+      if (!kept && step) step.owner.rejectReplayedProgram?.(step.candidate.id);
+      controller.dispose();
+    },
   });
   return controller;
 }

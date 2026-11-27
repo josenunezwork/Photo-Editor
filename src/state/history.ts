@@ -489,6 +489,19 @@ export function planPushCommand(history: HistoryState, command: Command): Histor
   };
 }
 
+const commandUndoObservers = new WeakMap<Command, () => void>();
+
+/** Records an observer for the first successful Undo of this exact command. */
+export function observeHistoryCommandUndo(command: Command, onUndo: () => void): void {
+  commandUndoObservers.set(command, onUndo);
+}
+
+export function notifyHistoryCommandUndone(command: Command): void {
+  const onUndo = commandUndoObservers.get(command);
+  commandUndoObservers.delete(command);
+  try { onUndo?.(); } catch { /* Local feedback must not affect the published Undo. */ }
+}
+
 export function undoCommand(history: HistoryState): { history: HistoryState; command: Command | null } {
   const command = history.undoStack[history.undoStack.length - 1] ?? null;
 

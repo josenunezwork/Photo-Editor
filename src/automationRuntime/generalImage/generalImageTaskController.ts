@@ -66,7 +66,7 @@ import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
 import { createGeneralImageProgramTask, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
-import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft } from './generalImageTaskKeep';
+import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import { createGeneralImageModelTurns, createGeneralImageWorkerAdmission } from './generalImageModelTurns';
@@ -116,6 +116,16 @@ export function createGeneralImageTaskController(
   const gateVetoesAccept = options.deliveryPolicy?.gateVetoesAccept === true && deliveryGate !== undefined;
   const framedCandidates = new WeakMap<GeneralImagePixels, GeneralImageRetainedFrame>();
   const memoryDrafts = new WeakMap<GeneralImagePixels, ProgramMemoryDraft>();
+  const replayedPrograms = new WeakMap<GeneralImagePixels, ReplayedProgram>();
+  const rejectReplayedProgram = (candidateId = view.selectedCandidateId ?? undefined) => {
+    if (view.phase === 'published' || lifecycle.keeping) return;
+    const candidate = view.candidates.find(item => item.id === candidateId);
+    const replay = candidate && replayedPrograms.get(candidate.pixels);
+    if (!replay || !candidate) return;
+    replayedPrograms.delete(candidate.pixels);
+    memoryDrafts.delete(candidate.pixels);
+    replay.store.recordFailure(replay.entryId, 'The person changed or discarded the saved edit.', now());
+  };
   const upscaleKeeps = new WeakMap<GeneralImagePixels, GeneralImageUpscaleKeep>();
   let localUpscaleTaskId: string | null = null;
   let localFrameTaskId: string | null = null;
@@ -961,6 +971,8 @@ export function createGeneralImageTaskController(
     paidImageCandidateIds,
     framedCandidates,
     memoryDrafts,
+    replayedPrograms,
+    rejectReplayedProgram,
     input: () => input,
     status: () => status,
     view: () => view,
@@ -1004,6 +1016,7 @@ export function createGeneralImageTaskController(
 
   const keep = createGeneralImageTaskKeep(canvas, lifecycle, {
     memoryDrafts,
+    replayedPrograms,
     now,
     view: () => view,
     input: () => input,
@@ -1281,6 +1294,7 @@ export function createGeneralImageTaskController(
       if (view.modelCalls >= modelCallCap) return;
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
+      rejectReplayedProgram();
       spend.startTurn(singleTurnPaidImageLimit);
       layerProgramSession.steerEpoch += 1;
       layerProgramSession.pendingSteerDirection = null;
@@ -1389,6 +1403,7 @@ export function createGeneralImageTaskController(
       }
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
+      rejectReplayedProgram();
       spend.startTurn(1);
       set({ pendingPaidTurn: Object.freeze({ remainingImages: 1, pausedProposalImages: null }) });
       if (layerProgramSession && layerProgramSession.taskId === view.taskId) {
@@ -1465,6 +1480,7 @@ export function createGeneralImageTaskController(
       });
     },
     keep,
+    rejectReplayedProgram,
     async continueAssignment(direction) {
       await runContinuation(direction);
     },

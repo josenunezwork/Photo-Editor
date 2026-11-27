@@ -1,3 +1,4 @@
+import { observeHistoryCommandUndo } from '@/state/history';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { isIdentityGeneralImageFrameTransform, sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
 import type { GeneralImageRetainedMaskedAdjustment } from '@/lib/automation/generalImage/operationPlanRunner';
@@ -1652,7 +1653,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     },
     deferCanonicalRegion,
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, upscaleKeep, frameKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
+    publish: async ({ binding, pixels, name, form, upscaleKeep, frameKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, onUndo, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
       mutation?: Parameters<GeneralImageCanvasPort['publish']>[1]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
@@ -2525,6 +2526,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 origin: carriedOrigin,
               });
             }
+            if (onUndo) observeHistoryCommandUndo(command, onUndo);
             return Object.freeze({
               status: 'published' as const,
               historyEntryId: `general-image-${primaryLayer.id}`,

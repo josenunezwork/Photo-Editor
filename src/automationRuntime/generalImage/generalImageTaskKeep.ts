@@ -27,6 +27,8 @@ export type ProgramMemoryDraft = Pick<
   'program' | 'scene' | 'goal' | 'outsideMatteMaxDelta' | 'verdictState' | 'sharePreviews' | 'measuredChecksPassed' | 'partLuminanceByRole' | 'backdropRgb' | 'replayChecks'
 > & Readonly<{ store: ProgramMemoryStore }>;
 
+export type ReplayedProgram = Readonly<{ store: ProgramMemoryStore; entryId: string }>;
+
 export interface GeneralImageTaskLifecycle {
   abort: AbortController | null;
   epoch: number;
@@ -39,6 +41,7 @@ export interface GeneralImageTaskLifecycle {
 
 interface GeneralImageTaskKeepPorts<RequestToken> {
   readonly memoryDrafts: WeakMap<GeneralImagePixels, ProgramMemoryDraft>;
+  readonly replayedPrograms: WeakMap<GeneralImagePixels, ReplayedProgram>;
   readonly now: () => number;
   readonly view: () => GeneralImageTaskView;
   readonly input: () => GeneralImageTaskInput | null;
@@ -118,6 +121,15 @@ export function createGeneralImageTaskKeep<RequestToken>(
     }
     const binding = input.binding;
     let memoryDraft = ports.memoryDrafts.get(candidate.pixels);
+    const replayedProgram = ports.replayedPrograms.get(candidate.pixels);
+    let learnedProgram: ReplayedProgram | undefined;
+    let undone = false;
+    const onUndo = () => {
+      if (undone) return;
+      undone = true;
+      const remembered = replayedProgram ?? learnedProgram;
+      remembered?.store.recordFailure(remembered.entryId, 'The person undid the saved edit.', ports.now());
+    };
     if (ports.requiresKeepGate(candidate)) {
       const keepInput = input;
       const keepTask = ports.view().taskId;
@@ -334,6 +346,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
                   : localProgramKeep !== null
                     ? { wholePhotoScope: localProgramKeep.scope, localProgramKeep: localProgramKeep.conditions }
                     : {}),
+            ...(memoryDraft || replayedProgram ? { onUndo } : {}),
             signal,
           });
         }
@@ -341,6 +354,7 @@ export function createGeneralImageTaskKeep<RequestToken>(
         ports.endRequest(active);
       }
       if (result.status === 'published') {
+        if (replayedProgram && !undone) replayedProgram.store.recordSuccess(replayedProgram.entryId, ports.now());
         if (
           previousPhase === 'ready'
           && memoryDraft
@@ -352,13 +366,17 @@ export function createGeneralImageTaskKeep<RequestToken>(
         ) {
           // Learning follows the canvas receipt and cannot change an already successful Keep.
           const { store, ...evidence } = memoryDraft;
-          await store.admitKeptProgram({
+          const learned = await store.admitKeptProgram({
             ...evidence,
             keptByPerson: true,
             measuredChecksPassed: true,
             verdictState: 'clean',
             nowMs: ports.now(),
           }).catch(() => undefined);
+          if (learned && learned.status !== 'rejected') {
+            learnedProgram = { store, entryId: learned.entry.entryId };
+            if (undone) store.recordFailure(learned.entry.entryId, 'The person undid the saved edit.', ports.now());
+          }
         }
         const publishedForm =
           !frame?.operationRaster?.maskedTone
