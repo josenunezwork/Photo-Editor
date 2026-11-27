@@ -57,8 +57,9 @@ describe('local photo framing', () => {
   ] as const)('delivers %s with no worker calls', async (goal, width, height, corner) => {
     const { controller, worker, start, publish, gate, retained } = fixture();
     await start(goal);
-    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0, pendingPaidTurn: null,
-      delivery: { basis: 'best-effort' }, candidates: [{ review: 'unreviewed', pixels: { width, height } }] });
+    const measuredFrame = goal === framing;
+    expect(controller.getSnapshot()).toMatchObject({ phase: measuredFrame ? 'ready' : 'partial', modelCalls: 0, modelCostMicros: 0, imageCostMicros: 0, pendingPaidTurn: null,
+      delivery: { basis: measuredFrame ? 'accepted' : 'best-effort' }, candidates: [{ review: measuredFrame ? 'accepted' : 'unreviewed', pixels: { width, height } }] });
     expect(controller.getSnapshot().layerProgram).toMatchObject({
       sourceSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
       pre: [],
@@ -100,12 +101,21 @@ describe('local photo framing', () => {
     controller.dispose();
   });
 
-  it('delivers the verified deterministic frame without invoking a legacy critic turn when sharing is allowed', async () => {
+  it('delivers the verified frame without polling the worker even when sharing is allowed', async () => {
     const { controller, worker, start, publish } = fixture();
     await start(framing, photo(), false, true);
+    expect(worker.status).not.toHaveBeenCalled();
     expect(worker.propose).not.toHaveBeenCalled();
     expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ review: 'accepted' }], delivery: { basis: 'accepted' } });
     expect(publish).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it('keeps the model path available when the local enlargement limit prevents the requested margins', async () => {
+    const { controller, worker, start, retained } = fixture();
+    await start('Center the product. Resize to 3000 × 3000 with 5 px margins.', photo(), false, true);
+    expect(retained).toHaveLength(0);
+    expect(worker.propose).toHaveBeenCalledOnce();
     controller.dispose();
   });
 

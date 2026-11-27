@@ -707,6 +707,14 @@ export function createGeneralImageTaskController(
     const finishLocalUnchecked = () => {
       if (localCandidate) finishMeasuredDraft(localCandidate, localCurrent);
     };
+    const finishLocalAccepted = (candidate: GeneralImageCandidate) => {
+      const accepted = updateCandidate(candidate, 'accepted', candidate.reviewSummary, view.requirements.map(r => r.id));
+      finishMeasuredDraft(accepted, localCurrent, true);
+    };
+    if (localCandidate && geometry?.kind === 'frame' && geometry.framingVerified) {
+      finishLocalAccepted(localCandidate);
+      return;
+    }
     if (localCandidate && (!input?.sharePreviews || input.maxModelCostMicros === 0)) {
       finishLocalUnchecked();
       return;
@@ -735,14 +743,7 @@ export function createGeneralImageTaskController(
       }
       if (localCandidate) {
         localFrameUsedWorker = true;
-        // Deterministic local frame drafts are verified on device without invoking a legacy multi-turn critic.
-        const accepted = updateCandidate(
-          localCandidate,
-          'accepted',
-          localCandidate.reviewSummary,
-          view.requirements.map(r => r.id),
-        );
-        finishMeasuredDraft(accepted, localCurrent, true);
+        finishLocalAccepted(localCandidate);
         return;
       }
       if (live(runEpoch)) {

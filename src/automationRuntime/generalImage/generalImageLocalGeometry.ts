@@ -12,7 +12,7 @@ type Geometry = NonNullable<LayerProgram['reframe']>;
 type ProgramWithGeometry<T extends Geometry> = LayerProgram & Readonly<{ reframe: T }>;
 
 export type LocalGeometryPlan =
-  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' }>>; draft: LocalPhotoFrameDraft }>
+  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' }>>; draft: LocalPhotoFrameDraft; framingVerified: boolean }>
   | Readonly<{ kind: 'upscale'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'upscale' }>>; sharpnessRequested: boolean }>;
 
 async function geometryProgram<T extends ReframeSpec>(
@@ -128,7 +128,10 @@ export async function planLocalGeometry(
       return { frame: frame.frame, raster: { ...frame.frame.transform.output, data: frame.rgba } };
     }, signal);
     if (!rendered?.frame || (rendered.pixels.rgbaBase64 === source.rgbaBase64 && size.width === source.width && size.height === source.height)) return null;
-    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels } };
+    const framingVerified = request.background === null && measured.includes('output-size') && measured.includes('subject-position')
+      && ((request.margin === null && request.marginPixels === null) || measured.includes('subject-fill'));
+    if (request.background === null && !framingVerified && input.sharePreviews && input.maxModelCostMicros > 0) return null;
+    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels }, framingVerified };
   } catch {
     return null;
   }
