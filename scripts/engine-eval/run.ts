@@ -103,7 +103,7 @@ import {
 } from './score';
 import {
   isCompleteScoreReceipt, matchesEditedScoreTrial, matchesScoreTrial, readBaselineRubric, readDevScoreArchive,
-  readScoreTrialImages, readScoreTrials, requireScoreBaselinePair, scoreDispatchDigest,
+  readScoreTrialImages, readScoreTrials, recoverQualificationFollowups, requireScoreBaselinePair, scoreDispatchDigest,
 } from './scoreArchive';
 import { isRemovalRouteTask, loadRemovalRouteTasks } from './removalTasks';
 import {
@@ -3591,14 +3591,22 @@ async function executeEval(
   let freshMainTrials: readonly EvalReportTrial[] = [];
   let freshComparisonTrials: readonly EvalReportTrial[] = [];
   const ledgerRoot = roots.heldout ?? roots.dev;
+  const privateScratch = roots.heldout ? join(roots.heldout, 'scratch') : undefined;
+  const noImageQualification = options.qualifyHeldout && options.neonProtocol && options.imageProvider === 'none';
+  const recoveredFollowups = noImageQualification && !options.nearMissRoot && privateScratch
+    ? join(privateScratch, 'followup-fixtures') : null;
+  const nearMissRoot = options.nearMissRoot ?? recoveredFollowups;
   const outputFor = (item: EvalQueueItem) => artifactRootFor(roots, evalTaskSplit(item.task));
   const taskKey = (item: EvalQueueItem) => options.budgetScope ? `${options.budgetScope}/${item.runKey}` : item.runKey;
-  const privateScratch = roots.heldout ? join(roots.heldout, 'scratch') : undefined;
   const plannedTasks = [...new Set(plannedItems.map(item => item.task))];
   const devTasks = [...new Set(devArchiveItems.map(item => item.task))];
+  if (recoveredFollowups) {
+    onStartupCheck?.('heldout-baseline-archive');
+    await recoverQualificationFollowups(options.baseline!, archiveItems, recoveredFollowups);
+  }
   onStartupCheck?.(sequential || options.canary || options.qualifyHeldout ? 'dev-fixture-verify' : 'heldout-fixture-verify');
   await verifyEvalTaskFixtures(sequential || options.canary || options.qualifyHeldout ? devTasks : plannedTasks,
-    taskFile.defaultPhotoRoot, options.nearMissRoot);
+    taskFile.defaultPhotoRoot, nearMissRoot);
 
   const recordPath = (item: EvalQueueItem) => join(outputFor(item), 'runs', `${item.runKey}.json`);
   onStartupCheck?.('resume-checkpoint-read');
@@ -3695,12 +3703,11 @@ async function executeEval(
       ...(options.evaluateLocalSkills ? { localSkills: 'evaluation' } : {}),
       ...(options.enabledTypedFamilies.length ? { enabledTypedFamilies: options.enabledTypedFamilies } : {}),
       ...(options.boundedVerifier ? { boundedVerifier: true } : {}) });
-    const digestTasks = (rows: readonly EvalTaskDefinition[]) => scoreCohortDigest(rows, taskFile.defaultPhotoRoot, options.nearMissRoot);
+    const digestTasks = (rows: readonly EvalTaskDefinition[]) => scoreCohortDigest(rows, taskFile.defaultPhotoRoot, nearMissRoot);
     onStartupCheck?.('dev-baseline-archive');
     devCohortDigest = await digestTasks(devTasks);
     if (options.singleMain) {
-      baselineA = await readDevScoreArchive(options.baseline!, baselineDev);
-      const noImageQualification = options.qualifyHeldout && options.neonProtocol && options.imageProvider === 'none';
+      baselineA = await readDevScoreArchive(options.baseline!, baselineDev, noImageQualification);
       const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, repeats: 3, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
       if (!matchesBaselineProtocol(baselineA.protocol, baselineProtocol, Boolean(baselineA.legacyGlassArchive), {
         allowAgyPatchDrift: options.frontierLite || noImageQualification,
@@ -3719,7 +3726,7 @@ async function executeEval(
         const trialKeys = new Set(heldoutItems.map(item => item.runKey));
         freshMainTrials = evidence.trials.filter(row => trialKeys.has(row.item.runKey));
         onStartupCheck?.('heldout-fixture-verify');
-        await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
+        await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, nearMissRoot);
         onStartupCheck?.('cohort-digest-verify');
         if (!matchesBaselineCohortDigest(baselineA.cohortDigest, await digestTasks(plannedTasks), Boolean(baselineA.legacyGlassArchive))) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
@@ -3793,9 +3800,9 @@ async function executeEval(
         const ids = canaryTaskIds(weeklyCanaryCounts);
         const tasks = plannedTasks.filter(task => ids.has(task.id));
         onStartupCheck?.('heldout-fixture-verify');
-        await verifyEvalTaskFixtures(tasks.filter(task => evalTaskSplit(task) === 'heldout'), taskFile.defaultPhotoRoot, options.nearMissRoot);
+        await verifyEvalTaskFixtures(tasks.filter(task => evalTaskSplit(task) === 'heldout'), taskFile.defaultPhotoRoot, nearMissRoot);
         onStartupCheck?.('cohort-digest-verify');
-        if (!matchesBaselineCohortDigest(baselineA.cohortDigest, await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot), Boolean(baselineA.legacyGlassArchive))) {
+        if (!matchesBaselineCohortDigest(baselineA.cohortDigest, await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, nearMissRoot), Boolean(baselineA.legacyGlassArchive))) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
         }
         plannedItems = archiveItems.filter(item => item.runTag === 'r1' && ids.has(item.task.id));
@@ -3811,9 +3818,9 @@ async function executeEval(
         heldoutItems = heldoutItems.filter(item => !heldoutCanaries.has(item.task.id));
         if (!heldoutItems.length) throw new Error('No fresh trials remain after excluding canaries.');
         onStartupCheck?.('heldout-fixture-verify');
-        await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
+        await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, nearMissRoot);
         onStartupCheck?.('cohort-digest-verify');
-        if (!matchesBaselineCohortDigest(baselineA.cohortDigest, await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot), Boolean(baselineA.legacyGlassArchive))) {
+        if (!matchesBaselineCohortDigest(baselineA.cohortDigest, await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, nearMissRoot), Boolean(baselineA.legacyGlassArchive))) {
           throw new Error('The full fixture digest differs from the archived main cohort.');
         }
         onStartupCheck?.('heldout-baseline-archive');
@@ -3857,7 +3864,7 @@ async function executeEval(
     }
     const cohortDigest = (baselineA && !(baselineA.legacyGlassArchive && options.qualifyHeldout))
       ? baselineA.cohortDigest
-      : await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+      : await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, nearMissRoot);
     scoreIdentity = { version: 2, revision: effectiveRevision, protocol, cohortDigest };
     if (options.baseline && !options.singleMain && !options.canary && !sequential && !options.qualifyHeldout) {
       baseline = parseScoreBaseline(JSON.parse(await readFile(options.baseline, 'utf8')) as unknown, protocol,
@@ -3875,7 +3882,7 @@ async function executeEval(
     ...resumeOptions
   } = options;
   onStartupCheck?.('resume-checkpoint-bind');
-  const devFixtureDigest = devCohortDigest ?? await scoreCohortDigest(devTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
+  const devFixtureDigest = devCohortDigest ?? await scoreCohortDigest(devTasks, taskFile.defaultPhotoRoot, nearMissRoot);
   const files = [options.baseline, options.baselineNoise, ...(options.framingBaselines ?? []), ...(options.removalBaselines ?? [])];
   let checkpoint = bindEvalCheckpoint(previousCheckpoint, {
     revision: effectiveRevision,
@@ -3889,7 +3896,7 @@ async function executeEval(
       node: process.versions.node, protocol: scoreIdentity?.protocol, budgetLedgerPath,
     }),
     fixtures: evalDigest([devFixtureDigest, scoreIdentity?.cohortDigest ?? (roots.heldout
-      ? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, options.nearMissRoot) : null)]),
+      ? await scoreCohortDigest(plannedTasks, taskFile.defaultPhotoRoot, nearMissRoot) : null)]),
     comparison: evalDigest({
       files: await Promise.all(files.map(file => file ? evalFileDigest(file) : null)),
       dev: devBaselineRubric && rubricReceiptDigest(devBaselineRubric),
@@ -4247,8 +4254,8 @@ async function executeEval(
             heldoutItems = heldoutItems.filter(item => !heldoutCanaries.has(item.task.id));
             if (!heldoutItems.length) return 'stop';
             const heldoutTasks = [...new Set(heldoutItems.map(item => item.task))];
-            await verifyEvalTaskFixtures(heldoutTasks, taskFile.defaultPhotoRoot, options.nearMissRoot);
-            const digest = await scoreCohortDigest(plannedTasks.filter(task => !isSupplementalScoreTask(task)), taskFile.defaultPhotoRoot, options.nearMissRoot);
+            await verifyEvalTaskFixtures(heldoutTasks, taskFile.defaultPhotoRoot, nearMissRoot);
+            const digest = await scoreCohortDigest(plannedTasks.filter(task => !isSupplementalScoreTask(task)), taskFile.defaultPhotoRoot, nearMissRoot);
             if (!matchesBaselineCohortDigest(main.cohortDigest, digest, Boolean(main.legacyGlassArchive))) {
               throw new Error('The full fixture digest differs from the archived main cohort.');
             }
@@ -4261,7 +4268,7 @@ async function executeEval(
             }
             if (framingArms) {
               const framingArchiveItems = archiveItems.filter(item => isFramingRouteTask(item.task));
-              const framingDigest = await scoreCohortDigest(plannedTasks.filter(isFramingRouteTask), taskFile.defaultPhotoRoot, options.nearMissRoot);
+              const framingDigest = await scoreCohortDigest(plannedTasks.filter(isFramingRouteTask), taskFile.defaultPhotoRoot, nearMissRoot);
               if (framingArms.some(arm => arm.cohortDigest !== framingDigest)) throw new Error('Framing qualification fixture digest differs from main.');
               const arms = await Promise.all(framingArms.map(arm => readBaselineRubric(arm.scoreFile, arm, framingArchiveItems,
                 row => matchesScoreTrial(row) && (evalTaskSplit(row.item.task) === 'dev' || hasQualificationEvidence(row)))));
@@ -4359,7 +4366,7 @@ async function executeEval(
           const photoInput = (photo: EvalQueueItem): EvalPhotoRunInput => ({
             task: photo.task,
             photoRoot: taskFile.defaultPhotoRoot,
-            nearMissRoot: options.nearMissRoot,
+            nearMissRoot,
             photoIndex: photo.photoIndex,
             runKey: photo.runKey,
             runTag: photo.runTag,

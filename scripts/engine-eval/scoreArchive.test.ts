@@ -1,19 +1,22 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CALIBRATION_MODELS } from './calibrationJudge';
 import { readEmbeddedHeldoutBaseline } from './canaryScore';
 import { loadDevAgreedCheckComparison, loadDevRubricComparison } from './compare';
 import { planEvalQueueItems, type EvalQueueItem } from './evalPlan';
+import { encodePngBytes } from './imageIo';
 import { CODEX_JUDGE_MODEL } from './judge';
 import { checkType } from './labelPack';
+import markRemovalCases from './devMarkRemovalCases.json';
 import {
   BENCH_COHORT_REVISION, compareRubricScores, isLegacyGlassScore, matchesBaselineCohortDigest,
   matchesBaselineProtocol, parseScoreBaseline, rubricReceiptDigest, scoreRubricReceipts,
   summarizeCohortScores, summarizeFamilyScores, type EvalScore,
 } from './score';
-import { readBaselineRubric, readDevScoreArchive, requireScoreBaselinePair, scoreDispatchDigest } from './scoreArchive';
+import { readBaselineRubric, readDevScoreArchive, recoverQualificationFollowups, requireScoreBaselinePair, scoreDispatchDigest } from './scoreArchive';
 import { ALL_EVAL_FAMILIES, FAMILY_REGRESSION_SENTINELS, parseScopedFamilies } from './scoreScope';
 import { isFreshHoldout } from './taskSets';
 import { loadEvalTaskSelection } from './tasks';
@@ -21,6 +24,7 @@ import { EVAL_TASK_SETS, type CandidateJudgeCall, type EvalTaskDefinition, type 
 
 const TASKS_PATH = resolve('scripts/engine-eval/tasks.json');
 const PLAN_R1 = { only: null, runTag: null, runTags: null, repeats: 1, repeatOnly: null, repeatTag: 'r2' } as const;
+const fixtureImage = (red: number) => encodePngBytes({ width: 1, height: 1, data: Uint8Array.of(red, 0, 0, 255) });
 
 function makeJudge(checks: readonly { id: string; pass: boolean }[], mode: 'development' | 'qualification'): JudgeResult {
   const overallPass = checks.every(check => check.pass);
@@ -187,6 +191,28 @@ function makeRetiredGlassRecord(
 }
 
 describe('no-glass protocol bump and legacy archive compatibility', () => {
+  it('recovers archived starting drafts only when the saved source matches the pinned file hash', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'engine-eval-followup-')));
+    try {
+      const { tasks } = await loadEvalTaskSelection(TASKS_PATH, ['followup'], 'dev');
+      const task = tasks[0]!;
+      const bytes = fixtureImage(17);
+      const followup = { ...task.followup!, sha256: createHash('sha256').update(bytes).digest('hex') };
+      const items = planEvalQueueItems([{ ...task, followup }], { ...PLAN_R1, repeats: 3 });
+      const sourceDir = join(root, 'runs', items[0]!.runKey);
+      await mkdir(sourceDir, { recursive: true });
+      await writeFile(join(root, 'score.json'), '{}');
+      await writeFile(join(sourceDir, 'source.png'), bytes);
+      const destination = join(root, 'recovered');
+      await recoverQualificationFollowups(join(root, 'score.json'), items, destination);
+      expect(await readFile(join(destination, followup.resultPath))).toEqual(Buffer.from(bytes));
+      await writeFile(join(sourceDir, 'source.png'), fixtureImage(18));
+      await expect(recoverQualificationFollowups(join(root, 'score.json'), items, destination)).rejects.toThrow('checksum mismatch');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('excludes glass from active families, regression sentinels, rubrics, and family alarms', async () => {
     expect(ALL_EVAL_FAMILIES).not.toContain('glass');
     expect(Object.keys(FAMILY_REGRESSION_SENTINELS)).not.toContain('glass');
@@ -256,7 +282,10 @@ describe('no-glass protocol bump and legacy archive compatibility', () => {
       const devRetired = allTasks.find(task => task.id === 'H03')!;
       const freshComposite = allTasks.find(task => isFreshHoldout(task) && task.category === 'composite')!;
 
-      const devItems = planEvalQueueItems([devComposite, devRetired], PLAN_R1);
+      const removalId = markRemovalCases[0]!.id;
+      const markedPath = (directory: string) => join(root, directory, removalId, 'marked.png');
+      const removal = { ...devComposite, id: removalId, category: 'mark-removal', photoPaths: [markedPath('registered')] } as const;
+      const devItems = planEvalQueueItems([devComposite, devRetired, removal], PLAN_R1);
       const heldoutItems = planEvalQueueItems([freshComposite], PLAN_R1);
       const allItems = [...devItems, ...heldoutItems];
 
@@ -376,6 +405,19 @@ describe('no-glass protocol bump and legacy archive compatibility', () => {
       expect(loadedA.legacyGlassArchive).toBe(true);
       expect(loadedA.rubric).toEqual(armA.activeDevRubric);
       expect(loadedA.trials.map(row => row.item.runKey)).toEqual(devItems.map(item => item.runKey));
+
+      const removalItem = devItems.find(item => item.task.id === removalId)!;
+      const removalSource = join(dirname(armA.scorePath), 'runs', removalItem.runKey);
+      const relocated = markedPath('relocated');
+      await mkdir(removalSource, { recursive: true });
+      await mkdir(dirname(relocated), { recursive: true });
+      await writeFile(join(removalSource, 'source.png'), fixtureImage(17));
+      await writeFile(relocated, fixtureImage(17));
+      const relocatedItems = planEvalQueueItems([devComposite, devRetired, { ...removal, photoPaths: [relocated] }], PLAN_R1);
+      await expect(readDevScoreArchive(armA.scorePath, relocatedItems)).rejects.toThrow('does not match its planned trial');
+      await expect(readDevScoreArchive(armA.scorePath, relocatedItems, true)).resolves.toMatchObject({ rubric: armA.activeDevRubric });
+      await writeFile(relocated, fixtureImage(18));
+      await expect(readDevScoreArchive(armA.scorePath, relocatedItems, true)).rejects.toThrow('does not match its planned trial');
 
       // 2. requireScoreBaselinePair accepts the legacy pair against the bumped protocol and new devCohortDigest.
       expect(() => requireScoreBaselinePair(loadedA, loadedB, currentProtocol, currentDevDigest)).not.toThrow();

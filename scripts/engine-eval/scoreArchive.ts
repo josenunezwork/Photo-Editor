@@ -1,10 +1,11 @@
-import { readdir, readFile, realpath } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { assertDevPath } from './calibrationData';
 import type { EvalQueueItem } from './evalPlan';
 import { readImageRgba } from './imageIo';
+import { isRemovalRouteTask } from './removalTasks';
 import type { EvalReportTrial } from './report';
 import {
   isLegacyGlassScore, matchesBaselineCohortDigest, matchesBaselineProtocol, projectLegacyCohortTotals,
@@ -135,7 +136,52 @@ export async function readScoreTrialImages(root: string, { item, record }: EvalR
   return { source, result, ...(original ? { original } : {}) };
 }
 
-export async function readDevScoreArchive(scorePath: string, items: readonly EvalQueueItem[]) {
+async function readArchivedTrialSource(root: string, runKey: string) {
+  const path = join(root, 'runs', runKey, 'source.png');
+  if (await realpath(path) !== path) throw new Error('Expected an ordinary source image in the registered archive.');
+  return path;
+}
+
+export async function recoverQualificationFollowups(scorePath: string, items: readonly EvalQueueItem[], destination: string) {
+  const archiveRoot = dirname(await resolveDevPath(scorePath));
+  for (const { task, runKey, runTag } of items) {
+    if (runTag !== 'r1' || !task.followup) continue;
+    const root = evalTaskSplit(task) === 'heldout' ? join(archiveRoot, 'heldout') : archiveRoot;
+    if (root !== archiveRoot && (await realpath(root) !== root || ((await stat(root)).mode & 0o077) !== 0)) {
+      throw new Error('Expected the private baseline directory next to score.json.');
+    }
+    const bytes = await readFile(await readArchivedTrialSource(root, runKey));
+    if (createHash('sha256').update(bytes).digest('hex') !== task.followup.sha256) {
+      throw new Error('Saved draft checksum mismatch in the registered archive.');
+    }
+    const target = join(destination, task.followup.resultPath);
+    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(target, bytes, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || await realpath(target) !== target
+        || !(await readFile(target)).equals(bytes)) throw error;
+    }
+  }
+}
+
+async function matchesRelocatedRemovalFixture(row: EvalReportTrial, root: string): Promise<boolean> {
+  const { item, record } = row;
+  const expected = item.task.photoPaths[item.photoIndex]!;
+  const suffix = join(item.task.id, 'marked.png');
+  if (!record || !isRemovalRouteTask(item.task) || record.category !== 'mark-removal'
+    || !isAbsolute(record.sourcePhoto) || !record.sourcePhoto.endsWith(sep + suffix)
+    || !isAbsolute(expected) || !expected.endsWith(sep + suffix)
+    || record.sourceFile !== `runs/${item.runKey}/source.png`
+    || !matchesScoreTrial({ item, record: { ...record, sourcePhoto: expected } })) return false;
+  const [current, archived] = await Promise.all([
+    readImageRgba(await resolveDevPath(expected)), readImageRgba(await readArchivedTrialSource(root, item.runKey)),
+  ]);
+  return current.width === archived.width && current.height === archived.height
+    && Buffer.from(current.data).equals(Buffer.from(archived.data));
+}
+
+export async function readDevScoreArchive(scorePath: string, items: readonly EvalQueueItem[], allowRelocatedRemovalFixtures = false) {
   if (!items.length || items.some(item => evalTaskSplit(item.task) !== 'dev')) {
     throw new Error('Development archive loading requires development trial keys.');
   }
@@ -152,8 +198,11 @@ export async function readDevScoreArchive(scorePath: string, items: readonly Eva
   const trials = await readScoreTrials(items, () => dirname(scoreFile), true);
   const rubric = scoreRubricReceipts(trials);
   const totals = summarizeCohortScores(items, rubric);
-  const mismatch = trials.find(row => !matchesScoreTrial(row));
-  if (mismatch) throw new Error(`Development baseline receipt ${mismatch.item.runKey} does not match its planned trial.`);
+  for (const row of trials) {
+    if (matchesScoreTrial(row)) continue;
+    if (allowRelocatedRemovalFixtures && legacyGlassArchive && await matchesRelocatedRemovalFixture(row, dirname(scoreFile))) continue;
+    throw new Error(`Development baseline receipt ${row.item.runKey} does not match its planned trial.`);
+  }
   const sameValue = (actual: unknown, expected: unknown) => typeof actual === 'number' && typeof expected === 'number'
     ? Math.abs(actual - expected) < 1e-12 : actual === expected;
   const retiredGlass = legacyGlassArchive ? await readRetiredGlassReceipts(dirname(scoreFile), 'dev', true) : null;
