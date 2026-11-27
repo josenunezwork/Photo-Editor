@@ -34,6 +34,7 @@ export interface CompetitionAlternative {
 }
 
 export interface NextRepairContext {
+  readonly imageServicesAllowed?: boolean;
   /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
   readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
 }
@@ -446,6 +447,19 @@ export function nextRepairWithContext(
 
   const layer = location.layer!;
   const layerAlternatives = context?.competitionAlternatives?.[layer.id];
+  const generativeStep: RepairStep | null = context?.imageServicesAllowed !== false
+    && layer.kind === 'patch' && !('generative' in layer.source)
+    && !tried.has('model:generative-source') && !tried.has('source:generative')
+    ? Object.freeze({ kind: 'model-prompt', layerId: layer.id, mode: 'generative-source', doubt, rung: 'model:generative-source' })
+    : null;
+  // A reviewed synthesis defect can use a new pixel source after the local draft.
+  // Geometry, mask placement, protected detail and ordinary adjustments have local fixes.
+  if (generativeStep && doubt.from === 'review' && doubt.repairable && doubt.about !== 'where'
+    && doubt.primitive !== 'protected-detail' && doubt.primitive !== 'composition'
+    && layer.kind === 'patch' && ('inpaint' in layer.source
+      || ('op' in layer.source && ['ground-composite', 'remove-mark'].includes(layer.source.op)))) {
+    return generativeStep;
+  }
 
   const canLocalTouchUpForWhat =
     layer.kind === 'patch'
@@ -599,15 +613,7 @@ export function nextRepairWithContext(
     }
 
     // Paid generative Source escalation (subject to consent and reservation at dispatch time).
-    if (!('generative' in layer.source) && !tried.has('model:generative-source') && !tried.has('source:generative')) {
-      return Object.freeze({
-        kind: 'model-prompt' as const,
-        layerId: layer.id,
-        mode: 'generative-source' as const,
-        doubt,
-        rung: 'model:generative-source',
-      });
-    }
+    if (generativeStep) return generativeStep;
 
     return cannotMeet(doubt, 'Every available local and model repair option for this layer has been tried or refused.');
   }
@@ -1038,6 +1044,7 @@ export function describeConcreteFixForDoubt(
 ): DoubtSuggestedFix {
   const step = nextRepairWithContext(program, doubt, {
     competitionAlternatives: options.competitionAlternatives,
+    imageServicesAllowed: options.imageServicesAllowed,
   });
   const id = `fix:${doubt.layerId}:${doubt.primitive}:${step.kind === 'cannot-meet' ? 'steer' : step.rung}`;
 
@@ -1198,6 +1205,7 @@ export function resolveRepairActionForDoubt(
 }> {
   const step = nextRepairWithContext(program, doubt, {
     competitionAlternatives: options.competitionAlternatives,
+    imageServicesAllowed: options.imageServicesAllowed,
   });
   const suggestedFix = describeConcreteFixForDoubt(program, doubt, options);
   return Object.freeze({

@@ -201,6 +201,8 @@ export interface Doubt {
   readonly box: NormRect | null;
   readonly from: DoubtOrigin;
   readonly gating: boolean;
+  /** A failed visual finding can guide repair independently of calibration. */
+  readonly repairable?: true;
   readonly note: string;
   /** Concrete, person-choosable fix populated on `'look'` verdicts (omitted from worker wire payloads). */
   readonly suggestedFix?: DoubtSuggestedFix;

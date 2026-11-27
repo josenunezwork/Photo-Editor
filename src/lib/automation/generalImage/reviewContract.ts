@@ -845,6 +845,7 @@ export function reviewFindingsToDoubts(
       box: finding.box,
       from: 'review' as const,
       gating: decision.gating,
+      ...(finding.result === 'fail' ? { repairable: true as const } : {}),
       note: finding.note,
     }));
   }
