@@ -205,10 +205,11 @@ export function renderSilhouetteCutout(
   const out = data.slice();
   const writes = new Uint8Array(alpha.length);
   const target = backdrop?.map(value => SRGB8_TO_LINEAR[value]!) ?? [0, 0, 0];
+  const backdropPixel = backdrop ? [...backdrop, 255] : [0, 0, 0, 0];
   // Bilinear projection spreads the uncertain strip over several native pixels. The atlas band
   // still limits where the fit can change the silhouette outside the original edit matte.
   const scale = Math.max(1, Math.min(12, pixelsPerMattePixel));
-  const contour = markContour(alpha, width, height, Math.ceil(2 * scale));
+  const contour = markContour(alpha, width, height, Math.ceil(3 * scale));
   const distance = Math.ceil(5 * scale);
   const depth = Math.max(2, Math.ceil(scale));
   for (let y = 0; y < height; y++) {
@@ -217,10 +218,10 @@ export function renderSilhouetteCutout(
       const prior = 1 - alpha[i]! / 255;
       if (prior === 1 && !band[i]) continue;
       const originalAlpha = data[p + 3]! / 255;
-      const r = SRGB8_TO_LINEAR[data[p]!]!, g = SRGB8_TO_LINEAR[data[p + 1]!]!, b = SRGB8_TO_LINEAR[data[p + 2]!]!;
       let coverage = Math.min(prior, originalAlpha);
       let front = -1, back = -1;
       if (contour[i] && originalAlpha === 1) {
+        const r = SRGB8_TO_LINEAR[data[p]!]!, g = SRGB8_TO_LINEAR[data[p + 1]!]!, b = SRGB8_TO_LINEAR[data[p + 2]!]!;
         let best = Infinity;
         for (const [ux, uy] of EDGE_DIRECTIONS) {
           for (let sign = -1; sign <= 1; sign += 2) {
@@ -233,11 +234,16 @@ export function renderSilhouetteCutout(
             const dr = SRGB8_TO_LINEAR[data[f]!]! - br, dg = SRGB8_TO_LINEAR[data[f + 1]!]! - bg, db = SRGB8_TO_LINEAR[data[f + 2]!]! - bb;
             const contrast = dr ** 2 + dg ** 2 + db ** 2;
             if (contrast < MIN_SEPARATION_SQUARED) continue;
-            const fit = ((r - br) * dr + (g - bg) * dg + (b - bb) * db) / contrast;
+            const cr = r - br, cg = g - bg, cb = b - bb;
+            const backdropError = cr ** 2 + cg ** 2 + cb ** 2;
+            // Chroma ringing around a compressed edge can sit off the mixing line while still
+            // matching the backdrop much more closely than the foreground.
+            const backdropMatch = backdropError <= Math.min(0.012, contrast * 0.035);
+            const fit = backdropMatch ? 0 : (cr * dr + cg * dg + cb * db) / contrast;
             if (fit < -0.08 || fit > 1.08) continue;
             const a = Math.max(0, Math.min(1, fit));
-            const error = (r - br - a * dr) ** 2 + (g - bg - a * dg) ** 2 + (b - bb - a * db) ** 2;
-            if (error > Math.min(0.003, contrast * 0.035)) continue;
+            const error = (cr - a * dr) ** 2 + (cg - a * dg) ** 2 + (cb - a * db) ** 2;
+            if (!backdropMatch && error > Math.min(0.003, contrast * 0.035)) continue;
             // A neutral cast shadow can fit the same colour line on an otherwise solid background.
             // Do not import it from an area already classified as pure backdrop.
             if (prior === 0 && a > 0.02 && dr + dg + db < 0
@@ -258,6 +264,10 @@ export function renderSilhouetteCutout(
         : softness === 0 ? Number(coverage >= 0.5) : Math.max(0, Math.min(1, 0.5 + (coverage - 0.5) / softness));
       const finalAlpha = Math.min(shaped, originalAlpha);
       writes[i] = 255;
+      if (finalAlpha === 0) {
+        out.set(backdropPixel, p);
+        continue;
+      }
       out[p + 3] = backdrop ? 255 : Math.round(finalAlpha * 255);
       for (let c = 0; c < 3; c++) {
         const observed = SRGB8_TO_LINEAR[data[p + c]!]!;
@@ -268,8 +278,7 @@ export function renderSilhouetteCutout(
           const residual = observed - coverage * f - (1 - coverage) * s;
           straight = Math.max(0, Math.min(1, f + coverage * residual / (coverage ** 2 + 0.01 * (1 - coverage) ** 2)));
         }
-        out[p + c] = !finalAlpha ? (backdrop?.[c] ?? 0)
-          : encodeLinear(backdrop ? finalAlpha * straight + (1 - finalAlpha) * target[c]! : straight);
+        out[p + c] = encodeLinear(backdrop ? finalAlpha * straight + (1 - finalAlpha) * target[c]! : straight);
       }
     }
   }

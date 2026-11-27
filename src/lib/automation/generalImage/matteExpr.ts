@@ -302,6 +302,19 @@ function hasSubtraction(expr: MatteExpr): boolean {
   return false;
 }
 
+/** A silhouette already excludes itself. Other protections can share its fit only when clear of the possible writes. */
+function protectAllowsSilhouetteFit(
+  protect: MatteExpr | undefined, subject: PartRef, alpha: Uint8Array, band: Uint8Array,
+  evaluate: (expr: MatteExpr) => EvaluatedMask,
+): boolean {
+  if (!protect) return true;
+  if ('union' in protect) return protect.union.every(child => protectAllowsSilhouetteFit(child, subject, alpha, band, evaluate));
+  if ('pick' in subject && 'pick' in protect && protect.pick === subject.pick) return true;
+  if ('part' in subject && 'part' in protect && protect.part === subject.part) return true;
+  const mask = evaluate(protect);
+  return mask.reliable && !mask.alpha.some((value, i) => value > 0 && (alpha[i]! > 0 || band[i]! > 0));
+}
+
 /**
  * Evaluates `clamp01(where - max(protect))` over grounded parts in `atlas`, with an optional
  * on-device grounding confirmation step when `confirmation` context is supplied.
@@ -333,8 +346,8 @@ export const resolveMatte: ResolveMatteFn = (
   const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH) : null;
   const workCombined = combineWhereProtect(whereWork, protectWork);
   const edge = protect || hasSubtraction(where) ? 'bounded' : 'open';
-  const inverseSubject = workCombined.reliable && edge === 'open' && 'not' in effectiveWhere
-    && ('pick' in effectiveWhere.not || 'part' in effectiveWhere.not);
+  const inverseSubject = 'not' in effectiveWhere && ('pick' in effectiveWhere.not || 'part' in effectiveWhere.not)
+    ? effectiveWhere.not : null;
   const workRoi = tightBounds(workCombined.alpha, workW, workH);
 
   if (grid === 'working') {
@@ -347,7 +360,8 @@ export const resolveMatte: ResolveMatteFn = (
       band,
       reliable: workCombined.reliable,
       ...(workCombined.reliable ? { edge } : {}),
-      ...(inverseSubject ? { inverseSubject: true as const } : {}),
+      ...(inverseSubject && workCombined.reliable && protectAllowsSilhouetteFit(protect, inverseSubject, workCombined.alpha, band,
+        expr => evaluateExpr(expr, atlas, 'working', workW, workH)) ? { inverseSubject: true as const } : {}),
       ...(grounding ? { grounding } : {}),
     });
   }
@@ -396,7 +410,8 @@ export const resolveMatte: ResolveMatteFn = (
     band,
     reliable: natCombined.reliable,
     ...(natCombined.reliable ? { edge } : {}),
-    ...(natCombined.reliable && inverseSubject ? { inverseSubject: true as const } : {}),
+    ...(inverseSubject && natCombined.reliable && protectAllowsSilhouetteFit(protect, inverseSubject, natCombined.alpha, band,
+      expr => evaluateExpr(expr, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi)) ? { inverseSubject: true as const } : {}),
     ...(grounding ? { grounding } : {}),
   });
 };
@@ -630,7 +645,7 @@ export function parseMatteExpr(
 /** Removes grounded neighbouring objects from the band before it is hashed or rendered. */
 export function protectMatteEdgeBand(matte: ResolvedMatte, atlas: PartAtlas, grid: MatteGrid): ResolvedMatte {
   const parts = atlas.listEdgeProtectedParts?.();
-  if (!parts?.length || matte.edge !== 'open') return matte;
+  if (!parts?.length || (matte.edge !== 'open' && !matte.inverseSubject)) return matte;
   const band = matte.band.slice();
   for (const part of parts) {
     const protectedMask = atlas.getMask({ part }, grid, matte.roi);

@@ -269,11 +269,10 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
     const paddedRoi = Object.freeze({ x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) });
     const cropped = extractMatteCrop(matte, gridSize, paddedRoi);
     return protectMatteEdgeBand(Object.freeze({
+      ...matte,
       roi: paddedRoi,
       alpha: cropped.alpha,
       band: cropped.band,
-      reliable: matte.reliable,
-      edge: matte.edge,
     }), atlas, grid);
   };
 }
@@ -307,7 +306,8 @@ function clampResolvedMatteToUserMask(
     || userPermissionMask.size.height !== gridSize.height
     || userPermissionMask.alpha.length !== gridSize.width * gridSize.height
   ) {
-    return Object.freeze({ ...matte, roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy });
+    return Object.freeze({ ...matte, roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy,
+      ...(userPermissionMask ? { inverseSubject: undefined } : {}) });
   }
   const fullGridLen = gridSize.width * gridSize.height;
   if (alphaCopy.length === fullGridLen) {
@@ -325,7 +325,8 @@ function clampResolvedMatteToUserMask(
       }
     }
   }
-  return Object.freeze({ ...matte, roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy, ...(matte.edge ? { edge: 'bounded' as const } : {}) });
+  return Object.freeze({ ...matte, roi: Object.freeze({ ...matte.roi }), alpha: alphaCopy, band: bandCopy,
+    inverseSubject: undefined, ...(matte.edge ? { edge: 'bounded' as const } : {}) });
 }
 
 function resolveEffectivePersonMask(

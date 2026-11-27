@@ -6,7 +6,7 @@ import { SourceUnavailableError } from './types';
 import { backgroundLayerParameters } from './opSource';
 
 function silhouetteBackdrop(source: Source, matte: ResolvedMatte): { backdrop: Extract<LayerEdgeReplay, { kind: 'silhouette' }>['backdrop']; softness: number } | null {
-  if (matte.edge !== 'open' || !matte.inverseSubject) return null;
+  if (!matte.inverseSubject) return null;
   if ('fill' in source && source.fill !== 'match-ring') return { backdrop: source.fill === 'transparent' ? null : source.fill, softness: 1 };
   if ('op' in source && (source.op === 'cutout-background' || source.op === 'replace-background')) {
     const { mode, rgb, edgeSoftness } = backgroundLayerParameters(source);
@@ -37,7 +37,7 @@ function edgeTreatment(source: Source): 'repair' | 'surface' | null {
 
 /** Source-independent edit bounds for the outside-pixel verifier. */
 export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte): ResolvedMatte {
-  if (matte.edge !== 'open' || (!edgeTreatment(source) && !silhouetteBackdrop(source, matte))) return matte;
+  if (!silhouetteBackdrop(source, matte) && (matte.edge !== 'open' || !edgeTreatment(source))) return matte;
   return { ...matte, admitsEdgeWrites: true };
 }
 
