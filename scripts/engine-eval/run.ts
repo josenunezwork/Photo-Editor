@@ -664,6 +664,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   }
   const agyJudge = args.includes('--agy-judge');
   const neonProtocol = registered && sharedBaseline && rawPlannerProvider === 'agy-cli' && rawCriticProvider === 'agy-cli' && agyJudge;
+  const noImageQualification = neonProtocol && qualifyHeldout && singleMain && val('--image-provider') === 'none';
   const legacyPlanner = args.includes('--legacy-planner');
   const boundedVerifier = args.includes('--bounded-verifier');
   const upFrontGlassStop = args.includes('--up-front-glass-stop');
@@ -738,7 +739,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   }
   const runTag = val('--run-tag');
   const runTagsRaw = collectCsv('--run-tags');
-  const rawRepeats = val('--repeats') ?? (screen || canary || frontierLite ? '1' : score ? '3' : null);
+  const rawRepeats = val('--repeats') ?? (screen || canary || frontierLite || noImageQualification ? '1' : score ? '3' : null);
   const repeats = rawRepeats === null ? null : Number(rawRepeats);
   if (repeats !== null && (!Number.isSafeInteger(repeats) || repeats < 1 || repeats > 10)) {
     throw new Error('Invalid --repeats value; integer 1..10 expected.');
@@ -816,15 +817,16 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     const scopedFrontier = frontierLite && onlyRaw.length > 0
       && (imageProvider === 'none' ? budgetMicros === 0 : imageProvider === 'openai' && budgetMicros > 0);
     if (split !== registeredSplit || canary || requestedSets.length > 0
-      || repeats !== (screen || frontierLite ? 1 : 3) || args.includes('--skip-judge')
+      || repeats !== (screen || frontierLite || noImageQualification ? 1 : 3) || args.includes('--skip-judge')
       || ['--tasks', '--repeat-only'].some(flag => args.includes(flag))
       || (args.includes('--only') && !scopedFrontier)
       || args.includes('--force') || !val('--budget-micros') || !dockerImage
       || plannerExecutable !== null || criticExecutable !== null
       || !isNeonGeminiModel(plannerModel) || !isNeonGeminiModel(criticModel)
       || rawServiceTier === 'fast' || judgeProvider !== 'agy-cli'
-      || (imageProvider !== 'openai' && !(frontierLite && imageProvider === 'none'))) {
-      throw new Error('Protocol 5-neon requires the registered cohorts and repeat schedule, agy Gemini gemini-4-neon for planner/critic, --agy-judge only, an OpenAI image service, a Docker image and an explicit budget cap.');
+      || (noImageQualification && budgetMicros !== 0)
+      || (imageProvider !== 'openai' && !(frontierLite && imageProvider === 'none') && !noImageQualification)) {
+      throw new Error('Protocol 5-neon requires the registered cohorts and repeat schedule, agy Gemini for planner/critic and judge, a Docker image and an explicit budget cap. Image-off qualification requires a single registered main arm and a zero cap.');
     }
   } else if (registered && (split !== registeredSplit || (!canary && requestedSets.length > 0)
     || repeats !== (screen || canary || frontierLite ? 1 : 3) || args.includes('--skip-judge')
@@ -3564,6 +3566,7 @@ async function executeEval(
   options: CliOptions, roots: Awaited<ReturnType<typeof prepareEvalArtifactRoots>>, signals: EvalSignals,
   checkpointPath: string, budgetLedgerPath: string, onStartupCheck?: (check: HeldoutStartupCheck) => void,
 ): Promise<void> {
+  const started = performance.now();
   // Qualification reads the full manifest to validate the saved baseline, then schedules only fresh trials.
   onStartupCheck?.('task-manifest-load');
   const taskFile = await loadEvalTaskSelection(options.tasksPath, options.sets, options.qualifyHeldout ? 'all' : options.split);
@@ -3575,7 +3578,7 @@ async function executeEval(
   const removalTasks = options.removalDev ? await loadRemovalRouteTasks(options.removalDev) : [];
   const tasks = options.removalMain ? removalTasks : options.framingMain ? framingTasks
     : [...taskFile.tasks, ...(options.extendedCohorts || options.framingBaselines || includeFramingForOnly ? framingTasks : []), ...removalTasks];
-  const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary || options.frontierLite
+  const archiveItems = planEvalQueueItems(tasks, options.screen || options.canary || options.frontierLite || options.qualifyHeldout
     ? { ...options, only: null, repeats: 3 } : options);
   let plannedItems = archiveItems;
   const devArchiveItems = archiveItems.filter(item => evalTaskSplit(item.task) === 'dev');
@@ -3662,7 +3665,7 @@ async function executeEval(
     const resolvedProtocolFields = options.neonProtocol ? {
       scoring: NEON_SHARED_PROTOCOL_KEY, modelRetryBackoffMs: EVAL_MODEL_RETRY_BACKOFF_MS, maxModelRefusalPercent: MAX_SCORE_REFUSAL_PERCENT,
       judgeScheduling: 'staged', judgeFamilyCount: 1,
-      node: process.versions.node, repeats: 3,
+      node: process.versions.node, repeats: options.qualifyHeldout ? options.repeats : 3,
       plannerProvider: 'agy-cli', criticProvider: 'agy-cli',
       planner: expectedEvalRouteModel('routine', 'agy-cli', options.plannerModel, options.criticProvider),
       critic: expectedEvalRouteModel('critic', 'agy-cli', options.criticModel, options.criticProvider),
@@ -3697,10 +3700,11 @@ async function executeEval(
     devCohortDigest = await digestTasks(devTasks);
     if (options.singleMain) {
       baselineA = await readDevScoreArchive(options.baseline!, baselineDev);
-      const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
+      const noImageQualification = options.qualifyHeldout && options.neonProtocol && options.imageProvider === 'none';
+      const baselineProtocol = JSON.stringify({ ...resolvedProtocolFields, repeats: 3, dockerImage: options.baselineDockerImageId ?? resolvedProtocolFields.dockerImage });
       if (!matchesBaselineProtocol(baselineA.protocol, baselineProtocol, Boolean(baselineA.legacyGlassArchive), {
-        allowAgyPatchDrift: options.frontierLite,
-        allowImageServiceOff: options.frontierLite && options.imageProvider === 'none',
+        allowAgyPatchDrift: options.frontierLite || noImageQualification,
+        allowImageServiceOff: (options.frontierLite || noImageQualification) && options.imageProvider === 'none',
       })
         || !matchesBaselineCohortDigest(baselineA.devCohortDigest, devCohortDigest, Boolean(baselineA.legacyGlassArchive))) {
         throw new Error('The single main archive differs from the registered protocol or development fixtures.');
@@ -3710,7 +3714,10 @@ async function executeEval(
       if (options.qualifyHeldout) {
         onStartupCheck?.('heldout-baseline-archive');
         const evidence = await readEmbeddedHeldoutBaseline(baselineA, heldoutItems, options.neonProtocol);
-        freshMainTrials = evidence.trials;
+        // Verify all archived repeats before pairing the candidate with the scheduled subset.
+        if (noImageQualification) heldoutItems = heldoutItems.filter(item => item.runTag === 'r1');
+        const trialKeys = new Set(heldoutItems.map(item => item.runKey));
+        freshMainTrials = evidence.trials.filter(row => trialKeys.has(row.item.runKey));
         onStartupCheck?.('heldout-fixture-verify');
         await verifyEvalTaskFixtures([...new Set(heldoutItems.map(item => item.task))], taskFile.defaultPhotoRoot, options.nearMissRoot);
         onStartupCheck?.('cohort-digest-verify');
@@ -4736,6 +4743,31 @@ async function executeEval(
       : options.singleMain ? singleMainHeldoutOutcome(fresh, fresh?.bothDelivered?.difference ?? null)
       : heldoutScoreOutcome(fresh, true);
     if (stopReason) process.exitCode ||= 2;
+    const candidateRubric = scoreRubricReceipts(rows);
+    const familyComparisons = fresh && baselineRubric ? [...new Set(heldoutItems.map(item => item.task.category))].sort()
+      .flatMap(family => {
+        const comparison = compareRubricScores(heldoutItems.filter(item => item.task.category === family),
+          baselineRubric, candidateRubric, false).find(row => row.cohort === 'heldout-fresh');
+        return comparison ? [{ family, allRequests: comparison.allRequests, bothDelivered: comparison.bothDelivered,
+          alarm: fresh.familyRegressions.some(row => row.family === family) }] : [];
+      }) : [];
+    const resources = (trials: readonly EvalReportTrial[]) => {
+      const records = trials.flatMap(({ record }) => record ?? []);
+      const turns = records.flatMap(record => record.plannerTurns);
+      const usage = turns.flatMap(turn => turn.usage ?? []);
+      const judges = records.flatMap(record => record.judge ?? []);
+      return {
+        engineTokens: usage.reduce((sum, turn) => sum + turn.inputTokens + turn.outputTokens, 0),
+        engineTurnsWithoutUsage: turns.length - usage.length,
+        judgeTokens: judges.reduce((sum, judge) => sum + (judge.inputTokens ?? 0) + (judge.outputTokens ?? 0), 0),
+        judgesWithoutUsage: judges.filter(judge => judge.inputTokens === null || judge.outputTokens === null).length,
+        partialTasks: new Set(records.filter(record => record.finalPhase === 'partial' || record.layerProgramVerdict?.state === 'partial')
+          .map(record => record.taskId)).size,
+        generationBlockedTasks: new Set(records.filter(record => record.layerProgram?.attempts.some(attempt =>
+          attempt.sourceKind === 'source:generative' && attempt.outcome === 'refused')).map(record => record.taskId)).size,
+        paidImageTasks: new Set(records.filter(record => record.paidImageCalls > 0).map(record => record.taskId)).size,
+      };
+    };
     const result = {
       version: 1, revision: scoreIdentity!.revision, protocol: scoreIdentity!.protocol, cohortDigest: scoreIdentity!.cohortDigest,
       baseline: { revision: baselineA!.revision, receiptDigests: [baselineA!.receiptDigest, ...(baselineB ? [baselineB.receiptDigest] : [])] },
@@ -4743,7 +4775,10 @@ async function executeEval(
       ...(options.neonProtocol ? { judgeFamilyCount: 1 } : {}),
       excludedCanaries: heldoutCanaries.size, outcome, stopReason, recorded,
       ...(verdictReuse ? { verdictReuse: summarizeVerdictReuse(rows) } : {}),
-      refusals, heldout,
+      refusals, heldout, familyComparisons,
+      wallTimeMs: Math.round(performance.now() - started),
+      resources: { candidate: resources(rows), baseline: resources(freshMainTrials) },
+      baselineRefusals: scoreRefusalSummary(freshMainTrials),
       ...(options.singleMain ? { matchedDraftMargin: MATCHED_DRAFT_MARGIN } : {}),
       ...(options.boundedVerifier && !stopReason ? { boundedVerifier: summarizeBoundedVerifierScore(rows, freshMainTrials) } : {}),
       ...(options.boundedVerifier || options.singleMain ? { sharedBudget: summarizeSharedBudget(snapshot, scopePrefix) } : {}),

@@ -374,7 +374,7 @@ describe('parseEvalTaskFile', () => {
     }
   });
 
-  it.each(['background', 'framing'])('accepts a custom %s task', async category => {
+  it.each(['background', 'framing', 'exposure', 'straighten', 'catalogue', 'mark-removal'])('accepts a custom %s task', async category => {
     const committed = await loadEvalTasks(resolve(process.cwd(), 'scripts/engine-eval/tasks.json'));
     const parsed = parseEvalTaskFile({ ...committed, tasks: [{ ...committed.tasks[0], category }] });
     expect(parsed.tasks[0]?.category).toBe(category);

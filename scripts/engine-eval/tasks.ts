@@ -15,6 +15,10 @@ const VALID_CATEGORIES = new Set<EvalTaskDefinition['category']>([
   'old-badge',
   'upscale',
   'color-variant',
+  'exposure',
+  'straighten',
+  'catalogue',
+  'mark-removal',
 ]);
 // Gemini estimates 1,120 tokens per image. Five pairs and two whole photos leave room for the rubric in judge.ts.
 const MAX_PRESERVATION_CROPS = 5;

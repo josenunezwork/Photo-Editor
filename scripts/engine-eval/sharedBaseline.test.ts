@@ -187,12 +187,12 @@ it('isolates protocol 5-neon shared baselines from Sol arms and rejects non-Neon
   await expect(neonRegistry.single()).resolves.toEqual({ baseline: neonScorePath });
   await expect(neonRegistry.begin('a', evalHead, neonLedger, { allowEvaluatorOnlyHead: true })).rejects.toThrow('already registered');
 
-  const neonCommon = [
+  const neonRoutes = [
     '--shared-baseline', '--extended-cohorts', '--removal-dev', '/tmp/marked', '--agy-judge',
     '--planner-provider', 'agy-cli', '--critic-provider', 'agy-cli',
-    '--budget-micros', '10000000', '--settled-stop-micros', '9000000',
     '--docker-image', 'worker-image',
   ];
+  const neonCommon = [...neonRoutes, '--budget-micros', '10000000', '--settled-stop-micros', '9000000'];
   const regOptions = parseCliArgs([
     '--out', '/tmp/neon/n1', '--score', '--register-main', 'a',
     '--budget-ledger', neonLedger, '--budget-scope', 'neon-n1', ...neonCommon,
@@ -213,6 +213,18 @@ it('isolates protocol 5-neon shared baselines from Sol arms and rejects non-Neon
   await expect(resolveSharedBaselineOptions(qualOptions, root, main)).resolves.toMatchObject({
     baseline: neonScorePath, baselineNoise: null, comparisonMain: main,
   });
+
+  const imageOff = [
+    '--out', '/tmp/neon/image-off/heldout', '--qualify-heldout', '--single-main',
+    ...neonRoutes, '--image-provider', 'none',
+  ];
+  expect(parseCliArgs([...imageOff, '--budget-micros', '0', '--repeats', '1'])).toMatchObject({
+    neonProtocol: true, agyJudgeOnly: true, qualifyHeldout: true, split: 'heldout', repeats: 1,
+    imageProvider: 'none', budgetMicros: 0, concurrency: 4,
+  });
+  expect(() => parseCliArgs([...imageOff, '--budget-micros', '1'])).toThrow('zero cap');
+  expect(() => parseCliArgs([...imageOff, '--budget-micros', '0', '--repeats', '3'])).toThrow('repeat schedule');
+  expect(() => parseCliArgs([...imageOff, '--budget-micros', '0', '--only', 'other'])).toThrow('no task ID filters');
 
   // Never allow Claude/GPT models or codex-cli judge in protocol 5-neon.
   expect(() => parseCliArgs(['--out', '/tmp/neon/dev', '--score', '--dev-only', '--single-main', '--planner-model', 'claude-opus-5-5-low', ...neonCommon]))
