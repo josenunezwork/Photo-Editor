@@ -366,14 +366,16 @@ function normRectInside(inner: NormRect, outer: NormRect): boolean {
   return inner.left >= outer.left && inner.top >= outer.top && inner.right <= outer.right && inner.bottom <= outer.bottom;
 }
 
-function maxPixelDeltaInBox(before: Raster, after: Raster, box: NormRect): number | null {
+function maxPixelDeltaInBox(before: Raster, after: Raster, box: NormRect, margin = 0): number | null {
   if (before.width !== after.width || before.height !== after.height) return null;
   const pixelBox = normRectToPixelRect(box, before.width, before.height);
   if (pixelBox.width < 1 || pixelBox.height < 1) return null;
   let maxDelta = 0;
-  for (let y = pixelBox.y; y < pixelBox.y + pixelBox.height; y += 1) {
+  const right = Math.min(before.width, pixelBox.x + pixelBox.width + margin);
+  const bottom = Math.min(before.height, pixelBox.y + pixelBox.height + margin);
+  for (let y = Math.max(0, pixelBox.y - margin); y < bottom; y += 1) {
     const row = y * before.width;
-    for (let x = pixelBox.x; x < pixelBox.x + pixelBox.width; x += 1) {
+    for (let x = Math.max(0, pixelBox.x - margin); x < right; x += 1) {
       const o = (row + x) * 4;
       const d = Math.max(
         Math.abs(before.data[o]! - after.data[o]!),
@@ -419,8 +421,10 @@ export function subtractControlFlaws(
         continue;
       }
       if (input.before && input.after) {
-        const maxDelta = maxPixelDeltaInBox(input.before, input.after, finding.box);
-        if (maxDelta !== null && maxDelta <= CONTROL_UNCHANGED_MAX_DELTA) {
+        // An unchanged edge can become a visible seam when the adjacent pixel changes.
+        const seam = finding.primitive === 'seam';
+        const maxDelta = maxPixelDeltaInBox(input.before, input.after, finding.box, seam ? 1 : 0);
+        if (maxDelta !== null && maxDelta <= (seam ? 0 : CONTROL_UNCHANGED_MAX_DELTA)) {
           dropped.push(Object.freeze({ finding, reason: 'unchanged-box' as const }));
           continue;
         }

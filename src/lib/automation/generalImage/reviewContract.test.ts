@@ -254,6 +254,20 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     expect(result.kept.map(k => k.primitive)).toEqual(['edit-effect']);
   });
 
+  it.each([0, 2])('keeps a new seam next to changed pixels with %i units of delta in its box', delta => {
+    const before = texturedRaster(64, 64);
+    const after = { ...before, data: before.data.slice() };
+    for (let y = 16; y < 48; y++) {
+      after.data[(y * 64 + 31) * 4] = before.data[(y * 64 + 31) * 4]! + delta;
+      const edited = (y * 64 + 32) * 4;
+      after.data[edited] = 255 - before.data[edited]!;
+    }
+    const finding = { layerId: 'composite', primitive: 'seam', about: 'where', result: 'fail',
+      box: { left: 4844, top: 2500, right: 5000, bottom: 7500 },
+      preExisting: false, matchesControl: false, note: 'Old colour rims the edited area.' } as const;
+    expect(subtractControlFlaws([finding], { before, after, crops: [] }).kept).toEqual([finding]);
+  });
+
   it('enforces D4 85% overall / 75% kind gating bars, >10 pp real-only fallback, and D3 3-state verdict', async () => {
     const table: PrimitiveCalibrationTable = {
       overall: {
