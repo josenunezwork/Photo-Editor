@@ -81,6 +81,29 @@ describe('product review measurements', () => {
       .toMatchObject({ concern: true, note: PRODUCT_REVIEW_COPY.geometry(40, 0, 11, 0) });
   });
 
+  it('tracks a distinctive part that moves within an unchanged product outline', () => {
+    const { before, region } = fixture();
+    const x = 34, y = 20, edge = 12;
+    const placed = (dx: number, dy: number) => {
+      const image = { ...before, data: before.data.slice() };
+      for (let row = 0; row < edge; row += 1) {
+        for (let col = 0; col < edge; col += 1) {
+          const value = ((row * 13 + col * 43 + col * row * 41) % 193) + 30;
+          image.data.set([value, value, value], ((y + dy + row) * width + x + dx + col) * 4);
+        }
+      }
+      return image;
+    };
+    const landmarkRegion = {
+      ...region, target: null, paint: null, hardware: null, floor: null,
+      landmarks: [{ x, y, width: edge, height: edge }],
+    };
+    const original = placed(0, 0);
+    const fact = measureProductReview(original, placed(6, 4), 'product', landmarkRegion)
+      .find(item => item.primitive === 'protected-detail');
+    expect(fact).toMatchObject({ concern: true, note: PRODUCT_REVIEW_COPY.landmarks(1, 0, 1, 7, 0, 0) });
+  });
+
   it('passes device facts to the reviewer and ranker while keeping a visually clean reply advisory', async () => {
     const { before, clean, region } = fixture();
     const overview = { before, after: before, maxEdge: 112, productFacts: measureProductReview(before, before, 'paint', region) };

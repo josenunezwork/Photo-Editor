@@ -12,7 +12,7 @@ export function recolorReviewTarget(source: Extract<Layer, { kind: 'patch' }>['s
 }
 
 const landmarkKinds = new Set(['product-subpart', 'hardware', 'label', 'logo', 'glass-pane', 'vent']);
-const nonGeometricOps = new Set(['recolor-surface', 'ground-composite', 'cutout-background', 'remove-mark', 'masked-tone', 'adjust-tone-colour']);
+const nonGeometricOps = new Set(['recolor-surface', 'ground-composite', 'cutout-background', 'remove-mark']);
 
 export function resolveProductReviewRegion(
   layer: Layer,
@@ -31,7 +31,7 @@ export function resolveProductReviewRegion(
     && !/\b(?:move|resize|enlarge|shrink|rotate|reframe|reposition)\b/i.test(intent.say));
   const backgroundFill = source !== null && 'fill' in source
     && collectMatteRefs(layer.where).some(ref => atlas.getPartMeta?.(ref)?.kind === 'backdrop');
-  const nonGeometric = layer.kind === 'adjust' || (op !== null && nonGeometricOps.has(op))
+  const nonGeometric = (op !== null && nonGeometricOps.has(op))
     || backgroundFill || preservesProduct;
   if (!nonGeometric || (!matte.reliable && !preservesProduct) || atlas.workingSize.width !== before.width
     || atlas.workingSize.height !== before.height) return null;
@@ -60,7 +60,9 @@ export function resolveProductReviewRegion(
   let hardware: Uint8Array | null = null;
   if (target) {
     for (const part of allParts) {
-      if (!part.reliable || part.kind !== 'hardware') continue;
+      const hardwarePart = part.kind === 'hardware' || (part.kind === 'product-subpart'
+        && /\b(?:handles?|locks?|latches?|hinges?|fasteners?|screws?|knobs?|metal trim)\b/i.test(part.label));
+      if (!part.reliable || !hardwarePart) continue;
       const mask = reliableMask({ part: part.id });
       if (!mask) continue;
       if (hardware === null) hardware = mask.slice();

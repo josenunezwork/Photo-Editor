@@ -79,7 +79,7 @@ function trackLandmark(before: Raster, after: Raster, part: PixelRect, original:
   for (let dy = -halfY; dy <= halfY; dy += Math.max(1, Math.floor(halfY / 3))) {
     for (let dx = -halfX; dx <= halfX; dx += Math.max(1, Math.floor(halfX / 3))) {
       const value = gradient(before, (y + dy) * w + x + dx);
-      points.push({ x: Math.round(dx * scaleX), y: Math.round(dy * scaleY), gradient: value });
+      points.push({ x: dx, y: dy, gradient: value });
       total += value;
       square += value * value;
     }
@@ -87,14 +87,14 @@ function trackLandmark(before: Raster, after: Raster, part: PixelRect, original:
   const variance = square - total ** 2 / points.length;
   if (variance < points.length * 36) return null;
 
-  const scoreAt = (cx: number, cy: number) => {
-    if (cx - Math.ceil(halfX * scaleX) < 1 || cx + Math.ceil(halfX * scaleX) >= w - 1
-      || cy - Math.ceil(halfY * scaleY) < 1 || cy + Math.ceil(halfY * scaleY) >= h - 1) return -1;
+  const scoreAt = (cx: number, cy: number, sx = scaleX, sy = scaleY) => {
+    if (cx - Math.ceil(halfX * sx) < 1 || cx + Math.ceil(halfX * sx) >= w - 1
+      || cy - Math.ceil(halfY * sy) < 1 || cy + Math.ceil(halfY * sy) >= h - 1) return -1;
     let sum = 0;
     let sumSquares = 0;
     let covariance = 0;
     for (const point of points) {
-      const value = gradient(after, (cy + point.y) * w + cx + point.x);
+      const value = gradient(after, (cy + Math.round(point.y * sy)) * w + cx + Math.round(point.x * sx));
       sum += value;
       sumSquares += value * value;
       covariance += point.gradient * value;
@@ -103,8 +103,8 @@ function trackLandmark(before: Raster, after: Raster, part: PixelRect, original:
     return denominator > 0 ? (covariance - total * sum / points.length) / denominator : -1;
   };
 
-  const unchanged = scoreAt(x, y);
-  if (unchanged >= 0.97) return { dx: 0, dy: 0 };
+  const unchanged = scoreAt(x, y, 1, 1);
+  if (unchanged >= 0.97) return { dx: 0, dy: 0, width: 0, height: 0 };
   let best = scoreAt(predictedX, predictedY);
   let bestX = predictedX;
   let bestY = predictedY;
@@ -132,7 +132,24 @@ function trackLandmark(before: Raster, after: Raster, part: PixelRect, original:
   const runnerUp = coarse.reduce((peak, point) =>
     Math.hypot(point.x - bestX, point.y - bestY) > Math.max(4, step * 2) ? Math.max(peak, point.score) : peak, -1);
   if (best < 0.78 || best - runnerUp < 0.08 || best - unchanged < 0.10) return null;
-  return { dx: bestX - x, dy: bestY - y };
+  const scales = [0.8, 0.9, 1, 1.12, 1.25];
+  const candidatesX = new Set([scaleX, ...scales]);
+  const candidatesY = new Set([scaleY, ...scales]);
+  const unscaled = scoreAt(bestX, bestY, 1, 1);
+  let bestScaleScore = unscaled + 0.10;
+  let bestScaleX = 1;
+  let bestScaleY = 1;
+  for (const sx of candidatesX) {
+    for (const sy of candidatesY) {
+      const score = scoreAt(bestX, bestY, sx, sy);
+      if (score > bestScaleScore && score >= 0.78) {
+        bestScaleX = sx;
+        bestScaleY = sy;
+        bestScaleScore = score;
+      }
+    }
+  }
+  return { dx: bestX - x, dy: bestY - y, width: bestScaleX - 1, height: bestScaleY - 1 };
 }
 
 function productGeometry(before: Raster, after: Raster, product: Uint8Array, region: ProductReviewRegion) {
@@ -155,18 +172,23 @@ function productGeometry(before: Raster, after: Raster, product: Uint8Array, reg
     .map(part => trackLandmark(before, after, part, original, draft))
     .filter(part => part !== null);
   const moved = landmarks.filter(part => Math.hypot(part.dx, part.dy) > Math.max(4, Math.min(original.width, original.height) * 0.025));
-  return { original, draft: measuredDraft, width, height, x, y, outlineConcern, landmarks, moved };
+  const resized = landmarks.filter(part => Math.abs(part.width) >= 0.18 || Math.abs(part.height) >= 0.18);
+  return { draft: measuredDraft, width, height, x, y, outlineConcern, landmarks, moved, resized };
 }
 
-function difference(image: Raster, a: number, b: number, c: number): number {
+function difference(image: Raster, a: number, b: number, c: number, impulse: boolean): number {
   const data = image.data;
   const r = a * 4, s = b * 4, t = c * 4;
   if (data[r + 3]! < 128 || data[s + 3]! < 128 || data[t + 3]! < 128) return 0;
-  return Math.max(
-    Math.abs(data[r]! - 2 * data[s]! + data[t]!),
-    Math.abs(data[r + 1]! - 2 * data[s + 1]! + data[t + 1]!),
-    Math.abs(data[r + 2]! - 2 * data[s + 2]! + data[t + 2]!),
-  );
+  let peak = 0;
+  for (let k = 0; k < 3; k += 1) {
+    const left = data[r + k]!, center = data[s + k]!, right = data[t + k]!;
+    const deviation = impulse
+      ? Math.max(Math.min(left, right) - center, center - Math.max(left, right), 0)
+      : Math.abs(left - 2 * center + right);
+    peak = Math.max(peak, deviation);
+  }
+  return peak;
 }
 
 interface Energy {
@@ -177,9 +199,9 @@ interface Energy {
 }
 const energy = (): Energy => ({ count: 0, before: 0, after: 0, excess: new Uint32Array(511) });
 
-function recordEnergy(bin: Energy, before: Raster, after: Raster, a: number, b: number, c: number) {
-  const old = difference(before, a, b, c);
-  const next = difference(after, a, b, c);
+function recordEnergy(bin: Energy, before: Raster, after: Raster, a: number, b: number, c: number, impulse: boolean) {
+  const old = difference(before, a, b, c, impulse);
+  const next = difference(after, a, b, c, impulse);
   bin.count += 1;
   bin.before += old;
   bin.after += next;
@@ -195,14 +217,16 @@ function upperDecile(bin: Energy) {
   return 0;
 }
 
-function measureRim(before: Raster, after: Raster, alpha: Uint8Array, box: PixelRect) {
+function measureRim(before: Raster, after: Raster, alpha: Uint8Array, box: PixelRect, sampleInnerRim: boolean) {
   const w = before.width;
   const h = before.height;
   const rim = energy();
   const base = energy();
   const inside = energy();
+  const rimSections = Array.from({ length: 16 }, energy);
+  const baseSections = Array.from({ length: 4 }, energy);
   const solid = (x: number, y: number) => alpha[y * w + x]! >= 128;
-  const measureEdge = (x: number, y: number, dx: number, dy: number, bin: Energy) => {
+  const measureEdge = (x: number, y: number, dx: number, dy: number, bin: Energy, section: Energy) => {
     const x3 = x + dx * BAND;
     const y3 = y + dy * BAND;
     const x2 = x - dx * (BAND - 1);
@@ -211,43 +235,57 @@ function measureRim(before: Raster, after: Raster, alpha: Uint8Array, box: Pixel
     const index = y * w + x;
     if (x3 >= 0 && x3 < w && y3 >= 0 && y3 < h
       && !solid(x + 2 * dx, y + 2 * dy) && !solid(x3, y3)) {
-      recordEnergy(bin, before, after, index + step, index + 2 * step, index + 3 * step);
+      recordEnergy(bin, before, after, index + step, index + 2 * step, index + 3 * step, false);
+      recordEnergy(section, before, after, index + step, index + 2 * step, index + 3 * step, false);
+      // Speckles can run along the seam while each floorward profile remains smooth.
+      const tangent = dx * w + dy;
+      if (x3 > 0 && x3 < w - 1 && y3 > 0 && y3 < h - 1) {
+        const center = index + step;
+        if (alpha[center - tangent]! < 128 && alpha[center + tangent]! < 128) {
+          recordEnergy(bin, before, after, center - tangent, center, center + tangent, true);
+          recordEnergy(section, before, after, center - tangent, center, center + tangent, true);
+        }
+      }
     }
-    if (x2 >= 0 && x2 < w && y2 >= 0 && y2 < h
+    if (sampleInnerRim && x2 >= 0 && x2 < w && y2 >= 0 && y2 < h
       && solid(x - dx, y - dy) && solid(x2, y2)) {
-      recordEnergy(bin, before, after, index, index - step, index - 2 * step);
+      // Monotone antialias ramps legitimately steepen when paint changes.
+      recordEnergy(bin, before, after, index, index - step, index - 2 * step, true);
+      recordEnergy(section, before, after, index, index - step, index - 2 * step, true);
     }
   };
   for (let x = box.x; x < box.x + box.width; x += 1) {
     let bottom = -1;
+    const column = Math.floor(4 * (x - box.x) / box.width);
     for (let y = box.y; y < box.y + box.height; y += 1) {
       if (!solid(x, y)) continue;
       bottom = y;
-      if (x > 0 && !solid(x - 1, y)) measureEdge(x, y, -1, 0, rim);
-      if (x + 1 < w && !solid(x + 1, y)) measureEdge(x, y, 1, 0, rim);
-      if (y > 0 && !solid(x, y - 1)) measureEdge(x, y, 0, -1, rim);
-      if (y + 1 < h && !solid(x, y + 1)) measureEdge(x, y, 0, 1, rim);
+      const section = rimSections[Math.floor(4 * (y - box.y) / box.height) * 4 + column]!;
+      if (x > 0 && !solid(x - 1, y)) measureEdge(x, y, -1, 0, rim, section);
+      if (x + 1 < w && !solid(x + 1, y)) measureEdge(x, y, 1, 0, rim, section);
+      if (y > 0 && !solid(x, y - 1)) measureEdge(x, y, 0, -1, rim, section);
+      if (y + 1 < h && !solid(x, y + 1)) measureEdge(x, y, 0, 1, rim, section);
       if (x % 3 === 0 && y % 3 === 0 && x > BAND && x < w - BAND - 1
         && y > BAND && y < h - BAND - 1
         && solid(x - BAND - 1, y) && solid(x + BAND + 1, y)
         && solid(x, y - BAND - 1) && solid(x, y + BAND + 1)) {
-        recordEnergy(inside, before, after, y * w + x - 1, y * w + x, y * w + x + 1);
-        recordEnergy(inside, before, after, (y - 1) * w + x, y * w + x, (y + 1) * w + x);
+        recordEnergy(inside, before, after, y * w + x - 1, y * w + x, y * w + x + 1, true);
+        recordEnergy(inside, before, after, (y - 1) * w + x, y * w + x, (y + 1) * w + x, true);
       }
     }
-    if (bottom >= 0 && bottom < h - 1) measureEdge(x, bottom, 0, 1, base);
+    if (bottom >= 0 && bottom < h - 1) measureEdge(x, bottom, 0, 1, base, baseSections[column]!);
   }
   const interiorGain = upperDecile(inside);
-  return ([['rim', rim], ['base', base]] as const).filter(([, bin]) => bin.count >= MIN_SAMPLES && inside.count >= MIN_SAMPLES)
-    .map(([kind, bin]) => ({
-      kind,
-      samples: bin.count,
-      before: bin.before / bin.count,
-      after: bin.after / bin.count,
-      inside: inside.after / inside.count,
-      gain: upperDecile(bin),
-      interiorGain,
-    }));
+  return ([['rim', rim, rimSections], ['base', base, baseSections]] as const)
+    .filter(([, bin]) => bin.count >= MIN_SAMPLES && inside.count >= MIN_SAMPLES)
+    .map(([kind, bin, sections]) => {
+      const gain = Math.max(...[bin, ...sections].filter(section => section.count >= MIN_SAMPLES
+        && (section.after - section.before) / section.count >= 2).map(upperDecile), 0);
+      return {
+        kind, gain, interiorGain, samples: bin.count,
+        before: bin.before / bin.count, after: bin.after / bin.count, inside: inside.after / inside.count,
+      };
+    });
 }
 
 function measureColour(before: Raster, after: Raster, product: Uint8Array | null, region: ProductReviewRegion) {
@@ -307,7 +345,9 @@ function measureColour(before: Raster, after: Raster, product: Uint8Array | null
 
 function contactContrast(image: Raster, object: Uint8Array, floor: Uint8Array, box: PixelRect) {
   const { width, height } = image;
-  const depth = Math.max(3, Math.min(12, Math.round(box.height * 0.035)));
+  // Contact occlusion is close to the footprint. A broad floor tint can darken a large
+  // region without changing the local contact contrast.
+  const depth = Math.max(3, Math.min(5, Math.round(box.height * 0.02)));
   const samples: number[] = [];
   for (let x = box.x; x < box.x + box.width; x += 1) {
     let base = box.y + box.height - 1;
@@ -355,8 +395,11 @@ export function measureProductReview(
     ), geometry.outlineConcern, geometry.draft);
     if (geometry?.landmarks.length) {
       const farthest = geometry.landmarks.reduce((max, part) => Math.max(max, Math.hypot(part.dx, part.dy)), 0);
-      add('protected-detail', PRODUCT_REVIEW_COPY.landmarks(geometry.moved.length, geometry.landmarks.length, Math.round(farthest)),
-        geometry.moved.length > 0);
+      const widest = Math.max(...geometry.landmarks.map(part => Math.abs(part.width)));
+      const tallest = Math.max(...geometry.landmarks.map(part => Math.abs(part.height)));
+      add('protected-detail', PRODUCT_REVIEW_COPY.landmarks(
+        geometry.moved.length, geometry.resized.length, geometry.landmarks.length, Math.round(farthest), pct(widest), pct(tallest),
+      ), geometry.moved.length > 0 || geometry.resized.length > 0);
     }
   }
   const colour = measureColour(before, after, product, region);
@@ -371,9 +414,9 @@ export function measureProductReview(
       colour.shifted >= 8 && share >= 0.12);
   }
   if (product && box) {
-    for (const rim of measureRim(before, after, product, box)) {
+    for (const rim of measureRim(before, after, product, box, region.target === null)) {
       add('seam', PRODUCT_REVIEW_COPY.rim(rim.kind, rim.before, rim.after, rim.inside, rim.gain, rim.interiorGain, rim.samples),
-        rim.gain >= 16 && rim.gain - rim.interiorGain >= 12 && rim.after - rim.before >= 2);
+        rim.gain >= 16 && rim.gain - rim.interiorGain >= 12);
     }
   }
   if (product && box && region.floor?.length === width * height) {
