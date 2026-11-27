@@ -517,6 +517,13 @@ export function planLayerFrameExpansion(
 }
 
 /** Plans the retained frame metadata for `reframe` without running pixel resampling. */
+function upscaleFrameSize(reframe: Extract<ReframeSpec, { kind: 'upscale' }>, native: Size): Size {
+  return {
+    width: reframe.width || Math.round(native.width * reframe.scale),
+    height: reframe.height || Math.round(native.height * reframe.scale),
+  };
+}
+
 function planLayerReframeFrame(
   source: Raster,
   reframe: ReframeSpec,
@@ -526,9 +533,11 @@ function planLayerReframeFrame(
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
   if (reframe.kind === 'upscale') {
-    const requestedSize: Size = { width: reframe.width, height: reframe.height };
+    const requestedSize = upscaleFrameSize(reframe, native);
+    const previewSize = generalImageFramePreviewSize(requestedSize);
+    if (!previewSize) return null;
     const outputSize = target === 'preview'
-      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+      ? previewSize
       : requestedSize;
     const transform = parseGeneralImageFrameTransform({
       source: sourceSize,
@@ -652,9 +661,11 @@ export function applyLayerReframe(
   const sourceSize: Size = { width: source.width, height: source.height };
 
   if (reframe.kind === 'upscale') {
-    const requestedSize: Size = { width: reframe.width, height: reframe.height };
+    const requestedSize = upscaleFrameSize(reframe, native);
+    const previewSize = generalImageFramePreviewSize(requestedSize);
+    if (!previewSize) throw new SourceUnavailableError('reframe:upscale', 'The requested enlargement exceeds the supported canvas size.');
     const outputSize = target === 'preview'
-      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+      ? previewSize
       : requestedSize;
     const resampled = resampleRgbaCatmullRom(source, outputSize.width, outputSize.height);
     const transform = parseGeneralImageFrameTransform({
@@ -982,7 +993,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
       : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
-    const reframeHash = computeReframeHash(program.reframe, subjectMatteDigest, target);
+    const resolvedReframe = program.reframe.kind === 'upscale'
+      ? { ...program.reframe, ...upscaleFrameSize(program.reframe, atlas.nativeSize) }
+      : program.reframe;
+    const reframeHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target);
     const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
       reframeFromCache = true;

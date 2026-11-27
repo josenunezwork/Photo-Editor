@@ -628,7 +628,7 @@ describe('LayerProgram runner, cache, and slider steering', () => {
       attempts: [],
     };
     const upscaled = await executeLayerProgram({
-      program: upscaledPostProgram,
+      program: { ...upscaledPostProgram, reframe: { kind: 'upscale', scale: 2, width: 0, height: 0 } },
       atlas,
       cache: createLayerRenderCache(),
       target: 'preview',
@@ -639,6 +639,7 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect(upscaled.aborted).toBe(false);
     expect(upscaled.raster.width).toBe(192);
     expect(upscaled.raster.height).toBe(144);
+    expect(upscaled.reframeFrame?.requestedSize).toEqual({ width: 192, height: 144 });
     expect(upscaled.retainedAdjustments[0]?.maskSize).toEqual({ width: 192, height: 144 });
     // Sharpening must reach the upscaled subject beyond source width (x >= 96), while outer backdrop stays byte-exact.
     let changedBeyondSource = 0;

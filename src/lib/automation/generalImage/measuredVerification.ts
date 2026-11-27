@@ -776,7 +776,7 @@ export interface ProgramMeasuredVerificationResult {
 }
 
 function expectedReframeSize(
-  before: Raster,
+  before: Pick<Raster, 'width' | 'height'>,
   reframe: ReframeSpec,
   requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
 ): Readonly<{ width: number; height: number }> | null {
@@ -1008,7 +1008,7 @@ export function evaluateProgramMeasuredChecks(
     const expected = expansion ? {
       width: nativeSource.width + expansion.left + expansion.right,
       height: nativeSource.height + expansion.top + expansion.bottom,
-    } : expectedReframeSize(before, reframe, input.requestedOutputSize);
+    } : expectedReframeSize(reframe.kind === 'upscale' ? nativeSource : before, reframe, input.requestedOutputSize);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
