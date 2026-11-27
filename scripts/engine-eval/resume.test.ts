@@ -811,6 +811,7 @@ describe('stop and resume evaluation', () => {
       attachUri,
       force: _force,
       resumeEngineRevision: _resumeEngineRevision,
+      generationPair: _generationPair,
       scopeFamilies: _scopeFamilies,
       scopeFromDiff: _scopeFromDiff,
       frontierLite: _frontierLite,
