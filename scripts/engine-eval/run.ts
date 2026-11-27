@@ -2610,7 +2610,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     ? Math.round(performance.now() - submissionMs) : null;
   const selected = deliveredEvalCandidate(view);
   let layerProgramKeep: EvalTaskRunRecord['layerProgramKeep'];
-  let layerProgramProgrammaticKeep: EvalTaskRunRecord['layerProgrammaticKeep'];
+  let layerProgramProgrammaticKeep: EvalTaskRunRecord['layerProgramProgrammaticKeep'];
   if (selected?.layerProgram) {
     // A retained preview is diagnostic. Only Keep hands its native operation to the publication port.
     keepingLayerProgram = selected;

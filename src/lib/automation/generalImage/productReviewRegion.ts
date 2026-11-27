@@ -27,14 +27,16 @@ export function resolveProductReviewRegion(
   const composite = op === 'ground-composite';
   const target = source && recolorReviewTarget(source);
   const generative = source !== null && 'generative' in source;
+  const whereRefs = collectMatteRefs(layer.where);
   const request = [goal, ...intents.map(intent => intent.say)].join(' ');
   const geometryRequested = /\b(?:mov\w*|resiz\w*|scal\w*|cropp?\w*|enlarg\w*|shrink\w*|rotat\w*|refram\w*|reposition\w*|smaller|larger|wider|narrower|taller|shorter|padd?\w*|margins?|zoom\w*|fit\w*)\b/i.test(request);
   const preservesProduct = generative && !geometryRequested && intents.some(intent => intent.layerId === layer.id
     && /\b(?:preserv\w*|retain\w*|keep\w*|unchanged)\b/i.test(intent.say));
-  const backgroundFill = source !== null && 'fill' in source
-    && collectMatteRefs(layer.where).some(ref => atlas.getPartMeta?.(ref)?.kind === 'backdrop');
+  const changesBackground = source !== null && (op === 'replace-background'
+    || whereRefs.some(ref => atlas.getPartMeta?.(ref)?.kind === 'backdrop')
+    || (generative && /\b(?:replace|swap|change|remove|recolou?r|set|make|turn)\s+(?:(?:the|a|its|existing|current|original)\s+){0,3}(?:background|backdrop|studio sweep)\b/i.test(request)));
   const nonGeometric = (op !== null && nonGeometricOps.has(op))
-    || backgroundFill || preservesProduct;
+    || changesBackground || preservesProduct;
   if (!nonGeometric || (!matte.reliable && !preservesProduct) || atlas.workingSize.width !== before.width
     || atlas.workingSize.height !== before.height) return null;
 
@@ -45,17 +47,16 @@ export function resolveProductReviewRegion(
     return mask?.length === size ? mask : null;
   };
   const allParts = atlas.listPartMeta?.() ?? [];
-  const referenced = [...collectMatteRefs(layer.where), ...(layer.protect ? collectMatteRefs(layer.protect) : [])];
-  const whereRefs = collectMatteRefs(layer.where);
+  const referenced = [...whereRefs, ...(layer.protect ? collectMatteRefs(layer.protect) : [])];
   const params = source && 'op' in source && source.params && typeof source.params === 'object'
     ? source.params as Readonly<Record<string, unknown>> : {};
   const hardwareTargeted = params.protectHardware === false
     || /\b(?:recolou?r\w*|paint\w*|tint\w*|chang\w*)\b[^.]{0,50}\b(?:handles?|locks?|latches?|hinges?|fasteners?|screws?|knobs?|hardware|metal trim)\b/i.test(request)
     || whereRefs.some(ref => {
-    const part = atlas.getPartMeta?.(ref);
-    return part?.kind === 'hardware' || (part?.kind === 'product-subpart'
-      && /\b(?:handles?|locks?|latches?|hinges?|fasteners?|screws?|knobs?|metal trim)\b/i.test(part.label));
-  });
+      const part = atlas.getPartMeta?.(ref);
+      return part?.kind === 'hardware' || (part?.kind === 'product-subpart'
+        && /\b(?:handles?|locks?|latches?|hinges?|fasteners?|screws?|knobs?|metal trim)\b/i.test(part.label));
+    });
   const subjectRef = referenced.find(ref => {
     const kind = atlas.getPartMeta?.(ref)?.kind;
     return kind === 'product' || (composite && (kind === 'custom' || kind === 'product-subpart'));
@@ -97,8 +98,8 @@ export function resolveProductReviewRegion(
     .slice(0, 8).map(part => reliableMask({ part: part.id })).filter(mask => mask !== null) : [];
   if (!product && !target) return null;
   return {
-    product, compareSilhouette: !geometryRequested && (preservesProduct || op === 'cutout-background'),
-    compareEdges: !generative && !backgroundFill && op !== 'remove-mark' && !noShadow,
+    product, compareSilhouette: !geometryRequested && !changesBackground && (preservesProduct || op === 'cutout-background'),
+    compareEdges: !generative && !changesBackground && op !== 'remove-mark' && !noShadow,
     landmarks, paint: target && !incompleteHardware ? matte : null,
     hardware: incompleteHardware ? null : hardware, target, floor, groundedPeers,
   };

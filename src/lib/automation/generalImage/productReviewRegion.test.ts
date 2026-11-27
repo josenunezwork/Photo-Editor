@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Layer, LayerIntent, PartAtlas, PartAtlasPartMeta, Raster, ResolvedMatte } from './layerProgramTypes';
 import { resolveProductReviewRegion } from './productReviewRegion';
+import { measureProductReview } from './productReviewMeasurements';
 
 const width = 200, height = 200;
 const mask = new Uint8Array(width * height).fill(255);
@@ -44,6 +45,30 @@ describe('product review request context', () => {
     const result = resolveProductReviewRegion(layer({ fill: [32, 38, 46] }, 'backdrop'), atlas, image, matte, []);
     expect(result?.compareSilhouette ?? false).toBe(false);
     expect(result?.compareEdges ?? false).toBe(false);
+  });
+
+  it.each(['backdrop', 'whole-photo'])('abstains on silhouette when a generative edit replaces the backdrop (%s)', where => {
+    const product = new Uint8Array(mask.length);
+    const before = { ...image, data: image.data.slice() };
+    const after = { ...image, data: image.data.slice() };
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = y * width + x;
+        const body = x >= 40 && x < 160 && y >= 40 && y < 160;
+        const handle = x >= 90 && x < 113 && y >= 85 && y < 110;
+        const productColor = handle ? [182, 182, 182] : [36, 42, 50];
+        product[index] = body ? 255 : 0;
+        before.data.set([...(body ? productColor : [248, 248, 248]), 255], index * 4);
+        after.data.set([...productColor, 255], index * 4);
+      }
+    }
+    const photoAtlas = { ...atlas, getMask: () => product };
+    const region = resolveProductReviewRegion(
+      layer({ generative: { prompt: 'Replace the backdrop', refs: [] } }, where), photoAtlas, before, matte,
+      intents('Preserve the product.'), 'Change the backdrop to dark gray.',
+    );
+    const facts = region ? measureProductReview(before, after, 'edit', region) : [];
+    expect(facts.filter(fact => fact.measurement === 'geometry')).toEqual([]);
   });
 
   it('does not infer edge or contact defects from requested shadow removal', () => {
