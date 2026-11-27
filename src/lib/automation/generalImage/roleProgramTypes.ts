@@ -271,6 +271,8 @@ export interface ProgramMemoryEntry {
   readonly goalShape: ProgramGoalShape;
   /** Salted hashes of distinct photos where this entry earned a clean Keep (never raw sourceSha256). */
   readonly qualifiedPhotoHashes?: readonly string[];
+  readonly replayChecks?: readonly string[];
+  readonly photoOrientation?: 'portrait' | 'square' | 'landscape';
   readonly keepCount: number;
   readonly successCount: number;
   readonly failureCount: number;

@@ -1,4 +1,5 @@
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
+import { passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -125,6 +126,7 @@ export interface LayerProgramFlowGroundingQuestion {
 
 export interface LayerProgramDraftArrival {
   readonly measuredChecksPassed: boolean;
+  readonly replayChecks?: readonly string[];
   readonly program: LayerProgram;
   readonly execution: LayerProgramExecutionResult;
   readonly verdict: Verdict | null;
@@ -193,6 +195,8 @@ export interface LayerProgramFlowInput {
   readonly existingProgram?: LayerProgram | null;
   /** Optional exact-match program retrieved from program memory at Open (0 plan tokens; falls back to Plan if checks fail). */
   readonly openProgram?: LayerProgram | null;
+  readonly openRecipeChecks?: readonly string[];
+  readonly acceptRecipeDraft?: (arrival: LayerProgramDraftArrival) => Promise<string | null>;
   /** Optional near-match program retrieved from program memory at Plan so the planner edits it via diff. */
   readonly startingProgram?: LayerProgram | null;
   readonly startingProgramInfo?: LayerProgramStartingProgramInfo;
@@ -602,9 +606,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     input.onStartingProgramFailed?.(reason);
   };
 
-  const runInitialPlanCall = async (allowStartingProgram = true): Promise<LayerProgramFlowOutcome | null> => {
+  const runInitialPlanCall = async (allowStartingProgram = true, recipeExample?: LayerProgram): Promise<LayerProgramFlowOutcome | null> => {
     onPhase?.('planning', COPY.planningStatus);
-    const startingProgram = allowStartingProgram ? (input.startingProgram ?? undefined) : undefined;
+    const startingProgram = allowStartingProgram ? recipeExample ?? input.startingProgram ?? undefined : undefined;
     const planCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'plan',
       scene,
@@ -822,6 +826,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let bestExecution: LayerProgramExecutionResult | null = null;
   let bestProgram: LayerProgram = program;
   let bestVerdict: Verdict | null = null;
+  const fallBackFromRecipe = async (reason: string) => {
+    activeOpenMemoryCandidate = false;
+    input.onOpenProgramFallback?.(reason);
+    program = null;
+    const outcome = await runInitialPlanCall(true, input.openProgram ?? undefined);
+    if (program) bestProgram = program;
+    return outcome;
+  };
   const retainingAdvisoryDraft = () => bestVerdict?.state === 'look'
     && bestVerdict.doubts.some(doubt => doubt.from === 'review' && !doubt.gating && doubt.repairable);
   const retainDraft = (reason: string): LayerProgramFlowOutcome | null => bestExecution && bestVerdict
@@ -897,7 +909,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const groundHalted = checkLive(program);
       if (groundHalted) return groundHalted;
 
-      if (queryGrounding.ambiguous && !sharePreviews && pace !== 'until-complete') {
+      const replayingRecipe = activeOpenMemoryCandidate && input.openRecipeChecks !== undefined;
+      if (queryGrounding.ambiguous && !replayingRecipe && !sharePreviews && pace !== 'until-complete') {
         const formatted = formatGroundingQuestion(queryGrounding.ambiguous);
         const retained = retainDraft(formatted.text);
         if (retained) return retained;
@@ -920,6 +933,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         skippedLayerIds: [...queryGrounding.skippedLayerIds, ...matteGrounding.skippedLayerIds],
         doubts: Object.freeze([...queryGrounding.doubts, ...matteGrounding.doubts]),
       };
+      if (replayingRecipe && (queryGrounding.ambiguous || grounding.skippedLayerIds.length > 0
+        || queryGrounding.skipReframe || grounding.doubts.length > 0
+        || queryGrounding.unconfirmedLayerIds.length > 0 || matteGrounding.unconfirmedLayerIds.length > 0)) {
+        const outcome = await fallBackFromRecipe(grounding.doubts[0]?.note ?? 'The saved edit could not confirm all of its targets on this photo.');
+        if (outcome) return outcome;
+        continue;
+      }
       const questions: ReviewGroundingQuestion[] = [];
       const addQuestion = (queryId: string, layerId: string, noun: string, candidates: ReviewGroundingQuestion['candidates']) => {
         const { maxGroundingQuestions, maxPointCandidates, maxReasonChars, maxSceneParts } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
@@ -1092,7 +1112,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.
       const isCompeteEligibleLayer = (layer: import('@/lib/automation/generalImage/layerProgramTypes').Layer): boolean => {
-        if (layer.kind !== 'patch' || competedLayerIds.has(layer.id)) return false;
+        if (replayingRecipe || layer.kind !== 'patch' || competedLayerIds.has(layer.id)) return false;
         const kind = classifyCompetitionKind(layer.source);
         if (!kind) return false;
         const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
@@ -1359,7 +1379,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           requireGenerativeProtection,
           userPermissionMask,
           retainedReframe: input.retainedReframe,
-          onPartialPreview,
+          onPartialPreview: replayingRecipe ? undefined : onPartialPreview,
           signal,
           isSteerEpochCurrent,
         });
@@ -1369,6 +1389,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         const refusedHalted = checkLive(program);
         if (refusedHalted) return refusedHalted;
+        if (replayingRecipe) {
+          const outcome = await fallBackFromRecipe(error.message);
+          if (outcome) return outcome;
+          continue;
+        }
         if (activeOpenMemoryCandidate) {
           activeOpenMemoryCandidate = false;
           input.onOpenProgramFallback?.(error.message);
@@ -1470,6 +1495,28 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           personMask,
           resolvePersonMask: input.resolvePersonMask,
         });
+        const replayChecks = passedRoleProgramReplayChecks(activeProgram, measured);
+        if (replayingRecipe) {
+          const verdict = withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [] }), measured.productFacts);
+          const checksPassed = replayChecks && input.openRecipeChecks!.every(check => replayChecks.includes(check));
+          const failure = checksPassed && !verdict.productConcerns?.length && input.acceptRecipeDraft
+            ? await input.acceptRecipeDraft({ program: activeProgram, execution, verdict, steerEpoch, measuredChecksPassed: true, replayChecks })
+            : measured.doubts[0]?.note ?? 'The saved edit did not pass all of its local checks on this photo.';
+          const checkedHalted = checkLive(program);
+          if (checkedHalted) return checkedHalted;
+          if (failure !== null) {
+            const outcome = await fallBackFromRecipe(failure);
+            if (outcome) return outcome;
+            continue;
+          }
+          input.onOpenProgramSucceeded?.();
+          onVerdict?.(verdict, execution);
+          const ext = verdictToExternalOutcome(verdict);
+          return Object.freeze({
+            status: 'completed' as const, program: activeProgram, execution, verdict,
+            externalPhase: ext.phase, exitCode: ext.exitCode, modelCalls, reviewCalls, repairSteps,
+          });
+        }
         const openMemoryMeasuredFailed = measured.fastFailed
           || grounding.doubts.some(d => d.gating)
           || measured.doubts.some(d => d.gating);
@@ -1510,6 +1557,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           await onDraftArrived?.(Object.freeze({
             program: activeProgram, execution, verdict: withProductReviewConcerns(measuredVerdict, measured.productFacts), steerEpoch,
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
+            ...(initialMeasuredDoubts.length === 0 && replayChecks ? { replayChecks } : {}),
           }));
           if (input.waitBeforeReview && !(await input.waitBeforeReview())) {
             return checkLive(program) ?? Object.freeze({ status: 'stale', program, steerEpoch, modelCalls });

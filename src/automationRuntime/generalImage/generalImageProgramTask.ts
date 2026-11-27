@@ -135,6 +135,7 @@ export interface GeneralImageProgramSession {
   program: LayerProgram | null;
   openProgram: LayerProgram | null;
   openProgramEntryId: string | null;
+  openRecipeChecks?: readonly string[];
   startingProgram: LayerProgram | null;
   startingProgramEntryId: string | null;
   startingProgramInfo: LayerProgramStartingProgramInfo | null;
@@ -600,6 +601,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         const sceneMetrics = measureSceneRoleMetrics(sceneModel, workingRaster, atlas);
         let compiledOpenProgram: LayerProgram | null = null;
         let openProgramEntryId: string | null = null;
+        let openRecipeChecks: readonly string[] | undefined;
         let startingProgram: LayerProgram | null = null;
         let startingProgramEntryId: string | null = null;
         let startingProgramInfo: LayerProgramStartingProgramInfo | null = null;
@@ -628,6 +630,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             steerEpoch: 0,
             partLuminanceByRole: sceneMetrics.partLuminanceByRole,
             backdropRgb: sceneMetrics.backdropRgb,
+            sceneTilt: scene.tilt,
           });
           const methodWasSelected = (entry: NonNullable<typeof retrieval.exactMatch>['entry']) =>
             entry.sourceKind === 'catalogue-method' && rankedQualifiedMethods.some(method =>
@@ -641,9 +644,15 @@ export function createGeneralImageProgramTask<RequestToken>(
             && !exact.entry.roleProgram.replacementAsset.pngBase64
             && !reference,
           );
-          if (exact && personProtectionResolvable && !exactMissingAsset) {
+          const canReplayHere = !userMask && !captured.areaEdit && !captured.canonicalRegionKey && !reference;
+          const geometryOnly = exact?.compiled.program.pre.length === 0 && exact.compiled.program.post.length === 0;
+          if (exact && (personProtectionResolvable || geometryOnly && exact.entry.replayChecks)
+            && !exactMissingAsset && (!exact.entry.replayChecks || canReplayHere)) {
             compiledOpenProgram = bindRetrievedProgram(exact);
-            if (compiledOpenProgram && options.programMemory?.get(exact.entry.entryId)) openProgramEntryId = exact.entry.entryId;
+            if (compiledOpenProgram && options.programMemory?.get(exact.entry.entryId)) {
+              openProgramEntryId = exact.entry.entryId;
+              openRecipeChecks = exact.entry.replayChecks;
+            }
           }
           const nearMatches = [...retrieval.nearMatches, ...(!compiledOpenProgram && exact && !exactMissingAsset ? [exact] : [])];
           for (const near of nearMatches) {
@@ -694,6 +703,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           program: null,
           openProgram: compiledOpenProgram,
           openProgramEntryId,
+          openRecipeChecks,
           startingProgram,
           startingProgramEntryId,
           startingProgramInfo,
@@ -1170,6 +1180,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       measuredChecksPassed = false,
       stageCurrent = current,
       verdict: Verdict | null = null,
+      replayChecks?: readonly string[],
+      requirePassingDelivery = false,
     ): Promise<GeneralImageCandidate | null> => {
       const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
       if (!encoded) return null;
@@ -1259,12 +1271,21 @@ export function createGeneralImageProgramTask<RequestToken>(
             }
           : {}),
       });
+      if (targetMask) ports.candidateDeliveryTargets.set(candidate.id, targetMask);
+      if (requirePassingDelivery) {
+        const passed = !ports.deliveryGate || ports.deliveryGateDisposition(candidate, await ports.gateOf(candidate)) === 'pass';
+        if (!passed || !stageCurrent()) {
+          ports.candidateDeliveryTargets.delete(candidate.id);
+          return null;
+        }
+      }
       ports.candidateOrigins.set(candidate.id, Object.freeze({ taskId: ports.view().taskId!, intentRevision: revision }));
       if (generative) {
         ports.paidImageCandidateIds.add(candidate.id);
       } else {
         ports.candidatePrograms.set(candidate.id, JSON.stringify(prog));
-        if (options.programMemory && measuredChecksPassed && !hasAreaScope && captured.sharePreviews) {
+        if (options.programMemory && measuredChecksPassed && replayChecks && !hasAreaScope && !reference
+          && !ports.view().imageReceipts?.length) {
           ports.memoryDrafts.set(pixels, {
             program: prog,
             scene: activeSession.sceneModel ?? activeSession.scene,
@@ -1273,13 +1294,13 @@ export function createGeneralImageProgramTask<RequestToken>(
             measuredChecksPassed: true,
             sharePreviews: captured.sharePreviews,
             verdictState: 'pending',
+            replayChecks,
             partLuminanceByRole: activeSession.partLuminanceByRole,
             backdropRgb: activeSession.backdropRgb,
           });
         }
       }
       if (effectiveAreaMask) ports.candidateEffectiveMasks.set(candidate.id, effectiveAreaMask);
-      if (targetMask) ports.candidateDeliveryTargets.set(candidate.id, targetMask);
       if (issuedFrameKeep) {
         const generativeRegionScope = inferGenerativeRegion && generative && effectiveCanonicalKey
           ? Object.freeze({
@@ -1578,6 +1599,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         existingProgram: activeSession.program,
         previouslyGroundedLayerIds: activeSession.groundedDraftLayerIds ?? new Set<string>(),
         openProgram: activeSession.openProgram,
+        openRecipeChecks: activeSession.openRecipeChecks,
+        acceptRecipeDraft: async arrival => {
+          const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, true, current, arrival.verdict, undefined, true);
+          return candidate ? null : 'The saved edit did not pass the delivery checks on this photo.';
+        },
         startingProgram: activeSession.startingProgram,
         ...(activeSession.startingProgramInfo ? { startingProgramInfo: activeSession.startingProgramInfo } : {}),
         onOpenProgramFallback: reason => {
@@ -1585,6 +1611,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           const entryId = activeSession.openProgramEntryId;
           activeSession.openProgram = null;
           activeSession.openProgramEntryId = null;
+          activeSession.openRecipeChecks = undefined;
           if (entryId && options.programMemory) {
             options.programMemory.recordFailure(entryId, reason, ports.now());
           }
@@ -1594,6 +1621,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           const entryId = activeSession.openProgramEntryId;
           activeSession.openProgram = null;
           activeSession.openProgramEntryId = null;
+          activeSession.openRecipeChecks = undefined;
           if (entryId && options.programMemory) {
             options.programMemory.recordSuccess(entryId, ports.now());
           }
@@ -1733,7 +1761,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         },
         onDraftArrived: async arrival => {
           if (!current()) return;
-          const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed, current, arrival.verdict);
+          const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed, current, arrival.verdict, arrival.replayChecks);
           if (candidate && current()) checkedProgram = arrival.program;
         },
         onVerdict: (verdict, execution) => {
@@ -1746,7 +1774,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             activeSession.advisoryDraftId = candidate.id;
           }
           if (candidate && candidate === latestCandidate) {
-            if (verdict.state === 'clean' && verdict.doubts.length === 0 && captured.sharePreviews) {
+            if (verdict.state === 'clean' && verdict.doubts.length === 0 && !verdict.productConcerns?.length) {
               const draft = ports.memoryDrafts.get(latestCandidate.pixels);
               if (draft) {
                 ports.memoryDrafts.set(latestCandidate.pixels, { ...draft, verdictState: 'clean' });

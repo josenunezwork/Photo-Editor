@@ -370,8 +370,7 @@ function parseRoleReframe(value: unknown): RoleReframeSpec | null {
       required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'],
       optional: ['subject', 'maxEnlargement', 'whenTooSmall', 'keepSizeMinFill'],
     });
-    if (!rec || !validInt(rec.width, 16, ROLE_PROGRAM_LIMITS.maxDimension)
-      || !validInt(rec.height, 16, ROLE_PROGRAM_LIMITS.maxDimension)
+    if (!rec || !validRoleReframeSize(rec.width, rec.height)
       || typeof rec.square !== 'boolean') return null;
     if (rec.margin !== null && !validFinite(rec.margin, ROLE_PROGRAM_LIMITS.minMargin, ROLE_PROGRAM_LIMITS.maxMargin)) return null;
     if (rec.marginPixels !== null && !validInt(rec.marginPixels, 0, ROLE_PROGRAM_LIMITS.maxDimension)) return null;
@@ -384,8 +383,8 @@ function parseRoleReframe(value: unknown): RoleReframeSpec | null {
     if (rec.keepSizeMinFill !== undefined && !validFinite(rec.keepSizeMinFill, 0.1, 1)) return null;
     return {
       kind: 'frame',
-      width: rec.width,
-      height: rec.height,
+      width: rec.width as number,
+      height: rec.height as number,
       square: rec.square,
       margin: rec.margin,
       marginPixels: rec.marginPixels,
@@ -398,19 +397,23 @@ function parseRoleReframe(value: unknown): RoleReframeSpec | null {
   }
   if (kind === 'straighten') {
     const rec = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'rotationDegrees'] });
-    if (!rec || !validInt(rec.width, 16, ROLE_PROGRAM_LIMITS.maxDimension)
-      || !validInt(rec.height, 16, ROLE_PROGRAM_LIMITS.maxDimension)) return null;
+    if (!rec || !validRoleReframeSize(rec.width, rec.height)) return null;
     if (rec.rotationDegrees !== null && !validFinite(rec.rotationDegrees, -15, 15)) return null;
-    return { kind: 'straighten', width: rec.width, height: rec.height, rotationDegrees: rec.rotationDegrees };
+    return { kind: 'straighten', width: rec.width as number, height: rec.height as number, rotationDegrees: rec.rotationDegrees };
   }
   if (kind === 'upscale') {
     const rec = readExactDataRecord(value, { required: ['kind', 'scale', 'width', 'height'] });
     if (!rec || !validFinite(rec.scale, 1, 4)
-      || !validInt(rec.width, 16, ROLE_PROGRAM_LIMITS.maxDimension)
-      || !validInt(rec.height, 16, ROLE_PROGRAM_LIMITS.maxDimension)) return null;
-    return { kind: 'upscale', scale: rec.scale, width: rec.width, height: rec.height };
+      || !validRoleReframeSize(rec.width, rec.height)) return null;
+    return { kind: 'upscale', scale: rec.scale, width: rec.width as number, height: rec.height as number };
   }
   return null;
+}
+
+function validRoleReframeSize(width: unknown, height: unknown): boolean {
+  // Zero dimensions bind to the current native photo at compilation time.
+  return (width === 0 && height === 0)
+    || (validInt(width, 16, ROLE_PROGRAM_LIMITS.maxDimension) && validInt(height, 16, ROLE_PROGRAM_LIMITS.maxDimension));
 }
 
 function parsePolicies(value: unknown): RoleProgramPolicies | null {
@@ -1137,6 +1140,7 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
   const measuredLumaByRole = new Map<RoleName, number>();
   const explicitRgbs = extractExplicitGoalRgbs(goal);
   const explicitToneAmount = hasExplicitNumericToneAmount(goal);
+  const explicitOutputSize = /\b\d{2,5}\s*[×x]\s*\d{2,5}\b/iu.test(goal);
   let backdropRgb: Rgb | null = input.backdropRgb ?? null;
 
   if (input.partLuminanceByRole) {
@@ -1385,9 +1389,9 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
   let reframe: RoleReframeSpec | null = null;
   if (program.reframe) {
     if (program.reframe.kind === 'frame') {
+      if (program.reframe.expand) return null;
       const subject = program.reframe.subject ? liftMatte(program.reframe.subject) : { role: 'subject' as const };
       if (!subject) return null;
-      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
       reframe = {
         kind: 'frame',
         width: program.reframe.width,
@@ -1404,21 +1408,19 @@ export function generalizeLayerProgramToRoleProgram(input: GeneralizeLayerProgra
           : program.reframe.padding,
       };
     } else if (program.reframe.kind === 'straighten') {
-      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
       reframe = {
         kind: 'straighten',
-        width: program.reframe.width,
-        height: program.reframe.height,
+        width: explicitOutputSize ? program.reframe.width : 0,
+        height: explicitOutputSize ? program.reframe.height : 0,
         // Never freeze one photo's measured roll angle across different photos; auto-straighten per photo.
         rotationDegrees: null,
       };
     } else {
-      if (program.reframe.width < 16 || program.reframe.height < 16) return null;
       reframe = {
         kind: 'upscale',
         scale: program.reframe.scale,
-        width: program.reframe.width,
-        height: program.reframe.height,
+        width: explicitOutputSize ? program.reframe.width : 0,
+        height: explicitOutputSize ? program.reframe.height : 0,
       };
     }
   }
@@ -1483,6 +1485,7 @@ export interface RoleProgramCompileContext {
   readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
   /** Measured backdrop RGB on the current photo for resolving scene-role backdrop colours. */
   readonly backdropRgb?: Rgb | null;
+  readonly sceneTilt?: number | null;
   readonly parameters?: RoleProgramParameters;
 }
 
@@ -1512,8 +1515,8 @@ export function compileRoleProgramToLayerProgram(
     queries.push(query);
   };
 
-  // Person protection is always queried fail-closed.
-  ensureQuery({ id: 'person', query: { kind: 'auto-people' } });
+  // Layers need a fresh people query; geometry-only programs have no layer matte to protect.
+  if (template.pre.length || template.post.length) ensureQuery({ id: 'person', query: { kind: 'auto-people' } });
 
   const resolveRole = (role: RoleName, capabilityId?: string): PartId | null => {
     if (role === 'capability-mask') {
@@ -1835,6 +1838,14 @@ export function compileRoleProgramToLayerProgram(
 
   let reframe: ReframeSpec | null = null;
   if (template.reframe) {
+    const resolveSize = (scale: number, square = false) => {
+      const native = context.atlas.nativeSize;
+      const width = square ? Math.max(native.width, native.height) : native.width;
+      const height = square ? width : native.height;
+      const size = { width: Math.round(width * scale), height: Math.round(height * scale) };
+      if (!validRoleReframeSize(size.width, size.height)) incompatibleParameters.push('reframe:output-size');
+      return size;
+    };
     if (template.reframe.kind === 'frame') {
       const subjectCompiled = template.reframe.subject
         ? compileExpr(template.reframe.subject, false)
@@ -1844,16 +1855,20 @@ export function compileRoleProgramToLayerProgram(
       }
       reframe = {
         kind: 'frame',
-        width: template.reframe.width,
-        height: template.reframe.height,
+        ...(template.reframe.width === 0 ? resolveSize(1, template.reframe.square)
+          : { width: template.reframe.width, height: template.reframe.height }),
         square: template.reframe.square,
         margin: template.reframe.margin,
         marginPixels: template.reframe.marginPixels,
         ...(subjectCompiled.matte ? { subject: subjectCompiled.matte } : {}),
         padding: template.reframe.padding,
       };
+    } else if (template.reframe.kind === 'straighten') {
+      const rotationDegrees = template.reframe.rotationDegrees ?? context.sceneTilt ?? null;
+      if (rotationDegrees === null || Math.abs(rotationDegrees) < 0.25) incompatibleParameters.push('reframe:tilt');
+      reframe = { ...template.reframe, ...(template.reframe.width === 0 ? resolveSize(1) : {}), rotationDegrees };
     } else {
-      reframe = template.reframe;
+      reframe = { ...template.reframe, ...(template.reframe.width === 0 ? resolveSize(template.reframe.scale) : {}) };
     }
   }
 

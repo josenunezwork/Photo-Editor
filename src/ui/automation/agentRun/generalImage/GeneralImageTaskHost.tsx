@@ -98,7 +98,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
   }
   const [memoryVersion, setMemoryVersion] = useState(0);
   const effectiveProjectId = handoff?.source.context.projectId ?? projectId;
-  const activeProgramMemory = getProjectProgramMemory(effectiveProjectId);
+  const activeProgramMemory = effectiveProjectId !== null ? getProjectProgramMemory(effectiveProjectId) : undefined;
   void memoryVersion;
   return <div className="flex h-full min-h-0 flex-1 flex-col">
     {collection ? <div className="h-full min-h-0 flex-1" hidden={handoff !== null} aria-hidden={handoff ? true : undefined} ref={element => { if (element) element.toggleAttribute('inert', handoff !== null); }}><Suspense fallback={<p className="text-[12px] text-secondary">{COLLECTION_COPY.loading}</p>}><CollectionTask initialGoal={collection.goal} initialStatus={collection.status} initialProjectId={collection.projectId} projects={projects} pairingAddress={collection.pairingAddress} actions={actions} inactive={handoff !== null} methodLibraryRefreshToken={methodLibraryRefreshToken} collectionHistoryRefreshToken={collectionHistoryRefreshToken} onDevelopMethod={(seed, address) => {
@@ -121,11 +121,11 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     autoStartLocalUpscale={autoStartLocalUpscale && !handoff}
     localFrameCapture={handoff ? undefined : localFrameCapture}
     onLocalUpscaleChange={onLocalUpscaleChange}
-    rememberedEditCount={activeProgramMemory.list().length}
-    onClearRememberedEdits={() => {
+    rememberedEditCount={activeProgramMemory?.list().length}
+    onClearRememberedEdits={activeProgramMemory ? () => {
       activeProgramMemory.clear();
       setMemoryVersion(value => value + 1);
-    }}
+    } : undefined}
     createLocalUpscaleController={actions?.generalImage && !handoff
       ? () => createGeneralImageTaskController(localOnlyWorker, actions.generalImage!, { programMemory: activeProgramMemory })
       : undefined}

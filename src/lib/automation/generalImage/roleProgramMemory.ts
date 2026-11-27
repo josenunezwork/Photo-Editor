@@ -665,6 +665,10 @@ function comparableRequest(goal: string): string {
     .trim().replace(/\s+/gu, ' ');
 }
 
+function photoOrientation(size: Readonly<{ width: number; height: number }>): NonNullable<ProgramMemoryEntry['photoOrientation']> {
+  return size.width === size.height ? 'square' : size.width > size.height ? 'landscape' : 'portrait';
+}
+
 function isExactMatch(
   entry: ProgramMemoryEntry,
   goal: string,
@@ -798,6 +802,7 @@ function scoreEntrySimilarity(
 function isQualifiedForZeroPlanTokens(entry: ProgramMemoryEntry): boolean {
   if (entry.retired || entry.consecutiveFailures > 0) return false;
   if (entry.sourceKind === 'catalogue-method') return true;
+  if (entry.replayChecks?.length && entry.photoOrientation) return true;
   return (entry.qualifiedPhotoHashes?.length ?? 0) >= PROGRAM_MEMORY_LIMITS.minQualifiedPhotos;
 }
 
@@ -884,7 +889,7 @@ function parseMemoryEntry(value: unknown): ProgramMemoryEntry | null {
       'entryId', 'templateDigest', 'sourceKind', 'roleProgram', 'sceneSignature', 'goalShape',
       'keepCount', 'successCount', 'failureCount', 'consecutiveFailures', 'retired', 'createdAt', 'lastUsedAt',
     ],
-    optional: ['methodId', 'lastFailureReason', 'qualifiedPhotoHashes'],
+    optional: ['methodId', 'lastFailureReason', 'qualifiedPhotoHashes', 'replayChecks', 'photoOrientation'],
   });
   if (!rec) return null;
   if (typeof rec.entryId !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(rec.entryId)) return null;
@@ -907,6 +912,10 @@ function parseMemoryEntry(value: unknown): ProgramMemoryEntry | null {
     return null;
   }
   let qualifiedPhotoHashes: readonly string[] | undefined;
+  const replayChecks = rec.replayChecks === undefined ? undefined : parseReplayChecks(rec.replayChecks);
+  if (replayChecks === null) return null;
+  const orientation = rec.photoOrientation;
+  if (orientation !== undefined && orientation !== 'portrait' && orientation !== 'square' && orientation !== 'landscape') return null;
   if (rec.qualifiedPhotoHashes !== undefined) {
     const rawHashes = readDenseDataArray(rec.qualifiedPhotoHashes, PROGRAM_MEMORY_LIMITS.maxQualifiedPhotoHashes);
     if (!rawHashes || !rawHashes.every((h): h is string => typeof h === 'string' && /^[a-f0-9]{64}$/.test(h))) {
@@ -923,6 +932,8 @@ function parseMemoryEntry(value: unknown): ProgramMemoryEntry | null {
     sceneSignature,
     goalShape,
     ...(qualifiedPhotoHashes !== undefined ? { qualifiedPhotoHashes } : {}),
+    ...(replayChecks ? { replayChecks } : {}),
+    ...(orientation ? { photoOrientation: orientation } : {}),
     keepCount: rec.keepCount,
     successCount: rec.successCount,
     failureCount: rec.failureCount,
@@ -973,7 +984,7 @@ export interface AdmitKeptProgramInput {
   readonly measuredChecksPassed: boolean;
   /** Admission refuses any draft whose verdict is `'look'`, `'partial'`, or `'pending'`. */
   readonly verdictState?: VerdictState | 'pending';
-  /** Admission refuses unreviewed drafts where previews were not shared. */
+  /** A clean local draft can qualify without shared previews when its measured checks are recorded. */
   readonly sharePreviews?: boolean;
   /** Admission requires exact outside-matte preservation (`0` max delta). */
   readonly outsideMatteMaxDelta?: number;
@@ -983,6 +994,8 @@ export interface AdmitKeptProgramInput {
   readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
   /** Measured backdrop RGB from the source photo so sampled backdrop fills generalize to a scene role. */
   readonly backdropRgb?: Rgb | null;
+  /** Deterministic checks that passed on the draft, indexed by operation position rather than task-local layer ID. */
+  readonly replayChecks?: readonly string[];
   readonly nowMs?: number;
 }
 
@@ -1012,6 +1025,14 @@ export interface ProgramMemoryRetrieveInput {
   readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
   /** Measured backdrop RGB on the target photo for resolving scene-role backdrop fills. */
   readonly backdropRgb?: Rgb | null;
+  readonly sceneTilt?: number | null;
+}
+
+function parseReplayChecks(value: unknown): readonly string[] | null {
+  const checks = readDenseDataArray(value, 128);
+  if (!checks?.length || !checks.every((check): check is string => typeof check === 'string'
+    && /^(?:(?:pre|post)-\d+|reframe):(?:outside-matte-exact|person-protected|effect-present|output-size|margins|tilt)$/.test(check))) return null;
+  return sortUnique(checks);
 }
 
 export interface ProgramMemoryStore {
@@ -1146,6 +1167,8 @@ export function createProgramMemoryStore(
     readonly sourceKind: ProgramMemoryEntry['sourceKind'];
     readonly methodId?: string;
     readonly photoHash?: string;
+    readonly replayChecks?: readonly string[];
+    readonly photoOrientation?: ProgramMemoryEntry['photoOrientation'];
     readonly nowMs: number;
   }): Promise<ProgramMemoryAdmitResult> => {
     const templateDigest = await digestRoleProgram(params.roleProgram);
@@ -1153,7 +1176,12 @@ export function createProgramMemoryStore(
     // across photos) so a second photo running the same relative edit qualifies the entry and updates its running target.
     const structuralDigest = params.methodId
       ? templateDigest
-      : await digestRoleProgram(stripContinuousToneTargets(params.roleProgram));
+      : params.replayChecks
+        ? await sha256Text(JSON.stringify([
+            stripContinuousToneTargets(params.roleProgram), comparableRequest(params.roleProgram.description),
+            params.photoOrientation, params.sceneSignature, params.replayChecks,
+          ]), { domain: 'program-memory-checked-recipe-v1' })
+        : await digestRoleProgram(stripContinuousToneTargets(params.roleProgram));
     const entryId = params.methodId
       ? `method:${params.methodId}:${templateDigest.slice(0, 12)}`
       : `mem:${structuralDigest.slice(0, 16)}`;
@@ -1194,6 +1222,7 @@ export function createProgramMemoryStore(
       sceneSignature: params.sceneSignature,
       goalShape: params.goalShape,
       ...(params.photoHash ? { qualifiedPhotoHashes: Object.freeze([params.photoHash]) } : {}),
+      ...(params.replayChecks ? { replayChecks: params.replayChecks, photoOrientation: params.photoOrientation } : {}),
       keepCount: 1,
       successCount: 1,
       failureCount: 0,
@@ -1232,7 +1261,7 @@ export function createProgramMemoryStore(
       if (input.verdictState !== undefined && input.verdictState !== 'clean') {
         return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses drafts with visual doubts or incomplete review.' });
       }
-      if (input.sharePreviews === false) {
+      if (input.sharePreviews === false && !input.replayChecks?.length) {
         return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses unreviewed drafts without shared visual evidence.' });
       }
       if ((input.outsideMatteMaxDelta ?? 0) > 0) {
@@ -1257,6 +1286,11 @@ export function createProgramMemoryStore(
       }
       const sceneSignature = extractSceneSignature(input.scene);
       const goalShape = extractGoalShapeFromRoleProgram(roleProgram, input.goal);
+      const replayChecks = input.replayChecks ? parseReplayChecks(input.replayChecks) : null;
+      if (input.replayChecks && (!replayChecks || sceneSignature.hasReferenceAsset)) {
+        return Object.freeze({ status: 'rejected' as const, reason: 'A checked recipe needs local checks and no reference assets.' });
+      }
+      const nativeSize = 'listNumberedParts' in input.scene ? input.scene.geometry.native : input.scene.native;
       const photoHash = await sha256Text(input.program.sourceSha256, { domain: 'program-memory-photo-v1' });
       return upsertEntry({
         roleProgram,
@@ -1264,6 +1298,7 @@ export function createProgramMemoryStore(
         goalShape,
         sourceKind: 'kept-program',
         photoHash,
+        ...(replayChecks ? { replayChecks, photoOrientation: photoOrientation(nativeSize) } : {}),
         nowMs: Math.max(0, Math.floor(input.nowMs ?? Date.now())),
       });
     },
@@ -1334,6 +1369,7 @@ export function createProgramMemoryStore(
           steerEpoch: input.steerEpoch ?? 0,
           partLuminanceByRole: input.partLuminanceByRole,
           backdropRgb: input.backdropRgb,
+          sceneTilt: input.sceneTilt,
         });
         const hasCompiledWork = compiled.program.pre.length > 0
           || compiled.program.reframe !== null
@@ -1344,11 +1380,20 @@ export function createProgramMemoryStore(
           (compiled.ambiguousRoles?.length ?? 0) > 0
           || (compiled.incompatibleParameters?.length ?? 0) > 0;
         const requiredPresentInScene = requiredRoles.every(r => sceneRoleSet.has(r) || r === 'full-frame');
+        const samePhotoTraits = !entry.replayChecks || (
+          entry.photoOrientation === photoOrientation(input.atlas.nativeSize)
+          && entry.sceneSignature.backdrop === input.sceneSignature.backdrop
+          && entry.sceneSignature.subjectClass === input.sceneSignature.subjectClass
+          && entry.sceneSignature.partRoles.includes('person') === sceneRoleSet.has('person')
+          && !input.sceneSignature.hasReferenceAsset
+          && compiled.degradations.length === 0
+          && compiled.skippedOptionalLayerIds.length === 0
+        );
         const exactStructuralMatch = requiredPresentInScene
           && !hasAmbiguityOrIncompatible
           && isExactMatch(entry, input.goal, requestGoal, input.sceneSignature, compiled.missingRequiredRoles);
 
-        if (exactStructuralMatch && isQualifiedForZeroPlanTokens(entry)) {
+        if (exactStructuralMatch && samePhotoTraits && isQualifiedForZeroPlanTokens(entry)) {
           scoredExact.push(Object.freeze({
             entry,
             matchKind: 'exact' as const,
@@ -1360,7 +1405,7 @@ export function createProgramMemoryStore(
           exactStructuralMatch
           || (!hasAmbiguityOrIncompatible && score >= PROGRAM_MEMORY_LIMITS.nearMatchScoreThreshold)
         ) {
-          // Unqualified (< 2 distinct photos) or demoted entries serve only as a starting program for the planner.
+          // Weak or demoted matches can seed planning without authorizing a replay.
           scoredNear.push(Object.freeze({
             entry,
             matchKind: 'near' as const,
@@ -1448,9 +1493,9 @@ export const DEFAULT_PROGRAM_MEMORY_STORAGE_KEY = 'gimpshop.generalImage.program
 
 /** Derives an isolated on-device storage key scoped strictly to one project (or standalone session). */
 export function programMemoryStorageKeyForProject(projectId: string | null): string {
-  const clean = projectId?.trim() ?? '';
-  if (!clean) return `${DEFAULT_PROGRAM_MEMORY_STORAGE_KEY}.standalone`;
-  const safe = clean.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 128);
+  if (projectId === null) return `${DEFAULT_PROGRAM_MEMORY_STORAGE_KEY}.standalone`;
+  // Preserve common existing keys while escaping each other code unit without collisions.
+  const safe = projectId.replace(/[^A-Za-z0-9_.:-]/g, character => `%${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
   return `${DEFAULT_PROGRAM_MEMORY_STORAGE_KEY}.project:${safe}`;
 }
 
