@@ -75,6 +75,31 @@ function makeRequest(
 }
 
 describe('modelContract LayerProgram integration', () => {
+  it('shares a compact ACP schema and tool prefix across photos and planner repairs', () => {
+    const req = makeRequest({ mode: 'plan', scene, refusedRungs: [] });
+    const plan = projectAgyRequest(req);
+    const otherPlan = projectAgyRequest({ ...req, goal: 'Frame the cabinet.', previews: [] });
+    expect(otherPlan.promptBlocks.slice(0, 2)).toEqual(plan.promptBlocks.slice(0, 2));
+    expect(plan.schemaText.length).toBeLessThan(JSON.stringify(prepareGeneralImageModelContract(req).schema).length / 2);
+    expect(JSON.parse(plan.schemaText).$defs.layer.anyOf[0].properties.where).toEqual({ $ref: '#/$defs/matte' });
+    const repair = projectAgyRequest(makeRequest({ mode: 'repair', scene, refusedRungs: [] }, { previews: [] }));
+    expect(repair.systemAppend).toBe(plan.systemAppend);
+    expect(repair.promptBlocks[0]).toEqual(plan.promptBlocks[0]);
+    expect(JSON.parse(repair.schemaText).$defs).toEqual(JSON.parse(plan.schemaText).$defs);
+  });
+
+  it('keeps the ACP visual review schema fixed while binding each request to its own layer IDs', () => {
+    const makeReview = (id: string) => makeRequest({
+      mode: 'review', scene, refusedRungs: [], review: { instructions: `Review ${id}.`, allowedLayerIds: [id] },
+    }, { role: 'critic', routing: { route: 'critic', reason: 'critic' }, previews: [] });
+    const first = projectAgyRequest(makeReview('first'));
+    const second = projectAgyRequest(makeReview('second'));
+    expect(second.systemAppend).toBe(first.systemAppend);
+    expect(second.promptBlocks[0]).toEqual(first.promptBlocks[0]);
+    expect(first.schemaText).not.toContain('first');
+    expect(first.stableMetadata).toContain('"allowedLayerIds":["first"]');
+  });
+
   it('prepares a stateless agy-compatible contract under 65 KiB schema limit and disables warm session reuse', () => {
     const req = makeRequest({ mode: 'plan', scene, refusedRungs: [] });
     const prepared = prepareGeneralImageModelContract(req);

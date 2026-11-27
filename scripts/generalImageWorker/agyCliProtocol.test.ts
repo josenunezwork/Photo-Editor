@@ -98,7 +98,7 @@ describe('Agy ACP protocol projection and admission', () => {
     );
   });
 
-  it('orders stable metadata and source preview before turn metadata and appends schemaLead last for prompt-cache stability', () => {
+  it('puts the scoped schema before request metadata and images', () => {
     const sourcePreview = { assetId: 'source', role: 'source' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,YWJj' };
     const turn1 = projectAgyRequest({ ...request, shareEvidence: true, planAllowed: true, previews: [sourcePreview] });
     const turn2 = projectAgyRequest({
@@ -110,11 +110,9 @@ describe('Agy ACP protocol projection and admission', () => {
       previews: [sourcePreview, { assetId: 'cand-1', role: 'candidate' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,ZGVm' }],
     });
     expect(turn1.schemaText).not.toBe(turn2.schemaText);
-    // Leading blocks [0..2] (stable metadata, source preview metadata, source preview image) stay byte-identical even when the schema changes.
-    expect(turn2.promptBlocks.slice(0, 3)).toEqual(turn1.promptBlocks.slice(0, 3));
-    const lastBlock = turn1.promptBlocks.at(-1);
-    expect(lastBlock?.type).toBe('text');
-    expect((lastBlock as { text: string }).text).toContain(turn1.schemaText);
+    expect(turn1.promptBlocks[0]).toEqual({ type: 'text', text: turn1.schemaLead });
+    expect(turn2.promptBlocks[0]).toEqual({ type: 'text', text: turn2.schemaLead });
+    expect(turn2.promptBlocks.slice(1, 4)).toEqual(turn1.promptBlocks.slice(1, 4));
   });
 
   it('refuses oversized requests before spawn with request-too-large', () => {
@@ -353,7 +351,7 @@ describe('Agy ACP protocol projection and admission', () => {
     for (const turn of [p2, p3, p4]) {
       expect(turn.systemAppend).toBe(p1.systemAppend);
       expect(turn.stableMetadata).toBe(p1.stableMetadata);
-      expect(turn.promptBlocks.slice(0, 3)).toEqual(p1.promptBlocks.slice(0, 3));
+      expect(turn.promptBlocks.slice(1, 4)).toEqual(p1.promptBlocks.slice(1, 4));
     }
     // No per-turn value (budgets, timings, step, ledger, or mutable requirement statuses) leaks into stableMetadata.
     for (const forbidden of ['remainingTaskMs', 'remainingModelCalls', 'remainingExperiments', '"step":', '"journal":', '"feedback":', '"requirements":']) {
@@ -407,8 +405,7 @@ describe('Agy ACP protocol projection and admission', () => {
     expect(c2.stableMetadata).toBe(c1.stableMetadata);
     expect(c2.stableMetadata).not.toContain('1'.repeat(64));
     expect(c2.stableMetadata).not.toContain('2'.repeat(64));
-    // Leading blocks [0..4] (stableMetadata + source meta/image + candidate meta/image) stay byte-identical on Turn 2.
-    expect(c2.promptBlocks.slice(0, 5)).toEqual(c1.promptBlocks.slice(0, 5));
+    expect(c2.promptBlocks.slice(1, 6)).toEqual(c1.promptBlocks.slice(1, 6));
     expect(c2.turnMetadata).toContain('2'.repeat(64));
   });
 

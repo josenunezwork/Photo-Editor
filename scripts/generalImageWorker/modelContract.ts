@@ -1878,6 +1878,8 @@ export interface GeneralImagePreparedModelContract {
   /** Per-turn conditional guidance, the last input part; empty when this turn has none. */
   readonly turnGuidance: string;
   readonly schema: Record<string, unknown>;
+  /** Fixed operation parameter declarations for transports that send the contract as plain text. */
+  readonly declarations?: string;
 }
 
 export const GENERAL_IMAGE_TURN_GUIDANCE_HEADER = 'Additional guidance for this turn:';
@@ -2061,7 +2063,7 @@ function isPostCandidateRepairRequest(request: GeneralImageModelRequest): boolea
 }
 
 /** Preview bytes remain separate so each transport can encode its own image parts. */
-export function prepareGeneralImageModelContract(request: GeneralImageModelRequest): GeneralImagePreparedModelContract {
+export function prepareGeneralImageModelContract(request: GeneralImageModelRequest, compactLayerProgramPrompt = false): GeneralImagePreparedModelContract {
   if (request.role !== 'planner' && request.role !== 'critic') throw new GeneralImageModelTurnError('wrong-role');
   if (request.layerProgram) {
     const lp = request.layerProgram;
@@ -2119,7 +2121,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       : lp.mode === 'point'
         ? `Disambiguate the ambiguous grounding query in one turn.${overlayHint} Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) as a segmenter seed. Never invent a pick outside the list.`
         : lp.mode === 'repair'
-          ? `Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence. Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. Choose a distinct approach not listed in triedRungs or refusedRungs. For an extension-only layer keep where={part:"frame-extension"} in every replacement and leave the frame intact.${repairSourceHint}${generativeOffered ? compositeRepairHint : ''} Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true if the current draft is still worth keeping.`
+          ? `Repair only the failing layer in the LayerProgram using the pinned doubt and visual evidence.${compactLayerProgramPrompt ? ' Copy targetLayerId from repair.targetLayerId.' : ''} Upstream layers in frozenLayerIds stay cached; downstream layers in replayLayerIds replay automatically. Choose a distinct approach not listed in triedRungs or refusedRungs. For an extension-only layer keep where={part:"frame-extension"} in every replacement and leave the frame intact.${repairSourceHint}${generativeOffered ? compositeRepairHint : ''} Return layer-program-cannot-meet if no available option can fix the doubt, setting deliverBestDraft true if the current draft is still worth keeping.`
           : lp.mode === 'diff'
             ? 'Apply the person’s follow-up direction as a minimal diff to currentProgram in one turn. Keep unchanged layers intact, remove only layers that conflict, upsert modified or new layers with clear plain-language intent statements, and set keepReframe true unless geometry changes. Ask a question only if the direction is ambiguous.' + sourceHint
             : `Compile the request into one LayerProgram in one turn: pre layers on the source grid, at most one reframe (frame, straighten, or upscale), and post layers on the output grid.${overlayHint} When a target is described by row, column, order, size, colour or count, preserve those words in the find noun so the device can check the mask. Point by numbered scene pick first ({ pick }), or request Tier-1 segmenter/classical parts on demand via queries (find with noun, count, optional within part, and optional near box 0..10000 strictly as a detector seed; auto-hardware, interior-holes, auto-people, or mark-stroke). Use MatteExpr set algebra for where and protect; the device guarantees outside-matte pixels stay exact. Use non-destructive adjust nodes for ordinary tone and colour.${sourceHint}${selectionHint}${startingProgramHint} State each layer’s intent in plain words (no GoalSpec or checklists). Ask a question only if answering it resolves an ambiguity; return layer-program-cannot-meet only if no available capability can satisfy the request.`;
@@ -2136,7 +2138,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
           directions: request.userDirections,
           scene: lp.scene,
           operations,
-          adjustParams,
+          ...(!compactLayerProgramPrompt ? { adjustParams } : {}),
           refusedRungs: lp.refusedRungs,
           ...(lp.currentProgram ? { currentProgram: lp.currentProgram } : {}),
           ...(lp.startingProgram ? { startingProgram: lp.startingProgram } : {}),
@@ -2157,7 +2159,8 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
         : [],
       turnMetadata: '',
       turnGuidance: '',
-      schema: generalImageLayerProgramSchema(lp, request.imageServicesAllowed),
+      schema: generalImageLayerProgramSchema(lp, request.imageServicesAllowed, compactLayerProgramPrompt),
+      ...(compactLayerProgramPrompt && lp.mode !== 'review' ? { declarations: JSON.stringify({ adjustParams }) } : {}),
     };
   }
   if (request.operationScene) {
