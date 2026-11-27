@@ -1,8 +1,19 @@
 import { compositeDetailTransferPatch } from '@/lib/automation/generalImage/detailTransfer';
 import type { DetailTransferMode, LayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { compositeMatteEdge, estimateMatteEdge } from '@/lib/automation/generalImage/matteEdge';
+import { compositeMatteEdge, estimateMatteEdge, renderSilhouetteCutout } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { SourceUnavailableError } from './types';
+import { backgroundLayerParameters } from './opSource';
+
+function silhouetteBackdrop(source: Source, matte: ResolvedMatte): { backdrop: Extract<LayerEdgeReplay, { kind: 'silhouette' }>['backdrop']; softness: number } | null {
+  if (matte.edge !== 'open' || !matte.inverseSubject) return null;
+  if ('fill' in source && source.fill !== 'match-ring') return { backdrop: source.fill === 'transparent' ? null : source.fill, softness: 1 };
+  if ('op' in source && (source.op === 'cutout-background' || source.op === 'replace-background')) {
+    const { mode, rgb, edgeSoftness } = backgroundLayerParameters(source);
+    return { backdrop: mode === 'transparent' ? null : rgb, softness: edgeSoftness };
+  }
+  return null;
+}
 
 function edgeTreatment(source: Source): 'repair' | 'surface' | null {
   if ('inpaint' in source) return 'repair';
@@ -26,7 +37,7 @@ function edgeTreatment(source: Source): 'repair' | 'surface' | null {
 
 /** Source-independent edit bounds for the outside-pixel verifier. */
 export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte): ResolvedMatte {
-  if (matte.edge !== 'open' || !edgeTreatment(source)) return matte;
+  if (matte.edge !== 'open' || (!edgeTreatment(source) && !silhouetteBackdrop(source, matte))) return matte;
   return { ...matte, admitsEdgeWrites: true };
 }
 
@@ -52,7 +63,15 @@ export async function renderLayerSource(
   const { width, height } = crop;
   let patch: RgbCrop, alpha = matte.alpha;
   let nativeReplay: LayerEdgeReplay | undefined;
-  if (treatment && matte.edge) {
+  const isolation = silhouetteBackdrop(source, matte);
+  if (isolation) {
+    const working = stage?.grid === 'native-roi' ? stage.atlas.workingSize : destination;
+    const scale = Math.max(destination.width / working.width, destination.height / working.height);
+    const cutout = renderSilhouetteCutout(crop, matte.alpha, matte.band, isolation.backdrop, isolation.softness, scale);
+    patch = cutout.patch;
+    alpha = cutout.writes;
+    nativeReplay = { kind: 'silhouette', ...isolation, matte: { alpha: matte.alpha, band: matte.band } };
+  } else if (treatment && matte.edge) {
     const open = matte.edge === 'open';
     const { band } = matte;
     const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);

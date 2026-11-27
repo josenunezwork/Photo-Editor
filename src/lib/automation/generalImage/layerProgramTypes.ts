@@ -292,6 +292,8 @@ export interface ResolvedMatte {
   readonly reliable: boolean;
   /** Whether the resolved contour can admit photo-confirmed coverage in its outer band. */
   readonly edge?: 'open' | 'bounded';
+  /** The mask is the inverse of a single grounded silhouette. */
+  readonly inverseSubject?: true;
   /** The outside-pixel verifier also checks the band for Sources that can use it. */
   readonly admitsEdgeWrites?: true;
   readonly grounding?: MatteGroundingConfirmation;
@@ -341,7 +343,13 @@ export type LayerEdgeReplay =
       fallback?: Raster;
       solverAlpha?: Uint8Array;
     }>
-  | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>;
+  | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>
+  | Readonly<{
+      kind: 'silhouette';
+      backdrop: Rgb | null;
+      softness: number;
+      matte: Readonly<{ alpha: Uint8Array; band: Uint8Array }>;
+    }>;
 
 export interface LayerRenderCacheEntry {
   readonly raster: Raster;

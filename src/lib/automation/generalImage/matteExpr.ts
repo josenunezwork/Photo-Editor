@@ -333,6 +333,8 @@ export const resolveMatte: ResolveMatteFn = (
   const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH) : null;
   const workCombined = combineWhereProtect(whereWork, protectWork);
   const edge = protect || hasSubtraction(where) ? 'bounded' : 'open';
+  const inverseSubject = workCombined.reliable && edge === 'open' && 'not' in effectiveWhere
+    && ('pick' in effectiveWhere.not || 'part' in effectiveWhere.not);
   const workRoi = tightBounds(workCombined.alpha, workW, workH);
 
   if (grid === 'working') {
@@ -345,6 +347,7 @@ export const resolveMatte: ResolveMatteFn = (
       band,
       reliable: workCombined.reliable,
       ...(workCombined.reliable ? { edge } : {}),
+      ...(inverseSubject ? { inverseSubject: true as const } : {}),
       ...(grounding ? { grounding } : {}),
     });
   }
@@ -393,6 +396,7 @@ export const resolveMatte: ResolveMatteFn = (
     band,
     reliable: natCombined.reliable,
     ...(natCombined.reliable ? { edge } : {}),
+    ...(natCombined.reliable && inverseSubject ? { inverseSubject: true as const } : {}),
     ...(grounding ? { grounding } : {}),
   });
 };

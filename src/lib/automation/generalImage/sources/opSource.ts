@@ -189,12 +189,19 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
   },
 });
 
+export function backgroundLayerParameters(source: Extract<Source, { op: string }>) {
+  const params = readRecord(source.params);
+  return {
+    mode: params.mode === 'transparent' ? 'transparent' as const : 'solid' as const,
+    rgb: readRgb(params) ?? ([255, 255, 255] as const),
+    edgeSoftness: source.op === 'cutout-background' ? readNumber(params, 'edgeSoftness', 1) : 1,
+  };
+}
+
 /** A LayerProgram background Source renders on the supplied photo grid, including during Keep. */
 export function renderBackgroundLayerSource(source: Extract<Source, { op: string }>, rgbCrop: RgbCrop, alpha: Uint8Array): RgbCrop {
   const { roi, width, height } = rgbCrop;
-  const params = readRecord(source.params);
-  const mode = params.mode === 'transparent' ? 'transparent' : 'solid';
-  const rgb = readRgb(params) ?? ([255, 255, 255] as const);
+  const { mode, rgb, edgeSoftness } = backgroundLayerParameters(source);
   const subjectMatte = Uint8Array.from(alpha, v => 255 - v);
   if (source.op === 'replace-background') {
     const sourceAlphaCutout = rgbCrop.data.some((v, idx) => idx % 4 === 3 && v < 255);
@@ -220,7 +227,6 @@ export function renderBackgroundLayerSource(source: Extract<Source, { op: string
     }
     return { width, height, roi: { ...roi }, data: framed.rgba };
   }
-  const edgeSoftness = readNumber(params, 'edgeSoftness', 1);
   const op: CutoutSkill = {
     kind: 'cutout-background',
     parameters: { left: 0, top: 0, right: 10_000, bottom: 10_000, mode, red: rgb[0], green: rgb[1], blue: rgb[2] },

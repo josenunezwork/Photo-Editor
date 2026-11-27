@@ -1,6 +1,6 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
-import type { LayerEdgeReplay, PixelRect, Raster, RgbCrop } from './layerProgramTypes';
+import type { LayerEdgeReplay, PixelRect, Raster, Rgb, RgbCrop } from './layerProgramTypes';
 
 const EDGE_RADIUS = 2;
 const SAMPLE_RADIUS = 5;
@@ -38,7 +38,7 @@ function alongInterior(alpha: Uint8Array, width: number, height: number, x: numb
     ));
 }
 
-function markContour(alpha: Uint8Array, width: number, height: number): Uint8Array {
+function markContour(alpha: Uint8Array, width: number, height: number, radius = EDGE_RADIUS): Uint8Array {
   const result = new Uint8Array(alpha.length);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -46,9 +46,9 @@ function markContour(alpha: Uint8Array, width: number, height: number): Uint8Arr
       const side = alpha[i]! >= 128;
       if ((x + 1 === width || (alpha[i + 1]! >= 128) === side)
         && (y + 1 === height || (alpha[i + width]! >= 128) === side)) continue;
-      const left = Math.max(0, x - EDGE_RADIUS);
-      const right = Math.min(width - 1, x + EDGE_RADIUS);
-      for (let yy = Math.max(0, y - EDGE_RADIUS); yy <= Math.min(height - 1, y + EDGE_RADIUS); yy++) {
+      const left = Math.max(0, x - radius);
+      const right = Math.min(width - 1, x + radius);
+      for (let yy = Math.max(0, y - radius); yy <= Math.min(height - 1, y + radius); yy++) {
         result.fill(1, yy * width + left, yy * width + right + 1);
       }
     }
@@ -178,8 +178,107 @@ export function compositeMatteEdge(
   }
 }
 
+const EDGE_DIRECTIONS = [[1, 0], [0, 1], [1, 1], [1, -1]] as const;
+
+/** Finds an endpoint beyond the uncertain strip using consecutive core samples on the same ray. */
+function backdropEndpoint(
+  crop: RgbCrop, alpha: Uint8Array, x: number, y: number, dx: number, dy: number,
+  foreground: boolean, distance: number, depth: number,
+): number {
+  let run = 0;
+  for (let step = 1; step <= distance; step++) {
+    const xx = x + dx * step, yy = y + dy * step;
+    if (xx < 0 || xx >= crop.width || yy < 0 || yy >= crop.height) break;
+    const i = yy * crop.width + xx;
+    const solid = foreground ? alpha[i]! <= 5 : alpha[i]! >= 250;
+    run = solid && crop.data[i * 4 + 3] === 255 ? run + 1 : 0;
+    if (run >= depth) return i * 4;
+  }
+  return -1;
+}
+
+/** Replaces a backdrop by solving coverage and straight foreground once on the current photo grid. */
+export function renderSilhouetteCutout(
+  crop: RgbCrop, alpha: Uint8Array, band: Uint8Array, backdrop: Rgb | null, softness: number, pixelsPerMattePixel: number,
+): { patch: RgbCrop; writes: Uint8Array } {
+  const { width, height, data } = crop;
+  const out = data.slice();
+  const writes = new Uint8Array(alpha.length);
+  const target = backdrop?.map(value => SRGB8_TO_LINEAR[value]!) ?? [0, 0, 0];
+  // Bilinear projection spreads the uncertain strip over several native pixels. The atlas band
+  // still limits where the fit can change the silhouette outside the original edit matte.
+  const scale = Math.max(1, Math.min(12, pixelsPerMattePixel));
+  const contour = markContour(alpha, width, height, Math.ceil(2 * scale));
+  const distance = Math.ceil(5 * scale);
+  const depth = Math.max(2, Math.ceil(scale));
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x, p = i * 4;
+      const prior = 1 - alpha[i]! / 255;
+      if (prior === 1 && !band[i]) continue;
+      const originalAlpha = data[p + 3]! / 255;
+      const r = SRGB8_TO_LINEAR[data[p]!]!, g = SRGB8_TO_LINEAR[data[p + 1]!]!, b = SRGB8_TO_LINEAR[data[p + 2]!]!;
+      let coverage = Math.min(prior, originalAlpha);
+      let front = -1, back = -1;
+      if (contour[i] && originalAlpha === 1) {
+        let best = Infinity;
+        for (const [ux, uy] of EDGE_DIRECTIONS) {
+          for (let sign = -1; sign <= 1; sign += 2) {
+            const dx = ux * sign, dy = uy * sign;
+            const f = backdropEndpoint(crop, alpha, x, y, dx, dy, true, distance, depth);
+            if (f < 0) continue;
+            const s = backdropEndpoint(crop, alpha, x, y, -dx, -dy, false, distance, depth);
+            if (s < 0) continue;
+            const br = SRGB8_TO_LINEAR[data[s]!]!, bg = SRGB8_TO_LINEAR[data[s + 1]!]!, bb = SRGB8_TO_LINEAR[data[s + 2]!]!;
+            const dr = SRGB8_TO_LINEAR[data[f]!]! - br, dg = SRGB8_TO_LINEAR[data[f + 1]!]! - bg, db = SRGB8_TO_LINEAR[data[f + 2]!]! - bb;
+            const contrast = dr ** 2 + dg ** 2 + db ** 2;
+            if (contrast < MIN_SEPARATION_SQUARED) continue;
+            const fit = ((r - br) * dr + (g - bg) * dg + (b - bb) * db) / contrast;
+            if (fit < -0.08 || fit > 1.08) continue;
+            const a = Math.max(0, Math.min(1, fit));
+            const error = (r - br - a * dr) ** 2 + (g - bg - a * dg) ** 2 + (b - bb - a * db) ** 2;
+            if (error > Math.min(0.003, contrast * 0.035)) continue;
+            // A neutral cast shadow can fit the same colour line on an otherwise solid background.
+            // Do not import it from an area already classified as pure backdrop.
+            if (prior === 0 && a > 0.02 && dr + dg + db < 0
+              && (dr * bg - dg * br) ** 2 + (dr * bb - db * br) ** 2 + (dg * bb - db * bg) ** 2
+                <= (br ** 2 + bg ** 2 + bb ** 2) * contrast * 0.015) continue;
+            const span = Math.abs((f / 4) % width - (s / 4) % width) + Math.abs(Math.floor(f / 4 / width) - Math.floor(s / 4 / width));
+            const score = error + 0.0005 * (a - prior) ** 2 + 0.0001 * span / distance;
+            if (score >= best) continue;
+            best = score;
+            coverage = a < 0.015 ? 0 : a > 0.985 ? 1 : a;
+            front = f;
+            back = s;
+          }
+        }
+      }
+      if (coverage === 1 && originalAlpha === 1) continue;
+      const shaped = coverage === 0 || coverage === 1 || softness === 1 ? coverage
+        : softness === 0 ? Number(coverage >= 0.5) : Math.max(0, Math.min(1, 0.5 + (coverage - 0.5) / softness));
+      const finalAlpha = Math.min(shaped, originalAlpha);
+      writes[i] = 255;
+      out[p + 3] = backdrop ? 255 : Math.round(finalAlpha * 255);
+      for (let c = 0; c < 3; c++) {
+        const observed = SRGB8_TO_LINEAR[data[p + c]!]!;
+        let straight = observed;
+        if (front >= 0 && coverage > 0 && coverage < 1) {
+          const f = SRGB8_TO_LINEAR[data[front + c]!]!, s = SRGB8_TO_LINEAR[data[back + c]!]!;
+          // Solve I = aF + (1-a)B with a foreground prior at low coverage to limit noise amplification.
+          const residual = observed - coverage * f - (1 - coverage) * s;
+          straight = Math.max(0, Math.min(1, f + coverage * residual / (coverage ** 2 + 0.01 * (1 - coverage) ** 2)));
+        }
+        out[p + c] = !finalAlpha ? (backdrop?.[c] ?? 0)
+          : encodeLinear(backdrop ? finalAlpha * straight + (1 - finalAlpha) * target[c]! : straight);
+      }
+    }
+  }
+  return { patch: { ...crop, data: out }, writes };
+}
+
 export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
   if (replay.kind === 'background') return { ...replay, source: structuredClone(replay.source) };
+  if (replay.kind === 'silhouette') return { ...replay, matte: { alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() } };
   return {
     ...replay,
     matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },
