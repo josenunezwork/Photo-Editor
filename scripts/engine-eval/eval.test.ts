@@ -374,6 +374,12 @@ describe('parseEvalTaskFile', () => {
     }
   });
 
+  it.each(['background', 'framing'])('accepts a custom %s task', async category => {
+    const committed = await loadEvalTasks(resolve(process.cwd(), 'scripts/engine-eval/tasks.json'));
+    const parsed = parseEvalTaskFile({ ...committed, tasks: [{ ...committed.tasks[0], category }] });
+    expect(parsed.tasks[0]?.category).toBe(category);
+  });
+
   it('rejects duplicate ids, invalid rubrics, retired glass category, and malformed boxes', () => {
     const validTask = {
       id: 'T1',

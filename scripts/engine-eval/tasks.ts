@@ -8,6 +8,8 @@ import { ADDITIONAL_EVAL_TASKS, evalTaskSet, evalTaskSplit, HOLDOUT_FIXTURE_PREF
 import { EVAL_TASK_SETS, type EvalApprovedArea, type EvalBox, type EvalCropBox, type EvalRubricCheck, type EvalSplitSelection, type EvalTaskDefinition, type EvalTaskFile, type EvalTaskSet } from './types';
 
 const VALID_CATEGORIES = new Set<EvalTaskDefinition['category']>([
+  'background',
+  'framing',
   'composite',
   'overlay-text',
   'old-badge',
