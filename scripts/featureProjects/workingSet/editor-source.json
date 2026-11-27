@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "02ec4c9a56b52633c4a6c19aa1b75cee8343d8c0",
-  "editorRevision": "02ec4c9a56b52633c4a6c19aa1b75cee8343d8c0",
+  "qualifiedBase": "e40cd16d91e9e913da04da5951125cd00baa7af4",
+  "editorRevision": "e40cd16d91e9e913da04da5951125cd00baa7af4",
   "files": [
     {
       "path": "index.html",
@@ -2841,8 +2841,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramTask.ts",
-      "sha256": "5d6fc4f9f1eab18c208ad03cabaf755a08157a2230a72fd0047acbfac29535b4",
-      "bytes": 95252
+      "sha256": "244a9c30ec378073941197b7a50ca075a4d0f889850fb8397efea22ae70c3d68",
+      "bytes": 95530
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts",
@@ -5406,8 +5406,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/framing.ts",
-      "sha256": "9123bced33145963740f8079e7231a002eea324d334b74cd5cc3c10178894b0a",
-      "bytes": 7448
+      "sha256": "e32781ffd25fb75b768f0d19501c9186ee57e80e181158b857905b35a3ff2cc4",
+      "bytes": 8015
     },
     {
       "path": "src/lib/automation/generalImage/framingRaster.ts",
@@ -5511,8 +5511,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
-      "sha256": "a27bebc2975e944ec81319006cc1307010937009dbde335bb5826ca09748a958",
-      "bytes": 42800
+      "sha256": "90ef7a9a507f0063746577ab4770da54ef91e341681f5377695b2c2e1c0f0c70",
+      "bytes": 40738
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramSteering.ts",
@@ -5581,8 +5581,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/measuredVerification.ts",
-      "sha256": "b8629fe07d3d972ce1e72d47d2c68052f4469d82f1472d29662550f4b4ec5b9e",
-      "bytes": 68316
+      "sha256": "08c7bc1eb9aafbd08f93ec28c600e27d3f0581d417e33d6dc1350f0c68cfc637",
+      "bytes": 68703
     },
     {
       "path": "src/lib/automation/generalImage/methodAuthoringLimits.ts",
