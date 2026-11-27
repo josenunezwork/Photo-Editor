@@ -83,11 +83,15 @@ describe('catalogueLayerRunner', () => {
       .toThrow('Subject matte dimensions do not match the source.');
   });
   it('keeps a role-bound cutout on the ordinary raster path when the subject touches a border', async () => {
-    const source = makeProductRaster({ width: 48, height: 48, box: { x: 14, y: 8, w: 22, h: 40 } });
+    const source = makeProductRaster({ width: 48, height: 48, bg: [240, 240, 240], box: { x: 14, y: 8, w: 22, h: 40 } });
     const mask = new Uint8Array(48 * 48);
     for (let y = 8; y < 48; y++) {
       mask.fill(255, y * 48 + 13, y * 48 + 36);
       source.data.set([240, 240, 240, 255], (y * 48 + 13) * 4);
+    }
+    for (let y = 40; y < 48; y++) {
+      mask.fill(255, y * 48, (y + 1) * 48);
+      for (let x = 0; x < 48; x++) source.data.set([60, 105, 165, 255], (y * 48 + x) * 4);
     }
     const base = buildCatalogueFramingRoleProgram({
       name: 'White backdrop', width: 48, height: 48, margin: 0.08, removeCornerMarks: false,
@@ -102,6 +106,7 @@ describe('catalogueLayerRunner', () => {
       }] },
     });
     const lip = (20 * 48 + 13) * 4;
+    expect(row.raster.data.slice(0, 4)).toEqual(Uint8Array.of(255, 255, 255, 255));
     expect(row.raster.data.slice(lip, lip + 4)).toEqual(Uint8Array.of(240, 240, 240, 255));
     expect(row.measurement.outsideMatteMaxDelta).toBe(0);
     expect(row.verdict.doubts.every(doubt => doubt.layerId !== 'matte-guard')).toBe(true);
