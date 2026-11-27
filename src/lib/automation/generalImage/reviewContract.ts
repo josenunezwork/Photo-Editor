@@ -1,5 +1,6 @@
 import { PRODUCT_REVIEW_COPY } from './productReviewCopy';
-import { productReviewDoubts, type ProductReviewFact } from './productReviewMeasurements';
+import type { ProductReviewFact } from './productReviewMeasurements';
+import { comparableProductFacts } from './productReviewRanking';
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
@@ -239,7 +240,6 @@ export function buildReviewPromptPayload(
   const cropLines = attached.map(crop =>
     `- ${crop.id} (layer=${crop.layerId}, reason=${crop.reason}, box=${crop.normRect.left},${crop.normRect.top},${crop.normRect.right},${crop.normRect.bottom})`,
   );
-  const facts = overview.productFacts ?? [];
   const instructions = [
     'Single-turn visual review (no inspection calls). Be strict on real introduced or missed defects at 1:1, and disciplined against false alarms on clean edits.',
     armGuidance,
@@ -254,7 +254,6 @@ export function buildReviewPromptPayload(
     'Set about="where" for mask/boundary/halo/spill/placement faults, "what" for ghost/texture/speckle/blur/blending faults, or "intent" for wrong target/colour/direction or missed clauses.',
     ...(intentLines.length > 0 ? ['Layer intent:', ...intentLines] : []),
     ...(checkLines.length > 0 ? ['Open checks:', ...checkLines] : []),
-    ...(facts.length > 0 ? [PRODUCT_REVIEW_COPY.reviewer, ...productFactLines(facts)] : []),
     ...(cropLines.length > 0 ? ['Attached native crops:', ...cropLines] : []),
   ].join('\n');
 
@@ -863,7 +862,6 @@ export function synthesizeVerdict(input: Readonly<{
   cannotMeet?: boolean;
   calibration?: PrimitiveCalibrationTable;
   binaryFallback?: boolean;
-  hasMeasuredProductConcern?: boolean;
 }>): Verdict {
   const allDoubts = Object.freeze([...input.measuredDoubts, ...input.reviewDoubts]);
   if (input.cannotMeet) {
@@ -874,12 +872,18 @@ export function synthesizeVerdict(input: Readonly<{
   if (useBinary) {
     const hasGating = allDoubts.some(doubt => doubt.gating);
     return Object.freeze({
-      state: hasGating ? 'partial' : input.hasMeasuredProductConcern ? 'look' : 'clean',
+      state: hasGating ? 'partial' : 'clean',
       doubts: allDoubts,
     });
   }
   const state: VerdictState = allDoubts.length === 0 ? 'clean' : 'look';
   return Object.freeze({ state, doubts: allDoubts });
+}
+
+export function withProductReviewConcerns(verdict: Verdict, facts: readonly ProductReviewFact[]): Verdict {
+  // Only verdict doubts participate in delivery, repair, and reuse. Keep these notes out of that path.
+  const notes = new Set(facts.filter(fact => fact.concern).map(fact => fact.note));
+  return notes.size ? Object.freeze({ ...verdict, productConcerns: Object.freeze([...notes]) }) : verdict;
 }
 
 /** Maps the internal three-state `Verdict` to the unchanged external Ready / CLI exit-code contract (D3). */
@@ -915,9 +919,7 @@ export async function reviewDraft(
   transport: ReviewModelTransport,
   options: ReviewDraftOptions = {},
 ): Promise<Verdict> {
-  const productDoubts = productReviewDoubts(overview.productFacts ?? []);
-  const measuredDoubts = [...(options.measuredDoubts ?? []), ...productDoubts];
-  const hasMeasuredProductConcern = productDoubts.length > 0;
+  const measuredDoubts = options.measuredDoubts ?? [];
   const layerKinds = options.layerKinds ?? {};
   const calibration = options.calibration ?? EMPTY_PRIMITIVE_CALIBRATION;
   const payload = buildReviewPromptPayload(overview, crops, intent, {
@@ -952,7 +954,6 @@ export async function reviewDraft(
       cannotMeet: options.cannotMeet,
       calibration,
       binaryFallback: options.binaryFallback,
-      hasMeasuredProductConcern,
     });
   }
 
@@ -972,7 +973,6 @@ export async function reviewDraft(
       cannotMeet: options.cannotMeet,
       calibration,
       binaryFallback: options.binaryFallback,
-      hasMeasuredProductConcern,
     });
   }
 
@@ -987,7 +987,6 @@ export async function reviewDraft(
     cannotMeet: options.cannotMeet,
     calibration,
     binaryFallback: options.binaryFallback,
-    hasMeasuredProductConcern,
   });
 }
 
@@ -1292,14 +1291,14 @@ export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
   });
 }
 
-/** Builds the single-call reviewer payload and strict JSON schema to rank 2–4 candidates on one contact sheet. */
 function productFactLines(facts: readonly ProductReviewFact[]): string[] {
-  return [...facts.filter(fact => fact.concern), ...facts.filter(fact => !fact.concern)]
-    .slice(0, 16).map(fact => `- [${fact.layerId} / ${fact.primitive}]${fact.concern ? ' Check:' : ''} ${fact.note}`);
+  return facts.map(fact => `- [${fact.layerId} / ${fact.measurement}]${fact.concern ? ' Check:' : ''} ${fact.note}`);
 }
 
+/** Builds the single-call reviewer payload and strict JSON schema to rank 2–4 candidates on one contact sheet. */
 export function buildCandidateRankPromptPayload(input: CandidateRankInput): CandidateRankPromptPayload {
-  const candidateLines = input.candidates.flatMap(c => [
+  const candidates = comparableProductFacts(input.candidates);
+  const candidateLines = candidates.flatMap(c => [
     `- ${c.label} (${c.sourceKind}, measured=${c.measuredScore.toFixed(3)}): ${c.summary}`,
     ...productFactLines(c.productFacts ?? []).map(line => `  ${c.label} ${line}`),
   ]);
@@ -1309,7 +1308,7 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput): Cand
     `Layer [${input.layerId}] intent: ${input.intent}`,
     `Crop region (0..10000): ${input.cropNormRect.left},${input.cropNormRect.top},${input.cropNormRect.right},${input.cropNormRect.bottom}`,
     'Measured $0 candidate summaries:',
-    ...(input.candidates.some(candidate => candidate.productFacts?.length) ? [PRODUCT_REVIEW_COPY.ranker] : []),
+    ...(candidates.some(candidate => candidate.productFacts?.length) ? [PRODUCT_REVIEW_COPY.ranker] : []),
     ...candidateLines,
     'Return winner (best tile letter), ranking (best to worst), a short reason, and defectBox (0..10000) if even the winner still has a localized flaw.',
   ].join('\n');
@@ -1319,9 +1318,9 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput): Cand
     layerId: input.layerId,
     intent: input.intent,
     cropNormRect: input.cropNormRect,
-    candidates: Object.freeze([...input.candidates]),
+    candidates: Object.freeze([...candidates]),
     previewCount: 1 as const,
-    schema: candidateRankResponseSchema(input.candidates.map(candidate => candidate.label)),
+    schema: candidateRankResponseSchema(candidates.map(candidate => candidate.label)),
   });
 }
 

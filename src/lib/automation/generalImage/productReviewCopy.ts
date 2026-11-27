@@ -1,8 +1,7 @@
 const signed = (value: number) => value > 0 ? `+${value}` : String(value);
 
 export const PRODUCT_REVIEW_COPY = {
-  reviewer: 'Device measurements below describe the sampled regions. Inspect any flagged changes in the images. Treat the measurements as advisory and mention concrete defects rather than calling a flagged draft clean.',
-  ranker: 'Use the device measurements to compare candidates. An omitted measurement means there was insufficient evidence to compare that region.',
+  ranker: 'Use the device measurements alongside the contact sheet. Each listed measurement is available for every candidate.',
   geometry: (width: number, height: number, x: number, y: number) =>
     `Product silhouette change: ${signed(width)}% width, ${signed(height)}% height, centre ${signed(x)} px horizontally and ${signed(y)} px vertically.`,
   landmarks: (moved: number, resized: number, matched: number, displacement: number, width: number, height: number) =>

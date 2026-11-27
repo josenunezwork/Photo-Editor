@@ -41,7 +41,9 @@ function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | 
   }
   switch (verdict?.state) {
     case 'clean':
-      return { label: COPY.verdictClean, tone: 'text-success', Icon: CheckCircle2, state: 'clean' };
+      return verdict.productConcerns?.length
+        ? { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'clean' }
+        : { label: COPY.verdictClean, tone: 'text-success', Icon: CheckCircle2, state: 'clean' };
     case 'look':
       return { label: COPY.verdictLook, tone: 'text-warn', Icon: AlertTriangle, state: 'look' };
     case 'partial':
@@ -90,7 +92,8 @@ export function GeneralImageLayerProgramPanel({
   onSteer,
   steeringDisabled,
 }: GeneralImageLayerProgramPanelProps) {
-  if (!program || (program.intent.length === 0 && (!verdict || verdict.doubts.length === 0))) return null;
+  const productConcerns = verdict?.productConcerns ?? [];
+  if (!program || (program.intent.length === 0 && !verdict?.doubts.length && productConcerns.length === 0)) return null;
 
   const steerableControls = onSteer && hasDraft ? listSteerableControls(program) : [];
   const doubts = verdict?.doubts ?? [];
@@ -142,6 +145,12 @@ export function GeneralImageLayerProgramPanel({
               </li>
             );
           })}
+        </ul>
+      ) : null}
+
+      {productConcerns.length > 0 ? (
+        <ul className="grid gap-1.5 border-t border-border pt-2 text-[12px] leading-4 text-primary">
+          {productConcerns.map(note => <li key={note} className="break-words">{note}</li>)}
         </ul>
       ) : null}
 

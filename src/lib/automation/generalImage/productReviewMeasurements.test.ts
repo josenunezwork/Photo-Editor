@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Raster, Rgb } from './layerProgramTypes';
 import { measureProductReview, type ProductReviewRegion } from './productReviewMeasurements';
 import { PRODUCT_REVIEW_COPY } from './productReviewCopy';
-import { buildCandidateRankPromptPayload, reviewDraft, verdictToExternalOutcome } from './reviewContract';
+import { CALIBRATED_PRIMITIVE_CALIBRATION, reviewDraft, verdictToExternalOutcome, withProductReviewConcerns } from './reviewContract';
 
 const width = 112, height = 96;
 const paint: Rgb = [144, 102, 58];
@@ -104,22 +104,22 @@ describe('product review measurements', () => {
     expect(fact).toMatchObject({ concern: true, note: PRODUCT_REVIEW_COPY.landmarks(1, 0, 1, 7, 0, 0) });
   });
 
-  it('passes device facts to the reviewer and ranker while keeping a visually clean reply advisory', async () => {
-    const { before, clean, region } = fixture();
-    const overview = { before, after: before, maxEdge: 112, productFacts: measureProductReview(before, before, 'paint', region) };
-    const measured = overview.productFacts.find(fact => fact.concern)!;
-    const review = await reviewDraft(overview, [], [{ layerId: 'paint', id: 'change', say: 'Recolour the body.' }], async payload => {
-      expect(payload.instructions).toContain(measured.note);
-      return { findings: [] };
-    }, { binaryFallback: true });
-    expect(verdictToExternalOutcome(review).phase).toBe('keepable-with-doubts');
-    expect(review.doubts).toContainEqual(expect.objectContaining({ gating: false, from: 'measured', note: measured.note }));
-    const rank = buildCandidateRankPromptPayload({
-      layerId: 'paint', intent: 'Recolour the body.', contactSheet: clean, cropNormRect: {
-        left: 0, top: 0, right: 10000, bottom: 10000,
-      },
-      candidates: [{ label: 'A', candidateId: 'a', sourceKind: 'recolour', measuredScore: 1, summary: '', productFacts: overview.productFacts }],
-    });
-    expect(rank.instructions).toContain(measured.note);
+  it.each([false, true])('leaves a clean critique and D3 outcome intact (binary fallback: %s)', async binaryFallback => {
+    const { before, region } = fixture();
+    const productFacts = measureProductReview(before, before, 'paint', region);
+    const measured = productFacts.find(fact => fact.concern)!;
+    const overview = { before, after: before, maxEdge: 112, productFacts };
+    const review = await reviewDraft(
+      overview, [],
+      [{ layerId: 'paint', id: 'change', say: 'Recolour the body.' }],
+      async payload => payload.instructions.includes(measured.note)
+        ? { findings: [{ layerId: 'paint', primitive: 'protected-detail', result: 'fail', about: 'what', box: null, note: measured.note }] }
+        : { findings: [] },
+      { binaryFallback, calibration: CALIBRATED_PRIMITIVE_CALIBRATION, layerKinds: { paint: 'patch-op' } },
+    );
+    const display = withProductReviewConcerns(review, productFacts);
+    expect(verdictToExternalOutcome(display)).toEqual({ phase: 'ready', exitCode: 0 });
+    expect(display.doubts).toEqual([]);
+    expect(display.productConcerns).toContain(measured.note);
   });
 });

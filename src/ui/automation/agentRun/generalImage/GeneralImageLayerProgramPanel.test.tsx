@@ -71,6 +71,16 @@ describe('GeneralImageLayerProgramPanel', () => {
     expect(onRepair).toHaveBeenCalledWith(doubt);
   });
 
+  it('displays a device concern on an accepted draft as text without a repair action', () => {
+    const note = 'Measured a change in hardware tint.';
+    const verdict = { state: 'clean', doubts: [], productConcerns: [note] } as const;
+    render(<GeneralImageLayerProgramPanel program={sampleProgram} verdict={verdict} onRepairDoubt={vi.fn()} />);
+
+    expect(screen.getByText(COPY.verdictLook)).toBeTruthy();
+    expect(screen.getByText(note)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('renders zero-token steering controls and dispatches ProgramSteerEdit on slider changes', () => {
     const adjustProgram: LayerProgram = {
       ...sampleProgram,

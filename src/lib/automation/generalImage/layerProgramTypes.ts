@@ -225,6 +225,8 @@ export interface ReviewGroundingPick {
 export interface Verdict {
   readonly state: VerdictState;
   readonly doubts: readonly Doubt[];
+  /** On-device observations for display alongside the verdict. */
+  readonly productConcerns?: readonly string[];
   readonly groundingPicks?: readonly ReviewGroundingPick[];
 }
 
@@ -385,7 +387,6 @@ export interface CropPair {
 
 /** Whole-frame overview pair sent to the reviewer alongside `rankCrops` native pairs. */
 export interface ReviewOverview {
-  readonly productFacts?: readonly import('./productReviewMeasurements').ProductReviewFact[];
   readonly before: Raster;
   readonly after: Raster;
   readonly maxEdge: number;
@@ -535,7 +536,7 @@ export type CandidateLabel = 'A' | 'B' | 'C' | 'D';
 
 /** Summary of one rendered candidate passed to a single-call contact-sheet ranker. */
 export interface CandidateRankSummary {
-  readonly productFacts?: ReviewOverview['productFacts'];
+  readonly productFacts?: readonly import('./productReviewMeasurements').ProductReviewFact[];
   readonly label: CandidateLabel;
   readonly candidateId: string;
   readonly sourceKind: string;

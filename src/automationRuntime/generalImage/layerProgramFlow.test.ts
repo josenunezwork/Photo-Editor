@@ -13,6 +13,8 @@ import type {
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
+import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
+import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
 import { ModelAdmissionError } from './generalImageModelTurns';
 import { computeRasterMeanAbsError, runLayerProgramFlow } from './layerProgramFlow';
 
@@ -83,6 +85,49 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each([true, false])('keeps a remembered draft accepted despite a device concern (sharePreviews: %s)', async sharePreviews => {
+    const badge = makeBoxMask(64, 64, 46, 46, 60, 60);
+    const atlas = makeAtlas(64, 64, { badge }, { 2: badge });
+    const openProgram: LayerProgram = {
+      programId: 'remembered-review', sourceSha256: 'f'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'i-1', say: 'Remove badge.', layerId: 'l-badge' }],
+      queries: [], pre: [{ id: 'l-badge', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      reframe: null, post: [], attempts: [],
+    };
+    const region = vi.spyOn(productRegion, 'resolveProductReviewRegion').mockReturnValue({
+      product: badge, compareSilhouette: false, landmarks: [], paint: null, hardware: null, target: null, floor: null, groundedPeers: [],
+    });
+    const fact = {
+      measurement: 'hardware', layerId: 'l-badge', primitive: 'protected-detail', about: 'what', box: null,
+      concern: true, note: 'Measured hardware tint.',
+    } as const;
+    const measure = vi.spyOn(productMeasurements, 'measureProductReview').mockReturnValue([fact]);
+    const onOpenProgramSucceeded = vi.fn();
+    const onOpenProgramFallback = vi.fn();
+    const propose = vi.fn(async () => { throw new Error('The remembered draft should need no model plan or repair.'); });
+    try {
+      const outcome = await runLayerProgramFlow({
+        programId: openProgram.programId, sourceSha256: openProgram.sourceSha256, openProgram,
+        workingSource: paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40),
+        scene: baseScene, atlas, pace: 'until-accepted', sharePreviews, imageServicesAllowed: true,
+        steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+        resolveMatte, runSource, groundQuery: okGroundQuery, review: async () => ({ state: 'clean', doubts: [] }),
+        propose, onOpenProgramSucceeded, onOpenProgramFallback,
+      });
+      expect(measure).toHaveBeenCalled();
+      expect(outcome).toMatchObject({
+        status: 'completed', externalPhase: 'ready', exitCode: 0, repairSteps: 0,
+        verdict: { state: 'clean', doubts: [], productConcerns: [fact.note] },
+      });
+      expect(propose).not.toHaveBeenCalled();
+      expect(onOpenProgramSucceeded).toHaveBeenCalledOnce();
+      expect(onOpenProgramFallback).not.toHaveBeenCalled();
+    } finally {
+      measure.mockRestore();
+      region.mockRestore();
+    }
+  });
+
   it.each([true, false])('recovers a refused removal Source and keeps independent edits (fill available: %s)', async fillAvailable => {
     const source = paintBox(makeSolidRaster(64, 64, 210, 210, 210), 40, 40, 54, 54, 230, 20, 25);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 40, 40, 54, 54) }, {

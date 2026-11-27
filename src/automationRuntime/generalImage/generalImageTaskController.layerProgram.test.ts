@@ -1,7 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
+import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -92,7 +95,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     }
   });
 
-  it('runs Plan -> Ground -> Render -> Keepable on arrival -> Review -> Keep and supports 0-token parametric follow-up', async () => {
+  it.each([false, true])('keeps the same delivery and supports 0-token steering (device concern: %s)', async withConcern => {
     const source = makeSourceAsset(64, 64);
     const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
       status: 'published',
@@ -163,6 +166,20 @@ describe('generalImageTaskController LayerProgram integration', () => {
         review: async () => ({ state: 'clean', doubts: [] }),
       },
     });
+    onTestFinished(() => controller.dispose());
+    const note = 'Measured hardware tint.';
+    if (withConcern) {
+      const region = vi.spyOn(productRegion, 'resolveProductReviewRegion').mockImplementation((layer, _atlas, _before, matte) =>
+        layer.id === 'l-badge' ? {
+          product: null, compareSilhouette: false, landmarks: [], paint: matte,
+          hardware: null, target: [0, 0, 0], floor: null, groundedPeers: [],
+        } : null);
+      const measure = vi.spyOn(productMeasurements, 'measureProductReview').mockReturnValue([{
+        measurement: 'hardware', layerId: 'l-badge', primitive: 'protected-detail', about: 'what', box: null,
+        concern: true, note,
+      }]);
+      onTestFinished(() => { region.mockRestore(); measure.mockRestore(); });
+    }
 
     await controller.start({
       goal: 'Remove the corner badge and brighten the product.',
@@ -175,9 +192,9 @@ describe('generalImageTaskController LayerProgram integration', () => {
     });
 
     const snap = controller.getSnapshot();
-    expect(snap.phase).toBe('ready');
+    expect.soft(snap).toMatchObject({ phase: 'ready', terminalReason: 'accepted', delivery: { basis: 'accepted' }, unmet: [] });
     expect(snap.layerProgram?.pre).toHaveLength(2);
-    expect(snap.layerProgramVerdict?.state).toBe('clean');
+    expect.soft(snap.layerProgramVerdict?.state).toBe('clean');
     expect(propose).toHaveBeenCalledTimes(1);
     // Nothing published to canvas before Keep!
     expect(publish).not.toHaveBeenCalled();
@@ -185,7 +202,11 @@ describe('generalImageTaskController LayerProgram integration', () => {
     // Parametric follow-up ("make it a bit brighter") executes at 0 additional model calls and bumps steerEpoch!
     await controller.correct('make it a bit brighter');
     const steered = controller.getSnapshot();
-    expect(steered.phase).toBe('ready');
+    expect.soft(steered).toMatchObject({
+      phase: 'ready', terminalReason: 'accepted', delivery: { basis: 'accepted' }, unmet: [],
+      summary: withConcern ? COPY.verdictLook : COPY.verdictClean,
+    });
+    expect.soft(steered.layerProgramVerdict?.doubts).toEqual([]);
     expect(steered.steerEpoch).toBe(1);
     expect(propose).toHaveBeenCalledTimes(1);
 
@@ -194,7 +215,6 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(pub.status).toBe('published');
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publish.mock.calls[0]?.[0].frameKeep?.operationRaster?.adjustments).toHaveLength(1);
-    controller.dispose();
   });
 
   it('pauses on ambiguous grounding without photo sharing and resumes cleanly when the person answers with a pick', async () => {

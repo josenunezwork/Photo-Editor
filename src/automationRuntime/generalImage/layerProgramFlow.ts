@@ -1,4 +1,3 @@
-import { productReviewDoubts } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
@@ -101,6 +100,7 @@ import {
   shouldSkipReview,
   synthesizeVerdict,
   verdictToExternalOutcome,
+  withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
 import type { Size } from '@/lib/marketplace/types';
 import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
@@ -398,6 +398,7 @@ function resolveVerificationMattes(
 
 export function measureLayerProgramExecution(input: Readonly<{
   program: LayerProgram;
+  goal?: string;
   execution: LayerProgramExecutionResult;
   workingSource: Raster;
   scene: LayerProgramWireScene;
@@ -432,7 +433,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     postUserPermissionMask: postPermission,
     requestedOutputSize: postFrame?.requestedSize ?? null,
     resolveProductReview: (layer, before, matte, post) =>
-      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent),
+      resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal),
     personMask,
     postPersonMask: postFrame && postSize && personMask
       ? warpGeneralImageFrameMaskOnto(personMask, postFrame.transform, atlas.workingSize, postSize)
@@ -1147,6 +1148,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   const competed = await runLayerCompetition({
                     layer,
                     intent: layerIntent,
+                    intents: activeProgram.intent,
+                    goal: input.goal,
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
@@ -1439,6 +1442,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
         const { measured, mattes, postMattes } = measureLayerProgramExecution({
           program: activeProgram,
+          goal: input.goal,
           execution,
           workingSource,
           scene,
@@ -1480,16 +1484,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const derivedLayerChecks = [...activeProgram.pre, ...activeProgram.post].flatMap(layer => deriveChecksFn(layer));
         const openChecks = derivedLayerChecks.length > 0 || activeProgram.reframe !== null ? measured.openChecks : [];
 
-        const productDoubts = productReviewDoubts(measured.productFacts);
-        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([
-          ...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts, ...productDoubts,
-        ]);
+        const initialMeasuredDoubts: readonly Doubt[] = Object.freeze([...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts]);
         // ── Keepable on arrival (§1.6 / ADR 0107) ──
         // Stage the draft as keepable immediately after $0 checks pass; review runs behind it fenced by steerEpoch.
         if (!measured.fastFailed && isLive()) {
           const measuredVerdict = synthesizeVerdict({ measuredDoubts: initialMeasuredDoubts, reviewDoubts: [], cannotMeet: true });
           await onDraftArrived?.(Object.freeze({
-            program: activeProgram, execution, verdict: measuredVerdict, steerEpoch,
+            program: activeProgram, execution, verdict: withProductReviewConcerns(measuredVerdict, measured.productFacts), steerEpoch,
             measuredChecksPassed: !initialMeasuredDoubts.some(doubt => doubt.gating),
           }));
           if (input.waitBeforeReview && !(await input.waitBeforeReview())) {
@@ -1567,9 +1568,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }
             try {
               reviewVerdict = await review(
-                Object.freeze({
-                  before: workingSource, after: execution.raster, maxEdge: 1024, productFacts: measured.productFacts,
-                }),
+                Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
                 crops,
                 activeProgram.intent,
                 questions.length ? questions : undefined,
@@ -1606,14 +1605,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           }
 
           // Ranking compares variants. The full draft review decides whether a defect remains.
-          const enrichedReviewDoubts = reviewVerdict.doubts
-            .filter(doubt => doubt.from !== 'measured' || !productDoubts.some(productDoubt =>
-              productDoubt.layerId === doubt.layerId && productDoubt.note === doubt.note))
-            .map(doubt => {
-              if (doubt.box !== null) return doubt;
-              const box = competitionDefectBoxes.get(doubt.layerId);
-              return box ? Object.freeze({ ...doubt, box }) : doubt;
-            });
+          const enrichedReviewDoubts = reviewVerdict.doubts.map(doubt => {
+            if (doubt.box !== null) return doubt;
+            const box = competitionDefectBoxes.get(doubt.layerId);
+            return box ? Object.freeze({ ...doubt, box }) : doubt;
+          });
 
           verdict = enrichVerdictWithFixes(
             synthesizeVerdict({
@@ -1625,6 +1621,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           );
         }
 
+        verdict = withProductReviewConcerns(verdict, measured.productFacts);
         if (!measured.fastFailed && grounding.doubts.length && (grounding.skippedLayerIds.length || queryGrounding.skipReframe)) {
           return {
             status: 'cannot-meet', program: activeProgram, execution,

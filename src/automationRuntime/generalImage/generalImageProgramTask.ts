@@ -1,4 +1,3 @@
-import { productReviewDoubts } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
@@ -22,6 +21,7 @@ import {
   programLayerKindMap,
   reviewDraft,
   synthesizeVerdict,
+  withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
 import { deriveProgramChecks } from '@/lib/automation/generalImage/measuredVerification';
 import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layerProgramRepair';
@@ -1389,6 +1389,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const { measured } = measureLayerProgramExecution({
         program: steered,
+        goal: captured.goal,
         execution,
         workingSource: workingRaster,
         scene: activeSession.scene,
@@ -1400,14 +1401,17 @@ export function createGeneralImageProgramTask<RequestToken>(
       const steerCurrent = () =>
         !ports.disposed() && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
       const rawVerdict = synthesizeVerdict({
-        measuredDoubts: [...measured.doubts, ...productReviewDoubts(measured.productFacts)],
+        measuredDoubts: measured.doubts,
         reviewDoubts: priorReviewDoubts,
         cannotMeet: measured.fastFailed || measured.doubts.some(doubt => doubt.gating),
       });
-      const verdict = rawVerdict.state === 'look' || rawVerdict.doubts.length > 0
-        ? attachConcreteFixesToVerdict(rawVerdict, doubt =>
-            describeConcreteFixForDoubt(steered, doubt, { imageServicesAllowed: canUseImageService() }))
-        : rawVerdict;
+      const verdict = withProductReviewConcerns(
+        rawVerdict.state === 'look' || rawVerdict.doubts.length > 0
+          ? attachConcreteFixesToVerdict(rawVerdict, doubt =>
+              describeConcreteFixForDoubt(steered, doubt, { imageServicesAllowed: canUseImageService() }))
+          : rawVerdict,
+        measured.productFacts,
+      );
       if ((measured.measurements.outsideMatte?.violatedPixels ?? 0) > 0
         || (measured.measurements.personProtection?.violatedPixels ?? 0) > 0) {
         // Keep the last safe draft and advance the epoch so an abandoned review cannot publish its result.
@@ -1424,7 +1428,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         });
         return true;
       }
-      const measuredClean = !measured.fastFailed && verdict.state === 'clean';
+      const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
       const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent, verdict);
       if (!candidate) return false;
       checkedProgram = steered;
@@ -1466,7 +1470,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const isClean = verdict.state === 'clean' && verdict.doubts.length === 0;
       const headline = isClean
-        ? LAYER_PROGRAM_COPY.verdictClean
+        ? (verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
         : (verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
       const metIds = isClean ? steered.intent.map(item => item.id) : [];
       const reviewed = ports.updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
@@ -1881,7 +1885,9 @@ export function createGeneralImageProgramTask<RequestToken>(
     ports.lifecycle.running = false;
     ports.endDeadline();
     const isClean = flowOutcome.verdict.state === 'clean';
-    const headline = isClean ? LAYER_PROGRAM_COPY.verdictClean : (flowOutcome.verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+    const headline = isClean
+      ? (flowOutcome.verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
+      : (flowOutcome.verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
     const metIds = isClean ? flowOutcome.program.intent.map(i => i.id) : [];
     const reviewed = ports.updateCandidate(finalCandidate, isClean ? 'accepted' : 'revise', headline, metIds);
     const finalPhase: GeneralImageTaskPhase = isClean ? 'ready' : 'partial';
