@@ -3,157 +3,239 @@ import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/lay
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
-import type { LayerProgram, MatteExpr, PartAtlas, Raster, Rgb, Source } from './layerProgramTypes';
-import { renderSilhouetteCutout } from './matteEdge';
+import type { LayerProgram, MatteExpr, PartAtlas, PixelRect, Raster, Rgb, Source } from './layerProgramTypes';
+import { replayNativeMatteEdge, replayNativeMatteEdgeTiles, SILHOUETTE_CONTOUR_TOLERANCE } from './matteEdge';
 import { runSource } from './sources';
+import { layerSourceVerificationMatte } from './sources/layerSourceComposite';
 
-const foreground: Rgb = [39, 91, 172];
-const oldBackdrop: Rgb = [212, 197, 160];
-const newBackdrop: Rgb = [25, 160, 84];
-const foregroundRef = { part: 'product' } as const;
+const product = { part: 'product' } as const;
+const transparent = { op: 'cutout-background', params: { mode: 'transparent' } } as const;
+const red = { fill: [200, 30, 30] } as const;
+const foreground: Rgb = [30, 60, 120];
+const backdrop: Rgb = [250, 250, 250];
 
-function blend(a: number, backdrop = oldBackdrop): number[] {
-  return foreground.map((value, c) => encodeLinear(a * SRGB8_TO_LINEAR[value]! + (1 - a) * SRGB8_TO_LINEAR[backdrop[c]!]!));
+function blend(a: number, fg = foreground, bg = backdrop): Rgb {
+  const channel = (c: number) => encodeLinear(a * SRGB8_TO_LINEAR[fg[c]!]! + (1 - a) * SRGB8_TO_LINEAR[bg[c]!]!);
+  return [channel(0), channel(1), channel(2)];
 }
 
-function scene(scale: number): Raster {
-  const width = 32 * scale, height = 16 * scale;
-  const data = new Uint8Array(width * height * 4);
+function stripes(width: number, height: number, sample: (x: number, y: number) => readonly [Rgb, number]) {
+  const raster: Raster = { width, height, data: new Uint8Array(width * height * 4) };
+  const mask = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const a = x < 12 * scale ? 0 : x === 12 * scale ? 0.5 : x < 24 * scale ? 1 : 0;
-      data.set([...blend(a), 255], (y * width + x) * 4);
+      const i = y * width + x;
+      const [rgb, edit] = sample(x, y);
+      raster.data.set([...rgb, 255], i * 4);
+      mask[i] = 255 - edit;
     }
   }
-  return { width, height, data };
+  return { raster, mask };
 }
 
-function pixel(raster: Raster, x: number): number[] {
-  return Array.from(raster.data.subarray(x * 4, x * 4 + 4));
+type Photo = ReturnType<typeof stripes>;
+
+function cropMask(mask: Uint8Array, size: Raster, roi?: PixelRect) {
+  if (!roi) return mask;
+  const crop = new Uint8Array(roi.width * roi.height);
+  for (let y = 0; y < roi.height; y++) {
+    const i = (roi.y + y) * size.width + roi.x;
+    crop.set(mask.subarray(i, i + roi.width), y * roi.width);
+  }
+  return crop;
 }
 
-const working = scene(1);
-const native = scene(4);
-const productMask = new Uint8Array(working.width * working.height);
-const hardwareMask = new Uint8Array(productMask.length);
-const rimProtection = new Uint8Array(productMask.length);
-for (let y = 0; y < working.height; y++) {
-  productMask.fill(255, y * working.width + 11, y * working.width + 24);
-  productMask[y * working.width + 10] = 20;
-  hardwareMask[y * working.width + 17] = 255;
-  rimProtection[y * working.width + 11] = 255;
+function pixel(raster: Raster, x: number, y = 4) {
+  const p = (y * raster.width + x) * 4;
+  return Array.from(raster.data.subarray(p, p + 4));
 }
-const atlas: PartAtlas = {
-  workingSize: working, nativeSize: native,
-  getMask: ref => 'part' in ref && ref.part === 'hardware' ? hardwareMask
-    : 'part' in ref && ref.part === 'rim' ? rimProtection : productMask,
-  isReliable: () => true, listParts: () => ['product', 'hardware', 'rim'], listPicks: () => [1],
-};
 
-function render(source: Source, userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Raster }>, protect?: MatteExpr) {
+interface RenderOptions {
+  readonly working: Photo;
+  readonly native?: Photo;
+  readonly source?: Source;
+  readonly where?: MatteExpr;
+  readonly protect?: MatteExpr;
+  readonly nativeHardware?: Uint8Array;
+  readonly edgeParts?: readonly string[];
+  readonly baseline?: boolean;
+  readonly permission?: Uint8Array;
+}
+
+async function render({
+  working, native = working, source = transparent, where = { not: product }, protect, nativeHardware,
+  edgeParts, baseline, permission,
+}: RenderOptions) {
+  const atlas: PartAtlas = {
+    workingSize: working.raster, nativeSize: native.raster,
+    getMask(ref, grid, roi) {
+      const photo = grid === 'working' ? working : native;
+      const hardware = grid === 'working' || !nativeHardware ? new Uint8Array(photo.mask.length) : nativeHardware;
+      return cropMask('part' in ref && ref.part === 'hardware' ? hardware : photo.mask, photo.raster, roi);
+    },
+    isReliable: () => true,
+    listParts: () => ['product', 'backdrop', 'hardware'],
+    listEdgeProtectedParts: () => edgeParts ?? [],
+    listPicks: () => [1],
+  };
   const program: LayerProgram = {
     programId: 'cutout', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
     intent: [], queries: [], attempts: [], reframe: null, post: [],
-    pre: [{ id: 'backdrop', kind: 'patch', where: { not: foregroundRef }, source, detail: 'none', protect }],
+    pre: [{ id: 'background', kind: 'patch', where, protect, source, detail: 'none' }],
   };
-  return executeLayerProgram({ program, atlas, workingSource: working, userPermissionMask, cache: createLayerRenderCache(), target: 'preview',
-    resolveMatte: adaptResolveMatteForRunner(), runSource });
+  const resolve = adaptResolveMatteForRunner();
+  const draft = await executeLayerProgram({
+    program, atlas, workingSource: working.raster, target: 'preview', cache: createLayerRenderCache(),
+    resolveMatte: (...args) => {
+      const matte = resolve(...args);
+      return baseline ? { ...matte, silhouetteProtection: undefined } : matte;
+    },
+    runSource,
+  });
+  const steps = buildLayerProgramOperationRaster(draft, 0).programSteps!;
+  return { preview: draft.raster, kept: renderLayerProgramPublication(native.raster, steps, permission).after, steps };
 }
 
-function expectPixelNear(observed: number[], expected: number[]) {
-  expect(observed).toHaveLength(expected.length);
-  for (const [c, value] of observed.entries()) expect(Math.abs(value - expected[c]!)).toBeLessThanOrEqual(3);
-}
+describe('grounded product cutout', () => {
+  it.each([1, 4])('retains the opaque bright frame even when its colour equals the backdrop (scale %i)', async scale => {
+    const working = stripes(32, 16, x => x < 12 || x >= 24 ? [backdrop, 255] : [x === 12 ? backdrop : foreground, 0]);
+    const native = stripes(32 * scale, 16 * scale, x =>
+      x < 12 * scale || x >= 24 * scale ? [backdrop, 255]
+        : [x < 12 * scale + (scale === 1 ? 1 : 3) ? backdrop : foreground, 0]);
+    const [result, main] = await Promise.all([render({ working, native }), render({ working, native, baseline: true })]);
+    for (let x = 12 * scale; x < 12 * scale + (scale === 1 ? 1 : 3); x++) {
+      const actual = pixel(result.kept, x);
+      expect(actual.slice(0, 3)).toEqual([...backdrop]);
+      expect(actual[3]).toBeGreaterThanOrEqual(219);
+      expect(actual).toEqual(pixel(main.kept, x));
+    }
+  });
 
-describe('grounded silhouette cutout', () => {
   it.each([
-    [{ fill: newBackdrop }, newBackdrop],
-    [{ fill: 'transparent' }, null],
-    [{ op: 'cutout-background', params: { mode: 'transparent' } }, null],
-    [{ op: 'replace-background', params: { targetRgb: newBackdrop } }, newBackdrop],
-  ] satisfies readonly [Source, Rgb | null][])('unmixes %j once before compositing at preview and native size', async (source, backdrop) => {
-    const draft = await render(source);
-    const retained = buildLayerProgramOperationRaster(draft, 4);
-    const replay = retained.programSteps!;
-    expect(renderLayerProgramPublication(working, replay).after.data).toEqual(draft.raster.data);
-    for (const [raster, scale] of [[draft.raster, 1], [renderLayerProgramPublication(native, replay).after, 4]] as const) {
-      expectPixelNear(pixel(raster, 12 * scale), backdrop ? [...blend(0.5, backdrop), 255] : [...foreground, 128]);
-      expect(pixel(raster, 12 * scale - 1)).toEqual(backdrop ? [...backdrop, 255] : [0, 0, 0, 0]);
-      expect(pixel(raster, 18 * scale)).toEqual([...foreground, 255]);
+    ['near-white', [252, 252, 252], [255, 255, 255]],
+    ['near-black', [18, 18, 18], [48, 48, 48]],
+  ] as const)('uses the ordinary render on an inseparable %s edge', async (_name, fg, bg) => {
+    const working = stripes(32, 16, x => [x < 12 || x >= 24 ? bg : fg, x < 11 || x >= 24 ? 255 : 0]);
+    const [result, main] = await Promise.all([render({ working }), render({ working, baseline: true })]);
+    expect(result.kept.data).toEqual(main.kept.data);
+  });
+
+  it('keeps the supplied coverage for the glass rim beside an opaque frame', async () => {
+    const glass = blend(0.3, [180, 220, 235], [245, 245, 245]);
+    const working = stripes(32, 16, x => x < 10 || x > 24 ? [[245, 245, 245], 255]
+      : [x <= 12 ? glass : [35, 40, 45], 0]);
+    const [result, main] = await Promise.all([render({ working }), render({ working, baseline: true })]);
+    for (const x of [10, 11, 12]) {
+      expect(pixel(result.kept, x)).toEqual([...glass, 255]);
+      expect(pixel(result.kept, x)).toEqual(pixel(main.kept, x));
     }
   });
 
-  it('preserves protected pixels and clamps publication even when a native permission arrives after preview', async () => {
-    const source: Source = { fill: newBackdrop };
-    const allowed = new Uint8Array(working.width * working.height);
-    allowed[0] = 255;
-    const bounded = await render(source, { alpha: allowed, size: working });
-    expect(bounded.retainedPatches[0]?.nativeReplay?.kind).not.toBe('silhouette');
-    expect(bounded.raster.data.subarray(4)).toEqual(working.data.subarray(4));
+  it('keeps the ordinary render for a one-pixel wire, a vent slot, a wide blur and a border edge', async () => {
+    const wire = stripes(32, 32, x => x === 16 ? [blend(0.5, [30, 30, 30]), 127] : [backdrop, 255]);
+    const vent = stripes(32, 32, x => x === 16 ? [backdrop, 255] : [foreground, 0]);
+    const blur = stripes(40, 16, x => {
+      const a = Math.max(0, Math.min(1, (x - 9) / 14));
+      return [blend(a), Math.round(255 * (1 - a))];
+    });
+    const border = stripes(32, 16, x => x === 0 ? [backdrop, 255] : x === 1 ? [blend(0.5), 128] : [foreground, 0]);
+    for (const [working, x] of [[wire, 16], [vent, 16], [blur, 16], [border, 1]] as const) {
+      const [result, main] = await Promise.all([render({ working }), render({ working, baseline: true })]);
+      expect(pixel(result.kept, x)).toEqual(pixel(main.kept, x));
+    }
+  });
 
-    const draft = await render(source);
-    const permission = new Uint8Array(native.width * native.height);
+  it('keeps opaque coloured spill opaque', async () => {
+    const green: Rgb = [35, 200, 55], metal: Rgb = [150, 150, 150];
+    const spill = blend(0.7, metal, green);
+    const working = stripes(32, 16, x => x < 12 ? [green, 255] : [x <= 14 ? spill : metal, 0]);
+    const result = await render({ working });
+    for (const x of [12, 13, 14]) expect(pixel(result.kept, x)).toEqual([...spill, 255]);
+  });
+
+  it('recovers supported mixed coverage once and keeps the same-grid draft byte for byte', async () => {
+    const working = stripes(32, 16, x => x < 12 ? [backdrop, x === 11 ? 210 : 255]
+      : x === 12 ? [blend(0.5), 140] : [foreground, 0]);
+    const [result, main] = await Promise.all([render({ working }), render({ working, baseline: true })]);
+    expect(result.kept.data).toEqual(result.preview.data);
+    expect(pixel(result.preview, 11)).toEqual([0, 0, 0, 0]);
+    const edge = pixel(result.preview, 12);
+    expect(edge[3]).toBeCloseTo(128, -1);
+    foreground.forEach((value, c) => expect(Math.abs(edge[c]! - value)).toBeLessThanOrEqual(3));
+    expect(pixel(main.preview, 11)).not.toEqual(pixel(result.preview, 11));
+  });
+
+  it('bounds the native contour against the approved preview on textured product edges', async () => {
+    const working = stripes(32, 16, x => x < 12 ? [backdrop, x === 11 ? 210 : 255]
+      : x === 12 ? [[165, 165, 165], 64] : [[165, 165, 165], 0]);
+    const native = stripes(128, 64, (x, y) => x < 48 ? [backdrop, 255]
+      : [(x + y) % 4 < 2 ? [25, 25, 25] : [242, 242, 242], 0]);
+    const result = await render({ working, native });
+    for (let y = 0; y < native.raster.height; y++) {
+      for (let x = 0; x < native.raster.width; x++) {
+        const wx = Math.floor(x / 4);
+        const approved = pixel(result.preview, wx, Math.floor(y / 4))[3]! >= 128;
+        if (approved === (pixel(result.kept, x, y)[3]! >= 128)) continue;
+        const neighbours = [wx - SILHOUETTE_CONTOUR_TOLERANCE, wx + SILHOUETTE_CONTOUR_TOLERANCE]
+          .filter(column => column >= 0 && column < working.raster.width);
+        expect(neighbours.some(column => (pixel(result.preview, column, Math.floor(y / 4))[3]! >= 128) !== approved)).toBe(true);
+      }
+    }
+    for (let x = 52; x < native.raster.width; x++) expect(pixel(result.kept, x)).toEqual(pixel(native.raster, x));
+  });
+
+  it.each(['explicit', 'independent'])('preserves native-only %s protection, even on a pixel inside the edit matte', async kind => {
+    const working = stripes(32, 16, x => x < 14 ? [backdrop, 255] : [foreground, 0]);
+    const native = stripes(128, 64, x => x < 56 ? [x === 54 || x === 55 ? [248, 248, 248] : backdrop, 255] : [foreground, 0]);
+    const nativeHardware = Uint8Array.from(native.mask, (_value, i) => i % 128 >= 54 && i % 128 <= 55 ? 255 : 0);
+    const result = await render({ working, native, source: red, nativeHardware,
+      ...(kind === 'explicit' ? { protect: { part: 'hardware' } } : { edgeParts: ['hardware'] }),
+    });
+    expect(pixel(result.preview, 13)).toEqual([...red.fill, 255]);
+    expect(pixel(result.kept, 53)).toEqual([...red.fill, 255]);
+    expect(pixel(result.kept, 54)).toEqual([248, 248, 248, 255]);
+    expect(pixel(result.kept, 55)).toEqual([248, 248, 248, 255]);
+  });
+
+  it('does not broaden the verifier or late native user permission', async () => {
+    const working = stripes(32, 16, x => x < 12 ? [backdrop, 255] : [foreground, 0]);
+    const native = stripes(128, 64, x => x < 48 ? [backdrop, 255] : [foreground, 0]);
+    const permission = new Uint8Array(native.mask.length);
     permission[0] = 255;
-    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(draft).programSteps!, permission).after;
-    expect(pixel(kept, 0)).toEqual([...newBackdrop, 255]);
-    expect(kept.data.subarray(4)).toEqual(native.data.subarray(4));
+    const result = await render({ working, native, permission, source: transparent });
+    expect(pixel(result.kept, 0, 0)).toEqual([0, 0, 0, 0]);
+    expect(result.kept.data.subarray(4)).toEqual(native.raster.data.subarray(4));
+    const matte = { roi: { x: 0, y: 0, width: 2, height: 1 }, alpha: Uint8Array.of(255, 0),
+      band: Uint8Array.of(0, 255), reliable: true, edge: 'bounded' as const };
+    expect(layerSourceVerificationMatte(transparent, matte).admitsEdgeWrites).toBeUndefined();
   });
 
-  it('fits through a duplicate subject protection and interior hardware while preserving separately protected rim pixels', async () => {
-    const source: Source = { fill: newBackdrop };
-    const redundant = await render(source, undefined, { union: [foregroundRef, { part: 'hardware' }] });
-    expect(redundant.retainedPatches[0]?.nativeReplay?.kind).toBe('silhouette');
-    expect(pixel(redundant.raster, 11)).toEqual([...newBackdrop, 255]);
-    expect(pixel(redundant.raster, 17)).toEqual([...foreground, 255]);
-
-    const protectedRim = await render(source, undefined, { union: [foregroundRef, { part: 'rim' }] });
-    expect(protectedRim.retainedPatches[0]?.nativeReplay?.kind).not.toBe('silhouette');
-    expect(pixel(protectedRim.raster, 11)).toEqual(pixel(working, 11));
+  it('retains the ordinary native edge bytes across a tile boundary', () => {
+    const photo = stripes(520, 32, (x, y) => {
+      const edge = x - 256 + y % 3;
+      return [edge < 0 ? backdrop : edge === 0 ? blend(0.5) : foreground, edge < 0 ? 255 : 0];
+    });
+    const { raster } = photo;
+    const roi = { x: 0, y: 0, width: raster.width, height: raster.height };
+    const alpha = Uint8Array.from(photo.mask, value => 255 - value);
+    const band = new Uint8Array(alpha.length).fill(255);
+    const patch = stripes(52, 4, () => [red.fill, 255]).raster;
+    const replay = { kind: 'edge', treatment: 'surface', matte: { edge: 'open', alpha, band }, patch } as const;
+    const main = { ...raster, data: raster.data.slice() };
+    const tiled = { ...raster, data: raster.data.slice() };
+    const mapX = (x: number) => x / 10;
+    const mapY = (y: number) => y / 8;
+    replayNativeMatteEdge(raster, main, roi, alpha, alpha, band, replay, mapX, mapY);
+    replayNativeMatteEdgeTiles(raster, tiled, roi, alpha, alpha, band, replay, mapX, mapY);
+    expect(main.data).not.toEqual(raster.data);
+    expect(tiled.data).toEqual(main.data);
   });
 
-  it('does not edit a fitted rim pixel outside the admitted band', () => {
-    const alpha = Uint8Array.from(productMask, a => 255 - a);
-    const crop = { ...working, roi: { ...working, x: 0, y: 0 } };
-    const denied = renderSilhouetteCutout(crop, alpha, new Uint8Array(alpha.length), newBackdrop, 1, 1);
-    const admitted = renderSilhouetteCutout(crop, alpha, new Uint8Array(alpha.length).fill(255), newBackdrop, 1, 1);
-    expect(pixel(denied.patch, 11)).toEqual(pixel(working, 11));
-    expect(pixel(admitted.patch, 11)).toEqual([...newBackdrop, 255]);
-  });
-
-  it('retains a low-coverage edge when its colour fits the foreground and backdrop', () => {
-    const alpha = Uint8Array.from(productMask, a => 255 - a);
-    const data = working.data.slice();
-    data.set([...blend(0.11), 255], 12 * 4);
-    const crop = { ...working, data, roi: { ...working, x: 0, y: 0 } };
-    const cutout = renderSilhouetteCutout(crop, alpha, new Uint8Array(alpha.length).fill(255), null, 1, 1);
-    expectPixelNear(pixel(cutout.patch, 12), [...foreground, 28]);
-  });
-
-  it('rejects chroma ringing on a continuous neutral backdrop without mistaking it for foreground coverage', () => {
-    const alpha = Uint8Array.from(productMask, a => 255 - a);
-    const data = working.data.slice();
-    for (let i = 0; i < alpha.length; i++) {
-      const x = i % working.width;
-      if (x < 12 || x >= 24) data.set([246, 246, 246, 255], i * 4);
-    }
-    data.set([245, 247, 214, 255], 11 * 4);
-    const crop = { ...working, data, roi: { ...working, x: 0, y: 0 } };
-    const cutout = renderSilhouetteCutout(crop, alpha, new Uint8Array(alpha.length).fill(255), null, 1, 1);
-    expect(pixel(cutout.patch, 11)[3]).toBeLessThanOrEqual(7);
-    expect(pixel(cutout.patch, 18)).toEqual([...foreground, 255]);
-  });
-
-  it('finds the backdrop beyond a widened native transition strip', () => {
-    const alpha = new Uint8Array(native.width * native.height);
-    const band = new Uint8Array(alpha.length);
-    for (let i = 0; i < alpha.length; i++) {
-      const x = i % native.width;
-      alpha[i] = Math.max(0, Math.min(255, Math.round(255 * (44 - x) / 20)));
-      if (x >= 32 && x <= 48) band[i] = 255;
-    }
-    const crop = { ...native, roi: { ...native, x: 0, y: 0 } };
-    const cutout = renderSilhouetteCutout(crop, alpha, band, null, 1, 4);
-    expectPixelNear(pixel(cutout.patch, 48), [...foreground, 128]);
-    expect(pixel(cutout.patch, 47)).toEqual([0, 0, 0, 0]);
+  it('leaves an inverse-backdrop subject fill and its protected backdrop on the ordinary path', async () => {
+    const working = stripes(32, 16, x => x < 10 || x >= 22 ? [x === 9 ? [40, 50, 70] : backdrop, 0] : [[40, 50, 70], 255]);
+    const options = { working, where: { not: { part: 'backdrop' } }, protect: { part: 'backdrop' }, source: red } as const;
+    const [result, main] = await Promise.all([render(options), render({ ...options, baseline: true })]);
+    expect(result.kept.data).toEqual(main.kept.data);
+    expect(pixel(result.kept, 9)).toEqual([40, 50, 70, 255]);
   });
 });

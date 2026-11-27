@@ -1,13 +1,14 @@
-import { compositeDetailTransferPatch } from '@/lib/automation/generalImage/detailTransfer';
-import type { DetailTransferMode, LayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { compositeMatteEdge, estimateMatteEdge, renderSilhouetteCutout } from '@/lib/automation/generalImage/matteEdge';
+import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
+import type { DetailTransferMode, LayerEdgeReplay, StandardLayerEdgeReplay, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { compositeMatteEdge, estimateMatteEdge, refineSilhouette } from '@/lib/automation/generalImage/matteEdge';
 import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { SourceUnavailableError } from './types';
 import { backgroundLayerParameters } from './opSource';
 
-function silhouetteBackdrop(source: Source, matte: ResolvedMatte): { backdrop: Extract<LayerEdgeReplay, { kind: 'silhouette' }>['backdrop']; softness: number } | null {
-  if (!matte.inverseSubject) return null;
-  if ('fill' in source && source.fill !== 'match-ring') return { backdrop: source.fill === 'transparent' ? null : source.fill, softness: 1 };
+function silhouetteBackdrop(source: Source): Pick<Extract<LayerEdgeReplay, { kind: 'silhouette' }>, 'backdrop' | 'softness'> | null {
+  if ('fill' in source && source.fill !== 'match-ring') {
+    return { backdrop: source.fill === 'transparent' ? null : source.fill, softness: 1 };
+  }
   if ('op' in source && (source.op === 'cutout-background' || source.op === 'replace-background')) {
     const { mode, rgb, edgeSoftness } = backgroundLayerParameters(source);
     return { backdrop: mode === 'transparent' ? null : rgb, softness: edgeSoftness };
@@ -37,7 +38,7 @@ function edgeTreatment(source: Source): 'repair' | 'surface' | null {
 
 /** Source-independent edit bounds for the outside-pixel verifier. */
 export function layerSourceVerificationMatte(source: Source, matte: ResolvedMatte): ResolvedMatte {
-  if (!silhouetteBackdrop(source, matte) && (matte.edge !== 'open' || !edgeTreatment(source))) return matte;
+  if (matte.edge !== 'open' || !edgeTreatment(source)) return matte;
   return { ...matte, admitsEdgeWrites: true };
 }
 
@@ -62,16 +63,8 @@ export async function renderLayerSource(
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const { width, height } = crop;
   let patch: RgbCrop, alpha = matte.alpha;
-  let nativeReplay: LayerEdgeReplay | undefined;
-  const isolation = silhouetteBackdrop(source, matte);
-  if (isolation) {
-    const working = stage?.grid === 'native-roi' ? stage.atlas.workingSize : destination;
-    const scale = Math.max(destination.width / working.width, destination.height / working.height);
-    const cutout = renderSilhouetteCutout(crop, matte.alpha, matte.band, isolation.backdrop, isolation.softness, scale);
-    patch = cutout.patch;
-    alpha = cutout.writes;
-    nativeReplay = { kind: 'silhouette', ...isolation, matte: { alpha: matte.alpha, band: matte.band } };
-  } else if (treatment && matte.edge) {
+  let nativeReplay: StandardLayerEdgeReplay | undefined;
+  if (treatment && matte.edge) {
     const open = matte.edge === 'open';
     const { band } = matte;
     const edge = estimateMatteEdge(crop, matte.alpha, band, open, !open);
@@ -159,5 +152,27 @@ export async function renderLayerSource(
     workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
     detail,
   });
-  return { raster: composited.raster, changedPixels: composited.changedPixels, patch, alpha, nativeReplay };
+  const isolation = matte.silhouetteProtection && detail === 'none' ? silhouetteBackdrop(source) : null;
+  if (!isolation || !matte.silhouetteProtection) {
+    return { raster: composited.raster, changedPixels: composited.changedPixels, patch, alpha, nativeReplay };
+  }
+  const protection = matte.silhouetteProtection('working', matte.roi);
+  const coverage = refineSilhouette(crop, matte.roi, matte.alpha, composited.raster, isolation.backdrop, isolation.softness, protection)!;
+  if (!protection && !coverage.some(value => value & 256)) {
+    return { raster: composited.raster, changedPixels: composited.changedPixels, patch, alpha, nativeReplay };
+  }
+  // Keep at working size can copy the already composited pixels exactly.
+  const data = sliceDestinationRoi(composited.raster, matte.roi);
+  const writes = new Uint8Array(alpha.length);
+  let changedPixels = 0;
+  for (let i = 0; i < writes.length; i++) {
+    const p = i * 4;
+    if (data[p] === crop.data[p] && data[p + 1] === crop.data[p + 1]
+      && data[p + 2] === crop.data[p + 2] && data[p + 3] === crop.data[p + 3]) continue;
+    writes[i] = 255;
+    changedPixels++;
+  }
+  return { raster: composited.raster, changedPixels, patch: { ...crop, data }, alpha: writes,
+    nativeReplay: { kind: 'silhouette', ...isolation, alpha: matte.alpha, coverage, protection: matte.silhouetteProtection,
+      fallback: { patch, alpha, replay: nativeReplay } } };
 }

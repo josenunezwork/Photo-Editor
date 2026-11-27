@@ -5,7 +5,7 @@ import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFram
 import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
-import { renderSilhouetteCutout, replayNativeMatteEdge } from './matteEdge';
+import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
 import { renderBackgroundLayerSource } from './sources/opSource';
 import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 import type { LocalFrameRequest } from './localFrameRequest';
@@ -97,7 +97,9 @@ export function resampleRetainedMask(
  * Composites a retained masked patch step onto `current` at native resolution using linear-light
  * clamped Catmull-Rom resampling and detail transfer. Pixels outside the matte stay byte-exact.
  */
-export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageMaskedPatchStep, permission?: Uint8Array): RgbaImage {
+export function applyRetainedMaskedPatch(
+  current: RgbaImage, step: GeneralImageMaskedPatchStep, permission?: Uint8Array, tileEdge = false,
+): RgbaImage {
   const workingRoi: PixelRect = step.roi ?? { x: 0, y: 0, width: step.sourceSize.width, height: step.sourceSize.height };
   const sameGrid = sameFrameSize(current, step.sourceSize);
   let nativeRoi: PixelRect;
@@ -136,42 +138,57 @@ export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageM
     return out;
   };
   const replay = sameGrid ? undefined : step.nativeReplay;
-  const replayMatte = replay?.kind === 'edge' || replay?.kind === 'silhouette' ? replay.matte : undefined;
-  const workingAlpha = replayMatte?.alpha ?? step.mask;
-  const workingBand = replayMatte?.band ?? step.band;
+  if (replay?.kind === 'silhouette') {
+    const baseline = applyRetainedMaskedPatch(current, {
+      ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay,
+    }, permission, true);
+    const protection = replay.protection('native-roi', nativeRoi);
+    if (protection || replay.coverage.some(value => value & 256)) {
+      refineSilhouette(current, nativeRoi, project(replay.alpha), baseline, replay.backdrop, replay.softness, protection,
+        { coverage: replay.coverage, roi: workingRoi, size: step.sourceSize }, permission);
+    }
+    return baseline;
+  }
+  const workingAlpha = replay?.kind === 'edge' ? replay.matte.alpha : step.mask;
+  const workingBand = replay?.kind === 'edge' ? replay.matte.band : step.band;
   const fitAlpha = workingAlpha ? project(workingAlpha) : null;
-  const nativeBand = workingBand ? project(workingBand) : null;
   let nativeAlpha = fitAlpha;
   const scaleX = step.sourceSize.width / current.width;
   const scaleY = step.sourceSize.height / current.height;
   const mapX = (x: number) => (nativeRoi.x + x + 0.5) * scaleX - workingRoi.x - 0.5;
   const mapY = (y: number) => (nativeRoi.y + y + 0.5) * scaleY - workingRoi.y - 0.5;
   const openEdge = replay?.kind === 'edge' && replay.matte.edge === 'open' && !permission;
-  if ((replay?.kind === 'background' || replay?.kind === 'silhouette' || openEdge) && workingAlpha && fitAlpha) {
+  if ((replay?.kind === 'background' || openEdge) && workingAlpha && fitAlpha) {
     nativeAlpha = fitAlpha.slice();
     const { width, height } = workingRoi;
     const bounded = permission || (replay.kind === 'background' && replay.bounded);
+    const skipUnadmitted = bounded || replay.kind === 'edge';
+    const column = new Int32Array(nativeRoi.width);
+    const subpixel = new Float64Array(nativeRoi.width);
+    for (let x = 0; x < nativeRoi.width; x++) {
+      const sx = Math.max(0, Math.min(width - 1, mapX(x)));
+      column[x] = Math.floor(sx);
+      subpixel[x] = sx - column[x]!;
+    }
     for (let y = 0; y < nativeRoi.height; y += 1) {
       const sy = Math.max(0, Math.min(height - 1, mapY(y)));
       const y0 = Math.floor(sy), y1 = Math.min(y0 + 1, height - 1), fy = sy - y0;
       for (let x = 0; x < nativeRoi.width; x += 1) {
         const i = y * nativeRoi.width + x;
-        if (!fitAlpha[i] && bounded) continue;
-        if (replay.kind === 'silhouette' && !fitAlpha[i] && !nativeBand?.[i]) continue;
-        const sx = Math.max(0, Math.min(width - 1, mapX(x)));
-        const x0 = Math.floor(sx), x1 = Math.min(x0 + 1, width - 1), fx = sx - x0;
-        const a = workingAlpha[y0 * width + x0]! * (1 - fx) + workingAlpha[y0 * width + x1]! * fx;
-        const b = workingAlpha[y1 * width + x0]! * (1 - fx) + workingAlpha[y1 * width + x1]! * fx;
+        const prior = fitAlpha[i]!;
+        if (!prior && skipUnadmitted) continue;
+        const x0 = column[x]!, x1 = Math.min(x0 + 1, width - 1), fx = subpixel[x]!;
+        const a0 = workingAlpha[y0 * width + x0]!, a1 = workingAlpha[y0 * width + x1]!;
+        const b0 = workingAlpha[y1 * width + x0]!, b1 = workingAlpha[y1 * width + x1]!;
+        if (a0 === prior && a1 === prior && b0 === prior && b1 === prior) continue;
+        const a = a0 * (1 - fx) + a1 * fx;
+        const b = b0 * (1 - fx) + b1 * fx;
         const weight = Math.round(a * (1 - fy) + b * fy);
         // Edge replay can extend only through its fitted and protected outer band.
-        nativeAlpha[i] = bounded ? Math.min(weight, fitAlpha[i]!) : replay.kind === 'edge' && !fitAlpha[i] ? 0 : weight;
+        nativeAlpha[i] = bounded ? Math.min(weight, prior) : weight;
       }
     }
   }
-  const cutout = replay?.kind === 'silhouette' && nativeAlpha && nativeBand
-    ? renderSilhouetteCutout({ ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) },
-      nativeAlpha, nativeBand, replay.backdrop, replay.softness, Math.max(1 / scaleX, 1 / scaleY)) : null;
-  if (cutout) nativeAlpha = cutout.writes;
   if (permission) {
     nativeAlpha = nativeAlpha?.slice() ?? new Uint8Array(nativeRoi.width * nativeRoi.height).fill(255);
     for (let y = 0; y < nativeRoi.height; y += 1) {
@@ -182,9 +199,10 @@ export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageM
       }
     }
   }
-  const patch = cutout?.patch ?? (replay?.kind === 'background' && nativeAlpha
+  const nativeBand = workingBand ? project(workingBand) : null;
+  const patch = replay?.kind === 'background' && nativeAlpha
     ? renderBackgroundLayerSource(replay.source, { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) }, nativeAlpha)
-    : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch);
+    : replay?.kind === 'edge' ? replay.fallback ?? replay.patch : step.patch;
   const result = compositeDetailTransferPatch({
     destination: current,
     roi: nativeRoi,
@@ -193,11 +211,11 @@ export function applyRetainedMaskedPatch(current: RgbaImage, step: GeneralImageM
     patch,
     workingSource: step.workingSource ?? null,
     detail: step.detail,
-    // The recovered coverage is already the feather. Blending again mixes the old scene back in.
-    inwardFeatherPx: step.nativeReplay?.kind === 'silhouette' ? 0 : step.featherPx,
+    inwardFeatherPx: sameGrid && step.nativeReplay?.kind === 'silhouette' ? 0 : step.featherPx,
   }).raster;
   if (openEdge && fitAlpha && nativeAlpha && nativeBand) {
-    replayNativeMatteEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
+    const renderEdge = tileEdge ? replayNativeMatteEdgeTiles : replayNativeMatteEdge;
+    renderEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
   }
   return result;
 }

@@ -82,6 +82,31 @@ describe('catalogueLayerRunner', () => {
     expect(() => buildCataloguePartAtlas(photo, 'a'.repeat(64), { subjectMask: new Uint8Array(2) }))
       .toThrow('Subject matte dimensions do not match the source.');
   });
+  it('keeps a role-bound cutout on the ordinary raster path when the subject touches a border', async () => {
+    const source = makeProductRaster({ width: 48, height: 48, box: { x: 14, y: 8, w: 22, h: 40 } });
+    const mask = new Uint8Array(48 * 48);
+    for (let y = 8; y < 48; y++) {
+      mask.fill(255, y * 48 + 13, y * 48 + 36);
+      source.data.set([240, 240, 240, 255], (y * 48 + 13) * 4);
+    }
+    const base = buildCatalogueFramingRoleProgram({
+      name: 'White backdrop', width: 48, height: 48, margin: 0.08, removeCornerMarks: false,
+    });
+    const row = await runRoleProgramPhoto({
+      photoId: 'border.png',
+      source,
+      subjectMask: mask,
+      template: { ...base, reframe: null, pre: [{
+        id: 'backdrop', kind: 'patch', intent: 'Fill the backdrop white.',
+        where: { not: { role: 'subject' } }, source: { fill: [255, 255, 255] }, detail: 'none',
+      }] },
+    });
+    const lip = (20 * 48 + 13) * 4;
+    expect(row.raster.data.slice(lip, lip + 4)).toEqual(Uint8Array.of(240, 240, 240, 255));
+    expect(row.measurement.outsideMatteMaxDelta).toBe(0);
+    expect(row.verdict.doubts.every(doubt => doubt.layerId !== 'matte-guard')).toBe(true);
+  });
+
   it('runs a clean multi-photo catalogue at 0 tokens per photo with zero outliers', async () => {
     const template = buildCatalogueFramingRoleProgram({
       name: 'Square white catalogue',

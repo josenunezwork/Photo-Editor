@@ -302,17 +302,27 @@ function hasSubtraction(expr: MatteExpr): boolean {
   return false;
 }
 
-/** A silhouette already excludes itself. Other protections can share its fit only when clear of the possible writes. */
-function protectAllowsSilhouetteFit(
-  protect: MatteExpr | undefined, subject: PartRef, alpha: Uint8Array, band: Uint8Array,
-  evaluate: (expr: MatteExpr) => EvaluatedMask,
-): boolean {
-  if (!protect) return true;
-  if ('union' in protect) return protect.union.every(child => protectAllowsSilhouetteFit(child, subject, alpha, band, evaluate));
-  if ('pick' in subject && 'pick' in protect && protect.pick === subject.pick) return true;
-  if ('part' in subject && 'part' in protect && protect.part === subject.part) return true;
-  const mask = evaluate(protect);
-  return mask.reliable && !mask.alpha.some((value, i) => value > 0 && (alpha[i]! > 0 || band[i]! > 0));
+/** Resolve every protected part in crop coordinates, including subpixel coverage. */
+export function silhouetteProtection(
+  atlas: PartAtlas, protect: MatteExpr | undefined,
+): NonNullable<ResolvedMatte['silhouetteProtection']> {
+  const refs = atlas.listEdgeProtectedParts?.().map(part => ({ part })) ?? [];
+  return (grid, roi) => {
+    const length = roi.width * roi.height;
+    let protectedPixels: Uint8Array | null = null;
+    if (protect) {
+      const mask = evaluateExpr(protect, atlas, grid, roi.width, roi.height, roi);
+      if (!mask.reliable) return new Uint8Array(length).fill(255);
+      protectedPixels = mask.alpha.slice();
+    }
+    for (const ref of refs) {
+      const mask = atlas.getMask(ref, grid, roi);
+      if (!mask || mask.length !== length) return new Uint8Array(length).fill(255);
+      if (!protectedPixels) protectedPixels = mask.slice();
+      else for (let i = 0; i < length; i++) protectedPixels[i] = Math.max(protectedPixels[i]!, mask[i]!);
+    }
+    return protectedPixels;
+  };
 }
 
 /**
@@ -346,8 +356,6 @@ export const resolveMatte: ResolveMatteFn = (
   const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH) : null;
   const workCombined = combineWhereProtect(whereWork, protectWork);
   const edge = protect || hasSubtraction(where) ? 'bounded' : 'open';
-  const inverseSubject = 'not' in effectiveWhere && ('pick' in effectiveWhere.not || 'part' in effectiveWhere.not)
-    ? effectiveWhere.not : null;
   const workRoi = tightBounds(workCombined.alpha, workW, workH);
 
   if (grid === 'working') {
@@ -360,8 +368,6 @@ export const resolveMatte: ResolveMatteFn = (
       band,
       reliable: workCombined.reliable,
       ...(workCombined.reliable ? { edge } : {}),
-      ...(inverseSubject && workCombined.reliable && protectAllowsSilhouetteFit(protect, inverseSubject, workCombined.alpha, band,
-        expr => evaluateExpr(expr, atlas, 'working', workW, workH)) ? { inverseSubject: true as const } : {}),
       ...(grounding ? { grounding } : {}),
     });
   }
@@ -410,8 +416,6 @@ export const resolveMatte: ResolveMatteFn = (
     band,
     reliable: natCombined.reliable,
     ...(natCombined.reliable ? { edge } : {}),
-    ...(inverseSubject && natCombined.reliable && protectAllowsSilhouetteFit(protect, inverseSubject, natCombined.alpha, band,
-      expr => evaluateExpr(expr, atlas, 'native-roi', nativeRoi.width, nativeRoi.height, nativeRoi)) ? { inverseSubject: true as const } : {}),
     ...(grounding ? { grounding } : {}),
   });
 };
@@ -645,7 +649,7 @@ export function parseMatteExpr(
 /** Removes grounded neighbouring objects from the band before it is hashed or rendered. */
 export function protectMatteEdgeBand(matte: ResolvedMatte, atlas: PartAtlas, grid: MatteGrid): ResolvedMatte {
   const parts = atlas.listEdgeProtectedParts?.();
-  if (!parts?.length || (matte.edge !== 'open' && !matte.inverseSubject)) return matte;
+  if (!parts?.length || matte.edge !== 'open') return matte;
   const band = matte.band.slice();
   for (const part of parts) {
     const protectedMask = atlas.getMask({ part }, grid, matte.roi);

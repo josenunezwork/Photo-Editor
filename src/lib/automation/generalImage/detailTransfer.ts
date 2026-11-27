@@ -83,6 +83,8 @@ function clampCubicSample(
   const v1 = arr[i1]!;
   const v2 = arr[i2]!;
   const v3 = arr[i3]!;
+  // When the neighbourhood is flat, the clamp already forces the exact shared value.
+  if (v0 === v1 && v0 === v2 && v0 === v3) return v0;
   const raw = v0 * w0 + v1 * w1 + v2 * w2 + v3 * w3;
   const lo = Math.min(v0, v1, v2, v3);
   const hi = Math.max(v0, v1, v2, v3);
@@ -649,6 +651,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
     const vertSrcG = needsPreserveHf ? new Float32Array(pW) : null;
     const vertSrcB = needsPreserveHf ? new Float32Array(pW) : null;
     const vertDetail = needsPreserveHf ? new Float32Array(pW) : null;
+    const flatSamples = detail === 'none' ? new Float64Array(pW) : null;
 
     for (let ry = minRy; ry <= maxRy; ry += 1) {
       const matteRow = ry * roi.width;
@@ -676,6 +679,25 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         vertG[wx] = clampCubicSample(patchPremulG, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
         vertB[wx] = clampCubicSample(patchPremulB, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
         vertA[wx] = clampCubicSample(patchAlpha, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
+      }
+
+      if (flatSamples) {
+        // Exact clamping makes cubic sampling constant on a flat footprint. Convert once per working
+        // column so the large flat areas of a fill do not run the cubic and sRGB conversions per native pixel.
+        for (let wx = 0; wx < pW; wx++) {
+          const left = Math.max(0, wx - 1), right = Math.min(pW - 1, wx + 2);
+          const a = vertA[wx]!, r = vertR[wx]!, g = vertG[wx]!, b = vertB[wx]!;
+          let flat = true;
+          for (let j = left; j <= right; j++) {
+            if (vertA[j] === a && vertR[j] === r && vertG[j] === g && vertB[j] === b) continue;
+            flat = false;
+            break;
+          }
+          const opacity = Math.round(a * 255);
+          const factor = opacity > 0 ? 1 / a : 0;
+          flatSamples[wx] = flat ? opacity * 0x1000000 + linearToSrgb8Fast(b * factor) * 0x10000
+            + linearToSrgb8Fast(g * factor) * 0x100 + linearToSrgb8Fast(r * factor) : -1;
+        }
       }
 
       if (needsPreserveHf && sourceR && sourceG && sourceB && detailWeights && vertSrcR && vertSrcG && vertSrcB && vertDetail) {
@@ -711,6 +733,18 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         const c1 = cxIdx[base + 1]!;
         const c2 = cxIdx[base + 2]!;
         const c3 = cxIdx[base + 3]!;
+        const dst = (docRow + rx) * 4;
+        const flat = flatSamples && weight >= 1 - MASK_EPSILON ? flatSamples[c1]! : -1;
+        if (flat >= 0) {
+          const r = flat & 255, g = (flat >>> 8) & 255, b = (flat >>> 16) & 255, a = flat >>> 24;
+          outData[dst] = r;
+          outData[dst + 1] = g;
+          outData[dst + 2] = b;
+          outData[dst + 3] = a;
+          if (r !== destination.data[dst] || g !== destination.data[dst + 1]
+            || b !== destination.data[dst + 2] || a !== destination.data[dst + 3]) changedPixels++;
+          continue;
+        }
         const cw0 = cxW[base]!;
         const cw1 = cxW[base + 1]!;
         const cw2 = cxW[base + 2]!;
@@ -721,7 +755,6 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         let cPremulB = clampCubicSample(vertB, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
         const cAlpha = clamp01(clampCubicSample(vertA, c0, c1, c2, c3, cw0, cw1, cw2, cw3));
 
-        const dst = (docRow + rx) * 4;
         const origR = destination.data[dst]!;
         const origG = destination.data[dst + 1]!;
         const origB = destination.data[dst + 2]!;

@@ -1,6 +1,6 @@
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { sliceDestinationRoi } from './detailTransfer';
-import type { LayerEdgeReplay, PixelRect, Raster, Rgb, RgbCrop } from './layerProgramTypes';
+import type { LayerEdgeReplay, PixelRect, Raster, ResolvedMatte, Rgb, RgbCrop } from './layerProgramTypes';
 
 const EDGE_RADIUS = 2;
 const SAMPLE_RADIUS = 5;
@@ -180,21 +180,26 @@ export function compositeMatteEdge(
 
 const EDGE_DIRECTIONS = [[1, 0], [0, 1], [1, 1], [1, -1]] as const;
 
-function neutralBackdropContinues(crop: RgbCrop, alpha: Uint8Array, sample: number, dx: number, dy: number): boolean {
-  const { width, height, data } = crop;
-  const x = sample / 4 % width + dx, y = Math.floor(sample / 4 / width) + dy;
+function neutralBackdropContinues(
+  crop: PixelRect, data: Uint8Array, alpha: Uint8Array, sample: number, dx: number, dy: number,
+  sourceOffset: (x: number, y: number) => number,
+): boolean {
+  const { width, height } = crop;
+  const sx = sample % width, sy = Math.floor(sample / width);
+  const x = sx + dx, y = sy + dy;
   if (x < 0 || x >= width || y < 0 || y >= height) return false;
-  const i = y * width + x, next = i * 4;
+  const i = y * width + x, next = sourceOffset(x, y);
   if (alpha[i]! < 250 || data[next + 3] !== 255) return false;
-  const r = data[sample]!, g = data[sample + 1]!, b = data[sample + 2]!;
+  const p = sourceOffset(sx, sy);
+  const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
   return Math.max(r, g, b) - Math.min(r, g, b) <= 12
     && Math.abs(r - data[next]!) <= 10 && Math.abs(g - data[next + 1]!) <= 10 && Math.abs(b - data[next + 2]!) <= 10;
 }
 
 /** Finds an endpoint beyond the uncertain strip using consecutive core samples on the same ray. */
 function backdropEndpoint(
-  crop: RgbCrop, alpha: Uint8Array, x: number, y: number, dx: number, dy: number,
-  foreground: boolean, distance: number, depth: number,
+  crop: PixelRect, data: Uint8Array, alpha: Uint8Array, x: number, y: number, dx: number, dy: number,
+  foreground: boolean, distance: number, depth: number, sourceOffset: (x: number, y: number) => number,
 ): number {
   let run = 0;
   for (let step = 1; step <= distance; step++) {
@@ -202,40 +207,84 @@ function backdropEndpoint(
     if (xx < 0 || xx >= crop.width || yy < 0 || yy >= crop.height) break;
     const i = yy * crop.width + xx;
     const solid = foreground ? alpha[i]! <= 5 : alpha[i]! >= 250;
-    run = solid && crop.data[i * 4 + 3] === 255 ? run + 1 : 0;
-    if (run >= depth) return i * 4;
+    run = solid && data[sourceOffset(xx, yy) + 3] === 255 ? run + 1 : 0;
+    if (run >= depth) return i;
   }
   return -1;
 }
 
-/** Replaces a backdrop by solving coverage and straight foreground once on the current photo grid. */
-export function renderSilhouetteCutout(
-  crop: RgbCrop, alpha: Uint8Array, band: Uint8Array, backdrop: Rgb | null, softness: number, pixelsPerMattePixel: number,
-): { patch: RgbCrop; writes: Uint8Array } {
-  const { width, height, data } = crop;
-  const out = data.slice();
-  const writes = new Uint8Array(alpha.length);
+/** The native 50% contour may move within one working pixel of the approved contour. */
+export const SILHOUETTE_CONTOUR_TOLERANCE = 1;
+
+export interface ApprovedSilhouette {
+  readonly coverage: Uint16Array;
+  readonly roi: PixelRect;
+  readonly size: Readonly<{ width: number; height: number }>;
+}
+
+/**
+ * Correct only pixels with two-sided photo evidence inside the edit matte.
+ * The caller supplies the ordinary output, so any rejected fit is byte-exact.
+ */
+export function refineSilhouette(
+  source: Raster, roi: PixelRect, alpha: Uint8Array, destination: Raster, backdrop: Rgb | null, softness: number,
+  protection: ReturnType<NonNullable<ResolvedMatte['silhouetteProtection']>>,
+  approved?: ApprovedSilhouette, permission?: Uint8Array,
+): Uint16Array | null {
+  const { width, height } = roi;
+  const { data } = source;
+  const origin = source.width === width && source.height === height ? 0 : (roi.y * source.width + roi.x) * 4;
+  const sourceOffset = (x: number, y: number) => origin + (y * source.width + x) * 4;
+  const sampleOffset = (i: number) => sourceOffset(i % width, Math.floor(i / width));
+  const coverageMap = approved ? null : Uint16Array.from(alpha, (value, i) =>
+    backdrop ? 255 - value : destination.data[((roi.y + Math.floor(i / width)) * destination.width + roi.x + i % width) * 4 + 3]!);
   const target = backdrop?.map(value => SRGB8_TO_LINEAR[value]!) ?? [0, 0, 0];
   const backdropPixel = backdrop ? [...backdrop, 255] : [0, 0, 0, 0];
-  // Bilinear projection spreads the uncertain strip over several native pixels. The atlas band
-  // still limits where the fit can change the silhouette outside the original edit matte.
-  const scale = Math.max(1, Math.min(12, pixelsPerMattePixel));
-  const contour = markContour(alpha, width, height, Math.ceil(3 * scale));
+  const sx = approved ? approved.size.width / destination.width : 1;
+  const sy = approved ? approved.size.height / destination.height : 1;
+  const scale = Math.max(1, Math.min(12, Math.max(1 / sx, 1 / sy)));
+  const contour = approved ? null : markContour(alpha, width, height, 3);
   const distance = Math.ceil(7 * scale);
   const depth = Math.max(2, Math.ceil(scale));
+  const workX = approved ? Int32Array.from({ length: width }, (_, x) =>
+    Math.floor((roi.x + x + 0.5) * sx) - approved.roi.x) : null;
   const fronts = new Int32Array(EDGE_DIRECTIONS.length * 2);
   const backs = new Int32Array(fronts.length);
   const separations = new Float64Array(fronts.length);
   for (let y = 0; y < height; y++) {
+    const wy = approved ? Math.floor((roi.y + y + 0.5) * sy) - approved.roi.y : 0;
+    const approvedWidth = approved?.roi.width ?? 0;
+    const destRow = (roi.y + y) * destination.width + roi.x;
     for (let x = 0; x < width; x++) {
-      const i = y * width + x, p = i * 4;
+      const i = y * width + x;
+      const p = sourceOffset(x, y), dest = (destRow + x) * 4;
+      if (protection?.[i]) {
+        for (let channel = 0; channel < 4; channel++) destination.data[dest + channel] = data[p + channel]!;
+        continue;
+      }
+      // An opaque retained rim can have the same colour as the backdrop. Keep those bytes.
+      if (alpha[i]! < 16 || data[p + 3] !== 255 || (permission && permission[destRow + x] !== 255)) continue;
+      if (destination.data[dest + 3] === 255 && destination.data[dest] === data[p]
+        && destination.data[dest + 1] === data[p + 1] && destination.data[dest + 2] === data[p + 2]) continue;
+      let approvedValue = 0, nearApprovedContour = false;
+      if (approved) {
+        const wx = workX![x]!;
+        if (wx < 0 || wx >= approvedWidth || wy < 0 || wy >= approved.roi.height) continue;
+        approvedValue = approved.coverage[wy * approvedWidth + wx]!;
+        if (!(approvedValue & 256)) continue;
+        const radius = SILHOUETTE_CONTOUR_TOLERANCE;
+        for (let yy = Math.max(0, wy - radius); yy <= Math.min(approved.roi.height - 1, wy + radius); yy++) {
+          for (let xx = Math.max(0, wx - radius); xx <= Math.min(approvedWidth - 1, wx + radius); xx++) {
+            const value = approved.coverage[yy * approvedWidth + xx]!;
+            if (((value & 255) >= 128) !== ((approvedValue & 255) >= 128)) nearApprovedContour = true;
+          }
+        }
+      } else if (!contour?.[i]) continue;
       const prior = 1 - alpha[i]! / 255;
-      if (prior === 1 && !band[i]) continue;
-      const originalAlpha = data[p + 3]! / 255;
-      let coverage = Math.min(prior, originalAlpha);
+      let coverage = prior;
       let front = -1, back = -1;
       let useCoreColour = false;
-      if ((contour[i] || band[i]) && originalAlpha === 1) {
+      {
         const r = SRGB8_TO_LINEAR[data[p]!]!, g = SRGB8_TO_LINEAR[data[p + 1]!]!, b = SRGB8_TO_LINEAR[data[p + 2]!]!;
         let strongest = MIN_SEPARATION_SQUARED;
         let best = Infinity;
@@ -243,10 +292,12 @@ export function renderSilhouetteCutout(
           const [ux, uy] = EDGE_DIRECTIONS[direction >> 1]!;
           const sign = direction % 2 ? 1 : -1;
           const dx = ux * sign, dy = uy * sign;
-          const f = backdropEndpoint(crop, alpha, x, y, dx, dy, true, distance, depth);
-          const s = f < 0 ? -1 : backdropEndpoint(crop, alpha, x, y, -dx, -dy, false, distance, depth);
-          fronts[direction] = f;
-          backs[direction] = s;
+          const frontIndex = backdropEndpoint(roi, data, alpha, x, y, dx, dy, true, distance, depth, sourceOffset);
+          const backIndex = frontIndex < 0 ? -1 : backdropEndpoint(roi, data, alpha, x, y, -dx, -dy, false, distance, depth, sourceOffset);
+          fronts[direction] = frontIndex;
+          backs[direction] = backIndex;
+          const f = frontIndex < 0 ? -1 : sampleOffset(frontIndex);
+          const s = backIndex < 0 ? -1 : sampleOffset(backIndex);
           separations[direction] = s < 0 ? 0
             : (SRGB8_TO_LINEAR[data[f]!]! - SRGB8_TO_LINEAR[data[s]!]!) ** 2
             + (SRGB8_TO_LINEAR[data[f + 1]!]! - SRGB8_TO_LINEAR[data[s + 1]!]!) ** 2
@@ -259,7 +310,8 @@ export function renderSilhouetteCutout(
         for (let direction = 0; direction < fronts.length; direction++) {
           const contrast = separations[direction]!;
           if (contrast < minimumContrast) continue;
-          const f = fronts[direction]!, s = backs[direction]!;
+          const frontIndex = fronts[direction]!, backIndex = backs[direction]!;
+          const f = sampleOffset(frontIndex), s = sampleOffset(backIndex);
           const br = SRGB8_TO_LINEAR[data[s]!]!, bg = SRGB8_TO_LINEAR[data[s + 1]!]!, bb = SRGB8_TO_LINEAR[data[s + 2]!]!;
           const dr = SRGB8_TO_LINEAR[data[f]!]! - br, dg = SRGB8_TO_LINEAR[data[f + 1]!]! - bg, db = SRGB8_TO_LINEAR[data[f + 2]!]! - bb;
           const cr = r - br, cg = g - bg, cb = b - bb;
@@ -277,7 +329,7 @@ export function renderSilhouetteCutout(
               const [ux, uy] = EDGE_DIRECTIONS[direction >> 1]!;
               const sign = direction % 2 ? 1 : -1;
               const lumaDirection = 0.2126 * dr + 0.7152 * dg + 0.0722 * db;
-              if (Math.abs(lumaDirection) < 0.08 || !neutralBackdropContinues(crop, alpha, s, -ux * sign, -uy * sign)) continue;
+              if (Math.abs(lumaDirection) < 0.08 || !neutralBackdropContinues(roi, data, alpha, backIndex, -ux * sign, -uy * sign, sourceOffset)) continue;
               const lumaFit = (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / lumaDirection;
               if (lumaFit < -0.12 || lumaFit > 0.65) continue;
               a = Math.max(0, lumaFit);
@@ -288,7 +340,7 @@ export function renderSilhouetteCutout(
           if (prior === 0 && a > 0.02 && dr + dg + db < 0
             && (dr * bg - dg * br) ** 2 + (dr * bb - db * br) ** 2 + (dg * bb - db * bg) ** 2
               <= (br ** 2 + bg ** 2 + bb ** 2) * contrast * 0.015) continue;
-          const span = Math.abs((f / 4) % width - (s / 4) % width) + Math.abs(Math.floor(f / 4 / width) - Math.floor(s / 4 / width));
+          const span = Math.abs(frontIndex % width - backIndex % width) + Math.abs(Math.floor(frontIndex / width) - Math.floor(backIndex / width));
           const score = error + (offLine ? 0.004 : 0) + 0.0005 * (a - prior) ** 2 + 0.0001 * span / distance;
           if (score >= best) continue;
           best = score;
@@ -298,37 +350,52 @@ export function renderSilhouetteCutout(
           useCoreColour = offLine;
         }
       }
-      if (coverage === 1 && originalAlpha === 1) continue;
+      if (front < 0) continue;
       const shaped = coverage === 0 || coverage === 1 || softness === 1 ? coverage
         : softness === 0 ? Number(coverage >= 0.5) : Math.max(0, Math.min(1, 0.5 + (coverage - 0.5) / softness));
-      const finalAlpha = Math.min(shaped, originalAlpha);
-      writes[i] = 255;
+      let finalAlpha = Math.round(shaped * 255);
+      const approvedSubject = (approvedValue & 255) >= 128;
+      if (approved && !nearApprovedContour && (finalAlpha >= 128) !== approvedSubject) {
+        finalAlpha = approvedSubject ? 128 : 127;
+      }
+      if (coverageMap) coverageMap[i] = finalAlpha | 256;
       if (finalAlpha === 0) {
-        out.set(backdropPixel, p);
+        destination.data.set(backdropPixel, dest);
         continue;
       }
-      out[p + 3] = backdrop ? 255 : Math.round(finalAlpha * 255);
+      const a = finalAlpha / 255;
+      destination.data[dest + 3] = backdrop ? 255 : finalAlpha;
       for (let c = 0; c < 3; c++) {
         const observed = SRGB8_TO_LINEAR[data[p + c]!]!;
         let straight = observed;
-        if (front >= 0 && coverage > 0 && coverage < 1) {
+        if (coverage > 0 && coverage < 1) {
           const f = SRGB8_TO_LINEAR[data[front + c]!]!, s = SRGB8_TO_LINEAR[data[back + c]!]!;
           // Solve I = aF + (1-a)B with a foreground prior at low coverage to limit noise amplification.
           const residual = observed - coverage * f - (1 - coverage) * s;
           straight = useCoreColour ? f
             : Math.max(0, Math.min(1, f + coverage * residual / (coverage ** 2 + 0.01 * (1 - coverage) ** 2)));
         }
-        out[p + c] = encodeLinear(backdrop ? finalAlpha * straight + (1 - finalAlpha) * target[c]! : straight);
+        destination.data[dest + c] = encodeLinear(backdrop ? a * straight + (1 - a) * target[c]! : straight);
       }
     }
   }
-  return { patch: { ...crop, data: out }, writes };
+  return coverageMap;
 }
 
 export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
+  if (replay.kind === 'silhouette') {
+    const { fallback } = replay;
+    return { ...replay, backdrop: replay.backdrop ? [...replay.backdrop] : null,
+      alpha: replay.alpha.slice(), coverage: replay.coverage.slice(), fallback: {
+        patch: { ...fallback.patch, data: fallback.patch.data.slice() }, alpha: fallback.alpha.slice(),
+        replay: fallback.replay ? copyStandardLayerEdgeReplay(fallback.replay) : undefined,
+      } };
+  }
+  return copyStandardLayerEdgeReplay(replay);
+}
+
+function copyStandardLayerEdgeReplay(replay: Exclude<LayerEdgeReplay, { kind: 'silhouette' }>) {
   if (replay.kind === 'background') return { ...replay, source: structuredClone(replay.source) };
-  if (replay.kind === 'silhouette') return { ...replay, backdrop: replay.backdrop ? [...replay.backdrop] : null,
-    matte: { alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() } };
   return {
     ...replay,
     matte: { ...replay.matte, alpha: replay.matte.alpha.slice(), band: replay.matte.band.slice() },
@@ -336,6 +403,46 @@ export function copyLayerEdgeReplay(replay: LayerEdgeReplay): LayerEdgeReplay {
     ...(replay.fallback ? { fallback: { ...replay.fallback, data: replay.fallback.data.slice() } } : {}),
     ...(replay.solverAlpha ? { solverAlpha: replay.solverAlpha.slice() } : {}),
   };
+}
+
+/** Replay only the tiles that can contain a fitted edge, including its full sampling context. */
+export function replayNativeMatteEdgeTiles(
+  original: Raster, destination: Raster, roi: PixelRect, alpha: Uint8Array, fitAlpha: Uint8Array, band: Uint8Array,
+  replay: Extract<LayerEdgeReplay, { kind: 'edge' }>, mapX: (x: number) => number, mapY: (y: number) => number,
+): void {
+  const tileSize = 256;
+  const halo = SAMPLE_RADIUS + 1;
+  for (let ty = 0; ty < roi.height; ty += tileSize) {
+    const bottom = Math.min(roi.height, ty + tileSize);
+    const y0 = Math.max(0, ty - halo), y1 = Math.min(roi.height, bottom + halo);
+    for (let tx = 0; tx < roi.width; tx += tileSize) {
+      const right = Math.min(roi.width, tx + tileSize);
+      const x0 = Math.max(0, tx - halo), x1 = Math.min(roi.width, right + halo);
+      const side = fitAlpha[y0 * roi.width + x0]! >= 128;
+      let mixed = false;
+      for (let y = y0; y < y1 && !mixed; y++) {
+        const row = y * roi.width;
+        for (let x = x0; x < x1; x++) {
+          if ((fitAlpha[row + x]! >= 128) === side) continue;
+          mixed = true;
+          break;
+        }
+      }
+      if (!mixed) continue;
+      const tile = { x: roi.x + x0, y: roi.y + y0, width: x1 - x0, height: y1 - y0 };
+      const slice = (mask: Uint8Array) => {
+        const crop = new Uint8Array(tile.width * tile.height);
+        for (let y = y0; y < y1; y++) {
+          const start = y * roi.width + x0;
+          crop.set(mask.subarray(start, start + tile.width), (y - y0) * tile.width);
+        }
+        return crop;
+      };
+      replayNativeMatteEdge(original, destination, tile, slice(alpha), slice(fitAlpha), slice(band),
+        replay, x => mapX(x + x0), y => mapY(y + y0),
+        { x: tx - x0, y: ty - y0, width: right - tx, height: bottom - ty });
+    }
+  }
 }
 
 /** Refits the edge against the native photo before admitting any retained Source pixels into the band. */
@@ -349,6 +456,7 @@ export function replayNativeMatteEdge(
   replay: Extract<LayerEdgeReplay, { kind: 'edge' }>,
   mapX: (x: number) => number,
   mapY: (y: number) => number,
+  core: PixelRect = { x: 0, y: 0, width: roi.width, height: roi.height },
 ): void {
   const { width, height } = roi;
   const crop = { width, height, roi, data: sliceDestinationRoi(original, roi) };
@@ -359,10 +467,10 @@ export function replayNativeMatteEdge(
   const edited = new Uint8Array(4);
   const offsets = new Int32Array(4);
   const weights = new Float64Array(4);
-  for (let y = 0; y < height; y++) {
+  for (let y = core.y; y < core.y + core.height; y++) {
     const sy = Math.max(0, Math.min(patch.height - 1, mapY(y)));
     const y0 = Math.floor(sy), y1 = Math.min(y0 + 1, patch.height - 1), fy = sy - y0;
-    for (let x = 0; x < width; x++) {
+    for (let x = core.x; x < core.x + core.width; x++) {
       const i = y * width + x;
       const prior = fitAlpha[i]!;
       if (!edge.fitted[i] || (repairing && prior)) continue;

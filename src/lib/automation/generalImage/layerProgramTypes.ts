@@ -292,11 +292,11 @@ export interface ResolvedMatte {
   readonly reliable: boolean;
   /** Whether the resolved contour can admit photo-confirmed coverage in its outer band. */
   readonly edge?: 'open' | 'bounded';
-  /** The mask is the inverse of a single grounded silhouette. */
-  readonly inverseSubject?: true;
   /** The outside-pixel verifier also checks the band for Sources that can use it. */
   readonly admitsEdgeWrites?: true;
   readonly grounding?: MatteGroundingConfirmation;
+  /** Native protections are resolved on the photo grid before a retained cutout can write. */
+  readonly silhouetteProtection?: (grid: MatteGrid, roi: PixelRect) => Uint8Array | null;
 }
 
 /** Part lookup interface exposed by the device scene atlas to `resolveMatte` and `render`. */
@@ -334,7 +334,7 @@ export interface LayerRenderCache {
   set(parentDigest: string, layerHash: string, entry: LayerRenderCacheEntry): void;
 }
 
-export type LayerEdgeReplay =
+export type StandardLayerEdgeReplay =
   | Readonly<{
       kind: 'edge';
       treatment: 'surface' | 'repair';
@@ -343,13 +343,17 @@ export type LayerEdgeReplay =
       fallback?: Raster;
       solverAlpha?: Uint8Array;
     }>
-  | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>
-  | Readonly<{
-      kind: 'silhouette';
-      backdrop: Rgb | null;
-      softness: number;
-      matte: Readonly<{ alpha: Uint8Array; band: Uint8Array }>;
-    }>;
+  | Readonly<{ kind: 'background'; source: Extract<Source, { op: string }>; bounded: boolean }>;
+
+export type LayerEdgeReplay = StandardLayerEdgeReplay | Readonly<{
+  kind: 'silhouette';
+  backdrop: Rgb | null;
+  softness: number;
+  alpha: Uint8Array;
+  coverage: Uint16Array;
+  protection: NonNullable<ResolvedMatte['silhouetteProtection']>;
+  fallback: Readonly<{ patch: Raster; alpha: Uint8Array; replay?: StandardLayerEdgeReplay }>;
+}>;
 
 export interface LayerRenderCacheEntry {
   readonly raster: Raster;

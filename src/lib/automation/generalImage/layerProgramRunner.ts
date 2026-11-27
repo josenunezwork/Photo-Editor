@@ -246,7 +246,7 @@ export async function computeMatteDigest(matte: ResolvedMatte): Promise<string> 
   view.setUint32(8, matte.roi.width, false);
   view.setUint32(12, matte.roi.height, false);
   header[16] = matte.reliable ? 1 : 0;
-  header[17] = (matte.edge === 'open' ? 1 : matte.edge === 'bounded' ? 2 : 0) | (matte.inverseSubject ? 4 : 0);
+  header[17] = matte.edge === 'open' ? 1 : matte.edge === 'bounded' ? 2 : 0;
   const combined = new Uint8Array(header.length + matte.alpha.byteLength + matte.band.byteLength);
   combined.set(header, 0);
   combined.set(matte.alpha, header.length);
@@ -348,7 +348,7 @@ function clampMatteToUserMask(
       clamped[mRow + rx] = allowed < desired ? allowed : desired;
     }
   }
-  return Object.freeze({ ...matte, alpha: clamped, inverseSubject: undefined, ...(matte.edge ? { edge: 'bounded' as const } : {}) });
+  return Object.freeze({ ...matte, alpha: clamped, silhouetteProtection: undefined, ...(matte.edge ? { edge: 'bounded' as const } : {}) });
 }
 
 function estimateBorderRgb(raster: Raster): Rgb {

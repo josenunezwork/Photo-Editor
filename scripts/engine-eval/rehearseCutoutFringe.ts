@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, Rgb, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import { extractMatteCrop, resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { runSource } from '@/lib/automation/generalImage/sources';
-import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { cropRgba, readImageRgba, writePngRgba, type RgbaImage } from './imageIo';
 
 const white: Rgb = [255, 255, 255];
@@ -71,10 +71,7 @@ for (const name of names) {
         intent: [], queries: [], attempts: [], reframe: null, post: [],
         pre: [{ id: 'cutout', kind: 'patch', where: { not: { part: 'product' } }, source, detail: 'none' }] };
       const draft = await executeLayerProgram({ program, atlas, workingSource: preview, cache: createLayerRenderCache(), target: 'preview',
-        resolveMatte: (where, protect, scene, grid) => {
-          const resolved = resolveMatte(where, protect, scene, grid);
-          return { ...resolved, ...extractMatteCrop(resolved, scene.workingSize, resolved.roi) };
-        }, runSource });
+        resolveMatte: adaptResolveMatteForRunner(), runSource });
       const retained = buildLayerProgramOperationRaster(draft);
       const kept = renderLayerProgramPublication(native, retained.programSteps!).after;
       const target = mode === 'transparent' ? null : mode === 'white' ? white : replacement;
