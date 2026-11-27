@@ -51,16 +51,22 @@ afterEach(() => {
 });
 
 describe('GeneralImageTaskEntry (ASK2)', () => {
-  it.each(['proj-beta', null])('closes a kept task when the open project changes to %s', async projectId => {
+  it.each([
+    { change: 'another project', projectId: 'proj-beta', alphaCreated: 1 },
+    { change: 'standalone', projectId: null, alphaCreated: 1 },
+    { change: 'a replacement with the same project ID', projectId: 'proj-alpha', alphaCreated: 3 },
+  ])('closes a kept task when the open project changes to $change', async ({ projectId, alphaCreated }) => {
     act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
-    const projects = [{ id: 'proj-alpha', name: 'Alpha' }, { id: 'proj-beta', name: 'Beta' }];
+    const alpha = { id: 'proj-alpha', name: 'Alpha', createdAt: 1 };
+    const beta = { id: 'proj-beta', name: 'Beta', createdAt: 2 };
+    const props = { ...base, projects: [alpha, beta] };
     const onOpenChange = vi.fn();
     const openRequest = { id: 1, goal: 'Brighten the product by +0.3 EV' };
-    const { rerender } = render(<GeneralImageTaskEntry {...base} projects={projects} projectId="proj-alpha" onOpenChange={onOpenChange} openRequest={openRequest} />);
+    const { rerender } = render(<GeneralImageTaskEntry {...props} projectId="proj-alpha" onOpenChange={onOpenChange} openRequest={openRequest} />);
     const oldHost = await screen.findByTestId('task-host');
     fireEvent.click(screen.getByRole('button', { name: 'keep' }));
     expect(oldHost).toBeTruthy();
-    rerender(<GeneralImageTaskEntry {...base} projects={projects} projectId={projectId} onOpenChange={onOpenChange} openRequest={openRequest} />);
+    rerender(<GeneralImageTaskEntry {...props} projects={[{ ...alpha, createdAt: alphaCreated }, beta]} projectId={projectId} onOpenChange={onOpenChange} openRequest={openRequest} />);
     expect(screen.queryByTestId('task-host')).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.refineKept })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));

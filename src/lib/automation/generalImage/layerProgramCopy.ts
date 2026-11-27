@@ -29,7 +29,8 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   rememberedEdit: 'Remembered edit',
   rememberedStepsSummary: 'These steps are grounded on the current photo.',
   rememberedStep: (step: number) => `Reuse edit step ${step} where it serves the current request.`,
-  rememberedEditsCount: (count: number) => `${countNoun(count, 'remembered edit')} for this project`,
+  rememberedEditsCount: (count: number, standalone = false) =>
+    `${countNoun(count, 'remembered edit')} ${standalone ? 'on this device' : 'for this project'}`,
   clearRememberedEdits: 'Clear remembered edits',
   groundingStatus: 'Finding the parts to edit…',
   groundingDraftLook: 'Check the newly selected area before keeping this draft.',

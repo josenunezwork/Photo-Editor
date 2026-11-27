@@ -33,3 +33,32 @@ it('also cleans words when snapshot cleanup is unavailable and when a whole proj
   await library.deleteProjectWithTileIntegrity('project');
   expect(readAskPhotoConversation(key('b'))).toEqual([]);
 });
+
+it('removes only the deleted project’s remembered engine recipes after its deletion commits', async () => {
+  const { library } = await fixture();
+  const {
+    programMemoryStorageKeyForProject, registerProjectProgramMemory, resolveProjectProgramMemoryStorage,
+  } = await import('@/lib/automation/generalImage/programMemoryStorage');
+  const deletedKey = programMemoryStorageKeyForProject('project');
+  const currentKey = programMemoryStorageKeyForProject('project', 1);
+  const siblingKey = programMemoryStorageKeyForProject('sibling', 1);
+  const revokeActiveWriter = vi.fn();
+  registerProjectProgramMemory(currentKey, revokeActiveWriter);
+  localStorage.setItem(deletedKey, 'saved legacy recipes');
+  localStorage.setItem(currentKey, 'saved project recipes');
+  localStorage.setItem(siblingKey, 'saved sibling recipes');
+
+  await expect(library.deleteProjectWithTileIntegrity('project', 2, undefined, true)).rejects.toThrow();
+  expect(localStorage.getItem(deletedKey)).toBe('saved legacy recipes');
+  expect(revokeActiveWriter).not.toHaveBeenCalled();
+  await expect(library.deleteProjectWithTileIntegrity('project', 2)).resolves.toMatchObject({ id: 'project' });
+  await library.saveProject({ id: 'project', name: 'Recreated', createdAt: 3, updatedAt: 3, documents: [] });
+  expect(localStorage.getItem(deletedKey)).toBeNull();
+  expect(localStorage.getItem(currentKey)).toBeNull();
+  expect(localStorage.getItem(siblingKey)).toBe('saved sibling recipes');
+  expect(revokeActiveWriter).toHaveBeenCalledOnce();
+  expect(resolveProjectProgramMemoryStorage('project', 1, ['project', 'sibling'])).toBeUndefined();
+  const recreatedKey = resolveProjectProgramMemoryStorage('project', 3, ['project', 'sibling']);
+  expect(recreatedKey).toBeDefined();
+  expect(localStorage.getItem(recreatedKey!)).toBeNull();
+});

@@ -1,6 +1,7 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
 import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoConversations';
 import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
+import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
 import { isRecord } from '@/lib/guards';
 import type { LibraryProject } from './types';
 import type { ProjectDocumentRemovalGuard, ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
@@ -188,9 +189,16 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     store.put({ id: port.seriesCleanupKey(capture.operationId), capture });
   }
 
-  interface ProjectDeletionCommit {
+  interface ProjectDeletionReceipt {
     project: LibraryProject;
+    otherProjectIds: string[];
+  }
+  interface ProjectDeletionCommit extends ProjectDeletionReceipt {
     claims: TileDeletionClaim[];
+  }
+
+  function clearCommittedProgramMemory({ project, otherProjectIds }: ProjectDeletionReceipt): void {
+    clearDeletedProjectProgramMemory(project.id, project.createdAt, otherProjectIds);
   }
 
   async function commitProjectDeletionWithClaims(
@@ -219,7 +227,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         leaseOwner,
         now,
       );
-      return { project, claims };
+      return { project, claims, otherProjectIds: projectsAfter.map(candidate => candidate.id) };
     }, id);
   }
 
@@ -231,7 +239,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     requireDeleted: boolean,
     expectedDeletedAt?: number,
   ): Promise<LibraryProject | null> {
-    return port.transact((rows, store) => {
+    const deletion = await port.transact((rows, store) => {
       const project = rows.projects.find((candidate) => candidate.id === id);
       if (!project) return null;
       if (requireDeleted && (project.deletedAt === undefined || (expectedDeletedAt !== undefined && project.deletedAt !== expectedDeletedAt))) throw new Error('Move this project to Recently deleted before removing it permanently.');
@@ -246,8 +254,10 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         'project-delete',
         now,
       );
-      return project;
+      return { project, otherProjectIds: projectsAfter.map(candidate => candidate.id) };
     }, id);
+    if (deletion) clearCommittedProgramMemory(deletion);
+    return deletion?.project ?? null;
   }
 
   /** Deletes metadata, journals dropped heads/versions, then eagerly drains their physical tiles. */
@@ -318,6 +328,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         const deletion = await commitProjectDeletionWithClaims(id, leaseOwner, claimNow, incarnation, capture, requireDeleted, expectedDeletedAt);
         if (!deletion) return null;
         committedProject = deletion.project;
+        clearCommittedProgramMemory(deletion);
         await drainProjectTileDeletions(deletion.claims, deleteSnapshotNow);
         return deletion.project;
       });

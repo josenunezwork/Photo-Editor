@@ -14,9 +14,13 @@ import { createGeneralImageTaskController } from '@/automationRuntime/generalIma
 import { readGeneralImageCandidateCount } from '@/lib/automation/generalImage/candidateOptions';
 import {
   createLocalStorageProgramMemoryStore,
-  programMemoryStorageKeyForProject,
   type ProgramMemoryStore,
 } from '@/lib/automation/generalImage/roleProgramMemory';
+import {
+  programMemoryStorageKeyForProject,
+  registerProjectProgramMemory,
+  resolveProjectProgramMemoryStorage,
+} from '@/lib/automation/generalImage/programMemoryStorage';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
@@ -27,12 +31,29 @@ import { useEditorStore } from '@/state/editorStore';
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 const projectProgramMemories = new Map<string, ProgramMemoryStore>();
 
-function getProjectProgramMemory(projectId: string): ProgramMemoryStore {
-  const key = programMemoryStorageKeyForProject(projectId);
+type TaskProject = Readonly<{ id: string; name: string; createdAt?: number }>;
+
+function getProjectProgramMemory(projectId: string | null, projects: readonly TaskProject[]): ProgramMemoryStore | undefined {
+  const project = projects.find(candidate => candidate.id === projectId);
+  if (projectId !== null && !project) return undefined;
+  const key = programMemoryStorageKeyForProject(projectId, project?.createdAt);
   let store = projectProgramMemories.get(key);
-  if (!store) {
-    store = createLocalStorageProgramMemoryStore(key);
-    projectProgramMemories.set(key, store);
+  if (store) return store;
+  if (!resolveProjectProgramMemoryStorage(projectId, project?.createdAt, projects.map(candidate => candidate.id))) return undefined;
+  let active = true;
+  store = createLocalStorageProgramMemoryStore(key, {
+    getItem: storageKey => localStorage.getItem(storageKey),
+    setItem: (storageKey, value) => { if (active) localStorage.setItem(storageKey, value); },
+    removeItem: storageKey => { if (active) localStorage.removeItem(storageKey); },
+  });
+  projectProgramMemories.set(key, store);
+  if (project) {
+    const scopedStore = store;
+    registerProjectProgramMemory(key, () => {
+      active = false;
+      scopedStore.clear();
+      projectProgramMemories.delete(key);
+    });
   }
   return store;
 }
@@ -50,7 +71,7 @@ export interface GeneralImageTaskHostProps {
   readonly confirmFromAsk?: boolean;
   readonly reviewBeforeSend?: boolean;
   readonly projectId: string | null;
-  readonly projects: readonly Readonly<{ id: string; name: string }>[];
+  readonly projects: readonly TaskProject[];
   readonly actions: CanvasActions | null;
   readonly onClose: () => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
@@ -98,6 +119,10 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
   }
   const [memoryVersion, setMemoryVersion] = useState(0);
   void memoryVersion;
+  const panelProjectId = handoff?.source.context.projectId ?? projectId;
+  const panelProject = projects.find(project => project.id === panelProjectId);
+  const panelScope = JSON.stringify([handoff?.kind ?? 'single', panelProjectId, panelProject?.createdAt]);
+  const memoryForProject = (id: string | null) => getProjectProgramMemory(id, projects);
   return <div className="flex h-full min-h-0 flex-1 flex-col">
     {collection ? <div className="h-full min-h-0 flex-1" hidden={handoff !== null} aria-hidden={handoff ? true : undefined} ref={element => { if (element) element.toggleAttribute('inert', handoff !== null); }}><Suspense fallback={<p className="text-[12px] text-secondary">{COLLECTION_COPY.loading}</p>}><CollectionTask initialGoal={collection.goal} initialStatus={collection.status} initialProjectId={collection.projectId} projects={projects} pairingAddress={collection.pairingAddress} actions={actions} inactive={handoff !== null} methodLibraryRefreshToken={methodLibraryRefreshToken} collectionHistoryRefreshToken={collectionHistoryRefreshToken} onDevelopMethod={(seed, address) => {
       if (parkedHandoff.current || !seed.isCurrent()) return;
@@ -115,13 +140,13 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
         parkedHandoff.current = next; setHandoff(next); setLearningPairingAddress(address);
       }).catch(() => { /* An unavailable optional adapter leaves the collection without a task handoff. */ });
     }} onClose={() => { if (!parkedHandoff.current) setCollection(null); }} /></Suspense></div> : null}
-    {!collection || handoff ? <GeneralImageTaskPanel key={handoff?.kind ?? 'single'} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={handoff?.source.context.projectId ?? projectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
+    {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     autoStartLocalUpscale={autoStartLocalUpscale && !handoff}
     localFrameCapture={handoff ? undefined : localFrameCapture}
     onLocalUpscaleChange={onLocalUpscaleChange}
-    countRememberedEdits={id => getProjectProgramMemory(id).list().length}
+    countRememberedEdits={id => memoryForProject(id)?.list().length ?? 0}
     clearProjectRememberedEdits={id => {
-      getProjectProgramMemory(id).clear();
+      memoryForProject(id)?.clear();
       setMemoryVersion(value => value + 1);
     }}
     createLocalUpscaleController={actions?.generalImage && !handoff
@@ -165,7 +190,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
-        programMemoryForProject: getProjectProgramMemory,
+        programMemoryForProject: memoryForProject,
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };

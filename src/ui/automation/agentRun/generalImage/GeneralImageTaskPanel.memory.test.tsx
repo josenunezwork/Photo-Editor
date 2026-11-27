@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GeneralImageTaskHost } from './GeneralImageTaskHost';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   createLocalStorageProgramMemoryStore,
@@ -48,6 +49,46 @@ const program: LayerProgram = {
 };
 
 describe('GeneralImageTaskPanel project-scoped remembered edits & clear control', () => {
+  it.each([
+    { projectId: null, storageKey: 'gimpshop.generalImage.programMemory.v1.standalone' },
+    { projectId: 'shop a', storageKey: 'gimpshop.generalImage.programMemory.v1.project:shop_a' },
+    { projectId: 'proj-gamma', storageKey: 'gimpshop.generalImage.programMemory.v1.project:proj-gamma' },
+  ])('shows and clears saved edits from $storageKey', async ({ projectId, storageKey }) => {
+    const store = createLocalStorageProgramMemoryStore(storageKey);
+    await store.admitKeptProgram({
+      program, scene, goal: 'Remove the corner badge.', keptByPerson: true,
+      measuredChecksPassed: true, verdictState: 'clean', sharePreviews: true, nowMs: 1_000,
+    });
+    expect(localStorage.getItem(storageKey)).not.toBeNull();
+    render(<GeneralImageTaskHost initialGoal="" projectId={projectId}
+      projects={projectId ? [{ id: projectId, name: 'Shop A', createdAt: 1 }] : []} actions={null} onClose={() => undefined} />);
+    expect(screen.getByText(LAYER_COPY.rememberedEditsCount(1, projectId === null))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: LAYER_COPY.clearRememberedEdits }));
+    expect(localStorage.getItem(storageKey)).toBeNull();
+    expect(screen.queryByRole('button', { name: LAYER_COPY.clearRememberedEdits })).toBeNull();
+  });
+
+  it('keeps the standalone key for an empty project ID', () => {
+    expect(programMemoryStorageKeyForProject('')).toBe(programMemoryStorageKeyForProject(null));
+  });
+
+  it('keeps an ambiguous legacy key out of both projects and leaves other saved edits visible', async () => {
+    const originalKey = 'gimpshop.generalImage.programMemory.v1.project:shop_b';
+    const ambiguous = createLocalStorageProgramMemoryStore(originalKey);
+    const independent = createLocalStorageProgramMemoryStore(programMemoryStorageKeyForProject('shop_b', 3));
+    for (const store of [ambiguous, independent]) await store.admitKeptProgram({
+      program, scene, goal: 'Remove the corner badge.', keptByPerson: true,
+      measuredChecksPassed: true, verdictState: 'clean', sharePreviews: true, nowMs: 1_000,
+    });
+    const projects = [{ id: 'shop b', name: 'Shop B', createdAt: 1 }, { id: 'shop_b', name: 'Other shop', createdAt: 3 }];
+    const common = { initialGoal: '', projects, actions: null, onClose: () => undefined };
+    const { rerender } = render(<GeneralImageTaskHost {...common} projectId="shop b" />);
+    expect(screen.queryByRole('button', { name: LAYER_COPY.clearRememberedEdits })).toBeNull();
+    expect(localStorage.getItem(originalKey)).toBeNull();
+    rerender(<GeneralImageTaskHost {...common} projectId="shop_b" />);
+    expect(screen.getByText(LAYER_COPY.rememberedEditsCount(1))).toBeTruthy();
+  });
+
   it('isolates remembered edits per project in localStorage and clears only the active project via the visible clear control', async () => {
     const storeA = createLocalStorageProgramMemoryStore(programMemoryStorageKeyForProject('proj-alpha'));
     const storeB = createLocalStorageProgramMemoryStore(programMemoryStorageKeyForProject('proj-beta'));
@@ -74,9 +115,9 @@ describe('GeneralImageTaskPanel project-scoped remembered edits & clear control'
     expect(storeA.list()).toHaveLength(1);
     expect(storeB.list()).toHaveLength(1);
 
-    const stores = new Map([['proj-alpha', storeA], ['proj-beta', storeB]]);
+    const stores = new Map<string | null, typeof storeA>([['proj-alpha', storeA], ['proj-beta', storeB]]);
     const projects = [{ id: 'proj-alpha', name: 'Alpha' }, { id: 'proj-beta', name: 'Beta' }];
-    const onClear = vi.fn((id: string) => stores.get(id)?.clear());
+    const onClear = vi.fn((id: string | null) => stores.get(id)?.clear());
     const { rerender } = render(
       <GeneralImageTaskPanel
         initialGoal=""
