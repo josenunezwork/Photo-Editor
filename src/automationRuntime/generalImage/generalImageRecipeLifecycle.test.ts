@@ -96,6 +96,18 @@ it('does not reinforce a Ready replay and demotes it when the draft is discarded
   expect(memory.list({ includeRetired: true })[0]).toMatchObject({ consecutiveFailures: 1, successCount: 1 });
 });
 
+it('demotes the replay when the person steers the saved exposure', async () => {
+  const { controller, memory, startInput, propose } = await setup();
+  await controller.start(startInput);
+  expect(controller.getSnapshot().phase).toBe('ready');
+  expect(propose).not.toHaveBeenCalled();
+  const layerId = controller.getSnapshot().layerProgram?.pre[0]?.id;
+  if (!layerId) throw new Error('Missing replayed exposure');
+  expect(await controller.steerLayerProgram?.({ kind: 'adjust-param', layerId, paramName: 'exposure', value: 0.2 })).toBe(true);
+  expect(memory.list({ includeRetired: true })[0]?.consecutiveFailures).toBe(1);
+  expect(propose).not.toHaveBeenCalled();
+});
+
 it.each([false, true])('demotes a recipe when its Keep is undone (preexisting recipe: %s)', async seed => {
   const { controller, memory, startInput, publish } = await setup({ seed });
   await controller.start(startInput);

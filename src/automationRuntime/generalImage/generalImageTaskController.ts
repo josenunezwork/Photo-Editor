@@ -118,13 +118,14 @@ export function createGeneralImageTaskController(
   const memoryDrafts = new WeakMap<GeneralImagePixels, ProgramMemoryDraft>();
   const replayedPrograms = new WeakMap<GeneralImagePixels, ReplayedProgram>();
   const rejectReplayedProgram = (candidateId = view.selectedCandidateId ?? undefined) => {
-    if (view.phase === 'published' || lifecycle.keeping) return;
+    if (view.phase === 'published' || lifecycle.keeping) return false;
     const candidate = view.candidates.find(item => item.id === candidateId);
     const replay = candidate && replayedPrograms.get(candidate.pixels);
-    if (!replay || !candidate) return;
+    if (!replay || !candidate) return false;
     replayedPrograms.delete(candidate.pixels);
     memoryDrafts.delete(candidate.pixels);
     replay.store.recordFailure(replay.entryId, 'The person changed or discarded the saved edit.', now());
+    return true;
   };
   const upscaleKeeps = new WeakMap<GeneralImagePixels, GeneralImageUpscaleKeep>();
   let localUpscaleTaskId: string | null = null;

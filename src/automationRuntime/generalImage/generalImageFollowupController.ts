@@ -326,7 +326,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       spentImage = sharedLedgerBacked ? view.imageCostMicros : spentImage + view.imageCostMicros;
       spentModel += view.modelCostMicros;
       // Stop before replacing the subscription so a late review cannot extend the frozen step or its costs.
-      if (!continuingAfterKeep && step) step.owner.rejectReplayedProgram?.(step.candidate.id);
+      const abandonedReplay = !continuingAfterKeep && step?.owner.rejectReplayedProgram?.(step.candidate.id);
       unsubscribe();
       if (!active.freezeForFollowup?.()) active.stop();
       steps = steps.slice(0, selected);
@@ -345,7 +345,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const effectiveAssignmentAllowance = view.spendSnapshot?.allowanceMicros ?? original.maxImageCostMicros;
       await pass.start({
         ...passBase,
-        skipProgramMemory: true,
+        ...(abandonedReplay ? { skipProgramMemory: true } : {}),
         candidateCount: 1,
         ...(sharedAssignmentId ? { assignmentId: sharedAssignmentId, assignmentAllowanceMicros: effectiveAssignmentAllowance } : {}),
         originalReferenceSharing: undefined,
