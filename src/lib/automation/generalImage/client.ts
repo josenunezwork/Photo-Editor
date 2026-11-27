@@ -38,7 +38,7 @@ import { createGeneralImageStatusRequest } from './statusRequest';
 import { parseGeneralImagePairing } from './discovery';
 import { readGeneralImageWorkerStatus } from './statusDiscovery';
 export { parseGeneralImagePairing } from './discovery';
-import { GeneralImageAllowanceMismatchError, GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
+import { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE, GeneralImageAllowanceMismatchError, GeneralImageUnsentModelRequestError, GeneralImageWorkerHttpError } from './errors';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA } from './originalReferenceTypes';
 import { digestGeneralImagePixels, seedGeneralImagePixelDigest } from './pixelDigest';
 import { generalImageQualityCoverage, validateGeneralImageQualityEvidence, verifyGeneralImageQualityReviewContext } from './qualityEvidenceProtocol';
@@ -59,8 +59,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type G
 import { SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
-/** Thrown when the browser's own request fails the protocol parser, so it is never sent; distinct from a worker's invalid response. */
-export const GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE = 'GIMPshop Web built a request the image worker would not accept, so nothing was sent.';
+export { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from './errors';
 
 const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
@@ -590,7 +589,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
       const sent = input.framedInput === undefined && input.reference === undefined
         && input.approvedReference === undefined && input.approvedReferences === undefined
         && input.approvedReferenceDigests === undefined ? input : parseGeneralImageServiceRequest(input);
-      if (!sent) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'invalid-input');
+      if (!sent) throw new GeneralImageImageServiceError('input', 'notSent', undefined, 'invalid-request');
       const features = [GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION,
         ...(sent.reference ? [GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA] : []),
         ...(localCriticAdvertised ? [GENERAL_IMAGE_LOCAL_CRITIC_FEATURE] : [])];

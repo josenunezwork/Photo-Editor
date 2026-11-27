@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { generalImageStopSettlementCopy } from '@/lib/automation/generalImage/imageSpend';
@@ -21,6 +22,7 @@ import {
 } from '@/lib/automation/generalImage/types';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 
 function makeGenerativeLayerProgramReply(prompt: string, summary = prompt) {
   return {
@@ -362,6 +364,48 @@ describe('one paid draft per Start policy (no automatic paid repair loop)', () =
       controller.dispose();
     }
   });
+});
+
+it('releases the full hold and restores the turn slot for an oversized unsent framed request', async () => {
+  const f = makeTaskFixture({ criticVerdict: 'accept' });
+  const fetcher = vi.fn<typeof fetch>();
+  vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+  vi.stubGlobal('fetch', fetcher);
+  try {
+    const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${'a'.repeat(64)}`);
+    let view = f.controller.getSnapshot();
+    const spend = createGeneralImageSpendLedger({ ...f.worker, imageEdit: worker.imageEdit }, {
+      view: () => view,
+      set: partial => { view = { ...view, ...partial }; },
+      disposed: () => false,
+      hasSharedAllowance: () => false,
+      now: Date.now,
+      journal: vi.fn(),
+    });
+    const source = { width: 1930, height: 1448 }, output = { width: 2453, height: 1709 };
+    const largeAsset = (size: typeof source, role: 'source' | 'mask') => ({
+      id: role, name: role, role,
+      ...encodeGeneralImagePixels(size.width, size.height, new Uint8Array(size.width * size.height * 4).fill(255))!,
+    });
+    await expect(spend.dispatchImageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'overflow', intentEpoch: 0, prompt: 'Extend the photo.',
+      source: largeAsset(source, 'source'), mask: largeAsset(output, 'mask'), maskOrigin: 'person',
+      maxCostMicros: 500_000,
+      imageService: { ...geminiService, maxCostMicrosPerCall: 500_000 },
+      framedInput: {
+        transform: { source, output, centerX: 1038.5, centerY: 724, scale: 1.18025, rotation: 0 },
+        padding: [128, 128, 128], expandsCanvas: true, permission: largeAsset(source, 'mask'),
+      },
+    }, {
+      signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: vi.fn(),
+    })).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(view).toMatchObject({ imageCostMicros: 0, imageHeldMicros: 0, pendingPaidTurn: { remainingImages: 1 } });
+    expect(view.imageReceipts ?? []).toEqual([]);
+  } finally {
+    f.controller.dispose();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('Stop always settles in-flight paid reservations without timeout release (Rulings 1, 2, 3, 4, 5)', () => {
