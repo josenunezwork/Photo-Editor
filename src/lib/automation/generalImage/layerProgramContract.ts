@@ -1455,6 +1455,11 @@ export function generalImageLayerProgramReplyAllowed(
     }
     const repairProgram = context.currentProgram;
     const postTarget = repairProgram.post.find(layer => layer.id === reply.targetLayerId);
+    const target = postTarget ?? repairProgram.pre.find(layer => layer.id === reply.targetLayerId);
+    if (target?.kind === 'patch' && 'op' in target.source && target.source.op === 'ground-composite'
+      && reply.replacementLayers.some(layer => layer.kind === 'patch' && 'generative' in layer.source)
+      && !reply.replacementLayers.some(layer => layer.id === target.id && layer.kind === 'patch'
+        && 'op' in layer.source && layer.source.op === 'ground-composite')) return false;
     if (postTarget && isFrameExtensionMatte(postTarget.where)
       && (reply.reframe !== null || reply.replacementLayers.some(layer => !isFrameExtensionMatte(layer.where)))) return false;
     const post = repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);

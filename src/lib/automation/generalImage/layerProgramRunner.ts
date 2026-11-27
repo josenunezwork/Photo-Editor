@@ -6,7 +6,7 @@ import type { Size } from '@/lib/marketplace/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
 import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
-import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -800,7 +800,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       // Edge fitting must never grow an extension into the photo.
       if (extension) matte = { ...matte, edge: undefined, silhouetteProtection: undefined };
       const nativeProtection = protection && ((roi: PixelRect, output: Size) => {
-        const nativeAtlas = frame ? reframeLayerProgramAtlas(atlas, frame, 'native-roi', output) : atlas;
+        const nativeFrame = frame?.nativeExpansion
+          ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
+        const nativeAtlas = nativeFrame ? reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output) : atlas;
         const resolved = resolveMatte(protection, undefined, nativeAtlas, 'native-roi');
         return resolved.reliable ? extractMatteCrop(resolved, output, roi).alpha : null;
       });

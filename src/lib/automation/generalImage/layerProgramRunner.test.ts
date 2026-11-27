@@ -7,6 +7,7 @@ import {
   createLayerRenderCache,
   emitFencedPartialPreview,
   executeLayerProgram,
+  planLayerFrameExpansion,
   reframeLayerProgramAtlas,
 } from './layerProgramRunner';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
@@ -218,6 +219,54 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     }
     const floor = (42 * source.width + 24) * 4;
     expect(repaired.raster.data.slice(floor, floor + 4)).toEqual(new Uint8Array([200, 11, 20, 255]));
+  });
+
+  it('can preview an extension when the captured source fills the pixel budget', () => {
+    const source = { width: 2048, height: 2048 };
+    const frame = planLayerFrameExpansion(source, source, {
+      kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null,
+      padding: 'transparent', expand: { left: 0, top: 0, right: 100, bottom: 0 },
+    }, 'preview');
+    expect(frame).not.toBeNull();
+    expect(frame?.requestedSize).toEqual({ width: 2148, height: 2048 });
+    expect(frame?.transform.scale).toBeLessThan(1);
+    expect(frame?.transform.output.width).toBeGreaterThan(frame!.transform.output.height);
+  });
+
+  it('locks a protected native subject at its translated position after expansion', async () => {
+    const working = makePhoto(80, 60), native = makePhoto(160, 120);
+    const atlas: PartAtlas = {
+      workingSize: working, nativeSize: native, isReliable: () => true,
+      listParts: () => ['product', 'floor'], listPicks: () => [],
+      getMask(ref, grid, roi) {
+        if (!('part' in ref)) return null;
+        const workingGrid = grid === 'working';
+        const size = workingGrid ? working : native;
+        const box = ref.part === 'floor' ? { x: 12, y: 10, width: size.width - 24, height: size.height - 20 }
+          : workingGrid ? { x: 30, y: 15, width: 20, height: 26 } : { x: 59, y: 29, width: 42, height: 54 };
+        const alpha = rectMask(size.width, size.height, box);
+        if (!roi) return alpha;
+        return Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
+          alpha[(roi.y + Math.floor(i / roi.width)) * size.width + roi.x + i % roi.width]!);
+      },
+    };
+    const program: LayerProgram = {
+      programId: 'protected-expansion', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], intent: [], attempts: [], pre: [],
+      reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null,
+        padding: 'auto', expand: { left: 1, top: 0, right: 0, bottom: 0 } },
+      post: [{ id: 'floor', kind: 'patch', where: { part: 'floor' }, protect: { part: 'product' },
+        source: { generative: { prompt: 'Repair the floor.', refs: [] } }, detail: 'none' }],
+    };
+    const execution = await executeLayerProgram({
+      program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
+      resolveMatte: adaptResolveMatteForRunner(),
+      runSource: (_source, crop, alpha, ring) => runSource({ fill: [225, 60, 100] }, crop, alpha, ring),
+    });
+    const replay = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(execution).programSteps!);
+    const before = (60 * native.width + 59) * 4;
+    const after = (60 * replay.after.width + 60) * 4;
+    expect(replay.after.data.slice(after, after + 4)).toEqual(native.data.slice(before, before + 4));
+    expect(replay.after.data.slice(after - 16, after - 12)).toEqual(new Uint8Array([225, 60, 100, 255]));
   });
 
   it('retains extension pixels alongside a separate approved source edit on Keep', async () => {

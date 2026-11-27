@@ -559,7 +559,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const removesContent = /\b(?:remov(?:e|ing)|eras(?:e|ing)|delet(?:e|ing))\b/iu.test(goal);
   const namesSomethingToKeep = /\b(?:keep(?:ing)?|leav(?:e|ing))\s+(?!(?:the rest|everything else|all other pixels)\b)[^.!?]{1,120}\b(?:unchanged|untouched|intact)\b/iu.test(goal)
     || /\bpreserv(?:e|ing)\s+(?:the|a|an|its|their)\s+[^.!?]{1,120}\b/iu.test(goal);
-  const requireGenerativeProtection = removesContent && namesSomethingToKeep;
+  const locatesTargetByNearbyContent = /\b(?:behind|beside|in front of|next to|around|under|above|near)\s+(?:the|a|an)\b/iu.test(goal);
+  const requireGenerativeProtection = removesContent && (namesSomethingToKeep || locatesTargetByNearbyContent);
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
   const runSource = input.runSource ?? defaultRunSource;

@@ -266,7 +266,7 @@ export function renderLayerProgramPublication(
     } else {
       const before = current;
       current = applyRetainedMaskedPatch(current, step.patch,
-        step.patch.frameExteriorOnly ? exterior : activePermission, false, step.patch.frameExteriorOnly ? frame : undefined);
+        step.patch.frameExteriorOnly ? exterior : activePermission, false, postReframe ? frame : undefined);
       if (!hasAdjustment) base = current;
       else if (postReframe) layers.push(...patchLayers(before, current));
       else layers.push(...patchLayers(frameRaster(before), frameRaster(current)));

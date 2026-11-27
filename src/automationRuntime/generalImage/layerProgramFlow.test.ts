@@ -901,7 +901,10 @@ describe('runLayerProgramFlow', () => {
     },
   );
 
-  it('does not pay to remove a sticker behind a chair using an unprotected loose selection', async () => {
+  it.each([
+    'Remove the sticker behind the chair, keeping the chair unchanged.',
+    'Remove the sticker behind the chair without changing the chair.',
+  ])('refuses an unprotected loose selection for %s', async goal => {
     const source = makeSolidRaster(64, 64, 235, 235, 235);
     const selection = makeBoxMask(64, 64, 15, 10, 50, 40);
     const whole = new Uint8Array(64 * 64).fill(255);
@@ -913,7 +916,7 @@ describe('runLayerProgramFlow', () => {
     const paid = vi.fn<RunSourceFn>((_source, crop, alpha, ring) => runSource({ fill: [200, 160, 120] }, crop, alpha, ring));
     await runLayerProgramFlow({
       programId: 'no-loose-removal', sourceSha256: 'a'.repeat(64), workingSource: source,
-      goal: 'Remove the sticker behind the chair, keeping the chair unchanged.',
+      goal,
       scene, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true,
       steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
       userPermissionMask: { alpha: selection, size: source },

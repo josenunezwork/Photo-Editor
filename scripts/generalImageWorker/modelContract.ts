@@ -2105,7 +2105,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const repairTarget = lp.currentProgram && [...lp.currentProgram.pre, ...lp.currentProgram.post]
       .find(layer => layer.id === lp.repair?.targetLayerId);
     const compositeRepairHint = repairTarget?.kind === 'patch' && 'op' in repairTarget.source && repairTarget.source.op === 'ground-composite'
-      ? ' For room integration, retain the current deterministic layer under its existing ID where it helps, and add a separate generative patch for a missing contact or cast shadow on the adjacent floor. Use a grounded tight area at the contact, protect the product and people, and keep the existing floor texture, patterns and lines. Use deterministic tone controls on the product to match the existing lighting and preserve its geometry and identity details.'
+      ? ' For room integration, retain the deterministic grounding layer under its existing ID and add a separate generative patch for a missing contact or cast shadow on the adjacent floor. Use a grounded tight area at the contact, protect the product and people, and keep the existing floor texture, patterns and lines. Use deterministic tone controls on the product to match the existing lighting and preserve its geometry and identity details.'
       : '';
     const repairSourceHint = generativeOffered
       ? ' The deterministic draft has been reviewed. Replace the failing patch with a generative Source when the defect needs synthesized pixels (for example scene lighting, contact shadows or missing texture). Retain the grounded write area and protection for any photographed content the person wants kept. Use detail="none" when source texture would reintroduce what the person asked to remove.'

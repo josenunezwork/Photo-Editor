@@ -113,16 +113,20 @@ function expansionAxis(
 function expansionPatchMapping(current: Size, frame: GeneralImageRetainedFrame) {
   const expand = frame.nativeExpansion!;
   const preview = frame.transform;
-  const left = preview.output.width / 2 - preview.centerX;
-  const top = preview.output.height / 2 - preview.centerY;
+  const startX = preview.output.width / 2 - preview.centerX * preview.scale;
+  const startY = preview.output.height / 2 - preview.centerY * preview.scale;
+  const left = Math.round(startX);
+  const top = Math.round(startY);
+  const right = Math.ceil(startX + preview.source.width * preview.scale - 0.5);
+  const bottom = Math.ceil(startY + preview.source.height * preview.scale - 0.5);
   const nativeWidth = current.width - expand.left - expand.right;
   const nativeHeight = current.height - expand.top - expand.bottom;
   return {
-    left, top, right: left + preview.source.width, bottom: top + preview.source.height,
-    toNativeX: expansionAxis(preview.output.width, left, preview.source.width, current.width, expand.left, nativeWidth),
-    toNativeY: expansionAxis(preview.output.height, top, preview.source.height, current.height, expand.top, nativeHeight),
-    toPreviewX: expansionAxis(current.width, expand.left, nativeWidth, preview.output.width, left, preview.source.width),
-    toPreviewY: expansionAxis(current.height, expand.top, nativeHeight, preview.output.height, top, preview.source.height),
+    left, top, right, bottom,
+    toNativeX: expansionAxis(preview.output.width, left, right - left, current.width, expand.left, nativeWidth),
+    toNativeY: expansionAxis(preview.output.height, top, bottom - top, current.height, expand.top, nativeHeight),
+    toPreviewX: expansionAxis(current.width, expand.left, nativeWidth, preview.output.width, left, right - left),
+    toPreviewY: expansionAxis(current.height, expand.top, nativeHeight, preview.output.height, top, bottom - top),
   };
 }
 
@@ -142,7 +146,12 @@ export function applyRetainedMaskedPatch(
   current: RgbaImage, step: GeneralImageMaskedPatchStep, permission?: Uint8Array, tileEdge = false, expansion?: GeneralImageRetainedFrame,
 ): RgbaImage {
   const workingRoi: PixelRect = step.roi ?? { x: 0, y: 0, width: step.sourceSize.width, height: step.sourceSize.height };
-  const sameGrid = sameFrameSize(current, step.sourceSize);
+  const sameGrid = sameFrameSize(current, step.sourceSize)
+    && (!expansion?.nativeExpansion || expansion.transform.scale === 1
+      && expansion.transform.centerX === current.width / 2 - expansion.nativeExpansion.left
+      && expansion.transform.centerY === current.height / 2 - expansion.nativeExpansion.top
+      && expansion.transform.source.width === current.width - expansion.nativeExpansion.left - expansion.nativeExpansion.right
+      && expansion.transform.source.height === current.height - expansion.nativeExpansion.top - expansion.nativeExpansion.bottom);
   const mapping = expansion?.nativeExpansion && !sameGrid ? expansionPatchMapping(current, expansion) : null;
   let nativeRoi: PixelRect;
   if (sameGrid) {
@@ -193,7 +202,7 @@ export function applyRetainedMaskedPatch(
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {
       ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay,
-    }, permission, true);
+    }, permission, true, expansion);
     const protection = replay.protection('native-roi', nativeRoi);
     if (protection || replay.coverage.some(value => value & 256)) {
       refineSilhouette(current, nativeRoi, project(replay.alpha), baseline, replay.backdrop, replay.softness, protection,
@@ -207,8 +216,14 @@ export function applyRetainedMaskedPatch(
   let nativeAlpha = fitAlpha;
   const scaleX = step.sourceSize.width / current.width;
   const scaleY = step.sourceSize.height / current.height;
-  const mapX = (x: number) => (nativeRoi.x + x + 0.5) * scaleX - workingRoi.x - 0.5;
-  const mapY = (y: number) => (nativeRoi.y + y + 0.5) * scaleY - workingRoi.y - 0.5;
+  const mapX = (x: number) => {
+    const center = nativeRoi.x + x + 0.5;
+    return (mapping ? mapping.toPreviewX(center) : center * scaleX) - workingRoi.x - 0.5;
+  };
+  const mapY = (y: number) => {
+    const center = nativeRoi.y + y + 0.5;
+    return (mapping ? mapping.toPreviewY(center) : center * scaleY) - workingRoi.y - 0.5;
+  };
   const openEdge = replay?.kind === 'edge' && replay.matte.edge === 'open' && !permission;
   if ((replay?.kind === 'background' || openEdge) && workingAlpha && fitAlpha) {
     nativeAlpha = fitAlpha.slice();
@@ -323,14 +338,14 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
     for (const step of raster.programSteps) {
       if (step.kind === 'frame') {
         const output = step.frame.requestedSize ?? step.frame.transform.output;
-        if (hasExteriorPatch && step.frame.nativeExpansion) {
-          expansion = step.frame;
+        if (step.frame.nativeExpansion) expansion = step.frame;
+        if (hasExteriorPatch && expansion) {
           exterior = generalImageFrameExtensionMask(retainedExpansionTransform(step.frame, current, output), output);
         }
         current = renderRetainedOperationFrame(current, output, step.frame);
       } else if (step.kind === 'masked-patch') {
         current = applyRetainedMaskedPatch(current, step.patch, step.patch.frameExteriorOnly ? exterior : undefined,
-          false, step.patch.frameExteriorOnly ? expansion : undefined);
+          false, expansion);
       } else {
         current = applyNativeRetainedAdjustment(current, step.adjustment, nativeRetainedAdjustmentMask(step.adjustment, current));
       }

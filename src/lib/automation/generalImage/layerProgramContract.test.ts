@@ -58,6 +58,26 @@ describe('layerProgramContract', () => {
     expect(generalImageLayerProgramReplyAllowed(plan, planContext, true)).toBe(false);
   });
 
+  it('refuses a paid composite repair that drops the deterministic grounding layer', () => {
+    const grounding = { id: 'ground', kind: 'patch', where: { pick: 1 },
+      source: { op: 'ground-composite', params: {} }, detail: 'none' } as const;
+    const currentProgram: LayerProgram = {
+      programId: 'composite', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [],
+      intent: [{ layerId: grounding.id, id: 'integration', say: 'Ground the product in the scene.' }],
+      queries: [], pre: [grounding], reframe: null, post: [],
+    };
+    const doubt: Doubt = { layerId: grounding.id, primitive: 'surface', about: 'what', box: null,
+      from: 'review', gating: false, note: 'The contact shadow looks flat.' };
+    const context: GeneralImageLayerProgramContext = {
+      ...planContext, mode: 'repair', currentProgram,
+      repair: { targetLayerId: grounding.id, doubt, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] },
+    };
+    const reply = { kind: 'layer-program-repair', targetLayerId: grounding.id, queries: [], reframe: null,
+      summary: 'Add the contact shadow.', replacementLayers: [{ id: 'shadow', kind: 'patch', where: { pick: 2 },
+        source: { generative: { prompt: 'Add a floor shadow.', refs: [] } }, detail: 'none' }] };
+    expect(generalImageLayerProgramReplyAllowed(reply, context, true)).toBe(false);
+  });
+
   it('keeps automated extension repairs outside the photographed area', () => {
     const patch = { id: 'outpaint', kind: 'patch', where: { part: 'frame-extension' },
       source: { generative: { prompt: 'Continue the scene.', refs: [] } }, detail: 'none' } as const;

@@ -196,6 +196,14 @@ describe('layerProgramKeep', () => {
     expect(opRaster.adjustments![1]?.id).toBe('post-adj');
   });
 
+  it('rejects an unissued Keep receipt before reading its retained operations', () => {
+    const binding = makeBinding();
+    const sourcePixels = encodeGeneralImagePixels(16, 16, makeSolidRgba(16, 16, [90, 100, 110]))!;
+    const issued = issueLayerProgramFrameKeep({ binding, sourcePixels, execution: makeExecution() })!;
+    const forged = { ...issued.frameKeep, get operationRaster(): never { throw new Error('Unissued receipt was read.'); } };
+    expect(verifyGeneralImageFrameKeep(forged, binding, sourcePixels, issued.pixels)).toBe(false);
+  });
+
   it('issues a verified GeneralImageFrameKeep receipt for un-reframed and reframed executions and returns null on abort', () => {
     const binding = makeBinding();
     const sourcePixels = encodeGeneralImagePixels(16, 16, makeSolidRgba(16, 16, [90, 100, 110]))!;
