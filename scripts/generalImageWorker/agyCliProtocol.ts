@@ -77,14 +77,16 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   const contract = prepareGeneralImageModelContract(request, true);
   const schemaText = JSON.stringify(contract.schema);
   if (Buffer.byteLength(schemaText) > MAX_SCHEMA_BYTES) throw new GeneralImageModelTurnError('provider-refused');
-  const systemAppend = request.layerProgram ? ACP_OUTPUT_RULES : `${ACP_OUTPUT_RULES}\n\n${contract.instructions}`;
+  const systemAppend = request.layerProgram ? ACP_OUTPUT_RULES : `${contract.instructions}\n\n${ACP_OUTPUT_RULES}`;
   const schemaLead = `Return ONLY one raw JSON object conforming strictly to this JSON Schema. Do not wrap it in prose and do not call any tool:\n${schemaText}`;
-  const prefix = [contract.declarations, schemaLead, request.layerProgram ? contract.instructions : undefined]
-    .filter((part): part is string => part !== undefined);
+  const prefix = request.layerProgram
+    ? [...(contract.declarations ? [contract.declarations] : []), schemaLead, contract.instructions]
+    : [];
   const promptBlocks: AgyPromptBlock[] = prefix.map(text => Object.freeze({ type: 'text', text }));
   const previews: AgyProjectedPreview[] = [];
   let imageCount = 0;
-  let totalBytes = Buffer.byteLength(systemAppend) + prefix.reduce((bytes, part) => bytes + Buffer.byteLength(part), 0);
+  const extraText = request.layerProgram ? prefix : [schemaLead];
+  let totalBytes = Buffer.byteLength(systemAppend) + extraText.reduce((bytes, part) => bytes + Buffer.byteLength(part), 0);
   let pendingPreviewMetadata: string | null = null;
   for (const part of generalImageModelInputParts(contract)) {
     if ('text' in part) {
@@ -114,6 +116,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     }));
     pendingPreviewMetadata = null;
   }
+  if (!request.layerProgram) promptBlocks.push(Object.freeze({ type: 'text', text: schemaLead }));
   if (totalBytes > MAX_INPUT_BYTES) {
     throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:input-bound', 'request-too-large');
   }
