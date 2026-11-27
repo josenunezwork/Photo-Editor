@@ -85,6 +85,43 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each(['passes', 'measured check fails', 'delivery check fails'])('replays a checked recipe before any model call when %s', async result => {
+    const openProgram: LayerProgram = {
+      programId: 'checked-upscale', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'size', say: 'Upscale the photo to 128 × 128.', layerId: 'reframe' }],
+      queries: [], pre: [], post: [], attempts: [],
+      reframe: { kind: 'upscale', scale: 2, width: 128, height: 128 },
+    };
+    const acceptRecipeDraft = vi.fn(async () => result === 'delivery check fails' ? 'Delivery refused.' : null);
+    const review = vi.fn(async () => { throw new Error('Recipe replay must not call a reviewer.'); });
+    const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async () => ({
+      kind: 'layer-program-cannot-meet', layerId: 'reframe', reason: 'Planner declined.', deliverBestDraft: false, summary: 'No draft.',
+    }));
+    const onOpenProgramFallback = vi.fn();
+    const outcome = await runLayerProgramFlow({
+      programId: openProgram.programId, sourceSha256: openProgram.sourceSha256, openProgram,
+      openRecipeChecks: result === 'measured check fails' ? ['reframe:tilt'] : ['reframe:output-size'],
+      acceptRecipeDraft, onOpenProgramFallback,
+      workingSource: makeSolidRaster(64, 64, 120, 120, 120), scene: baseScene,
+      atlas: makeAtlas(64, 64, {}, {}), pace: 'until-accepted', sharePreviews: true, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      groundQuery: okGroundQuery, review, propose,
+    });
+    expect(review).not.toHaveBeenCalled();
+    if (result === 'passes') {
+      expect(outcome).toMatchObject({ status: 'completed', externalPhase: 'ready', modelCalls: 0, reviewCalls: 0 });
+      expect(acceptRecipeDraft).toHaveBeenCalledOnce();
+      expect(propose).not.toHaveBeenCalled();
+      expect(onOpenProgramFallback).not.toHaveBeenCalled();
+    } else {
+      expect(outcome).toMatchObject({ status: 'cannot-meet', modelCalls: 1, deliverBestDraft: false });
+      expect(propose).toHaveBeenCalledOnce();
+      expect(propose.mock.calls[0]?.[0]).toMatchObject({ mode: 'plan', startingProgram: openProgram });
+      expect(onOpenProgramFallback).toHaveBeenCalledOnce();
+      expect(acceptRecipeDraft).toHaveBeenCalledTimes(result === 'delivery check fails' ? 1 : 0);
+    }
+  });
+
   it.each([true, false])('keeps a remembered draft accepted despite a device concern (sharePreviews: %s)', async sharePreviews => {
     const badge = makeBoxMask(64, 64, 46, 46, 60, 60);
     const atlas = makeAtlas(64, 64, { badge }, { 2: badge });

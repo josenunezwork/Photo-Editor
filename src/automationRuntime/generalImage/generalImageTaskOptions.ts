@@ -37,6 +37,7 @@ export interface GeneralImageTaskControllerOptions {
   }>;
   readonly upscale?: GeneralImageUpscaler;
   readonly programMemory?: ProgramMemoryStore;
+  readonly programMemoryForProject?: (projectId: string) => ProgramMemoryStore;
   /** Injectable frozen contract hooks for LayerProgram flow (real modules or test doubles). */
   readonly layerProgramHooks?: Readonly<{
     readonly resolveMatte?: ResolveMatteFn;

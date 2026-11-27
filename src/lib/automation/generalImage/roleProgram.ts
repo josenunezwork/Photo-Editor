@@ -1876,7 +1876,11 @@ export function compileRoleProgramToLayerProgram(
     programId: `${template.templateId}:${context.sourceSha256.slice(0, 12)}`,
     sourceSha256: context.sourceSha256,
     steerEpoch: context.steerEpoch ?? 0,
-    intent: [...preCompiled.intents, ...postCompiled.intents],
+    intent: [
+      ...preCompiled.intents,
+      ...(reframe ? [{ id: 'intent-reframe', layerId: 'reframe', say: template.description.slice(0, 240) || template.name }] : []),
+      ...postCompiled.intents,
+    ],
     queries,
     pre: preCompiled.layers,
     reframe,

@@ -10,6 +10,7 @@ import {
   extractGoalShapeFromRequest,
   extractSceneSignature,
   parseProgramMemorySnapshot,
+  programMemoryStorageKeyForProject,
   serializeProgramMemorySnapshot,
 } from './roleProgramMemory';
 
@@ -138,6 +139,49 @@ async function makeV6CatalogueMethod(): Promise<GeneralImageMethodVersion> {
 }
 
 describe('roleProgramMemory', () => {
+  it('rebinds a checked kept recipe to a new photo and sends it to the planner when photo traits differ', async () => {
+    const store = createProgramMemoryStore();
+    const scene = makeProductScene();
+    const goal = 'Upscale the photo by 1.5x.';
+    const program: LayerProgram = {
+      ...makeKeptCleanupAndFrameProgram(),
+      pre: [],
+      reframe: { kind: 'upscale', scale: 1.5, width: 1500, height: 1500 },
+      intent: [{ id: 'upscale', layerId: 'reframe', say: goal }],
+    };
+    const input = {
+      program, scene, goal, sharePreviews: false, verdictState: 'clean' as const, measuredChecksPassed: true,
+      replayChecks: ['reframe:output-size'],
+    };
+    expect(await store.admitKeptProgram({ ...input, keptByPerson: false })).toMatchObject({ status: 'rejected' });
+    expect(await store.admitKeptProgram({ ...input, keptByPerson: true })).toMatchObject({ status: 'admitted' });
+    const snapshot = parseProgramMemorySnapshot(JSON.parse(serializeProgramMemorySnapshot(store.snapshot())))!;
+    const reloaded = createProgramMemoryStore(snapshot);
+    const options = {
+      goal: 'Upscale photo by 1.5x',
+      sceneSignature: extractSceneSignature(scene),
+      atlas: { ...makeProductAtlas(), nativeSize: { width: 800, height: 800 } },
+      tier: 'browser-only' as const,
+      sourceSha256: '2'.repeat(64),
+    };
+    const exact = reloaded.retrieve(options).exactMatch;
+    expect(exact?.entry.replayChecks).toEqual(['reframe:output-size']);
+    expect(exact?.compiled.program).toMatchObject({
+      sourceSha256: options.sourceSha256,
+      reframe: { width: 1200, height: 1200 },
+    });
+    expect(JSON.stringify(snapshot)).not.toContain(program.sourceSha256);
+    expect(reloaded.retrieve({
+      ...options, atlas: { ...options.atlas, nativeSize: { width: 1200, height: 800 } },
+    })).toMatchObject({ exactMatch: null, nearMatches: [{ entry: { entryId: exact?.entry.entryId } }] });
+    expect(reloaded.retrieve({
+      ...options, atlas: { ...options.atlas, nativeSize: { width: 16_000, height: 16_000 } },
+    })).toMatchObject({ exactMatch: null, nearMatches: [{ referenceOnly: true }] });
+    expect(reloaded.retrieve({ ...options, goal: 'Upscale photo by 2x' }).exactMatch).toBeNull();
+    expect(programMemoryStorageKeyForProject('shop a')).not.toBe(programMemoryStorageKeyForProject('shop_a'));
+    expect(programMemoryStorageKeyForProject('shop ')).not.toBe(programMemoryStorageKeyForProject('shop'));
+  });
+
   it('enforces fail-closed admission: requires Keep, passing measured checks, zero outside-matte delta, and non-generative symbolic roles', async () => {
     const store = createProgramMemoryStore();
     const scene = makeProductScene();

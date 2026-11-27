@@ -2093,7 +2093,9 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       : '';
     const startingProgramHint = lp.startingProgram
       ? ' A proven near-match startingProgram from program memory is already bound to this photo’s parts. Return a minimal layer-program-diff, retain unchanged layers, and set keepReframe true when geometry stays the same. If the starting program does not fit, use the diff to remove its layers and supply replacements.'
-      : '';
+      : lp.startingProgramInfo
+        ? ' startingProgramInfo describes a saved edit that could not be bound to this photo. Use it only as an example. Ground the current request on this photo and return a fresh plan.'
+        : '';
     const generativeOffered = request.imageServicesAllowed && lp.scene.generativeEditAvailable === true
       && !lp.refusedRungs.includes('source:generative');
     const sourceHint = generativeOffered

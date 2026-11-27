@@ -1003,7 +1003,6 @@ export function createGeneralImageTaskController(
   });
 
   const keep = createGeneralImageTaskKeep(canvas, lifecycle, {
-    programMemory: options.programMemory,
     memoryDrafts,
     now,
     view: () => view,

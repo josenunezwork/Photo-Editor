@@ -1002,8 +1002,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
       matchedRoles: Object.freeze([...rawRoles]),
     });
   }
-  if (startingProgramInfo && !startingProgram) return null;
-  if (startingProgram && mode !== 'plan') return null;
+  if ((startingProgram || startingProgramInfo) && mode !== 'plan') return null;
 
   let repair: LayerProgramRepairContext | undefined;
   if (v.repair !== undefined) {

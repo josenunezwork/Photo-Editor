@@ -1,6 +1,30 @@
 import { expect, it } from 'vitest';
-import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
-import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
+import type { LayerProgram, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import { confirmedRecipeGrounding, projectRememberedLayerProgram } from './generalImageRememberedProgram';
+
+it('confirms a reliable whole-product exposure target and leaves qualified targets open for grounding checks', () => {
+  const size = { width: 64, height: 64 };
+  const atlas: PartAtlas = {
+    workingSize: size, nativeSize: size,
+    getMask: () => new Uint8Array(64 * 64).fill(255),
+    isReliable: () => true,
+    listPicks: () => [1], listParts: () => ['product'],
+    getPartMeta: () => ({
+      id: 'product', pick: 1, kind: 'product', label: 'Product',
+      box: { left: 0, top: 0, right: 10_000, bottom: 10_000 },
+      coverage: 1, dominantRgb: [80, 80, 80], reliable: true,
+    }),
+  };
+  const program: LayerProgram = {
+    programId: 'exposure', sourceSha256: '1'.repeat(64), steerEpoch: 0,
+    queries: [], intent: [], post: [], reframe: null, attempts: [],
+    pre: [{ kind: 'adjust', id: 'exposure', where: { part: 'product' },
+      node: { type: 'exposure', params: { exposure: 0.3 } } }],
+  };
+  expect(confirmedRecipeGrounding(program, atlas, 'Brighten the product by 0.3 EV.').get('exposure')).toEqual({ part: 'product' });
+  expect(confirmedRecipeGrounding(program, atlas, 'Brighten the red product by 0.3 EV.').size).toBe(0);
+  expect(confirmedRecipeGrounding(program, { ...atlas, isReliable: () => false }, 'Brighten the product by 0.3 EV.').size).toBe(0);
+});
 
 it('binds remembered queries and layer references only when their object is named in the current request', () => {
   const program: LayerProgram = {

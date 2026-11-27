@@ -131,9 +131,9 @@ export interface GeneralImageTaskPanelProps {
    */
   readonly renderQuickVersion?: (text: string, longEdge: number, signal: AbortSignal) => Promise<string | null>;
   /** Count of active remembered edits scoped to the current project (on-device only). */
-  readonly rememberedEditCount?: number;
+  readonly countRememberedEdits?: (projectId: string) => number;
+  readonly clearProjectRememberedEdits?: (projectId: string) => void;
   /** Clears all remembered edits for the current project without affecting other projects. */
-  readonly onClearRememberedEdits?: () => void;
 }
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. State, limits and helpers — Panel state shape, allowance defaults and capture helpers.
@@ -195,7 +195,7 @@ function writeTaskDetailsOpen(open: boolean): void {
 
 // ── 2. Task panel ────────────────────────────────────────
 
-export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, rememberedEditCount = 0, onClearRememberedEdits }: GeneralImageTaskPanelProps) {
+export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '', express = false, revealAddress = false, collectionHandoff = null, onBackToCollection, projectId: initialProjectId = null, projects = [], onClose, onComplete, onTryOnDevice, onEditCollection, pairWorker, readAsset, captureCurrentPhoto, createLocalUpscaleController, autoStartLocalUpscale = false, localFrameCapture, onLocalUpscaleChange, confirmFromAsk = false, reviewBeforeSend = false, previewPhoto, renderQuickVersion, countRememberedEdits, clearProjectRememberedEdits }: GeneralImageTaskPanelProps) {
   const [dismissed, setDismissed] = useState(false);
   const [collectionContextActive, setCollectionContextActive] = useState(true);
   // The working view is the image, one status line and the actions; everything else is one remembered disclosure.
@@ -249,6 +249,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const startingRef = useRef<{ controller: GeneralImageTaskController; previousTaskId: string | null } | null>(null);
   const currentProjectId = useRef(projectId);
   currentProjectId.current = projectId;
+  const rememberedCount = projectId ? countRememberedEdits?.(projectId) ?? 0 : 0;
+  const clearRemembered = projectId && clearProjectRememberedEdits
+    ? () => clearProjectRememberedEdits(projectId)
+    : undefined;
   const [goal, setGoal] = useState(initialGoal);
   const [individualCriteria, setIndividualCriteria] = useState(() => individualSource?.context.visualRequirements.map(requirement => requirement.text).join('\n') ?? '');
   // Express mode reuses exactly what this person's own last Start used; without a remembered setup it is the ordinary form.
@@ -939,7 +943,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         ...(sourceCapture.canonicalRegion ? { canonicalRegion: sourceCapture.canonicalRegion } : {}),
         ...(hasCapturedArea || importedMask ? { areaEdit: true } : {}),
         ...(taskAreaOrigin !== undefined ? { areaOrigin: taskAreaOrigin } : {}),
-        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
+        sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { requireInitialPlan: true, programMemoryProjectId: projectId } : {}), ...(methodsForTask.length ? { selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
       if (revisionHandoff) {
         if (!await revisionHandoff.session.start(controller, taskInput, revisionHandoff.store)) setError(REVISION_COPY.admissionUnavailable);
@@ -1768,15 +1772,15 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
             </div>
           </details> : null}
           {!locked ? <div className="border-t border-border pt-2"><GeneralImageCandidateOptions ceiling={state.worker?.imageService?.maxCostMicrosPerCall} disabled={starting || pairing} /></div> : null}
-          {rememberedEditCount > 0 && onClearRememberedEdits ? (
+          {rememberedCount > 0 && clearRemembered ? (
             <div data-general-image-remembered-memory="true" className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
-              <span className="text-[12px] leading-4 text-secondary">{LAYER_PROGRAM_COPY.rememberedEditsCount(rememberedEditCount)}</span>
+              <span className="text-[12px] leading-4 text-secondary">{LAYER_PROGRAM_COPY.rememberedEditsCount(rememberedCount)}</span>
               <button
                 type="button"
                 data-general-image-clear-memory="true"
                 className={`${ASK_CONTROL_CLASS} min-h-9`}
                 disabled={starting || pairing || !!view?.transitionPending}
-                onClick={onClearRememberedEdits}
+                onClick={clearRemembered}
               >
                 {LAYER_PROGRAM_COPY.clearRememberedEdits}
               </button>

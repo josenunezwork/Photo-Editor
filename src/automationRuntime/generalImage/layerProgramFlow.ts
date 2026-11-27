@@ -1,4 +1,5 @@
 import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
+import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
@@ -615,7 +616,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
       refusedRungs: imageServicesAllowed ? Object.freeze([]) : Object.freeze(['source:generative']),
       ...(startingProgram ? { startingProgram } : {}),
-      ...(startingProgram && input.startingProgramInfo ? { startingProgramInfo: input.startingProgramInfo } : {}),
+      ...(allowStartingProgram && !recipeExample && input.startingProgramInfo ? { startingProgramInfo: input.startingProgramInfo } : {}),
     });
     modelCalls += 1;
     let reply;
@@ -901,15 +902,15 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     } else {
       // ── Ground ($0) ──
       onPhase?.('experimenting', COPY.groundingStatus);
+      const replayingRecipe = activeOpenMemoryCandidate && input.openRecipeChecks !== undefined;
       const goalForLayer = (id: string) => steeredLayerIds.has(id) ? input.steerDirection ?? undefined
-        : activeOpenMemoryCandidate || retainedLayerIds.has(id) ? undefined : input.goal;
+        : (activeOpenMemoryCandidate && !replayingRecipe) || retainedLayerIds.has(id) ? undefined : input.goal;
       const queryGrounding = await groundLayerProgramQueries(program, groundQuery, signal, goalForLayer,
         (id, layers, framed) => retainedQueryIds.has(id) && atlas.isReliable({ part: id })
           && layers.every(layer => retainedLayerIds.has(layer.id)) && (!framed || !steeredLayerIds.has('reframe')));
       const groundHalted = checkLive(program);
       if (groundHalted) return groundHalted;
 
-      const replayingRecipe = activeOpenMemoryCandidate && input.openRecipeChecks !== undefined;
       if (queryGrounding.ambiguous && !replayingRecipe && !sharePreviews && pace !== 'until-complete') {
         const formatted = formatGroundingQuestion(queryGrounding.ambiguous);
         const retained = retainDraft(formatted.text);
@@ -923,7 +924,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         });
       }
       const matteGrounding = confirmLayerProgramMattes(
-        program, atlas, baseResolveMatte, queryGrounding.skippedLayerIds, confirmedPicks, goalForLayer, retainedLayerIds,
+        program, atlas, baseResolveMatte, queryGrounding.skippedLayerIds,
+        replayingRecipe ? confirmedRecipeGrounding(program, atlas, goal) : confirmedPicks, goalForLayer, retainedLayerIds,
       );
       if (matteGrounding.program !== program) {
         program = matteGrounding.program;

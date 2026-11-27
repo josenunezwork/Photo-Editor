@@ -1,9 +1,23 @@
 import { parseLayerProgram } from '@/lib/automation/generalImage/layerProgramContract';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
-import type { Layer, LayerProgram, MatteExpr, NamedPartQuery, PartRef } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, LayerProgram, MatteExpr, NamedPartQuery, PartAtlas, PartRef } from '@/lib/automation/generalImage/layerProgramTypes';
 import { mapMattePartRefs } from '@/lib/automation/generalImage/matteExpr';
+import { groundingNoun, hasGroundingAttributes, parseGroundingAttributes } from '@/lib/automation/generalImage/groundingConfirmation';
 
 const comparableWords = (text: string) => (text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+
+/** The current scene's reliable product mask establishes a whole-product target for an unqualified exposure request. */
+export function confirmedRecipeGrounding(program: LayerProgram, atlas: PartAtlas, goal: string): ReadonlyMap<string, PartRef> {
+  const confirmed = new Map<string, PartRef>();
+  const noun = groundingNoun(goal);
+  if (noun !== 'product' || hasGroundingAttributes(parseGroundingAttributes({ noun, goal }))) return confirmed;
+  for (const layer of [...program.pre, ...program.post]) {
+    if (layer.kind !== 'adjust' || layer.node.type !== 'exposure' || !('part' in layer.where)) continue;
+    const part = atlas.getPartMeta?.(layer.where);
+    if (part?.kind === 'product' && part.reliable && atlas.isReliable(layer.where)) confirmed.set(layer.id, layer.where);
+  }
+  return confirmed;
+}
 
 /** Binds reusable operations to the current request before they can enter a model turn. */
 export function projectRememberedLayerProgram(program: LayerProgram, taskId: string, goal: string): LayerProgram | null {

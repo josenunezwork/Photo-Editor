@@ -25,7 +25,7 @@ type GeneralImageTaskTransition = Readonly<{ epoch: number; abort: AbortControll
 export type ProgramMemoryDraft = Pick<
   AdmitKeptProgramInput,
   'program' | 'scene' | 'goal' | 'outsideMatteMaxDelta' | 'verdictState' | 'sharePreviews' | 'measuredChecksPassed' | 'partLuminanceByRole' | 'backdropRgb' | 'replayChecks'
->;
+> & Readonly<{ store: ProgramMemoryStore }>;
 
 export interface GeneralImageTaskLifecycle {
   abort: AbortController | null;
@@ -38,7 +38,6 @@ export interface GeneralImageTaskLifecycle {
 }
 
 interface GeneralImageTaskKeepPorts<RequestToken> {
-  readonly programMemory?: ProgramMemoryStore;
   readonly memoryDrafts: WeakMap<GeneralImagePixels, ProgramMemoryDraft>;
   readonly now: () => number;
   readonly view: () => GeneralImageTaskView;
@@ -343,7 +342,8 @@ export function createGeneralImageTaskKeep<RequestToken>(
       }
       if (result.status === 'published') {
         if (
-          memoryDraft
+          previousPhase === 'ready'
+          && memoryDraft
           && memoryDraft.measuredChecksPassed === true
           && memoryDraft.verdictState === 'clean'
           && (memoryDraft.sharePreviews === true || memoryDraft.replayChecks?.length)
@@ -351,8 +351,9 @@ export function createGeneralImageTaskKeep<RequestToken>(
             || (result.pixelLockVerdict.ok && result.pixelLockVerdict.outsideMaxDelta === 0))
         ) {
           // Learning follows the canvas receipt and cannot change an already successful Keep.
-          await ports.programMemory?.admitKeptProgram({
-            ...memoryDraft,
+          const { store, ...evidence } = memoryDraft;
+          await store.admitKeptProgram({
+            ...evidence,
             keptByPerson: true,
             measuredChecksPassed: true,
             verdictState: 'clean',

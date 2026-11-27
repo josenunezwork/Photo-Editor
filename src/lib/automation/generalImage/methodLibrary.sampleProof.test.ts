@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
-import { createProjectMethodReader, deleteProjectMethod, listProjectMethods, readProjectMethods, saveProjectMethod, saveProjectRecipeMethod } from './methodLibrary';
+import { createProjectMethodReader, deleteProjectMethod, listProjectMethods, readProjectMethods, saveProjectMethod, saveProjectRecipeMethod, verifyProjectMethodEvidence } from './methodLibrary';
 import { sampleTestProof, sampleTestVersion } from './methodSampleTestFixtures';
 import { editMethodVersion, methodVersionView } from './methodVersionModel';
 import { runMethodSampleTrial, type MethodSampleProof } from './methodSampleProof';
@@ -36,7 +36,11 @@ it('saves the exact proven version, reads it back and reruns without issuing fre
   const loaded = await ready();
   expect(loaded.methods).toEqual([context.version]);
   expect(loaded.evidence[0]!.summary.sampleProof).toEqual(proof);
-  expect(loaded.selectedEvidence).toEqual([]);
+  expect(loaded.selectedEvidence).toEqual([expect.objectContaining({
+    methodId: context.version.methodId, contentDigest: context.version.contentDigest, sampleProven: true,
+  })]);
+  expect(verifyProjectMethodEvidence(loaded.selectedEvidence)).toBe(true);
+  expect(verifyProjectMethodEvidence(loaded.selectedEvidence.map(evidence => ({ ...evidence })))).toBe(false);
   const storedProof = loaded.evidence[0]!.summary.sampleProof!;
   expect(await saveProjectRecipeMethod('project', loaded.fence, context, storedProof, () => true)).toEqual({ status: 'invalid' });
   expect((await runMethodSampleTrial(loaded.methods[0]!, context.samples[0]!, sources[0]!))?.result.status).toBe('checks-passed');

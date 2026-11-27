@@ -410,6 +410,9 @@ describe('layerProgramContract', () => {
     const parsedCtx = parseGeneralImageLayerProgramContext(planWithMemory);
     expect(parsedCtx?.startingProgram?.programId).toBe('lp-mem-1');
     expect(parsedCtx?.startingProgramInfo?.templateId).toBe('mem-cleanup');
+    const { startingProgram: _unbound, ...referenceOnly } = planWithMemory;
+    expect(parseGeneralImageLayerProgramContext(referenceOnly)).toEqual(referenceOnly);
+    expect(parseGeneralImageLayerProgramContext({ ...referenceOnly, mode: 'review' })).toBeNull();
 
     const schema = generalImageLayerProgramSchema(planWithMemory, false);
     const serialized = JSON.stringify(schema);

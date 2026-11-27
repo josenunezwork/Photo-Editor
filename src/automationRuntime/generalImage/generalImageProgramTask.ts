@@ -111,6 +111,7 @@ import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/me
 import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram, partToSymbolicRole, srgbLumaToLinear } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleName } from '@/lib/automation/generalImage/roleProgramTypes';
 import { createProgramMemoryStore, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
+import { requiredRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
 import { renderNumberedPartsOverlayPreview, renderReviewGroundingOverlay } from '@/lib/automation/generalImage/layerProgramOverlay';
 import { GENERAL_IMAGE_MODEL_ROUTING_COPY as MODEL_COPY } from './generalImageModelRoutingCopy';
 import { sha256Bytes } from '@/lib/automation/core/digest';
@@ -324,6 +325,9 @@ export function createGeneralImageProgramTask<RequestToken>(
     const userMask = maskAsset(captured.assets);
     const signal = ports.lifecycle.abort!.signal;
     const revision = ports.view().intentRevision;
+    const programMemory = options.programMemory ?? (captured.programMemoryProjectId
+      ? options.programMemoryForProject?.(captured.programMemoryProjectId)
+      : undefined);
     const current = () => ports.live(runEpoch) && ports.input() === captured && ports.view().intentRevision === revision && !ports.hasPendingDirection();
 
     const workingBytes = decodeGeneralImagePixels(source);
@@ -606,9 +610,15 @@ export function createGeneralImageProgramTask<RequestToken>(
         let startingProgramEntryId: string | null = null;
         let startingProgramInfo: LayerProgramStartingProgramInfo | null = null;
         const goal = ports.view().goal;
+        const canReplayHere = !userMask && !captured.areaEdit && !captured.canonicalRegionKey && !reference;
+        const checksForProvenMethod = (program: LayerProgram, methodId: string | undefined, digest: string | undefined) =>
+          canReplayHere && captured.programMemoryProjectId && selectedEvidenceList.some(evidence =>
+            evidence.methodId === methodId && evidence.contentDigest === digest && evidence.sampleProven)
+            ? requiredRoleProgramReplayChecks(program)
+            : undefined;
         const hasV6Selected = rankedQualifiedMethods.some(m => m.definition.schema === GENERAL_IMAGE_METHOD_SCHEMA_V6);
-        if (options.programMemory || hasV6Selected) {
-          const retrievalStore = createProgramMemoryStore(options.programMemory?.snapshot());
+        if (programMemory || hasV6Selected) {
+          const retrievalStore = createProgramMemoryStore(programMemory?.snapshot());
           for (const method of rankedQualifiedMethods) {
             if (method.definition.schema !== GENERAL_IMAGE_METHOD_SCHEMA_V6) continue;
             await retrievalStore.admitCatalogueMethod({
@@ -644,26 +654,30 @@ export function createGeneralImageProgramTask<RequestToken>(
             && !exact.entry.roleProgram.replacementAsset.pngBase64
             && !reference,
           );
-          const canReplayHere = !userMask && !captured.areaEdit && !captured.canonicalRegionKey && !reference;
           const geometryOnly = exact?.compiled.program.pre.length === 0 && exact.compiled.program.post.length === 0;
           if (exact && (personProtectionResolvable || geometryOnly && exact.entry.replayChecks)
             && !exactMissingAsset && (!exact.entry.replayChecks || canReplayHere)) {
             compiledOpenProgram = bindRetrievedProgram(exact);
-            if (compiledOpenProgram && options.programMemory?.get(exact.entry.entryId)) {
+            if (compiledOpenProgram && programMemory?.get(exact.entry.entryId)) {
               openProgramEntryId = exact.entry.entryId;
               openRecipeChecks = exact.entry.replayChecks;
+            }
+            if (compiledOpenProgram && methodWasSelected(exact.entry) && exact.compiled.degradations.length === 0) {
+              openRecipeChecks = checksForProvenMethod(compiledOpenProgram, exact.entry.methodId, exact.entry.roleProgram.sourceMethodDigest);
             }
           }
           const nearMatches = [...retrieval.nearMatches, ...(!compiledOpenProgram && exact && !exactMissingAsset ? [exact] : [])];
           for (const near of nearMatches) {
-            startingProgram = bindRetrievedProgram(near);
-            if (!startingProgram) continue;
-            if (options.programMemory?.get(near.entry.entryId)) startingProgramEntryId = near.entry.entryId;
+            startingProgram = near.referenceOnly ? null : bindRetrievedProgram(near);
+            if (!startingProgram && !near.referenceOnly) continue;
+            if (startingProgram && programMemory?.get(near.entry.entryId)) startingProgramEntryId = near.entry.entryId;
             const remembered = !methodWasSelected(near.entry);
+            const example = [...near.entry.roleProgram.pre, ...near.entry.roleProgram.post].map(layer => layer.intent).join(' ')
+              || near.entry.roleProgram.description;
             startingProgramInfo = Object.freeze({
               templateId: remembered ? 'remembered-edit' : near.entry.roleProgram.templateId,
               name: remembered ? LAYER_PROGRAM_COPY.rememberedEdit : near.entry.roleProgram.name.slice(0, 120) || near.entry.entryId,
-              summary: remembered
+              summary: near.referenceOnly ? example.slice(0, 240) : remembered
                 ? LAYER_PROGRAM_COPY.rememberedStepsSummary
                 : (near.entry.roleProgram.description.trim() || near.entry.roleProgram.name.trim() || near.entry.entryId).slice(0, 240),
               matchScore: Math.round(near.score * 1000) / 1000,
@@ -692,6 +706,9 @@ export function createGeneralImageProgramTask<RequestToken>(
                 compiled.program.pre.length > 0 || compiled.program.reframe !== null || compiled.program.post.length > 0;
               if (compiled.missingRequiredRoles.length === 0 && hasCompiledWork) {
                 compiledOpenProgram = compiled.program;
+                if (!compiled.ambiguousRoles?.length && !compiled.incompatibleParameters?.length && !compiled.degradations.length) {
+                  openRecipeChecks = checksForProvenMethod(compiledOpenProgram, namedMethod.methodId, namedMethod.contentDigest);
+                }
               }
             }
           } catch {
@@ -1284,9 +1301,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.paidImageCandidateIds.add(candidate.id);
       } else {
         ports.candidatePrograms.set(candidate.id, JSON.stringify(prog));
-        if (options.programMemory && measuredChecksPassed && replayChecks && !hasAreaScope && !reference
+        if (programMemory && measuredChecksPassed && (captured.sharePreviews || replayChecks) && !hasAreaScope && !reference
           && !ports.view().imageReceipts?.length) {
           ports.memoryDrafts.set(pixels, {
+            store: programMemory,
             program: prog,
             scene: activeSession.sceneModel ?? activeSession.scene,
             goal: ports.view().goal,
@@ -1612,8 +1630,8 @@ export function createGeneralImageProgramTask<RequestToken>(
           activeSession.openProgram = null;
           activeSession.openProgramEntryId = null;
           activeSession.openRecipeChecks = undefined;
-          if (entryId && options.programMemory) {
-            options.programMemory.recordFailure(entryId, reason, ports.now());
+          if (entryId && programMemory) {
+            programMemory.recordFailure(entryId, reason, ports.now());
           }
         },
         onOpenProgramSucceeded: () => {
@@ -1622,8 +1640,8 @@ export function createGeneralImageProgramTask<RequestToken>(
           activeSession.openProgram = null;
           activeSession.openProgramEntryId = null;
           activeSession.openRecipeChecks = undefined;
-          if (entryId && options.programMemory) {
-            options.programMemory.recordSuccess(entryId, ports.now());
+          if (entryId && programMemory) {
+            programMemory.recordSuccess(entryId, ports.now());
           }
         },
         onStartingProgramFailed: reason => {
@@ -1632,8 +1650,8 @@ export function createGeneralImageProgramTask<RequestToken>(
           activeSession.startingProgram = null;
           activeSession.startingProgramEntryId = null;
           activeSession.startingProgramInfo = null;
-          if (entryId && options.programMemory) {
-            options.programMemory.recordFailure(entryId, reason, ports.now());
+          if (entryId && programMemory) {
+            programMemory.recordFailure(entryId, reason, ports.now());
           }
         },
         steerDirection,

@@ -27,7 +27,7 @@ import { useEditorStore } from '@/state/editorStore';
 const CollectionTask = retryableSurface(async () => ({ default: (await import('./collection/CollectionTask')).CollectionTask }), 'Collection Task', 'inline');
 const projectProgramMemories = new Map<string, ProgramMemoryStore>();
 
-function getProjectProgramMemory(projectId: string | null): ProgramMemoryStore {
+function getProjectProgramMemory(projectId: string): ProgramMemoryStore {
   const key = programMemoryStorageKeyForProject(projectId);
   let store = projectProgramMemories.get(key);
   if (!store) {
@@ -97,8 +97,6 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     if (kind === 'develop-method') setMethodLibraryRefreshToken(value => value + 1);
   }
   const [memoryVersion, setMemoryVersion] = useState(0);
-  const effectiveProjectId = handoff?.source.context.projectId ?? projectId;
-  const activeProgramMemory = effectiveProjectId !== null ? getProjectProgramMemory(effectiveProjectId) : undefined;
   void memoryVersion;
   return <div className="flex h-full min-h-0 flex-1 flex-col">
     {collection ? <div className="h-full min-h-0 flex-1" hidden={handoff !== null} aria-hidden={handoff ? true : undefined} ref={element => { if (element) element.toggleAttribute('inert', handoff !== null); }}><Suspense fallback={<p className="text-[12px] text-secondary">{COLLECTION_COPY.loading}</p>}><CollectionTask initialGoal={collection.goal} initialStatus={collection.status} initialProjectId={collection.projectId} projects={projects} pairingAddress={collection.pairingAddress} actions={actions} inactive={handoff !== null} methodLibraryRefreshToken={methodLibraryRefreshToken} collectionHistoryRefreshToken={collectionHistoryRefreshToken} onDevelopMethod={(seed, address) => {
@@ -121,13 +119,13 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     autoStartLocalUpscale={autoStartLocalUpscale && !handoff}
     localFrameCapture={handoff ? undefined : localFrameCapture}
     onLocalUpscaleChange={onLocalUpscaleChange}
-    rememberedEditCount={activeProgramMemory?.list().length}
-    onClearRememberedEdits={activeProgramMemory ? () => {
-      activeProgramMemory.clear();
+    countRememberedEdits={id => getProjectProgramMemory(id).list().length}
+    clearProjectRememberedEdits={id => {
+      getProjectProgramMemory(id).clear();
       setMemoryVersion(value => value + 1);
-    } : undefined}
+    }}
     createLocalUpscaleController={actions?.generalImage && !handoff
-      ? () => createGeneralImageTaskController(localOnlyWorker, actions.generalImage!, { programMemory: activeProgramMemory })
+      ? () => createGeneralImageTaskController(localOnlyWorker, actions.generalImage!)
       : undefined}
     confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
@@ -167,7 +165,7 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
       const deliveryPolicy = gateStatus?.ready === true ? { gate: createGeneralImageWorkerDeliveryGate(worker), gateVetoesAccept: true, relaxedAccept: true } : null;
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
       const createController = () => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
-        programMemory: activeProgramMemory,
+        programMemoryForProject: getProjectProgramMemory,
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
       return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };

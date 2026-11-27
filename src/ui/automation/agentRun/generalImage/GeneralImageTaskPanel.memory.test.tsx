@@ -74,7 +74,9 @@ describe('GeneralImageTaskPanel project-scoped remembered edits & clear control'
     expect(storeA.list()).toHaveLength(1);
     expect(storeB.list()).toHaveLength(1);
 
-    const onClear = vi.fn(() => storeA.clear());
+    const stores = new Map([['proj-alpha', storeA], ['proj-beta', storeB]]);
+    const projects = [{ id: 'proj-alpha', name: 'Alpha' }, { id: 'proj-beta', name: 'Beta' }];
+    const onClear = vi.fn((id: string) => stores.get(id)?.clear());
     const { rerender } = render(
       <GeneralImageTaskPanel
         initialGoal=""
@@ -83,15 +85,16 @@ describe('GeneralImageTaskPanel project-scoped remembered edits & clear control'
         pairWorker={async () => null}
         readAsset={async () => null}
         captureCurrentPhoto={async () => null}
-        rememberedEditCount={storeA.list().length}
-        onClearRememberedEdits={onClear}
+        projects={projects}
+        countRememberedEdits={id => stores.get(id)?.list().length ?? 0}
+        clearProjectRememberedEdits={onClear}
       />,
     );
 
     expect(screen.getByText(LAYER_COPY.rememberedEditsCount(1))).toBeTruthy();
     const clearButton = screen.getByRole('button', { name: LAYER_COPY.clearRememberedEdits });
     fireEvent.click(clearButton);
-    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(onClear).toHaveBeenCalledExactlyOnceWith('proj-alpha');
     expect(storeA.list()).toHaveLength(0);
     // Sibling project memory stays untouched.
     expect(storeB.list()).toHaveLength(1);
@@ -106,8 +109,9 @@ describe('GeneralImageTaskPanel project-scoped remembered edits & clear control'
         pairWorker={async () => null}
         readAsset={async () => null}
         captureCurrentPhoto={async () => null}
-        rememberedEditCount={storeA.list().length}
-        onClearRememberedEdits={onClear}
+        projects={projects}
+        countRememberedEdits={id => stores.get(id)?.list().length ?? 0}
+        clearProjectRememberedEdits={onClear}
       />,
     );
     expect(screen.queryByRole('button', { name: LAYER_COPY.clearRememberedEdits })).toBeNull();

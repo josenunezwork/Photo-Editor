@@ -509,7 +509,10 @@ export function extractGoalShapeFromRoleProgram(program: RoleProgram, goal?: str
         height: program.reframe.height,
         square: program.reframe.square,
       });
-      frameMargin = program.reframe.margin;
+      const shortEdge = Math.min(program.reframe.width, program.reframe.height);
+      frameMargin = program.reframe.marginPixels !== null && shortEdge > 0
+        ? program.reframe.marginPixels / shortEdge
+        : program.reframe.margin;
       if (program.reframe.subject) collectRolesFromMatteExpr(program.reframe.subject, targetRoles);
       else targetRoles.add('subject');
     }
@@ -710,6 +713,13 @@ function isExactMatch(
       const em = entry.goalShape.frameMargin;
       if (em === null || Math.abs(em - requestGoal.frameMargin) > 0.015) return false;
     }
+  }
+  if (entry.replayChecks && entry.roleProgram.reframe?.kind === 'upscale') {
+    const reframe = entry.roleProgram.reframe;
+    const size = requestGoal.frameSize;
+    const scale = /\b(\d+(?:\.\d+)?)\s*[×x](?!\s*\d)/iu.exec(goal);
+    if (size && (reframe.width !== size.width || reframe.height !== size.height)) return false;
+    if (scale && reframe.scale !== Number(scale[1])) return false;
   }
 
   if (requestGoal.targetRgb !== null) {
@@ -1035,6 +1045,18 @@ function parseReplayChecks(value: unknown): readonly string[] | null {
   return sortUnique(checks);
 }
 
+function hasVerifiableReplayOperations(program: LayerProgram, goal: string): boolean {
+  // Mask and pixel-delta checks alone cannot establish that an inferred removal or tonal result matches intent.
+  // Native geometry has its own checks. A numeric exposure request can be bound exactly to its adjustment node.
+  const exposure = /\b(?:by|adjustment|at|of)\s+([+-]?\d+(?:\.\d+)?)\s*ev\b/i.exec(goal)
+    ?? /([+-]\d+(?:\.\d+)?)\s*ev\b/i.exec(goal);
+  return [...program.pre, ...program.post].every(layer => exposure !== null
+    && layer.kind === 'adjust' && layer.node.type === 'exposure'
+    && layer.node.params.exposure === Number(exposure[1])
+    && (layer.node.opacity === 1 || layer.node.opacity === undefined)
+    && (layer.node.params.blackLevel === 0 || layer.node.params.blackLevel === undefined));
+}
+
 export interface ProgramMemoryStore {
   list(options?: { readonly includeRetired?: boolean }): readonly ProgramMemoryEntry[];
   get(entryId: string): ProgramMemoryEntry | null;
@@ -1261,7 +1283,8 @@ export function createProgramMemoryStore(
       if (input.verdictState !== undefined && input.verdictState !== 'clean') {
         return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses drafts with visual doubts or incomplete review.' });
       }
-      if (input.sharePreviews === false && !input.replayChecks?.length) {
+      const canCheckReplay = input.replayChecks && hasVerifiableReplayOperations(input.program, input.goal);
+      if (input.sharePreviews === false && !canCheckReplay) {
         return Object.freeze({ status: 'rejected' as const, reason: 'Program memory refuses unreviewed drafts without shared visual evidence.' });
       }
       if ((input.outsideMatteMaxDelta ?? 0) > 0) {
@@ -1286,8 +1309,8 @@ export function createProgramMemoryStore(
       }
       const sceneSignature = extractSceneSignature(input.scene);
       const goalShape = extractGoalShapeFromRoleProgram(roleProgram, input.goal);
-      const replayChecks = input.replayChecks ? parseReplayChecks(input.replayChecks) : null;
-      if (input.replayChecks && (!replayChecks || sceneSignature.hasReferenceAsset)) {
+      const replayChecks = canCheckReplay ? parseReplayChecks(input.replayChecks) : null;
+      if (canCheckReplay && (!replayChecks || sceneSignature.hasReferenceAsset)) {
         return Object.freeze({ status: 'rejected' as const, reason: 'A checked recipe needs local checks and no reference assets.' });
       }
       const nativeSize = 'listNumberedParts' in input.scene ? input.scene.geometry.native : input.scene.native;
@@ -1374,11 +1397,15 @@ export function createProgramMemoryStore(
         const hasCompiledWork = compiled.program.pre.length > 0
           || compiled.program.reframe !== null
           || compiled.program.post.length > 0;
-        if (!hasCompiledWork) continue;
-
         const hasAmbiguityOrIncompatible =
           (compiled.ambiguousRoles?.length ?? 0) > 0
           || (compiled.incompatibleParameters?.length ?? 0) > 0;
+        if (!hasCompiledWork || hasAmbiguityOrIncompatible || compiled.missingRequiredRoles.length > 0) {
+          if (entry.replayChecks && comparableRequest(entry.roleProgram.description) === comparableRequest(input.goal)) {
+            scoredNear.push(Object.freeze({ entry, matchKind: 'near', score, matchedRoles, compiled, referenceOnly: true }));
+          }
+          if (!hasCompiledWork || entry.replayChecks) continue;
+        }
         const requiredPresentInScene = requiredRoles.every(r => sceneRoleSet.has(r) || r === 'full-frame');
         const samePhotoTraits = !entry.replayChecks || (
           entry.photoOrientation === photoOrientation(input.atlas.nativeSize)

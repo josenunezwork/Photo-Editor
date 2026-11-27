@@ -296,6 +296,7 @@ export interface RetrievedProgramMatch {
   readonly score: number;
   readonly matchedRoles: readonly RoleName[];
   readonly compiled: RoleProgramCompileResult;
+  readonly referenceOnly?: true;
 }
 
 export interface ProgramMemoryRetrievalResult {
