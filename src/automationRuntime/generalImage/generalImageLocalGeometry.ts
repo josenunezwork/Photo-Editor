@@ -2,7 +2,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { createLayerRenderCache, executeLayerProgram, type LayerProgramRunnerDeps } from '@/lib/automation/generalImage/layerProgramRunner';
 import type { LayerProgram, PartAtlas, ReframeSpec } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LocalPhotoFrameDraft } from '@/lib/automation/generalImage/localFrameRunner';
-import { readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { localFrameRequestedSize, readLocalFrameRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageAsset, GeneralImagePixels, GeneralImageTaskInput } from '@/lib/automation/generalImage/types';
 import { generalImageUpscaleDimensions, generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
@@ -91,9 +91,7 @@ export async function planLocalGeometry(
   const bytes = decodeGeneralImagePixels(source);
   if (!bytes || signal.aborted) return null;
   const native = input.nativeSourceSize ?? source;
-  const aspect = request.ratio ?? (request.square ? { width: 1, height: 1 } : null);
-  const ratioUnits = aspect ? Math.floor(Math.min(native.width / aspect.width, native.height / aspect.height)) : 0;
-  const size = request.size ?? (aspect ? { width: ratioUnits * aspect.width, height: ratioUnits * aspect.height } : native);
+  const size = localFrameRequestedSize(request, native);
   const program = await geometryProgram(bytes, input.goal, Object.freeze({
     kind: 'frame',
     width: size.width,

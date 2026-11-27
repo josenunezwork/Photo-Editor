@@ -85,6 +85,31 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each([
+    ['Center the product. Resize to 80 × 80 with 8 px margins.', true, 80, 0],
+    ['Center the product. Resize to 80 × 80 with 8 px margins.', false, 80, 1],
+    ['Center the product. Resize to 80 × 80 with 8 px margins.', true, 84, 1],
+    ['Center the product. Resize to 80 × 80 with 8 px margins. Remove the logo.', true, 80, 1],
+  ] as const)('reviews only when framing evidence or request coverage is incomplete (%s, bounds=%s, size=%s)', async (goal, bounds, size, calls) => {
+    const mask = makeBoxMask(64, 64, 16, 16, 48, 48);
+    const source = paintBox(makeSolidRaster(64, 64, 255, 255, 255), 16, 16, 48, 48, 40, 80, 120);
+    const review = vi.fn(async (): Promise<Verdict> => ({ state: 'clean', doubts: [] }));
+    const outcome = await runLayerProgramFlow({
+      programId: 'measured-frame', sourceSha256: 'a'.repeat(64), goal, workingSource: source,
+      scene: baseScene, atlas: makeAtlas(64, 64, {}, bounds ? { 1: mask } : {}),
+      pace: 'until-accepted', sharePreviews: true, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      resolveMatte, runSource, groundQuery: okGroundQuery, review,
+      propose: async () => ({
+        kind: 'layer-program-plan', intent: [{ id: 'frame', layerId: 'reframe', say: 'Center the product.' }],
+        pre: [], post: [], queries: [], summary: 'Center the product.',
+        reframe: { kind: 'frame', width: size, height: size, square: true, margin: null, marginPixels: 8, padding: 'auto', subject: { pick: 1 } },
+      }),
+    });
+    expect(review).toHaveBeenCalledTimes(calls);
+    if (calls === 0) expect(outcome).toMatchObject({ status: 'completed', externalPhase: 'ready', reviewCalls: 0 });
+  });
+
   it.each([true, false])('requires current subject bounds before offering an auto-padding replay (%s)', async available => {
     const openProgram: LayerProgram = {
       programId: 'checked-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
