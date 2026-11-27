@@ -228,15 +228,16 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     expect(coarseResult.fastFailed).toBe(false);
   });
 
-  it('fast-fails on output-size mismatch, wrong margins/padding, and residual vertical tilt', () => {
+  it('reports wrong dimensions, margins, padding, and residual tilt without vetoing the draft', () => {
     const src = solidRaster(200, 200, [200, 200, 200]);
     const wrongSize = solidRaster(150, 150, [255, 255, 255]);
     const upscaleProg = makeProgram({
       reframe: { kind: 'upscale', scale: 2, width: 400, height: 400 },
     });
     const sizeFail = evaluateProgramMeasuredChecks({ program: upscaleProg, before: src, after: wrongSize });
-    expect(sizeFail.fastFailed).toBe(true);
+    expect(sizeFail.fastFailed).toBe(false);
     expect(sizeFail.failedCheckIds).toEqual([`${REFRAME_LAYER_ID}:output-size`]);
+    expect(sizeFail.doubts).toEqual([expect.objectContaining({ gating: false, note: expect.stringContaining('150 × 150 px') })]);
 
     // Frame with dark subject touching left edge (0 px margin) when 10% margin and white padding requested.
     const framedBad = solidRaster(200, 200, [255, 255, 255]);
@@ -252,8 +253,12 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
       reframe: { kind: 'frame', width: 200, height: 200, square: true, margin: 0.1, marginPixels: null, padding: [255, 255, 255] },
     });
     const marginFail = evaluateProgramMeasuredChecks({ program: frameProg, before: src, after: framedBad });
-    expect(marginFail.fastFailed).toBe(true);
+    expect(marginFail.fastFailed).toBe(false);
     expect(marginFail.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:margins`);
+    expect(marginFail.doubts).toEqual([
+      expect.objectContaining({ gating: false, note: expect.stringContaining('non-matching pixels along the outer border') }),
+      expect.objectContaining({ gating: false, note: expect.stringContaining('0 px margin') }),
+    ]);
 
     // Straighten residual tilt on high-resolution stripes (> 2x downscale tests area-averaging).
     const tilted = stripeRaster(1200, 900, 3.0);
@@ -264,7 +269,9 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     const straightenProg = makeProgram({
       reframe: { kind: 'straighten', width: 0, height: 0, rotationDegrees: 3.0 },
     });
-    expect(evaluateProgramMeasuredChecks({ program: straightenProg, before: tilted, after: tilted }).fastFailed).toBe(true);
+    const tiltMiss = evaluateProgramMeasuredChecks({ program: straightenProg, before: tilted, after: tilted });
+    expect(tiltMiss.fastFailed).toBe(false);
+    expect(tiltMiss.doubts).toEqual([expect.objectContaining({ gating: false, note: expect.stringContaining('residual vertical tilt') })]);
     expect(evaluateProgramMeasuredChecks({ program: straightenProg, before: tilted, after: level }).fastFailed).toBe(false);
   });
 
@@ -301,7 +308,7 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
       after: preview,
       requestedOutputSize: { width: 1200, height: 1200 },
     });
-    expect(wrongRequested.fastFailed).toBe(true);
+    expect(wrongRequested.fastFailed).toBe(false);
     expect(wrongRequested.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
 
     const wrongPreview = evaluateProgramMeasuredChecks({
@@ -310,7 +317,7 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
       after: solidRaster(800, 800, [255, 255, 255]),
       requestedOutputSize: { width: 2400, height: 2400 },
     });
-    expect(wrongPreview.fastFailed).toBe(true);
+    expect(wrongPreview.fastFailed).toBe(false);
     expect(wrongPreview.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
   });
 
@@ -378,6 +385,27 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     expect(compoundFail.fastFailed).toBe(true);
     expect(compoundFail.failedCheckIds).toContain('pre-badge:effect-present');
     expect(compoundFail.failedCheckIds).toContain('post-tone:outside-matte-exact');
+    expect(compoundFail.doubts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ layerId: 'pre-badge', gating: false }),
+      expect.objectContaining({ layerId: 'post-tone', gating: true }),
+    ]));
+  });
+
+  it('advises on a partially changed matte and on a mismatched perimeter fill', () => {
+    const before = solidRaster(32, 32, [100, 110, 120]);
+    const after = solidRaster(32, 32, [100, 110, 120]);
+    after.data[4 * (16 * 32 + 16)] = 255;
+    const program = makeProgram({
+      pre: [{ id: 'fill', kind: 'patch', where: { part: 'background' }, source: { fill: [255, 255, 255] }, detail: 'none' }],
+    });
+    const result = evaluateProgramMeasuredChecks({
+      program, before, after, mattes: [{ layerId: 'fill', matte: rectMatte(32, 32, 0, 0, 32, 32) }],
+    });
+    expect(result.fastFailed).toBe(false);
+    expect(result.doubts).toEqual([
+      expect.objectContaining({ gating: false, note: expect.stringContaining('only 0.10%') }),
+      expect.objectContaining({ gating: false, note: expect.stringContaining('non-matching border pixels') }),
+    ]);
   });
 
   it('scores layer competition candidates on seam discontinuity, added speckles, recolor fidelity, and composite grounding', () => {

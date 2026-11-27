@@ -5,7 +5,7 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
-import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import { generalImageFrameMarginPixels, generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { planGeneralImageFrame, renderGeneralImageFrame, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
@@ -398,6 +398,95 @@ function expandRoiMatteToFull(matte: ResolvedMatte, fullSize: Size): Uint8Array 
   return full;
 }
 
+function planLayerSubjectFrame(
+  source: Raster,
+  reframe: Extract<ReframeSpec, { kind: 'frame' }>,
+  subjectMatte: ResolvedMatte | null,
+  target: RenderTarget,
+) {
+  const sourceSize: Size = { width: source.width, height: source.height };
+  const requestedSize: Size = reframe.width > 0 && reframe.height > 0
+    ? { width: reframe.width, height: reframe.height }
+    : reframe.square
+      ? { width: Math.max(sourceSize.width, sourceSize.height), height: Math.max(sourceSize.width, sourceSize.height) }
+      : sourceSize;
+  const outputSize = target === 'preview'
+    ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+    : requestedSize;
+
+  const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
+  const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
+  const box = subjectBox ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
+
+  const shortEdge = Math.min(outputSize.width, outputSize.height);
+  const requestedMargin = generalImageFrameMarginPixels(reframe, outputSize, requestedSize) ?? 0.075 * shortEdge;
+  const inset = Math.min(requestedMargin, 0.49 * shortEdge);
+  const availW = Math.max(1, outputSize.width - 2 * inset);
+  const availH = Math.max(1, outputSize.height - 2 * inset);
+  let scale = Math.min(availW / box.width, availH / box.height);
+  if (Math.abs(scale - 1) < 1e-4) scale = 1;
+
+  const boxCenterX = box.x + box.width / 2;
+  const boxCenterY = box.y + box.height / 2;
+  let translateX = outputSize.width / 2 - boxCenterX * scale;
+  let translateY = outputSize.height / 2 - boxCenterY * scale;
+
+  // At unit scale, snap translation to integer pixels so resampleFramingRgba copies pixels byte-exact.
+  if (scale === 1) {
+    translateX = Math.round(translateX);
+    translateY = Math.round(translateY);
+  }
+
+  const layout: LayoutTransform = {
+    scale,
+    translateX,
+    translateY,
+    canvas: outputSize,
+    mode: 'centre',
+    placedBox: {
+      left: box.x * scale + translateX,
+      top: box.y * scale + translateY,
+      right: (box.x + box.width) * scale + translateX,
+      bottom: (box.y + box.height) * scale + translateY,
+    },
+  };
+
+  const paddingRgb: Rgb | undefined = reframe.padding === 'transparent'
+    ? undefined
+    : reframe.padding === 'auto'
+      ? estimateBorderRgb(source)
+      : reframe.padding;
+
+  const centerX = Math.max(0, Math.min(sourceSize.width, (outputSize.width / 2 - translateX) / scale));
+  const centerY = Math.max(0, Math.min(sourceSize.height, (outputSize.height / 2 - translateY) / scale));
+  const transform = parseGeneralImageFrameTransform({
+    source: sourceSize,
+    output: outputSize,
+    centerX,
+    centerY,
+    scale,
+    rotation: 0,
+  }, target === 'native-keep');
+
+  return {
+    layout,
+    paddingRgb,
+    frame: transform
+      ? Object.freeze({
+          transform,
+          requestedSize,
+          subjectMask: null,
+          localRaster: Object.freeze({
+            background: null,
+            padding: paddingRgb ? Object.freeze([...paddingRgb] as const) : null,
+            sourceAlphaCutout: false,
+            refractiveTrimap: false,
+          }),
+        })
+      : null,
+  };
+}
+
 /** Plans the retained frame metadata for `reframe` without running pixel resampling. */
 function planLayerReframeFrame(
   source: Raster,
@@ -438,57 +527,7 @@ function planLayerReframeFrame(
     );
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
-  const requestedSize: Size = reframe.width > 0 && reframe.height > 0
-    ? { width: reframe.width, height: reframe.height }
-    : reframe.square
-      ? { width: Math.max(sourceSize.width, sourceSize.height), height: Math.max(sourceSize.width, sourceSize.height) }
-      : sourceSize;
-  const outputSize = target === 'preview'
-    ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-    : requestedSize;
-  const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
-  const box = (fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null)
-    ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
-  const limitingEdge = requestedSize.width / box.width <= requestedSize.height / box.height ? requestedSize.width : requestedSize.height;
-  const margin = reframe.margin !== null
-    ? reframe.margin
-    : reframe.marginPixels !== null
-      ? Math.min(0.45, Math.max(0, reframe.marginPixels / Math.max(1, limitingEdge)))
-      : 0.075;
-  let scale = Math.min(Math.max(1, outputSize.width * (1 - 2 * margin)) / box.width, Math.max(1, outputSize.height * (1 - 2 * margin)) / box.height);
-  if (Math.abs(scale - 1) < 1e-4) scale = 1;
-  let translateX = outputSize.width / 2 - (box.x + box.width / 2) * scale;
-  let translateY = outputSize.height / 2 - (box.y + box.height / 2) * scale;
-  if (scale === 1) {
-    translateX = Math.round(translateX);
-    translateY = Math.round(translateY);
-  }
-  const paddingRgb: Rgb | undefined = reframe.padding === 'transparent'
-    ? undefined
-    : reframe.padding === 'auto'
-      ? estimateBorderRgb(source)
-      : reframe.padding;
-  const transform = parseGeneralImageFrameTransform({
-    source: sourceSize,
-    output: outputSize,
-    centerX: Math.max(0, Math.min(sourceSize.width, (outputSize.width / 2 - translateX) / scale)),
-    centerY: Math.max(0, Math.min(sourceSize.height, (outputSize.height / 2 - translateY) / scale)),
-    scale,
-    rotation: 0,
-  }, target === 'native-keep');
-  return transform
-    ? Object.freeze({
-        transform,
-        requestedSize,
-        subjectMask: null,
-        localRaster: Object.freeze({
-          background: null,
-          padding: paddingRgb ? Object.freeze([...paddingRgb] as const) : null,
-          sourceAlphaCutout: false,
-          refractiveTrimap: false,
-        }),
-      })
-    : null;
+  return planLayerSubjectFrame(source, reframe, subjectMatte, target).frame;
 }
 
 /** Resolves the source-grid union of paid patch masks before any Source can spend. */
@@ -591,92 +630,9 @@ export function applyLayerReframe(
     };
   }
 
-  // `reframe.kind === 'frame'`
-  const requestedSize: Size = reframe.width > 0 && reframe.height > 0
-    ? { width: reframe.width, height: reframe.height }
-    : reframe.square
-      ? { width: Math.max(sourceSize.width, sourceSize.height), height: Math.max(sourceSize.width, sourceSize.height) }
-      : sourceSize;
-  const outputSize = target === 'preview'
-    ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-    : requestedSize;
-
-  const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
-  const subjectBox = fullSubject ? alphaBoundingBox(fullSubject, sourceSize, 128) : null;
-  const box = subjectBox ?? { x: 0, y: 0, width: sourceSize.width, height: sourceSize.height };
-
-  const requestedLimitingEdge = requestedSize.width / box.width <= requestedSize.height / box.height
-    ? requestedSize.width
-    : requestedSize.height;
-  const margin = reframe.margin !== null
-    ? reframe.margin
-    : reframe.marginPixels !== null
-      ? Math.min(0.45, Math.max(0, reframe.marginPixels / Math.max(1, requestedLimitingEdge)))
-      : 0.075;
-  const availW = Math.max(1, outputSize.width * (1 - 2 * margin));
-  const availH = Math.max(1, outputSize.height * (1 - 2 * margin));
-  let scale = Math.min(availW / box.width, availH / box.height);
-  if (Math.abs(scale - 1) < 1e-4) scale = 1;
-
-  const boxCenterX = box.x + box.width / 2;
-  const boxCenterY = box.y + box.height / 2;
-  let translateX = outputSize.width / 2 - boxCenterX * scale;
-  let translateY = outputSize.height / 2 - boxCenterY * scale;
-
-  // At unit scale, snap translation to integer pixels so resampleFramingRgba copies pixels byte-exact.
-  if (scale === 1) {
-    translateX = Math.round(translateX);
-    translateY = Math.round(translateY);
-  }
-
-  const layout: LayoutTransform = {
-    scale,
-    translateX,
-    translateY,
-    canvas: outputSize,
-    mode: 'centre',
-    placedBox: {
-      left: box.x * scale + translateX,
-      top: box.y * scale + translateY,
-      right: (box.x + box.width) * scale + translateX,
-      bottom: (box.y + box.height) * scale + translateY,
-    },
-  };
-
-  const paddingRgb: Rgb | undefined = reframe.padding === 'transparent'
-    ? undefined
-    : reframe.padding === 'auto'
-      ? estimateBorderRgb(source)
-      : reframe.padding;
-
+  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target);
   const data = resampleFramingRgba(source, layout, paddingRgb);
-  const centerX = Math.max(0, Math.min(sourceSize.width, (outputSize.width / 2 - translateX) / scale));
-  const centerY = Math.max(0, Math.min(sourceSize.height, (outputSize.height / 2 - translateY) / scale));
-  const transform = parseGeneralImageFrameTransform({
-    source: sourceSize,
-    output: outputSize,
-    centerX,
-    centerY,
-    scale,
-    rotation: 0,
-  }, target === 'native-keep');
-
-  return {
-    raster: { width: outputSize.width, height: outputSize.height, data },
-    frame: transform
-      ? Object.freeze({
-          transform,
-          requestedSize,
-          subjectMask: null,
-          localRaster: Object.freeze({
-            background: null,
-            padding: paddingRgb ? Object.freeze([...paddingRgb] as const) : null,
-            sourceAlphaCutout: false,
-            refractiveTrimap: false,
-          }),
-        })
-      : null,
-  };
+  return { raster: { ...layout.canvas, data }, frame };
 }
 
 function countChangedPixels(before: Raster, after: Raster, roi: PixelRect): number {

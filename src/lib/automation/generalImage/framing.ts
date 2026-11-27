@@ -99,6 +99,18 @@ export function sameFrameSize(a: Size, b: Size): boolean {
   return a.width === b.width && a.height === b.height;
 }
 
+/** A frame's percentage margin is measured against the short edge. Pixel margins refer to the requested size. */
+export function generalImageFrameMarginPixels(
+  margins: Readonly<{ margin: number | null; marginPixels: number | null }>,
+  output: Size,
+  requestedSize: Size = output,
+): number | null {
+  if (margins.marginPixels !== null) {
+    return margins.marginPixels * Math.min(output.width / requestedSize.width, output.height / requestedSize.height);
+  }
+  return margins.margin === null ? null : margins.margin * Math.min(output.width, output.height);
+}
+
 /** True when the framing transform leaves coordinates on the same source pixel grid without scaling, rotation, or shift. */
 export function isIdentityGeneralImageFrameTransform(transform: GeneralImageFrameTransform): boolean {
   return sameFrameSize(transform.source, transform.output)

@@ -1471,7 +1471,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       const isClean = verdict.state === 'clean' && verdict.doubts.length === 0;
       const headline = isClean
         ? (verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
-        : (verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+        : (verdict.state === 'look' && verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
+            ? LAYER_PROGRAM_COPY.verdictLook : verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
       const metIds = isClean ? steered.intent.map(item => item.id) : [];
       const reviewed = ports.updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
       ports.set({
@@ -1887,7 +1888,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     const isClean = flowOutcome.verdict.state === 'clean';
     const headline = isClean
       ? (flowOutcome.verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
-      : (flowOutcome.verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+      : (flowOutcome.verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
+          ? LAYER_PROGRAM_COPY.verdictLook : flowOutcome.verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
     const metIds = isClean ? flowOutcome.program.intent.map(i => i.id) : [];
     const reviewed = ports.updateCandidate(finalCandidate, isClean ? 'accepted' : 'revise', headline, metIds);
     const finalPhase: GeneralImageTaskPhase = isClean ? 'ready' : 'partial';

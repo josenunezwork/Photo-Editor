@@ -745,7 +745,7 @@ describe('runLayerProgramFlow', () => {
     }
   });
 
-  it('catches person-mask violations and skipped pre-layers on compound reframed programs during flow execution', async () => {
+  it('withholds person-mask violations and delivers a reframe with a skipped pre-layer as advice', async () => {
     // 1. Person mask present in scene/atlas: mutating pixels over the person triggers person-protected fast-fail.
     const source = makeSolidRaster(64, 64, 220, 220, 220);
     const personMask = makeBoxMask(64, 64, 8, 8, 28, 28);
@@ -794,7 +794,7 @@ describe('runLayerProgramFlow', () => {
     expect(personVerdicts.some(v => v.doubts.some(d => d.primitive === 'protected-detail' && d.gating && /person mask/i.test(d.note)))).toBe(true);
     expect(personOutcome.status).toBe('cannot-meet');
 
-    // 2. Compound reframed program where pre layer is a no-op (same colour as source) must fast-fail effect-present!
+    // The reframe remains useful even when the pre layer fills with the existing colour.
     const compoundVerdicts: Verdict[] = [];
     const compoundSource = paintBox(makeSolidRaster(64, 64, 255, 255, 255), 16, 16, 48, 48, 40, 80, 120);
     const compoundAtlas = makeAtlas(
@@ -803,7 +803,7 @@ describe('runLayerProgramFlow', () => {
       { subject: makeBoxMask(64, 64, 16, 16, 48, 48), badge: makeBoxMask(64, 64, 50, 50, 62, 62) },
       { 1: makeBoxMask(64, 64, 16, 16, 48, 48), 2: makeBoxMask(64, 64, 50, 50, 62, 62) },
     );
-    await runLayerProgramFlow({
+    const compoundOutcome = await runLayerProgramFlow({
       programId: 'prog-compound-noop',
       sourceSha256: 'd'.repeat(64),
       workingSource: compoundSource,
@@ -838,7 +838,10 @@ describe('runLayerProgramFlow', () => {
         return { kind: 'layer-program-cannot-meet', layerId: 'l-badge', reason: 'No change in badge.', deliverBestDraft: true, summary: 'No change.' };
       },
     });
-    expect(compoundVerdicts.some(v => v.doubts.some(d => d.layerId === 'l-badge' && d.primitive === 'edit-effect' && d.gating))).toBe(true);
+    expect(compoundOutcome).toMatchObject({ status: 'completed', externalPhase: 'keepable-with-doubts' });
+    expect(compoundVerdicts.at(-1)?.doubts).toContainEqual(expect.objectContaining({
+      layerId: 'l-badge', primitive: 'edit-effect', gating: false,
+    }));
   });
 
   it('keeps uncalibrated non-generative review findings advisory (look) with 0 auto repairs, then runs repair when person chooses it', async () => {

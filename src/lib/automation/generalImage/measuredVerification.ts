@@ -14,7 +14,7 @@ import type {
 } from './layerProgramTypes';
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
-import { generalImageFramePreviewSize } from './framing';
+import { generalImageFrameMarginPixels, generalImageFramePreviewSize } from './framing';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
@@ -665,15 +665,9 @@ export function measureFrameMarginsCheck(
   suppliedSubjectBox?: PixelRect | null,
   requestedOutputSize?: Readonly<{ width: number; height: number }> | null,
 ): FrameMarginsMeasurement {
-  const previewScale =
-    requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0
-      ? Math.min(after.width / requestedOutputSize.width, after.height / requestedOutputSize.height)
-      : 1;
-  const requestedMinPx = reframe.marginPixels !== null
-    ? Math.round(reframe.marginPixels * previewScale)
-    : reframe.margin !== null
-      ? Math.round(reframe.margin * Math.min(after.width, after.height))
-      : null;
+  const requested = generalImageFrameMarginPixels(reframe, after,
+    requestedOutputSize && requestedOutputSize.width > 0 && requestedOutputSize.height > 0 ? requestedOutputSize : after);
+  const requestedMinPx = requested === null ? null : Math.round(requested);
 
   const subjectBox = suppliedSubjectBox ?? (reframe.padding !== 'auto' ? detectSubjectBoxFromPadding(after, reframe.padding) : null);
   if (!subjectBox) {
@@ -754,6 +748,7 @@ export interface ProgramMeasuredVerificationInput {
 }
 
 export interface ProgramMeasuredVerificationResult {
+  /** A finding that makes the draft undeliverable. Other failed checks remain visible as advice. */
   readonly fastFailed: boolean;
   readonly productFacts: readonly ProductReviewFact[];
   readonly checks: readonly Check[];
@@ -825,6 +820,13 @@ export function evaluateProgramMeasuredChecks(
   const postSameGrid = postBefore !== null && postBefore.width === after.width && postBefore.height === after.height;
   const postMattes = input.postMattes ?? matteEntries.filter(entry => postLayerIds.has(entry.layerId));
   const postMatteByLayer = new Map(postMattes.map(entry => [entry.layerId, entry]));
+  let unchangedOutput: boolean | undefined;
+  const isUnchangedOutput = () => {
+    // A geometry operation can still change the native canvas when the working pixels happen to match.
+    unchangedOutput ??= program.reframe === null && preSameGrid && before.data.length === after.data.length
+      && before.data.every((value, index) => value === after.data[index]);
+    return unchangedOutput;
+  };
 
   const markPass = (checkId: string) => {
     if (!failed.has(checkId)) passed.add(checkId);
@@ -937,8 +939,8 @@ export function evaluateProgramMeasuredChecks(
       if (entry) {
         const effect = measureLayerEffectPresent(stageBefore, stageAfter, entry.matte);
         layerEffects[layer.id] = effect;
-        // When a matte is coarse/box-assisted (`reliable === false`), fast-fail only on exact zero-change no-ops
-        // so valid small mark removals inside a larger box do not trigger false fast-fails.
+        // A coarse matte cannot tell whether a small edit missed its target. A skipped layer
+        // can still accompany a useful change elsewhere in the draft.
         const skipped = entry.matte.reliable
           ? (effect.changedPixels === 0 || effect.changedFraction < EFFECT_MIN_CHANGED_FRACTION)
           : effect.changedPixels === 0;
@@ -949,7 +951,7 @@ export function evaluateProgramMeasuredChecks(
             about: 'what',
             box: pixelRectToNormRect(effect.unchangedBox ?? entry.matte.roi, stageAfter.width, stageAfter.height),
             from: 'measured',
-            gating: true,
+            gating: effect.changedPixels === 0 && isUnchangedOutput(),
             note: effect.changedPixels === 0
               ? 'Layer matte is byte-identical to the source with zero changed pixels.'
               : `Layer matte changed across only ${(effect.changedFraction * 100).toFixed(2)}% of its area (target appears skipped).`,
@@ -973,7 +975,7 @@ export function evaluateProgramMeasuredChecks(
           about: 'what',
           box: null,
           from: 'measured',
-          gating: true,
+          gating: isUnchangedOutput(),
           note: 'Measured output is byte-identical to the source with zero changed pixels.',
         });
       }
@@ -1015,7 +1017,7 @@ export function evaluateProgramMeasuredChecks(
           about: 'what',
           box: null,
           from: 'measured',
-          gating: true,
+          gating: false,
           note: `Measured output size is ${reportedW} × ${reportedH} px instead of the requested ${expected.width} × ${expected.height} px.`,
         });
       } else {
@@ -1037,7 +1039,7 @@ export function evaluateProgramMeasuredChecks(
             about: 'what',
             box: border.box ? pixelRectToNormRect(border.box, framed.width, framed.height) : null,
             from: 'measured',
-            gating: true,
+            gating: false,
             note: `Measured ${(border.defectFraction * 100).toFixed(1)}% non-matching pixels along the outer border against the requested frame padding.`,
           });
         }
@@ -1051,7 +1053,7 @@ export function evaluateProgramMeasuredChecks(
           about: 'where',
           box: margins.subjectBox ? pixelRectToNormRect(margins.subjectBox, framed.width, framed.height) : null,
           from: 'measured',
-          gating: true,
+          gating: false,
           note: margins.note,
         });
       }
@@ -1066,7 +1068,7 @@ export function evaluateProgramMeasuredChecks(
           about: 'what',
           box: null,
           from: 'measured',
-          gating: true,
+          gating: false,
           note: `Measured residual vertical tilt is ${tiltDegrees.toFixed(2)}° (exceeds ${STRAIGHTEN_RESIDUAL_FAIL_DEGREES}° limit).`,
         });
       } else if (tiltDegrees !== null) {
@@ -1100,7 +1102,7 @@ export function evaluateProgramMeasuredChecks(
         about: 'what',
         box: border.box ? pixelRectToNormRect(border.box, stageAfter.width, stageAfter.height) : null,
         from: 'measured',
-        gating: true,
+        gating: false,
         note: `Measured ${(border.defectFraction * 100).toFixed(1)}% non-matching border pixels against the layer fill target.`,
       });
     }
@@ -1120,7 +1122,7 @@ export function evaluateProgramMeasuredChecks(
   const openChecks = checks.filter(check => !decidedSet.has(check.id));
 
   return Object.freeze({
-    fastFailed: failed.size > 0,
+    fastFailed: doubts.some(doubt => doubt.gating),
     productFacts: Object.freeze(productFacts),
     checks,
     doubts: Object.freeze(doubts),

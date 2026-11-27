@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from './detailTransfer';
 import {
+  applyLayerReframe,
   createLayerProgramRenderer,
   createLayerRenderCache,
   emitFencedPartialPreview,
   executeLayerProgram,
   reframeLayerProgramAtlas,
 } from './layerProgramRunner';
+import { measureFrameMarginsCheck } from './measuredVerification';
 import {
   createSteerEpochFence,
   diffLayerPrograms,
@@ -119,6 +121,20 @@ const resolveTestMatte: ResolveMatteFn = (where, protect, atlas) => {
 };
 
 describe('LayerProgram runner, cache, and slider steering', () => {
+  it.each([
+    { width: 400, height: 200, margin: 0.1, marginPixels: null, expected: 20 },
+    { width: 400, height: 200, margin: null, marginPixels: 20, expected: 20 },
+    { width: 400, height: 200, margin: 0.1, marginPixels: 12, expected: 12 },
+    { width: 200, height: 400, margin: 0.1, marginPixels: null, expected: 20 },
+  ])('fits a $expected px minimum gutter on a $width × $height frame', ({ width, height, margin, marginPixels, expected }) => {
+    const source = makePhoto(width > height ? width : Math.floor(width / 3), height > width ? height : Math.floor(height / 3));
+    const spec = { kind: 'frame', width, height, square: false, margin, marginPixels, padding: [255, 255, 255] } as const;
+    const { raster } = applyLayerReframe(source, spec, null, 'preview');
+    const { observedMargins } = measureFrameMarginsCheck(raster, spec);
+    expect(observedMargins).not.toBeNull();
+    expect(Math.min(...Object.values(observedMargins!))).toBe(expected);
+  });
+
   it('retains native framing geometry for a post layer past the working-image limit', async () => {
     const native = makePhoto(2600, 2000);
     const program: LayerProgram = {

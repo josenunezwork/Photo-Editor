@@ -5,6 +5,7 @@ import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes'
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
 import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -35,6 +36,58 @@ function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: 
 }
 
 describe('generalImageTaskController LayerProgram integration', () => {
+  it('shows the measured margin on a keepable draft when the visible subject is smaller than its matte', async () => {
+    const size = { width: 64, height: 64 };
+    const mask = makeBoxMask(64, 64, 28, 28, 36, 36);
+    const rgba = new Uint8Array(64 * 64 * 4).fill(255);
+    mask.forEach((value, index) => { if (value) rgba.fill(40, index * 4, index * 4 + 3); });
+    const photo = encodeGeneralImagePixels(64, 64, rgba)!;
+    const binding = { documentId: 'doc-1', revision: 1, generation: 1 };
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+      status: 'published', historyEntryId: 'hist-1', layerId: 'layer-1', form: 'replacement', binding, sourceKey: 'photo-key',
+    }));
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, {
+      kind: 'layer-program-plan',
+      intent: [{ id: 'i-frame', say: 'Center the product.', layerId: REFRAME_LAYER_ID }],
+      queries: [],
+      pre: [],
+      reframe: { kind: 'frame', width: 100, height: 100, square: true, margin: 0.08, marginPixels: null, padding: [255, 255, 255], subject: { pick: 1 } },
+      post: [],
+      summary: 'Center the product.',
+    }));
+    const scene: LayerProgramWireScene = {
+      native: size, working: size, backdrop: 'plain', subject: { x: 16, y: 16, width: 32, height: 32 },
+      tilt: null, corners: [], logoReference: false, upscale: false,
+      parts: [{ pick: 1, id: 'product', kind: 'product', label: 'Product', box: { left: 2500, top: 2500, right: 7500, bottom: 7500 }, reliable: true }],
+    };
+    const atlas: PartAtlas = {
+      workingSize: size, nativeSize: size, getMask: () => makeBoxMask(64, 64, 16, 16, 48, 48),
+      isReliable: () => true, listPicks: () => [1], listParts: () => ['product'],
+    };
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
+      propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
+    }, { capture: vi.fn(async () => null), publish }, {
+      layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }) },
+    });
+    onTestFinished(() => controller.dispose());
+    await controller.start({
+      goal: 'Prepare the product for the shop.', requireInitialPlan: true,
+      assets: [{ ...photo, id: 'source', name: 'Product', role: 'source' }],
+      binding, sourceKey: 'photo-key', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    });
+    expect.soft(controller.getSnapshot()).toMatchObject({
+      phase: 'partial', summary: COPY.verdictLook, delivery: { basis: 'minor' },
+      unmet: [expect.stringContaining('px instead of the requested 8 px')],
+      layerProgramVerdict: { state: 'look', doubts: [expect.objectContaining({ from: 'measured', gating: false })] },
+    });
+    expect(propose).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
+    expect((await controller.keep()).status).toBe('invalid');
+    expect((await controller.keep('human')).status).toBe('published');
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
   it('waits for the delivery guard before publishing the best draft from a cannot-meet repair', async () => {
     let settle!: (result: GeneralImageDeliveryGateResult) => void;
     const settled = new Promise<GeneralImageDeliveryGateResult>(resolve => { settle = resolve; });
