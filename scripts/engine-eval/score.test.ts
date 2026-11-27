@@ -548,6 +548,11 @@ it('summarizes LayerProgram layers, sources, verdicts, and resizes retained alph
     state: 'look',
     doubts: [{ layerId: 'l1', primitive: 'seam', about: 'what', from: 'review', gating: true, note: 'faint seam' }],
   });
+  expect(summarizeLayerProgramVerdictForReceipt({
+    state: 'clean',
+    doubts: [],
+    productConcerns: ['Measured hardware tint.'],
+  })).toEqual({ state: 'clean', doubts: [], productConcerns: ['Measured hardware tint.'] });
 
   const opSummary = summarizeLayerProgramForReceipt({
     programId: 'lp-2',

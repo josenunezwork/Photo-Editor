@@ -425,6 +425,7 @@ export function summarizeLayerProgramForReceipt(program: LayerProgram): Recorded
 export function summarizeLayerProgramVerdictForReceipt(verdict: Verdict): RecordedLayerProgramVerdict {
   return {
     state: verdict.state,
+    ...(verdict.productConcerns?.length ? { productConcerns: [...verdict.productConcerns] } : {}),
     doubts: verdict.doubts.map(doubt => ({
       layerId: doubt.layerId,
       primitive: doubt.primitive,
@@ -2609,10 +2610,15 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     ? Math.round(performance.now() - submissionMs) : null;
   const selected = deliveredEvalCandidate(view);
   let layerProgramKeep: EvalTaskRunRecord['layerProgramKeep'];
+  let layerProgramProgrammaticKeep: EvalTaskRunRecord['layerProgrammaticKeep'];
   if (selected?.layerProgram) {
     // A retained preview is diagnostic. Only Keep hands its native operation to the publication port.
     keepingLayerProgram = selected;
-    const outcome = await controller.keep(selected.review === 'accepted' ? undefined : 'human');
+    const programmatic = await controller.keep();
+    layerProgramProgrammaticKeep = programmatic.status;
+    const outcome = programmatic.status === 'invalid' && selected.review !== 'accepted'
+      ? await controller.keep('human')
+      : programmatic;
     layerProgramKeep = outcome.status;
     if (outcome.status !== 'published') {
       runError ??= `LayerProgram Keep returned ${outcome.status}.${outcome.status === 'invalid' && outcome.reason ? ` ${outcome.reason}` : ''}`;
@@ -2834,6 +2840,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     ...(view.layerProgram ? { layerProgram: summarizeLayerProgramForReceipt(view.layerProgram) } : {}),
     ...(view.layerProgramVerdict ? { layerProgramVerdict: summarizeLayerProgramVerdictForReceipt(view.layerProgramVerdict) } : {}),
     ...(layerProgramKeep ? { layerProgramKeep } : {}),
+    ...(layerProgramProgrammaticKeep ? { layerProgramProgrammaticKeep } : {}),
     ...(view.roundTrajectory ? { roundTrajectory: view.roundTrajectory } : {}),
     ...(roundDrafts.length > 0 ? { roundDrafts } : {}),
     ...(experimentBranches.length > 0 ? { experimentBranches } : {}),

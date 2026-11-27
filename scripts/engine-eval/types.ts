@@ -352,6 +352,7 @@ export interface RecordedLayerProgramDoubt {
 export interface RecordedLayerProgramVerdict {
   readonly state: 'clean' | 'look' | 'partial';
   readonly doubts: readonly RecordedLayerProgramDoubt[];
+  readonly productConcerns?: readonly string[];
 }
 
 export interface EvalTaskRunRecord {
@@ -438,6 +439,7 @@ export interface EvalTaskRunRecord {
   readonly layerProgram?: RecordedLayerProgramSummary;
   readonly layerProgramVerdict?: RecordedLayerProgramVerdict;
   readonly layerProgramKeep?: GeneralImagePublication['status'];
+  readonly layerProgramProgrammaticKeep?: GeneralImagePublication['status'];
   readonly roundTrajectory?: GeneralImageRoundTrajectory;
   readonly roundDrafts?: readonly Readonly<{ round: number; candidateId: string; file: string; review: RecordedCandidate['review'] }>[];
   readonly experimentBranches?: readonly Readonly<{ intentEpoch: number; index: number; arrivedAtMs: number; outcomeKind: string; program: string }>[];
