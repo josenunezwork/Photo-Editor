@@ -41,7 +41,7 @@ function fixture() {
 }
 
 describe('product review measurements', () => {
-  it('separates missed paint, hardware tint, an introduced rim and a missing contact shadow from clean recolour', () => {
+  it('reports paint and hardware concerns and retains edge and contact measurements without warnings', () => {
     const { before, clean, region } = fixture();
     expect(measureProductReview(before, clean, 'paint', region).filter(fact => fact.concern)).toEqual([]);
 
@@ -60,7 +60,8 @@ describe('product review measurements', () => {
     }
     const facts = measureProductReview(before, defect, 'paint', region);
     expect(facts.filter(fact => fact.concern).map(fact => fact.primitive))
-      .toEqual(expect.arrayContaining(['seam', 'edit-effect', 'protected-detail', 'surface']));
+      .toEqual(expect.arrayContaining(['edit-effect', 'protected-detail']));
+    expect(facts.filter(fact => fact.primitive === 'seam' || fact.primitive === 'surface').every(fact => !fact.concern)).toBe(true);
     expect(facts.find(fact => fact.primitive === 'surface')?.note)
       .toBe(PRODUCT_REVIEW_COPY.contact(19, 0, 19, 1, 40));
   });
@@ -101,7 +102,7 @@ describe('product review measurements', () => {
     const original = placed(0, 0);
     const fact = measureProductReview(original, placed(6, 4), 'product', landmarkRegion)
       .find(item => item.primitive === 'protected-detail');
-    expect(fact).toMatchObject({ concern: true, note: PRODUCT_REVIEW_COPY.landmarks(1, 0, 1, 7, 0, 0) });
+    expect(fact).toMatchObject({ concern: false, note: PRODUCT_REVIEW_COPY.landmarks(1, 0, 1, 7, 0, 0) });
   });
 
   it.each([false, true])('leaves a clean critique and D3 outcome intact (binary fallback: %s)', async binaryFallback => {
@@ -113,7 +114,10 @@ describe('product review measurements', () => {
       overview, [],
       [{ layerId: 'paint', id: 'change', say: 'Recolour the body.' }],
       async payload => payload.instructions.includes(measured.note)
-        ? { findings: [{ layerId: 'paint', primitive: 'protected-detail', result: 'fail', about: 'what', box: null, note: measured.note }] }
+        ? { findings: [{
+            layerId: 'paint', primitive: 'protected-detail', result: 'fail', about: 'what',
+            box: null, preExisting: false, matchesControl: false, note: measured.note,
+          }] }
         : { findings: [] },
       { binaryFallback, calibration: CALIBRATED_PRIMITIVE_CALIBRATION, layerKinds: { paint: 'patch-op' } },
     );

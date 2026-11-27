@@ -8,6 +8,7 @@ import { PRODUCT_REVIEW_COPY } from './productReviewCopy';
 export interface ProductReviewRegion {
   readonly product: Uint8Array | null;
   readonly compareSilhouette: boolean;
+  readonly compareEdges?: boolean;
   readonly landmarks: readonly PixelRect[];
   readonly paint: ResolvedMatte | null;
   readonly hardware: Uint8Array | null;
@@ -17,6 +18,7 @@ export interface ProductReviewRegion {
 }
 
 export interface ProductReviewFact {
+  readonly measurement: 'geometry' | 'landmarks' | 'paint' | 'hardware' | 'rim' | 'base' | 'contact';
   readonly layerId: string;
   readonly primitive: Doubt['primitive'];
   readonly about: Doubt['about'];
@@ -27,6 +29,8 @@ export interface ProductReviewFact {
 
 const BAND = 3;
 const MIN_SAMPLES = 24;
+// Full-mask scans run synchronously. Large rasters use only the bounded colour sampler.
+export const PRODUCT_REVIEW_MAX_PIXELS = 1_000_000;
 const geometryBox = (mask: Uint8Array, image: Raster) => maskBoundingBox(mask, image.width, image.height, 128);
 const pct = (fraction: number) => Math.round(100 * fraction);
 
@@ -324,14 +328,16 @@ function measureColour(before: Raster, after: Raster, product: Uint8Array | null
         continue;
       }
       if (sampleResolvedMatteBuffer(matte.alpha, box, x, y, width, height) < 128) continue;
+      // Neutral highlights and dark details have no stable paint hue to compare.
+      if (oldChroma < 12) continue;
       if (Math.max(oldChroma, targetChroma) < 16) continue;
       if (targetChroma >= 12 && oldChroma >= 12
         && (bx * targetX + by * targetY) >= oldChroma * targetChroma * 0.85) continue;
       const tile = Math.floor(tileCount * (y - box.y) / box.height) * tileCount + Math.floor(tileCount * (x - box.x) / box.width);
       paint += 1;
       paintTiles[tile]! += 1;
-      const stillOld = oldChroma < 12 ? newChroma < 12
-        : newChroma >= oldChroma * 0.55 && (bx * ax + by * ay) >= oldChroma * newChroma * 0.94;
+      const stillOld = newChroma >= 12 && newChroma >= oldChroma * 0.55
+        && (bx * ax + by * ay) >= oldChroma * newChroma * 0.94;
       if (stillOld) {
         remnant += 1;
         remnantTiles[tile]! += 1;
@@ -379,44 +385,44 @@ export function measureProductReview(
   if (width !== after.width || height !== after.height
     || before.data.length !== width * height * 4 || after.data.length !== before.data.length) return [];
   const product = region.product?.length === width * height ? region.product : null;
-  const box = product && geometryBox(product, before);
+  const box = product && width * height <= PRODUCT_REVIEW_MAX_PIXELS ? geometryBox(product, before) : null;
   const facts: ProductReviewFact[] = [];
-  const add = (primitive: Doubt['primitive'], note: string, concern: boolean, area = box) => {
+  const add = (measurement: ProductReviewFact['measurement'], primitive: Doubt['primitive'], note: string, concern: boolean, area = box) => {
     facts.push({
-      layerId, primitive, about: primitive === 'composition' || primitive === 'seam' ? 'where' : 'what',
+      layerId, measurement, primitive, about: primitive === 'composition' || primitive === 'seam' ? 'where' : 'what',
       box: area && pixelRectToNormRect(area, width, height), note, concern,
     });
   };
 
   if (product && box && (region.compareSilhouette || region.landmarks.length > 0)) {
     const geometry = productGeometry(before, after, product, region);
-    if (geometry?.draft) add('composition', PRODUCT_REVIEW_COPY.geometry(
+    if (geometry?.draft) add('geometry', 'composition', PRODUCT_REVIEW_COPY.geometry(
       pct(geometry.width), pct(geometry.height), Math.round(geometry.x), Math.round(geometry.y),
     ), geometry.outlineConcern, geometry.draft);
     if (geometry?.landmarks.length) {
       const farthest = geometry.landmarks.reduce((max, part) => Math.max(max, Math.hypot(part.dx, part.dy)), 0);
       const widest = Math.max(...geometry.landmarks.map(part => Math.abs(part.width)));
       const tallest = Math.max(...geometry.landmarks.map(part => Math.abs(part.height)));
-      add('protected-detail', PRODUCT_REVIEW_COPY.landmarks(
+      add('landmarks', 'protected-detail', PRODUCT_REVIEW_COPY.landmarks(
         geometry.moved.length, geometry.resized.length, geometry.landmarks.length, Math.round(farthest), pct(widest), pct(tallest),
-      ), geometry.moved.length > 0 || geometry.resized.length > 0);
+      ), false);
     }
   }
   const colour = measureColour(before, after, product, region);
   if (colour && colour.paint >= MIN_SAMPLES) {
     const share = colour.remnant / colour.paint;
-    add('edit-effect', PRODUCT_REVIEW_COPY.paint(pct(share), pct(colour.peak), colour.paint),
+    add('paint', 'edit-effect', PRODUCT_REVIEW_COPY.paint(pct(share), pct(colour.peak), colour.paint),
       colour.remnant >= 12 && (share >= 0.07 || colour.peak >= 0.16));
   }
   if (colour && colour.hardware >= MIN_SAMPLES) {
     const share = colour.shifted / colour.hardware;
-    add('protected-detail', PRODUCT_REVIEW_COPY.hardware(pct(share), colour.hardware),
+    add('hardware', 'protected-detail', PRODUCT_REVIEW_COPY.hardware(pct(share), colour.hardware),
       colour.shifted >= 8 && share >= 0.12);
   }
-  if (product && box) {
+  if (product && box && region.compareEdges !== false) {
     for (const rim of measureRim(before, after, product, box, region.target === null)) {
-      add('seam', PRODUCT_REVIEW_COPY.rim(rim.kind, rim.before, rim.after, rim.inside, rim.gain, rim.interiorGain, rim.samples),
-        rim.gain >= 16 && rim.gain - rim.interiorGain >= 12);
+      add(rim.kind, 'seam', PRODUCT_REVIEW_COPY.rim(rim.kind, rim.before, rim.after, rim.inside, rim.gain, rim.interiorGain, rim.samples),
+        false);
     }
   }
   if (product && box && region.floor?.length === width * height) {
@@ -433,9 +439,9 @@ export function measureProductReview(
       }
       peers.sort((a, b) => a - b);
       const reference = peers[Math.floor(peers.length / 2)];
-      add('surface', PRODUCT_REVIEW_COPY.contact(pct(old.contrast), pct(draft.contrast),
+      add('contact', 'surface', PRODUCT_REVIEW_COPY.contact(pct(old.contrast), pct(draft.contrast),
         reference === undefined ? null : pct(reference), peers.length, draft.samples),
-      reference !== undefined && reference >= 0.08 && reference - draft.contrast >= 0.06 && draft.contrast < reference * 0.55);
+      false);
     }
   }
   return facts;

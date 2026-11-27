@@ -1,10 +1,11 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { Doubt, Raster, ResolvedMatte, Rgb, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Doubt, Layer, PartAtlas, PartAtlasPartMeta, Raster, ResolvedMatte, Rgb, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { measureProductReview, measureReviewSilhouette, type ProductReviewRegion } from '@/lib/automation/generalImage/productReviewMeasurements';
+import { resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { extractAutoHardwareMask, maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
-import { reviewDraft, verdictToExternalOutcome } from '@/lib/automation/generalImage/reviewContract';
+import { reviewDraft, verdictToExternalOutcome, withProductReviewConcerns } from '@/lib/automation/generalImage/reviewContract';
 import { readImageRgba, resizeRgbaBilinear } from './imageIo';
 
 const photos = [
@@ -167,6 +168,71 @@ function flags(before: Raster, after: Raster, support: ProductReviewRegion, defe
     && (defect !== 'base' || fact.note.startsWith('Base seam:')));
 }
 
+function requestedControls(before: Raster, product: Uint8Array, hardware: Uint8Array | null, scene: ReturnType<typeof floorScene>) {
+  const { width, height } = before;
+  const backdrop = product.map(value => value >= 128 ? 0 : 255);
+  const parts: PartAtlasPartMeta[] = ['product', 'hardware', 'backdrop', 'floor'].map(id => ({
+    id, kind: id, label: id, box: { left: 0, top: 0, right: 10000, bottom: 10000 },
+    coverage: 1, dominantRgb: [128, 128, 128], reliable: true,
+  }));
+  const masks: Record<string, Uint8Array | null> = { product, hardware, backdrop, floor: scene.region.floor };
+  const atlas: PartAtlas = { workingSize: { width, height }, nativeSize: { width, height },
+    getMask: ref => 'part' in ref ? masks[ref.part] ?? null : null,
+    isReliable: ref => 'part' in ref && !!masks[ref.part], listPicks: () => [], listParts: () => Object.keys(masks),
+    getPartMeta: ref => parts.find(part => 'part' in ref && part.id === ref.part) ?? null, listPartMeta: () => parts };
+  const run = (name: string, source: Extract<Layer, { kind: 'patch' }>['source'], where: string,
+    after: Raster, goal: string, base = before) => {
+    const layer: Layer = { id: name, kind: 'patch', where: { part: where }, source, detail: 'none' };
+    const support = resolveProductReviewRegion(layer, atlas, base, fullMatte(base, masks[where] ?? product), [], goal);
+    return { name, concerns: support ? measureProductReview(base, after, name, support).filter(fact => fact.concern).map(fact => fact.note) : [] };
+  };
+  const background = edit(before), grain = edit(before), recolouredHardware = edit(before);
+  for (let i = 0; i < product.length; i += 1) {
+    if (backdrop[i]) {
+      background.data.set([32, 38, 46], i * 4);
+      const value = 234 + i % 29;
+      grain.data.set([value, value, value], i * 4);
+    }
+    if (hardware?.[i]) recolouredHardware.data.set([26, 60, 160], i * 4);
+  }
+  const shadowRemoved = edit(scene.photo);
+  for (let i = 0; i < scene.dimmed.length; i += 1) if (scene.dimmed[i]) {
+    for (const channel of channels) shadowRemoved.data[i * 4 + channel] = Math.min(255, Math.round(shadowRemoved.data[i * 4 + channel]! / 0.78));
+  }
+  const shadowAtlas: PartAtlas = { ...atlas, workingSize: { width: scene.photo.width, height: scene.photo.height },
+    nativeSize: { width: scene.photo.width, height: scene.photo.height },
+    getMask: ref => 'part' in ref ? ({ product: scene.region.product, floor: scene.region.floor } as Record<string, Uint8Array | null>)[ref.part] ?? null : null };
+  const shadowLayer: Layer = { id: 'shadow', kind: 'patch', where: { part: 'product' },
+    source: { op: 'ground-composite', params: { contact: 0 } }, detail: 'none' };
+  const shadowRegion = resolveProductReviewRegion(shadowLayer, shadowAtlas, scene.photo,
+    fullMatte(scene.photo, scene.region.product!), [], 'Place the object without adding a shadow.');
+  const removalLayer: Layer = { ...shadowLayer, source: { op: 'remove-mark', params: {} } };
+  const removalRegion = resolveProductReviewRegion(removalLayer, shadowAtlas, scene.photo,
+    fullMatte(scene.photo, scene.region.product!), [], 'Remove the floor shadow.');
+  const neutralHighlights = recoloured(before, product, hardware);
+  for (let i = 0; i < product.length; i += 1) {
+    const offset = i * 4;
+    const r = before.data[offset]!, g = before.data[offset + 1]!, b = before.data[offset + 2]!;
+    if (Math.hypot(r - g, b - g) < 12 && (r < 32 || r > 224)) {
+      neutralHighlights.data.set(before.data.subarray(offset, offset + 3), offset);
+    }
+  }
+  return [
+    run('requested-resize-crop', { generative: { prompt: 'resize', refs: [] } }, 'product',
+      scaledCutout(before, product, 0.75), 'Scale the product to 75%, crop tighter, and preserve its hardware.'),
+    run('requested-background-swap', { fill: [32, 38, 46] }, 'backdrop', background, 'Replace the background.'),
+    run('requested-textured-background', { fill: [234, 234, 234] }, 'backdrop', grain, 'Replace the background.'),
+    run('requested-hardware-recolour', { op: 'recolor-surface', params: { targetRgb: [26, 60, 160], protectHardware: false } },
+      'hardware', recolouredHardware, 'Recolour the hardware.'),
+    run('recolour-preserving-neutral-details', { op: 'recolor-surface', params: { targetRgb: target } },
+      'product', neutralHighlights, 'Recolour the product.'),
+    { name: 'requested-shadow-removal', concerns: removalRegion
+      ? measureProductReview(scene.photo, shadowRemoved, 'shadow', removalRegion).filter(fact => fact.concern).map(fact => fact.note) : [] },
+    { name: 'requested-no-contact-shadow', concerns: shadowRegion
+      ? measureProductReview(scene.photo, shadowRemoved, 'shadow', shadowRegion).filter(fact => fact.concern).map(fact => fact.note) : [] },
+  ];
+}
+
 function rehearse(before: Raster, product: Uint8Array, texture: Raster) {
   const hardware = extractAutoHardwareMask(before, product);
   const paint = product.map((value, index) => (hardware?.[index] ?? 0) >= 128 ? 0 : value);
@@ -198,7 +264,7 @@ function rehearse(before: Raster, product: Uint8Array, texture: Raster) {
       return flags(scene.photo, faded, scene.region, 'contact');
     }),
   };
-  return { detection, controls };
+  return { detection, controls, requestedControls: requestedControls(before, product, hardware, scene) };
 }
 
 // Vertices are offline annotations from the saved originals, on their 550 px proof images.
@@ -248,13 +314,14 @@ async function replaySaved(root: string, id: string, texture: Raster) {
     support = region(product, { floor, groundedPeers: people });
   }
   const productFacts = measureProductReview(before, after, 'draft', support);
-  const replayed = await reviewDraft({ before, after, maxEdge: 1024, productFacts }, [],
+  const reviewed = await reviewDraft({ before, after, maxEdge: 1024 }, [],
     [{ id: 'intent', layerId: 'draft', say: 'Review the saved draft.' }], async () => ({
       findings: (receipt.layerProgramVerdict?.doubts ?? []).filter(doubt => doubt.from === 'review').map(doubt => ({
         layerId: 'draft', primitive: doubt.primitive, about: doubt.about, box: doubt.box ?? null,
         result: 'fail', note: doubt.note, preExisting: false, matchesControl: false,
       })),
     }));
+  const replayed = withProductReviewConcerns(reviewed, productFacts);
   const outline = measureReviewSilhouette(after) ?? support.product;
   return {
     id, label, oldPhase: receipt.finalPhase, oldSummary: receipt.finalSummary,

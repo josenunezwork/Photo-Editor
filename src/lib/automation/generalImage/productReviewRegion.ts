@@ -1,7 +1,7 @@
 import type { Layer, LayerIntent, PartAtlas, PartRef, Raster, ResolvedMatte, Rgb } from './layerProgramTypes';
 import { collectMatteRefs } from './matteExpr';
 import { maskBoundingBox, normalizedBoxToPixelBox } from './sceneModelAnalysis';
-import type { ProductReviewRegion } from './productReviewMeasurements';
+import { PRODUCT_REVIEW_MAX_PIXELS, type ProductReviewRegion } from './productReviewMeasurements';
 
 export function recolorReviewTarget(source: Extract<Layer, { kind: 'patch' }>['source']): Rgb | null {
   if (!('op' in source) || source.op !== 'recolor-surface' || !source.params || typeof source.params !== 'object') return null;
@@ -20,15 +20,17 @@ export function resolveProductReviewRegion(
   before: Raster,
   matte: ResolvedMatte,
   intents: readonly LayerIntent[],
+  goal = '',
 ): ProductReviewRegion | null {
   const source = layer.kind === 'patch' ? layer.source : null;
   const op = source && 'op' in source ? source.op : null;
   const composite = op === 'ground-composite';
   const target = source && recolorReviewTarget(source);
   const generative = source !== null && 'generative' in source;
-  const preservesProduct = generative && intents.some(intent => intent.layerId === layer.id
-    && /\b(?:preserv\w*|retain\w*|keep\w*|unchanged)\b/i.test(intent.say)
-    && !/\b(?:move|resize|enlarge|shrink|rotate|reframe|reposition)\b/i.test(intent.say));
+  const request = [goal, ...intents.map(intent => intent.say)].join(' ');
+  const geometryRequested = /\b(?:mov\w*|resiz\w*|scal\w*|cropp?\w*|enlarg\w*|shrink\w*|rotat\w*|refram\w*|reposition\w*|smaller|larger|wider|narrower|taller|shorter|padd?\w*|margins?|zoom\w*|fit\w*)\b/i.test(request);
+  const preservesProduct = generative && !geometryRequested && intents.some(intent => intent.layerId === layer.id
+    && /\b(?:preserv\w*|retain\w*|keep\w*|unchanged)\b/i.test(intent.say));
   const backgroundFill = source !== null && 'fill' in source
     && collectMatteRefs(layer.where).some(ref => atlas.getPartMeta?.(ref)?.kind === 'backdrop');
   const nonGeometric = (op !== null && nonGeometricOps.has(op))
@@ -44,13 +46,23 @@ export function resolveProductReviewRegion(
   };
   const allParts = atlas.listPartMeta?.() ?? [];
   const referenced = [...collectMatteRefs(layer.where), ...(layer.protect ? collectMatteRefs(layer.protect) : [])];
+  const whereRefs = collectMatteRefs(layer.where);
+  const params = source && 'op' in source && source.params && typeof source.params === 'object'
+    ? source.params as Readonly<Record<string, unknown>> : {};
+  const hardwareTargeted = params.protectHardware === false
+    || /\b(?:recolou?r\w*|paint\w*|tint\w*|chang\w*)\b[^.]{0,50}\b(?:handles?|locks?|latches?|hinges?|fasteners?|screws?|knobs?|hardware|metal trim)\b/i.test(request)
+    || whereRefs.some(ref => {
+    const part = atlas.getPartMeta?.(ref);
+    return part?.kind === 'hardware' || (part?.kind === 'product-subpart'
+      && /\b(?:handles?|locks?|latches?|hinges?|fasteners?|screws?|knobs?|metal trim)\b/i.test(part.label));
+  });
   const subjectRef = referenced.find(ref => {
     const kind = atlas.getPartMeta?.(ref)?.kind;
     return kind === 'product' || (composite && (kind === 'custom' || kind === 'product-subpart'));
   });
   const product = (subjectRef && reliableMask(subjectRef)) || reliableMask({ part: 'product' });
-  const bounds = product && maskBoundingBox(product, before.width, before.height, 128);
-  const landmarks = bounds ? allParts.filter(part => part.reliable && landmarkKinds.has(part.kind)).map(part =>
+  const bounds = product && size <= PRODUCT_REVIEW_MAX_PIXELS && maskBoundingBox(product, before.width, before.height, 128);
+  const landmarks = bounds && !geometryRequested && !hardwareTargeted ? allParts.filter(part => part.reliable && landmarkKinds.has(part.kind)).map(part =>
     normalizedBoxToPixelBox(part.box, before),
   ).filter(part => part.width >= 5 && part.height >= 5 && part.width < bounds.width * 0.5
     && part.height < bounds.height * 0.5
@@ -58,18 +70,26 @@ export function resolveProductReviewRegion(
     .slice(0, 8) : [];
 
   let hardware: Uint8Array | null = null;
-  if (target) {
+  let hardwareCombined = false;
+  let incompleteHardware = false;
+  if (target && !hardwareTargeted) {
     for (const part of allParts) {
       const hardwarePart = part.kind === 'hardware' || (part.kind === 'product-subpart'
         && /\b(?:handles?|locks?|latches?|hinges?|fasteners?|screws?|knobs?|metal trim)\b/i.test(part.label));
       if (!part.reliable || !hardwarePart) continue;
       const mask = reliableMask({ part: part.id });
       if (!mask) continue;
-      if (hardware === null) hardware = mask.slice();
-      else for (let i = 0; i < size; i += 1) hardware[i] = Math.max(hardware[i]!, mask[i]!);
+      if (hardware === null) hardware = mask;
+      else if (size > PRODUCT_REVIEW_MAX_PIXELS) incompleteHardware = true;
+      else {
+        if (!hardwareCombined) hardware = hardware.slice();
+        hardwareCombined = true;
+        for (let i = 0; i < size; i += 1) hardware[i] = Math.max(hardware[i]!, mask[i]!);
+      }
     }
   }
-  const floor = composite ? reliableMask({ part: 'floor' })
+  const noShadow = params.contact === 0 || /\b(?:no|without|remove|removing|eliminate|erase)\b[^.]{0,50}\bshadows?\b/i.test(request);
+  const floor = composite && !noShadow ? reliableMask({ part: 'floor' })
     ?? allParts.filter(part => part.kind === 'floor').map(part => reliableMask({ part: part.id })).find(mask => mask !== null)
     ?? null : null;
   const groundedPeers = floor ? allParts
@@ -77,7 +97,9 @@ export function resolveProductReviewRegion(
     .slice(0, 8).map(part => reliableMask({ part: part.id })).filter(mask => mask !== null) : [];
   if (!product && !target) return null;
   return {
-    product, compareSilhouette: preservesProduct || backgroundFill || op === 'cutout-background',
-    landmarks, paint: target ? matte : null, hardware, target, floor, groundedPeers,
+    product, compareSilhouette: !geometryRequested && (preservesProduct || op === 'cutout-background'),
+    compareEdges: !generative && !backgroundFill && op !== 'remove-mark' && !noShadow,
+    landmarks, paint: target && !incompleteHardware ? matte : null,
+    hardware: incompleteHardware ? null : hardware, target, floor, groundedPeers,
   };
 }
