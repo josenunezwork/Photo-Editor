@@ -7,7 +7,7 @@ import { verifyGeneralImageFrameKeep, type GeneralImageRetainedFrame } from '@/l
 import type { Layer, LayerProgram, Source, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { sliceRgbaRect } from '@/lib/automation/generalImage/areaEdit';
-import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
+import { generalImageUpscaleRequestForSource, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -2391,13 +2391,19 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     async publish(publication) {
       if (publication.binding.documentId === `eval-${runKey}`) {
         if (keepingLayerProgram) {
+          const candidate = keepingLayerProgram;
           const keep = publication.frameKeep;
-          if (!keep?.operationRaster?.programSteps?.length
-            || publication.pixels !== keepingLayerProgram.pixels
-            || !verifyGeneralImageFrameKeep(keep, publication.binding, sourceAsset, publication.pixels)) {
+          const upscaleKeep = publication.upscaleKeep;
+          const verified = candidate.upscale
+            ? upscaleKeep !== undefined && !keep
+              && verifyGeneralImageUpscaleKeep(upscaleKeep, publication.binding, sourceAsset, publication.pixels)
+            : keep !== undefined && !upscaleKeep
+              && Boolean(keep.localRaster || keep.operationRaster?.programSteps?.length)
+              && verifyGeneralImageFrameKeep(keep, publication.binding, sourceAsset, publication.pixels);
+          if (!verified || publication.form !== 'replacement' || publication.pixels !== candidate.pixels) {
             return { status: 'invalid', reason: 'The native LayerProgram operation could not be verified.' };
           }
-          keptLayerProgramImage = await renderNativeCandidate(keepingLayerProgram, keep);
+          keptLayerProgramImage = await renderNativeCandidate(candidate, keep);
           if (!keptLayerProgramImage) return { status: 'invalid', reason: 'The native LayerProgram could not be rendered.' };
         }
         return {
@@ -2430,6 +2436,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   ): Promise<RgbaImage | null> {
     const decoded = decodeGeneralImagePixels(candidate.pixels);
     if (!decoded) return null;
+    if (candidate.upscale) return { width: candidate.pixels.width, height: candidate.pixels.height, data: decoded };
     if (candidate.frame && !frame && !candidate.layerProgram) throw new Error('A framed result is missing its retained operation.');
     if (frame) {
       const { width, height } = frame.requestedSize ?? nativeSource;
@@ -2652,9 +2659,13 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   const recordedCandidates: RecordedCandidate[] = [];
   let resultFile: string | null = null;
   let resultImage: RgbaImage | null = null;
+  const reframe = view.layerProgram?.reframe;
+  const backgroundOnly = reframe?.kind === 'frame' && !reframe.subject;
 
   for (const candidate of view.candidates) {
-    const measuredRoute = candidate.operationPlan ? 'typed' : framed.get(candidate.pixels)?.localRaster ? 'device-framing' : undefined;
+    const measuredRoute = candidate.operationPlan ? 'typed'
+      : framed.get(candidate.pixels)?.localRaster ? (backgroundOnly ? 'device-background' : 'device-framing')
+      : undefined;
     const decoded = decodeGeneralImagePixels(candidate.pixels);
     const candFile = `runs/${runKey}/candidates/${candidate.id}.png`;
     if (decoded) {
@@ -2684,10 +2695,14 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
       ? layerProgramKeep === 'published' ? keptLayerProgramImage : null
       : await renderNativeCandidate(selected);
     if (resultImage) {
-      resultFile = `runs/${runKey}/result.png`;
-      await writePngRgba(join(outRoot, resultFile), resultImage);
+      const file = `runs/${runKey}/result.png`;
+      await writePngRgba(join(outRoot, file), resultImage);
+      resultFile = file;
     }
   }
+  const resultMissing = !resultFile && (selected !== null || view.phase === 'ready'
+    || (view.phase === 'partial' && view.selectedCandidateId !== null));
+  if (resultMissing) runError ??= 'The engine ended with a draft claim but no saved deliverable.';
   await roundWrites;
   if (roundWriteError) throw roundWriteError;
 
@@ -2797,8 +2812,11 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
         return { operationRoute: { route: !fellThrough && typed.proposalKind === 'operation-cannot' ? 'cannot' as const : 'fall-through' as const,
           operations: typed.operations ?? [] } };
       }
-      return { operationRoute: { route: selected?.upscale || retained && 'localRaster' in retained ? 'device' as const : 'fall-through' as const,
-        operations: selected?.upscale ? ['upscale'] : [] } };
+      if (selected?.upscale) return { operationRoute: { route: 'device' as const, operations: ['upscale'] } };
+      if (retained && retained.localRaster) {
+        return { operationRoute: { route: 'device' as const, operations: [backgroundOnly ? 'replace-background' : 'frame'] } };
+      }
+      return { operationRoute: { route: 'fall-through' as const, operations: [] } };
     })(),
     ...(retained && 'localRaster' in retained ? { onDeviceFrame: true as const } : {}),
     finalMs: resultFile && finalMs !== null ? finalMs + (input.catalogue?.localMs ?? 0) : null,
@@ -2827,10 +2845,10 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     plannerTurnTimeoutSec: input.plannerTurnTimeoutSec,
     imageProvider: status.imageService?.provider ?? null,
     imageModel: status.imageService?.model ?? null,
-    finalPhase: view.phase,
-    terminalReason: view.terminalReason ?? null,
+    finalPhase: resultMissing ? 'failed' : view.phase,
+    terminalReason: resultMissing ? 'result-not-saved' : view.terminalReason ?? null,
     finalSummary: view.summary ?? null,
-    deliveryBasis: selected ? view.delivery?.basis ?? null : null,
+    deliveryBasis: resultFile ? view.delivery?.basis ?? null : null,
     selectedCandidateId: selected?.id ?? null,
     resultFile,
     resultWidth: resultImage?.width ?? null,

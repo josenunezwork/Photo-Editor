@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 import { localSkillJudgeAgreement, summarizeOperationRouteScore } from './operationRouteScore';
 import type { EvalReportTrial } from './report';
-import type { CandidateJudgeCall, EvalTaskRunRecord, JudgeResult, RecordedPlannerTurn } from './types';
+import type { CandidateJudgeCall, EvalTaskRunRecord, JudgeResult, RecordedCandidate, RecordedPlannerTurn } from './types';
 
-function trial(runKey: string, route: 'typed' | 'device-framing', accepted: boolean, judgePass: boolean, fellThrough = false): EvalReportTrial {
+function trial(runKey: string, route: NonNullable<RecordedCandidate['measuredRoute']>, accepted: boolean, judgePass: boolean, fellThrough = false): EvalReportTrial {
   const measured = { id: 'draft', measuredRoute: route, review: accepted ? 'accepted' : 'revise' };
   const usage = { inputTokens: 8_000, outputTokens: 300 };
   const review = { role: 'critic', reviewedCandidateIds: [measured.id], usage, durationMs: 1_900 } as unknown as RecordedPlannerTurn;
@@ -30,6 +30,7 @@ it('counts review cost on fall-through and judges Ready only when the selected m
     trial('accepted-fail', 'typed', true, false),
     trial('fallback', 'typed', false, true, true),
     trial('device-partial', 'device-framing', false, true),
+    trial('device-background', 'device-background', true, true),
   ], [], undefined);
   expect(score.measuredReview.typed).toMatchObject({
     routed: 3, reviewed: 3, ready: 2, judgedReady: 2, judgePass: 1, readyPrecision: 0.5,
@@ -37,6 +38,7 @@ it('counts review cost on fall-through and judges Ready only when the selected m
     resources: { medianFirstDraftMs: 400, medianTimeToReadyMs: 2_400, medianTotalMs: 2_500 },
   });
   expect(score.measuredReview.deviceFraming).toMatchObject({ routed: 1, reviewed: 1, ready: 0, readyPrecision: null });
+  expect(score.measuredReview.deviceBackground).toMatchObject({ routed: 1, delivered: 1, ready: 1, readyPrecision: 1 });
 });
 
 it('counts agreement on shared visual checks and exposes uncertain labels', () => {

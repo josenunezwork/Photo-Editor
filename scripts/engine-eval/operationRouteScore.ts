@@ -1,7 +1,7 @@
 import type { GeneralImageLocalSkillKind } from '@/lib/automation/generalImage/operationRegistry';
 import type { EvalReportTrial } from './report';
 import { compareRubricScores, scoreRubricReceipts, type RubricObservation } from './score';
-import type { EvalTaskDefinition, EvalTaskRunRecord, JudgeResult } from './types';
+import type { EvalTaskDefinition, EvalTaskRunRecord, JudgeResult, RecordedCandidate } from './types';
 
 const LOCAL_SKILL_FAMILIES = {
   'recolor-surface': 'color-variant',
@@ -52,7 +52,7 @@ function resources(rows: readonly EvalReportTrial[]) {
   };
 }
 
-function measuredReview(rows: readonly EvalReportTrial[], scores: ReadonlyMap<string, RubricObservation>, route: 'typed' | 'device-framing') {
+function measuredReview(rows: readonly EvalReportTrial[], scores: ReadonlyMap<string, RubricObservation>, route: NonNullable<RecordedCandidate['measuredRoute']>) {
   const routed = rows.filter(row => row.record?.candidates?.some(candidate => candidate.measuredRoute === route));
   const reviewed = routed.flatMap(({ record }) => {
     const ids = new Set(record!.candidates.filter(candidate => candidate.measuredRoute === route).map(candidate => candidate.id));
@@ -131,7 +131,11 @@ export function summarizeOperationRouteScore(
     coveredRubric: comparison,
     coveredTiming: { candidate: resources(covered), main: resources(main.filter(row => keys.has(row.item.runKey))) },
     matchedTiming: { candidate: resources(matched), main: resources(main.filter(row => matchedKeys.has(row.item.runKey))) },
-    measuredReview: { typed: measuredReview(rows, candidateScores, 'typed'), deviceFraming: measuredReview(rows, candidateScores, 'device-framing') },
+    measuredReview: {
+      typed: measuredReview(rows, candidateScores, 'typed'),
+      deviceFraming: measuredReview(rows, candidateScores, 'device-framing'),
+      deviceBackground: measuredReview(rows, candidateScores, 'device-background'),
+    },
     family, agreement, localSkills,
     removalMethods: Object.fromEntries(methods.map(method => [method, removal.filter(row => (row.operationRoute?.removal ?? 'fallback') === method).length])),
   };
