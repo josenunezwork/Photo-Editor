@@ -51,6 +51,22 @@ afterEach(() => {
 });
 
 describe('GeneralImageTaskEntry (ASK2)', () => {
+  it.each(['proj-beta', null])('closes a kept task when the open project changes to %s', async projectId => {
+    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Photo') }));
+    const projects = [{ id: 'proj-alpha', name: 'Alpha' }, { id: 'proj-beta', name: 'Beta' }];
+    const onOpenChange = vi.fn();
+    const openRequest = { id: 1, goal: 'Brighten the product by +0.3 EV' };
+    const { rerender } = render(<GeneralImageTaskEntry {...base} projects={projects} projectId="proj-alpha" onOpenChange={onOpenChange} openRequest={openRequest} />);
+    const oldHost = await screen.findByTestId('task-host');
+    fireEvent.click(screen.getByRole('button', { name: 'keep' }));
+    expect(oldHost).toBeTruthy();
+    rerender(<GeneralImageTaskEntry {...base} projects={projects} projectId={projectId} onOpenChange={onOpenChange} openRequest={openRequest} />);
+    expect(screen.queryByTestId('task-host')).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.refineKept })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.enterAddress }));
+    expect((await screen.findByTestId('task-host')).querySelector('textarea')?.value).toBe(base.initialGoal);
+  });
+
   it('tries reconnect once and opens explicit Send review while keeping the request words', async () => {
     setConnection({ phase: 'absent', worker: null, needsReconnect: true });
     let finish!: () => void;

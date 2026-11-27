@@ -7,7 +7,7 @@ import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
 import { createPortal } from 'react-dom';
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
@@ -25,7 +25,7 @@ interface HostProps {
   readonly confirmFromAsk?: boolean;
   readonly reviewBeforeSend?: boolean;
   readonly projectId: string | null;
-  readonly projects: readonly Readonly<{ id: string; name: string }>[];
+  readonly projects: readonly Readonly<{ id: string; name: string; createdAt?: number }>[];
   readonly actions: CanvasActions | null;
   readonly onClose: () => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
@@ -61,7 +61,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const [Host, setHost] = useState<TaskHost | null>(null);
   const [hostVisible, setHostVisible] = useState(false);
   const [failed, setFailed] = useState(false);
-  const opening = useRef(false);
+  const opening = useRef<object | null>(null);
   const launch = useRef<HTMLButtonElement>(null);
   const launchSection = useRef<HTMLElement>(null);
   const task = useRef<HTMLDivElement>(null);
@@ -72,6 +72,29 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const completionNotice = useRef<HTMLParagraphElement>(null);
   const keptUndo = useGeneralImageKeptUndo();
   const editorDocument = useEditorStore(state => state.document);
+  const projectCreatedAt = projects.find(project => project.id === projectId)?.createdAt;
+  const scope = JSON.stringify([projectId, projectCreatedAt]);
+  const boundScope = useRef({ key: scope });
+  const scopeOwner = boundScope.current;
+  const scopeChanged = scopeOwner.key !== scope;
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useLayoutEffect(() => {
+    if (boundScope.current.key === scope) return;
+    // The hidden host can still refine its last result. Drop that controller before a different project can reuse it.
+    boundScope.current = { key: scope };
+    opening.current = null;
+    setHost(null);
+    setHostVisible(false);
+    setCompletion(null);
+    setRequest(null);
+    setPendingConnectionGoal(null);
+    keptUndo.retire();
+    if (hostVisible) onOpenChange?.(false);
+  }, [scope, hostVisible, keptUndo, onOpenChange]);
   const completionUndone = completion?.outcome === 'kept' && (keptUndo.undone || !findLayerById(editorDocument?.layers ?? [], completion.layerId));
   useEffect(() => {
     if (!completion || hostVisible) return;
@@ -110,15 +133,26 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRequest]);
   function open(next: TaskRequest | null = null, address = false) {
-    if (opening.current || Host && hostVisible) return;
-    if (Host && !next) { setHostVisible(true); onOpenChange?.(true); return; }
+    if (opening.current || Host && hostVisible && !scopeChanged) return;
+    if (Host && !scopeChanged && !next) { setHostVisible(true); onOpenChange?.(true); return; }
     setCompletion(null);
     keptUndo.retire();
     setRequest(next);
     setRevealAddress(address);
-    opening.current = true;
+    const pending = {};
+    opening.current = pending;
     // The build flag must guard the import itself so offline builds do not pull the engine's host graph into agent-image-task.
-    void (__AGENTIC_PROVIDERS__ ? import('./GeneralImageTaskHost') : Promise.reject(new Error('Image engine unavailable.'))).then(module => { opening.current = false; setHost(() => module.GeneralImageTaskHost); setHostVisible(true); if (next?.localUpscale || next?.localFrameCapture) onOpenChange?.(true, true); else onOpenChange?.(true); }, () => { opening.current = false; setFailed(true); });
+    void (__AGENTIC_PROVIDERS__ ? import('./GeneralImageTaskHost') : Promise.reject(new Error('Image engine unavailable.'))).then(module => {
+      if (!mounted.current || opening.current !== pending) return;
+      opening.current = null;
+      setHost(() => module.GeneralImageTaskHost);
+      setHostVisible(true);
+      if (next?.localUpscale || next?.localFrameCapture) onOpenChange?.(true, true); else onOpenChange?.(true);
+    }, () => {
+      if (!mounted.current || opening.current !== pending) return;
+      opening.current = null;
+      setFailed(true);
+    });
   }
   function complete(result: GeneralImageTaskCompletion) {
     const root = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
@@ -137,17 +171,18 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     askRoot.current = launchSection.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? null;
     const goal = pendingConnectionGoal ?? initialGoal;
     void reconnect(() => {
+      if (!mounted.current || boundScope.current !== scopeOwner) return;
       setPendingConnectionGoal(null);
       if (goal.trim()) open({ key: 'reconnected', goal, express: false, confirm: true });
       else if (retryHasFocus && (document.activeElement === focused || document.activeElement === document.body)) restoreFocus.current = true;
     });
   }
-  const notice = completion ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
+  const notice = completion && !scopeChanged ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
     {completion.outcome === 'kept' ? completionUndone ? COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={keptUndo.undo}>{RESULT_COPY.undo}</button></> : null}
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
   </p> : null;
-  const host = Host ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
+  const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
