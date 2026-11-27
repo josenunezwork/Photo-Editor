@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageWorkerClient } from './client';
 import { GeneralImageImageServiceError } from './errors';
+import { encodeGeneralImagePixels } from './pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImagePartialPreview, type GeneralImageServiceRequest, type GeneralImageServiceResult } from './types';
 
 const token = 'b'.repeat(64);
@@ -28,6 +29,28 @@ afterEach(() => {
 });
 
 describe('imageEdit progressive partial streaming', () => {
+  it('classifies an oversized framed edit as unsent before any HTTP request', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetcher);
+    const working = { width: 1930, height: 1448 };
+    const output = { width: 2453, height: 1709 };
+    const pixels = ({ width, height }: typeof working) =>
+      encodeGeneralImagePixels(width, height, new Uint8Array(width * height * 4).fill(255))!;
+    const original = { ...source, ...pixels(working) };
+    const permission = { ...original, role: 'mask' as const, id: 'mask' };
+    await expect(createGeneralImageWorkerClient(uri).imageEdit({
+      ...request, source: original, mask: { ...permission, ...pixels(output) }, maskOrigin: 'person',
+      imageService: { provider: 'openai', model: 'gpt-image-1', executionRevision: 'fixture', maxCostMicrosPerCall: 500_000 },
+      maxCostMicros: 500_000,
+      framedInput: {
+        transform: { source: working, output, centerX: 1038.5, centerY: 724, scale: 1.18025, rotation: 0 },
+        padding: [128, 128, 128], expandsCanvas: true, permission,
+      },
+    }, new AbortController().signal)).rejects.toMatchObject({ kind: 'input', dispatch: 'notSent' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('forwards NDJSON partial frames in order and resolves with the completed service result', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const fetcher = vi.fn<typeof fetch>(async () => streamResponse([
