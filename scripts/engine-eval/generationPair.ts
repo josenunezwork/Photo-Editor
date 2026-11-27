@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import type { EvalQueueItem } from './evalPlan';
 import type { EvalReportTrial } from './report';
-import { archiveEvalTrial, EVAL_CHECKPOINT, evalDigest, readEvalCheckpoint, reusableEvalTrial, trialEvidenceDigest, writeEvalTrialReceipt } from './resume';
+import { archiveEvalTrial, EVAL_CHECKPOINT, evalDigest, hasReusableJudgeVerdict, readEvalCheckpoint, readVerifiedEvalTrial, trialEvidenceDigest, writeEvalTrialReceipt } from './resume';
 import { compareRubricScores, matchesBaselineProtocol, rubricReceiptDigest, scoreRubricReceipts, type RubricObservation } from './score';
 import { matchesScoreTrial } from './scoreArchive';
 import { resolvePrivateEvalFile } from './splitArtifacts';
@@ -42,13 +42,13 @@ export async function readImageOffQualification(input: {
     throw new Error('Image-off qualification archive does not match the protocol, fixtures or comparison.');
   }
   const trials = await Promise.all(input.items.map(async item => {
-    const record = await reusableEvalTrial(root, item, checkpoint.protocolDigest, {
-      dryRun: false, skipJudge: false, dualJudge: false, singleJudgeGemini: true, deferJudge: false,
-    });
+    const record = await readVerifiedEvalTrial(root, item, checkpoint.protocolDigest, false);
+    if (!record) throw new Error('Image-off qualification has a receipt with a mismatched identity or evidence seal.');
     const row = { item, record };
-    if (!record || !matchesScoreTrial(row) || record.paidImageCalls !== 0 || record.settledImageMicros !== 0
+    if (!matchesScoreTrial(row) || (record.resultFile && !record.modelRefusal && !hasReusableJudgeVerdict(item, record, false, true))
+      || record.paidImageCalls !== 0 || record.settledImageMicros !== 0
       || record.heldImageMicros !== 0 || record.imageProvider !== null
-      || record.sourceFile !== `runs/${item.runKey}/source.png`
+      || ((record.sourceFile || record.resultFile) && record.sourceFile !== `runs/${item.runKey}/source.png`)
       || (record.resultFile && record.resultFile !== `runs/${item.runKey}/result.png`)
       || (record.followup && record.followup.originalFile !== `runs/${item.runKey}/original.png`)) {
       throw new Error('Image-off qualification archive includes an unverified or non-zero-spend receipt.');
@@ -63,13 +63,14 @@ export async function copyImageOffTrial(
 ) {
   const { item, record } = row;
   const key = item.runKey;
-  const options = { dryRun: false, skipJudge: false, dualJudge: false, singleJudgeGemini: true };
-  const existing = await reusableEvalTrial(outRoot, item, protocolDigest, options);
+  const existing = await readVerifiedEvalTrial(outRoot, item, protocolDigest, false);
   const evidence = await trialEvidenceDigest(sourceRoot, record);
   if (!evidence) throw new Error('Image-off trial evidence is missing.');
   if (existing && evalDigest(existing) === evalDigest(record) && await trialEvidenceDigest(outRoot, existing) === evidence) return;
   await archiveEvalTrial(outRoot, key);
-  await cp(join(sourceRoot, 'runs', key), join(outRoot, 'runs', key), { recursive: true, errorOnExist: true, force: false });
+  if (record.sourceFile) {
+    await cp(join(sourceRoot, 'runs', key), join(outRoot, 'runs', key), { recursive: true, errorOnExist: true, force: false });
+  }
   if (await trialEvidenceDigest(outRoot, record) !== evidence) throw new Error('Copied image-off evidence differs from its archive.');
   // Keep the original verdict with the exact archived source, result and optional follow-up pixels.
   await writeEvalTrialReceipt(join(outRoot, 'runs', `${key}.json`), record, protocolDigest);

@@ -161,15 +161,8 @@ export function hasReusableJudgeVerdict(
   );
 }
 
-export async function reusableEvalTrial(
-  root: string, item: EvalQueueItem, protocolDigest: string,
-  options: {
-    readonly dryRun: boolean;
-    readonly skipJudge: boolean;
-    readonly dualJudge: boolean;
-    readonly deferJudge?: boolean;
-    readonly singleJudgeGemini?: boolean;
-  },
+export async function readVerifiedEvalTrial(
+  root: string, item: EvalQueueItem, protocolDigest: string, dryRun: boolean,
 ): Promise<EvalTaskRunRecord | null> {
   const path = join(root, 'runs', `${item.runKey}.json`);
   if (!await evalPathExists(path) || !(await lstat(path)).isFile()) return null;
@@ -181,14 +174,27 @@ export async function reusableEvalTrial(
   if (!isRecord(resume) || resume.protocolDigest !== protocolDigest || resume.receiptDigest !== evalDigest(unsigned)
     || typeof resume.evidenceDigest !== 'string') return null;
   const record = unsigned as unknown as EvalTaskRunRecord;
-  if (record.schemaVersion !== 1 || record.finalPhase === 'stopped'
-    || (!record.modelRefusal && record.error !== null)
-    || !matchesScoreTrialIdentity({ item, record }, options.dryRun)) return null;
+  if (record.schemaVersion !== 1 || !matchesScoreTrialIdentity({ item, record }, dryRun)) return null;
+  return await trialEvidenceDigest(root, record) === resume.evidenceDigest ? record : null;
+}
+
+export async function reusableEvalTrial(
+  root: string, item: EvalQueueItem, protocolDigest: string,
+  options: {
+    readonly dryRun: boolean;
+    readonly skipJudge: boolean;
+    readonly dualJudge: boolean;
+    readonly deferJudge?: boolean;
+    readonly singleJudgeGemini?: boolean;
+  },
+): Promise<EvalTaskRunRecord | null> {
+  const record = await readVerifiedEvalTrial(root, item, protocolDigest, options.dryRun);
+  if (!record || record.finalPhase === 'stopped' || (!record.modelRefusal && record.error !== null)) return null;
   if (record.resultFile && !record.modelRefusal && !options.dryRun && !options.skipJudge
     && !options.deferJudge && !hasReusableJudgeVerdict(item, record, options.dualJudge, Boolean(options.singleJudgeGemini))) {
     return null;
   }
-  return await trialEvidenceDigest(root, record) === resume.evidenceDigest ? record : null;
+  return record;
 }
 
 export async function trialEvidenceDigest(root: string, record: EvalTaskRunRecord): Promise<string | null> {
