@@ -275,6 +275,33 @@ describe('evaluateProgramMeasuredChecks deterministic fast-fails', () => {
     expect(evaluateProgramMeasuredChecks({ program: straightenProg, before: tilted, after: level }).fastFailed).toBe(false);
   });
 
+  it('leaves auto padding unverified when the frame lacks subject bounds', () => {
+    const src = solidRaster(100, 100, [200, 200, 200]);
+    const after = solidRaster(120, 120, [200, 200, 200]);
+    const program = makeProgram({
+      reframe: { kind: 'frame', width: 120, height: 120, square: true, margin: null, marginPixels: 12, padding: 'auto' },
+    });
+    const result = evaluateProgramMeasuredChecks({ program, before: src, after });
+    expect(result.passedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
+    expect(result.passedCheckIds).not.toContain(`${REFRAME_LAYER_ID}:margins`);
+    expect(evaluateProgramMeasuredChecks({
+      program, before: src, after, subjectBoxAfter: { x: 12, y: 12, width: 96, height: 96 },
+    }).passedCheckIds).toContain(`${REFRAME_LAYER_ID}:margins`);
+    expect(evaluateProgramMeasuredChecks({
+      program, before: src, after, subjectBoxAfter: { x: 12, y: 12, width: 70, height: 96 },
+    }).failedCheckIds).toContain(`${REFRAME_LAYER_ID}:margins`);
+  });
+
+  it('rejects output-size evidence from an absolute upscale that shrinks the source', () => {
+    const before = solidRaster(64, 64, [200, 200, 200]);
+    const after = solidRaster(1500, 1500, [200, 200, 200]);
+    const result = evaluateProgramMeasuredChecks({
+      program: makeProgram({ reframe: { kind: 'upscale', scale: 1.5, width: 1500, height: 1500 } }),
+      before, after, nativeSourceSize: { width: 2000, height: 2000 }, requestedOutputSize: { width: 1500, height: 1500 },
+    });
+    expect(result.failedCheckIds).toContain(`${REFRAME_LAYER_ID}:output-size`);
+  });
+
   it('passes high-MP downscaled reframes when requestedOutputSize and preview dimensions match, and fails when either mismatches', () => {
     const src = solidRaster(600, 600, [255, 255, 255]);
     const reframeProg = makeProgram({

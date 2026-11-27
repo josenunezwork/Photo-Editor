@@ -162,6 +162,12 @@ export function sameFrameSize(a: Size, b: Size): boolean {
   return a.width === b.width && a.height === b.height;
 }
 
+/** An enlargement grows the source and preserves its proportions to within pixel rounding. */
+export function isProportionalEnlargement(source: Size, output: Size): boolean {
+  return output.width >= source.width && output.height >= source.height && !sameFrameSize(source, output)
+    && Math.abs(output.width * source.height - output.height * source.width) <= Math.max(source.width, source.height) / 2;
+}
+
 /** A frame's percentage margin is measured against the short edge. Pixel margins refer to the requested size. */
 export function generalImageFrameMarginPixels(
   margins: Readonly<{ margin: number | null; marginPixels: number | null }>,

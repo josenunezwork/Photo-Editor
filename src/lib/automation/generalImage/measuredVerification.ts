@@ -14,7 +14,7 @@ import type {
 } from './layerProgramTypes';
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
-import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion } from './framing';
+import { generalImageFrameMarginPixels, generalImageFramePreviewSize, isProportionalEnlargement, planGeneralImageExpansion } from './framing';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
@@ -679,7 +679,7 @@ export function measureFrameMarginsCheck(
   const subjectBox = suppliedSubjectBox ?? (reframe.padding !== 'auto' ? detectSubjectBoxFromPadding(after, reframe.padding) : null);
   if (!subjectBox) {
     return Object.freeze({
-      ok: true,
+      ok: false,
       observedMargins: null,
       subjectBox: null,
       note: 'Subject bounds unavailable for deterministic margin check.',
@@ -688,13 +688,16 @@ export function measureFrameMarginsCheck(
 
   const left = subjectBox.x;
   const top = subjectBox.y;
-  const right = Math.max(0, after.width - (subjectBox.x + subjectBox.width));
-  const bottom = Math.max(0, after.height - (subjectBox.y + subjectBox.height));
+  const right = after.width - (subjectBox.x + subjectBox.width);
+  const bottom = after.height - (subjectBox.y + subjectBox.height);
   const observedMargins = Object.freeze({ left, top, right, bottom });
   const minObserved = Math.min(left, top, right, bottom);
 
+  if (minObserved < 0 || subjectBox.width <= 0 || subjectBox.height <= 0) {
+    return Object.freeze({ ok: false, observedMargins, subjectBox, note: 'The framed output clips the subject.' });
+  }
   if (requestedMinPx !== null && requestedMinPx > 0) {
-    const tol = Math.max(MARGIN_PIXEL_TOLERANCE_MIN, Math.round(MARGIN_FRACTION_TOLERANCE * Math.min(after.width, after.height)));
+    const tol = Math.max(MARGIN_PIXEL_TOLERANCE_MIN, Math.round(MARGIN_FRACTION_TOLERANCE * requestedMinPx));
     if (minObserved === 0) {
       return Object.freeze({
         ok: false,
@@ -711,6 +714,10 @@ export function measureFrameMarginsCheck(
         note: `Measured minimum subject margin is ${minObserved} px instead of the requested ${requestedMinPx} px (±${tol} px).`,
       });
     }
+  }
+
+  if (Math.abs(left - right) > MARGIN_PIXEL_TOLERANCE_MIN || Math.abs(top - bottom) > MARGIN_PIXEL_TOLERANCE_MIN) {
+    return Object.freeze({ ok: false, observedMargins, subjectBox, note: 'Measured subject margins are off-center.' });
   }
 
   return Object.freeze({
@@ -1019,7 +1026,9 @@ export function evaluateProgramMeasuredChecks(
       const previewMatches =
         (after.width === expectedPreview?.width && after.height === expectedPreview.height)
         || (after.width === expected.width && after.height === expected.height);
-      outputSizeMatch = actualWidth === expected.width && actualHeight === expected.height && previewMatches;
+      const matchesRequestedSize = actualWidth === expected.width && actualHeight === expected.height && previewMatches;
+      const isEnlargement = reframe.kind !== 'upscale' || isProportionalEnlargement(nativeSource, expected);
+      outputSizeMatch = matchesRequestedSize && isEnlargement;
       if (!outputSizeMatch) {
         const reportedW = actualWidth === expected.width && actualHeight === expected.height ? after.width : actualWidth;
         const reportedH = actualWidth === expected.width && actualHeight === expected.height ? after.height : actualHeight;
@@ -1030,7 +1039,9 @@ export function evaluateProgramMeasuredChecks(
           box: null,
           from: 'measured',
           gating: false,
-          note: `Measured output size is ${reportedW} × ${reportedH} px instead of the requested ${expected.width} × ${expected.height} px.`,
+          note: matchesRequestedSize
+            ? 'The output does not proportionally enlarge the source photo.'
+            : `Measured output size is ${reportedW} × ${reportedH} px instead of the requested ${expected.width} × ${expected.height} px.`,
         });
       } else {
         markPass(sizeCheckId);
@@ -1057,7 +1068,7 @@ export function evaluateProgramMeasuredChecks(
         }
       }
       margins = measureFrameMarginsCheck(framed, reframe, input.subjectBoxAfter, input.requestedOutputSize);
-      if (!margins.ok) {
+      if (margins.subjectBox && !margins.ok) {
         marginFailed = true;
         markFail(marginCheckId, {
           layerId: REFRAME_LAYER_ID,
@@ -1069,7 +1080,7 @@ export function evaluateProgramMeasuredChecks(
           note: margins.note,
         });
       }
-      if (!marginFailed) markPass(marginCheckId);
+      if (!marginFailed && margins.ok) markPass(marginCheckId);
     } else if (reframe.kind === 'straighten') {
       const tiltCheckId = `${REFRAME_LAYER_ID}:tilt`;
       tiltDegrees = measureGeneralImageVerticalTiltDegrees(after.data, after.width, after.height);
