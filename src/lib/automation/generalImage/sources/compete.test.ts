@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseSource } from '@/lib/automation/generalImage/layerProgramContract';
 import type { Layer, Raster, ResolvedMatte, RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
+import { buildCandidateRankPromptPayload } from '@/lib/automation/generalImage/reviewContract';
+import { PRODUCT_REVIEW_COPY } from '@/lib/automation/generalImage/productReviewCopy';
 import {
   COMPETITION_KIND_CALIBRATION,
   classifyCompetitionKind,
@@ -49,6 +51,39 @@ function makePeriodicStripedRaster(width: number, height: number): {
 }
 
 describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it('compares only facts measured for every candidate, including independent seam and protected-detail facts', () => {
+    const { marked } = makePeriodicStripedRaster(120, 96);
+    const fact = (measurement: 'rim' | 'base' | 'hardware' | 'landmarks', primitive: 'seam' | 'protected-detail', note: string, concern: boolean) => ({
+      layerId: 'layer', measurement, primitive, about: 'what' as const, box: null, note, concern,
+    });
+    const rim = fact('rim', 'seam', PRODUCT_REVIEW_COPY.rim('rim', 1, 10, 2, 9, 0, 100), true);
+    const base = fact('base', 'seam', PRODUCT_REVIEW_COPY.rim('base', 1, 20, 2, 19, 0, 100), true);
+    const hardware = fact('hardware', 'protected-detail', PRODUCT_REVIEW_COPY.hardware(20, 100), true);
+    const landmarks = fact('landmarks', 'protected-detail', PRODUCT_REVIEW_COPY.landmarks(1, 0, 1, 6, 0, 0), true);
+    const payload = buildCandidateRankPromptPayload({
+      layerId: 'layer', intent: 'Remove a mark', contactSheet: marked,
+      cropNormRect: { left: 0, top: 0, right: 10000, bottom: 10000 },
+      candidates: [
+        { label: 'A', candidateId: 'a', sourceKind: 'donor', measuredScore: 1, summary: '', productFacts: [rim, base, hardware, landmarks] },
+        { label: 'B', candidateId: 'b', sourceKind: 'remove', measuredScore: 1, summary: '', productFacts: [base] },
+      ],
+    });
+    expect(payload.instructions).toContain(base.note);
+    expect(payload.instructions).not.toContain(rim.note);
+    expect(payload.instructions).not.toContain(hardware.note);
+    expect(payload.instructions).not.toContain(landmarks.note);
+    expect(payload.candidates[0]?.productFacts).toEqual([base]);
+    const abstaining = buildCandidateRankPromptPayload({
+      layerId: 'layer', intent: 'Remove a mark', contactSheet: marked,
+      cropNormRect: { left: 0, top: 0, right: 10000, bottom: 10000 },
+      candidates: [
+        { label: 'A', candidateId: 'a', sourceKind: 'donor', measuredScore: 1, summary: '', productFacts: [base] },
+        { label: 'B', candidateId: 'b', sourceKind: 'remove', measuredScore: 1, summary: '' },
+      ],
+    });
+    expect(abstaining.instructions).not.toContain(base.note);
+    expect(abstaining.candidates.every(candidate => candidate.productFacts?.length === 0)).toBe(true);
+  });
   it('enforces calibration enablement gate and never admits generative Sources', () => {
     expect(isOnDeviceSource({ fill: 'match-ring' })).toBe(true);
     expect(isOnDeviceSource({ inpaint: 'donor' })).toBe(true);

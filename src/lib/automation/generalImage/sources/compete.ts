@@ -1,5 +1,6 @@
 import { measureProductReview } from '@/lib/automation/generalImage/productReviewMeasurements';
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
+import { comparableProductFacts } from '@/lib/automation/generalImage/productReviewRanking';
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
 import type {
   CandidateLabel,
@@ -8,6 +9,7 @@ import type {
   CandidateRankSummary,
   DetailTransferMode,
   Layer,
+  LayerIntent,
   PixelRect,
   Raster,
   ResolvedMatte,
@@ -389,6 +391,8 @@ function rastersIdenticalInRoi(a: Raster, b: Raster, roi: PixelRect): boolean {
 export interface RunLayerCompetitionInput {
   readonly layer: Extract<Layer, { kind: 'patch' }>;
   readonly intent: string;
+  readonly intents?: readonly LayerIntent[];
+  readonly goal?: string;
   readonly baseRaster: Raster;
   readonly matte: ResolvedMatte;
   readonly runSource: RunSourceFn;
@@ -497,7 +501,8 @@ export async function runLayerCompetition(
     const summaries: CandidateRankSummary[] = labeled.map(item => {
       const layer = { ...input.layer, source: item.cand.proposal.source };
       const region = input.stage
-        ? resolveProductReviewRegion(layer, input.stage.atlas, input.baseRaster, input.matte, [])
+        ? resolveProductReviewRegion(layer, input.stage.atlas, input.baseRaster, input.matte,
+          input.intents ?? [{ layerId: layer.id, id: 'candidate-intent', say: input.intent }], input.goal)
         : null;
       return Object.freeze({
         label: item.label,
@@ -514,7 +519,7 @@ export async function runLayerCompetition(
         intent: input.intent,
         contactSheet: contactSheet.sheet,
         cropNormRect: contactSheet.cropNormRect,
-        candidates: Object.freeze(summaries),
+        candidates: Object.freeze(comparableProductFacts(summaries)),
       }));
       if (decision) {
         const picked = labeled.find(item => item.label === decision.winner);
