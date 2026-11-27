@@ -142,4 +142,18 @@ describe('grounded silhouette cutout', () => {
     expect(pixel(cutout.patch, 11)[3]).toBeLessThanOrEqual(7);
     expect(pixel(cutout.patch, 18)).toEqual([...foreground, 255]);
   });
+
+  it('finds the backdrop beyond a widened native transition strip', () => {
+    const alpha = new Uint8Array(native.width * native.height);
+    const band = new Uint8Array(alpha.length);
+    for (let i = 0; i < alpha.length; i++) {
+      const x = i % native.width;
+      alpha[i] = Math.max(0, Math.min(255, Math.round(255 * (44 - x) / 20)));
+      if (x >= 32 && x <= 48) band[i] = 255;
+    }
+    const crop = { ...native, roi: { ...native, x: 0, y: 0 } };
+    const cutout = renderSilhouetteCutout(crop, alpha, band, null, 1, 4);
+    expectPixelNear(pixel(cutout.patch, 48), [...foreground, 128]);
+    expect(pixel(cutout.patch, 47)).toEqual([0, 0, 0, 0]);
+  });
 });

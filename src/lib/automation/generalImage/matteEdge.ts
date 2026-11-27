@@ -221,8 +221,11 @@ export function renderSilhouetteCutout(
   // still limits where the fit can change the silhouette outside the original edit matte.
   const scale = Math.max(1, Math.min(12, pixelsPerMattePixel));
   const contour = markContour(alpha, width, height, Math.ceil(3 * scale));
-  const distance = Math.ceil(5 * scale);
+  const distance = Math.ceil(7 * scale);
   const depth = Math.max(2, Math.ceil(scale));
+  const fronts = new Int32Array(EDGE_DIRECTIONS.length * 2);
+  const backs = new Int32Array(fronts.length);
+  const separations = new Float64Array(fronts.length);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x, p = i * 4;
@@ -232,53 +235,67 @@ export function renderSilhouetteCutout(
       let coverage = Math.min(prior, originalAlpha);
       let front = -1, back = -1;
       let useCoreColour = false;
-      if (contour[i] && originalAlpha === 1) {
+      if ((contour[i] || band[i]) && originalAlpha === 1) {
         const r = SRGB8_TO_LINEAR[data[p]!]!, g = SRGB8_TO_LINEAR[data[p + 1]!]!, b = SRGB8_TO_LINEAR[data[p + 2]!]!;
+        let strongest = MIN_SEPARATION_SQUARED;
         let best = Infinity;
-        for (const [ux, uy] of EDGE_DIRECTIONS) {
-          for (let sign = -1; sign <= 1; sign += 2) {
-            const dx = ux * sign, dy = uy * sign;
-            const f = backdropEndpoint(crop, alpha, x, y, dx, dy, true, distance, depth);
-            if (f < 0) continue;
-            const s = backdropEndpoint(crop, alpha, x, y, -dx, -dy, false, distance, depth);
-            if (s < 0) continue;
-            const br = SRGB8_TO_LINEAR[data[s]!]!, bg = SRGB8_TO_LINEAR[data[s + 1]!]!, bb = SRGB8_TO_LINEAR[data[s + 2]!]!;
-            const dr = SRGB8_TO_LINEAR[data[f]!]! - br, dg = SRGB8_TO_LINEAR[data[f + 1]!]! - bg, db = SRGB8_TO_LINEAR[data[f + 2]!]! - bb;
-            const contrast = dr ** 2 + dg ** 2 + db ** 2;
-            if (contrast < MIN_SEPARATION_SQUARED) continue;
-            const cr = r - br, cg = g - bg, cb = b - bb;
-            const backdropError = cr ** 2 + cg ** 2 + cb ** 2;
-            const fit = (cr * dr + cg * dg + cb * db) / contrast;
-            const projected = Math.max(0, Math.min(1, fit));
-            const error = (cr - projected * dr) ** 2 + (cg - projected * dg) ** 2 + (cb - projected * db) ** 2;
-            const offLine = fit < -0.08 || fit > 1.08 || error > Math.min(0.003, contrast * 0.035);
-            let a = projected;
-            if (offLine) {
-              // JPEG chroma can ring farther than luminance. Use luminance and the nearby core colour
-              // only when a continuous neutral backdrop anchors the sample and luminance separates the sides.
-              if (backdropError <= Math.min(0.012, contrast * 0.035)) a = 0;
-              else {
-                const lumaDirection = 0.2126 * dr + 0.7152 * dg + 0.0722 * db;
-                if (Math.abs(lumaDirection) < 0.08 || !neutralBackdropContinues(crop, alpha, s, -dx, -dy)) continue;
-                const lumaFit = (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / lumaDirection;
-                if (lumaFit < -0.12 || lumaFit > 0.65) continue;
-                a = Math.max(0, lumaFit);
-              }
+        for (let direction = 0; direction < fronts.length; direction++) {
+          const [ux, uy] = EDGE_DIRECTIONS[direction >> 1]!;
+          const sign = direction % 2 ? 1 : -1;
+          const dx = ux * sign, dy = uy * sign;
+          const f = backdropEndpoint(crop, alpha, x, y, dx, dy, true, distance, depth);
+          const s = f < 0 ? -1 : backdropEndpoint(crop, alpha, x, y, -dx, -dy, false, distance, depth);
+          fronts[direction] = f;
+          backs[direction] = s;
+          separations[direction] = s < 0 ? 0
+            : (SRGB8_TO_LINEAR[data[f]!]! - SRGB8_TO_LINEAR[data[s]!]!) ** 2
+            + (SRGB8_TO_LINEAR[data[f + 1]!]! - SRGB8_TO_LINEAR[data[s + 1]!]!) ** 2
+            + (SRGB8_TO_LINEAR[data[f + 2]!]! - SRGB8_TO_LINEAR[data[s + 2]!]!) ** 2;
+          strongest = Math.max(strongest, separations[direction]!);
+        }
+        // A ray running along the rim can bracket two almost identical spill colours. Prefer
+        // rays that actually separate the two surfaces over a low-residual fit to the spill.
+        const minimumContrast = Math.max(MIN_SEPARATION_SQUARED, strongest / 4);
+        for (let direction = 0; direction < fronts.length; direction++) {
+          const contrast = separations[direction]!;
+          if (contrast < minimumContrast) continue;
+          const f = fronts[direction]!, s = backs[direction]!;
+          const br = SRGB8_TO_LINEAR[data[s]!]!, bg = SRGB8_TO_LINEAR[data[s + 1]!]!, bb = SRGB8_TO_LINEAR[data[s + 2]!]!;
+          const dr = SRGB8_TO_LINEAR[data[f]!]! - br, dg = SRGB8_TO_LINEAR[data[f + 1]!]! - bg, db = SRGB8_TO_LINEAR[data[f + 2]!]! - bb;
+          const cr = r - br, cg = g - bg, cb = b - bb;
+          const backdropError = cr ** 2 + cg ** 2 + cb ** 2;
+          const fit = (cr * dr + cg * dg + cb * db) / contrast;
+          const projected = Math.max(0, Math.min(1, fit));
+          const error = (cr - projected * dr) ** 2 + (cg - projected * dg) ** 2 + (cb - projected * db) ** 2;
+          const offLine = fit < -0.08 || fit > 1.08 || error > Math.min(0.003, contrast * 0.035);
+          let a = projected;
+          if (offLine) {
+            // JPEG chroma can ring farther than luminance. Use luminance and the nearby core colour
+            // only when a continuous neutral backdrop anchors the sample and luminance separates the sides.
+            if (backdropError <= Math.min(0.012, contrast * 0.035)) a = 0;
+            else {
+              const [ux, uy] = EDGE_DIRECTIONS[direction >> 1]!;
+              const sign = direction % 2 ? 1 : -1;
+              const lumaDirection = 0.2126 * dr + 0.7152 * dg + 0.0722 * db;
+              if (Math.abs(lumaDirection) < 0.08 || !neutralBackdropContinues(crop, alpha, s, -ux * sign, -uy * sign)) continue;
+              const lumaFit = (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / lumaDirection;
+              if (lumaFit < -0.12 || lumaFit > 0.65) continue;
+              a = Math.max(0, lumaFit);
             }
-            // A neutral cast shadow can fit the same colour line on an otherwise solid background.
-            // Do not import it from an area already classified as pure backdrop.
-            if (prior === 0 && a > 0.02 && dr + dg + db < 0
-              && (dr * bg - dg * br) ** 2 + (dr * bb - db * br) ** 2 + (dg * bb - db * bg) ** 2
-                <= (br ** 2 + bg ** 2 + bb ** 2) * contrast * 0.015) continue;
-            const span = Math.abs((f / 4) % width - (s / 4) % width) + Math.abs(Math.floor(f / 4 / width) - Math.floor(s / 4 / width));
-            const score = error + (offLine ? 0.004 : 0) + 0.0005 * (a - prior) ** 2 + 0.0001 * span / distance;
-            if (score >= best) continue;
-            best = score;
-            coverage = a < 0.015 ? 0 : a > 0.985 ? 1 : a;
-            front = f;
-            back = s;
-            useCoreColour = offLine;
           }
+          // A neutral cast shadow can fit the same colour line on an otherwise solid background.
+          // Do not import it from an area already classified as pure backdrop.
+          if (prior === 0 && a > 0.02 && dr + dg + db < 0
+            && (dr * bg - dg * br) ** 2 + (dr * bb - db * br) ** 2 + (dg * bb - db * bg) ** 2
+              <= (br ** 2 + bg ** 2 + bb ** 2) * contrast * 0.015) continue;
+          const span = Math.abs((f / 4) % width - (s / 4) % width) + Math.abs(Math.floor(f / 4 / width) - Math.floor(s / 4 / width));
+          const score = error + (offLine ? 0.004 : 0) + 0.0005 * (a - prior) ** 2 + 0.0001 * span / distance;
+          if (score >= best) continue;
+          best = score;
+          coverage = a < 0.015 ? 0 : a > 0.985 ? 1 : a;
+          front = f;
+          back = s;
+          useCoreColour = offLine;
         }
       }
       if (coverage === 1 && originalAlpha === 1) continue;
