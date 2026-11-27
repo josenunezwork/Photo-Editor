@@ -1485,6 +1485,7 @@ export interface RoleProgramCompileContext {
   readonly partLuminanceByRole?: Readonly<Partial<Record<RoleName, number>>>;
   /** Measured backdrop RGB on the current photo for resolving scene-role backdrop colours. */
   readonly backdropRgb?: Rgb | null;
+  readonly bindRememberedGeometry?: true;
   readonly sceneTilt?: number | null;
   readonly parameters?: RoleProgramParameters;
 }
@@ -1515,8 +1516,10 @@ export function compileRoleProgramToLayerProgram(
     queries.push(query);
   };
 
-  // Layers need a fresh people query; geometry-only programs have no layer matte to protect.
-  if (template.pre.length || template.post.length) ensureQuery({ id: 'person', query: { kind: 'auto-people' } });
+  // Geometry-only recall has no layer matte to protect. Saved method compilation keeps its existing query.
+  if (!context.bindRememberedGeometry || template.pre.length || template.post.length) {
+    ensureQuery({ id: 'person', query: { kind: 'auto-people' } });
+  }
 
   const resolveRole = (role: RoleName, capabilityId?: string): PartId | null => {
     if (role === 'capability-mask') {
@@ -1855,7 +1858,7 @@ export function compileRoleProgramToLayerProgram(
       }
       reframe = {
         kind: 'frame',
-        ...(template.reframe.width === 0 ? resolveSize(1, template.reframe.square)
+        ...(context.bindRememberedGeometry && template.reframe.width === 0 ? resolveSize(1, template.reframe.square)
           : { width: template.reframe.width, height: template.reframe.height }),
         square: template.reframe.square,
         margin: template.reframe.margin,
@@ -1863,12 +1866,14 @@ export function compileRoleProgramToLayerProgram(
         ...(subjectCompiled.matte ? { subject: subjectCompiled.matte } : {}),
         padding: template.reframe.padding,
       };
-    } else if (template.reframe.kind === 'straighten') {
+    } else if (context.bindRememberedGeometry && template.reframe.kind === 'straighten') {
       const rotationDegrees = template.reframe.rotationDegrees ?? context.sceneTilt ?? null;
       if (rotationDegrees === null || Math.abs(rotationDegrees) < 0.25) incompatibleParameters.push('reframe:tilt');
       reframe = { ...template.reframe, ...(template.reframe.width === 0 ? resolveSize(1) : {}), rotationDegrees };
-    } else {
+    } else if (context.bindRememberedGeometry && template.reframe.kind === 'upscale') {
       reframe = { ...template.reframe, ...(template.reframe.width === 0 ? resolveSize(template.reframe.scale) : {}) };
+    } else {
+      reframe = template.reframe;
     }
   }
 
@@ -1878,7 +1883,8 @@ export function compileRoleProgramToLayerProgram(
     steerEpoch: context.steerEpoch ?? 0,
     intent: [
       ...preCompiled.intents,
-      ...(reframe ? [{ id: 'intent-reframe', layerId: 'reframe', say: template.description.slice(0, 240) || template.name }] : []),
+      ...(reframe && context.bindRememberedGeometry
+        ? [{ id: 'intent-reframe', layerId: 'reframe', say: template.description.slice(0, 240) || template.name }] : []),
       ...postCompiled.intents,
     ],
     queries,

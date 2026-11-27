@@ -1394,6 +1394,7 @@ export function createProgramMemoryStore(
           steerEpoch: input.steerEpoch ?? 0,
           partLuminanceByRole: input.partLuminanceByRole,
           backdropRgb: input.backdropRgb,
+          ...(entry.sourceKind === 'kept-program' ? { bindRememberedGeometry: true as const } : {}),
           sceneTilt: input.sceneTilt,
         });
         const hasCompiledWork = compiled.program.pre.length > 0
