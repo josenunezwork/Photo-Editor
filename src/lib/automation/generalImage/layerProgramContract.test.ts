@@ -10,6 +10,8 @@ import {
   type LayerProgramWireScene,
 } from './layerProgramContract';
 import { parseGeneralImageModelRequest, parseGeneralImageProposalForRole } from './protocol';
+import type { Doubt, LayerProgram } from './layerProgramTypes';
+import { nextRepair } from './layerProgramRepair';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from './types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 
@@ -43,6 +45,30 @@ const planContext: GeneralImageLayerProgramContext = {
 };
 
 describe('layerProgramContract', () => {
+  it('keeps automated extension repairs outside the photographed area', () => {
+    const patch = { id: 'outpaint', kind: 'patch', where: { part: 'frame-extension' },
+      source: { generative: { prompt: 'Continue the scene.', refs: [] } }, detail: 'none' } as const;
+    const reframe = { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto',
+      expand: { left: 0, top: 0, right: 250, bottom: 0 } } as const;
+    const program: LayerProgram = {
+      programId: 'extension', sourceSha256: 'b'.repeat(64), steerEpoch: 0, attempts: [],
+      intent: [{ layerId: patch.id, id: 'extend', say: 'Continue the scene to the right.' }],
+      queries: [], pre: [], reframe, post: [patch],
+    };
+    const doubt: Doubt = { layerId: patch.id, primitive: 'seam', about: 'where', box: null,
+      from: 'review', gating: false, note: 'The join is visible.' };
+    expect(nextRepair(program, doubt)).toMatchObject({ kind: 'model-prompt', mode: 'repair-layer' });
+    const context: GeneralImageLayerProgramContext = {
+      ...planContext, mode: 'repair', currentProgram: program,
+      repair: { targetLayerId: patch.id, doubt, triedRungs: [], frozenLayerIds: ['reframe'], replayLayerIds: [] },
+    };
+    const reply = { kind: 'layer-program-repair', targetLayerId: patch.id, queries: [], reframe: null,
+      summary: 'Blend the extension.', replacementLayers: [patch] };
+    expect(generalImageLayerProgramReplyAllowed(reply, context, true)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed({ ...reply, replacementLayers: [{ ...patch, where: { pick: 2 } }] }, context, true)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed({ ...reply, reframe }, context, true)).toBe(false);
+  });
+
   it('parses and admits a multi-layer plan with queries, adjust, patch, and reframe', () => {
     const reply = parseGeneralImageLayerProgramReply({
       kind: 'layer-program-plan',

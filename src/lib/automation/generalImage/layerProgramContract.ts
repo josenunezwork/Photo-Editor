@@ -3,7 +3,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
-import { FRAME_EXTENSION_PART } from './layerProgramTypes';
+import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
   Attempt,
   AttemptOutcome,
@@ -1445,8 +1445,10 @@ export function generalImageLayerProgramReplyAllowed(
       if (frozenIds.has(layer.id) || replayIds.has(layer.id)) return false;
     }
     const repairProgram = context.currentProgram;
-    const repairParts = repairProgram.post.some(layer => layer.id === reply.targetLayerId)
-      ? postFrameParts(knownParts, repairProgram.reframe) : knownParts;
+    const postTarget = repairProgram.post.find(layer => layer.id === reply.targetLayerId);
+    if (postTarget && isFrameExtensionMatte(postTarget.where)
+      && (reply.reframe !== null || reply.replacementLayers.some(layer => !isFrameExtensionMatte(layer.where)))) return false;
+    const repairParts = postTarget ? postFrameParts(knownParts, repairProgram.reframe) : knownParts;
     if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
     return true;

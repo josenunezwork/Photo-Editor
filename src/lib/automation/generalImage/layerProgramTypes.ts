@@ -104,6 +104,9 @@ export type Layer =
     }>;
 
 export const FRAME_EXTENSION_PART = 'frame-extension';
+export function isFrameExtensionMatte(matte: MatteExpr): boolean {
+  return 'part' in matte && matte.part === FRAME_EXTENSION_PART;
+}
 export type LayerFrameExpansion = Readonly<{ left: number; top: number; right: number; bottom: number }>;
 
 /** Single geometry resample between `pre` (source grid) and `post` (output grid) layers. */

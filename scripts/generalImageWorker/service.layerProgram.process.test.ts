@@ -799,6 +799,8 @@ describe('worker HTTP LayerProgram contract', () => {
       expect(request.mask).toMatchObject(outputSize);
       const pixels = decodeGeneralImagePixels(request.source)!;
       const mask = decodeGeneralImagePixels(request.mask!)!;
+      expect(pixels.slice(14 * 4, 16 * 4)).toEqual(new Uint8Array([...input.slice(0, 4), ...input.slice(0, 4)]));
+      expect(pixels.slice(13 * 4, 14 * 4)).toEqual(new Uint8Array([128, 128, 128, 255]));
       for (let y = 0; y < outputSize.height; y += 1) {
         for (let x = 0; x < outputSize.width; x += 1) {
           const offset = (y * outputSize.width + x) * 4;

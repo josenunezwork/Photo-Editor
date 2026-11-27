@@ -1,3 +1,4 @@
+import { isFrameExtensionMatte } from './layerProgramTypes';
 import type {
   Attempt,
   CandidateLabel,
@@ -446,6 +447,12 @@ export function nextRepairWithContext(
   }
 
   const layer = location.layer!;
+  if (isFrameExtensionMatte(layer.where)) {
+    // Widening a seam repair into the photographed area breaks an extension-only edit.
+    return tried.has('model:repair-layer')
+      ? cannotMeet(doubt, 'The added canvas could not be repaired within the extension.')
+      : Object.freeze({ kind: 'model-prompt', layerId: layer.id, mode: 'repair-layer', doubt, rung: 'model:repair-layer' });
+  }
   const layerAlternatives = context?.competitionAlternatives?.[layer.id];
   const generativeStep: RepairStep | null = context?.imageServicesAllowed !== false
     && layer.kind === 'patch' && !('generative' in layer.source)
