@@ -119,4 +119,27 @@ describe('grounded silhouette cutout', () => {
     expect(pixel(denied.patch, 11)).toEqual(pixel(working, 11));
     expect(pixel(admitted.patch, 11)).toEqual([...newBackdrop, 255]);
   });
+
+  it('retains a low-coverage edge when its colour fits the foreground and backdrop', () => {
+    const alpha = Uint8Array.from(productMask, a => 255 - a);
+    const data = working.data.slice();
+    data.set([...blend(0.11), 255], 12 * 4);
+    const crop = { ...working, data, roi: { ...working, x: 0, y: 0 } };
+    const cutout = renderSilhouetteCutout(crop, alpha, new Uint8Array(alpha.length).fill(255), null, 1, 1);
+    expectPixelNear(pixel(cutout.patch, 12), [...foreground, 28]);
+  });
+
+  it('rejects chroma ringing on a continuous neutral backdrop without mistaking it for foreground coverage', () => {
+    const alpha = Uint8Array.from(productMask, a => 255 - a);
+    const data = working.data.slice();
+    for (let i = 0; i < alpha.length; i++) {
+      const x = i % working.width;
+      if (x < 12 || x >= 24) data.set([246, 246, 246, 255], i * 4);
+    }
+    data.set([245, 247, 214, 255], 11 * 4);
+    const crop = { ...working, data, roi: { ...working, x: 0, y: 0 } };
+    const cutout = renderSilhouetteCutout(crop, alpha, new Uint8Array(alpha.length).fill(255), null, 1, 1);
+    expect(pixel(cutout.patch, 11)[3]).toBeLessThanOrEqual(7);
+    expect(pixel(cutout.patch, 18)).toEqual([...foreground, 255]);
+  });
 });
