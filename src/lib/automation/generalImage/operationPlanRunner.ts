@@ -2,7 +2,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
-import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, warpGeneralImageFrameMask } from './framingRaster';
+import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
@@ -29,6 +29,7 @@ export interface GeneralImageMaskedPatchStep {
   readonly featherPx: number;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly frameExteriorOnly?: true;
 }
 
 export interface GeneralImageRetainedMaskedAdjustment {
@@ -63,9 +64,11 @@ const BACKGROUND_MATCH_TOLERANCE = 8;
 const RESIDUAL_TILT_DEGREES = 1;
 
 export function renderRetainedOperationFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): RgbaImage {
-  const data = frame.localRaster
-    ? renderRetainedLocalPhotoFrame(source, output, frame)
-    : renderGeneralImageFrame(source, output, frame.transform, null);
+  const data = frame.nativeExpansion
+    ? renderGeneralImageFrameExtension(source, output, retainedExpansionTransform(frame, source, output), frame.localRaster?.padding ?? null)
+    : frame.localRaster
+      ? renderRetainedLocalPhotoFrame(source, output, frame)
+      : renderGeneralImageFrame(source, output, frame.transform, null);
   return { width: output.width, height: output.height, data };
 }
 

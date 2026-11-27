@@ -268,7 +268,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
               layerId: targetLayerId,
               primitive: 'surface',
               about: 'what',
-              result: 'fail',
+              result: 'unclear',
               box: null,
               preExisting: false,
               matchesControl: false,
@@ -668,7 +668,7 @@ describe('real loopback worker path: program memory safety, slider steering safe
         return {
           kind: 'layer-program-review',
           findings: review === 'unboxed' || review === 'control flaw' ? [{
-            layerId: 'l-mark', primitive: 'seam', about: 'what', result: 'fail', box: null,
+            layerId: 'l-mark', primitive: 'seam', about: 'what', result: review === 'unboxed' ? 'unclear' : 'fail', box: null,
             preExisting: review === 'control flaw', matchesControl: review === 'control flaw',
             note: 'A faint seam remains.',
           }] : [],

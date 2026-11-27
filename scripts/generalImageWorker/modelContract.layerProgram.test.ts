@@ -88,6 +88,18 @@ describe('modelContract LayerProgram integration', () => {
     expect(resolveAgySessionKey(req, 'gemini-4-neon-low', 'low', projected.systemAppend)).toBeNull();
   });
 
+  it('offers generation for missing pixels only when the service is available and preserves local advice', () => {
+    const request = makeRequest({ mode: 'plan', scene, refusedRungs: [] }, { imageServicesAllowed: true });
+    const offered = prepareGeneralImageModelContract(request);
+    expect(offered.instructions).toContain('photographic pixels that the input does not contain');
+    expect(offered.instructions).toContain('use the deterministic on-device operation first');
+    expect(offered.instructions).toContain('frame-extension');
+    expect(prepareGeneralImageModelContract({ ...request, imageServicesAllowed: false }).instructions)
+      .not.toContain('Choose a generative Source');
+    expect(prepareGeneralImageModelContract({ ...request, layerProgram: { mode: 'plan', scene, refusedRungs: ['source:generative'] } }).instructions)
+      .not.toContain('Choose a generative Source');
+  });
+
   it('admits the planner’s batched grounding review only with shared overlay evidence and bounded picks', () => {
     const context: GeneralImageLayerProgramContext = {
       mode: 'review', scene, refusedRungs: [],

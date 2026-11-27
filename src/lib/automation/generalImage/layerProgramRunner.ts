@@ -6,11 +6,12 @@ import type { Size } from '@/lib/marketplace/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
 import { generalImageFrameMarginPixels, generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
-import { planGeneralImageFrame, renderGeneralImageFrame, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
+import { FRAME_EXTENSION_PART } from './layerProgramTypes';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
@@ -146,8 +147,12 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
   const getMask = (ref: PartRef, _grid: MatteGrid, roi?: PixelRect) => {
     const key = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
     if (!warped.has(key)) {
-      const sourceMask = atlas.getMask(ref, inputGrid);
-      warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, frame.transform, inputSize, size) : null);
+      if ('part' in ref && ref.part === FRAME_EXTENSION_PART && frame.nativeExpansion) {
+        warped.set(key, generalImageFrameExtensionMask(frame.transform, size));
+      } else {
+        const sourceMask = atlas.getMask(ref, inputGrid);
+        warped.set(key, sourceMask ? warpGeneralImageFrameMaskOnto(sourceMask, frame.transform, inputSize, size) : null);
+      }
     }
     const mask = warped.get(key) ?? null;
     if (!mask || !roi) return mask;
@@ -194,9 +199,9 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     listGrids,
     getGridCell: (row, col, gridId) => listGrids().find(grid => !gridId || grid.gridId === gridId)
       ?.cells.find(cell => cell.row === row && cell.col === col) ?? null,
-    isReliable: ref => atlas.isReliable(ref),
+    isReliable: ref => ('part' in ref && ref.part === FRAME_EXTENSION_PART && frame.nativeExpansion !== undefined) || atlas.isReliable(ref),
     listPicks: () => atlas.listPicks(),
-    listParts: () => atlas.listParts(),
+    listParts: () => frame.nativeExpansion ? [...atlas.listParts(), FRAME_EXTENSION_PART] : atlas.listParts(),
     listEdgeProtectedParts: () => atlas.listEdgeProtectedParts?.() ?? [],
   };
 }
@@ -487,12 +492,45 @@ function planLayerSubjectFrame(
   };
 }
 
+export function planLayerFrameExpansion(
+  source: Size,
+  native: Size,
+  reframe: Extract<ReframeSpec, { kind: 'frame' }>,
+  target: RenderTarget,
+): GeneralImageRetainedFrame | null {
+  if (!reframe.expand) return null;
+  const { left, top, right, bottom } = reframe.expand;
+  const requestedSize = { width: native.width + left + right, height: native.height + top + bottom };
+  if (!generalImageFramePreviewSize(requestedSize)) return null;
+  const leftWorking = Math.round(left * source.width / native.width);
+  const topWorking = Math.round(top * source.height / native.height);
+  const expanded = {
+    width: source.width + leftWorking + Math.round(right * source.width / native.width),
+    height: source.height + topWorking + Math.round(bottom * source.height / native.height),
+  };
+  const output = target === 'preview' ? generalImageFramePreviewSize(requestedSize) : expanded;
+  if (!output) return null;
+  const transform = parseGeneralImageFrameTransform({
+    source: { width: source.width, height: source.height }, output,
+    centerX: expanded.width / 2 - leftWorking, centerY: expanded.height / 2 - topWorking,
+    scale: Math.min(output.width / expanded.width, output.height / expanded.height),
+    rotation: 0,
+  }, target === 'native-keep');
+  if (!transform) return null;
+  const padding = reframe.padding === 'transparent' ? null : reframe.padding === 'auto' ? [128, 128, 128] as const : reframe.padding;
+  return Object.freeze({
+    transform, requestedSize, subjectMask: null, nativeExpansion: reframe.expand,
+    localRaster: { background: null, padding, sourceAlphaCutout: false, refractiveTrimap: false },
+  });
+}
+
 /** Plans the retained frame metadata for `reframe` without running pixel resampling. */
 function planLayerReframeFrame(
   source: Raster,
   reframe: ReframeSpec,
   subjectMatte: ResolvedMatte | null,
   target: RenderTarget,
+  native: Size,
 ): GeneralImageRetainedFrame | null {
   const sourceSize: Size = { width: source.width, height: source.height };
   if (reframe.kind === 'upscale') {
@@ -527,7 +565,8 @@ function planLayerReframeFrame(
     );
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
-  return planLayerSubjectFrame(source, reframe, subjectMatte, target).frame;
+  return reframe.expand ? planLayerFrameExpansion(sourceSize, native, reframe, target)
+    : planLayerSubjectFrame(source, reframe, subjectMatte, target).frame;
 }
 
 /** Resolves the source-grid union of paid patch masks before any Source can spend. */
@@ -553,7 +592,7 @@ export function resolveGenerativeProgramRegion(
   if (post.length === 0) return alpha;
   const spec = program.reframe;
   const frame = spec && (retainedReframe?.(spec) ?? planLayerReframeFrame(source, spec,
-    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview'));
+    spec.kind === 'frame' && spec.subject ? resolveMatte(spec.subject, undefined, atlas, 'working') : null, 'preview', atlas.nativeSize));
   if (spec && !frame) throw new Error('Post-frame layers require a retained framing transform.');
   const postAlpha = frame
     ? unwarpGeneralImageFrameMask(union(post, reframeLayerProgramAtlas(atlas, frame, 'working')), frame.transform)
@@ -581,6 +620,7 @@ export function applyLayerReframe(
   reframe: ReframeSpec,
   subjectMatte: ResolvedMatte | null,
   target: RenderTarget,
+  native: Size = source,
 ): Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }> {
   const sourceSize: Size = { width: source.width, height: source.height };
 
@@ -630,6 +670,13 @@ export function applyLayerReframe(
     };
   }
 
+  if (reframe.expand) {
+    const frame = planLayerFrameExpansion(sourceSize, native, reframe, target);
+    if (!frame) throw new Error('Could not expand the canvas to the requested dimensions.');
+    const { output } = frame.transform;
+    const data = renderGeneralImageFrameExtension(source, output, frame.transform, frame.localRaster?.padding ?? null);
+    return { raster: { ...output, data }, frame };
+  }
   const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target);
   const data = resampleFramingRgba(source, layout, paddingRgb);
   return { raster: { ...layout.canvas, data }, frame };
@@ -888,7 +935,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target);
+      reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
@@ -901,7 +948,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
-          : applyLayerReframe(preReframe, program.reframe, subjectMatte, target);
+          : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
       }
       reframeFrame = reframed.frame;
       if (!input.executeReframe && !retained && !isStale()) cache.set(parentDigest, reframeHash, { raster: reframed.raster });

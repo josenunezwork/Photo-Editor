@@ -424,7 +424,7 @@ export function nextRepairWithContext(
   if (location.section === 'reframe' || (doubt.primitive === 'composition' && program.reframe !== null && location.layer === null)) {
     const reframeId = doubt.layerId;
     // Only `'frame'` reframes support margin snapping; `'straighten'` and `'upscale'` skip directly to targeted layer repair.
-    if (program.reframe?.kind === 'frame' && !tried.has('host:reframe-snap')) {
+    if (program.reframe?.kind === 'frame' && !program.reframe.expand && !tried.has('host:reframe-snap')) {
       return Object.freeze({
         kind: 'host-step' as const,
         layerId: reframeId,
@@ -1000,7 +1000,7 @@ export function tryParametricFollowupDiff(
 
   // Parametric margin adjustment on an active frame reframe.
   const marginPct = /\b(\d{1,2})\s*%\s*margin\b/i.exec(text);
-  if (marginPct && program.reframe?.kind === 'frame') {
+  if (marginPct && program.reframe?.kind === 'frame' && !program.reframe.expand) {
     const pct = Number.parseInt(marginPct[1]!, 10);
     if (pct >= 0 && pct <= 45) {
       return Object.freeze({
@@ -1010,7 +1010,7 @@ export function tryParametricFollowupDiff(
       });
     }
   }
-  if (program.reframe?.kind === 'frame' && /\b(?:more|wider|bigger)\s+(?:margin|padding|border)\b/i.test(text)) {
+  if (program.reframe?.kind === 'frame' && !program.reframe.expand && /\b(?:more|wider|bigger)\s+(?:margin|padding|border)\b/i.test(text)) {
     const cur = program.reframe.margin ?? 0.08;
     return Object.freeze({
       ...program,
@@ -1018,7 +1018,7 @@ export function tryParametricFollowupDiff(
       reframe: Object.freeze({ ...program.reframe, margin: clamp(cur + 0.04, 0, 0.45), marginPixels: null }),
     });
   }
-  if (program.reframe?.kind === 'frame' && /\b(?:less|tighter|smaller)\s+(?:margin|padding|border)\b/i.test(text)) {
+  if (program.reframe?.kind === 'frame' && !program.reframe.expand && /\b(?:less|tighter|smaller)\s+(?:margin|padding|border)\b/i.test(text)) {
     const cur = program.reframe.margin ?? 0.08;
     return Object.freeze({
       ...program,

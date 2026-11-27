@@ -753,6 +753,112 @@ describe('worker HTTP LayerProgram contract', () => {
       vi.unstubAllGlobals();
     }
   });
+  it('refuses a framed mask that covers the original photo without its whole-photo grant', async () => {
+    const maskSize = { width: 1280, height: size.height };
+    const sourcePixels = encodeGeneralImagePixels(size.width, size.height,
+      new Uint8Array(size.width * size.height * 4).fill(255))!;
+    const source = { ...baseRequest.assets[0]!, ...sourcePixels };
+    const rgba = new Uint8Array(maskSize.width * maskSize.height * 4);
+    for (let y = 0; y < size.height; y += 1) {
+      rgba.fill(255, y * maskSize.width * 4, (y * maskSize.width + size.width) * 4);
+    }
+    const descriptor = { provider: 'openai', model: 'gpt-image-1', executionRevision: 'fixture', maxCostMicrosPerCall: 500_000 };
+    const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>();
+    const { baseUrl } = await startService({ kind: 'question', question: 'Where should the edit go?', options: [] }, {
+      imageEdit, status: async () => ({ ...candidateFixtureStatus, imageService: descriptor }),
+    }, noPeople);
+    const post = (path: string, body: unknown) => fetch(`${baseUrl}/v1/${path}`, {
+      method: 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const request = { ...baseRequest, imageService: descriptor, imageServicesAllowed: true, maxImageCostMicros: 500_000 };
+    expect((await post('turn', request)).status).toBe(200);
+    const response = await post('image-edit', {
+      version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: 0, prompt: 'Change the original photo.',
+      source, mask: { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(maskSize.width, maskSize.height, rgba)! },
+      framedInput: {
+        transform: { source: size, output: maskSize, centerX: maskSize.width / 2, centerY: size.height / 2, scale: 1, rotation: 0 },
+        padding: [128, 128, 128], expandsCanvas: true, permission: null,
+      },
+      maxCostMicros: descriptor.maxCostMicrosPerCall, imageService: descriptor,
+    });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ dispatch: 'notSent', reason: 'local-mask-required' });
+    expect(imageEdit).not.toHaveBeenCalled();
+  });
+
+  it('dispatches a paid extension on the framed grid and keeps the original pixels in one undoable edit', async () => {
+    const sourceSize = { width: 64, height: 48 };
+    const outputSize = { width: 80, height: 56 };
+    const input = makeLargeRgba(sourceSize.width, sourceSize.height);
+    const host = createLargeDocumentHost(sourceSize.width, sourceSize.height, input);
+    const capture = (await host.port.capture(new AbortController().signal))!;
+    const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => {
+      expect(request.framedInput).toBeUndefined();
+      expect(request.source).toMatchObject(outputSize);
+      expect(request.mask).toMatchObject(outputSize);
+      const pixels = decodeGeneralImagePixels(request.source)!;
+      const mask = decodeGeneralImagePixels(request.mask!)!;
+      for (let y = 0; y < outputSize.height; y += 1) {
+        for (let x = 0; x < outputSize.width; x += 1) {
+          const offset = (y * outputSize.width + x) * 4;
+          const added = x < 16 || y >= 48;
+          expect(mask[offset + 3]).toBe(added ? 255 : 0);
+          if (added) pixels.set([30, 80, 110, 255], offset);
+        }
+      }
+      return {
+        pixels: encodeGeneralImagePixels(outputSize.width, outputSize.height, pixels)!,
+        summary: 'Extended the room.', measurements: {},
+        chargedMicros: request.maxCostMicros, costStatus: 'upper-bound',
+      };
+    });
+    const { baseUrl, propose } = await startService(async turn => generalImageTestTurn(turn, turn.layerProgram?.mode === 'plan' ? {
+      kind: 'layer-program-plan',
+      intent: [{ id: 'extension', layerId: 'outpaint', say: 'Continue the room.' }],
+      queries: [], pre: [],
+      reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto',
+        expand: { left: 16, top: 0, right: 0, bottom: 8 } },
+      post: [{ id: 'outpaint', kind: 'patch', where: { part: 'frame-extension' },
+        source: { generative: { prompt: 'Continue the room into the extended canvas.', refs: [] } }, detail: 'none' }],
+      summary: 'Continue the room.',
+    } : { kind: 'layer-program-review', findings: [], summary: 'Reviewed.' }), {
+      imageEdit,
+      status: async () => ({
+        ...candidateFixtureStatus,
+        imageService: { provider: 'openai', model: 'gpt-image-1', executionRevision: 'fixture', maxCostMicrosPerCall: 500_000 },
+      }),
+    }, noPeople);
+    const controller = createGeneralImageTaskController(connect(baseUrl), host.port);
+    try {
+      await controller.start({
+        goal: 'Extend the left edge by 16 pixels and the bottom edge by 8 pixels. Continue the room into both.',
+        assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
+        nativeSourceSize: sourceSize, sharePreviews: true, maxImageCostMicros: 500_000, maxModelCostMicros: 400_000,
+      });
+      const snapshot = controller.getSnapshot();
+      expect(snapshot.phase, JSON.stringify({
+        error: snapshot.error, summary: snapshot.summary, verdict: snapshot.layerProgramVerdict,
+        turns: propose.mock.calls.map(([turn]) => ({ mode: turn.layerProgram?.mode, repair: turn.layerProgram?.repair })),
+      })).toBe('ready');
+      expect(imageEdit).toHaveBeenCalledOnce();
+      const preview = decodeGeneralImagePixels(snapshot.candidates.at(-1)!.pixels)!;
+      expect(sliceRgbaRect(preview, outputSize.width, { x: 16, y: 0, ...sourceSize })).toEqual(input);
+      expect(preview.slice(0, 4)).toEqual(new Uint8Array([30, 80, 110, 255]));
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(await controller.keep()).toMatchObject({ status: 'published' });
+      expect(useEditorStore.getState().document).toMatchObject(outputSize);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document).toEqual(host.originalDoc);
+    } finally {
+      controller.dispose();
+      vi.unstubAllGlobals();
+      useEditorStore.getState().setDocument(null);
+      useEditorStore.setState({ resourceBridge: null });
+    }
+  });
+
   it('makes a local repair after the only paid image slot has settled', async () => {
     let pick = 1;
     const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async req => {

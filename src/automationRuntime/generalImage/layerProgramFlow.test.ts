@@ -844,6 +844,63 @@ describe('runLayerProgramFlow', () => {
     }));
   });
 
+  it.each(['paid', 'provider off', 'paid repair declined'] as const)(
+    'repairs a failed visual finding without making it a delivery gate (%s)', async mode => {
+      const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
+      const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
+      const where = { pick: 2 } as const;
+      const program: LayerProgram = {
+        programId: 'review-repair', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+        intent: [{ id: 'i-1', say: 'Remove the mark and restore the texture.', layerId: 'remove' }],
+        queries: [], reframe: null, post: [], attempts: [],
+        pre: [{ id: 'remove', kind: 'patch', where, source: { inpaint: 'lama' }, detail: 'none' }],
+      };
+      const onDraftArrived = vi.fn();
+      const reviewDoubt: Doubt = {
+        layerId: 'remove', primitive: 'surface', about: 'intent', box: null,
+        from: 'review', gating: false, repairable: true, note: 'The original surface texture was lost.',
+      };
+      const sourcePort = vi.fn<RunSourceFn>((layerSource, crop, alpha, ring) => {
+        if ('inpaint' in layerSource) return runSource({ fill: [210, 210, 210] }, crop, alpha, ring);
+        if ('generative' in layerSource) return runSource({ fill: [230, 230, 230] }, crop, alpha, ring);
+        return runSource(layerSource, crop, alpha, ring);
+      });
+      const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async context => {
+        expect(context.mode).toBe('repair');
+        expect(context.repair?.doubt.gating).toBe(false);
+        const offered = !context.refusedRungs.includes('source:generative');
+        expect(offered).toBe(mode === 'paid' || mode === 'paid repair declined' && !context.repair?.triedRungs.includes('model:generative-source'));
+        if (mode === 'paid repair declined') {
+          return { kind: 'layer-program-cannot-meet', layerId: 'remove', reason: 'No better fill.', deliverBestDraft: false, summary: 'Texture remains.' };
+        }
+        return {
+          kind: 'layer-program-repair', targetLayerId: 'remove', queries: [], reframe: null, summary: 'Restore the texture.',
+          replacementLayers: [{ id: 'remove', kind: 'patch', where, detail: 'none',
+            source: offered ? { generative: { prompt: 'Restore the original texture.', refs: [] } } : { fill: [230, 230, 230] } }],
+        };
+      });
+      const outcome = await runLayerProgramFlow({
+        programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program, workingSource: source,
+        scene: { ...baseScene, generativeEditAvailable: mode === 'provider off' ? undefined : true }, atlas, pace: 'until-complete',
+        sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
+        isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+        groundQuery: okGroundQuery, runSource: sourcePort, onDraftArrived, propose,
+        competitionConfig: { enabledKinds: { removal: false } },
+        review: async ({ after }) => after.data[(50 * 64 + 50) * 4] === 230
+          ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [reviewDoubt] },
+      });
+      expect(onDraftArrived).toHaveBeenCalled();
+      expect(propose.mock.calls.length).toBeGreaterThan(0);
+      expect(sourcePort.mock.calls.filter(([source]) => 'generative' in source)).toHaveLength(mode === 'paid' ? 1 : 0);
+      if (mode === 'paid repair declined') {
+        expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, repairRetained: true, verdict: { state: 'look' } });
+        if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(210);
+      } else {
+        expect(outcome).toMatchObject({ status: 'completed', externalPhase: 'ready', verdict: { state: 'clean' } });
+      }
+    },
+  );
+
   it('keeps uncalibrated non-generative review findings advisory (look) with 0 auto repairs, then runs repair when person chooses it', async () => {
     const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });

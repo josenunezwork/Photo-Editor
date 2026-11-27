@@ -47,8 +47,9 @@ import {
 import { adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow } from './layerProgramFlow';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
-import { type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
-import { renderGeneralImageFrame, unwarpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
+import { type GeneralImageFramedServiceInput, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
+import { unwarpGeneralImageFrameMask } from '@/lib/automation/generalImage/framingRaster';
+import { renderRetainedOperationFrame } from '@/lib/automation/generalImage/operationPlanRunner';
 import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import type { createGeneralImageSpendLedger } from './generalImageSpendLedger';
 import {
@@ -800,28 +801,34 @@ export function createGeneralImageProgramTask<RequestToken>(
         const srcRow = ry * crop.width;
         stageAlpha.set(matte.subarray(srcRow, srcRow + crop.width), dstRow + crop.roi.x);
       }
-      const fullFrameAlpha = frame ? unwarpGeneralImageFrameMask(stageAlpha, frame.transform) : stageAlpha;
-      const fullFrameMaskRgba = new Uint8Array(source.width * source.height * 4);
-      for (let index = 0; index < fullFrameAlpha.length; index += 1) {
-        const rawA = fullFrameAlpha[index]!;
-        const a = userPermissionMask ? Math.min(rawA, userPermissionMask.alpha[index] ?? 0) : rawA;
-        fullFrameAlpha[index] = a;
-        fullFrameMaskRgba.fill(a, index * 4, index * 4 + 4);
-      }
-      if (!fullFrameAlpha.some(alpha => alpha > 0)) {
-        throw new SourceUnavailableError('source:generative', 'The layer has no permitted pixels on the original photo.');
+      if (!stageAlpha.some(Boolean)) {
+        throw new SourceUnavailableError('source:generative', 'The layer has no permitted pixels.');
       }
       const effectiveAreaOrigin: GeneralImageAreaOrigin = userMask ? resolveGeneralImageAreaOrigin(captured.areaOrigin) : 'engine';
-      const matteCoverage = measureMaskEditableFraction(fullFrameMaskRgba, source.width * source.height);
-      const wholePhotoRequested = effectiveAreaOrigin !== 'person' && isWholePhotoEngineRegionCoverage(matteCoverage);
-      const activeWholePhoto = ports.clickScope.currentWholePhotoScope();
-      if (wholePhotoRequested && activeWholePhoto === null) {
+      const originalAlpha = frame ? unwarpGeneralImageFrameMask(stageAlpha, frame.transform) : stageAlpha;
+      const wholePhotoRequested = effectiveAreaOrigin !== 'person' && (
+        generativeRegionRequiresGrant(originalAlpha)
+        || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
+      );
+      if (wholePhotoRequested && ports.clickScope.currentWholePhotoScope() === null) {
         throw new WholePhotoScopeRequiredError();
       }
-      const maskPixels = encodeGeneralImagePixels(source.width, source.height, fullFrameMaskRgba);
+      const scopeTransform = frame?.transform ?? (userMask ? {
+        source: { width: source.width, height: source.height },
+        output: { width: source.width, height: source.height },
+        centerX: source.width / 2, centerY: source.height / 2, scale: 1, rotation: 0,
+      } : null);
+      const framedInput: GeneralImageFramedServiceInput | null = scopeTransform ? {
+        transform: scopeTransform,
+        padding: frame?.localRaster?.padding ?? null,
+        expandsCanvas: frame?.nativeExpansion !== undefined,
+        permission: userMask ?? null,
+      } : null;
+      const maskRgba = new Uint8Array(stageAlpha.length * 4);
+      for (let index = 0; index < stageAlpha.length; index += 1) maskRgba.fill(stageAlpha[index]!, index * 4, index * 4 + 4);
+      const maskPixels = encodeGeneralImagePixels(stageSize.width, stageSize.height, maskRgba);
       if (!maskPixels) throw new Error('Could not encode generative layer mask.');
-      const serviceSource: GeneralImageAsset = source;
-      const serviceMask: GeneralImageAsset | null = wholePhotoRequested
+      const serviceMask: GeneralImageAsset | null = wholePhotoRequested && !framedInput
         ? null
         : { id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels };
       const approvedReferences = ports.approvedReferences();
@@ -837,8 +844,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           taskId: ports.view().taskId!,
           intentEpoch: revision,
           prompt,
-          source: serviceSource,
+          source,
           mask: serviceMask,
+          ...(framedInput ? { framedInput } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
           imageService: activeImageService,
@@ -856,9 +864,11 @@ export function createGeneralImageProgramTask<RequestToken>(
           onDelivered: service => {
             lastGenerativeApprovedDigests = approvedReferenceDigests;
             const sliceResultCrop = (fullPixels: GeneralImagePixels): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
-              let decoded = decodeGeneralImagePixels(fullPixels);
+              const decoded = decodeGeneralImagePixels(fullPixels);
               if (!decoded) throw new Error('Could not decode generative result.');
-              if (frame) decoded = renderGeneralImageFrame({ ...fullPixels, data: decoded }, stageSize, frame.transform, null);
+              if (fullPixels.width !== stageSize.width || fullPixels.height !== stageSize.height) {
+                throw new Error('The generative result does not match the edit grid.');
+              }
               if (stageSize.width === crop.width && stageSize.height === crop.height && crop.roi.x === 0 && crop.roi.y === 0) {
                 return Object.freeze({ width: crop.width, height: crop.height, data: decoded, roi: crop.roi });
               }
@@ -871,14 +881,22 @@ export function createGeneralImageProgramTask<RequestToken>(
               return Object.freeze({ width: crop.width, height: crop.height, data: out, roi: crop.roi });
             };
             if (serviceMask) {
-              const locked = enforceServiceCandidatePixelLock(serviceSource, service.pixels, serviceMask, { mutate: true });
+              const stageSource = frame
+                ? renderRetainedOperationFrame(workingRaster, stageSize, frame)
+                : workingRaster;
+              const stagePixels = frame ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data) : source;
+              if (!stagePixels) throw new Error('Could not encode the framed image.');
+              const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, serviceMask, {
+                ...(frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
+                mutate: true,
+              });
               if (!locked.ok) throw new Error(locked.message);
               lastGenerativePixelLock = buildGeneralImagePixelLockSummary(
-                workingBytes,
+                stageSource.data,
                 locked.composite.pixels,
-                fullFrameMaskRgba,
-                source.width,
-                source.height,
+                maskRgba,
+                stageSize.width,
+                stageSize.height,
                 locked.composite.inwardFeatherPx,
               );
               return sliceResultCrop(locked.pixels);
@@ -1181,7 +1199,9 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
       const effectiveAreaMask = userMask ?? (generative ? targetMask : null);
       let effectiveCanonicalKey = captured.canonicalRegionKey;
-      const hasAreaScope = Boolean(userMask || captured.areaEdit || effectiveCanonicalKey || generative);
+      // An extension-only patch has no editable source pixels. Its issued frame receipt carries the output-grid patch.
+      const extensionOnly = execution.reframeFrame?.nativeExpansion && targetMask === null;
+      const hasAreaScope = Boolean(userMask || captured.areaEdit || effectiveCanonicalKey || generative && !extensionOnly);
       if (!effectiveCanonicalKey && effectiveAreaMask && captured.binding && canvas.registerCanonicalRegion) {
         const alpha = userPermissionMask?.alpha ?? union;
         const canonical = await createCanonicalApprovedRegion(alpha, source.width, source.height);
@@ -1501,6 +1521,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         if (!current()) return false;
         if (ports.deliveryGateDisposition(candidate, gate) !== 'pass') continue;
         const retained = restoreLayerProgramDraft(activeSession, candidate);
+        const reviewFinding = retained.layerProgramVerdict?.doubts.find(doubt => doubt.from === 'review');
+        const reviewed = reviewFinding ? ports.updateCandidate(candidate, 'revise', reviewFinding.note, []) : candidate;
         ports.lifecycle.running = false;
         ports.endDeadline();
         ports.retainDeadlineDelivery(taskId, candidate.id);
@@ -1511,7 +1533,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           modelRefusalCause: cause ?? null,
           summary: reason === 'invalid-receipt' ? MODEL_COPY.invalidReceipt : LAYER_PROGRAM_COPY.repairDraftRetained,
           unmet: Object.freeze((retained.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note)),
-          delivery: reason === 'invalid-receipt' ? null : ports.deliveryOf(candidate, 'best-effort', 'repair-failed', { gate, rank: [] }),
+          delivery: reason === 'invalid-receipt' ? null : ports.deliveryOf(reviewed, 'best-effort', 'repair-failed', { gate, rank: [] }),
           selectedCandidateId: candidate.id,
           question: null,
           activeRequirementIds: [],

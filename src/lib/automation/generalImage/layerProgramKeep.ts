@@ -4,7 +4,7 @@ import {
   parseGeneralImageFrameTransform,
   type GeneralImageFrameKeep,
 } from './framing';
-import { unwarpGeneralImageFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { generalImageFrameExtensionMask, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { unionLayerProgramPatchMask, type LayerProgramExecutionResult } from './layerProgramRunner';
 import {
   applyNativeRetainedAdjustment,
@@ -46,6 +46,8 @@ export function buildLayerProgramOperationRaster(
   execution: LayerProgramExecutionResult,
   patchFeatherPx = 0,
 ): GeneralImageRetainedOperationRaster {
+  const expansion = execution.reframeFrame?.nativeExpansion ? execution.reframeFrame : null;
+  const exterior = expansion ? generalImageFrameExtensionMask(expansion.transform) : null;
   const patches = new Map(execution.retainedPatches.map(patch => [patch.layerId, Object.freeze({
     kind: 'masked-patch' as const,
     patch: Object.freeze({
@@ -59,6 +61,9 @@ export function buildLayerProgramOperationRaster(
       band: patch.band.slice(),
       featherPx: patchFeatherPx,
       detail: patch.detail,
+      ...(exterior && patch.section === 'post' && patch.alpha.every((value, index) =>
+        value === 0 || exterior[(patch.roi.y + Math.floor(index / patch.roi.width)) * patch.sourceSize.width
+          + patch.roi.x + index % patch.roi.width] === 255) ? { frameExteriorOnly: true as const } : {}),
       ...(patch.nativeReplay ? { nativeReplay: copyLayerEdgeReplay(patch.nativeReplay) } : {}),
     }),
   })]));
@@ -220,8 +225,10 @@ export function renderLayerProgramPublication(
   const framedSize = frame?.requestedSize ?? frame?.transform.output;
   const frameRaster = (raster: RgbaImage) =>
     frame && framedSize ? renderRetainedOperationFrame(raster, framedSize, frame) : raster;
+  const retainedTransform = frame && framedSize ? retainedExpansionTransform(frame, source, framedSize) : null;
   const frameMask = (mask: Uint8Array) =>
-    frame && framedSize ? warpGeneralImageFrameMaskOnto(mask, frame.transform, source, framedSize) : mask;
+    retainedTransform && framedSize ? warpGeneralImageFrameMaskOnto(mask, retainedTransform, source, framedSize) : mask;
+  let exterior: Uint8Array | undefined;
   let base = source, current = source;
   let preReframe = source;
   let postReframe: RgbaImage | null = null;
@@ -251,7 +258,11 @@ export function renderLayerProgramPublication(
       }
     } else {
       const before = current;
-      current = applyRetainedMaskedPatch(current, step.patch, activePermission);
+      if (step.patch.frameExteriorOnly && !activePermission && retainedTransform && framedSize) {
+        exterior ??= generalImageFrameExtensionMask(retainedTransform, framedSize);
+      }
+      current = applyRetainedMaskedPatch(current, step.patch,
+        activePermission ?? (step.patch.frameExteriorOnly ? exterior : undefined));
       if (!hasAdjustment) base = current;
       else if (postReframe) layers.push(...patchLayers(before, current));
       else layers.push(...patchLayers(frameRaster(before), frameRaster(current)));

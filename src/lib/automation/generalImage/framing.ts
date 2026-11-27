@@ -54,10 +54,18 @@ export function parseGeneralImageFrameTransform(value: unknown, native = false):
     ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation }) : null;
 }
 
+export interface GeneralImageFramedServiceInput {
+  readonly transform: GeneralImageFrameTransform;
+  readonly padding: readonly [number, number, number] | null;
+  readonly expandsCanvas: boolean;
+  readonly permission: import('./types').GeneralImageAsset | null;
+}
+
 export interface GeneralImageRetainedFrame {
   readonly transform: GeneralImageFrameTransform;
   readonly subjectMask: (Size & { readonly alpha8Base64: string }) | null;
   readonly requestedSize: Size | null;
+  readonly nativeExpansion?: import('./layerProgramTypes').LayerFrameExpansion;
   readonly operationRaster?: import('./operationPlanRunner').GeneralImageRetainedOperationRaster;
   /** The issued LayerProgram receipt separates generative approval from the all-steps pixel-lock witness. */
   readonly generativeRegionScope?: Readonly<{ canonicalRegionKey: string; requiresWholePhotoGrant: boolean }>;

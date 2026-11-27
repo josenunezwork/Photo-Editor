@@ -103,6 +103,59 @@ export function warpGeneralImageFrameMaskOnto(
   return out;
 }
 
+export function generalImageFrameExtensionMask(transform: GeneralImageFrameTransform, output = transform.output): Uint8Array {
+  const sourceCoverage = warpGeneralImageFrameMaskOnto(
+    new Uint8Array(transform.source.width * transform.source.height).fill(255), transform, transform.source, output,
+  );
+  for (let i = 0; i < sourceCoverage.length; i += 1) sourceCoverage[i] = 255 - sourceCoverage[i]!;
+  return sourceCoverage;
+}
+
+export function retainedExpansionTransform(frame: GeneralImageRetainedFrame, source: Size, output: Size): GeneralImageFrameTransform {
+  const expand = frame.nativeExpansion;
+  if (expand && source.width + expand.left + expand.right === output.width
+    && source.height + expand.top + expand.bottom === output.height) {
+    return {
+      source, output, centerX: output.width / 2 - expand.left, centerY: output.height / 2 - expand.top,
+      scale: 1, rotation: 0,
+    };
+  }
+  return frame.transform;
+}
+
+export function renderGeneralImageFrameExtension(
+  source: RgbaImage,
+  output: Size,
+  transform: GeneralImageFrameTransform,
+  padding: readonly [number, number, number] | null,
+): Uint8Array {
+  const left = output.width / 2 - transform.centerX;
+  const top = output.height / 2 - transform.centerY;
+  if (transform.scale === 1 && transform.rotation === 0 && source.width === transform.source.width
+    && source.height === transform.source.height && output.width === transform.output.width
+    && output.height === transform.output.height && Number.isInteger(left) && Number.isInteger(top)
+    && left >= 0 && top >= 0 && left + source.width <= output.width && top + source.height <= output.height) {
+    const data = new Uint8Array(output.width * output.height * 4);
+    if (padding) {
+      const rgba = [...padding, 255];
+      for (let i = 0; i < data.length; i += 4) data.set(rgba, i);
+    }
+    const rowBytes = source.width * 4;
+    for (let y = 0; y < source.height; y += 1) {
+      data.set(source.data.subarray(y * rowBytes, (y + 1) * rowBytes), ((y + top) * output.width + left) * 4);
+    }
+    return data;
+  }
+  const data = renderGeneralImageFrame(source, output, transform, null);
+  if (!padding) return data;
+  const exterior = generalImageFrameExtensionMask(transform, output);
+  const rgba = [...padding, 255];
+  for (let i = 0; i < exterior.length; i += 1) {
+    if (exterior[i]) data.set(rgba, i * 4);
+  }
+  return data;
+}
+
 export function warpGeneralImageFrameMask(mask: Uint8Array, transform: GeneralImageFrameTransform): { mask: Uint8Array; retained: number } {
   const { source, output, centerX: x, centerY: y } = transform;
   const out = warpGeneralImageFrameMaskOnto(mask, transform, source, output);

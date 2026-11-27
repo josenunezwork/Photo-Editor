@@ -103,6 +103,9 @@ export type Layer =
       detail: DetailTransferMode;
     }>;
 
+export const FRAME_EXTENSION_PART = 'frame-extension';
+export type LayerFrameExpansion = Readonly<{ left: number; top: number; right: number; bottom: number }>;
+
 /** Single geometry resample between `pre` (source grid) and `post` (output grid) layers. */
 export type ReframeSpec =
   | Readonly<{
@@ -113,6 +116,7 @@ export type ReframeSpec =
       margin: number | null;
       marginPixels: number | null;
       subject?: MatteExpr;
+      expand?: LayerFrameExpansion;
       padding: Rgb | 'transparent' | 'auto';
     }>
   | Readonly<{

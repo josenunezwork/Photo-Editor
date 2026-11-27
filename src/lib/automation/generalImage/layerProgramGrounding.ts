@@ -1,6 +1,7 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { primaryGroundingRef, replaceGroundingRef } from './groundingConfirmation';
 import { collectMatteRefs, mapMattePartRefs } from './matteExpr';
+import { planLayerFrameExpansion, reframeLayerProgramAtlas } from './layerProgramRunner';
 import type { LayerProgramPointCandidate } from './layerProgramContract';
 import type {
   Doubt,
@@ -273,7 +274,10 @@ export function confirmLayerProgramMattes(
   const skippedLayerIds: string[] = [];
   const doubts: Doubt[] = [];
   const namedQueries = new Set(program.queries.map(query => query.id));
-  const inspect = (layer: Layer): Layer => {
+  const expansion = program.reframe?.kind === 'frame'
+    ? planLayerFrameExpansion(atlas.workingSize, atlas.nativeSize, program.reframe, 'preview') : null;
+  const postAtlas = expansion ? reframeLayerProgramAtlas(atlas, expansion, 'working') : atlas;
+  const inspect = (layer: Layer, atlas: PartAtlas): Layer => {
     if (skipIds.includes(layer.id) || !atlas.getPartMeta) return layer;
     const intent = program.intent.find(item => item.layerId === layer.id)?.say;
     const target = primaryGroundingRef(layer.where);
@@ -301,8 +305,8 @@ export function confirmLayerProgramMattes(
       : 'I couldn’t confirm the area for this edit.')));
     return layer;
   };
-  const pre = program.pre.map(inspect);
-  const post = program.post.map(inspect);
+  const pre = program.pre.map(layer => inspect(layer, atlas));
+  const post = program.post.map(layer => inspect(layer, postAtlas));
   const changed = pre.some((layer, index) => layer !== program.pre[index]) || post.some((layer, index) => layer !== program.post[index]);
   return { program: changed ? { ...program, pre, post } : program, unconfirmedLayerIds, skippedLayerIds, doubts };
 }

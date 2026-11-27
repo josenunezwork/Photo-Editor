@@ -178,7 +178,7 @@ function collectLayerControls(
 export function listSteerableControls(program: LayerProgram): readonly SteerableProgramControl[] {
   const controls: SteerableProgramControl[] = [];
   collectLayerControls(program.pre, 'pre', controls);
-  if (program.reframe?.kind === 'frame') {
+  if (program.reframe?.kind === 'frame' && !program.reframe.expand) {
     controls.push(Object.freeze({
       kind: 'reframe-margin' as const,
       label: 'Margin',
@@ -227,7 +227,7 @@ function updateAdjustLayer(
  */
 export function steerProgramParam(program: LayerProgram, edit: ProgramSteerEdit): LayerProgram | null {
   if (edit.kind === 'reframe-margin') {
-    if (program.reframe?.kind !== 'frame' || !Number.isFinite(edit.margin) || edit.margin < 0 || edit.margin > 0.45) {
+    if (program.reframe?.kind !== 'frame' || program.reframe.expand || !Number.isFinite(edit.margin) || edit.margin < 0 || edit.margin > 0.45) {
       return null;
     }
     const nextReframe: ReframeSpec = Object.freeze({

@@ -7,7 +7,7 @@ import {
 import { GENERAL_IMAGE_CONTINUATION_ACTIONS, GENERAL_IMAGE_CONTINUATION_BASES, isGeneralImageContinuationAction, isGeneralImageContinuationBase, type GeneralImageContinuationAdmission } from './continuationAdmission';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_CHARACTERS, GENERAL_IMAGE_OPERATION_PREVIEW_EDGE, parseGeneralImageOperationPlanReply, parseGeneralImageOperationScene } from './operationRegistry';
 import { GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID, parseGeneralImageLayerProgramContext, parseGeneralImageLayerProgramReply, type GeneralImageLayerProgramContext } from './layerProgramContract';
-import { parseGeneralImageFrameTransform, sameFrameSize } from './framing';
+import { parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageFramedServiceInput } from './framing';
 import { parseGeneralImageProviderRefusal } from './imageProviderRefusal';
 import { parseGeneralImageImageReceipt } from './imageReceipt';
 import {
@@ -871,8 +871,19 @@ export function parseGeneralImageExperimentResult(value: unknown): GeneralImageE
   const pixels = v ? parseGeneralImagePixels(v.pixels) : null;
   return pixels && report ? { pixels, ...report } : null;
 }
+function parseFramedServiceInput(value: unknown): GeneralImageFramedServiceInput | null {
+  const v = readExactDataRecord(value, { required: ['transform', 'padding', 'expandsCanvas', 'permission'] });
+  if (!v || typeof v.expandsCanvas !== 'boolean') return null;
+  const transform = parseGeneralImageFrameTransform(v.transform);
+  const padding = v.padding === null ? null : readDenseDataArray(v.padding, 3);
+  const permission = v.permission === null ? null : parseGeneralImageAsset(v.permission);
+  if (!transform || (v.padding !== null && (!padding || padding.length !== 3 || !padding.every(channel => count(channel, 255))))
+    || (v.permission !== null && (!permission || permission.role !== 'mask' || !sameFrameSize(permission, transform.source)))) return null;
+  return { transform, padding: padding as GeneralImageFramedServiceInput['padding'], expandsCanvas: v.expandsCanvas, permission };
+}
+
 export function parseGeneralImageServiceRequest(value: unknown, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageServiceRequest | null {
-  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['reference', 'approvedReference', 'approvedReferences', 'approvedReferenceDigests', 'maskOrigin', 'targetRegionId', 'targetRects', 'editScope', 'imageService', 'method', 'collectionBinding', 'workingInput', 'repairInput'] });
+  const v = readExactDataRecord(value, { required: ['version', 'taskId', 'intentEpoch', 'prompt', 'source', 'mask', 'maxCostMicros'], optional: ['reference', 'approvedReference', 'approvedReferences', 'approvedReferenceDigests', 'maskOrigin', 'targetRegionId', 'targetRects', 'editScope', 'imageService', 'method', 'collectionBinding', 'workingInput', 'repairInput', 'framedInput'] });
   if (!v || v.version !== VERSION || !id(v.taskId) || !count(v.intentEpoch) || !text(v.prompt) || !count(v.maxCostMicros, 100_000_000) || v.maxCostMicros === 0) return null;
   const maskOrigin = v.maskOrigin === undefined ? undefined : parseGeneralImageAreaOrigin(v.maskOrigin);
   if (v.maskOrigin !== undefined && !maskOrigin) return null;
@@ -898,7 +909,13 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   if (v.workingInput !== undefined && (!workingInput || !imageService || v.method !== undefined || v.collectionBinding !== undefined || v.targetRegionId != null)) return null;
   const method = v.method === undefined ? null : parseGeneralImageMethodExecution(v.method, preparedReferenceCapability, supportSetCapability);
   if (v.imageService !== undefined && !imageService || v.method !== undefined && (!method || !imageService)) return null;
-  if (!source || source.role !== 'source' || (v.mask !== null && (!mask || mask.role !== 'mask' || mask.width !== source.width || mask.height !== source.height))) return null;
+  const framedInput = v.framedInput === undefined ? null : parseFramedServiceInput(v.framedInput);
+  if (v.framedInput !== undefined && (!framedInput || !mask || !imageService
+    || v.maskOrigin === 'person' && !framedInput.permission
+    || v.targetRegionId != null || v.targetRects !== undefined || reference || method || collectionBinding || workingInput || repairInput)) return null;
+  if (!source || source.role !== 'source' || (framedInput && !sameFrameSize(source, framedInput.transform.source))
+    || (v.mask !== null && (!mask || mask.role !== 'mask' || !sameFrameSize(mask, framedInput?.transform.output ?? source)))) return null;
+  if (framedInput && source.width * source.height * (framedInput.permission ? 2 : 1) + mask!.width * mask!.height > LIMIT.maxTotalPixels) return null;
   if (workingInput && (workingInput.pixels.width !== source.width || workingInput.pixels.height !== source.height || source.width * source.height + (mask ? mask.width * mask.height : 0) + workingInput.pixels.width * workingInput.pixels.height > LIMIT.maxTotalPixels)) return null;
   if (repairInput) {
     const retained = repairInput.footprint.kind === 'retained-mask' ? repairInput.footprint.pixels : null;
@@ -918,7 +935,7 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   if (collectionBinding?.referenceSetDigest !== undefined) return null;
   if (collectionBinding && (source.id !== 'source' || source.name !== 'Source' || mask !== null)) return null;
   if (method && (method.definition.artifact.kind !== 'image-service' || renderGeneralImageMethodPrompt(method.definition, method.invocation) !== v.prompt || (method.invocation.targetRegionId ?? null) !== (v.targetRegionId ?? null))) return null;
-  return { version: VERSION, ...(reference ? { reference } : {}), ...(approvedReference ? { approvedReference } : {}), ...(approvedReferences ? { approvedReferences } : {}), ...(approvedReferenceDigests ? { approvedReferenceDigests } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, ...(maskOrigin ? { maskOrigin } : {}), maxCostMicros: v.maxCostMicros, ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}), ...(editScope ? { editScope } : {}) };
+  return { version: VERSION, ...(framedInput ? { framedInput } : {}), ...(reference ? { reference } : {}), ...(approvedReference ? { approvedReference } : {}), ...(approvedReferences ? { approvedReferences } : {}), ...(approvedReferenceDigests ? { approvedReferenceDigests } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, ...(maskOrigin ? { maskOrigin } : {}), maxCostMicros: v.maxCostMicros, ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}), ...(editScope ? { editScope } : {}) };
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
   const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'pricingBasis', 'localCritic', 'pixelLock'] });

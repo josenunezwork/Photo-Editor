@@ -19,7 +19,8 @@ import {
 import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { availableWorkerLayerSources, executeWorkerLayerSource } from './layerSourceExecutor';
 import { createWorkerSceneModelTools } from './sceneModelWorkerAdapter';
-import type { GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
+import { framedMaskCoversOriginal, prepareFramedImageEdit } from './framedImageEdit';
+import { isIdentityGeneralImageFrameTransform, type GeneralImageFrameTransform } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_NAMED_CONTINUATION_FEATURE, GENERAL_IMAGE_NAMED_CONTINUATION_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_GLASS_RELIGHT_FEATURE, GENERAL_IMAGE_GLASS_RELIGHT_HEADER } from '@/lib/automation/generalImage/glassContentsIntent';
 import { localWorkerComputePool, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
@@ -2486,6 +2487,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
         return;
       }
+      if (parsed.framedInput && (child || grant.glassCropEpoch === parsed.intentEpoch)) {
+        send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent' }, origin);
+        return;
+      }
       if (child && (!await child.allowImage(parsed) || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if(parsed.reference&&(!requestsOriginalReference||child||!grant.originalReferenceAdmission||parsed.method||(!parsed.workingInput&&!parsed.repairInput)||!options.backend.imageEditWithOriginalReference)){send(response,422,{code:'image-service-failed',kind:'input',dispatch:'notSent'},origin);return;}
       const approvedRefs = approvedReferencesOf(parsed);
@@ -2522,10 +2527,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       const maskOrigin = resolveGeneralImageAreaOrigin(parsed.maskOrigin);
       const grantDeclaresMask = grant.assets.some(asset => asset.role === 'mask');
-      const registryAssets =
-        parsed.mask !== null && (grantDeclaresMask || maskOrigin === 'person')
-          ? [parsed.source, parsed.mask]
-          : [parsed.source];
+      const declaredMask = parsed.framedInput ? parsed.framedInput.permission
+        : parsed.mask !== null && (grantDeclaresMask || maskOrigin === 'person') ? parsed.mask : null;
+      const registryAssets = declaredMask ? [parsed.source, declaredMask] : [parsed.source];
       const registry = taskRegions(grant, parsed.taskId, registryAssets);
       if (!advanceIntent(grant, parsed.intentEpoch)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (registry && parsed.targetRegionId !== undefined && grant.unfinalizedEngineRegionIds?.has(parsed.targetRegionId)) {
@@ -2544,10 +2548,19 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       let targetMask = parsed.targetRegionId === undefined ? null : registry?.effectiveMaskAsset(parsed.targetRegionId) ?? null;
       if (!registry || (parsed.targetRegionId !== undefined && targetMask === null)) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
-      let finalizedMask: GeneralImageAsset | null = parsed.mask;
-      if (parsed.mask !== null && maskOrigin !== 'person') {
+      const framed = parsed.framedInput && parsed.mask
+        ? await runWorkerRaster(controller.signal, () => prepareFramedImageEdit(registry.sourceAsset(), parsed.mask!, parsed.framedInput!))
+        : null;
+      if (parsed.framedInput && (!framed || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch)) {
+        send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' }, origin);
+        return;
+      }
+      const editSource = framed?.source ?? registry.sourceAsset();
+      const regionalMask = framed?.mask ?? parsed.mask;
+      let finalizedMask: GeneralImageAsset | null = regionalMask;
+      if (regionalMask !== null && maskOrigin !== 'person') {
         try {
-          finalizedMask = await finalizeEngineMaskWithoutPeople(grant, parsed.mask, registry.sourceAsset(), controller.signal);
+          finalizedMask = await finalizeEngineMaskWithoutPeople(grant, regionalMask, editSource, controller.signal);
         } catch (error) {
           if (error instanceof PersonCheckFailedError) {
             if (child) child.finish();
@@ -2596,7 +2609,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       // by origin ('person' vs 'engine'), before consuming working input or reserving budget/slots.
       const preDispatchMask = targetMask ?? finalizedMask;
       const preDispatchOrigin: GeneralImageAreaOrigin = targetMask !== null ? 'engine' : maskOrigin;
-      const engineWholePhotoMask = isWholePhotoEngineMask(preDispatchMask, preDispatchOrigin);
+      const framedWholePhotoMask = (mask: GeneralImageAsset | null, origin: GeneralImageAreaOrigin) =>
+        Boolean(mask && origin !== 'person' && parsed.framedInput && framedMaskCoversOriginal(mask, parsed.framedInput));
+      const engineWholePhotoMask = isWholePhotoEngineMask(preDispatchMask, preDispatchOrigin)
+        || framedWholePhotoMask(preDispatchMask, preDispatchOrigin);
       const explicitWholePhotoGrant = hasValidWholePhotoGrant(parsed.taskId, parsed.intentEpoch, grant);
       if (!parsed.repairInput && !isAdmittedImageEditScope({ taskId: parsed.taskId, intentEpoch: parsed.intentEpoch, hasEffectiveMask: preDispatchMask !== null, effectiveMaskIsWholePhotoEngineRegion: engineWholePhotoMask, hasWorkerWholePhotoGrant: explicitWholePhotoGrant, editScope: parsed.editScope })) {
         if (child) child.finish();
@@ -2652,6 +2668,10 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       let writeMask = effectiveMask;
       const protectedProduct = grant.workingContext && protectedCornerMarkProduct(grant.workingContext.goal, grant.workingContext.userDirections);
+      if (protectedProduct && parsed.framedInput && !isIdentityGeneralImageFrameTransform(parsed.framedInput.transform)) {
+        send(response, 422, { code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'protected-product-check-failed' }, origin);
+        return;
+      }
       if (protectedProduct) {
         writeMask = await restrictCornerMark(grant, protectedProduct, writeMask, registry.sourceAsset(), controller.signal);
         if (!writeMask) {
@@ -2665,12 +2685,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           return;
         }
       }
-      const { method, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
+      const { method, framedInput: _framedInput, workingInput: _workingInput, repairInput:_repairInput, editScope:_editScope, maskOrigin:_maskOrigin, ...imageRequest } = parsed;
       const activePersonMasks = repairPersonMasks ?? (postDispatchOrigin !== 'person' ? (grant.personMasksBySource?.get(sourceDigest(registry.sourceAsset()) ?? '') ?? null) : null);
       const safeTargetRects = imageRequest.targetRects && activePersonMasks && activePersonMasks.length > 0 && postDispatchOrigin !== 'person'
         ? trimRectsOutsidePersonMasks(imageRequest.targetRects, activePersonMasks, parsed.source.width, parsed.source.height, GENERAL_IMAGE_REPAIR_PERSON_MARGIN_PX)
         : imageRequest.targetRects;
-      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(currentPixels?{source:{...parsed.source,...currentPixels}}:{}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null};
+      const outbound:GeneralImageServiceRequest={...imageRequest,...(safeTargetRects !== undefined ? (safeTargetRects.length > 0 ? { targetRects: safeTargetRects } : { targetRects: undefined }) : {}),...(framed ? { source: editSource } : currentPixels ? { source: { ...parsed.source, ...currentPixels } } : {}),mask:writeMask?{id:parsed.mask?.id??'mask',name:parsed.mask?.name??'Mask',role:'mask',...writeMask}:null};
       let referenceHost:OriginalReferenceHost|null=null,referenceCall:OriginalReferenceCall|null=null;
       if(parsed.reference){
         const capability=originalReferenceCapability(status),coverage=grant.originalReferenceAdmission,execution=consumedInput&&inputRegistry?inputRegistry.referenceImageExecution(consumedInput.token):null;
@@ -2693,8 +2713,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       }
       syncGrantCost(grant, parsed.taskId);
       grant.imageCalls += 1; operation!.taskId = parsed.taskId; armTaskDeadline(grant);
-      const restoreMask = protectedProduct ? writeMask : repairInput ? effectiveMask : (targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
-      const restoreSource = protectedProduct ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
+      const restoreMask = framed || protectedProduct ? writeMask : repairInput ? effectiveMask : (targetMask ?? (finalizedMask !== parsed.mask ? finalizedMask : null));
+      const restoreSource = framed || protectedProduct ? outbound.source : repairInput ? {...parsed.source,...repairInput.pixels} : registry.sourceAsset();
       const overlayEdit = false;
       const compositeGrounding = false;
       const compositeContext = null as GeneralImageModelRequest | null;
@@ -2723,7 +2743,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       };
       const emitPartial: GeneralImagePartialPreviewListener | undefined = acceptsNdjson ? (rawPartial) => {
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || grant.intentEpoch !== parsed.intentEpoch) return;
-        const partial = parseGeneralImagePartialPreview(rawPartial, { width: parsed.source.width, height: parsed.source.height });
+        const partial = parseGeneralImagePartialPreview(rawPartial, outbound.source);
         if (!partial || partial.index < nextPartialIndex || partial.index >= GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS) return;
         const masked = writeMask ? enforceEffectiveMask({ kind: 'candidate', pixels: partial.pixels, report: { summary: 'partial', measurements: {} } }, restoreSource, { id: 'mask', name: 'Mask', role: 'mask', ...writeMask }) : { kind: 'candidate' as const, pixels: partial.pixels };
         if (!masked || masked.kind !== 'candidate') return;
@@ -2919,7 +2939,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (child && (!child.current() || child.terminal || !await runWorkerRaster(controller.signal, () => child.candidate(finalResult.pixels)) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !child.current() || child.terminal)) {
           child.finish(); sendImageOutcome(409,{code:'task-unavailable'}); return;
         }
-        const working=!child&&!method?await outputRegistry(grant,parsed.taskId,parsed.source,parsed.mask):null;
+        // The working-input registry is source-grid bound. LayerProgram retains framed pixels separately.
+        const working=!child&&!method&&!framed?await outputRegistry(grant,parsed.taskId,parsed.source,parsed.mask):null;
         const workingOutput=working?await working.registerOutput({kind:'image-service',pixels:finalResult.pixels,input:currentPixels??parsed.source,...(consumedInput?{inputToken:consumedInput.token}:{}),effectiveMask: protectedProduct && !repairInput ? writeMask : effectiveMask,...(overlayPlates?{overlayPlates}:{})},controller.signal):null;
         if(!beforeDeadline(grant)||liveGrant(parsed.taskId)!==grant||grant.intentEpoch!==parsed.intentEpoch||child&&(!child.current()||child.terminal)){sendImageOutcome(409,{code:'task-unavailable'});return;}
         if(consumedInput&&(working!==inputRegistry||grant.working!==inputRegistry||!workingOutput)){sendImageOutcome(502,{code:'invalid-provider-result'});return;}

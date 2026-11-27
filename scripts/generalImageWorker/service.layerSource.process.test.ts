@@ -1068,7 +1068,7 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
               layerId: 'l-mark',
               primitive: 'seam',
               about: 'what',
-              result: 'fail',
+              result: 'unclear',
               box: { left: 3800, top: 3400, right: 5500, bottom: 5100 },
               preExisting: false,
               matchesControl: false,

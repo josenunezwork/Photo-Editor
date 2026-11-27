@@ -3,6 +3,7 @@ import { isExactDataRecord } from '@/lib/automation/guards';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import type { Size } from '@/lib/marketplace/types';
 import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import { FRAME_EXTENSION_PART } from './layerProgramTypes';
 import type {
   Attempt,
   AttemptOutcome,
@@ -680,11 +681,19 @@ export function parseLayer(
   return null;
 }
 
+function parseFrameExpansion(value: unknown): import('./layerProgramTypes').LayerFrameExpansion | null {
+  const v = readExactDataRecord(value, { required: ['left', 'top', 'right', 'bottom'] });
+  return v && safeInt(v.left, 0, MAX_PROJECT_DIMENSION) && safeInt(v.top, 0, MAX_PROJECT_DIMENSION)
+    && safeInt(v.right, 0, MAX_PROJECT_DIMENSION) && safeInt(v.bottom, 0, MAX_PROJECT_DIMENSION)
+    && v.left + v.top + v.right + v.bottom > 0
+    ? Object.freeze({ left: v.left, top: v.top, right: v.right, bottom: v.bottom }) : null;
+}
+
 export function parseReframeSpec(value: unknown): ReframeSpec | null {
   if (!isExactDataRecord(value)) return null;
   switch (value.kind) {
     case 'frame': {
-      const v = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'], optional: ['subject'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'width', 'height', 'square', 'margin', 'marginPixels', 'padding'], optional: ['subject', 'expand'] });
       if (!v || !safeInt(v.width, 0, MAX_PROJECT_DIMENSION) || !safeInt(v.height, 0, MAX_PROJECT_DIMENSION) || typeof v.square !== 'boolean') return null;
       const margin = v.margin === null ? null : finiteNum(v.margin, 0, 0.49) ? v.margin : undefined;
       const marginPixels = v.marginPixels === null ? null : safeInt(v.marginPixels, 0, MAX_PROJECT_DIMENSION) ? v.marginPixels : undefined;
@@ -693,6 +702,9 @@ export function parseReframeSpec(value: unknown): ReframeSpec | null {
       if (v.subject !== undefined && v.subject !== null && !subject) return null;
       const padding = v.padding === 'transparent' || v.padding === 'auto' ? v.padding : parseRgb(v.padding);
       if (!padding) return null;
+      const expand = v.expand === undefined || v.expand === null ? null : parseFrameExpansion(v.expand);
+      if (v.expand != null && (!expand || subject || v.width !== 0 || v.height !== 0
+        || v.square || margin !== null || marginPixels !== null)) return null;
       return Object.freeze({
         kind: 'frame' as const,
         width: v.width,
@@ -701,6 +713,7 @@ export function parseReframeSpec(value: unknown): ReframeSpec | null {
         margin,
         marginPixels,
         ...(subject ? { subject } : {}),
+        ...(expand ? { expand } : {}),
         padding,
       });
     }
@@ -1301,6 +1314,10 @@ function layersAdmitted(
   return true;
 }
 
+function postFrameParts(parts: ReadonlySet<PartId>, reframe: ReframeSpec | null): ReadonlySet<PartId> {
+  return reframe?.kind === 'frame' && reframe.expand ? new Set([...parts, FRAME_EXTENSION_PART]) : parts;
+}
+
 function reframeAdmitted(
   reframe: ReframeSpec | null,
   knownPicks: ReadonlySet<number>,
@@ -1309,6 +1326,12 @@ function reframeAdmitted(
 ): boolean {
   if (reframe === null) return true;
   if (reframe.kind === 'frame') {
+    if (reframe.expand) {
+      const { left, top, right, bottom } = reframe.expand;
+      const { width, height } = scene.native;
+      return Math.max(left, right) <= width && Math.max(top, bottom) <= height
+        && width + left + right <= MAX_PROJECT_DIMENSION && height + top + bottom <= MAX_PROJECT_DIMENSION;
+    }
     if (reframe.subject) {
       const picks = new Set<number>();
       const parts = new Set<PartId>();
@@ -1404,7 +1427,7 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
     if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
-    if (!layersAdmitted(reply.post, preIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    if (!layersAdmitted(reply.post, preIds, knownPicks, postFrameParts(knownParts, reply.reframe), context, imageServicesAllowed)) return false;
     const allLayerIds = new Set([...preIds, ...reply.post.map(l => l.id), ...(reply.reframe ? ['reframe', '__reframe__'] : [])]);
     if (reply.intent.length === 0 || reply.intent.some(item => !allLayerIds.has(item.layerId))) return false;
     return true;
@@ -1421,7 +1444,10 @@ export function generalImageLayerProgramReplyAllowed(
     for (const layer of reply.replacementLayers) {
       if (frozenIds.has(layer.id) || replayIds.has(layer.id)) return false;
     }
-    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    const repairProgram = context.currentProgram;
+    const repairParts = repairProgram.post.some(layer => layer.id === reply.targetLayerId)
+      ? postFrameParts(knownParts, repairProgram.reframe) : knownParts;
+    if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
     return true;
   }
@@ -1444,7 +1470,7 @@ export function generalImageLayerProgramReplyAllowed(
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
-    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
+    if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed)) return false;
     const allIds = new Set([...keptPostIds, ...upsertPostIds, ...(effectiveReframe ? ['reframe', '__reframe__'] : [])]);
     if (allIds.size === 0 || reply.intent.some(item => !allIds.has(item.layerId))) return false;
     // Near-match startingProgram diffs must declare the current request's own intents rather than inheriting blank or stale ones.
@@ -1720,6 +1746,13 @@ function buildReframeSchema(scene: LayerProgramWireScene): Record<string, unknow
       marginPixels: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION }] },
       subject: { anyOf: [{ type: 'null' }, MATTE_EXPR_SCHEMA] },
       padding: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'auto'] }] },
+      expand: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['left', 'top', 'right', 'bottom'],
+        properties: Object.fromEntries(['left', 'top', 'right', 'bottom'].map(side =>
+          [side, { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION }])),
+      },
     },
   });
   variants.push({

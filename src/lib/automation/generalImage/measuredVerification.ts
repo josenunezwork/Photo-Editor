@@ -183,7 +183,14 @@ export function deriveReframeChecks(
     description: 'The reframed output matches the requested pixel dimensions.',
   });
 
-  if (reframe.kind === 'frame') {
+  if (reframe.kind === 'frame' && reframe.expand) {
+    push({
+      primitive: 'composition',
+      kind: 'intent-met',
+      deterministic: false,
+      description: 'The requested sides extend the scene naturally and the original photo stays in place.',
+    });
+  } else if (reframe.kind === 'frame') {
     push({
       primitive: 'composition',
       kind: 'margins',
@@ -1025,7 +1032,7 @@ export function evaluateProgramMeasuredChecks(
       }
     }
 
-    if (reframe.kind === 'frame') {
+    if (reframe.kind === 'frame' && !reframe.expand) {
       const framed = postBefore ?? after;
       const marginCheckId = `${REFRAME_LAYER_ID}:margins`;
       let marginFailed = false;
