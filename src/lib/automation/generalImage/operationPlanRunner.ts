@@ -30,6 +30,7 @@ export interface GeneralImageMaskedPatchStep {
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
   readonly frameExteriorOnly?: true;
+  readonly nativeProtection?: (roi: PixelRect, size: Size) => Uint8Array | null;
 }
 
 export interface GeneralImageRetainedMaskedAdjustment {
@@ -96,18 +97,64 @@ export function resampleRetainedMask(
   return out;
 }
 
+/** Map left, photo and right segments independently so rounding never crosses the join. */
+function expansionAxis(
+  fromLength: number, fromStart: number, fromPhoto: number,
+  toLength: number, toStart: number, toPhoto: number,
+): (edge: number) => number {
+  const fromEnd = fromStart + fromPhoto, toEnd = toStart + toPhoto;
+  return edge => {
+    if (edge < fromStart) return edge * toStart / fromStart;
+    if (edge <= fromEnd) return toStart + (edge - fromStart) * toPhoto / fromPhoto;
+    return toEnd + (edge - fromEnd) * (toLength - toEnd) / (fromLength - fromEnd);
+  };
+}
+
+function expansionPatchMapping(current: Size, frame: GeneralImageRetainedFrame) {
+  const expand = frame.nativeExpansion!;
+  const preview = frame.transform;
+  const left = preview.output.width / 2 - preview.centerX;
+  const top = preview.output.height / 2 - preview.centerY;
+  const nativeWidth = current.width - expand.left - expand.right;
+  const nativeHeight = current.height - expand.top - expand.bottom;
+  return {
+    left, top, right: left + preview.source.width, bottom: top + preview.source.height,
+    toNativeX: expansionAxis(preview.output.width, left, preview.source.width, current.width, expand.left, nativeWidth),
+    toNativeY: expansionAxis(preview.output.height, top, preview.source.height, current.height, expand.top, nativeHeight),
+    toPreviewX: expansionAxis(current.width, expand.left, nativeWidth, preview.output.width, left, preview.source.width),
+    toPreviewY: expansionAxis(current.height, expand.top, nativeHeight, preview.output.height, top, preview.source.height),
+  };
+}
+
+/** Clamp colour taps at the seam so generated pixels do not resample the unedited context in the crop. */
+function expansionPatchSample(edge: number, low: number, high: number, start: number, length: number, samples: number) {
+  const scale = samples / length;
+  const first = edge < low ? 0 : Math.max(0, Math.floor(((edge < high ? low : high) - start) * scale));
+  const last = edge >= high ? samples - 1 : Math.min(samples - 1, Math.ceil(((edge < low ? low : high) - start) * scale) - 1);
+  return { center: (edge - start) * scale - 0.5, first: Math.min(first, last), last };
+}
+
 /**
  * Composites a retained masked patch step onto `current` at native resolution using linear-light
  * clamped Catmull-Rom resampling and detail transfer. Pixels outside the matte stay byte-exact.
  */
 export function applyRetainedMaskedPatch(
-  current: RgbaImage, step: GeneralImageMaskedPatchStep, permission?: Uint8Array, tileEdge = false,
+  current: RgbaImage, step: GeneralImageMaskedPatchStep, permission?: Uint8Array, tileEdge = false, expansion?: GeneralImageRetainedFrame,
 ): RgbaImage {
   const workingRoi: PixelRect = step.roi ?? { x: 0, y: 0, width: step.sourceSize.width, height: step.sourceSize.height };
   const sameGrid = sameFrameSize(current, step.sourceSize);
+  const mapping = expansion?.nativeExpansion && !sameGrid ? expansionPatchMapping(current, expansion) : null;
   let nativeRoi: PixelRect;
   if (sameGrid) {
     nativeRoi = workingRoi;
+  } else if (mapping) {
+    const x = Math.floor(mapping.toNativeX(workingRoi.x));
+    const y = Math.floor(mapping.toNativeY(workingRoi.y));
+    nativeRoi = {
+      x, y,
+      width: Math.ceil(mapping.toNativeX(workingRoi.x + workingRoi.width)) - x,
+      height: Math.ceil(mapping.toNativeY(workingRoi.y + workingRoi.height)) - y,
+    };
   } else {
     const x0 = Math.max(0, Math.floor((workingRoi.x * current.width) / step.sourceSize.width));
     const y0 = Math.max(0, Math.floor((workingRoi.y * current.height) / step.sourceSize.height));
@@ -128,10 +175,12 @@ export function applyRetainedMaskedPatch(
     const out = new Uint8Array(nativeRoi.width * nativeRoi.height);
     const xs = new Int32Array(nativeRoi.width);
     for (let x = 0; x < xs.length; x += 1) {
-      xs[x] = Math.floor((nativeRoi.x + x + 0.5) * step.sourceSize.width / current.width) - workingRoi.x;
+      const center = nativeRoi.x + x + 0.5;
+      xs[x] = Math.floor(mapping ? mapping.toPreviewX(center) : center * step.sourceSize.width / current.width) - workingRoi.x;
     }
     for (let y = 0; y < nativeRoi.height; y += 1) {
-      const sy = Math.floor((nativeRoi.y + y + 0.5) * step.sourceSize.height / current.height) - workingRoi.y;
+      const center = nativeRoi.y + y + 0.5;
+      const sy = Math.floor(mapping ? mapping.toPreviewY(center) : center * step.sourceSize.height / current.height) - workingRoi.y;
       if (sy < 0 || sy >= workingRoi.height) continue;
       for (let x = 0; x < xs.length; x += 1) {
         const sx = xs[x]!;
@@ -202,6 +251,11 @@ export function applyRetainedMaskedPatch(
       }
     }
   }
+  if (!sameGrid && step.nativeProtection) {
+    const cover = step.nativeProtection(nativeRoi, current);
+    if (!cover || cover.length !== nativeRoi.width * nativeRoi.height) return current;
+    nativeAlpha = Uint8Array.from(cover, (value, index) => value ? 0 : nativeAlpha?.[index] ?? 255);
+  }
   const nativeBand = workingBand ? project(workingBand) : null;
   const patch = replay?.kind === 'background' && nativeAlpha
     ? renderBackgroundLayerSource(replay.source, { ...nativeRoi, roi: nativeRoi, data: sliceDestinationRoi(current, nativeRoi) }, nativeAlpha)
@@ -214,6 +268,12 @@ export function applyRetainedMaskedPatch(
     patch,
     workingSource: step.workingSource ?? null,
     detail: step.detail,
+    ...(mapping ? { patchCoordinates: {
+      x: (x: number) => expansionPatchSample(mapping.toPreviewX(nativeRoi.x + x + 0.5),
+        mapping.left, mapping.right, workingRoi.x, workingRoi.width, patch.width),
+      y: (y: number) => expansionPatchSample(mapping.toPreviewY(nativeRoi.y + y + 0.5),
+        mapping.top, mapping.bottom, workingRoi.y, workingRoi.height, patch.height),
+    } } : {}),
     inwardFeatherPx: sameGrid && step.nativeReplay?.kind === 'silhouette' ? 0 : step.featherPx,
   }).raster;
   if (openEdge && fitAlpha && nativeAlpha && nativeBand) {
@@ -258,16 +318,19 @@ export function renderRetainedOperationRaster(source: RgbaImage, raster: General
   let current = source;
   if (raster.programSteps) {
     let exterior: Uint8Array | undefined;
+    let expansion: GeneralImageRetainedFrame | undefined;
     const hasExteriorPatch = raster.programSteps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
     for (const step of raster.programSteps) {
       if (step.kind === 'frame') {
         const output = step.frame.requestedSize ?? step.frame.transform.output;
         if (hasExteriorPatch && step.frame.nativeExpansion) {
+          expansion = step.frame;
           exterior = generalImageFrameExtensionMask(retainedExpansionTransform(step.frame, current, output), output);
         }
         current = renderRetainedOperationFrame(current, output, step.frame);
       } else if (step.kind === 'masked-patch') {
-        current = applyRetainedMaskedPatch(current, step.patch, step.patch.frameExteriorOnly ? exterior : undefined);
+        current = applyRetainedMaskedPatch(current, step.patch, step.patch.frameExteriorOnly ? exterior : undefined,
+          false, step.patch.frameExteriorOnly ? expansion : undefined);
       } else {
         current = applyNativeRetainedAdjustment(current, step.adjustment, nativeRetainedAdjustmentMask(step.adjustment, current));
       }

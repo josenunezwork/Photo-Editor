@@ -49,6 +49,8 @@ export function prepareFramedImageEdit(
   mask: GeneralImageAsset,
   frame: GeneralImageFramedServiceInput,
 ): { source: GeneralImageAsset; mask: GeneralImageAsset } | null {
+  // Providers restore transparent input pixels after generation, so an empty strip cannot retain the result.
+  if (frame.expandsCanvas && frame.padding === null) return null;
   const sourceBytes = decodeGeneralImagePixels(source);
   const maskBytes = decodeGeneralImagePixels(mask);
   const permission = frame.permission && decodeGeneralImagePixels(frame.permission);

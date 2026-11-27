@@ -34,6 +34,7 @@ import {
   partitionProgramAroundLayer,
   recordLayerProgramAttempt,
   spliceLayerProgramRepair,
+  triedRungsForLayer,
   tryParametricFollowupDiff,
   type CompetitionAlternative,
 } from '@/lib/automation/generalImage/layerProgramRepair';
@@ -184,7 +185,7 @@ export interface LayerProgramFlowInput {
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
-  readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn) => void;
+  readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn, requireProtection: boolean) => void;
   readonly personMask?: Uint8Array | null;
   /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
   readonly resolvePersonMask?: () => Uint8Array | null;
@@ -439,6 +440,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     userPermissionMask,
     postUserPermissionMask: postPermission,
     requestedOutputSize: postFrame?.requestedSize ?? null,
+    nativeSourceSize: atlas.nativeSize,
     resolveProductReview: (layer, before, matte, post) =>
       resolveProductReviewRegion(layer, post ? postAtlas ?? atlas : atlas, before, matte, program.intent, input.goal),
     personMask,
@@ -553,6 +555,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     onDraftArrived,
     onVerdict,
   } = input;
+  const goal = input.goal ?? '';
+  const removesContent = /\b(?:remov(?:e|ing)|eras(?:e|ing)|delet(?:e|ing))\b/iu.test(goal);
+  const namesSomethingToKeep = /\b(?:keep(?:ing)?|leav(?:e|ing))\s+(?!(?:the rest|everything else|all other pixels)\b)[^.!?]{1,120}\b(?:unchanged|untouched|intact)\b/iu.test(goal)
+    || /\bpreserv(?:e|ing)\s+(?:the|a|an|its|their)\s+[^.!?]{1,120}\b/iu.test(goal);
+  const requireGenerativeProtection = removesContent && namesSomethingToKeep;
   const baseResolveMatte = input.resolveMatte ?? defaultResolveMatte;
   const resolveMatte = adaptResolveMatteForRunner(baseResolveMatte);
   const runSource = input.runSource ?? defaultRunSource;
@@ -814,6 +821,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let bestExecution: LayerProgramExecutionResult | null = null;
   let bestProgram: LayerProgram = program;
   let bestVerdict: Verdict | null = null;
+  const retainingAdvisoryDraft = () => bestVerdict?.state === 'look'
+    && bestVerdict.doubts.some(doubt => doubt.from === 'review' && !doubt.gating && doubt.repairable);
   const retainDraft = (reason: string): LayerProgramFlowOutcome | null => bestExecution && bestVerdict
     ? Object.freeze({
         status: 'cannot-meet',
@@ -1077,7 +1086,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         });
       }
 
-      input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte);
+      input.checkGenerativeScope?.(activeProgram, atlas, resolveMatte, requireGenerativeProtection);
 
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.
@@ -1346,6 +1355,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           nativeSource,
           resolveMatte,
           runSource,
+          requireGenerativeProtection,
           userPermissionMask,
           retainedReframe: input.retainedReframe,
           onPartialPreview,
@@ -1585,6 +1595,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 } : undefined,
               );
             } catch (error) {
+              if (!isLive()) return checkLive(program)!;
+              if (retainingAdvisoryDraft()) {
+                const retained = retainDraft(error instanceof Error ? error.message : 'The repaired draft could not be reviewed.');
+                if (retained) return retained;
+              }
               if (!questions.length || !(error instanceof GeneralImageModelTurnError)) throw error;
               reviewVerdict = { state: 'partial', doubts: [] };
             }
@@ -1630,6 +1645,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
         verdict = withProductReviewConcerns(verdict, measured.productFacts);
         if (!measured.fastFailed && grounding.doubts.length && (grounding.skippedLayerIds.length || queryGrounding.skipReframe)) {
+          const retained = retainingAdvisoryDraft() ? retainDraft(grounding.doubts[0]!.note) : null;
+          if (retained) return retained;
           return {
             status: 'cannot-meet', program: activeProgram, execution,
             verdict: { state: 'partial', doubts: verdict.doubts },
@@ -1638,7 +1655,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           };
         }
 
-        if (!measured.fastFailed) {
+        if (!measured.fastFailed && (!retainingAdvisoryDraft() || verdict.state === 'clean')) {
           bestExecution = execution;
           bestProgram = activeProgram;
           bestVerdict = verdict;
@@ -1653,6 +1670,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               || activeProgram.pre.some(layer => layer.id === d.layerId)
               || activeProgram.post.some(layer => layer.id === d.layerId)))
           ?? null;
+        if (verdict.state === 'look' && repairDoubt === null && retainingAdvisoryDraft() && bestExecution !== execution) {
+          const retained = retainDraft(verdict.doubts[0]?.note ?? 'The repair could not be confirmed.');
+          if (retained) return retained;
+        }
         if (verdict.state === 'clean' || (verdict.state === 'look' && repairDoubt === null)) {
           if (activeOpenMemoryCandidate) {
             activeOpenMemoryCandidate = false;
@@ -1807,7 +1828,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
     // `repair-layer` or `generative-source`: one stateless layer-scoped repair call.
     const partition = partitionProgramAroundLayer(program, step.layerId);
-    const triedRungs = program.attempts.filter(a => a.layerId === step.layerId).map(a => a.rung);
+    const triedRungs = [...triedRungsForLayer(program, step.layerId)];
     const repairCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'repair',
       scene,

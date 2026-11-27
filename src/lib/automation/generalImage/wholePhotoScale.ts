@@ -133,7 +133,7 @@ export function wholePhotoDimensionsAreAdmissible(width: number, height: number)
     && Number.isSafeInteger(width * height);
 }
 
-function openaiEditAdmissible(width: number, height: number, maxPixels: number): boolean {
+export function openaiEditAdmissible(width: number, height: number, maxPixels: number = GENERAL_IMAGE_LIMITS.maxPixels): boolean {
   if (
     width < 1
     || height < 1

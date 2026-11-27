@@ -65,6 +65,7 @@ export function buildLayerProgramOperationRaster(
         value === 0 || exterior[(patch.roi.y + Math.floor(index / patch.roi.width)) * patch.sourceSize.width
           + patch.roi.x + index % patch.roi.width] === 255) ? { frameExteriorOnly: true as const } : {}),
       ...(patch.nativeReplay ? { nativeReplay: copyLayerEdgeReplay(patch.nativeReplay) } : {}),
+      ...(patch.nativeProtection ? { nativeProtection: patch.nativeProtection } : {}),
     }),
   })]));
   const adjusted = new Map(execution.retainedAdjustments.map(adj => [adj.layerId, Object.freeze({
@@ -265,7 +266,7 @@ export function renderLayerProgramPublication(
     } else {
       const before = current;
       current = applyRetainedMaskedPatch(current, step.patch,
-        step.patch.frameExteriorOnly ? exterior : activePermission);
+        step.patch.frameExteriorOnly ? exterior : activePermission, false, step.patch.frameExteriorOnly ? frame : undefined);
       if (!hasAdjustment) base = current;
       else if (postReframe) layers.push(...patchLayers(before, current));
       else layers.push(...patchLayers(frameRaster(before), frameRaster(current)));

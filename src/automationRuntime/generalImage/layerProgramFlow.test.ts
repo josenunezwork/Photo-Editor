@@ -901,6 +901,71 @@ describe('runLayerProgramFlow', () => {
     },
   );
 
+  it('does not pay to remove a sticker behind a chair using an unprotected loose selection', async () => {
+    const source = makeSolidRaster(64, 64, 235, 235, 235);
+    const selection = makeBoxMask(64, 64, 15, 10, 50, 40);
+    const whole = new Uint8Array(64 * 64).fill(255);
+    const atlas = makeAtlas(64, 64, { 'whole-photo': whole }, {});
+    const scene: LayerProgramWireScene = { ...baseScene, hasUserMask: true, parts: [
+      ...baseScene.parts, { id: 'whole-photo', kind: 'custom', label: 'Whole photo',
+        box: { left: 0, top: 0, right: 10_000, bottom: 10_000 }, reliable: true },
+    ] };
+    const paid = vi.fn<RunSourceFn>((_source, crop, alpha, ring) => runSource({ fill: [200, 160, 120] }, crop, alpha, ring));
+    await runLayerProgramFlow({
+      programId: 'no-loose-removal', sourceSha256: 'a'.repeat(64), workingSource: source,
+      goal: 'Remove the sticker behind the chair, keeping the chair unchanged.',
+      scene, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      userPermissionMask: { alpha: selection, size: source },
+      resolveMatte, runSource: paid, groundQuery: okGroundQuery, review: async () => ({ state: 'clean', doubts: [] }),
+      propose: async context => context.mode === 'plan' ? {
+        kind: 'layer-program-plan', reframe: null, post: [], queries: [],
+        intent: [{ id: 'remove', layerId: 'patch', say: 'Remove the sticker.' }], summary: 'Remove the sticker.',
+        pre: [{ id: 'patch', kind: 'patch', where: { part: 'whole-photo' },
+          source: { generative: { prompt: 'Remove the sticker behind the chair.', refs: [] } }, detail: 'none' }],
+      } : { kind: 'layer-program-cannot-meet', layerId: 'patch', reason: 'No safe repair.', deliverBestDraft: false, summary: 'No repair.' },
+    });
+    expect(paid).not.toHaveBeenCalled();
+  });
+
+  it.each(['gating review', 'missing query', 'review error'] as const)('retains the complete advisory draft after repair by %s', async failure => {
+    const source = makeSolidRaster(64, 64, 245, 245, 245);
+    const mark = makeBoxMask(64, 64, 46, 46, 60, 60);
+    const other = makeBoxMask(64, 64, 8, 8, 30, 40);
+    const atlas = makeAtlas(64, 64, {}, { 1: other, 2: mark });
+    const first = { id: 'remove', kind: 'patch', where: { pick: 2 }, source: { fill: [210, 210, 210] }, detail: 'none' } as const;
+    const program: LayerProgram = {
+      programId: 'retain-advisory', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [],
+      intent: [{ id: 'remove', layerId: first.id, say: 'Remove the mark.' }, { id: 'tone', layerId: 'tone', say: 'Darken the other part.' }],
+      pre: [first, { id: 'tone', kind: 'adjust', where: { pick: 1 }, node: { type: 'exposure', params: { exposure: -0.5 } } }],
+      reframe: null, post: [],
+    };
+    const doubt: Doubt = { layerId: first.id, primitive: 'surface', about: 'what', box: null,
+      from: 'review', gating: false, repairable: true, note: 'The fill has a faint texture mismatch.' };
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program, workingSource: source,
+      scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      resolveMatte, runSource, groundQuery: async entry => ({ kind: 'missing', id: entry.id, query: entry.query, noun: 'sticker', reason: 'Sticker was not found.' }),
+      nextRepair: (_p, finding) => finding.layerId === first.id
+        ? { kind: 'model-prompt', layerId: first.id, mode: 'repair-layer', rung: 'model:repair-layer', doubt: finding }
+        : { kind: 'cannot-meet', layerId: finding.layerId, reason: 'No safe repair.', doubt: finding },
+      propose: async () => ({
+        kind: 'layer-program-repair', targetLayerId: first.id, reframe: null, summary: 'Restore texture.',
+        queries: failure === 'missing query' ? [{ id: 'missing', query: { kind: 'find', noun: 'sticker', count: 'one' } }] : [],
+        replacementLayers: [{ ...first, id: 'retry', where: failure === 'missing query' ? { part: 'missing' } : first.where,
+          source: { fill: [100, 100, 100] } }],
+      }),
+      review: async ({ after }) => {
+        if (after.data[(50 * 64 + 50) * 4] === 210) return { state: 'look', doubts: [doubt] };
+        if (failure === 'review error') throw new ModelAdmissionError('Review returned an invalid receipt.', 'invalid-receipt');
+        return { state: 'partial', doubts: [{ ...doubt, layerId: 'retry', gating: true, note: 'The repair left a blotch.' }] };
+      },
+    });
+    expect(outcome).toMatchObject({ status: 'cannot-meet', repairRetained: true, verdict: { state: 'look' } });
+    if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(210);
+  });
+
   it('keeps uncalibrated non-generative review findings advisory (look) with 0 auto repairs, then runs repair when person chooses it', async () => {
     const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });

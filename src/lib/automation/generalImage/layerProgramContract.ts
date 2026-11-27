@@ -775,13 +775,16 @@ function parseAttempts(value: unknown): readonly Attempt[] | null {
   for (const item of arr) {
     const v = readExactDataRecord(item, {
       required: ['attemptId', 'layerId', 'rung', 'sourceKind', 'outcome'],
-      optional: ['reason', 'costMicros', 'inputDigest'],
+      optional: ['reason', 'costMicros', 'inputDigest', 'replacementLayerIds'],
     });
     if (!v || !safeId(v.attemptId) || !safeId(v.layerId) || !nonEmptyText(v.rung, 120) || !nonEmptyText(v.sourceKind, 80)
       || typeof v.outcome !== 'string' || !ATTEMPT_OUTCOMES.includes(v.outcome as AttemptOutcome)) return null;
     if (v.reason !== undefined && !nonEmptyText(v.reason, LIMIT.maxReasonChars)) return null;
     if (v.costMicros !== undefined && !safeInt(v.costMicros, 0, 100_000_000)) return null;
     if (v.inputDigest !== undefined && (typeof v.inputDigest !== 'string' || !SHA256_RE.test(v.inputDigest))) return null;
+    const replacements = v.replacementLayerIds === undefined ? undefined : readDenseDataArray(v.replacementLayerIds, LIMIT.maxReplacementLayers);
+    if (replacements === null || replacements && (!replacements.length || !replacements.every(safeId)
+      || new Set(replacements).size !== replacements.length || v.outcome !== 'applied')) return null;
     out.push(Object.freeze({
       attemptId: v.attemptId,
       layerId: v.layerId,
@@ -791,6 +794,7 @@ function parseAttempts(value: unknown): readonly Attempt[] | null {
       ...(typeof v.reason === 'string' ? { reason: v.reason } : {}),
       ...(typeof v.costMicros === 'number' ? { costMicros: v.costMicros } : {}),
       ...(typeof v.inputDigest === 'string' ? { inputDigest: v.inputDigest } : {}),
+      ...(replacements ? { replacementLayerIds: Object.freeze(replacements.filter(safeId)) } : {}),
     }));
   }
   return Object.freeze(out);
@@ -1314,6 +1318,11 @@ function layersAdmitted(
   return true;
 }
 
+function postFrameSourcesAdmitted(post: readonly Layer[], reframe: ReframeSpec | null): boolean {
+  return !(reframe?.kind === 'frame' && reframe.expand && reframe.padding === 'transparent'
+    && post.some(layer => layer.kind === 'patch' && 'generative' in layer.source));
+}
+
 function postFrameParts(parts: ReadonlySet<PartId>, reframe: ReframeSpec | null): ReadonlySet<PartId> {
   return reframe?.kind === 'frame' && reframe.expand ? new Set([...parts, FRAME_EXTENSION_PART]) : parts;
 }
@@ -1423,7 +1432,7 @@ export function generalImageLayerProgramReplyAllowed(
   if (reply.kind === 'layer-program-plan') {
     if (context.mode !== 'plan') return false;
     if (reply.pre.length === 0 && reply.reframe === null && reply.post.length === 0) return false;
-    if (!validateQueries(reply.queries)) return false;
+    if (!validateQueries(reply.queries) || !postFrameSourcesAdmitted(reply.post, reply.reframe)) return false;
     if (!layersAdmitted(reply.pre, new Set(), knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const preIds = new Set(reply.pre.map(l => l.id));
     if (!reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
@@ -1448,6 +1457,8 @@ export function generalImageLayerProgramReplyAllowed(
     const postTarget = repairProgram.post.find(layer => layer.id === reply.targetLayerId);
     if (postTarget && isFrameExtensionMatte(postTarget.where)
       && (reply.reframe !== null || reply.replacementLayers.some(layer => !isFrameExtensionMatte(layer.where)))) return false;
+    const post = repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
+    if (!postFrameSourcesAdmitted(post, reply.reframe ?? repairProgram.reframe)) return false;
     const repairParts = postTarget ? postFrameParts(knownParts, repairProgram.reframe) : knownParts;
     if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
@@ -1470,6 +1481,8 @@ export function generalImageLayerProgramReplyAllowed(
     if (!layersAdmitted(reply.upsertPre, keptPreIds, knownPicks, knownParts, context, imageServicesAllowed)) return false;
     const allPreIds = new Set([...keptPreIds, ...upsertPreIds]);
     const effectiveReframe = reply.keepReframe ? baseProgram.reframe : reply.reframe;
+    const effectivePost = [...existingPost.filter(layer => !upsertPostIds.has(layer.id)), ...reply.upsertPost];
+    if (!postFrameSourcesAdmitted(effectivePost, effectiveReframe)) return false;
     if (!reframeAdmitted(effectiveReframe, knownPicks, knownParts, context.scene)) return false;
     const keptPostIds = new Set([...allPreIds, ...existingPost.filter(l => !upsertPostIds.has(l.id)).map(l => l.id)]);
     if (!layersAdmitted(reply.upsertPost, keptPostIds, knownPicks, postFrameParts(knownParts, effectiveReframe), context, imageServicesAllowed)) return false;

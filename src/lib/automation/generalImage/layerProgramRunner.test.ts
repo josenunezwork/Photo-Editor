@@ -138,6 +138,88 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     expect(Math.min(...Object.values(observedMargins!))).toBe(expected);
   });
 
+  it.each([
+    [4000, 3000, 1930, 1448, 305],
+    [4000, 3000, 1930, 1448, 30],
+    [3000, 4000, 1448, 1930, 300],
+  ])('preserves the photo and joins the right extension on %i × %i (%i × %i working, %i px added)', async (
+    width, height, workingWidth, workingHeight, right,
+  ) => {
+    const native = makePhoto(width, height);
+    const working = makePhoto(workingWidth, workingHeight);
+    const atlas = { ...makeTestAtlas(working, {}), nativeSize: { width, height } };
+    const program: LayerProgram = {
+      programId: 'extension', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [], pre: [],
+      reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto',
+        expand: { left: 0, top: 0, right, bottom: 0 } },
+      post: [{ id: 'exterior', kind: 'patch', where: { part: 'frame-extension' }, source: { fill: [40, 80, 120] }, detail: 'none' }],
+    };
+    const execution = await executeLayerProgram({
+      program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
+      resolveMatte: adaptResolveMatteForRunner(), runSource,
+    });
+    const preview = execution.raster;
+    const operation = buildLayerProgramOperationRaster(execution);
+    const published = renderLayerProgramPublication(native, operation.programSteps!);
+    expect(preview.height).toBe(workingHeight);
+    expect(preview.height).toBeLessThanOrEqual(2160);
+    const patch = execution.retainedPatches[0]!;
+    expect(patch.roi).toMatchObject({ y: 0, height: workingHeight });
+    expect(patch.roi.x + patch.alpha.findIndex(Boolean)).toBe(workingWidth);
+    expect(patch.alpha.filter(Boolean).length).toBe((preview.width - workingWidth) * workingHeight);
+    expect(published.after).toMatchObject({ width: width + right, height });
+    for (const [photo, framed] of [[working, preview], [native, published.after]] as const) {
+      let exact = true;
+      const firstExtensionPixels = new Set<number>();
+      for (let y = 0; y < photo.height; y++) {
+        const start = y * framed.width * 4;
+        const seam = start + photo.width * 4;
+        const originalRow = photo.data.subarray(y * photo.width * 4, (y + 1) * photo.width * 4);
+        exact &&= framed.data.subarray(start, seam).every((value, i) => value === originalRow[i]);
+        firstExtensionPixels.add(new DataView(framed.data.buffer, seam, 4).getUint32(0));
+      }
+      expect(exact).toBe(true);
+      expect(firstExtensionPixels).toEqual(new Set([0x285078ff]));
+    }
+  });
+
+  it('keeps a grounded subject byte-exact when paid floor repair overlaps its soft edge', async () => {
+    const source = makePhoto(80, 60);
+    const subjectBox = { x: 30, y: 15, width: 20, height: 26 };
+    const floorBox = { x: 8, y: 30, width: 62, height: 24 };
+    const testAtlas = makeTestAtlas(source, { product: subjectBox, floor: floorBox });
+    const atlas = { ...testAtlas, getMask: (ref: PartRef) => {
+      const mask = testAtlas.getMask(ref, 'working');
+      if (mask && 'part' in ref && ref.part === 'product') {
+        for (let y = 15; y < 41; y++) mask[y * source.width + 30] = 128;
+      }
+      return mask;
+    } };
+    const grounding = { id: 'ground', kind: 'patch', where: { part: 'product' },
+      source: { op: 'ground-composite', params: {} }, detail: 'none' } as const;
+    const repair = { id: 'shadow', kind: 'patch', where: { part: 'floor' },
+      source: { generative: { prompt: 'Add a floor shadow.', refs: [] } }, detail: 'none' } as const;
+    const program: LayerProgram = {
+      programId: 'composite', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], attempts: [], queries: [], pre: [grounding], reframe: null, post: [],
+    };
+    const producer: RunSourceFn = (source, crop, alpha, ring) =>
+      runSource({ fill: 'generative' in source ? [200, 11, 20] : [10, 170, 20] }, crop, alpha, ring);
+    const execute = (pre: LayerProgram['pre']) => executeLayerProgram({
+      program: { ...program, pre }, atlas, cache: createLayerRenderCache(), target: 'preview',
+      workingSource: source, resolveMatte: resolveTestMatte, runSource: producer,
+    });
+    const grounded = await execute([grounding]);
+    const repaired = await execute([grounding, repair]);
+    for (let y = 30; y < 41; y++) {
+      const start = (y * source.width + 30) * 4;
+      expect(repaired.raster.data.slice(start, start + 80)).toEqual(grounded.raster.data.slice(start, start + 80));
+    }
+    const floor = (42 * source.width + 24) * 4;
+    expect(repaired.raster.data.slice(floor, floor + 4)).toEqual(new Uint8Array([200, 11, 20, 255]));
+  });
+
   it('retains extension pixels alongside a separate approved source edit on Keep', async () => {
     const source = makePhoto(64, 48);
     const mark = { x: 10, y: 10, width: 10, height: 8 };

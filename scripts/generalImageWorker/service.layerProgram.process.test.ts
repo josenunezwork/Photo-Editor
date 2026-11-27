@@ -171,7 +171,7 @@ function connect(baseUrl: string) {
 }
 
 describe('worker HTTP LayerProgram contract', () => {
-  it.each(['four expansions', 'local admission', 'cannot build', 'render fails', 'Stop', 'deadline', 'delivery veto'] as const)(
+  it.each(['four expansions', 'local admission', 'cannot build', 'render fails', 'Stop', 'deadline', 'delivery veto', 'worse advisory repair', 'advisory review error'] as const)(
     'delivers the checked draft when the repair ends with %s', async ending => {
       const size = { width: 64, height: 64 };
       const box = { left: 625, top: 1875, right: 1250, bottom: 3125 };
@@ -186,6 +186,7 @@ describe('worker HTTP LayerProgram contract', () => {
       };
       let reviewLayerId = layerId;
       let reviewCount = 0;
+      const advisory = ending === 'worse advisory repair' || ending === 'advisory review error';
       const received: GeneralImageModelRequest[] = [];
       const { baseUrl } = await startService(async (request, signal) => {
         received.push(request);
@@ -200,7 +201,7 @@ describe('worker HTTP LayerProgram contract', () => {
         if (ending === 'deadline' && !signal.aborted) {
           await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
         }
-        return generalImageTestTurn(request, ending === 'render fails' || ending === 'delivery veto'
+        return generalImageTestTurn(request, ending === 'render fails' || ending === 'delivery veto' || advisory
           ? { kind: 'layer-program-repair', targetLayerId: layerId, queries: [],
               replacementLayers: [{ ...layer, source: { fill: [40, 120, 90] } }], reframe: null, summary: 'Try a different fill.' }
           : { kind: 'layer-program-cannot-meet', layerId: context.repair!.targetLayerId,
@@ -255,9 +256,15 @@ describe('worker HTTP LayerProgram contract', () => {
             return { ...crop, data };
           },
           review: async () => {
-            if (ending === 'delivery veto' && reviewCount++ > 0) return { state: 'clean', doubts: [] };
+            if ((ending === 'delivery veto' || advisory) && reviewCount++ > 0) {
+              if (ending === 'advisory review error') throw new Error('The second review is unavailable.');
+              if (ending === 'worse advisory repair') return { state: 'partial', doubts: [{ layerId, primitive: 'surface', about: 'what',
+                box, from: 'review', gating: true, note: 'The repair introduced a blotch.' }] };
+              return { state: 'clean', doubts: [] };
+            }
             return { state: 'look', doubts: [{ layerId: reviewLayerId, primitive: 'protected-detail', about: 'where',
-              box, from: 'review', gating: true, note: 'The edge still needs attention.' }] };
+              box, from: 'review', gating: !advisory, ...(advisory ? { repairable: true as const } : {}),
+              note: 'The edge still needs attention.' }] };
           },
           nextRepair: (program, doubt) => {
             if (ending === 'four expansions') {
@@ -266,6 +273,7 @@ describe('worker HTTP LayerProgram contract', () => {
               if (step.kind === 'host-step' && step.action === 'touch-up-over') reviewLayerId = `${target}_over_${program.attempts.length + 1}`;
               return step;
             }
+            if (advisory && doubt.gating) return { kind: 'cannot-meet', layerId, reason: 'The repair did not improve the edge.', doubt };
             if (ending === 'cannot build') return { kind: 'host-step', layerId: 'missing', rung: 'host:test', action: 'adjust-matte', patch: {} };
             return { kind: 'model-prompt', mode: 'repair-layer', rung: 'model:repair-layer', layerId, doubt };
           },
@@ -279,6 +287,11 @@ describe('worker HTTP LayerProgram contract', () => {
           : ending === 'deadline' ? 'The task time limit was reached; the latest draft is ready to keep.' : GENERAL_IMAGE_LAYER_PROGRAM_COPY.repairDraftRetained);
         expect(snap.layerProgramVerdict).toMatchObject({ state: 'look', doubts: [{ note: 'The edge still needs attention.' }] });
         expect(snap.delivery).toMatchObject({ candidateId: snap.selectedCandidateId, gate: { pass: true } });
+        if (advisory) {
+          expect(snap.candidates).toHaveLength(2);
+          expect(snap.selectedCandidateId).toBe(snap.candidates[0]!.id);
+          expect(snap.delivery?.candidateId).toBe(snap.candidates[0]!.id);
+        }
         if (ending === 'four expansions') {
           const repair = received.find(turn => turn.layerProgram?.mode === 'repair')!.layerProgram!.currentProgram!;
           expect(repair.attempts.filter(attempt => attempt.rung === 'host:adjust-matte:protect-ring')).toHaveLength(4);
@@ -753,14 +766,16 @@ describe('worker HTTP LayerProgram contract', () => {
       vi.unstubAllGlobals();
     }
   });
-  it('refuses a framed mask that covers the original photo without its whole-photo grant', async () => {
+  it.each([false, true])('refuses a framed dispatch before provider spend (transparent extension: %s)', async transparent => {
     const maskSize = { width: 1280, height: size.height };
     const sourcePixels = encodeGeneralImagePixels(size.width, size.height,
       new Uint8Array(size.width * size.height * 4).fill(255))!;
     const source = { ...baseRequest.assets[0]!, ...sourcePixels };
     const rgba = new Uint8Array(maskSize.width * maskSize.height * 4);
     for (let y = 0; y < size.height; y += 1) {
-      rgba.fill(255, y * maskSize.width * 4, (y * maskSize.width + size.width) * 4);
+      const start = y * maskSize.width + (transparent ? size.width : 0);
+      const end = y * maskSize.width + (transparent ? maskSize.width : size.width);
+      rgba.fill(255, start * 4, end * 4);
     }
     const descriptor = { provider: 'openai', model: 'gpt-image-1', executionRevision: 'fixture', maxCostMicrosPerCall: 500_000 };
     const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>();
@@ -778,7 +793,7 @@ describe('worker HTTP LayerProgram contract', () => {
       source, mask: { id: 'mask', name: 'Mask', role: 'mask', ...encodeGeneralImagePixels(maskSize.width, maskSize.height, rgba)! },
       framedInput: {
         transform: { source: size, output: maskSize, centerX: maskSize.width / 2, centerY: size.height / 2, scale: 1, rotation: 0 },
-        padding: [128, 128, 128], expandsCanvas: true, permission: null,
+        padding: transparent ? null : [128, 128, 128], expandsCanvas: true, permission: null,
       },
       maxCostMicros: descriptor.maxCostMicrosPerCall, imageService: descriptor,
     });
@@ -787,30 +802,47 @@ describe('worker HTTP LayerProgram contract', () => {
     expect(imageEdit).not.toHaveBeenCalled();
   });
 
-  it('dispatches a paid extension on the framed grid and keeps the original pixels in one undoable edit', async () => {
-    const sourceSize = { width: 64, height: 48 };
-    const outputSize = { width: 80, height: 56 };
+  it.each([
+    { width: 64, height: 48, left: 16, right: 0, bottom: 8 },
+    { width: 4000, height: 3000, left: 0, right: 305, bottom: 0 },
+    { width: 4000, height: 3000, left: 0, right: 30, bottom: 0 },
+    { width: 3000, height: 4000, left: 0, right: 300, bottom: 0 },
+  ])('dispatches a framed extension at $width × $height ($left left, $right right, $bottom below) with exact native Keep and Undo', async ({
+    width, height, left, right, bottom,
+  }) => {
+    const sourceSize = { width, height };
+    const outputSize = { width: width + left + right, height: height + bottom };
     const input = makeLargeRgba(sourceSize.width, sourceSize.height);
     const host = createLargeDocumentHost(sourceSize.width, sourceSize.height, input);
     const capture = (await host.port.capture(new AbortController().signal))!;
+    const working = { width: capture.asset.width, height: capture.asset.height };
+    const workingLeft = Math.round(left * working.width / width);
+    const previewSize = {
+      width: working.width + workingLeft + Math.round(right * working.width / width),
+      height: working.height + Math.round(bottom * working.height / height),
+    };
     const imageEdit = vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => {
       expect(request.framedInput).toBeUndefined();
-      expect(request.source).toMatchObject(outputSize);
-      expect(request.mask).toMatchObject(outputSize);
+      expect(request.source).toMatchObject(previewSize);
+      expect(request.mask).toMatchObject(previewSize);
       const pixels = decodeGeneralImagePixels(request.source)!;
       const mask = decodeGeneralImagePixels(request.mask!)!;
-      expect(pixels.slice(14 * 4, 16 * 4)).toEqual(new Uint8Array([...input.slice(0, 4), ...input.slice(0, 4)]));
-      expect(pixels.slice(13 * 4, 14 * 4)).toEqual(new Uint8Array([128, 128, 128, 255]));
-      for (let y = 0; y < outputSize.height; y += 1) {
-        for (let x = 0; x < outputSize.width; x += 1) {
-          const offset = (y * outputSize.width + x) * 4;
-          const added = x < 16 || y >= 48;
-          expect(mask[offset + 3]).toBe(added ? 255 : 0);
+      if (left) {
+        expect(pixels.slice(14 * 4, 16 * 4)).toEqual(new Uint8Array([...input.slice(0, 4), ...input.slice(0, 4)]));
+        expect(pixels.slice(13 * 4, 14 * 4)).toEqual(new Uint8Array([128, 128, 128, 255]));
+      }
+      let exactMask = true;
+      for (let y = 0; y < previewSize.height; y += 1) {
+        for (let x = 0; x < previewSize.width; x += 1) {
+          const offset = (y * previewSize.width + x) * 4;
+          const added = x < workingLeft || x >= workingLeft + working.width || y >= working.height;
+          if (mask[offset + 3] !== (added ? 255 : 0)) exactMask = false;
           if (added) pixels.set([30, 80, 110, 255], offset);
         }
       }
+      expect(exactMask).toBe(true);
       return {
-        pixels: encodeGeneralImagePixels(outputSize.width, outputSize.height, pixels)!,
+        pixels: encodeGeneralImagePixels(previewSize.width, previewSize.height, pixels)!,
         summary: 'Extended the room.', measurements: {},
         chargedMicros: request.maxCostMicros, costStatus: 'upper-bound',
       };
@@ -820,7 +852,7 @@ describe('worker HTTP LayerProgram contract', () => {
       intent: [{ id: 'extension', layerId: 'outpaint', say: 'Continue the room.' }],
       queries: [], pre: [],
       reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto',
-        expand: { left: 16, top: 0, right: 0, bottom: 8 } },
+        expand: { left, top: 0, right, bottom } },
       post: [{ id: 'outpaint', kind: 'patch', where: { part: 'frame-extension' },
         source: { generative: { prompt: 'Continue the room into the extended canvas.', refs: [] } }, detail: 'none' }],
       summary: 'Continue the room.',
@@ -834,7 +866,7 @@ describe('worker HTTP LayerProgram contract', () => {
     const controller = createGeneralImageTaskController(connect(baseUrl), host.port);
     try {
       await controller.start({
-        goal: 'Extend the left edge by 16 pixels and the bottom edge by 8 pixels. Continue the room into both.',
+        goal: 'Extend the requested edges and continue the room into the added canvas.',
         assets: [capture.asset], binding: capture.binding, sourceKey: capture.sourceKey,
         nativeSourceSize: sourceSize, sharePreviews: true, maxImageCostMicros: 500_000, maxModelCostMicros: 400_000,
       });
@@ -845,12 +877,23 @@ describe('worker HTTP LayerProgram contract', () => {
       })).toBe('ready');
       expect(imageEdit).toHaveBeenCalledOnce();
       const preview = decodeGeneralImagePixels(snapshot.candidates.at(-1)!.pixels)!;
-      expect(sliceRgbaRect(preview, outputSize.width, { x: 16, y: 0, ...sourceSize })).toEqual(input);
-      expect(preview.slice(0, 4)).toEqual(new Uint8Array([30, 80, 110, 255]));
+      expect(digest(sliceRgbaRect(preview, previewSize.width, { x: workingLeft, y: 0, ...working })))
+        .toBe(digest(decodeGeneralImagePixels(capture.asset)!));
+      const previewSeam = left ? workingLeft - 1 : working.width;
+      expect(preview.slice(previewSeam * 4, (previewSeam + 1) * 4)).toEqual(new Uint8Array([30, 80, 110, 255]));
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
       expect(await controller.keep()).toMatchObject({ status: 'published' });
       expect(useEditorStore.getState().document).toMatchObject(outputSize);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      const kept = [...host.installedRasters.values()].find(raster => raster.width === outputSize.width && raster.height === outputSize.height)!;
+      expect(digest(sliceRgbaRect(kept.data, outputSize.width, { x: left, y: 0, ...sourceSize }))).toBe(digest(input));
+      const seam = left ? left - 1 : width;
+      let exactSeam = true;
+      for (let row = 0; row < height; row++) {
+        const p = (row * outputSize.width + seam) * 4;
+        if (kept.data[p] !== 30 || kept.data[p + 1] !== 80 || kept.data[p + 2] !== 110 || kept.data[p + 3] !== 255) exactSeam = false;
+      }
+      expect(exactSeam).toBe(true);
       useEditorStore.getState().undo();
       expect(useEditorStore.getState().document).toEqual(host.originalDoc);
     } finally {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Doubt, LayerProgram } from './layerProgramTypes';
+import { parseLayerProgram } from './layerProgramContract';
 import {
   COMPETITION_ALT_RUNG_PREFIX,
   applyHostRepairStep,
@@ -104,6 +105,28 @@ describe('layerProgramRepair', () => {
     expect(new Set(seenRungs).size).toBe(seenRungs.length);
   });
 
+  it('does not reopen the paid rung through fresh replacement IDs', () => {
+    const doubt: Doubt = {
+      layerId: 'l-sticker', primitive: 'surface', about: 'what', box: null,
+      from: 'review', gating: false, repairable: true, note: 'Surface texture is missing.',
+    };
+    const local = { id: 'l-sticker', kind: 'patch', where: { part: 'sticker' },
+      source: { inpaint: 'lama' }, detail: 'none' } as const;
+    const original = { ...baseProgram, pre: [local, ...baseProgram.pre.slice(1)] };
+    expect(nextRepairWithContext(original, doubt, { imageServicesAllowed: true })).toMatchObject({ rung: 'model:generative-source' });
+    const paid = spliceLayerProgramRepair(original, local.id, [{ ...local, id: 'l2',
+      source: { generative: { prompt: 'Restore surface texture.', refs: [] } } }], [], null, {
+      attemptId: 'paid', layerId: local.id, rung: 'model:generative-source', sourceKind: 'source:generative', outcome: 'applied',
+    });
+    const repaired = spliceLayerProgramRepair(paid, 'l2', [{ ...local, id: 'l3' }], [], null, {
+      attemptId: 'local', layerId: 'l2', rung: 'model:repair-layer', sourceKind: 'source:inpaint:lama', outcome: 'applied',
+    });
+    expect(nextRepairWithContext(repaired, { ...doubt, layerId: 'l3' }, { imageServicesAllowed: true }))
+      .not.toMatchObject({ rung: 'model:generative-source' });
+    expect(repaired.attempts).toHaveLength(2);
+    expect(parseLayerProgram(repaired)?.attempts).toEqual(repaired.attempts);
+  });
+
   it('freezes 1..k-1 and preserves k+1..n on spliceLayerProgramRepair', () => {
     const part = partitionProgramAroundLayer(baseProgram, 'l-tone');
     expect(part.frozenLayerIds).toEqual(['l-sticker']);
@@ -118,6 +141,7 @@ describe('layerProgramRepair', () => {
       { attemptId: 'att-splice', layerId: 'l-sticker', rung: 'model:repair-layer', sourceKind: 'source:inpaint:lama', outcome: 'applied' },
     );
     expect(spliced.pre.map(l => l.id)).toEqual(['l-sticker-v2', 'l-tone']);
+    expect(spliced.intent[0]).toEqual({ ...baseProgram.intent[0], layerId: 'l-sticker-v2' });
     expect(spliced.reframe).toEqual(baseProgram.reframe);
     expect(spliced.attempts).toHaveLength(1);
   });

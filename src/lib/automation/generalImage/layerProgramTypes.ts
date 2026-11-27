@@ -161,6 +161,7 @@ export interface Attempt {
   readonly reason?: string;
   readonly costMicros?: number;
   readonly inputDigest?: string;
+  readonly replacementLayerIds?: readonly string[];
 }
 
 /** Unified non-destructive edit program shared by Ask, the engine, follow-ups, Keep, and CLI catalogues. */

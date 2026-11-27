@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { planGeneralImageExpansion } from '@/lib/automation/generalImage/framing';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
@@ -55,6 +56,32 @@ async function fixtureResponse(form: FormData, editCarrier = false) {
 }
 
 describe('standalone OpenAI Images v1 service', () => {
+  it('admits the right extension of a 12 MP portrait through OpenAI raster preparation', async () => {
+    const working = { width: 1448, height: 1930 };
+    const oldOutput = { width: 1860, height: 2254 };
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init?.body as FormData;
+      const [, height] = String(form.get('size')).split('x').map(Number);
+      expect(height).toBeLessThanOrEqual(2160);
+      return Response.json({ error: { code: 'rate_limit_exceeded' } }, { status: 429 });
+    });
+    const check = (output: typeof working) => {
+      const bytes = new Uint8Array(output.width * output.height * 4).fill(255);
+      const alpha = new Uint8Array(bytes.length);
+      for (let y = 0; y < output.height; y++) alpha.fill(255, (y * output.width + working.width) * 4, (y + 1) * output.width * 4);
+      return setup(fetcher).imageEdit({
+        ...request, prompt: 'Continue the photographed scene on the right.',
+        source: { ...source, ...encodeGeneralImagePixels(output.width, output.height, bytes)! },
+        mask: { ...mask, ...encodeGeneralImagePixels(output.width, output.height, alpha)! },
+      }, signal);
+    };
+    await expect(check(oldOutput)).rejects.toMatchObject({ reason: 'invalid-input', dispatch: 'notSent' });
+    expect(fetcher).not.toHaveBeenCalled();
+    const planned = planGeneralImageExpansion(working, { width: 3000, height: 4000 }, { left: 0, top: 0, right: 300, bottom: 0 })!;
+    await expect(check(planned.output)).rejects.toMatchObject({ kind: 'rate', dispatch: 'sent' });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it('lets a queued worker cancellation win after raster preparation and before the POST', async () => {
     const controller = new AbortController();
     const fetcher = vi.fn<typeof fetch>(async () => Response.json({}, { status: 500 }));

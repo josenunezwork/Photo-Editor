@@ -444,8 +444,10 @@ export function createGeneralImageTaskController(
   const lastDeliverableLayerDraft = () => {
     const session = layerProgramSession;
     if (!session || session.taskId !== view.taskId) return null;
-    const candidate = [...view.candidates].reverse().find(entry => entry.hardChecks === 'passed' && session.drafts?.has(entry.pixels)
-      && deliveryGateDisposition(entry, settledGate(entry)) === 'pass');
+    const eligible = (entry: GeneralImageCandidate) => entry.hardChecks === 'passed' && session.drafts?.has(entry.pixels)
+      && deliveryGateDisposition(entry, settledGate(entry)) === 'pass';
+    const candidate = view.candidates.find(entry => entry.id === session.advisoryDraftId && eligible(entry))
+      ?? [...view.candidates].reverse().find(eligible);
     return candidate ? { candidate, session } : null;
   };
 

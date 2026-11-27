@@ -2,6 +2,8 @@ import { MAX_PROJECT_DIMENSION, MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions'
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { Size } from '@/lib/marketplace/types';
 import { generalImageByteLength } from './pixels';
+import { openaiEditAdmissible } from './wholePhotoScale';
+import type { LayerFrameExpansion } from './layerProgramTypes';
 import { GENERAL_IMAGE_LIMITS, type GeneralImagePixels, type GeneralImageSourceBinding } from './types';
 
 export const GENERAL_IMAGE_FRAME_PROGRAM_PREFIX = 'frame-photo:';
@@ -54,6 +56,46 @@ export function parseGeneralImageFrameTransform(value: unknown, native = false):
     ? Object.freeze({ source: Object.freeze(source), output: Object.freeze(output), centerX: v.centerX, centerY: v.centerY, scale: v.scale, rotation: v.rotation }) : null;
 }
 
+/** Fits the added strips within the preview budget while leaving the captured photo at unit scale. */
+export function planGeneralImageExpansion(
+  source: Size,
+  native: Size,
+  expand: LayerFrameExpansion,
+  nativeKeep = false,
+): GeneralImageFrameTransform | null {
+  const fit = (fraction: number) => {
+    const side = (pixels: number, ratio: number) => pixels === 0 ? 0 : Math.max(1, Math.round(pixels * ratio * fraction));
+    const left = side(expand.left, source.width / native.width);
+    const top = side(expand.top, source.height / native.height);
+    const output = {
+      width: source.width + left + side(expand.right, source.width / native.width),
+      height: source.height + top + side(expand.bottom, source.height / native.height),
+    };
+    return { output, centerX: output.width / 2 - left, centerY: output.height / 2 - top };
+  };
+  const needsOpenAiFit = openaiEditAdmissible(source.width, source.height);
+  const fits = ({ output }: ReturnType<typeof fit>) => needsOpenAiFit
+    ? openaiEditAdmissible(output.width, output.height)
+    : generalImageByteLength(output.width, output.height) !== null;
+  let placement = fit(1);
+  if (!nativeKeep && !fits(placement)) {
+    placement = fit(0);
+    if (!fits(placement)) return null;
+    let low = 0, high = 1;
+    for (let i = 0; i < 16; i++) {
+      const middle = (low + high) / 2;
+      const candidate = fit(middle);
+      if (fits(candidate)) {
+        placement = candidate;
+        low = middle;
+      } else high = middle;
+    }
+  }
+  return parseGeneralImageFrameTransform({
+    source: { width: source.width, height: source.height }, ...placement, scale: 1, rotation: 0,
+  }, nativeKeep);
+}
+
 export interface GeneralImageFramedServiceInput {
   readonly transform: GeneralImageFrameTransform;
   readonly padding: readonly [number, number, number] | null;
@@ -96,10 +138,17 @@ export function issueGeneralImageFrameKeep(keep: GeneralImageFrameKeep): General
 }
 
 export function verifyGeneralImageFrameKeep(keep: GeneralImageFrameKeep, binding: GeneralImageSourceBinding, source: GeneralImagePixels, pixels: GeneralImagePixels): boolean {
+  const expansion = keep.operationRaster?.programSteps?.find(step => step.kind === 'frame')?.frame.nativeExpansion;
+  const requested = keep.requestedSize;
+  const expansionPreview = expansion && requested && planGeneralImageExpansion(source, {
+    width: requested.width - expansion.left - expansion.right,
+    height: requested.height - expansion.top - expansion.bottom,
+  }, expansion);
   return issuedKeeps.has(keep) && keep.binding === binding && keep.pixels === pixels && keep.source.rgbaBase64 === source.rgbaBase64
     && sameFrameSize(source, keep.transform.source) && sameFrameSize(pixels, keep.transform.output)
-    && (!keep.requestedSize || sameFrameSize(pixels, generalImageFramePreviewSize(keep.requestedSize) ?? { width: 0, height: 0 })
-      || keep.operationRaster !== undefined && sameFrameSize(keep.transform.source, keep.transform.output))
+    && (expansion ? Boolean(expansionPreview && sameGeneralImageFrameTransform(keep.transform, expansionPreview))
+      : !requested || sameFrameSize(pixels, generalImageFramePreviewSize(requested) ?? { width: 0, height: 0 })
+        || keep.operationRaster !== undefined && sameFrameSize(keep.transform.source, keep.transform.output))
     && (!keep.subjectMask || sameFrameSize(source, keep.subjectMask));
 }
 

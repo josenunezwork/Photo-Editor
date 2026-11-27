@@ -149,10 +149,13 @@ const GLOBAL_REFUSAL_SOURCE_KINDS = new Set([
   'source:op:upscale',
 ]);
 
-function triedRungsForLayer(program: LayerProgram, layerId: string): ReadonlySet<string> {
+export function triedRungsForLayer(program: LayerProgram, layerId: string): ReadonlySet<string> {
   const tried = new Set<string>();
-  for (const attempt of program.attempts) {
-    if (attempt.layerId === layerId) {
+  const lineage = new Set([layerId]);
+  for (let index = program.attempts.length - 1; index >= 0; index--) {
+    const attempt = program.attempts[index]!;
+    if (attempt.replacementLayerIds?.some(id => lineage.has(id))) lineage.add(attempt.layerId);
+    if (lineage.has(attempt.layerId)) {
       tried.add(attempt.rung);
       if (attempt.outcome === 'refused') tried.add(attempt.sourceKind);
     }
@@ -809,35 +812,26 @@ export function spliceLayerProgramRepair(
     });
   }
 
-  const preIdx = program.pre.findIndex(l => l.id === targetLayerId);
-  if (preIdx >= 0) {
-    const nextPre = Object.freeze([
-      ...program.pre.slice(0, preIdx),
-      ...replacementLayers,
-      ...program.pre.slice(preIdx + 1),
-    ]);
+  const preIndex = program.pre.findIndex(layer => layer.id === targetLayerId);
+  const section = preIndex >= 0 ? 'pre' : 'post';
+  const prior = program[section];
+  const index = preIndex >= 0 ? preIndex : prior.findIndex(layer => layer.id === targetLayerId);
+  if (index >= 0) {
+    const ids = Object.freeze(replacementLayers.map(layer => layer.id));
+    const primaryId = ids.includes(targetLayerId) ? targetLayerId : ids[0];
+    const intent = primaryId && primaryId !== targetLayerId ? Object.freeze(program.intent.map(item =>
+      item.layerId === targetLayerId ? Object.freeze({ ...item, layerId: primaryId }) : item,
+    )) : program.intent;
     return Object.freeze({
       ...program,
+      intent,
       queries: Object.freeze([...mergedQueries.values()]),
-      pre: nextPre,
+      [section]: Object.freeze([...prior.slice(0, index), ...replacementLayers, ...prior.slice(index + 1)]),
       reframe: newReframe ?? program.reframe,
-      attempts: Object.freeze([...program.attempts, Object.freeze({ ...attempt })]),
-    });
-  }
-
-  const postIdx = program.post.findIndex(l => l.id === targetLayerId);
-  if (postIdx >= 0) {
-    const nextPost = Object.freeze([
-      ...program.post.slice(0, postIdx),
-      ...replacementLayers,
-      ...program.post.slice(postIdx + 1),
-    ]);
-    return Object.freeze({
-      ...program,
-      queries: Object.freeze([...mergedQueries.values()]),
-      reframe: newReframe ?? program.reframe,
-      post: nextPost,
-      attempts: Object.freeze([...program.attempts, Object.freeze({ ...attempt })]),
+      attempts: Object.freeze([...program.attempts, Object.freeze({
+        ...attempt,
+        ...(ids.length && attempt.outcome === 'applied' ? { replacementLayerIds: ids } : {}),
+      })]),
     });
   }
 

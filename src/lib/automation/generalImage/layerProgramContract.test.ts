@@ -45,6 +45,19 @@ const planContext: GeneralImageLayerProgramContext = {
 };
 
 describe('layerProgramContract', () => {
+  it('refuses a paid extension that would be discarded as transparent padding', () => {
+    const plan = parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', pre: [], queries: [], summary: 'Continue the room.',
+      intent: [{ id: 'extend', layerId: 'outpaint', say: 'Continue the room.' }],
+      reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null,
+        expand: { left: 0, top: 0, right: 200, bottom: 0 }, padding: 'transparent' },
+      post: [{ id: 'outpaint', kind: 'patch', where: { part: 'frame-extension' },
+        source: { generative: { prompt: 'Continue the room.', refs: [] } }, detail: 'none' }],
+    })!;
+    expect(plan).not.toBeNull();
+    expect(generalImageLayerProgramReplyAllowed(plan, planContext, true)).toBe(false);
+  });
+
   it('keeps automated extension repairs outside the photographed area', () => {
     const patch = { id: 'outpaint', kind: 'patch', where: { part: 'frame-extension' },
       source: { generative: { prompt: 'Continue the scene.', refs: [] } }, detail: 'none' } as const;

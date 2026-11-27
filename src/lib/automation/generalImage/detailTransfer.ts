@@ -4,6 +4,12 @@ import type { DetailTransferMode, PixelRect, Raster } from './layerProgramTypes'
 import { inwardFeatherWeightAt } from './pixelLock';
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
 
+interface PatchAxisSample {
+  readonly center: number;
+  readonly first: number;
+  readonly last: number;
+}
+
 export interface DetailTransferCompositeInput {
   /** Destination full-frame raster in straight RGBA8. Never mutated in place. */
   readonly destination: Raster;
@@ -23,6 +29,8 @@ export interface DetailTransferCompositeInput {
   readonly inwardFeatherPx?: number;
   /** Deterministic seed for `match-grain` synthesis so cold and cached renders stay byte-identical. */
   readonly grainSeed?: number;
+  /** Maps destination ROI pixel centres onto the patch across independently scaled frame strips. */
+  readonly patchCoordinates?: { readonly x: (x: number) => PatchAxisSample; readonly y: (y: number) => PatchAxisSample };
 }
 
 export interface DetailTransferCompositeResult {
@@ -506,7 +514,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
   }
 
   const outData = destination.data.slice();
-  const sameSize = patch.width === roi.width && patch.height === roi.height;
+  const sameSize = !input.patchCoordinates && patch.width === roi.width && patch.height === roi.height;
   const needsPreserveHf = detail === 'preserve-hf' && (patch.width < roi.width || patch.height < roi.height);
   let changedPixels = 0;
 
@@ -623,23 +631,25 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
 
     for (let col = 0; col < activeW; col += 1) {
       const rx = minRx + col;
-      const u = (rx + 0.5) * invScaleX - 0.5;
+      const sample = input.patchCoordinates?.x(rx);
+      const u = sample?.center ?? (rx + 0.5) * invScaleX - 0.5;
+      const first = sample?.first ?? 0, last = sample?.last ?? pW - 1;
       const ix = Math.floor(u);
       const [w0, w1, w2, w3] = catmullRomWeights(u - ix);
       const base = col * 4;
-      cxIdx[base] = Math.max(0, Math.min(pW - 1, ix - 1));
-      cxIdx[base + 1] = Math.max(0, Math.min(pW - 1, ix));
-      cxIdx[base + 2] = Math.max(0, Math.min(pW - 1, ix + 1));
-      cxIdx[base + 3] = Math.max(0, Math.min(pW - 1, ix + 2));
+      cxIdx[base] = Math.max(first, Math.min(last, ix - 1));
+      cxIdx[base + 1] = Math.max(first, Math.min(last, ix));
+      cxIdx[base + 2] = Math.max(first, Math.min(last, ix + 1));
+      cxIdx[base + 3] = Math.max(first, Math.min(last, ix + 2));
       cxW[base] = w0;
       cxW[base + 1] = w1;
       cxW[base + 2] = w2;
       cxW[base + 3] = w3;
 
-      const clampedU = Math.max(0, Math.min(pW - 1, u));
+      const clampedU = Math.max(first, Math.min(last, u));
       const bx0 = Math.floor(clampedU);
       bx0Arr[col] = bx0;
-      bx1Arr[col] = Math.min(pW - 1, bx0 + 1);
+      bx1Arr[col] = Math.min(last, bx0 + 1);
       btxArr[col] = clampedU - bx0;
     }
 
@@ -666,13 +676,15 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         if (!rowHasActive) continue;
       }
 
-      const v = (ry + 0.5) * invScaleY - 0.5;
+      const sample = input.patchCoordinates?.y(ry);
+      const v = sample?.center ?? (ry + 0.5) * invScaleY - 0.5;
+      const first = sample?.first ?? 0, last = sample?.last ?? pH - 1;
       const iy = Math.floor(v);
       const [wy0, wy1, wy2, wy3] = catmullRomWeights(v - iy);
-      const r0 = Math.max(0, Math.min(pH - 1, iy - 1)) * pW;
-      const r1 = Math.max(0, Math.min(pH - 1, iy)) * pW;
-      const r2 = Math.max(0, Math.min(pH - 1, iy + 1)) * pW;
-      const r3 = Math.max(0, Math.min(pH - 1, iy + 2)) * pW;
+      const r0 = Math.max(first, Math.min(last, iy - 1)) * pW;
+      const r1 = Math.max(first, Math.min(last, iy)) * pW;
+      const r2 = Math.max(first, Math.min(last, iy + 1)) * pW;
+      const r3 = Math.max(first, Math.min(last, iy + 2)) * pW;
 
       for (let wx = 0; wx < pW; wx += 1) {
         vertR[wx] = clampCubicSample(patchPremulR, r0 + wx, r1 + wx, r2 + wx, r3 + wx, wy0, wy1, wy2, wy3);
@@ -701,9 +713,9 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
       }
 
       if (needsPreserveHf && sourceR && sourceG && sourceB && detailWeights && vertSrcR && vertSrcG && vertSrcB && vertDetail) {
-        const clampedV = Math.max(0, Math.min(pH - 1, v));
+        const clampedV = Math.max(first, Math.min(last, v));
         const by0 = Math.floor(clampedV);
-        const by1 = Math.min(pH - 1, by0 + 1);
+        const by1 = Math.min(last, by0 + 1);
         const bty = clampedV - by0;
         const bRow0 = by0 * pW;
         const bRow1 = by1 * pW;

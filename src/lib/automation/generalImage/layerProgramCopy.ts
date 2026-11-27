@@ -5,6 +5,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   planTitle: 'What Ask is doing',
   verdictClean: 'Ready to keep',
   verdictLook: 'Have a look before keeping',
+  protectedContentUnresolved: 'I couldn’t separate what you want to keep from the area to edit.',
   lookExplanation: 'An advisory check flagged something worth inspecting. Keep this draft as it is or choose a fix below.',
   repairDoubtAction: 'Try fixing this',
   verdictPartial: 'Best draft so far',

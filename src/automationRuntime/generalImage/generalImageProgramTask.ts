@@ -147,6 +147,7 @@ export interface GeneralImageProgramSession {
   steerEpoch: number;
   pendingSteerDirection: string | null;
   groundedDraftLayerIds?: ReadonlySet<string>;
+  advisoryDraftId?: string;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
   drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; groundedLayerIds: ReadonlySet<string> }>;
@@ -741,6 +742,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
     const flowEpoch = activeSession.steerEpoch;
     const steerDirection = activeSession.pendingSteerDirection;
+    if (steerDirection !== null) delete activeSession.advisoryDraftId;
     activeSession.pendingSteerDirection = null;
     const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
     activeSession.pendingForcedRepairDoubt = null;
@@ -1297,7 +1299,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const previous = ports.view().candidates;
       const newest = previous.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1));
-      const priorDeliverable = [...previous].reverse().find(entry => drafts.has(entry.pixels)
+      const priorDeliverable = previous.find(entry => entry.id === activeSession.advisoryDraftId)
+        ?? [...previous].reverse().find(entry => drafts.has(entry.pixels)
         && ports.deliveryGateDisposition(entry, ports.settledGate(entry)) === 'pass');
       if (priorDeliverable && !newest.includes(priorDeliverable)) newest.splice(0, 1, priorDeliverable);
       const nextCandidates = [...newest, candidate];
@@ -1515,7 +1518,10 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     const deliverRetainedDraft = async (reason: GeneralImageTaskTerminalReason, excludedId?: string, cause?: GeneralImageModelRefusalCause | null): Promise<boolean> => {
-      for (const candidate of [...ports.view().candidates].reverse()) {
+      const candidates = [...ports.view().candidates].reverse();
+      const preferred = candidates.find(candidate => candidate.id === activeSession.advisoryDraftId);
+      const ordered = preferred ? [preferred, ...candidates.filter(candidate => candidate !== preferred)] : candidates;
+      for (const candidate of ordered) {
         if (candidate.id === excludedId || !drafts.has(candidate.pixels) || generalImageDeliveryStaticIneligibility(candidate)) continue;
         const gate = await ports.gateOf(candidate);
         if (!current()) return false;
@@ -1560,9 +1566,9 @@ export function createGeneralImageProgramTask<RequestToken>(
         imageServicesAllowed: canUseImageService(),
         userPermissionMask,
         retainedReframe,
-        checkGenerativeScope: (prog, groundedAtlas, resolve) => {
+        checkGenerativeScope: (prog, groundedAtlas, resolve, requireProtection) => {
           if (!inferGenerativeRegion || !canUseImageService() || ports.clickScope.currentWholePhotoScope()) return;
-          const region = resolveGenerativeProgramRegion(prog, workingRaster, groundedAtlas, resolve, retainedReframe);
+          const region = resolveGenerativeProgramRegion(prog, workingRaster, groundedAtlas, resolve, retainedReframe, requireProtection);
           if (region && generativeRegionRequiresGrant(region)) throw new WholePhotoScopeRequiredError();
         },
         hasImageServiceCapacity: canUseImageService,
@@ -1735,6 +1741,10 @@ export function createGeneralImageProgramTask<RequestToken>(
           const candidate = execution && stagedCandidates.get(execution);
           const draftMetadata = candidate && drafts.get(candidate.pixels);
           if (draftMetadata) draftMetadata.verdict = verdict;
+          if (candidate && !activeSession.advisoryDraftId && verdict.state === 'look'
+            && verdict.doubts.some(doubt => doubt.from === 'review' && !doubt.gating && doubt.repairable)) {
+            activeSession.advisoryDraftId = candidate.id;
+          }
           if (candidate && candidate === latestCandidate) {
             if (verdict.state === 'clean' && verdict.doubts.length === 0 && captured.sharePreviews) {
               const draft = ports.memoryDrafts.get(latestCandidate.pixels);
@@ -1908,6 +1918,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     ports.lifecycle.running = false;
     ports.endDeadline();
     const isClean = flowOutcome.verdict.state === 'clean';
+    if (isClean) delete activeSession.advisoryDraftId;
     const headline = isClean
       ? (flowOutcome.verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
       : (flowOutcome.verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)

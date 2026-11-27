@@ -5,12 +5,14 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { Size } from '@/lib/marketplace/types';
 import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
-import { generalImageFrameMarginPixels, generalImageFramePreviewSize, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
+import { extractMatteCrop } from './matteExpr';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
   AdjustmentNodeValue,
@@ -20,6 +22,7 @@ import type {
   LayerEdgeReplay,
   LayerRenderCache,
   LayerRenderCacheEntry,
+  MatteExpr,
   MatteGrid,
   PartAtlas,
   PartAtlasPartMeta,
@@ -83,6 +86,7 @@ export interface RetainedProgramPatchLayer {
   readonly band: Uint8Array;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly nativeProtection?: (roi: PixelRect, size: Size) => Uint8Array | null;
 }
 
 export interface RetainedProgramAdjustmentLayer {
@@ -131,6 +135,7 @@ export interface LayerProgramRunnerDeps {
   readonly resolveMatte: ResolveMatteFn;
   /** Plug-in pixel producer (`L1` production implementation or test double). */
   readonly runSource: RunSourceFn;
+  readonly requireGenerativeProtection?: boolean;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   /** Optional display-only progressive frame listener fenced by `steerEpoch`; never cached or written to History. */
@@ -502,20 +507,7 @@ export function planLayerFrameExpansion(
   const { left, top, right, bottom } = reframe.expand;
   const requestedSize = { width: native.width + left + right, height: native.height + top + bottom };
   if (!generalImageFramePreviewSize(requestedSize)) return null;
-  const leftWorking = Math.round(left * source.width / native.width);
-  const topWorking = Math.round(top * source.height / native.height);
-  const expanded = {
-    width: source.width + leftWorking + Math.round(right * source.width / native.width),
-    height: source.height + topWorking + Math.round(bottom * source.height / native.height),
-  };
-  const output = target === 'preview' ? generalImageFramePreviewSize(requestedSize) : expanded;
-  if (!output) return null;
-  const transform = parseGeneralImageFrameTransform({
-    source: { width: source.width, height: source.height }, output,
-    centerX: expanded.width / 2 - leftWorking, centerY: expanded.height / 2 - topWorking,
-    scale: Math.min(output.width / expanded.width, output.height / expanded.height),
-    rotation: 0,
-  }, target === 'native-keep');
+  const transform = planGeneralImageExpansion(source, native, reframe.expand, target === 'native-keep');
   if (!transform) return null;
   const padding = reframe.padding === 'transparent' ? null : reframe.padding === 'auto' ? [128, 128, 128] as const : reframe.padding;
   return Object.freeze({
@@ -569,6 +561,34 @@ function planLayerReframeFrame(
     : planLayerSubjectFrame(source, reframe, subjectMatte, target).frame;
 }
 
+function isGenerativePatch(layer: Layer): layer is Extract<Layer, { kind: 'patch' }> {
+  return layer.kind === 'patch' && 'generative' in layer.source;
+}
+
+function hasCompositeGrounding(program: LayerProgram): boolean {
+  return [...program.pre, ...program.post].some(layer =>
+    layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'ground-composite');
+}
+
+function generativeProtection(layer: Layer, atlas: PartAtlas, composite: boolean): MatteExpr | undefined {
+  if (!composite || isFrameExtensionMatte(layer.where)) return layer.protect;
+  const canonical = { part: 'product' };
+  const product = atlas.listParts().includes(canonical.part) && atlas.isReliable(canonical) ? canonical
+    : atlas.listPartMeta?.().find(part => part.kind === 'product' && atlas.isReliable({ part: part.id }));
+  if (!product) return undefined;
+  const subject = 'part' in product ? product : { part: product.id };
+  return layer.protect ? { union: [subject, layer.protect] } : subject;
+}
+
+/** Any coverage on a part the person wants kept pins that pixel, including translucent edge pixels. */
+function clampGenerativeMatte(
+  matte: ResolvedMatte, protection: ResolvedMatte, size: Size, requireNonempty: boolean,
+): ResolvedMatte | null {
+  if (!protection.reliable || requireNonempty && !protection.alpha.some(Boolean)) return null;
+  const cover = extractMatteCrop(protection, size, matte.roi).alpha;
+  return { ...matte, alpha: Uint8Array.from(matte.alpha, (value, index) => cover[index] ? 0 : value) };
+}
+
 /** Resolves the source-grid union of paid patch masks before any Source can spend. */
 export function resolveGenerativeProgramRegion(
   program: LayerProgram,
@@ -576,15 +596,22 @@ export function resolveGenerativeProgramRegion(
   atlas: PartAtlas,
   resolveMatte: ResolveMatteFn,
   retainedReframe?: LayerProgramRunnerDeps['retainedReframe'],
+  requireProtection = false,
 ): Uint8Array | null {
-  const isGenerative = (layer: Layer) => layer.kind === 'patch' && 'generative' in layer.source;
-  const pre = program.pre.filter(isGenerative), post = program.post.filter(isGenerative);
+  const pre = program.pre.filter(isGenerativePatch), post = program.post.filter(isGenerativePatch);
+  const composite = hasCompositeGrounding(program);
   if (pre.length === 0 && post.length === 0) return null;
   const union = (layers: readonly Layer[], sectionAtlas: PartAtlas): Uint8Array => {
     const alpha = new Uint8Array(sectionAtlas.workingSize.width * sectionAtlas.workingSize.height);
     for (const layer of layers) {
-      const matte = resolveMatte(layer.where, layer.protect, sectionAtlas, 'working');
-      unionLayerProgramPatchMask(alpha, sectionAtlas.workingSize.width, matte.roi, matte.alpha);
+      const protection = generativeProtection(layer, sectionAtlas, composite);
+      const required = (composite || requireProtection) && !isFrameExtensionMatte(layer.where);
+      if (required && !protection) continue;
+      const target = resolveMatte(layer.where, undefined, sectionAtlas, 'working');
+      const matte = protection
+        ? clampGenerativeMatte(target, resolveMatte(protection, undefined, sectionAtlas, 'working'), sectionAtlas.workingSize, required)
+        : target;
+      if (matte) unionLayerProgramPatchMask(alpha, sectionAtlas.workingSize.width, matte.roi, matte.alpha);
     }
     return alpha;
   };
@@ -708,6 +735,7 @@ function countChangedPixels(before: Raster, after: Raster, roi: PixelRect): numb
 export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
+  const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
@@ -754,10 +782,28 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     for (const layer of layers) {
       if (isStale()) return false;
 
-      const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, matteGrid);
-      // The frame seam is an exact geometric boundary. Edge fitting may otherwise grow a fill into the photo.
-      const matte = frame?.nativeExpansion && isFrameExtensionMatte(layer.where)
-        ? { ...rawMatte, edge: undefined } : rawMatte;
+      const generative = isGenerativePatch(layer);
+      const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));
+      const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
+      const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
+      let matte = resolveMatte(layer.where, generative ? undefined : layer.protect, sectionAtlas, matteGrid);
+      if (generative) {
+        const requireProtection = !extension && (composite || input.requireGenerativeProtection === true);
+        const protectedMatte = protection
+          ? clampGenerativeMatte(matte, resolveMatte(protection, undefined, sectionAtlas, matteGrid), size, requireProtection)
+          : null;
+        if ((protection || requireProtection) && !protectedMatte) {
+          throw new LayerSourceRefusedError(layer.id, 'source:generative', COPY.protectedContentUnresolved);
+        }
+        if (protectedMatte) matte = protectedMatte;
+      }
+      // Edge fitting must never grow an extension into the photo.
+      if (extension) matte = { ...matte, edge: undefined, silhouetteProtection: undefined };
+      const nativeProtection = protection && ((roi: PixelRect, output: Size) => {
+        const nativeAtlas = frame ? reframeLayerProgramAtlas(atlas, frame, 'native-roi', output) : atlas;
+        const resolved = resolveMatte(protection, undefined, nativeAtlas, 'native-roi');
+        return resolved.reliable ? extractMatteCrop(resolved, output, roi).alpha : null;
+      });
       const effectiveMatte = clampMatteToUserMask(matte, { width: current.width, height: current.height }, permission);
       const matteDigest = await computeMatteDigest(effectiveMatte);
       const layerHash = computeLayerHash(layer, matteDigest, target);
@@ -791,6 +837,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             workingSource: cached.patch.width === workingCrop.width && cached.patch.height === workingCrop.height ? workingCrop : null,
             alpha: (cached.patchAlpha ?? effectiveMatte.alpha).slice(),
             nativeReplay: cached.nativeReplay,
+            ...(nativeProtection ? { nativeProtection } : {}),
             band: effectiveMatte.band.slice(),
             detail: layer.detail,
           }));
@@ -858,6 +905,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           workingSource: rgbCrop.width === produced.width && rgbCrop.height === produced.height ? rgbCrop : null,
           alpha: retainedAlpha,
           nativeReplay,
+          ...(nativeProtection ? { nativeProtection } : {}),
           band: effectiveMatte.band.slice(),
           detail: layer.detail,
         }));

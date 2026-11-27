@@ -14,7 +14,7 @@ import type {
 } from './layerProgramTypes';
 
 import { pixelRectToNormRect, sampleResolvedMatteBuffer } from './criticCoverageKernel';
-import { generalImageFrameMarginPixels, generalImageFramePreviewSize } from './framing';
+import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion } from './framing';
 import { measureProductReview, type ProductReviewFact, type ProductReviewRegion } from './productReviewMeasurements';
 export { pixelRectToNormRect, sampleResolvedMatteBuffer };
 
@@ -746,6 +746,7 @@ export interface ProgramMeasuredVerificationInput {
   readonly postUserPermissionMask?: ProgramMeasuredVerificationInput['userPermissionMask'];
   /** Native requested output size when `after` is a working preview of a reframed program. */
   readonly requestedOutputSize?: Readonly<{ width: number; height: number }> | null;
+  readonly nativeSourceSize?: { readonly width: number; readonly height: number };
   /** Optional binary person mask on the same grid as `before`/`preReframe` for fail-closed person protection. */
   readonly personMask?: Uint8Array | null;
   readonly postPersonMask?: Uint8Array | null;
@@ -1002,17 +1003,21 @@ export function evaluateProgramMeasuredChecks(
 
   if (program.reframe) {
     const reframe = program.reframe;
-    const expected = expectedReframeSize(before, reframe, input.requestedOutputSize);
+    const expansion = reframe.kind === 'frame' ? reframe.expand : undefined;
+    const nativeSource = input.nativeSourceSize ?? before;
+    const expected = expansion ? {
+      width: nativeSource.width + expansion.left + expansion.right,
+      height: nativeSource.height + expansion.top + expansion.bottom,
+    } : expectedReframeSize(before, reframe, input.requestedOutputSize);
     const actualWidth = input.requestedOutputSize?.width ?? after.width;
     const actualHeight = input.requestedOutputSize?.height ?? after.height;
     const sizeCheckId = `${REFRAME_LAYER_ID}:output-size`;
 
     if (expected) {
-      const expectedPreview = input.requestedOutputSize
-        ? (generalImageFramePreviewSize(expected) ?? expected)
-        : expected;
+      const expectedPreview = expansion ? planGeneralImageExpansion(before, nativeSource, expansion)?.output
+        : input.requestedOutputSize ? generalImageFramePreviewSize(expected) : expected;
       const previewMatches =
-        (after.width === expectedPreview.width && after.height === expectedPreview.height)
+        (after.width === expectedPreview?.width && after.height === expectedPreview.height)
         || (after.width === expected.width && after.height === expected.height);
       outputSizeMatch = actualWidth === expected.width && actualHeight === expected.height && previewMatches;
       if (!outputSizeMatch) {
