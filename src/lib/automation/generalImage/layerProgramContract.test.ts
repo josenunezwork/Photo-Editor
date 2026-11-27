@@ -65,8 +65,10 @@ describe('layerProgramContract', () => {
     const reply = { kind: 'layer-program-repair', targetLayerId: patch.id, queries: [], reframe: null,
       summary: 'Blend the extension.', replacementLayers: [patch] };
     expect(generalImageLayerProgramReplyAllowed(reply, context, true)).toBe(true);
-    expect(generalImageLayerProgramReplyAllowed({ ...reply, replacementLayers: [{ ...patch, where: { pick: 2 } }] }, context, true)).toBe(false);
-    expect(generalImageLayerProgramReplyAllowed({ ...reply, reframe }, context, true)).toBe(false);
+    const widened = { ...reply, replacementLayers: [{ ...patch, where: { pick: 2 } }] };
+    const movedFrame = { ...reply, reframe };
+    expect(generalImageLayerProgramReplyAllowed(widened, context, true)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(movedFrame, context, true)).toBe(false);
   });
 
   it('parses and admits a multi-layer plan with queries, adjust, patch, and reframe', () => {

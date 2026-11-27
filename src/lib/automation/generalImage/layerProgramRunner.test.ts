@@ -1,3 +1,4 @@
+import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from './detailTransfer';
 import {
@@ -8,6 +9,8 @@ import {
   executeLayerProgram,
   reframeLayerProgramAtlas,
 } from './layerProgramRunner';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { renderRetainedOperationRaster } from './operationPlanRunner';
 import { measureFrameMarginsCheck } from './measuredVerification';
 import {
   createSteerEpochFence,
@@ -133,6 +136,32 @@ describe('LayerProgram runner, cache, and slider steering', () => {
     const { observedMargins } = measureFrameMarginsCheck(raster, spec);
     expect(observedMargins).not.toBeNull();
     expect(Math.min(...Object.values(observedMargins!))).toBe(expected);
+  });
+
+  it('retains extension pixels alongside a separate approved source edit on Keep', async () => {
+    const source = makePhoto(64, 48);
+    const mark = { x: 10, y: 10, width: 10, height: 8 };
+    const atlas = makeTestAtlas(source, { mark });
+    const program: LayerProgram = {
+      programId: 'extension', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: [], queries: [], attempts: [],
+      pre: [{ id: 'mark', kind: 'adjust', where: { part: 'mark' }, node: { type: 'exposure', params: { exposure: -0.3 } } }],
+      reframe: { kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto',
+        expand: { left: 0, top: 0, right: 14, bottom: 0 } },
+      post: [{ id: 'exterior', kind: 'patch', where: { part: 'frame-extension' }, source: { fill: [40, 80, 120] }, detail: 'none' }],
+    };
+    const execution = await executeLayerProgram({
+      program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: source,
+      resolveMatte: adaptResolveMatteForRunner(), runSource,
+    });
+    const operation = buildLayerProgramOperationRaster(execution);
+    const permission = rectMask(source.width, source.height, mark);
+    const published = renderLayerProgramPublication(source, operation.programSteps!, permission);
+    expect(published.after).toEqual(execution.raster);
+    expect(renderRetainedOperationRaster(source, operation)).toEqual(execution.raster);
+    expect(published.postPermission?.[source.width - 1]).toBe(0);
+    expect(published.postPermission?.[source.width]).toBe(255);
+    expect(published.after.data.slice(source.width * 4, (source.width + 1) * 4)).toEqual(new Uint8Array([40, 80, 120, 255]));
   });
 
   it('retains native framing geometry for a post layer past the working-image limit', async () => {

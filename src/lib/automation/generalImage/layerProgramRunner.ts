@@ -11,7 +11,7 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
-import { FRAME_EXTENSION_PART } from './layerProgramTypes';
+import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
   AdjustmentNodeValue,
   DetailTransferMode,
@@ -755,7 +755,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       if (isStale()) return false;
 
       const rawMatte = resolveMatte(layer.where, layer.protect, sectionAtlas, matteGrid);
-      const effectiveMatte = clampMatteToUserMask(rawMatte, { width: current.width, height: current.height }, permission);
+      // The frame seam is an exact geometric boundary. Edge fitting may otherwise grow a fill into the photo.
+      const matte = frame?.nativeExpansion && isFrameExtensionMatte(layer.where)
+        ? { ...rawMatte, edge: undefined } : rawMatte;
+      const effectiveMatte = clampMatteToUserMask(matte, { width: current.width, height: current.height }, permission);
       const matteDigest = await computeMatteDigest(effectiveMatte);
       const layerHash = computeLayerHash(layer, matteDigest, target);
 

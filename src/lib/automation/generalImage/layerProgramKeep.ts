@@ -228,7 +228,9 @@ export function renderLayerProgramPublication(
   const retainedTransform = frame && framedSize ? retainedExpansionTransform(frame, source, framedSize) : null;
   const frameMask = (mask: Uint8Array) =>
     retainedTransform && framedSize ? warpGeneralImageFrameMaskOnto(mask, retainedTransform, source, framedSize) : mask;
-  let exterior: Uint8Array | undefined;
+  const hasExteriorPatch = steps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
+  const exterior = hasExteriorPatch && frame?.nativeExpansion && retainedTransform && framedSize
+    ? generalImageFrameExtensionMask(retainedTransform, framedSize) : undefined;
   let base = source, current = source;
   let preReframe = source;
   let postReframe: RgbaImage | null = null;
@@ -242,8 +244,12 @@ export function renderLayerProgramPublication(
       current = frameRaster(current);
       base = base === preReframe ? current : frameRaster(base);
       postReframe = current;
-      postPermission = permission ? frameMask(permission) : undefined;
-      activePermission = postPermission;
+      activePermission = permission ? frameMask(permission) : undefined;
+      postPermission = activePermission && exterior ? activePermission.slice() : activePermission;
+      if (postPermission && exterior) {
+        // The source permission cannot describe pixels that did not exist before the frame.
+        for (let i = 0; i < exterior.length; i += 1) if (exterior[i]) postPermission[i] = 255;
+      }
     } else if (step.kind === 'adjust') {
       const mask = nativeRetainedAdjustmentMask(step.adjustment, current, activePermission);
       if (!mask.some(Boolean)) continue;
@@ -258,11 +264,8 @@ export function renderLayerProgramPublication(
       }
     } else {
       const before = current;
-      if (step.patch.frameExteriorOnly && !activePermission && retainedTransform && framedSize) {
-        exterior ??= generalImageFrameExtensionMask(retainedTransform, framedSize);
-      }
       current = applyRetainedMaskedPatch(current, step.patch,
-        activePermission ?? (step.patch.frameExteriorOnly ? exterior : undefined));
+        step.patch.frameExteriorOnly ? exterior : activePermission);
       if (!hasAdjustment) base = current;
       else if (postReframe) layers.push(...patchLayers(before, current));
       else layers.push(...patchLayers(frameRaster(before), frameRaster(current)));

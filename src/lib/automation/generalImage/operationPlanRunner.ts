@@ -2,7 +2,7 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from './detailTransfer';
 import { generalImageFramePreviewSize, parseGeneralImageFrameTransform, sameFrameSize, type GeneralImageRetainedFrame } from './framing';
-import { generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, warpGeneralImageFrameMask } from './framingRaster';
+import { generalImageFrameExtensionMask, generalImageRetainedFrameMatte, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, warpGeneralImageFrameMask } from './framingRaster';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, DetailTransferMode, LayerEdgeReplay, PixelRect } from './layerProgramTypes';
 import { refineSilhouette, replayNativeMatteEdge, replayNativeMatteEdgeTiles } from './matteEdge';
@@ -257,11 +257,17 @@ export function applyNativeRetainedAdjustment(
 export function renderRetainedOperationRaster(source: RgbaImage, raster: GeneralImageRetainedOperationRaster): RgbaImage {
   let current = source;
   if (raster.programSteps) {
+    let exterior: Uint8Array | undefined;
+    const hasExteriorPatch = raster.programSteps.some(step => step.kind === 'masked-patch' && step.patch.frameExteriorOnly);
     for (const step of raster.programSteps) {
       if (step.kind === 'frame') {
-        current = renderRetainedOperationFrame(current, step.frame.requestedSize ?? step.frame.transform.output, step.frame);
+        const output = step.frame.requestedSize ?? step.frame.transform.output;
+        if (hasExteriorPatch && step.frame.nativeExpansion) {
+          exterior = generalImageFrameExtensionMask(retainedExpansionTransform(step.frame, current, output), output);
+        }
+        current = renderRetainedOperationFrame(current, output, step.frame);
       } else if (step.kind === 'masked-patch') {
-        current = applyRetainedMaskedPatch(current, step.patch);
+        current = applyRetainedMaskedPatch(current, step.patch, step.patch.frameExteriorOnly ? exterior : undefined);
       } else {
         current = applyNativeRetainedAdjustment(current, step.adjustment, nativeRetainedAdjustmentMask(step.adjustment, current));
       }
