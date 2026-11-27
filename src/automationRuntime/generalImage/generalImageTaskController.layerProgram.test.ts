@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/gener
 import { REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
+import { decodePngPixels } from '@/lib/image/pngDecoder';
 import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -36,6 +37,58 @@ function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: 
 }
 
 describe('generalImageTaskController LayerProgram integration', () => {
+  it.each([false, true])('sends review evidence matched to the edit footprint (whole photo=%s)', async wholePhoto => {
+    const source = makeSourceAsset(64, 64);
+    const size = { width: source.width, height: source.height };
+    const scene: LayerProgramWireScene = {
+      native: size, working: size, backdrop: 'plain', subject: null, tilt: null,
+      corners: ['bottom-right'], logoReference: false, upscale: false,
+      parts: [wholePhoto
+        ? { pick: 2, id: 'photo', kind: 'product', label: 'Photo', box: { left: 0, top: 0, right: 10000, bottom: 10000 }, reliable: true }
+        : { pick: 2, id: 'badge', kind: 'mark', label: 'Badge', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 }, reliable: true }],
+    };
+    const atlas: PartAtlas = {
+      nativeSize: size, workingSize: size,
+      getMask: () => wholePhoto ? new Uint8Array(64 * 64).fill(255) : makeBoxMask(64, 64, 46, 46, 60, 60),
+      isReliable: () => true, listPicks: () => [2], listParts: () => [wholePhoto ? 'photo' : 'badge'],
+    };
+    const goal = wholePhoto ? 'Darken the whole photo.' : 'Remove the badge.';
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, req.role === 'critic'
+      ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
+      : {
+          kind: 'layer-program-plan', queries: [], intent: [{ id: 'i-edit', layerId: 'edit', say: goal }],
+          pre: [wholePhoto
+            ? { id: 'edit', kind: 'adjust', where: { pick: 2 }, node: { type: 'exposure', params: { exposure: -0.3 } } }
+            : { id: 'edit', kind: 'patch', where: { pick: 2 }, source: { fill: [240, 240, 240] }, detail: 'none' }],
+          post: [], reframe: null, summary: goal,
+        }));
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
+      experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
+    }, { capture: vi.fn(), publish: vi.fn() }, { layerProgramHooks: { buildSceneAndAtlas: () => ({ scene, atlas }) } });
+    onTestFinished(() => controller.dispose());
+    await controller.start({
+      goal, assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: null,
+      sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    });
+    const review = propose.mock.calls.map(([request]) => request).find(request => request.role === 'critic');
+    expect(review, controller.getSnapshot().summary).toBeDefined();
+    expect(parseGeneralImageModelRequest(review)).not.toBeNull();
+    if (!review) throw new Error('Visual review was not sent.');
+    expect(review.layerProgram?.review?.instructions).toContain('Outside the edit matte: 0 changed pixels');
+    expect(review.previews[0]?.assetId).toBe(wholePhoto ? 'overview-before' : 'overview-pair');
+    if (wholePhoto) {
+      expect(review.previews[1]?.assetId).toBe('overview-after');
+    } else {
+      expect(review.previews[1]?.assetId).toMatch(/^crop-\d+$/);
+      const pair = review.previews[0]!;
+      const decoded = await decodePngPixels(Buffer.from(pair.dataUrl.split(',')[1]!, 'base64'));
+      expect(decoded).toMatchObject({ width: 128, height: 64 });
+      expect(decoded.data[(50 * 128 + 50) * 4]).toBe(220);
+      expect(decoded.data[(50 * 128 + 64 + 50) * 4]).toBe(240);
+    }
+  });
+
   it('shows the measured margin on a keepable draft when the visible subject is smaller than its matte', async () => {
     const size = { width: 64, height: 64 };
     const mask = makeBoxMask(64, 64, 28, 28, 36, 36);

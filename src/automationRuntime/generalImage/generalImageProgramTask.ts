@@ -30,6 +30,7 @@ import type {
   LayerProgram,
   LayerRenderCache,
   PartAtlas,
+  Raster,
   ReviewDraftFn,
   Rgb,
   Verdict,
@@ -90,6 +91,7 @@ import {
   measureGeneralImageCandidate,
 } from '@/lib/automation/generalImage/pixels';
 import {
+  downsampleRgba8StraightAlpha,
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
 import {
@@ -286,6 +288,24 @@ function measureSceneRoleMetrics(
     if (whole !== null) luma['full-frame'] = whole;
   }
   return Object.freeze({ partLuminanceByRole: Object.freeze(luma), backdropRgb });
+}
+
+const LOCAL_REVIEW_OVERVIEW_PANEL_EDGE = 256;
+
+function pairedReviewPreview(before: Raster, after: Raster, id: string, panelEdge: number): GeneralImagePreview {
+  const scale = Math.min(1, panelEdge / Math.max(before.width, before.height));
+  const width = Math.max(1, Math.round(before.width * scale));
+  const height = Math.max(1, Math.round(before.height * scale));
+  const rowBytes = width * 4;
+  const left = scale === 1 ? before.data : downsampleRgba8StraightAlpha(before.data, before.width, before.height, width, height);
+  const right = scale === 1 ? after.data : downsampleRgba8StraightAlpha(after.data, after.width, after.height, width, height);
+  const data = new Uint8Array(2 * rowBytes * height);
+  for (let y = 0; y < height; y += 1) {
+    const offset = y * rowBytes;
+    data.set(left.subarray(offset, offset + rowBytes), offset * 2);
+    data.set(right.subarray(offset, offset + rowBytes), offset * 2 + rowBytes);
+  }
+  return renderGeneralImagePreviewFromBytes(width * 2, height, data, id, 'candidate', GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE);
 }
 
 function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
@@ -1047,6 +1067,9 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent, groundingQuestions, unconfirmed) => {
+      const paired = overview.localized && !reference
+        && overview.before.width === overview.after.width && overview.before.height === overview.after.height
+        && crops.every(({ before, after }) => before.width === after.width && before.height === after.height);
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
       const checks = activeSession.program ? deriveProgramChecks(activeSession.program) : [];
       const allowedLayerIds = [
@@ -1078,7 +1101,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (overlay) groundingPreviews.push(overlay);
         }
       }
-      const cropLimit = Math.floor((GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - 2 - groundingPreviews.length) / 2);
+      const cropLimit = paired
+        ? GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - 1 - groundingPreviews.length
+        : Math.floor((GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - 2 - groundingPreviews.length) / 2);
       const attachedCrops = crops.slice(0, cropLimit);
       let groundingPicks: Verdict['groundingPicks'];
       let caughtAdmissionError: ModelAdmissionError | null = null;
@@ -1088,7 +1113,12 @@ export function createGeneralImageProgramTask<RequestToken>(
         intent,
         async payload => {
           const reviewPreviews = [...groundingPreviews];
-          if (captured.sharePreviews) {
+          if (captured.sharePreviews && paired) {
+            reviewPreviews.push(pairedReviewPreview(overview.before, overview.after, 'overview-pair', LOCAL_REVIEW_OVERVIEW_PANEL_EDGE));
+            for (const pair of attachedCrops.slice(0, payload.crops.length)) {
+              reviewPreviews.push(pairedReviewPreview(pair.before, pair.after, pair.id, Math.max(pair.before.width, pair.before.height)));
+            }
+          } else if (captured.sharePreviews) {
             const edge = Math.min(payload.overview.maxEdge, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE);
             reviewPreviews.push(
               renderGeneralImagePreviewFromBytes(overview.before.width, overview.before.height, overview.before.data, 'overview-before', 'source', edge),
@@ -1116,10 +1146,13 @@ export function createGeneralImageProgramTask<RequestToken>(
             }
           }
           try {
+            const evidenceInstructions = paired
+              ? `${payload.instructions}\nIn overview-pair and each named crop, the original is the left half and the draft is the right half. Read finding boxes in full-photo coordinates.`
+              : payload.instructions;
             const reply = await proposeReview({
               instructions: targetInstructions.length > 0
-                ? `${payload.instructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a failed finding with primitive="intent" and about="intent" if the draft edits the wrong part. Treat the outlines as annotations.`
-                : payload.instructions,
+                ? `${evidenceInstructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a failed finding with primitive="intent" and about="intent" if the draft edits the wrong part. Treat the outlines as annotations.`
+                : evidenceInstructions,
               allowedLayerIds: [...new Set([...allowedLayerIds, ...(groundingQuestions ?? []).map(question => question.layerId)])],
               ...(groundingQuestions ? { groundingQuestions } : {}),
             }, reviewPreviews);

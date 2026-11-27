@@ -412,6 +412,8 @@ export interface ReviewOverview {
   readonly before: Raster;
   readonly after: Raster;
   readonly maxEdge: number;
+  readonly localized?: true;
+  readonly measurements?: readonly string[];
 }
 
 /** Next action selected by `nextRepair` for a gating doubt. */
