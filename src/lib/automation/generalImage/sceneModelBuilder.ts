@@ -7,6 +7,7 @@ import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
+import { isMarkOrOverlayNoun, isOverlayNoun } from './markSegmentGrounding';
 import { limitWriteAlpha } from './matteWriteScope';
 import { sameFrameSize } from './framing';
 import type {
@@ -1934,7 +1935,8 @@ class SceneModelImpl implements SceneModel {
 
     // 2. Classical chromatic overlay-text stroke detector when noun specifies a coloured text/badge overlay.
     const overlayColour = inferRequestedTextBadgeColour([query.noun], { isText: true, isBadge: true });
-    if (overlayColour !== null) {
+    if (overlayColour !== null && isMarkOrOverlayNoun(query.noun)
+      && (nearBox || withinMask || isOverlayNoun(query.noun))) {
       let permMask: Uint8Array | undefined;
       if (withinMask && nearBox) {
         permMask = new Uint8Array(this.workingSize.width * this.workingSize.height);
@@ -1971,7 +1973,7 @@ class SceneModelImpl implements SceneModel {
     }
 
     // 3. Detector-seeded foreground contrast extraction when `near` is supplied (never rasterises the box).
-    if (nearBox) {
+    if (nearBox && isMarkOrOverlayNoun(query.noun)) {
       const extracted = extractSurroundContrastMarkMask(this.source, nearBox);
       if (extracted) {
         const alpha = extracted.mask.slice();
