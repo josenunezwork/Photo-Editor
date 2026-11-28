@@ -1337,7 +1337,7 @@ export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
   return Object.freeze({
     type: 'object',
     additionalProperties: false,
-    required: ['winner', 'ranking', 'reason', 'defectBox', 'rejected'],
+    required: ['winner', 'ranking', 'reason', 'defectBox'],
     properties: {
       winner: { type: 'string', enum: [...labels] },
       ranking: {
@@ -1346,7 +1346,6 @@ export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
         maxItems: labels.length,
         items: { type: 'string', enum: [...labels] },
       },
-      rejected: { type: 'array', maxItems: labels.length - 1, items: { type: 'string', enum: [...labels] } },
       reason: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
       defectBox: {
         anyOf: [
@@ -1383,7 +1382,6 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput): Cand
     ...(candidates.some(candidate => candidate.productFacts?.length) ? [PRODUCT_REVIEW_COPY.ranker] : []),
     ...candidateLines,
     'Return winner (best tile letter), ranking (best to worst), a short reason, and defectBox (0..10000) if even the winner still has a localized flaw.',
-    'List losing tiles in rejected only if they plainly erase or corrupt required detail or introduce major texture damage. Leave rejected empty when candidates merely differ in quality.',
   ].join('\n');
 
   return Object.freeze({

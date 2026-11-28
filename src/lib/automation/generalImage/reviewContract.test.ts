@@ -429,6 +429,8 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     };
     const payload = buildCandidateRankPromptPayload(rankInput);
     expect(payload.previewCount).toBe(1);
+    expect(payload.schema.required).toEqual(['winner', 'ranking', 'reason', 'defectBox']);
+    expect(payload.schema.properties).not.toHaveProperty('rejected');
     expect(parseCandidateRankResponse({ winner: 'B', ranking: ['B', 'A'], reason: 'B has no bevel speckles.', defectBox: null }, ['A', 'B'])?.winner).toBe('B');
     const rejected = { winner: 'B', ranking: ['B', 'A'], reason: 'A erases the protected bevel.', defectBox: null, rejected: ['A'] };
     expect(parseCandidateRankResponse(rejected, ['A', 'B'])?.rejected).toEqual(['A']);

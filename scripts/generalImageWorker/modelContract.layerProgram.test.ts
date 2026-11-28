@@ -162,14 +162,14 @@ describe('modelContract LayerProgram integration', () => {
     expect(resolveAgySessionKey(req, 'gemini-4-neon-low', 'low', projected.systemAppend)).toBeNull();
   });
 
-  it('plans a useful separable draft when an independent edit needs unavailable reconstruction', () => {
+  it('attempts a single removal over detail when reconstruction is unavailable', () => {
     const context = { mode: 'plan', scene, refusedRungs: [] } as const;
-    const request = makeRequest(context, { goal: 'Correct the tilt and reconstruct the detail behind the obstruction.' });
+    const request = makeRequest(context, { goal: 'Remove the text over the textured surface.' });
     const local = prepareGeneralImageModelContract(request);
-    expect(local.instructions).toContain('draft any useful, separable part');
-    expect(local.instructions).toContain('Preserve the source in any region that would require unavailable reconstruction');
+    expect(local.instructions).toContain('return layer-program-cannot-meet only if no available capability can satisfy the request');
+    expect(local.instructions).not.toContain('Preserve the source in any region that would require unavailable reconstruction');
     const offered = prepareGeneralImageModelContract({ ...request, imageServicesAllowed: true });
-    expect(offered.instructions).not.toContain('draft any useful, separable part');
+    expect(offered.instructions).toContain('return layer-program-cannot-meet only if no available capability can satisfy the request');
   });
 
   it('offers generation for missing pixels only when the service is available and preserves local advice', () => {
