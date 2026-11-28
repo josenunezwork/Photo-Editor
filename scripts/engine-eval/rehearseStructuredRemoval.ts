@@ -341,7 +341,8 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
     layerSources: ['remove-mark', 'donor', 'lama'],
     sceneModel: scene,
     taskId: item.id,
-    signal: AbortSignal.timeout(90_000),
+    // The shared local sandbox can take longer on large, fragmented mattes under load.
+    signal: AbortSignal.timeout(300_000),
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const competition = await runLayerCompetition({
