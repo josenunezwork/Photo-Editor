@@ -21,13 +21,41 @@ it('keeps a refusal across root lineage and matching defect regions without clos
   const ledger = createFindingLedger();
   ledger.declareCannot(seam, program);
   expect(ledger.exhausted({ ...seam, findingId: 'f2', layerId: 'touch' }, program)).toBe(true);
-  expect(ledger.exhausted({ ...seam, findingId: 'f3', layerId: 'other' }, program)).toBe(true);
+  expect(ledger.exhausted({ ...seam, findingId: 'f3', layerId: 'other' }, program)).toBe(false);
   expect(ledger.exhausted({ ...seam, findingId: 'f4', layerId: 'other', box: null }, program)).toBe(false);
   expect(ledger.exhausted({
     ...seam, findingId: 'f5', box: { left: 4000, top: 500, right: 4500, bottom: 3500 },
   }, program)).toBe(false);
   expect(ledger.exhausted({ ...seam, findingId: 'f6', primitive: 'protected-detail' }, program)).toBe(false);
   expect(ledger.exhausted({ ...seam, findingId: 'f7', from: 'measured', gating: true }, program)).toBe(false);
+});
+
+it('does not close a distinct defect or treat a missing region as a wildcard', () => {
+  const ledger = createFindingLedger();
+  ledger.declareCannot({ ...seam, box: null }, program);
+  expect(ledger.exhausted({ ...seam, findingId: 'f2' }, program)).toBe(false);
+
+  const other = createFindingLedger();
+  other.declareCannot(seam, program);
+  expect(other.exhausted({ ...seam, findingId: 'f3', box: null }, program)).toBe(false);
+  expect(other.exhausted({ ...seam, findingId: 'f4', note: 'The outer bezel has a spill.' }, program)).toBe(false);
+});
+
+it('never reuses an old generated id for a new finding after intervening rounds', () => {
+  const ledger = createFindingLedger();
+  const first = ledger.identify({ state: 'look', doubts: [{ ...seam, findingId: undefined }] }, [], program);
+  const second = ledger.identify({ state: 'look', doubts: [{ ...seam, findingId: undefined, layerId: 'other' }] }, [], program);
+  expect(second.doubts[0]?.findingId).not.toBe(first.doubts[0]?.findingId);
+});
+
+it('does not match old output-space boxes after reframe changes', () => {
+  const ledger = createFindingLedger();
+  const previous = ledger.identify({ state: 'look', doubts: [seam] }, [], program).doubts;
+  const reframed: LayerProgram = {
+    ...program, reframe: { kind: 'upscale', scale: 2, width: 100, height: 100 },
+  };
+  const verdict = ledger.identify({ state: 'look', doubts: [{ ...seam, findingId: undefined }] }, previous, reframed);
+  expect(verdict.doubts[0]?.findingId).not.toBe(seam.findingId);
 });
 
 it('reserves carried finding ids before inferring identities for newly reported defects', () => {

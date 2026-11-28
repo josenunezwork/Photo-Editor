@@ -3,30 +3,35 @@ import { measureFindingRegionDelta } from '@/lib/automation/generalImage/reviewC
 import type { Doubt, LayerProgram, NormRect, Raster, TrackedFinding, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 
 function overlaps(a: NormRect | null, b: NormRect | null): boolean {
-  if (!a || !b) return true;
+  if (!a || !b) return false;
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
 export function createFindingLedger() {
   let nextId = 0;
   const exhausted = new Set<string>();
-  const closedFamilies: Array<{ doubt: Doubt; lineage: ReadonlySet<string>; post: boolean }> = [];
+  const findingFrames = new Map<string, string>();
+  const closedFamilies: Array<{ doubt: Doubt; lineage: ReadonlySet<string>; frame: string }> = [];
   const tried = new Map<string, Set<string>>();
   const failedSources: Record<string, Set<string>> = Object.create(null);
   return {
     identify(verdict: Verdict, previous: readonly Doubt[], program: LayerProgram): Verdict {
-      const explicit = new Set(verdict.doubts.flatMap(doubt => doubt.findingId ? [doubt.findingId] : []));
+      const frame = JSON.stringify(program.reframe);
+      const explicit = new Set(verdict.doubts.flatMap(doubt => doubt.findingId &&
+        (!findingFrames.has(doubt.findingId) || findingFrames.get(doubt.findingId) === frame) ? [doubt.findingId] : []));
       const used = new Set<string>();
       const doubts = verdict.doubts.map((doubt): TrackedFinding => {
         const lineage = repairLayerLineage(program, doubt.layerId);
         const match = previous.find(old => old.findingId && !explicit.has(old.findingId) && !used.has(old.findingId)
+          && findingFrames.get(old.findingId) === frame
           && lineage.has(old.layerId) && doubt.from === old.from && doubt.primitive === old.primitive
-          && doubt.about === old.about && overlaps(doubt.box, old.box));
-        let findingId = doubt.findingId && !used.has(doubt.findingId) ? doubt.findingId : match?.findingId;
+          && doubt.about === old.about && doubt.note === old.note && overlaps(doubt.box, old.box));
+        let findingId = doubt.findingId && explicit.has(doubt.findingId) && !used.has(doubt.findingId) ? doubt.findingId : match?.findingId;
         if (findingId === undefined) {
-          do findingId = `f${++nextId}`; while (explicit.has(findingId) || used.has(findingId));
+          do findingId = `f${++nextId}`; while (explicit.has(findingId) || used.has(findingId) || findingFrames.has(findingId));
         }
         used.add(findingId);
+        findingFrames.set(findingId, frame);
         return { ...doubt, findingId };
       });
       return { ...verdict, doubts };
@@ -35,13 +40,12 @@ export function createFindingLedger() {
       if (doubt.findingId && exhausted.has(doubt.findingId)) return true;
       if (!program || !closedFamilies.length) return false;
       const lineage = repairLayerLineage(program, doubt.layerId);
-      const post = program.post.some(layer => layer.id === doubt.layerId);
       // A refusal cannot close a distinct defect or a measured finding discovered by a later review.
       return closedFamilies.some(closed => closed.doubt.from === doubt.from
         && closed.doubt.primitive === doubt.primitive && closed.doubt.about === doubt.about
+        && closed.doubt.note === doubt.note && closed.frame === JSON.stringify(program.reframe)
         && overlaps(closed.doubt.box, doubt.box)
-        && ([...lineage].some(id => closed.lineage.has(id))
-          || ((!program.reframe || post === closed.post) && closed.doubt.box !== null && doubt.box !== null)));
+        && [...lineage].some(id => closed.lineage.has(id)));
     },
     exhaust(doubt: Doubt) {
       if (doubt.findingId) exhausted.add(doubt.findingId);
@@ -51,7 +55,7 @@ export function createFindingLedger() {
       closedFamilies.push({
         doubt,
         lineage: repairLayerLineage(program, doubt.layerId),
-        post: program.post.some(layer => layer.id === doubt.layerId),
+        frame: JSON.stringify(program.reframe),
       });
     },
     recordRung(doubt: Doubt, rung: string) {
