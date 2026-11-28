@@ -401,11 +401,13 @@ describe('layerProgramContract', () => {
       resolutions: [{ findingId: 'f1', status: 'resolved' }],
     };
     expect(generalImageLayerProgramReplyAllowed(reply, parsed, false)).toBe(true);
-    expect(generalImageLayerProgramReplyAllowed({ ...reply, resolutions: [{ findingId: 'f2', status: 'resolved' }] }, parsed, false)).toBe(false);
-    expect(generalImageLayerProgramReplyAllowed({ ...reply, findings: [{
+    const unknownResolution = { ...reply, resolutions: [{ findingId: 'f2', status: 'resolved' }] };
+    expect(generalImageLayerProgramReplyAllowed(unknownResolution, parsed, false)).toBe(false);
+    const outsideDefect = { ...reply, findings: [{
       layerId: 'patch', primitive: 'seam', about: 'where', result: 'fail', note: 'New halo.',
       box: { ...changedBox, left: 0 }, preExisting: false, matchesControl: false,
-    }] }, parsed, false)).toBe(false);
+    }] };
+    expect(generalImageLayerProgramReplyAllowed(outsideDefect, parsed, false)).toBe(false);
     expect(parseGeneralImageLayerProgramReply({ ...reply, resolutions: [{ ...reply.resolutions[0], extra: true }] })).toBeNull();
     expect(JSON.stringify(generalImageLayerProgramSchema(parsed, false))).toContain('"resolutions"');
   });
@@ -429,7 +431,8 @@ describe('layerProgramContract', () => {
     expect(parsed.repair?.failedSources).toEqual(['source:inpaint:lama']);
     const reply = { kind: 'layer-program-repair', targetLayerId: 'patch', replacementLayers: [layer], reframe: null, queries: [], summary: 'Repair.' };
     expect(generalImageLayerProgramReplyAllowed(reply, parsed, false)).toBe(false);
-    expect(generalImageLayerProgramReplyAllowed({ ...reply, replacementLayers: [{ ...layer, where: { pick: 3 } }] }, parsed, false)).toBe(true);
+    const shiftedMatte = { ...reply, replacementLayers: [{ ...layer, where: { pick: 3 } }] };
+    expect(generalImageLayerProgramReplyAllowed(shiftedMatte, parsed, false)).toBe(true);
   });
 
   it('parses startingProgram on mode=plan, admits layer-program-diff against it, and stays under the 48 KiB schema cap', () => {
