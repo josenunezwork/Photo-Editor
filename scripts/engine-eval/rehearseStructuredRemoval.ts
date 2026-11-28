@@ -13,7 +13,7 @@ import type { Layer, MatteGrid, PartAtlas, PartQuery, PixelRect, Raster, Resolve
 import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModelTools, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
+import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
 import { proposeLayerCandidates, runLayerCompetition, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -204,7 +204,7 @@ export function replayRehearsalCandidate(
     band: matte.band,
     detail: candidate.proposal.detail,
     nativeReplay: candidate.nativeReplay,
-    ...(scope ? { nativeWriteLimit: roi => scope('native-roi', roi) } : {}),
+    ...(scope ? { nativeWriteLimit: (roi: PixelRect) => scope('native-roi', roi) } : {}),
     featherPx: 0,
   }, undefined, false, undefined, admitted);
   if (applyRetainedMaskedPatch.length >= 6) return { result, admitted };
@@ -228,7 +228,15 @@ export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): R
 
 type MaskMode =
   | { readonly kind: 'simulation' }
-  | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner };
+  | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner; readonly measure?: true };
+
+type SegmentTools = SceneModelTools & {
+  segmentInteractive?(prompt: {
+    box: SceneNormalizedBox;
+    foreground: readonly (readonly [number, number])[];
+    background: readonly (readonly [number, number])[];
+  }, signal: AbortSignal): Promise<readonly SceneRawSegmentMask[] | null>;
+};
 
 async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
   const native = await readImageRgba(join(path, 'marked.png'));
@@ -238,10 +246,11 @@ async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
   const near = editSeed(item, native, working);
   const fixture = mode.kind === 'fixture'
     ? await rehearsalSamFixture(mode.directory, item.id, mode.native) : undefined;
-  const workerTools = fixture && createWorkerSceneModelTools(pixels, rehearsalSourceSha(working.data), fixture.segmenter);
-  const queries: { prompt: 'text' | 'box'; masks: readonly SceneRawSegmentMask[] | null }[] = [];
-  let tools = workerTools || undefined;
-  if (workerTools && mode.kind === 'fixture' && mode.native) {
+  const workerTools: SegmentTools | undefined = fixture
+    && createWorkerSceneModelTools(pixels, rehearsalSourceSha(working.data), fixture.segmenter);
+  const queries: { prompt: 'text' | 'box' | 'interactive'; masks: readonly SceneRawSegmentMask[] | null }[] = [];
+  let tools = workerTools;
+  if (workerTools && mode.kind === 'fixture' && mode.measure) {
     tools = {
       ...workerTools,
       async segmentText(text, signal) {
@@ -254,6 +263,13 @@ async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
         queries.push({ prompt: 'box', masks });
         return masks;
       },
+      ...(workerTools.segmentInteractive ? {
+        async segmentInteractive(prompt, signal) {
+          const masks = await workerTools.segmentInteractive!(prompt, signal);
+          queries.push({ prompt: 'interactive', masks });
+          return masks;
+        },
+      } : {}),
     };
   } else if (mode.kind === 'simulation' && item.grounding === 'find' && item.erodedSam) {
     tools = simulatedSam(await readImageRgba(join(path, 'ink.png')), working);
@@ -265,7 +281,7 @@ async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
     : { kind: 'mark-stroke', near };
   const grounded = await scene.groundPartQuery('planted-mark', query);
   const probe = queries.length === 0;
-  if (mode.kind === 'fixture' && mode.native && probe) {
+  if (mode.kind === 'fixture' && mode.measure && probe) {
     // Classical grounding does not call SAM. Probe the same near box without changing its edit route.
     await tools!.segmentBox!(near, undefined, AbortSignal.timeout(90_000));
   }
@@ -286,7 +302,11 @@ async function captureMasks(item: RehearsalCase, path: string, mode: MaskMode) {
     id: item.id, group: item.group, grounding: item.grounding, status: grounded.status, probe,
     simulatedEnabled: item.grounding === 'find' && item.erodedSam,
     simulated: measureSamMask(erodedInk(ink, working), labels, support),
-    queries: queries.map(({ prompt, masks }) => ({ prompt, masks: masks?.length ?? 0, ...sam(masks) })),
+    queries: queries.map(({ prompt, masks }) => ({
+      prompt, masks: masks?.length ?? 0,
+      areas: (masks ?? []).map(mask => mask.alpha.reduce((count, alpha) => count + Number(alpha >= 128), 0)),
+      ...sam(masks),
+    })),
     union: sam(queries.flatMap(query => query.masks ?? [])),
   };
 }
@@ -409,7 +429,8 @@ async function main() {
     out: { type: 'string' }, 'photo-root': { type: 'string' }, 'docker-image': { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     'score-existing': { type: 'boolean' }, 'prepared': { type: 'boolean' }, revision: { type: 'string' },
-    'sam-fixtures': { type: 'string' }, 'simulate-sam': { type: 'boolean' }, 'capture-masks': { type: 'boolean' },
+    'sam-fixtures': { type: 'string' }, 'simulate-sam': { type: 'boolean' },
+    'capture-masks': { type: 'boolean' }, 'measure-masks': { type: 'boolean' },
     'sam31-python': { type: 'string' }, 'sam31-checkpoint': { type: 'string' }, 'sam31-code-root': { type: 'string' },
   } });
   if (!values.out) throw new Error('Supply --out.');
@@ -417,8 +438,9 @@ async function main() {
   if (values['score-existing']) return scoreRehearsal(out);
   if (!values['prepared'] && !values['photo-root']) throw new Error('Supply --photo-root or --prepared.');
   const capture = values['capture-masks'];
-  if (values['simulate-sam'] && (capture || values['sam-fixtures'])) {
-    throw new Error('--simulate-sam cannot be combined with mask capture or replay.');
+  const measure = values['measure-masks'];
+  if (values['simulate-sam'] && (capture || measure || values['sam-fixtures'])) {
+    throw new Error('--simulate-sam cannot be combined with real-mask capture, measurement or replay.');
   }
   const directory = resolve(values['sam-fixtures'] ?? fileURLToPath(new URL('./rehearsal-sam-fixtures', import.meta.url)));
   const { stdout: sha } = await exec('git', ['rev-parse', values.revision ?? 'HEAD']);
@@ -426,17 +448,17 @@ async function main() {
   await mkdir(out, { recursive: true });
   if (!values['prepared']) await exec('python3', [python, 'prepare', '--out', out, '--photo-root', values['photo-root']!]);
   const cases = JSON.parse(await readFile(join(out, 'cases.json'), 'utf8')) as RehearsalCase[];
-  if (capture) {
+  if (capture || measure) {
     const { 'sam31-python': samPython, 'sam31-checkpoint': checkpoint, 'sam31-code-root': codeRoot } = values;
-    if (!samPython || !checkpoint || !codeRoot) throw new Error('Supply all three --sam31-* paths for capture.');
-    const native = new Sam31Runner({ python: samPython, checkpoint, codeRoot });
+    if (capture && (!samPython || !checkpoint || !codeRoot)) throw new Error('Supply all three --sam31-* paths for capture.');
+    const native = capture ? new Sam31Runner({ python: samPython!, checkpoint: checkpoint!, codeRoot: codeRoot! }) : undefined;
     try {
-      await native.warmup(AbortSignal.timeout(120_000));
-      const model = native.snapshot();
-      if (model.state !== 'ready') throw new Error('The fixed local SAM 3.1 worker could not start.');
+      await native?.warmup(AbortSignal.timeout(120_000));
+      const model = native?.snapshot();
+      if (model && model.state !== 'ready') throw new Error('The fixed local SAM 3.1 worker could not start.');
       const measurements = [];
       for (const item of cases) {
-        const measurement = await captureMasks(item, join(out, item.id), { kind: 'fixture', directory, native });
+        const measurement = await captureMasks(item, join(out, item.id), { kind: 'fixture', directory, native, measure: true });
         measurements.push(measurement);
         process.stdout.write(`${item.id} ${measurement.status} ${measurement.queries.map(query => query.masks).join(',')}\n`);
       }
@@ -445,7 +467,7 @@ async function main() {
       await writeFile(join(out, 'sam-summary.txt'), stdout);
       process.stdout.write(stdout);
     } finally {
-      await native.close();
+      await native?.close();
     }
     return;
   }
