@@ -9,13 +9,11 @@ import { parseArgs, promisify } from 'node:util';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { Layer, MatteWriteScope, PartQuery, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
-import { resolveGroundedMark } from '@/lib/automation/generalImage/matteExpr';
-import { measureAdjacentMarkResidual, normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
+import type { Layer, MatteGrid, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { applyRemovalScope, removalScope } from '@/lib/automation/generalImage/removalScope';
-import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModelTools } from '@/lib/automation/generalImage/sceneModel';
+import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModelTools, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
 import { proposeLayerCandidates, runLayerCompetition, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -23,6 +21,9 @@ import { erode } from '@/lib/marketplace/morphology';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
+import { Sam31Runner } from '../generalImageWorker/sam31Runner';
+import { createWorkerSceneModelTools } from '../generalImageWorker/sceneModelWorkerAdapter';
+import { maskUnion, measureSamMask, rehearsalSamFixture, rehearsalSourceSha } from './rehearsalSamFixtures';
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
 import { ciede2000Rgb } from './forge';
 import { readImageRgba, resizeRgbaBilinear, writePngRgba } from './imageIo';
@@ -97,6 +98,33 @@ function startOfflineRunner(image: string, dockerContext: string) {
 }
 
 const resolveRunnerMatte = adaptResolveMatteForRunner();
+type MatteWriteScope = (grid: MatteGrid, roi: PixelRect) => Uint8Array;
+type ScopeTools = {
+  removalScope(matte: ResolvedMatte, layer: Layer, atlas: PartAtlas, intent: string): MatteWriteScope | undefined;
+  applyRemovalScope(matte: ResolvedMatte, grid: MatteGrid, scope: MatteWriteScope | undefined): ResolvedMatte;
+};
+// Main predates scoped matte writes. Load that API only on revisions which implement it.
+const scopeTools = Object.values(import.meta.glob<ScopeTools>(
+  '/src/lib/automation/generalImage/removalScope.ts', { eager: true },
+))[0];
+type AdvisoryTools = {
+  measureAdjacentMarkResidual(input: {
+    before: Raster; after: Raster; matte: ResolvedMatte; core: Uint8Array;
+    scope: Uint8Array; roi: PixelRect; layerId: string;
+  }): { score: number } | null;
+};
+const advisoryTools = Object.values(import.meta.glob<AdvisoryTools>(
+  '/src/lib/automation/generalImage/adjacentMarkResidual.ts', { eager: true },
+))[0];
+type MarkAtlas = PartAtlas & {
+  getMarkCore?(ref: { part: string }, grid: MatteGrid, roi: PixelRect): Uint8Array | null;
+};
+const applyNativePatch: (
+  native: Raster, step: Parameters<typeof applyRetainedMaskedPatch>[1],
+  permission?: Uint8Array, tiled?: boolean, expansion?: Parameters<typeof applyRetainedMaskedPatch>[4],
+  admitted?: Uint8Array,
+) => Raster = applyRetainedMaskedPatch;
+
 
 function offlineWorker(runner: GeneralImageComputeRunner): GeneralImageWorkerPort {
   const unavailable = async (): Promise<never> => { throw new Error('Only local removal sources are available in rehearsal.'); };
@@ -110,15 +138,22 @@ function offlineWorker(runner: GeneralImageComputeRunner): GeneralImageWorkerPor
   };
 }
 
+function samplingGrid(mask: Raster, working: Raster): Raster {
+  return mask.width === working.width && mask.height === working.height
+    ? mask : resizeRgbaBilinear(mask, working.width, working.height);
+}
+
+function erodedInk(ink: Raster, working: Raster): Uint8Array {
+  const sampled = samplingGrid(ink, working);
+  const alpha = Uint8Array.from({ length: working.width * working.height }, (_, i) => Number(sampled.data[i * 4]! > 128));
+  return erode(alpha, working.width, working.height, 2).map(value => value * 255);
+}
+
 function simulatedSam(ink: Raster, working: Raster): SceneModelTools {
-  const alpha = new Uint8Array(working.width * working.height);
-  const sampled = ink.width === working.width && ink.height === working.height
-    ? ink : resizeRgbaBilinear(ink, working.width, working.height);
-  for (let i = 0; i < alpha.length; i++) alpha[i] = Number(sampled.data[i * 4]! > 128);
-  const core = erode(alpha, working.width, working.height, 2).map(value => value * 255);
+  const alpha = erodedInk(ink, working);
   return {
     segmentText: async () => [{
-      width: working.width, height: working.height, alpha: core, score: 0.95, scoreKind: 'detector-confidence',
+      width: working.width, height: working.height, alpha, score: 0.95, scoreKind: 'detector-confidence',
     }],
   };
 }
@@ -160,7 +195,7 @@ export function replayRehearsalCandidate(
   scope?: MatteWriteScope,
 ) {
   const admitted = new Uint8Array(native.width * native.height);
-  const result = applyRetainedMaskedPatch(native, {
+  const result = applyNativePatch(native, {
     sourceSize: { width: working.width, height: working.height },
     roi: matte.roi,
     patch: candidate.crop,
@@ -172,7 +207,14 @@ export function replayRehearsalCandidate(
     ...(scope ? { nativeWriteLimit: roi => scope('native-roi', roi) } : {}),
     featherPx: 0,
   }, undefined, false, undefined, admitted);
-  return { result, admitted };
+  if (applyRetainedMaskedPatch.length >= 6) return { result, admitted };
+  // The legacy replay has no admission observer. Audit its exterior against the possible
+  // write footprint, and keep that upper bound out of the exact coverage metrics.
+  const edge = candidate.nativeReplay?.kind === 'edge' ? candidate.nativeReplay.matte : undefined;
+  const possibleWrites = edge
+    ? edge.alpha.map((value, i) => Math.max(value, edge.edge === 'open' ? edge.band[i]! : 0))
+    : candidate.alpha;
+  return { result, admitted: null, envelope: frameMask(possibleWrites, matte, working, native) };
 }
 
 export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): Raster {
@@ -184,21 +226,74 @@ export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): R
   return { width, height, data: downsampleWholePhotoRgba(native.data, native.width, native.height, width, height) };
 }
 
-async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort) {
-  const start = performance.now();
+type MaskMode =
+  | { readonly kind: 'simulation' }
+  | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner };
+
+async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
   const native = await readImageRgba(join(path, 'marked.png'));
   const working = rehearsalWorkingRaster(native, item.group === 'native');
   const pixels = encodeGeneralImagePixels(working.width, working.height, working.data);
   if (!pixels) throw new Error(`Invalid working raster for ${item.id}.`);
-  const tools = item.grounding === 'find' && item.erodedSam
-    ? simulatedSam(await readImageRgba(join(path, 'ink.png')), working) : undefined;
+  const near = editSeed(item, native, working);
+  const fixture = mode.kind === 'fixture'
+    ? await rehearsalSamFixture(mode.directory, item.id, mode.native) : undefined;
+  const workerTools = fixture && createWorkerSceneModelTools(pixels, rehearsalSourceSha(working.data), fixture.segmenter);
+  const queries: { prompt: 'text' | 'box'; masks: readonly SceneRawSegmentMask[] | null }[] = [];
+  let tools = workerTools || undefined;
+  if (workerTools && mode.kind === 'fixture' && mode.native) {
+    tools = {
+      ...workerTools,
+      async segmentText(text, signal) {
+        const masks = await workerTools.segmentText!(text, signal);
+        queries.push({ prompt: 'text', masks });
+        return masks;
+      },
+      async segmentBox(box, label, signal) {
+        const masks = await workerTools.segmentBox!(box, label, signal);
+        queries.push({ prompt: 'box', masks });
+        return masks;
+      },
+    };
+  } else if (mode.kind === 'simulation' && item.grounding === 'find' && item.erodedSam) {
+    tools = simulatedSam(await readImageRgba(join(path, 'ink.png')), working);
+  }
   const scene = buildTier0SceneModel({ pixels, nativeSize: native, documentRevision: item.id, tools });
   if (!scene) throw new Error(`Could not build a scene for ${item.id}.`);
-  const near = editSeed(item, native, working);
   const query: PartQuery = item.grounding === 'find'
     ? { kind: 'find', noun: 'red overlay text', count: 'all', near }
     : { kind: 'mark-stroke', near };
   const grounded = await scene.groundPartQuery('planted-mark', query);
+  const probe = queries.length === 0;
+  if (mode.kind === 'fixture' && mode.native && probe) {
+    // Classical grounding does not call SAM. Probe the same near box without changing its edit route.
+    await tools!.segmentBox!(near, undefined, AbortSignal.timeout(90_000));
+  }
+  await fixture?.finish();
+  return { native, working, pixels, scene, near, grounded, queries, probe };
+}
+
+async function captureMasks(item: RehearsalCase, path: string, mode: MaskMode) {
+  const { working, queries, probe, grounded } = await groundCase(item, path, mode);
+  const [ink, footprint] = await Promise.all([
+    readImageRgba(join(path, 'ink.png')), readImageRgba(join(path, 'footprint.png')),
+  ]);
+  const labels = samplingGrid(ink, working);
+  const support = samplingGrid(footprint, working);
+  const sam = (masks: readonly SceneRawSegmentMask[] | null) =>
+    measureSamMask(maskUnion(masks, working.width, working.height), labels, support);
+  return {
+    id: item.id, group: item.group, grounding: item.grounding, status: grounded.status, probe,
+    simulatedEnabled: item.grounding === 'find' && item.erodedSam,
+    simulated: measureSamMask(erodedInk(ink, working), labels, support),
+    queries: queries.map(({ prompt, masks }) => ({ prompt, masks: masks?.length ?? 0, ...sam(masks) })),
+    union: sam(queries.flatMap(query => query.masks ?? [])),
+  };
+}
+
+async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode) {
+  const start = performance.now();
+  const { native, working, pixels, scene, near, grounded } = await groundCase(item, path, mode);
   const failed = (reason: string): Record<string, Attempt> => ({
     routed: { delivered: false, wallSeconds: (performance.now() - start) / 1000, reason },
   });
@@ -213,8 +308,8 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
   };
   const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
   const intent = 'Remove the mark.';
-  const scope = removalScope(resolved, layer, atlas, intent);
-  const matte = applyRemovalScope(resolved, 'working', scope);
+  const scope = scopeTools?.removalScope(resolved, layer, atlas, intent);
+  const matte = scopeTools?.applyRemovalScope(resolved, 'working', scope) ?? resolved;
   if (!matte.reliable || !matte.roi.width || !matte.roi.height) return failed('Grounding returned no reliable matte.');
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
   await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
@@ -244,6 +339,7 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
     const result = replay?.result ?? candidate.raster;
     const applied = frameMask(candidate.alpha, matte, working, native);
     const admitted = replay?.admitted;
+    const envelope = replay?.envelope;
     const attempt = {
       delivered: true, wallSeconds, reason: candidate.proposal.sourceKind,
       measuredScore: candidate.score.compositeScore, passedHardChecks: candidate.score.passedHardChecks,
@@ -251,15 +347,17 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
     await writePngRgba(join(path, `${method}.png`), result);
     await writeMask(join(path, `${method}-edit.png`), native, applied);
     if (admitted) await writeMask(join(path, `${method}-admitted.png`), native, admitted);
+    if (envelope) await writeMask(join(path, `${method}-envelope.png`), native, envelope);
     attempts[method] = attempt;
     if (candidate === competition.winner) {
       await writePngRgba(join(path, 'routed.png'), result);
       await writeMask(join(path, 'routed-edit.png'), native, applied);
       if (admitted) await writeMask(join(path, 'routed-admitted.png'), native, admitted);
+      if (envelope) await writeMask(join(path, 'routed-envelope.png'), native, envelope);
       const roi = normRectToPixelRect(near, working.width, working.height);
-      const core = resolveGroundedMark(layer.where, atlas, 'working', roi, 'core');
-      const advisory = core && matte.scope && measureAdjacentMarkResidual({
-        before: working, after: candidate.raster, matte, core, roi, layerId: layer.id, scope: matte.scope('working', roi),
+      const core = (atlas as MarkAtlas).getMarkCore?.({ part: 'planted-mark' }, 'working', roi);
+      const advisory = core && scope && advisoryTools?.measureAdjacentMarkResidual({
+        before: working, after: candidate.raster, matte, core, roi, layerId: layer.id, scope: scope('working', roi),
       });
       attempts.routed = { ...attempt, adjacentResidualPixels: advisory ? advisory.score : 0 };
     }
@@ -296,8 +394,7 @@ async function scoreRehearsal(out: string): Promise<void> {
     }
   }
   const routedDeltaE = cases.reduce((sum, item) => sum + item.methods.routed!.maskedDeltaE2000!, 0) / cases.length;
-  const withAdvisory = Object.values(JSON.parse(await readFile(join(out, 'attempts.json'), 'utf8')) as Record<string, Record<string, Attempt>>)
-    .filter(attempts => (attempts.routed?.adjacentResidualPixels ?? 0) > 0).length;
+  const withAdvisory = cases.filter(item => (item.methods.routed?.adjacentResidualPixels ?? 0) > 0).length;
   const report = summary + `Mean routed CIEDE2000: ${routedDeltaE.toFixed(3)}\n`
     + `Routed drafts with an adjacent mark advisory: ${withAdvisory}/${cases.length}\n`;
   await writeFile(scorePath, JSON.stringify(cases, null, 2) + '\n');
@@ -312,34 +409,65 @@ async function main() {
     out: { type: 'string' }, 'photo-root': { type: 'string' }, 'docker-image': { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     'score-existing': { type: 'boolean' }, 'prepared': { type: 'boolean' }, revision: { type: 'string' },
+    'sam-fixtures': { type: 'string' }, 'simulate-sam': { type: 'boolean' }, 'capture-masks': { type: 'boolean' },
+    'sam31-python': { type: 'string' }, 'sam31-checkpoint': { type: 'string' }, 'sam31-code-root': { type: 'string' },
   } });
   if (!values.out) throw new Error('Supply --out.');
   const out = resolve(values.out);
   if (values['score-existing']) return scoreRehearsal(out);
-  if ((!values['prepared'] && !values['photo-root']) || !values['docker-image']) {
-    throw new Error('Supply --docker-image and either --photo-root or --prepared.');
+  if (!values['prepared'] && !values['photo-root']) throw new Error('Supply --photo-root or --prepared.');
+  const capture = values['capture-masks'];
+  if (values['simulate-sam'] && (capture || values['sam-fixtures'])) {
+    throw new Error('--simulate-sam cannot be combined with mask capture or replay.');
   }
-  const dockerContext = values['docker-context']!;
-  const tag = values['docker-image'];
-  const { stdout } = await exec('docker', ['--context', dockerContext, 'image', 'inspect', tag, '--format', '{{.Id}}']);
-  const imageId = stdout.trim();
+  const directory = resolve(values['sam-fixtures'] ?? fileURLToPath(new URL('./rehearsal-sam-fixtures', import.meta.url)));
+  const { stdout: sha } = await exec('git', ['rev-parse', values.revision ?? 'HEAD']);
+  const revision = sha.trim();
   await mkdir(out, { recursive: true });
   if (!values['prepared']) await exec('python3', [python, 'prepare', '--out', out, '--photo-root', values['photo-root']!]);
   const cases = JSON.parse(await readFile(join(out, 'cases.json'), 'utf8')) as RehearsalCase[];
+  if (capture) {
+    const { 'sam31-python': samPython, 'sam31-checkpoint': checkpoint, 'sam31-code-root': codeRoot } = values;
+    if (!samPython || !checkpoint || !codeRoot) throw new Error('Supply all three --sam31-* paths for capture.');
+    const native = new Sam31Runner({ python: samPython, checkpoint, codeRoot });
+    try {
+      await native.warmup(AbortSignal.timeout(120_000));
+      const model = native.snapshot();
+      if (model.state !== 'ready') throw new Error('The fixed local SAM 3.1 worker could not start.');
+      const measurements = [];
+      for (const item of cases) {
+        const measurement = await captureMasks(item, join(out, item.id), { kind: 'fixture', directory, native });
+        measurements.push(measurement);
+        process.stdout.write(`${item.id} ${measurement.status} ${measurement.queries.map(query => query.masks).join(',')}\n`);
+      }
+      await writeFile(join(out, 'sam-metrics.json'), JSON.stringify({ revision, model, measurements }, null, 2) + '\n');
+      const { stdout } = await exec('python3', [python, 'sam-summary', '--out', out]);
+      await writeFile(join(out, 'sam-summary.txt'), stdout);
+      process.stdout.write(stdout);
+    } finally {
+      await native.close();
+    }
+    return;
+  }
+  const tag = values['docker-image'];
+  if (!tag) throw new Error('Supply --docker-image for removal scoring.');
+  const mode: MaskMode = values['simulate-sam'] ? { kind: 'simulation' } : { kind: 'fixture', directory };
+  const dockerContext = values['docker-context']!;
+  const { stdout } = await exec('docker', ['--context', dockerContext, 'image', 'inspect', tag, '--format', '{{.Id}}']);
+  const imageId = stdout.trim();
   const results: Record<string, Record<string, Attempt>> = {};
   const backend = startOfflineRunner(imageId, dockerContext);
   try {
     const worker = offlineWorker(backend.runner);
     for (const item of cases) {
-      const attempts = await rehearseCase(item, join(out, item.id), worker);
+      const attempts = await rehearseCase(item, join(out, item.id), worker, mode);
       results[item.id] = attempts;
       process.stdout.write(`${item.id} ${attempts.routed?.reason ?? 'refused'}\n`);
     }
   } finally {
     await backend.close();
   }
-  const { stdout: sha } = await exec('git', ['rev-parse', values.revision ?? 'HEAD']);
-  await writeFile(join(out, 'run.json'), JSON.stringify({ imageId, tag, revision: sha.trim() }) + '\n');
+  await writeFile(join(out, 'run.json'), JSON.stringify({ imageId, tag, revision, masks: mode.kind }) + '\n');
   await writeFile(join(out, 'attempts.json'), JSON.stringify(results, null, 2) + '\n');
   await scoreRehearsal(out);
 }

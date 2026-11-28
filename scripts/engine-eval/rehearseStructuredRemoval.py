@@ -154,6 +154,7 @@ def prepare(root, out):
                (max(0, x - 740), max(0, y - 300), min(photo.width, x + 740), min(photo.height, y + 300)))
         tile = photo.crop(box)
         marked, core, truth = plant(tile, group, x - box[0], y - box[1], index)
+        footprint = truth
         if group in JPEG_GROUPS:
             tile, marked = jpeg_roundtrip(tile), jpeg_roundtrip(marked)
             delta = np.max(np.abs(np.asarray(tile, dtype=np.int16) - np.asarray(marked, dtype=np.int16)), axis=2)
@@ -161,7 +162,7 @@ def prepare(root, out):
         case_id = f"{group}-{index + 1:02}"
         case = out / case_id
         case.mkdir()
-        for name, pixels in (("clean", tile), ("marked", marked), ("ink", core), ("truth", truth)):
+        for name, pixels in (("clean", tile), ("marked", marked), ("ink", core), ("truth", truth), ("footprint", footprint)):
             pixels.save(case / f"{name}.png")
         receipts.append({"id": case_id, "group": group, "photo": path.name,
                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -221,7 +222,7 @@ def coverage(edit, support):
     return float(edit[support].mean()) if support.any() else None
 
 
-def metrics(clean, marked, output, ink, truth, edit, admitted=None):
+def metrics(clean, marked, output, ink, truth, edit, admitted=None, envelope=None):
     truth_bbox = Image.fromarray(truth).getbbox()
     x0, y0, x1, y1 = truth_bbox
     near = np.s_[max(0, y0-16):y1+16, max(0, x0-16):x1+16]
@@ -239,7 +240,8 @@ def metrics(clean, marked, output, ink, truth, edit, admitted=None):
         return max(np.max(np.abs(a[~m].astype(np.int16) - b[~m]), initial=0)
                    for a, b, m in zip(np.array_split(output[..., :3], 32), np.array_split(marked[..., :3], 32), np.array_split(mask, 32)))
     outside = outside_max(edit)
-    outside_admitted = outside_max(admitted) if admitted is not None else outside
+    audit_mask = admitted if admitted is not None else envelope
+    outside_admitted = outside_max(audit_mask) if audit_mask is not None else outside
     applied = admitted if admitted is not None else edit
     alpha = np.max(np.abs(output[..., 3].astype(np.int16) - marked[..., 3]))
     ink_support = ink[near] > 4
@@ -266,6 +268,7 @@ def metrics(clean, marked, output, ink, truth, edit, admitted=None):
             "shadowCoverage": coverage(covered, support & (ink[near] == 0)),
             "rimCoverage": coverage(covered, rim),
             "collateralCleanMae": float(error[~support].mean()),
+            "exteriorAudit": "native-admission" if admitted is not None else "native-envelope" if envelope is not None else "preview",
             "projectedPreviewOutsideMaxDelta": int(max(outside, alpha)),
             "outsideRgbMaxDelta": int(outside_admitted), "alphaMaxDelta": int(alpha),
             "outsideMaxDelta": int(max(outside_admitted, alpha)), "zeroChange": bool(np.array_equal(output, marked))}
@@ -286,7 +289,9 @@ def score(out):
             edit = raster(mask_path)[..., 0] > 0 if entry["delivered"] and mask_path.exists() else grounded
             admitted_path = work / f"{method}-admitted.png"
             admitted = raster(admitted_path)[..., 0] > 0 if entry["delivered"] and admitted_path.exists() else None
-            entry.update(metrics(clean, marked, rendered, ink, truth, edit, admitted))
+            envelope_path = work / f"{method}-envelope.png"
+            envelope = raster(envelope_path)[..., 0] > 0 if entry["delivered"] and envelope_path.exists() else None
+            entry.update(metrics(clean, marked, rendered, ink, truth, edit, admitted, envelope))
             if not entry["delivered"]:
                 entry["zeroChange"] = False  # Record an explicit refusal separately from a silent no-op.
         if case["methods"]["routed"]["delivered"]:
@@ -334,13 +339,39 @@ def score(out):
         print(f"Worst routed group unsigned ghost: {worst:.4f} ({group})")
 
 
+def summarize_sam(out):
+    cases = json.loads((out / "sam-metrics.json").read_text())["measurements"]
+
+    def ratios(masks):
+        def ratio(numerator, denominator):
+            n = sum(m[numerator] for m in masks)
+            d = sum(m[denominator] for m in masks)
+            return f"{100 * n / d:.1f}%" if d else "—"
+        return " | ".join((ratio("inkHit", "ink"), ratio("companionHit", "companion"),
+                           ratio("footprintHit", "mask")))
+
+    print("Group | Cases | SAM ink | Shadow/bevel | Precision | Eroded ink | Shadow/bevel | Precision | "
+          "SAM empty | SAM 1–239 px | Eroded empty | Eroded 1–239 px | Erosion used in prior run")
+    for group in (*GROUPS, "native", "all"):
+        rows = [case for case in cases if group == "all" or case["group"] == group]
+        real = [case["union"] for case in rows]
+        simulated = [case["simulated"] for case in rows]
+        empty = lambda masks: sum(mask["mask"] == 0 for mask in masks)
+        sparse = lambda masks: sum(0 < mask["mask"] <= 239 for mask in masks)
+        print(f"{group} | {len(rows)} | {ratios(real)} | {ratios(simulated)} | "
+              f"{empty(real)} | {sparse(real)} | {empty(simulated)} | {sparse(simulated)} | "
+              f"{sum(row['simulatedEnabled'] for row in rows)}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("prepare", "score"))
+    parser.add_argument("phase", choices=("prepare", "score", "sam-summary"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--photo-root", type=Path)
     args = parser.parse_args()
     if args.phase == "prepare":
         prepare(args.photo_root, args.out)
-    else:
+    elif args.phase == "score":
         score(args.out)
+    else:
+        summarize_sam(args.out)

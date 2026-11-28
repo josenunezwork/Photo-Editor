@@ -45,5 +45,10 @@ it('measures native replay support without admitting the entire edge band or pro
     band, detail: 'preserve-hf', nativeReplay, featherPx: 0 });
   const written = result.data.filter((value, i) => i % 4 === 0 && value !== native.data[i]).length;
   expect(measured.result.data).toEqual(result.data);
-  expect(measured.admitted.filter(Boolean)).toHaveLength(written);
+  if (measured.admitted) {
+    expect(measured.admitted.filter(Boolean)).toHaveLength(written);
+  } else {
+    expect(measured.envelope!.filter(Boolean).length).toBeGreaterThan(written);
+    expect(result.data.some((value, i) => value !== native.data[i] && !measured.envelope![i >>> 2])).toBe(false);
+  }
 });
