@@ -1433,6 +1433,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   atlas: sectionAtlas,
                   cache,
                   target: 'preview',
+                  goal: input.goal,
                   workingSource: section === 'pre' ? workingSource : initialBase,
                   resolveMatte,
                   // Prefix replay has no reframe step, so carry the section transform into its Sources.

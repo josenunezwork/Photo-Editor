@@ -871,13 +871,15 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const resolved = resolveMatte(protection, undefined, nativeAtlas, 'native-roi');
         return resolved.reliable ? extractMatteCrop(resolved, output, roi).alpha : null;
       });
-      const effectiveMatte = clampMatteToUserMask(matte, { width: current.width, height: current.height }, permission);
+      const permittedMatte = clampMatteToUserMask(matte, { width: current.width, height: current.height }, permission);
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
       const removal = layer.kind === 'patch' ? removalLayerContext(program, layer) : undefined;
       const scope = layer.kind === 'patch' && !extension && removal
         ? removalScope(layer, sectionAtlas, removal.intent, input.goal, removalPermission, removal.ancestors) : undefined;
-      const writeLimit = scope?.(matteGrid, effectiveMatte.roi);
+      const writeLimit = scope?.(matteGrid, permittedMatte.roi);
+      const effectiveMatte = generative && writeLimit
+        ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeWriteLimit = scope && layer.kind === 'patch' && removal && ((roi: PixelRect, output: Size) => {
         if (!frame) return scope('native-roi', roi);
         const nativeFrame = frame.nativeExpansion
@@ -950,7 +952,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let retainedPatch: Raster | undefined;
       let retainedAlpha: Uint8Array | undefined;
       let nativeReplay: LayerEdgeReplay | undefined;
-      if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0) {
+      if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0
+        || (generative && writeLimit && !effectiveMatte.alpha.some(Boolean))) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
         next = current;
         changedPixels = 0;

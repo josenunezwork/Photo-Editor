@@ -640,6 +640,8 @@ export function createGeneralImageProgramTask<RequestToken>(
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return fullMask();
             return baseAtlas ? baseAtlas.getMask(ref, grid, roi) : fullMask();
           },
+          getWriteScope: ref => baseAtlas?.getWriteScope?.(ref),
+          getMarkCore: (ref, grid, roi) => baseAtlas?.getMarkCore?.(ref, grid, roi) ?? null,
           isReliable: ref => {
             if ('part' in ref && ref.part === 'whole-photo') return true;
             if (!hasNumberedParts && 'pick' in ref && ref.pick === 1) return true;
