@@ -80,7 +80,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   const systemAppend = request.layerProgram ? ACP_OUTPUT_RULES : `${contract.instructions}\n\n${ACP_OUTPUT_RULES}`;
   const schemaLead = `Return ONLY one raw JSON object conforming strictly to this JSON Schema. Do not wrap it in prose and do not call any tool:\n${schemaText}`;
   const prefix = request.layerProgram
-    ? [...(contract.declarations ? [contract.declarations] : []), schemaLead, contract.instructions]
+    ? [...(contract.declarations ? [contract.declarations] : []), schemaLead]
     : [];
   const promptBlocks: AgyPromptBlock[] = prefix.map(text => Object.freeze({ type: 'text', text }));
   const previews: AgyProjectedPreview[] = [];
@@ -88,7 +88,9 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
   const extraText = request.layerProgram ? prefix : [schemaLead];
   let totalBytes = Buffer.byteLength(systemAppend) + extraText.reduce((bytes, part) => bytes + Buffer.byteLength(part), 0);
   let pendingPreviewMetadata: string | null = null;
-  for (const part of generalImageModelInputParts(contract)) {
+  const [metadata, ...inputParts] = generalImageModelInputParts(contract);
+  const parts = metadata ? [metadata, ...(request.layerProgram ? [{ text: contract.instructions }] : []), ...inputParts] : inputParts;
+  for (const part of parts) {
     if ('text' in part) {
       totalBytes += Buffer.byteLength(part.text);
       promptBlocks.push(Object.freeze({ type: 'text', text: part.text }));

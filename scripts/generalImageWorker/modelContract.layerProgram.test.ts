@@ -98,6 +98,24 @@ describe('modelContract LayerProgram integration', () => {
     expect(second.promptBlocks[0]).toEqual(first.promptBlocks[0]);
     expect(first.schemaText).not.toContain('first');
     expect(first.stableMetadata).toContain('"allowedLayerIds":["first"]');
+    const text = first.promptBlocks.flatMap(block => block.type === 'text' ? [block.text] : []);
+    expect(text[1]).toBe(first.stableMetadata);
+    expect(text[2]).toContain('Copy findings[].layerId verbatim from allowedLayerIds');
+    expect(text[2]).toContain('Review first.');
+    expect(second.promptBlocks[1]).not.toEqual(first.promptBlocks[1]);
+  });
+
+  it('isolates photo-specific planner guidance from the fixed ACP declarations', () => {
+    const a = projectAgyRequest(makeRequest({ mode: 'plan', scene, refusedRungs: [] }));
+    const b = projectAgyRequest(makeRequest({
+      mode: 'plan', scene: { ...scene, corners: [], logoReference: false, inpaintLamaAvailable: true, hasUserMask: true },
+      refusedRungs: ['source:fill'],
+    }));
+    expect(a.promptBlocks[0]).toEqual(b.promptBlocks[0]);
+    expect(a.promptBlocks[0]).toMatchObject({ text: expect.stringContaining('Adjustment parameter declarations') });
+    expect(a.schemaText).not.toBe(b.schemaText);
+    expect(b.promptBlocks[2]).toMatchObject({ text: expect.stringContaining('"refusedRungs":["source:fill"]') });
+    expect(b.promptBlocks[3]).toMatchObject({ text: expect.stringContaining('only when the person explicitly asks to edit the entire selection') });
   });
 
   it('prepares a stateless agy-compatible contract under 65 KiB schema limit and disables warm session reuse', () => {

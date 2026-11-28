@@ -2117,7 +2117,7 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
     const instructions = lp.mode === 'review' && lp.review
       ? lp.review.candidateLabels
         ? `${lp.review.instructions}\nReturn a layer-program-rank proposal with that decision.`
-        : `${lp.review.instructions}${reviewGroundingHint}`
+        : `${compactLayerProgramPrompt ? 'Copy findings[].layerId verbatim from allowedLayerIds in the request JSON. ' : ''}${lp.review.instructions}${reviewGroundingHint}`
       : lp.mode === 'point'
         ? `Disambiguate the ambiguous grounding query in one turn.${overlayHint} Choose one numbered candidate pick from point.candidatePicks, or provide a tight normalized near box (0..10000) as a segmenter seed. Never invent a pick outside the list.`
         : lp.mode === 'repair'
@@ -2160,7 +2160,9 @@ export function prepareGeneralImageModelContract(request: GeneralImageModelReque
       turnMetadata: '',
       turnGuidance: '',
       schema: generalImageLayerProgramSchema(lp, request.imageServicesAllowed, compactLayerProgramPrompt),
-      ...(compactLayerProgramPrompt && lp.mode !== 'review' ? { declarations: JSON.stringify({ adjustParams }) } : {}),
+      ...(compactLayerProgramPrompt && (lp.mode === 'plan' || lp.mode === 'diff' || lp.mode === 'repair')
+        ? { declarations: `Adjustment parameter declarations (use only operations allowed by this request’s schema):\n${JSON.stringify({ adjustParams: Object.fromEntries(LAYER_PROGRAM_ADJUST_OPS.map(op => [op, LAYER_PROGRAM_ADJUST_PARAM_RULES[op]])) })}` }
+        : {}),
     };
   }
   if (request.operationScene) {
