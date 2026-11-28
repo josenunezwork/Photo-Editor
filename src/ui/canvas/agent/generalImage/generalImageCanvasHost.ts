@@ -1163,9 +1163,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         return null;
       }
     },
-    readAreaWriteScope: (binding: GeneralImageSourceBinding) => {
+    readAreaWriteScope: async (binding: GeneralImageSourceBinding, signal: AbortSignal) => {
       const area = areaCaptures.get(binding);
-      if (!area || !liveCapture(binding)) return null;
+      if (!area || !generalImageSignalIsLive(signal) || !liveCapture(binding)) return null;
       const { canonicalRegion, plan: { cropRect } } = area;
       return {
         alpha: projectWriteScope(canonicalRegion.alpha8, canonicalRegion, canonicalRegion, cropRect),

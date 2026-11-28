@@ -259,7 +259,7 @@ describe('generalImageCanvasHost area edits', () => {
     // 900x800 fits inside Gemini 1K 1152x928 at 100% 1:1 native 48 MP pixel resolution!
     expect(capture!.areaEdit!.pixelRetention).toBe(1);
 
-    const scope = port.readAreaWriteScope?.(capture!.binding);
+    const scope = await port.readAreaWriteScope?.(capture!.binding, signal);
     const { cropRect } = capture!.areaEdit!;
     expect(scope?.size).toEqual({ width: cropRect.width, height: cropRect.height });
     const index = (2600 - cropRect.y) * cropRect.width + 3600 - cropRect.x;

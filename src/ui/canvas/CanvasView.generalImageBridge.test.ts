@@ -30,6 +30,7 @@ describe('CanvasView lazy General Image facade', () => {
     const host: Required<GeneralImageCanvasPort> = {
       capture: vi.fn(async () => capture),
       readOperationCrop: vi.fn(async () => null),
+      readAreaWriteScope: vi.fn(async () => null),
       publish: vi.fn(async () => ({ status: 'stale' as const })),
       registerCanonicalRegion: vi.fn(async () => 'canonical-region-1'),
       deferCanonicalRegion: vi.fn(async () => restoreRegion),
@@ -51,6 +52,8 @@ describe('CanvasView lazy General Image facade', () => {
     expect(host.capture).toHaveBeenCalledWith(signal, { selection: 'protected' });
     const crop = { x: 0, y: 0, width: 1, height: 1 };
     expect(await facade.readOperationCrop(binding, crop, signal)).toBeNull();
+    expect(await facade.readAreaWriteScope(binding, signal)).toBeNull();
+    expect(host.readAreaWriteScope).toHaveBeenCalledWith(binding, signal);
     expect(host.readOperationCrop).toHaveBeenCalledWith(binding, crop, signal);
     const plan = staged.plan;
     const stageInput = { binding, source, plan, regions: [], protectionMask: null, signal };

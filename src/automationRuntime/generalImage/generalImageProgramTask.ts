@@ -1307,8 +1307,10 @@ export function createGeneralImageProgramTask<RequestToken>(
 
     const canonical = captured.canonicalRegion;
     const removalPermissionMask = captured.areaEdit && captured.binding
-      ? canvas.readAreaWriteScope?.(captured.binding)
+      ? await canvas.readAreaWriteScope?.(captured.binding, signal)
       : canonical ? { alpha: canonical.alpha8, size: canonical } : null;
+
+    if (!current()) return;
 
     let latestCandidate: GeneralImageCandidate | null = null;
     let checkedProgram: LayerProgram | null = null;
