@@ -1119,7 +1119,10 @@ describe('runLayerProgramFlow', () => {
           return { state: 'look', doubts };
         }
         if (failure === 'fewer gating doubts') return { state: 'look', doubts: [{ ...doubt, layerId: 'retry' }] };
-        if (failure === 'incomplete review') return { state: 'look', doubts: [{ ...doubt, repairable: false, note: 'Review did not complete.' }], reviewIncomplete: true };
+        if (failure === 'incomplete review') return {
+          state: 'look', reviewIncomplete: true,
+          doubts: [{ layerId: 'retry', primitive: 'intent', about: 'intent', box: null, from: 'review', gating: false, note: 'Review did not complete.' }],
+        };
         if (failure === 'review error') throw new ModelAdmissionError('Review returned an invalid receipt.', 'invalid-receipt');
         return { state: 'partial', doubts: [{ ...doubt, layerId: 'retry', gating: true, note: 'The repair left a blotch.' }] };
       },
