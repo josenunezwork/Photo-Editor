@@ -27,11 +27,8 @@ export function markDetectorPrompts(noun: string, scoped: boolean): readonly str
     ? ['caption', 'watermark', 'words'] : ['watermark', 'words', 'letters'];
   else if (/\bengravings?\b/.test(head)) aliases = ['engraving', 'letters'];
   else return [noun];
-  if (!scoped && !isOverlayNoun(head)) {
-    // An unbounded badge search must not reinterpret every logo as the requested badge.
-    if (!/\b(?:logos?|numbers?|digits?)\b/.test(head) || /\b(?:badges?|emblems?)\b/.test(head)) return [noun];
-    aliases = aliases.slice(0, 1);
-  }
+  // A broad alternate noun needs a location when it can refer to permanent branding or hardware.
+  if (!scoped && !isOverlayNoun(head)) return [noun];
   const coloured = colour && !isOverlayNoun(head) && !/\b(?:numbers?|digits?)\b/.test(head)
     ? [`${colour} ${aliases[0]}`] : [];
   return [...new Set([...coloured, ...aliases, noun])];

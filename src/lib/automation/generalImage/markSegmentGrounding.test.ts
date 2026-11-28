@@ -35,6 +35,14 @@ describe('mark segmentation grounding', () => {
     expect(result.status).toBe('missing');
   });
 
+  it('does not use a cached product as a missing mark just because it shares a colour word', async () => {
+    const model = scene({ segmentText: async () => [] });
+    const product = model.getPart('product')!;
+    model.registerPart({ ...product, label: 'red product body' });
+    const result = await model.groundPartQuery('tag', { kind: 'find', noun: 'red price tag', count: 'one' });
+    expect(result.status).toBe('missing');
+  });
+
   it('does not turn contrast on a product part into a mark', async () => {
     const result = await scene().groundPartQuery('seals', { kind: 'find', noun: 'door seals', count: 'all', near });
     expect(result.status).toBe('missing');

@@ -1400,6 +1400,7 @@ class SceneModelImpl implements SceneModel {
       floor: ['floor'],
       wall: ['wall'],
     };
+    const mark = isMarkOrOverlayNoun(noun);
     const matchedKinds = new Set<ScenePartKind>();
     for (const token of tokens) {
       const aliases = kindAliases[token];
@@ -1408,6 +1409,8 @@ class SceneModelImpl implements SceneModel {
     const matches: ScenePart[] = [];
     for (const part of this.parts.values()) {
       if (part.unreliable) continue;
+      if (mark && !/^(?:text|mark|logo|label)$/.test(part.kind)
+        && !(part.markCore && isMarkOrOverlayNoun(part.label))) continue;
       const hay = `${part.name} ${part.label} ${part.kind}`.toLowerCase();
       if (matchedKinds.has(part.kind) || ((!confirmation || !matchedKinds.size) && tokens.some(t => hay.includes(t)))) {
         matches.push(part);
@@ -1753,7 +1756,7 @@ class SceneModelImpl implements SceneModel {
     const permission = boxMask && within ? limitWriteAlpha(boxMask, within) : boxMask ?? within ?? undefined;
     const { width, height } = this.workingSize;
     const measured = overlayStrokeFootprint(this.source.data, width, height, colour, undefined, permission);
-    return measured ? { ...measured, colour } : null;
+    return measured;
   }
 
   private async resolveFindQuery(
@@ -2052,24 +2055,21 @@ class SceneModelImpl implements SceneModel {
     }
 
     // 2. Classical chromatic overlay strokes remain available when segmentation misses.
-    if (stroke) {
-      const { colour, ...measured } = stroke;
-      if (measured && measured.alpha.some(v => v > 0)) {
-        const part = makePart({
-          name: id,
-          kind: 'text',
-          label: query.noun,
-          tier: 1,
-          alpha: measured.alpha,
-          markCore: measured.core,
-          confidence: 0.9,
-          scoreKind: 'classical',
-          provenance: 'tier1-mark-stroke',
-          alreadyGrown: true,
-          ...(withinPart ? { parentName: withinPart.name } : {}),
-        });
-        if (part) return bind([part]);
-      }
+    if (stroke?.alpha.some(v => v > 0)) {
+      const part = makePart({
+        name: id,
+        kind: 'text',
+        label: query.noun,
+        tier: 1,
+        alpha: stroke.alpha,
+        markCore: stroke.core,
+        confidence: 0.9,
+        scoreKind: 'classical',
+        provenance: 'tier1-mark-stroke',
+        alreadyGrown: true,
+        ...(withinPart ? { parentName: withinPart.name } : {}),
+      });
+      if (part) return bind([part]);
     }
 
     // 3. Detector-seeded foreground contrast extraction when `near` is supplied (never rasterises the box).

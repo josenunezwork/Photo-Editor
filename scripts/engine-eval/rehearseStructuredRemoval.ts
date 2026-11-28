@@ -315,11 +315,9 @@ async function captureMasks(item: RehearsalCase, path: string, mode: MaskMode) {
       ...sam(masks),
     })),
     union: sam(queries.flatMap(query => query.masks ?? [])),
-    selectedSam: measureSamMask(
+    selectedSam: probe ? null : measureSamMask(
       grounded.status === 'resolved' && grounded.parts[0]?.provenance === 'tier1-sam'
-        ? grounded.parts[0].mask.resolveWorkingMask()
-        : probe ? maskUnion(queries.flatMap(query => query.masks ?? []), working.width, working.height)
-          : new Uint8Array(working.width * working.height),
+        ? grounded.parts[0].mask.resolveWorkingMask() : new Uint8Array(working.width * working.height),
       labels, support,
     ),
   };
