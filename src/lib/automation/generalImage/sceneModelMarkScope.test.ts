@@ -370,3 +370,41 @@ it('keeps touch-up writes inside the parent bound after repair replaces its id',
   expect([changedOutside(working, preview, x => x >= 282 && x < 300),
     changedOutside(native, kept, x => x >= 564 && x < 600)]).toEqual([0, 0]);
 });
+
+it('gives picked alternatives their own within bound without changing the original picks', async () => {
+  const data = photo();
+  paint(data, studioProduct, [45, 50, 60]);
+  const cap = new Uint8Array(size.width * size.height);
+  const left = rect(280, 450, 24, 30);
+  for (const i of indices(rect(290, 440, 100, 48))) cap[i] = 255;
+  const { scene } = makeScene(data, undefined, cap, doubleSize);
+  const product = scene.getPart('product')!;
+  for (const [name, area] of [['left-pin', left], ['right-pin', rect(340, 450, 24, 30)]] as const) {
+    const alpha = new Uint8Array(cap.length);
+    for (const i of indices(area)) alpha[i] = 255;
+    scene.registerPart({ ...product, name, kind: 'hardware', label: 'positioning pin',
+      mask: createScenePartMaskHandle({ workingAlpha: alpha, working: size, native: doubleSize }) });
+  }
+  await scene.groundPartQuery('surface', { kind: 'capability-mask', capabilityId: 'surface' });
+  const outcome = await scene.groundPartQuery('pin', find({ noun: 'positioning pin', count: 'one', within: { part: 'surface' } }));
+  expect(outcome.status).toBe('ambiguous');
+  if (outcome.status !== 'ambiguous') throw new Error('Expected numbered alternatives');
+  const atlas = scene.toPartAtlas();
+  for (const candidate of outcome.candidates) {
+    const pick = scene.getPickForPart(candidate.name)!;
+    expect(atlas.getWriteScope?.({ pick })?.('working', rect(289, 460, 2, 1))).toEqual(Uint8Array.of(0, 255));
+  }
+  expect(atlas.getWriteScope?.({ part: 'left-pin' })).toBeUndefined();
+});
+
+it('rebinds a named segmenter part after its near box changes twice', async () => {
+  const data = photo();
+  const { scene } = makeScene(data, [caption]);
+  const query = { kind: 'sam-text', name: 'target', partKind: 'custom', text: 'a print mark' } as const;
+  const roi = rect(260, 460, 2, 1);
+  for (const left of [260, 261, 260]) {
+    await scene.ensurePart({ ...query, near: box(rect(left, 445, 50, 42)) });
+    const scope = scene.toPartAtlas().getWriteScope?.({ part: 'target' });
+    expect(scope?.('working', roi)).toEqual(Uint8Array.of(left === 260 ? 255 : 0, 255));
+  }
+});

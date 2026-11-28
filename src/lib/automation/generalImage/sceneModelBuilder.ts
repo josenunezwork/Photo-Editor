@@ -527,6 +527,7 @@ class SceneModelImpl implements SceneModel {
   private readonly replacementLogo: GeneralImagePixels | null;
   private readonly upscaleAvailable: boolean;
   private readonly resolvedQueries = new Set<string>();
+  private readonly samTextQueryKeys = new WeakMap<ScenePart, string>();
   private overlayQueryKey: string | undefined;
   private overlayPermission: Uint8Array | null | undefined;
   private overlayRevision = 0;
@@ -826,7 +827,7 @@ class SceneModelImpl implements SceneModel {
       case 'people-and-products': return `people-and-products:${(query.productPrompts ?? []).slice().sort().join(',')}`;
       case 'overlay-text': return `overlay-text:${query.texts.join('|').slice(0, 120)}`;
       case 'mark-component': return `mark-component:${query.name}:${query.box.left},${query.box.top},${query.box.right},${query.box.bottom}`;
-      case 'sam-text': return `sam-text:${query.name}:${query.text}`;
+      case 'sam-text': return `sam-text:${query.name}:${JSON.stringify(query)}`;
       case 'sam-box': return `sam-box:${query.name}:${query.box.left},${query.box.top},${query.box.right},${query.box.bottom}:${query.label ?? ''}`;
       case 'derive': return `derive:${query.name}:${query.operation}:${query.sourceParts.join(',')}:${query.radiusPx ?? 0}`;
     }
@@ -835,7 +836,10 @@ class SceneModelImpl implements SceneModel {
   async ensurePart(query: ScenePartQuery, signal?: AbortSignal): Promise<readonly ScenePart[]> {
     const activeSignal = signal ?? new AbortController().signal;
     const key = this.queryKey(query);
-    if (query.kind === 'sam-text' || query.kind === 'sam-box' || query.kind === 'mark-component' || query.kind === 'derive') {
+    if (query.kind === 'sam-text') {
+      const existing = this.parts.get(query.name);
+      if (existing && !query.within && this.samTextQueryKeys.get(existing) === key) return [existing];
+    } else if (query.kind === 'sam-box' || query.kind === 'mark-component' || query.kind === 'derive') {
       const existing = this.parts.get(query.name);
       if (existing && this.resolvedQueries.has(key)) return [existing];
     } else if (query.kind === 'glass-panes' && this.resolvedQueries.has(key)) {
@@ -1086,7 +1090,12 @@ class SceneModelImpl implements SceneModel {
             ...(raw.regionId ? { regionId: raw.regionId } : {}),
             ...(raw.alreadyGrown ? { alreadyGrown: raw.alreadyGrown } : {}),
           });
-          if (part) created.push(this.registerPart(part));
+          if (part) {
+            if (withinPart) this.partDependencies.set(name, [withinPart.name]);
+            else this.partDependencies.delete(name);
+            this.samTextQueryKeys.set(part, key);
+            created.push(this.registerPart(part));
+          }
         }
         this.resolvedQueries.add(key);
         return created;
@@ -1665,6 +1674,17 @@ class SceneModelImpl implements SceneModel {
       }
       return { status: 'resolved', parts: parts.map(part => this.registerPart(part)), unconfirmed: true };
     };
+    const scopedCandidate = (part: ScenePart, alpha: Uint8Array, index: number): ScenePart => {
+      if (!writeScope) return part;
+      const candidate = makePart({
+        ...part, name: `${id}:scope-choice:${index}`, tier: 1, alpha, alreadyGrown: true,
+        markCore: this.groundedCore(part),
+        writeScope: this.combineWriteScopes(writeScope, part.writeScope),
+      });
+      if (!candidate) return part;
+      this.partDependencies.set(candidate.name, [part.name, ...(withinPart ? [withinPart.name] : [])]);
+      return this.registerPart(candidate);
+    };
     // 0. Glass-pane bank queries route through the lattice counter when attached.
     if (this.tools.countGlassPanes && /\b(?:glass|window)\s*panes?\b|\bglass\s+doors?\b|\bpanes?\b/i.test(query.noun)) {
       const paneParts = await this.ensurePart({ kind: 'glass-panes' }, activeSignal);
@@ -1689,7 +1709,7 @@ class SceneModelImpl implements SceneModel {
             if (!(nearBox !== null && top.nearOverlap > second.nearOverlap + 0.25)) {
               return Object.freeze({
                 status: 'ambiguous',
-                candidates: Object.freeze(candidates.slice(0, 4).map(c => c.part)),
+                candidates: Object.freeze(candidates.slice(0, 4).map((c, i) => scopedCandidate(c.part, c.alpha, i))),
                 reason: `Multiple glass panes matched "${query.noun}".`,
               });
             }
@@ -1975,7 +1995,9 @@ class SceneModelImpl implements SceneModel {
     }
 
     // 4. Match existing Tier-0 / cached named parts (optionally clipped by `within` and ranked by `near`).
-    const scopedMatches = (parts: readonly ScenePart[]) => parts.map(part => {
+    const scopedMatches = (parts: readonly ScenePart[]) => parts
+      .filter(part => !part.name.startsWith(`${id}:scope-choice:`))
+      .map(part => {
         const m = part.mask.resolveWorkingMask();
         const clipped = withinMask
           ? Uint8Array.from(m, (v, i) => Math.min(v, withinMask[i]!))
@@ -1997,7 +2019,7 @@ class SceneModelImpl implements SceneModel {
         && existingMatches[0]!.part.kind === existingMatches[1]!.part.kind) {
         return Object.freeze({
           status: 'ambiguous',
-          candidates: Object.freeze(existingMatches.slice(0, 4).map(e => e.part)),
+          candidates: Object.freeze(existingMatches.slice(0, 4).map((e, i) => scopedCandidate(e.part, e.clipped, i))),
           reason: `Multiple existing parts matched "${query.noun}".`,
         });
       }
