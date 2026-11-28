@@ -124,7 +124,25 @@ def raster(path):
         return np.array(image)
 
 
-def metrics(clean, marked, output, truth, edit):
+def ghost_edge_residual(reference, marked, recovered, ink, truth):
+    """Measure the fraction of planted edge contrast still present in the residual."""
+    band = np.zeros(truth.shape, dtype=bool)
+    for opacity in (ink, truth):
+        support = opacity > 4
+        band |= (ndimage.binary_dilation(support, iterations=2)
+                 ^ ndimage.binary_erosion(support, iterations=2))
+    template = np.gradient(marked - reference, axis=(0, 1))
+    residual = np.gradient(recovered - reference, axis=(0, 1))
+    template_edges = np.stack([axis[band] for axis in template]).astype(np.float64)
+    residual_edges = np.stack([axis[band] for axis in residual]).astype(np.float64)
+    energy = np.sum(template_edges ** 2)
+    if not energy:
+        return None
+    # Normalize by planted contrast so a faint copy scores lower than the intact mark.
+    return float(abs(np.sum(template_edges * residual_edges)) / energy)
+
+
+def metrics(clean, marked, output, ink, truth, edit):
     truth_bbox = Image.fromarray(truth).getbbox()
     x0, y0, x1, y1 = truth_bbox
     near = np.s_[max(0, y0-16):y1+16, max(0, x0-16):x1+16]
@@ -140,6 +158,8 @@ def metrics(clean, marked, output, truth, edit):
     outside = np.max(np.abs(output[~edit].astype(np.int16) - marked[~edit]), initial=0)
     alpha = np.max(np.abs(output[..., 3].astype(np.int16) - marked[..., 3]))
     return {"maskedRgbMae": float(error[support].mean()), "maskedRgbP95": float(np.percentile(error[support], 95)),
+            "ghostEdgeResidual": ghost_edge_residual(reference, marked[near][..., :3].astype(np.float32),
+                                                      recovered, ink[near], truth[near]),
             "edgeMagnitudeMae": float(np.abs(expected_mag - actual_mag)[edges].mean()) if edges.any() else None,
             "edgeOrientationError": float((1 - np.clip(orientation[edges], 0, 1)).mean()) if edges.any() else None,
             "edgePixels": int(edges.sum()), "maskBloatRatio": float(edit.sum() / support.sum()),
@@ -153,12 +173,12 @@ def score(out):
     methods = json.loads((out / "attempts.json").read_text())
     for case in manifest:
         work = out / case["id"]
-        clean, marked, truth = (raster(work / f"{name}.png") for name in ("clean", "marked", "truth"))
+        clean, marked, ink, truth = (raster(work / f"{name}.png") for name in ("clean", "marked", "ink", "truth"))
         edit = raster(work / "edit.png")[..., 0] > 0
         case["methods"] = methods[case["id"]]
         for method, entry in case["methods"].items():
             rendered = raster(work / f"{method}.png") if entry["delivered"] else marked
-            entry.update(metrics(clean, marked, rendered, truth, edit))
+            entry.update(metrics(clean, marked, rendered, ink, truth, edit))
             if not entry["delivered"]:
                 entry["zeroChange"] = False  # Record an explicit refusal separately from a silent no-op.
         if (work / "routed.png").exists():
@@ -174,14 +194,16 @@ def score(out):
             sheet.save(work / "native-crops.png")
     (out / "scores.json").write_text(json.dumps(manifest, indent=2) + "\n")
     names = manifest[0]["methods"]
-    print("Group | Method | Delivered | RGB MAE | Edge magnitude MAE | Outside violations")
+    print("Group | Method | Delivered | RGB MAE | Edge magnitude MAE | Ghost edge residual | Outside violations")
     for group in ("all", *GROUPS, "native"):
         for name in names:
             rows = [r["methods"][name] for r in manifest if group == "all" or group == r["group"]]
             edges = [r["edgeMagnitudeMae"] for r in rows if r["edgeMagnitudeMae"] is not None]
+            ghosts = [r["ghostEdgeResidual"] for r in rows if r["ghostEdgeResidual"] is not None]
             mae = np.mean([r["maskedRgbMae"] for r in rows])
             print(f"{group} | {name} | {sum(r['delivered'] for r in rows)}/{len(rows)} | {mae:.3f} | "
-                  f"{np.mean(edges) if edges else float('nan'):.3f} | {sum(r['outsideMaxDelta'] != 0 for r in rows)}")
+                  f"{np.mean(edges) if edges else float('nan'):.3f} | {np.mean(ghosts) if ghosts else float('nan'):.4f} | "
+                  f"{sum(r['outsideMaxDelta'] != 0 for r in rows)}")
 
 
 if __name__ == "__main__":
