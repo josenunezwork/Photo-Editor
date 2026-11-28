@@ -1524,7 +1524,7 @@ export function partitionProgramAroundLayer(
   });
 }
 
-export function layerProgramFindingRepairContext(
+function layerProgramFindingRepairContext(
   context: GeneralImageLayerProgramContext,
   program: LayerProgram,
   finding: LayerProgramRepairFinding,
@@ -1573,9 +1573,11 @@ export function generalImageLayerProgramReplyAllowed(
     const byId = new Map(openFindings.map(finding => [finding.findingId, finding]));
     return reply.decisions.every(decision => {
       const finding = byId.get(decision.findingId);
-      return finding !== undefined && (decision.decision === 'cannot' || generalImageLayerProgramReplyAllowed({
+      if (!finding || decision.decision === 'cannot') return finding !== undefined;
+      const repair: GeneralImageLayerProgramRepairReply = {
         kind: 'layer-program-repair', targetLayerId: finding.targetLayerId, ...decision.operation, summary: reply.summary,
-      } satisfies GeneralImageLayerProgramRepairReply, layerProgramFindingRepairContext(context, program, finding), imageServicesAllowed));
+      };
+      return generalImageLayerProgramReplyAllowed(repair, layerProgramFindingRepairContext(context, program, finding), imageServicesAllowed);
     });
   }
 

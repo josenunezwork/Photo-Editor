@@ -16,6 +16,8 @@ import {
   parseGeneralImageLayerProgramReply,
   parseLayerProgram,
   type GeneralImageLayerProgramContext,
+  type GeneralImageLayerProgramRepairReply,
+  type LayerProgramRepairFinding,
   type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
@@ -901,13 +903,23 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     ...(!scene.inpaintDonorAvailable ? ['source:inpaint:donor'] : []),
     ...(!scene.inpaintLamaAvailable ? ['source:inpaint:lama'] : []),
   ]);
-  const nextDoubt = (verdict: Verdict, active: LayerProgram): Doubt | null =>
-    verdict.doubts.find(d => d.gating && !findings.exhausted(d))
-      ?? verdict.doubts.find(d => d.from === 'review' && d.repairable && !findings.exhausted(d)
-        && (d.layerId === REFRAME_LAYER_ID && active.reframe
-          || active.pre.some(layer => layer.id === d.layerId)
-          || active.post.some(layer => layer.id === d.layerId)))
-      ?? null;
+  // A named operation can survive a sibling’s refusal, but must pass admission again on the latest program.
+  const namedRepairs = new Map<string, GeneralImageLayerProgramRepairReply>();
+  const triedOperations = new Set<string>();
+  const operationKey = ({ targetLayerId, queries, replacementLayers, reframe }: GeneralImageLayerProgramRepairReply) =>
+    JSON.stringify([targetLayerId, queries, replacementLayers.map(({ id: _id, ...layer }) => layer), reframe]);
+  const inProgram = (doubt: Doubt, active: LayerProgram) =>
+    ((doubt.layerId === REFRAME_LAYER_ID || doubt.layerId === 'reframe') && active.reframe !== null)
+    || active.pre.some(layer => layer.id === doubt.layerId)
+    || active.post.some(layer => layer.id === doubt.layerId);
+  const namedRepairFor = (doubt: Doubt) => doubt.findingId ? namedRepairs.get(doubt.findingId) : undefined;
+  const openDoubts = (verdict: Verdict, active: LayerProgram): Doubt[] =>
+    verdict.doubts.filter(doubt => (namedRepairFor(doubt) || !findings.exhausted(doubt, active))
+      && (doubt.gating || (doubt.from === 'review' && doubt.repairable && inProgram(doubt, active))));
+  const nextDoubt = (verdict: Verdict, active: LayerProgram): Doubt | null => {
+    const open = openDoubts(verdict, active);
+    return open.find(namedRepairFor) ?? open.find(doubt => doubt.gating) ?? open[0] ?? null;
+  };
   let lastRepairTargetDoubt: Doubt | null = null;
   let evaluatingRepair = false;
   const rollBackRepair = (current: LayerProgram, reason: string, sourceFailed = true): LayerProgram => {
@@ -968,9 +980,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
     if (pendingForcedDoubt !== null) {
       // Person explicitly chose to repair an advisory `'look'` doubt: enter the monotonic repair ladder once.
-      repairDoubt = pendingForcedDoubt;
+      const pending = pendingForcedDoubt;
       pendingForcedDoubt = null;
-      verdict = workingVerdict ?? Object.freeze({ state: 'look' as const, doubts: Object.freeze([repairDoubt]) });
+      verdict = workingVerdict ?? Object.freeze({ state: 'look' as const, doubts: Object.freeze([pending]) });
+      repairDoubt = namedRepairFor(pending) || !findings.exhausted(pending, program) ? pending : nextDoubt(verdict, program);
     } else {
       // ── Ground ($0) ──
       onPhase?.('experimenting', COPY.groundingStatus);
@@ -1929,23 +1942,23 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           recordStartingProgramFailure(repairDoubt?.note ?? verdict.doubts[0]?.note ?? 'Near-match starting program failed verification.');
         }
       }
+    }
 
-      if (repairDoubt === null) {
-        const reason = verdict.doubts[0]?.note ?? 'Remaining issues could not be resolved automatically.';
-        const retained = retainDraft(reason);
-        if (retained) return retained;
-        return Object.freeze({
-          status: 'cannot-meet' as const,
-          program: bestProgram,
-          execution: bestExecution,
-          verdict: Object.freeze({ state: 'partial' as const, doubts: verdict.doubts }),
-          reason,
-          deliverBestDraft: bestExecution !== null,
-          modelCalls,
-          reviewCalls,
-          repairSteps,
-        });
-      }
+    if (repairDoubt === null) {
+      const reason = verdict.doubts[0]?.note ?? 'Remaining issues could not be resolved automatically.';
+      const retained = retainDraft(reason);
+      if (retained) return retained;
+      return Object.freeze({
+        status: 'cannot-meet' as const,
+        program: bestProgram,
+        execution: bestExecution,
+        verdict: Object.freeze({ state: 'partial' as const, doubts: verdict.doubts }),
+        reason,
+        deliverBestDraft: bestExecution !== null,
+        modelCalls,
+        reviewCalls,
+        repairSteps,
+      });
     }
 
     // ── 4. Layer repair ────────────────────────────────────────────────────
@@ -1953,7 +1966,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     lastRepairTargetDoubt = repairDoubt;
     const repairImageServicesAllowed = imageServicesAllowed && scene.generativeEditAvailable === true
       && input.hasImageServiceCapacity?.() !== false;
-    const proposedStep = input.nextRepair
+    const namedRepair = namedRepairFor(repairDoubt);
+    const proposedStep = namedRepair
+      ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,
+          doubt: repairDoubt, rung: 'model:repair-layer' }
+      : input.nextRepair
       ? nextRepairFn(program, repairDoubt)
       : nextRepairWithContext(program, repairDoubt, {
           competitionAlternatives: competitionAlternativesByLayer,
@@ -1963,7 +1980,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
           triedForFinding: findings.tried(repairDoubt),
         });
-    const step = proposedStep.kind !== 'cannot-meet' && findings.tried(repairDoubt).has(proposedStep.rung)
+    const step = !namedRepair && proposedStep.kind !== 'cannot-meet' && findings.tried(repairDoubt).has(proposedStep.rung)
       ? { kind: 'cannot-meet' as const, layerId: proposedStep.layerId, reason: 'The proposed repair has already been tried for this finding.' }
       : proposedStep;
     if (step.kind === 'cannot-meet') {
@@ -2062,71 +2079,141 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       continue;
     }
 
-    // `repair-layer` or `generative-source`: one stateless layer-scoped repair call.
-    const partition = partitionProgramAroundLayer(program, step.layerId);
-    const triedRungs = [...new Set([...triedRungsForLayer(program, step.layerId), ...findings.tried(repairDoubt)])]
-      .filter(rung => rung !== step.rung)
-      .slice(-GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxAttempts);
-    const failedSources = [...new Set([...repairLayerLineage(program, step.layerId)]
-      .flatMap(id => [...(findings.failedSources[id] ?? [])]))];
+    const currentProgram = program;
+    const findingTarget = (doubt: Doubt): string => {
+      let target = doubt.layerId;
+      const layers = [...currentProgram.pre, ...currentProgram.post];
+      for (const id of repairLayerLineage(currentProgram, doubt.layerId)) {
+        const layer = layers.find(item => item.id === id);
+        if (layer?.kind === 'patch' && layer.over && layer.id === target) target = layer.over;
+      }
+      return target;
+    };
+    const describeFinding = (doubt: Doubt, targetLayerId: string): Omit<LayerProgramRepairFinding, 'findingId'> => {
+      const triedRungs = [...new Set([...triedRungsForLayer(currentProgram, targetLayerId), ...findings.tried(doubt)])]
+        .filter(rung => rung !== step.rung || doubt.findingId !== repairDoubt.findingId)
+        .slice(-GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxAttempts);
+      const failedSources = [...new Set([...repairLayerLineage(currentProgram, targetLayerId)]
+        .flatMap(id => [...(findings.failedSources[id] ?? [])]))]
+        .slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxRefusedRungs);
+      return {
+        targetLayerId, doubt: toWireDoubt(doubt),
+        ...(triedRungs.length ? { triedRungs } : {}),
+        ...(failedSources.length ? { failedSources } : {}),
+      };
+    };
+    const partition = partitionProgramAroundLayer(currentProgram, step.layerId);
+    const primary = describeFinding(repairDoubt, step.layerId);
+    const openFindings = !namedRepair && bestExecution && !input.nextRepair && !repairImageServicesAllowed && repairDoubt.findingId
+      ? openDoubts(verdict, currentProgram).flatMap(doubt => {
+          if (!doubt.findingId || namedRepairFor(doubt) || !inProgram(doubt, currentProgram)) return [];
+          return [{
+            findingId: doubt.findingId,
+            ...describeFinding(doubt, doubt.findingId === repairDoubt.findingId ? step.layerId : findingTarget(doubt)),
+          }];
+        })
+      : [];
+    const assessTogether = openFindings.length > 1 && openFindings.length <= GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxRepairFindings
+      && openFindings.some(finding => finding.findingId === repairDoubt.findingId);
     const repairCtx: GeneralImageLayerProgramContext = Object.freeze({
       mode: 'repair',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-      refusedRungs: collectRefusedRungs(program, repairImageServicesAllowed && step.mode === 'generative-source'),
-      currentProgram: program,
+      refusedRungs: collectRefusedRungs(currentProgram, repairImageServicesAllowed && step.mode === 'generative-source'),
+      currentProgram,
       repair: Object.freeze({
-        targetLayerId: step.layerId,
-        doubt: toWireDoubt(repairDoubt),
-        triedRungs: Object.freeze(triedRungs),
+        ...primary,
+        triedRungs: primary.triedRungs ?? [],
+        ...(assessTogether ? { openFindings } : {}),
         ...(repairDoubt.findingId ? { openFindingId: repairDoubt.findingId } : {}),
-        ...(failedSources.length ? { failedSources: failedSources.slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxRefusedRungs) } : {}),
         frozenLayerIds: partition.frozenLayerIds,
         replayLayerIds: partition.replayLayerIds,
       }),
     });
 
-    modelCalls += 1;
     let repairReply: GeneralImageProposal | null;
-    try {
-      repairReply = await propose(repairCtx, execution?.raster ?? bestExecution?.raster ?? null, signal);
-    } catch (error) {
-      const halted = checkLive(program);
-      if (halted) return halted;
-      const reason = error instanceof GeneralImageUnsentModelRequestError ? error.detail ?? error.reason
-        : error instanceof GeneralImageModelTurnError ? error.detail ?? error.reason
-        : error instanceof Error ? error.message : 'Repair request failed.';
-      program = recordLayerProgramAttempt(program, {
-        attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung,
-        sourceKind: step.mode === 'generative-source' ? 'source:generative' : 'model:repair-layer',
-        outcome: 'refused', reason: (reason.trim() || 'Repair request failed.').slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars), costMicros: 0,
-      });
-      onProgram?.(program);
-      if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-proposal') {
-        pendingForcedDoubt = repairDoubt;
-        continue;
+    if (namedRepair && repairDoubt.findingId) {
+      namedRepairs.delete(repairDoubt.findingId);
+      findings.exhaust(repairDoubt);
+      triedOperations.add(operationKey(namedRepair));
+      repairReply = namedRepair;
+    } else {
+      modelCalls += 1;
+      try {
+        repairReply = await propose(repairCtx, execution?.raster ?? bestExecution?.raster ?? null, signal);
+      } catch (error) {
+        const halted = checkLive(program);
+        if (halted) return halted;
+        const reason = error instanceof GeneralImageUnsentModelRequestError ? error.detail ?? error.reason
+          : error instanceof GeneralImageModelTurnError ? error.detail ?? error.reason
+          : error instanceof Error ? error.message : 'Repair request failed.';
+        program = recordLayerProgramAttempt(program, {
+          attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung,
+          sourceKind: step.mode === 'generative-source' ? 'source:generative' : 'model:repair-layer',
+          outcome: 'refused', reason: (reason.trim() || 'Repair request failed.').slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars), costMicros: 0,
+        });
+        onProgram?.(program);
+        if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-proposal' && !assessTogether) {
+          pendingForcedDoubt = repairDoubt;
+          continue;
+        }
+        const retained = retainDraft(reason);
+        if (retained) return retained;
+        throw error;
       }
-      const retained = retainDraft(reason);
-      if (retained) return retained;
-      throw error;
+      const repairHalted = checkLive(program);
+      if (repairHalted) return repairHalted;
     }
-    const repairHalted = checkLive(program);
-    if (repairHalted) return repairHalted;
 
     const parsedRepair = parseGeneralImageLayerProgramReply(repairReply);
     const allowPaidReplacement = repairImageServicesAllowed && step.mode === 'generative-source';
     if (!parsedRepair || !generalImageLayerProgramReplyAllowed(parsedRepair, repairCtx, allowPaidReplacement)) {
+      const reason = 'Repair turn did not return an admitted layer replacement.';
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
         layerId: step.layerId,
         rung: step.rung,
         sourceKind: step.mode === 'generative-source' ? 'source:generative' : 'model:repair-layer',
         outcome: 'refused',
-        reason: 'Repair turn did not return an admitted layer replacement.',
+        reason,
         costMicros: 0,
       });
       onProgram?.(program);
+      if (assessTogether) return retainDraft(reason)!;
       continue;
+    }
+
+    if (parsedRepair.kind === 'layer-program-repair-findings') {
+      const byId = new Map(parsedRepair.decisions.map(decision => [decision.findingId, decision]));
+      const accountedFor = new Set(triedOperations);
+      let stopReason = parsedRepair.summary;
+      for (const finding of openFindings) {
+        const decision = byId.get(finding.findingId)!;
+        const doubt = verdict.doubts.find(item => item.findingId === finding.findingId)!;
+        if (decision.decision === 'cannot') {
+          findings.declareCannot(doubt, program);
+          if (finding.findingId === repairDoubt.findingId) stopReason = decision.reason;
+          continue;
+        }
+        const repair: GeneralImageLayerProgramRepairReply = {
+          kind: 'layer-program-repair', targetLayerId: finding.targetLayerId, ...decision.operation, summary: parsedRepair.summary,
+        };
+        const key = operationKey(repair);
+        if (accountedFor.has(key)) {
+          findings.exhaust(doubt);
+        } else {
+          accountedFor.add(key);
+          namedRepairs.set(finding.findingId, repair);
+        }
+      }
+      pendingForcedDoubt = openDoubts(verdict, program).find(namedRepairFor) ?? null;
+      if (pendingForcedDoubt) continue;
+      program = recordLayerProgramAttempt(program, {
+        attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung, sourceKind: 'model:repair-layer',
+        outcome: 'cannot-meet', reason: stopReason, costMicros: 0,
+      });
+      onProgram?.(program);
+      return retainDraft(stopReason)!;
     }
 
     if (parsedRepair.kind === 'layer-program-cannot-meet') {
@@ -2151,7 +2238,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       onProgram?.(program);
       if (repairDoubt.findingId && !input.nextRepair) {
         findings.exhaust(repairDoubt);
-        if (!repairImageServicesAllowed) findings.exhaustRelatedSynthesisFindings(repairDoubt, verdict.doubts, program);
+        if (!repairImageServicesAllowed) findings.declareCannot(repairDoubt, program);
         pendingForcedDoubt = nextDoubt(verdict, program);
         if (pendingForcedDoubt) continue;
       }

@@ -10,6 +10,7 @@ function overlaps(a: NormRect | null, b: NormRect | null): boolean {
 export function createFindingLedger() {
   let nextId = 0;
   const exhausted = new Set<string>();
+  const closedFamilies: Array<{ doubt: Doubt; lineage: ReadonlySet<string>; post: boolean }> = [];
   const tried = new Map<string, Set<string>>();
   const failedSources: Record<string, Set<string>> = Object.create(null);
   return {
@@ -26,19 +27,27 @@ export function createFindingLedger() {
       });
       return { ...verdict, doubts };
     },
-    exhausted(doubt: Doubt): boolean {
-      return doubt.findingId !== undefined && exhausted.has(doubt.findingId);
+    exhausted(doubt: Doubt, program?: LayerProgram): boolean {
+      if (doubt.findingId && exhausted.has(doubt.findingId)) return true;
+      if (!program || !closedFamilies.length) return false;
+      const lineage = repairLayerLineage(program, doubt.layerId);
+      const post = program.post.some(layer => layer.id === doubt.layerId);
+      // Across layers, only the same defect in an explicitly overlapping region shares a refusal.
+      return closedFamilies.some(closed => overlaps(closed.doubt.box, doubt.box)
+        && ([...lineage].some(id => closed.lineage.has(id))
+          || ((!program.reframe || post === closed.post) && closed.doubt.box !== null && doubt.box !== null
+            && closed.doubt.primitive === doubt.primitive && closed.doubt.about === doubt.about)));
     },
     exhaust(doubt: Doubt) {
       if (doubt.findingId) exhausted.add(doubt.findingId);
     },
-    exhaustRelatedSynthesisFindings(target: Doubt, doubts: readonly Doubt[], program: LayerProgram) {
-      if (target.about === 'where' || target.primitive === 'composition' || target.primitive === 'seam') return;
-      const rootLineage = repairLayerLineage(program, target.layerId);
-      for (const other of doubts) {
-        if (other.from !== 'review' || other.gating || !other.findingId || !overlaps(target.box, other.box)) continue;
-        if ([...repairLayerLineage(program, other.layerId)].some(id => rootLineage.has(id))) exhausted.add(other.findingId);
-      }
+    declareCannot(doubt: Doubt, program: LayerProgram) {
+      if (doubt.findingId) exhausted.add(doubt.findingId);
+      closedFamilies.push({
+        doubt,
+        lineage: repairLayerLineage(program, doubt.layerId),
+        post: program.post.some(layer => layer.id === doubt.layerId),
+      });
     },
     recordRung(doubt: Doubt, rung: string) {
       if (!doubt.findingId) return;

@@ -447,6 +447,68 @@ describe('runLayerProgramFlow', () => {
     }
   });
 
+  it.each(['infeasible', 'distinct operation', 'unadmitted operation'] as const)(
+    'accounts for related findings in one repair assessment (%s)', async decision => {
+      const source = makeSolidRaster(64, 64, 220, 220, 220);
+      const atlas = makeAtlas(64, 64, {}, {
+        1: makeBoxMask(64, 64, 8, 8, 32, 40),
+        2: makeBoxMask(64, 64, 46, 46, 60, 60),
+      });
+      const base = { id: 'base', kind: 'patch', where: { pick: 1 }, source: { fill: [180, 180, 180] }, detail: 'none' } as const;
+      const overlay = { ...base, id: 'edge', over: 'base', source: { fill: [185, 185, 185] } } as const;
+      const corner = { ...base, id: 'corner', where: { pick: 2 } } as const;
+      const program: LayerProgram = {
+        programId: 'related-defects', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+        intent: [{ id: 'finish', layerId: 'base', say: 'Correct the tones in the selected areas.' }],
+        pre: [base, overlay, corner], post: [], reframe: null,
+      };
+      const defect: Doubt = {
+        layerId: 'base', primitive: 'intent', about: 'intent',
+        box: { left: 1250, top: 1250, right: 5000, bottom: 6250 },
+        from: 'review', gating: false, repairable: true, note: 'The surface still looks flat.',
+      };
+      const edgeFinding: Doubt = { ...defect, layerId: 'edge', primitive: 'seam', about: 'where', note: 'The edge is visible.' };
+      const cornerFinding: Doubt = {
+        ...defect, layerId: 'corner', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 },
+        note: 'The corner is too dark.',
+      };
+      const arrivals = vi.fn();
+      const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(async ({ after }) =>
+        after.data[(50 * 64 + 50) * 4] === 200
+          ? { state: 'look', doubts: [{ ...defect, primitive: 'surface', note: 'The flat surface still lacks texture.' }] }
+          : { state: 'look', doubts: [defect, edgeFinding, cornerFinding] });
+      const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async context => {
+        const open = context.repair?.openFindings ?? [];
+        expect(open.map(finding => [finding.doubt.layerId, finding.targetLayerId])).toEqual([
+          ['base', 'base'], ['edge', 'base'], ['corner', 'corner'],
+        ]);
+        return { kind: 'layer-program-repair-findings', summary: 'The remaining surface needs missing detail.',
+          decisions: open.map(finding => finding.targetLayerId === 'corner' && decision !== 'infeasible'
+            ? { findingId: finding.findingId, decision: 'fix-with-operation',
+                operation: { queries: [], reframe: null,
+                  replacementLayers: [{ ...corner, source: decision === 'distinct operation'
+                    ? { fill: [200, 200, 200] } : { generative: { prompt: 'Remake the corner.', refs: [] } } }] } }
+            : { findingId: finding.findingId, decision: 'cannot', reason: 'The local source does not have the missing detail.' }) };
+      });
+      const outcome = await runLayerProgramFlow({
+        programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+        workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
+        imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+        groundQuery: okGroundQuery, runSource, review, propose, onDraftArrived: arrivals,
+      });
+      const applied = decision === 'distinct operation';
+      expect(propose).toHaveBeenCalledOnce();
+      expect(review).toHaveBeenCalledTimes(applied ? 2 : 1);
+      expect(arrivals).toHaveBeenCalledTimes(applied ? 2 : 1);
+      expect(outcome).toMatchObject({
+        status: applied ? 'completed' : 'cannot-meet',
+        verdict: { doubts: expect.arrayContaining([expect.objectContaining({ layerId: 'base' })]) },
+      });
+      if (outcome.status !== 'completed' && outcome.status !== 'cannot-meet') throw new Error('Expected a retained draft.');
+      expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(applied ? 200 : 180);
+    },
+  );
+
   it('keeps a checked draft if a later repair Source is refused and cannot be replaced', async () => {
     const source = paintBox(makeSolidRaster(64, 64, 210, 210, 210), 40, 40, 54, 54, 230, 20, 25);
     const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 40, 40, 54, 54) });
