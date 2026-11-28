@@ -207,7 +207,7 @@ export function replayRehearsalCandidate(
     ...(scope ? { nativeWriteLimit: (roi: PixelRect) => scope('native-roi', roi) } : {}),
     featherPx: 0,
   }, undefined, false, undefined, admitted);
-  if (applyRetainedMaskedPatch.length >= 6) return { result, admitted };
+  if (admitted.some(Boolean)) return { result, admitted };
   // The legacy replay has no admission observer. Audit its exterior against the possible
   // write footprint, and keep that upper bound out of the exact coverage metrics.
   const edge = candidate.nativeReplay?.kind === 'edge' ? candidate.nativeReplay.matte : undefined;
