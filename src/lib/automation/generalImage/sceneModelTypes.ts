@@ -22,7 +22,10 @@ export const SCENE_MODEL_LIMITS = /*#__PURE__*/ Object.freeze({
   maxDescriptionRelations: 32,
   maxPartCropEdge: 512,
   maxCacheEntries: 8,
-  minSamScore: 0.8,
+  minSamObjectScore: 0.8,
+  minSamScopedMarkScore: 0.5,
+  minSamUnscopedMarkScore: 0.6,
+  minSamMarkBoxScore: 0.6,
 });
 
 export const SCENE_PART_KINDS = /*#__PURE__*/ Object.freeze([
@@ -234,6 +237,7 @@ export interface SceneRawSegmentMask {
   readonly scoreKind: 'predicted-iou' | 'detector-confidence';
   readonly regionId?: string;
   readonly unreliable?: true;
+  readonly cleanupGuarded?: true;
   readonly alreadyGrown?: true;
   readonly label?: string;
   readonly detectedCount?: number;
@@ -253,6 +257,7 @@ export interface SceneGlassPaneDetection {
 /** Optional on-device tool ports invoked lazily during Tier-1 resolution; zero network upload. */
 export interface SceneModelTools {
   readonly segmentText?: (text: string, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
+  readonly segmentTextNear?: (text: string, near: ScenePixelBox, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
   readonly segmentBox?: (box: SceneNormalizedBox, label: string | undefined, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
   readonly countGlassPanes?: (signal: AbortSignal) => Promise<SceneGlassPaneDetection | null>;
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;

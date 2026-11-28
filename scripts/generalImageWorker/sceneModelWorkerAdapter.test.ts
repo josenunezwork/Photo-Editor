@@ -10,7 +10,7 @@ import {
   type Sam31Request,
   type Sam31Response,
 } from '@/lib/segmentation/sam31Protocol';
-import { resolveWorkerSceneModel, type WorkerSceneModelSegmenter } from './sceneModelWorkerAdapter';
+import { createWorkerSceneModelTools, resolveWorkerSceneModel, type WorkerSceneModelSegmenter } from './sceneModelWorkerAdapter';
 
 function makePhoto(width = 160, height = 140) {
   const data = new Uint8Array(width * height * 4);
@@ -113,6 +113,34 @@ describe('sceneModelWorkerAdapter', () => {
       cache,
     });
     expect(cached).toBe(scene);
+  });
+
+  it('keeps small glyph components and projects cropped detector replies onto the full grid', async () => {
+    const photo = makePhoto();
+    const segmenter: WorkerSceneModelSegmenter = {
+      async segment(req) {
+        const { width, height, sha256 } = req.source;
+        const mask = new Uint8Array(width * height);
+        for (const x of [2, 7, 12]) {
+          for (let y = 3; y < 7; y++) mask.fill(255, y * width + x, y * width + x + 4);
+        }
+        expect([width, height]).toEqual([24, 20]);
+        expect(sha256).not.toBe(photo.sha);
+        return {
+          version: SAM31_VERSION, requestId: req.requestId, sourceSha256: sha256, width, height, mode: 'text',
+          modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND,
+          detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
+          masks: [{ alpha8Base64: bytesToBase64(mask), score: 0.57, scoreKind: 'detector-confidence' }],
+        };
+      },
+    };
+    const tools = createWorkerSceneModelTools(photo.pixels, photo.sha, segmenter);
+    const [result] = await tools.segmentTextNear!('watermark',
+      { x: 37, y: 50, width: 12, height: 10 }, new AbortController().signal) ?? [];
+    expect(result).toMatchObject({ width: photo.width, height: photo.height, score: 0.57, cleanupGuarded: true });
+    expect(result?.unreliable).toBeUndefined();
+    expect(result?.alpha[48 * photo.width + 33]).toBe(255);
+    expect(result?.alpha.filter(value => value >= 128)).toHaveLength(48);
   });
 
   it('degrades cleanly to Tier-0 when segmenter is failed or absent', () => {

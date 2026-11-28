@@ -248,7 +248,7 @@ async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
     ? await rehearsalSamFixture(mode.directory, item.id, mode.native) : undefined;
   const workerTools: SegmentTools | undefined = fixture
     && createWorkerSceneModelTools(pixels, rehearsalSourceSha(working.data), fixture.segmenter);
-  const queries: { prompt: 'text' | 'box' | 'interactive'; masks: readonly SceneRawSegmentMask[] | null }[] = [];
+  const queries: { prompt: 'text' | 'box' | 'zoom' | 'interactive'; masks: readonly SceneRawSegmentMask[] | null }[] = [];
   let tools = workerTools;
   if (workerTools && mode.kind === 'fixture' && mode.measure) {
     tools = {
@@ -263,6 +263,13 @@ async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
         queries.push({ prompt: 'box', masks });
         return masks;
       },
+      ...(workerTools.segmentTextNear ? {
+        async segmentTextNear(text, near, signal) {
+          const masks = await workerTools.segmentTextNear!(text, near, signal);
+          queries.push({ prompt: 'zoom', masks });
+          return masks;
+        },
+      } : {}),
       ...(workerTools.segmentInteractive ? {
         async segmentInteractive(prompt, signal) {
           const masks = await workerTools.segmentInteractive!(prompt, signal);
@@ -308,6 +315,13 @@ async function captureMasks(item: RehearsalCase, path: string, mode: MaskMode) {
       ...sam(masks),
     })),
     union: sam(queries.flatMap(query => query.masks ?? [])),
+    selectedSam: measureSamMask(
+      grounded.status === 'resolved' && grounded.parts[0]?.provenance === 'tier1-sam'
+        ? grounded.parts[0].mask.resolveWorkingMask()
+        : probe ? maskUnion(queries.flatMap(query => query.masks ?? []), working.width, working.height)
+          : new Uint8Array(working.width * working.height),
+      labels, support,
+    ),
   };
 }
 
