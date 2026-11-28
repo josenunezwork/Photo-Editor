@@ -13,6 +13,7 @@ import type { GeneralImageAsset, GeneralImageCanvasPort, GeneralImageDeliveryGat
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import { stripReviewPreview } from './generalImageProgramTask';
 
 function makeSourceAsset(width: number, height: number): GeneralImageAsset {
   const data = new Uint8Array(width * height * 4);
@@ -35,6 +36,14 @@ function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: 
   for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) m[y * width + x] = 255;
   return m;
 }
+
+it('packs source, previous draft and repair once each at 1:1', async () => {
+  const raster = (red: number) => ({ width: 2, height: 1, data: new Uint8Array([red, 30, 40, 255, red, 30, 40, 255]) });
+  const preview = stripReviewPreview([raster(15), raster(105), raster(190)], 'repair-region', 1024);
+  expect(preview).toMatchObject({ width: 6, height: 1 });
+  const pixels = await decodePngPixels(Buffer.from(preview.dataUrl.split(',')[1]!, 'base64'));
+  expect(pixels?.data.filter((_value, index) => index % 4 === 0)).toEqual(new Uint8Array([15, 15, 105, 105, 190, 190]));
+});
 
 describe('generalImageTaskController LayerProgram integration', () => {
   it.each([false, true])('sends review evidence matched to the edit footprint (whole photo=%s)', async wholePhoto => {

@@ -316,20 +316,26 @@ function measureSceneRoleMetrics(
   return Object.freeze({ partLuminanceByRole: Object.freeze(luma), backdropRgb });
 }
 
-function pairedReviewPreview(before: Raster, after: Raster, id: string, maxEdge: number): GeneralImagePreview {
-  const scale = Math.min(1, maxEdge / Math.max(before.width * 2, before.height));
-  const width = Math.max(1, Math.round(before.width * scale));
-  const height = Math.max(1, Math.round(before.height * scale));
+export function stripReviewPreview(rasters: readonly [Raster, Raster, ...Raster[]], id: string, maxEdge: number): GeneralImagePreview {
+  const first = rasters[0];
+  const scale = Math.min(1, maxEdge / Math.max(first.width * rasters.length, first.height));
+  const width = Math.max(1, Math.round(first.width * scale));
+  const height = Math.max(1, Math.round(first.height * scale));
   const rowBytes = width * 4;
-  const left = scale === 1 ? before.data : downsampleRgba8StraightAlpha(before.data, before.width, before.height, width, height);
-  const right = scale === 1 ? after.data : downsampleRgba8StraightAlpha(after.data, after.width, after.height, width, height);
-  const data = new Uint8Array(2 * rowBytes * height);
-  for (let y = 0; y < height; y += 1) {
-    const offset = y * rowBytes;
-    data.set(left.subarray(offset, offset + rowBytes), offset * 2);
-    data.set(right.subarray(offset, offset + rowBytes), offset * 2 + rowBytes);
+  const stripRowBytes = rasters.length * rowBytes;
+  const data = new Uint8Array(stripRowBytes * height);
+  for (const [column, raster] of rasters.entries()) {
+    const pixels = scale === 1 ? raster.data : downsampleRgba8StraightAlpha(raster.data, raster.width, raster.height, width, height);
+    for (let y = 0; y < height; y += 1) {
+      const offset = y * rowBytes;
+      data.set(pixels.subarray(offset, offset + rowBytes), y * stripRowBytes + column * rowBytes);
+    }
   }
-  return renderGeneralImagePreviewFromBytes(width * 2, height, data, id, 'candidate', maxEdge);
+  return renderGeneralImagePreviewFromBytes(width * rasters.length, height, data, id, 'candidate', maxEdge);
+}
+
+function pairedReviewPreview(before: Raster, after: Raster, id: string, maxEdge: number): GeneralImagePreview {
+  return stripReviewPreview([before, after], id, maxEdge);
 }
 
 function cropReviewRaster(raster: Raster, { x, y, width, height }: PixelRect): Raster {
@@ -1121,8 +1127,13 @@ export function createGeneralImageProgramTask<RequestToken>(
             contextPreviews.push(renderGeneralImagePreviewFromBytes(raster.width, raster.height, raster.data, id, 'candidate', 512));
           }
         }
-        if (paired && rects.length === 1 && rects[0]) {
-          contextPreviews.push(pairedReviewPreview(cropReviewRaster(overview.before, rects[0]), cropReviewRaster(after, rects[0]), 'source-and-repair', edge));
+        const loneRect = rects.length === 1 ? rects[0] : undefined;
+        const original = paired && loneRect ? cropReviewRaster(overview.before, loneRect) : null;
+        const sameSourceAsPrevious = original && loneRect
+          && cropReviewRaster(delta.previous, loneRect).data.every((value, index) => value === original.data[index]);
+        const useThreeViews = original && !sameSourceAsPrevious && original.width * 3 <= edge;
+        if (original && loneRect && !sameSourceAsPrevious && !useThreeViews) {
+          contextPreviews.push(renderGeneralImagePreviewFromBytes(original.width, original.height, original.data, 'original-region', 'source', edge));
         }
         const openFindings = delta.affected.map(({ findingId, layerId, primitive, about, box, note }) => ({
           findingId, layerId, primitive, about, box, note,
@@ -1139,15 +1150,24 @@ export function createGeneralImageProgramTask<RequestToken>(
                 && box.top < detail.box.bottom && detail.box.top < box.bottom));
             const requestedFindings = relevantFindings.length ? relevantFindings : openFindings.slice(0, 1);
             const instructions = [
-              'Review only the repair. Each pair shows the previous draft on the left and the repair on the right, except source-and-repair, which shows the original photo on the left.',
+              useThreeViews
+                ? 'Review only the repair. The crop shows the original, previous draft, and repaired draft from left to right.'
+                : 'Review only the repair. Each crop shows the previous draft on the left and the repair on the right.',
+              ...(sameSourceAsPrevious ? ['The original and previous draft are identical in this crop.'] : []),
+              ...(contextPreviews.some(preview => preview.assetId === 'original-region') ? ['Original-region shows the same crop in the original photo.'] : []),
               `Crop coordinates on the full draft’s 0..10000 grid: ${batch.map(detail => `${detail.id} ${JSON.stringify(detail.box)}`).join(', ')}.`,
               'Return one resolution per findingId. Use resolved only when the original defect is visibly gone, persists when it remains or the crop does not show it, and worsened when it became worse.',
               'List only distinct new defects caused by this repair with tight non-null boxes in the full draft grid. A seam can straddle the changed region. Do not list old findings or passes. Use only allowedLayerIds.',
             ].join(' ');
             const reply = await proposeReview(
               { instructions, allowedLayerIds, deltaReview: { openFindings: requestedFindings, changedBox } },
-              [...contextPreviews, ...batch.map(({ rect, id }) =>
-                pairedReviewPreview(cropReviewRaster(delta.previous, rect), cropReviewRaster(after, rect), id, edge))],
+              [...contextPreviews, ...batch.map(({ rect, id }) => {
+                const previousCrop = cropReviewRaster(delta.previous, rect);
+                const repairCrop = cropReviewRaster(after, rect);
+                return useThreeViews && original
+                  ? stripReviewPreview([original, previousCrop, repairCrop], id, edge)
+                  : pairedReviewPreview(previousCrop, repairCrop, id, edge);
+              })],
             );
             if (reply?.kind !== 'layer-program-review' || reply.resolutions?.length !== requestedFindings.length) break;
             for (const resolution of relevantFindings.length ? reply.resolutions : []) {

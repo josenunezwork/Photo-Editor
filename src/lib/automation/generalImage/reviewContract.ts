@@ -401,10 +401,6 @@ function pixelDelta(before: Raster['data'], after: Raster['data'], offset: numbe
   );
 }
 
-export function isRepairRegionNoOp(delta: NonNullable<ReturnType<typeof measureFindingRegionDelta>>): boolean {
-  return delta.maxDelta === 0;
-}
-
 export function changedPixelBoundingBox(before: Raster, after: Raster, threshold: number): PixelRect | null {
   const { width, height } = before;
   if (width !== after.width || height !== after.height) return null;

@@ -26,7 +26,6 @@ import {
   createReviewer,
   changedPixelBoundingBox,
   compareLayerProgramVerdicts,
-  isRepairRegionNoOp,
   measureFindingRegionDelta,
   mergeDeltaReviewVerdict,
   repairReviewCrops,
@@ -621,7 +620,7 @@ describe('reviewing a repaired region', () => {
     const delta = measureFindingRegionDelta(before, after, { left: 0, top: 0, right: 10_000, bottom: 10_000 })!;
     expect(delta.maxDelta).toBe(value);
     expect(delta.changedPixelsGt3).toBe(value > 3 ? pixels : 0);
-    expect(isRepairRegionNoOp(delta)).toBe(noOp);
+    expect(changedPixelBoundingBox(before, after, 0) === null).toBe(noOp);
     expect(changedPixelBoundingBox(before, after, 3)).toEqual(value > 3
       ? { x: 0, y: 0, width: Math.min(width, pixels), height: Math.ceil(pixels / width) } : null);
   });
