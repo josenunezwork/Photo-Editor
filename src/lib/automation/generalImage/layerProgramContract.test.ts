@@ -435,6 +435,51 @@ describe('layerProgramContract', () => {
     expect(generalImageLayerProgramReplyAllowed(shiftedMatte, parsed, false)).toBe(true);
   });
 
+  it('requires one typed feasibility decision per open finding and admits its operation on the assigned layer', () => {
+    const layer = { id: 'paint', kind: 'patch', source: { inpaint: 'lama' }, where: { pick: 1 }, detail: 'none' } as const;
+    const later = { ...layer, id: 'later', where: { pick: 3 } } as const;
+    const currentProgram: LayerProgram = {
+      programId: 'repair', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'remove', layerId: 'paint', say: 'Remove the mark.' }], queries: [],
+      pre: [layer, later], post: [], reframe: null, attempts: [],
+    };
+    const doubt: Doubt = { layerId: 'paint', primitive: 'surface', about: 'what', box: null,
+      from: 'review', gating: true, note: 'Disrupted texture.' };
+    const first = { findingId: 'f1', targetLayerId: 'paint', doubt };
+    const second = { findingId: 'f2', targetLayerId: 'later', doubt: { ...doubt, layerId: 'later' } };
+    const context: GeneralImageLayerProgramContext = {
+      ...planContext, mode: 'repair', currentProgram,
+      repair: { targetLayerId: 'paint', doubt, openFindingId: 'f1', triedRungs: [], frozenLayerIds: [], replayLayerIds: ['later'],
+        openFindings: [first, second] },
+    };
+    const parsed = parseGeneralImageLayerProgramContext(context)!;
+    expect(parsed).toEqual(context);
+    const cannot = { findingId: 'f1', decision: 'cannot', reason: 'The detail is missing.' };
+    const fix = { findingId: 'f2', decision: 'fix-with-operation',
+      operation: { queries: [], reframe: null, replacementLayers: [{ ...later, source: { fill: 'match-ring' } }] } };
+    const reply = { kind: 'layer-program-repair-findings', summary: 'Repair the independent region.', decisions: [cannot, fix] };
+    expect(parseGeneralImageProposalForRole(reply, 'planner')).toEqual(reply);
+    expect(generalImageLayerProgramReplyAllowed(reply, parsed, false)).toBe(true);
+    for (const decisions of [[cannot], [cannot, cannot], [cannot, { ...fix, findingId: 'unknown' }]]) {
+      expect(generalImageLayerProgramReplyAllowed({ ...reply, decisions }, parsed, false)).toBe(false);
+    }
+    const withLayer = (replacement: unknown) => ({
+      ...reply, decisions: [cannot, { ...fix, operation: { ...fix.operation, replacementLayers: [replacement] } }],
+    });
+    expect(generalImageLayerProgramReplyAllowed(withLayer(layer), parsed, true)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(withLayer(later), parsed, true)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(withLayer({
+      ...later, source: { generative: { prompt: 'Rebuild the missing pixels.', refs: [] } },
+    }), parsed, false)).toBe(false);
+    expect(parseGeneralImageLayerProgramContext({ ...context, repair: { ...context.repair, openFindings: [first, first] } })).toBeNull();
+    for (const compact of [false, true]) {
+      const schema = JSON.stringify(generalImageLayerProgramSchema(parsed, false, compact));
+      expect(schema).toContain('"layer-program-repair-findings"');
+      expect(schema).toContain('"minItems":2,"maxItems":2');
+      expect(schema.length).toBeLessThan(48 * 1024);
+    }
+  });
+
   it('parses startingProgram on mode=plan, admits layer-program-diff against it, and stays under the 48 KiB schema cap', () => {
     const startingProgram = {
       programId: 'lp-mem-1',

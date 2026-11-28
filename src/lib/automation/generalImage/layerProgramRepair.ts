@@ -101,49 +101,6 @@ function findLayerLocation(program: LayerProgram, layerId: string): Readonly<{
   return null;
 }
 
-/** Partitions layer ids into frozen upstream (`1..k-1`) and replay downstream (`k+1..n`) around `targetLayerId`. */
-export function partitionProgramAroundLayer(
-  program: LayerProgram,
-  targetLayerId: string,
-): Readonly<{ section: 'pre' | 'post' | 'reframe'; frozenLayerIds: readonly string[]; replayLayerIds: readonly string[] }> {
-  if (isReframeLayerId(targetLayerId)) {
-    return Object.freeze({
-      section: 'reframe',
-      frozenLayerIds: Object.freeze(program.pre.map(l => l.id)),
-      replayLayerIds: Object.freeze(program.post.map(l => l.id)),
-    });
-  }
-  const preIdx = program.pre.findIndex(l => l.id === targetLayerId);
-  if (preIdx >= 0) {
-    return Object.freeze({
-      section: 'pre',
-      frozenLayerIds: Object.freeze(program.pre.slice(0, preIdx).map(l => l.id)),
-      replayLayerIds: Object.freeze([
-        ...program.pre.slice(preIdx + 1).map(l => l.id),
-        ...(program.reframe ? ['reframe'] : []),
-        ...program.post.map(l => l.id),
-      ]),
-    });
-  }
-  const postIdx = program.post.findIndex(l => l.id === targetLayerId);
-  if (postIdx >= 0) {
-    return Object.freeze({
-      section: 'post',
-      frozenLayerIds: Object.freeze([
-        ...program.pre.map(l => l.id),
-        ...(program.reframe ? ['reframe'] : []),
-        ...program.post.slice(0, postIdx).map(l => l.id),
-      ]),
-      replayLayerIds: Object.freeze(program.post.slice(postIdx + 1).map(l => l.id)),
-    });
-  }
-  return Object.freeze({
-    section: 'pre',
-    frozenLayerIds: Object.freeze([]),
-    replayLayerIds: Object.freeze([]),
-  });
-}
-
 const GLOBAL_REFUSAL_SOURCE_KINDS = new Set([
   'source:generative',
   'source:inpaint:lama',

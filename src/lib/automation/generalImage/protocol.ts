@@ -242,6 +242,7 @@ export function parseGeneralImageProposal(value: unknown, preparedReferenceCapab
     case 'operation-cannot': return parseGeneralImageOperationPlanReply(value);
     case 'layer-program-plan':
     case 'layer-program-repair':
+    case 'layer-program-repair-findings':
     case 'layer-program-diff':
     case 'layer-program-point':
     case 'layer-program-review':

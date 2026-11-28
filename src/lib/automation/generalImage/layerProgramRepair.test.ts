@@ -1,3 +1,4 @@
+import { partitionProgramAroundLayer } from './layerProgramContract';
 import { describe, expect, it } from 'vitest';
 import type { Doubt, LayerProgram } from './layerProgramTypes';
 import { parseLayerProgram } from './layerProgramContract';
@@ -10,7 +11,6 @@ import {
   isLocalizedDoubtBox,
   nextRepair,
   nextRepairWithContext,
-  partitionProgramAroundLayer,
   recordLayerProgramAttempt,
   resolveRepairActionForDoubt,
   spliceLayerProgramRepair,
