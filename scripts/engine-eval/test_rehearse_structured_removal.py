@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 from scipy import ndimage
 
-from rehearseStructuredRemoval import ghost_edge_residual, metrics
+from rehearseStructuredRemoval import ghost_edge_residual, metrics, unsigned_ghost_outline
 
 
 class GhostEdgeResidualTest(unittest.TestCase):
@@ -43,8 +43,49 @@ class GhostEdgeResidualTest(unittest.TestCase):
         self.assertEqual(score["outsideMaxDelta"], 0)
         self.assertGreater(score["ghostEdgeResidual"], 0.02)
 
+    def test_separates_the_preview_projection_from_the_admitted_native_band(self):
+        marked = np.dstack([self.marked.round().astype(np.uint8), np.full(self.ink.shape, 255, dtype=np.uint8)])
+        clean = np.dstack([self.clean.astype(np.uint8), marked[..., 3]])
+        edit = self.ink >= 128
+        admitted = ndimage.binary_dilation(edit, iterations=2)
+        output = np.where(admitted[..., None], clean, marked)
+        score = metrics(clean, marked, output, self.ink, self.truth, edit, admitted)
+        self.assertGreater(score["projectedPreviewOutsideMaxDelta"], 0)
+        self.assertEqual(score["outsideMaxDelta"], 0)
+        output[0, 0, 0] ^= 1
+        self.assertEqual(metrics(clean, marked, output, self.ink, self.truth, edit, admitted)["outsideMaxDelta"], 1)
+
+    def test_uses_native_scope_for_recall_precision_and_residue_split(self):
+        marked = np.dstack([self.marked.round().astype(np.uint8), np.full(self.ink.shape, 255, dtype=np.uint8)])
+        clean = np.dstack([self.clean.astype(np.uint8), marked[..., 3]])
+        edit = self.ink >= 128
+        admitted = edit.copy()
+        admitted[19:31, 28:40] = True
+        support = self.truth > 4
+        output = marked.copy()
+        output[admitted] = (marked[admitted].astype(np.uint16) + clean[admitted]) // 2
+        score = metrics(clean, marked, output, self.ink, self.truth, edit, admitted)
+        self.assertEqual(score["inkRecall"], admitted[self.ink > 4].mean())
+        self.assertEqual(score["maskPrecision"], (admitted & support).sum() / admitted.sum())
+        self.assertGreater(score["uncoveredGhostOutlineRatio"], 0)
+        self.assertGreater(score["coveredGhostOutlineRatio"], 0)
+        self.assertAlmostEqual(score["unsignedGhostOutlineRatio"],
+                               score["uncoveredGhostOutlineRatio"] + score["coveredGhostOutlineRatio"])
+        self.assertAlmostEqual(score["maskedRgbMae"], score["uncoveredMaskedRgbMae"] + score["coveredMaskedRgbMae"], places=5)
+
     def test_constant_template_has_no_measurable_ghost(self):
         self.assertIsNone(ghost_edge_residual(self.clean, self.clean, self.marked, self.ink, self.truth))
+
+    def test_unsigned_outline_cannot_cancel_opposite_polarity_ghosts(self):
+        # Two separated copies of the same stroke leave opposite-polarity residuals.
+        ink = np.zeros((36, 54), dtype=np.uint8)
+        ink[10:26, 9:15] = 180
+        ink[10:26, 33:39] = 180
+        clean = np.full((*ink.shape, 3), 128.0)
+        template = np.repeat(ink[..., None], 3, axis=2) * 0.25
+        recovered = clean + template * np.where(np.arange(54) < 24, 1, -1)[None, :, None]
+        self.assertAlmostEqual(ghost_edge_residual(clean, clean + template, recovered, ink, ink), 0)
+        self.assertAlmostEqual(unsigned_ghost_outline(clean, clean + template, recovered, ink, ink), 1)
 
 
 if __name__ == "__main__":

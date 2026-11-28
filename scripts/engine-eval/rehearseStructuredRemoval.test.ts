@@ -1,0 +1,54 @@
+import { expect, it } from 'vitest';
+import type { Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { applyRetainedMaskedPatch } from '@/lib/automation/generalImage/operationPlanRunner';
+import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
+import { replayRehearsalCandidate, rehearsalWorkingRaster } from './rehearseStructuredRemoval';
+
+it('prepares the native probe with the editor’s linear-light downsample', () => {
+  const width = 2048, height = 8;
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const value = i % 2 === 0 ? 255 : 0;
+    data.set([value, value, value, 255], i * 4);
+  }
+  expect(rehearsalWorkingRaster({ width, height, data }, true).data[0])
+    .toBe(downsampleWholePhotoRgba(data, width, height, 1024, 4)[0]);
+});
+
+it('measures native replay support without admitting the entire edge band or projected preview edge', () => {
+  const width = 256, height = 256;
+  const rgba = (w: number, h: number, value: number): Raster => {
+    const data = new Uint8Array(w * h * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([value, value, value, 255], i);
+    return { width: w, height: h, data };
+  };
+  const working = rgba(width, height, 220);
+  const native = rgba(width * 4, height * 4, 220);
+  const patch = rgba(width, height, 245);
+  const rect = (left: number, top: number, extent: number) =>
+    Uint8Array.from({ length: width * height }, (_, i) => {
+      const x = i % width, y = Math.floor(i / width);
+      return x >= left && x < left + extent && y >= top && y < top + extent ? 255 : 0;
+    });
+  const alpha = rect(86, 86, 42);
+  const band = rect(82, 82, 50).map((value, i) => alpha[i] ? 0 : value);
+  const preview = rect(85, 85, 44);
+  const roi = { x: 0, y: 0, width, height };
+  const matte: ResolvedMatte = { roi, alpha, band, edge: 'open', reliable: true };
+  const nativeReplay = { kind: 'edge', treatment: 'repair', matte: { alpha, band, edge: 'open' }, patch } as const;
+  const measured = replayRehearsalCandidate({
+    alpha: preview, nativeReplay, crop: { ...patch, roi },
+    proposal: { id: 'remove', label: 'A', source: { fill: 'match-ring' }, detail: 'preserve-hf',
+      sourceKind: 'fill:match-ring', rationale: 'Surround match.' },
+  }, matte, working, native);
+  const result = applyRetainedMaskedPatch(native, { sourceSize: working, roi, patch, mask: preview,
+    band, detail: 'preserve-hf', nativeReplay, featherPx: 0 });
+  const written = result.data.filter((value, i) => i % 4 === 0 && value !== native.data[i]).length;
+  expect(measured.result.data).toEqual(result.data);
+  if (measured.admitted) {
+    expect(measured.admitted.filter(Boolean)).toHaveLength(written);
+  } else {
+    expect(measured.envelope!.filter(Boolean).length).toBeGreaterThan(written);
+    expect(result.data.some((value, i) => value !== native.data[i] && !measured.envelope![i >>> 2])).toBe(false);
+  }
+});
