@@ -1778,7 +1778,7 @@ class SceneModelImpl implements SceneModel {
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => {
       const scope = options.writeScope ?? writeScope;
       if (options.name === id && !options.alreadyGrown && options.markCore && nearBox
-        && options.provenance === 'tier1-sam' && options.scoreKind === 'detector-confidence' && isOverlayNoun(query.noun)) {
+        && options.provenance === 'tier1-sam' && isOverlayNoun(query.noun)) {
         const { width, height } = this.workingSize;
         const permission = scope?.('working', { x: 0, y: 0, width, height });
         const core = stroke ? joinDetectedStrokes(options.markCore, stroke.core, width, height) : options.markCore;

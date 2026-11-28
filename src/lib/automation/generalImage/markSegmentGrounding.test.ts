@@ -86,7 +86,8 @@ describe('mark segmentation grounding', () => {
     expect(result.status).toBe('resolved');
     if (result.status !== 'resolved') return;
     expect(result.parts[0]?.confidence).toBe(0.74);
-    expect(result.parts[0]?.mask.resolveWorkingMask()).toEqual(target);
+    expect(result.parts[0]?.markCore).toEqual(target);
+    expect(result.parts[0]?.mask.resolveWorkingMask()[100 * width + 87]).toBe(255);
   });
 
   it('tries one crop only after whole-frame detection and box seeding miss a tiny mark', async () => {
