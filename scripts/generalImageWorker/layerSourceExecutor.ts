@@ -5,6 +5,7 @@ import {
   type GeneralImageLayerSourceResult,
   type GeneralImageWorkerLayerSourceKind,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
+import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
 import { generalImageShippedHelperSource } from './pythonPreludes';
@@ -130,9 +131,127 @@ function buildLamaProgram(): string {
     '    inpaint = globals().get("inpaint_local_region")',
     '    if not callable(inpaint):',
     '        raise RuntimeError("inpaint_local_region is unavailable")',
-    '    res = inpaint(source, mask)',
+    '    try:',
+    '        res = inpaint(source, mask)',
+    '    except ValueError as error:',
+    '        if str(error) != "LaMa requires visible context outside the region":',
+    '            raise',
+    '        return {"kind": "observation", "summary": "LaMa requires visible unmasked context around the target mask.", "measurements": {}}',
     '    return {"pixels": res["pixels"], "summary": "Inpainted masked region with LaMa.", "measurements": dict(res["measurements"])}',
   ].join('\n');
+}
+
+const LAMA_CROP_SIDE = 512;
+const LAMA_TILE_CORE = 384;
+const LAMA_CONTEXT = 64;
+const LAMA_MIN_CONTEXT_PIXELS = 32;
+
+async function executeTiledLama(
+  request: Extract<GeneralImageLayerSourceRequest, { kind: 'lama' }>,
+  runner: GeneralImageComputeRunner,
+  signal: AbortSignal,
+): Promise<GeneralImageLayerSourceResult> {
+  const { width, height } = request.crop;
+  const source = decodeGeneralImagePixels(request.crop);
+  const pending = decodeGeneralImageBytes(request.alpha8Base64, width * height);
+  if (!source || !pending) return refused('lama', 'Invalid LaMa source or inpaint mask.');
+  const bounds = alphaBoundingBox(pending, request.crop);
+  if (!bounds) return refused('lama', 'LaMa requires a nonempty target mask.');
+  const insufficientContext = 'LaMa requires visible unmasked context around the target mask.';
+  const right = bounds.x + bounds.width;
+  const bottom = bounds.y + bounds.height;
+  const cols = Math.ceil(bounds.width / LAMA_TILE_CORE);
+  const rows = Math.ceil(bounds.height / LAMA_TILE_CORE);
+  const wholeCropFits = width <= LAMA_CROP_SIDE && height <= LAMA_CROP_SIDE;
+  const tiles = wholeCropFits ? [bounds] : Array.from({ length: rows * cols }, (_, index) => {
+    const y = bounds.y + Math.floor(index / cols) * LAMA_TILE_CORE;
+    const x = bounds.x + (index % cols) * LAMA_TILE_CORE;
+    return { x, y, width: Math.min(LAMA_TILE_CORE, right - x), height: Math.min(LAMA_TILE_CORE, bottom - y) };
+  }).filter(tile => {
+    for (let y = tile.y; y < tile.y + tile.height; y++) {
+      if (pending.subarray(y * width + tile.x, y * width + tile.x + tile.width).some(value => value > 0)) return true;
+    }
+    return false;
+  });
+  const working = source.slice();
+  let written = 0;
+  let completed = 0;
+  const windowFor = (core: typeof bounds) => {
+    if (wholeCropFits) return { x: 0, y: 0, width, height };
+    const x = Math.max(0, core.x - LAMA_CONTEXT);
+    const y = Math.max(0, core.y - LAMA_CONTEXT);
+    return { x, y, width: Math.min(width, core.x + core.width + LAMA_CONTEXT) - x,
+      height: Math.min(height, core.y + core.height + LAMA_CONTEXT) - y };
+  };
+  // Start with a window that has real context. A solid interior tile can use earlier reconstructions
+  // as context later. The overlap is read for inference and never writes outside the tile's core.
+  while (tiles.length > 0) {
+    signal.throwIfAborted();
+    const next = tiles.findIndex(core => {
+      const win = windowFor(core);
+      let opaque = 0;
+      for (let y = win.y; y < win.y + win.height; y++) {
+        for (let x = win.x; x < win.x + win.width; x++) {
+          const index = y * width + x;
+          if (!pending[index] && source[index * 4 + 3]! >= 240 && ++opaque >= LAMA_MIN_CONTEXT_PIXELS) return true;
+        }
+      }
+      return false;
+    });
+    if (next < 0) return refused('lama', insufficientContext);
+    const core = tiles.splice(next, 1)[0]!;
+    const win = windowFor(core);
+    const rgba = new Uint8Array(win.width * win.height * 4);
+    const alpha = new Uint8Array(win.width * win.height);
+    for (let y = 0; y < win.height; y++) {
+      const start = (win.y + y) * width + win.x;
+      alpha.set(pending.subarray(start, start + win.width), y * win.width);
+      rgba.set(working.subarray(start * 4, (start + win.width) * 4), y * win.width * 4);
+    }
+    const mask = alphaAssetFromBase64('mask', 'LaMa mask', win.width, win.height, Buffer.from(alpha).toString('base64'));
+    const crop = encodeGeneralImagePixels(win.width, win.height, rgba);
+    if (!crop || !mask) return refused('lama', 'Invalid LaMa tile.');
+    let outcome;
+    try {
+      outcome = await runner.experiment({
+        version: GENERAL_IMAGE_PROTOCOL, taskId: request.taskId, intentEpoch: 0, program: buildLamaProgram(),
+        assets: [{ id: 'source', name: 'Source crop', role: 'source', ...crop }, mask],
+      }, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      return refused('lama', error instanceof Error ? error.message : 'LaMa tile execution failed.');
+    }
+    if (outcome.kind === 'observation') return refused('lama', outcome.report.summary);
+    if (outcome.kind === 'refused') {
+      const { stage, code, exceptionClass } = outcome.diagnostic;
+      return refused('lama', `LaMa tile ${completed + 1} refused (${stage}:${code}${exceptionClass ? `:${exceptionClass}` : ''}).`);
+    }
+    const rendered = decodeGeneralImagePixels(outcome.pixels);
+    if (!rendered || outcome.pixels.width !== win.width || outcome.pixels.height !== win.height) {
+      return refused('lama', 'LaMa returned a tile with the wrong dimensions.');
+    }
+    for (let y = core.y; y < core.y + core.height; y++) {
+      for (let x = core.x; x < core.x + core.width; x++) {
+        const index = y * width + x;
+        if (!pending[index]) continue;
+        const from = ((y - win.y) * win.width + x - win.x) * 4;
+        const to = index * 4;
+        working[to] = rendered[from]!;
+        working[to + 1] = rendered[from + 1]!;
+        working[to + 2] = rendered[from + 2]!;
+        pending[index] = 0;
+        written++;
+      }
+    }
+    completed++;
+  }
+  if (working.every((value, index) => value === source[index])) return refused('lama', 'LaMa did not change the target pixels.');
+  const pixels = encodeGeneralImagePixels(width, height, working);
+  if (!pixels) return refused('lama', 'Could not encode the reconstructed region.');
+  return Object.freeze({
+    kind: 'pixels', pixels, summary: 'Inpainted masked region with LaMa.',
+    measurements: { inpaintPixels: written, lamaTiles: completed },
+  });
 }
 
 function buildDonorProgram(requireVerified: boolean): string {
@@ -205,7 +324,11 @@ export async function executeWorkerLayerSource(
   } else if (request.kind === 'remove-mark') {
     const maskAsset = alphaAssetFromBase64('mask', 'Mark area', request.crop.width, request.crop.height, request.alpha8Base64);
     if (!maskAsset) return refused(request.kind, 'Invalid mark-removal mask.');
-    const canInpaint = request.inpaintQualified && advertised.includes('lama');
+    const mark = decodeGeneralImageBytes(request.alpha8Base64, request.crop.width * request.crop.height)!;
+    const bounds = alphaBoundingBox(mark, request.crop);
+    // The embedded one-call helper cannot tile. The separate LaMa source can handle this refusal.
+    const canInpaint = request.inpaintQualified && advertised.includes('lama') && bounds !== null
+      && bounds.width <= LAMA_CROP_SIDE - 64 && bounds.height <= LAMA_CROP_SIDE - 64;
     experimentReq = {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: request.taskId,
@@ -237,18 +360,7 @@ export async function executeWorkerLayerSource(
       ],
     };
   } else if (request.kind === 'lama') {
-    const maskAsset = alphaAssetFromBase64('mask', 'LaMa mask', request.crop.width, request.crop.height, request.alpha8Base64);
-    if (!maskAsset) return refused(request.kind, 'Invalid LaMa inpaint mask.');
-    experimentReq = {
-      version: GENERAL_IMAGE_PROTOCOL,
-      taskId: request.taskId,
-      intentEpoch: 0,
-      program: buildLamaProgram(),
-      assets: [
-        { id: 'source', name: 'Source crop', role: 'source', ...request.crop },
-        maskAsset,
-      ],
-    };
+    return executeTiledLama(request, runner, signal);
   } else {
     const subjectAsset = alphaAssetFromBase64('subject-mask', 'Subject mask', request.crop.width, request.crop.height, request.subjectAlpha8Base64, 'mask');
     const floorAsset = alphaAssetFromBase64('floor-mask', 'Floor mask', request.crop.width, request.crop.height, request.floorAlpha8Base64, 'reference');
@@ -276,7 +388,7 @@ export async function executeWorkerLayerSource(
 
   if (outcome.kind !== 'candidate') {
     const reason = outcome.kind === 'refused'
-      ? `Worker source refused (${outcome.diagnostic.stage}:${outcome.diagnostic.code}).`
+      ? `Worker source refused (${outcome.diagnostic.stage}:${outcome.diagnostic.code}${outcome.diagnostic.exceptionClass ? `:${outcome.diagnostic.exceptionClass}` : ''}).`
       : outcome.report.summary || 'Worker source produced no candidate pixels.';
     return refused(request.kind, reason);
   }

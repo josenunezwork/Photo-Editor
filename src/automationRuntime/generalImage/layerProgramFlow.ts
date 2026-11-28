@@ -38,6 +38,7 @@ import {
   applyLayerProgramDiff,
   describeConcreteFixForDoubt,
   describeLayerSourceKind,
+  isSessionGlobalRefusal,
   nextRepair as defaultNextRepair,
   nextRepairWithContext,
   recordLayerProgramAttempt,
@@ -514,12 +515,14 @@ function hostStepSourceUnavailableReason(
   return null;
 }
 
-function collectRefusedRungs(program: LayerProgram, imageServicesAllowed: boolean): readonly string[] {
+function collectRefusedRungs(program: LayerProgram, imageServicesAllowed: boolean, layerId?: string): readonly string[] {
   const refused = new Set<string>();
+  const lineage = layerId === undefined ? null : repairLayerLineage(program, layerId);
   if (!imageServicesAllowed) refused.add('source:generative');
   for (const attempt of program.attempts) {
-    if (attempt.outcome === 'refused') {
-      refused.add(attempt.rung);
+    if (attempt.outcome !== 'refused') continue;
+    if (lineage?.has(attempt.layerId)) refused.add(attempt.rung);
+    if (lineage?.has(attempt.layerId) || isSessionGlobalRefusal(attempt.sourceKind, attempt.reason)) {
       refused.add(attempt.sourceKind);
     }
   }
@@ -1254,7 +1257,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const hasEligiblePostCompete = activeProgram.post.some(isCompeteEligibleLayer);
       if (hasEligiblePreCompete || hasEligiblePostCompete) {
         onPhase?.('experimenting', COPY.renderingStatus);
-        const refusedSources = new Set(collectRefusedRungs(program, imageServicesAllowed));
         const effectivePersonMaskForCompete = resolveEffectivePersonMask(
           activeProgram,
           scene,
@@ -1302,7 +1304,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 inpaintDonorAvailable: scene.inpaintDonorAvailable === true,
                 inpaintLamaAvailable: scene.inpaintLamaAvailable === true,
                 markRemovalAvailable: scene.markRemoval === true,
-                refusedSourceKinds: refusedSources,
+                refusedSourceKinds: new Set(collectRefusedRungs(program!, imageServicesAllowed, layer.id)),
                 planCandidates: planVariants,
                 maxCandidates: input.competitionConfig?.maxCandidates,
               });
@@ -1370,7 +1372,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     }
                     for (const refusedCand of competed.refused) {
                       const refusedKind = canonicalSourceRefusalKind(refusedCand.proposal.sourceKind);
-                      refusedSources.add(refusedKind);
                       program = recordLayerProgramAttempt(program!, {
                         attemptId: nextAttemptId(),
                         layerId: layer.id,
@@ -1605,7 +1606,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             inpaintDonorAvailable: scene.inpaintDonorAvailable === true,
             inpaintLamaAvailable: scene.inpaintLamaAvailable === true,
             markRemovalAvailable: scene.markRemoval === true,
-            refusedSourceKinds: new Set(collectRefusedRungs(program, imageServicesAllowed)),
+            refusedSourceKinds: new Set(collectRefusedRungs(program, imageServicesAllowed, refusedLayerId)),
             planCandidates: input.competitionConfig?.planCandidatesByLayerId?.[refusedLayerId],
           });
           if (next) {
@@ -2171,7 +2172,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       mode: 'repair',
       scene,
       ...(narrowAdjustSubset ? { narrowAdjustSubset: true as const } : {}),
-      refusedRungs: collectRefusedRungs(currentProgram, repairImageServicesAllowed && step.mode === 'generative-source'),
+      refusedRungs: collectRefusedRungs(currentProgram, repairImageServicesAllowed && step.mode === 'generative-source',
+        assessTogether ? undefined : step.layerId),
       currentProgram,
       repair: Object.freeze({
         ...primary,

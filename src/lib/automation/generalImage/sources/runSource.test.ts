@@ -32,6 +32,27 @@ function makeMaskBox(width: number, height: number, x0: number, y0: number, x1: 
 }
 
 describe('sources plug-in seam and runSource', () => {
+  it('refuses a surround fill when every source pixel is masked', async () => {
+    const crop = makeCrop(60, 60);
+    const alpha = new Uint8Array(3600).fill(255);
+    const result = await runSource({ fill: 'match-ring' }, crop, alpha, new Uint8Array(3600)).then(
+      () => null, (error: unknown) => error,
+    );
+    expect(result).toBeInstanceOf(SourceUnavailableError);
+  });
+
+  it('uses a legacy remove-mark box only to recover missing local context', async () => {
+    const crop = makeCrop(60, 60);
+    const alpha = new Uint8Array(3600).fill(255);
+    const local = makeMaskBox(60, 60, 24, 24, 36, 36);
+    for (let i = 0; i < local.length; i++) {
+      if (local[i]) crop.data.set([225, 24, 36, 255], i * 4);
+    }
+    const result = await runSource({ op: 'remove-mark', params: { left: 4000, top: 4000, right: 6000, bottom: 6000 } },
+      crop, alpha, new Uint8Array(3600));
+    expect(Buffer.from(result.data)).toEqual(Buffer.from(makeCrop(60, 60).data));
+  });
+
   it('enforces zero outside-matte delta even when a hostile stub Source corrupts every pixel', async () => {
     const crop = makeCrop(64, 64, [90, 110, 135]);
     const alpha = makeMaskBox(64, 64, 20, 18, 44, 42);

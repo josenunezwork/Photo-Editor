@@ -1,5 +1,5 @@
 import type { Rgb, RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
-import type { SourcePlugin } from './types';
+import { SourceUnavailableError, type SourcePlugin } from './types';
 
 function percentileSorted(sorted: readonly number[], fraction: number, fallback: number): number {
   if (sorted.length === 0) return fallback;
@@ -90,7 +90,9 @@ export function fillMatchRing(rgbCrop: RgbCrop, alpha: Uint8Array, ring: Uint8Ar
       }
     }
   }
-  if (rs.length === 0) return { width, height, roi: { ...roi }, data: out };
+  if (rs.length === 0) {
+    throw new SourceUnavailableError('fill:match-ring', 'Surround-matched fill requires unmasked pixels around the target.');
+  }
 
   const sortedR = [...rs].sort((a, b) => a - b);
   const sortedG = [...gs].sort((a, b) => a - b);

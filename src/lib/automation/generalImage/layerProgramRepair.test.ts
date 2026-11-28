@@ -39,6 +39,22 @@ const baseProgram: LayerProgram = {
 };
 
 describe('layerProgramRepair', () => {
+  it.each(['source:op:remove-mark', 'source:inpaint:lama', 'source:inpaint:donor'])(
+    'keeps a local %s refusal on its own layer lineage', sourceKind => {
+      const program = recordLayerProgramAttempt(baseProgram, {
+        attemptId: 'att-1', layerId: 'l-sticker', rung: sourceKind, sourceKind, outcome: 'refused',
+        reason: 'There is too little opaque context around the mark.',
+      });
+      expect(triedRungsForLayer(program, 'l-sticker').has(sourceKind)).toBe(true);
+      expect(triedRungsForLayer(program, 'l-tone').has(sourceKind)).toBe(false);
+      const unavailable = recordLayerProgramAttempt(baseProgram, {
+        attemptId: 'att-1', layerId: 'l-sticker', rung: sourceKind, sourceKind, outcome: 'refused',
+        reason: 'Worker source is unavailable in this session.',
+      });
+      expect(triedRungsForLayer(unavailable, 'l-tone').has(sourceKind)).toBe(true);
+    },
+  );
+
   it('does not add a second touch-up layer when the same finding moves onto the first', () => {
     const doubt: Doubt = {
       layerId: 'l-sticker', primitive: 'seam', about: 'what', from: 'review', gating: true,

@@ -45,6 +45,24 @@ const planContext: GeneralImageLayerProgramContext = {
 };
 
 describe('layerProgramContract', () => {
+  it.each([
+    { op: 'remove-mark', params: { left: 2300, top: 2000, right: 2900, bottom: 3100 } },
+    { inpaint: 'donor' }, { inpaint: 'lama' }, { fill: 'match-ring' },
+  ])('requires a local matte for removal source %j', source => {
+    const pre = { id: 'remove', kind: 'patch', source, detail: 'none' };
+    const make = (where: object) => parseGeneralImageLayerProgramReply({
+      kind: 'layer-program-plan', queries: [], reframe: null, post: [], summary: 'Remove the mark.',
+      intent: [{ id: 'mark', layerId: 'remove', say: 'Remove the mark.' }],
+      pre: [{ ...pre, where }],
+    })!;
+    const full = make({ part: 'whole-photo' });
+    const scene = { ...baseScene, parts: [...baseScene.parts, { ...baseScene.parts[1]!, id: 'whole-photo', pick: 4 }] };
+    const target = make({ pick: 3 });
+    expect(full).not.toBeNull();
+    expect(generalImageLayerProgramReplyAllowed(full, { ...planContext, scene }, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(target, planContext, false)).toBe(true);
+  });
+
   it('refuses a paid extension that would be discarded as transparent padding', () => {
     const plan = parseGeneralImageLayerProgramReply({
       kind: 'layer-program-plan', pre: [], queries: [], summary: 'Continue the room.',

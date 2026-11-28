@@ -1452,6 +1452,9 @@ function layersAdmitted(
       if (!(allowedAdjustOps as readonly string[]).includes(layer.node.type)) return false;
     } else {
       if (layer.over !== undefined && !seen.has(layer.over)) return false;
+      if ('part' in layer.where && (layer.where.part === 'whole-photo' || layer.where.part === 'full-frame')
+        && ('inpaint' in layer.source || ('fill' in layer.source && layer.source.fill === 'match-ring')
+          || ('op' in layer.source && layer.source.op === 'remove-mark'))) return false;
       if (!sourceAdmitted(layer.source, context, imageServicesAllowed)) return false;
     }
     seen.add(layer.id);

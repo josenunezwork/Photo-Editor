@@ -1,4 +1,5 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
 import { renderLocalCutout, renderLocalMaskedTone, type CutoutSkill } from '@/lib/automation/generalImage/operationDeviceSkill';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
@@ -153,14 +154,45 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
       }
 
       case 'remove-mark': {
-        if (ringColorSpan(rgbCrop, alpha, ring) <= 12) {
-          return fillMatchRing(rgbCrop, alpha, ring);
+        let target = alpha;
+        let surround = ring;
+        let unmasked = 0;
+        for (let i = 0; i < alpha.length && unmasked < 32; i++) {
+          if (alpha[i] === 0 && rgbCrop.data[i * 4 + 3]! >= 240) unmasked++;
+        }
+        if (unmasked < 32) {
+          const size = ctx.fullPhoto ?? { width: roi.x + width, height: roi.y + height };
+          const box = ['left', 'top', 'right', 'bottom'].map(key => readNumber(params, key, -1));
+          const [left, top, right, bottom] = box as [number, number, number, number];
+          if (box.every(value => value >= 0 && value <= 10000) && left < right && top < bottom) {
+            const x0 = Math.floor(left * size.width / 10000) - roi.x;
+            const y0 = Math.floor(top * size.height / 10000) - roi.y;
+            const x1 = Math.ceil(right * size.width / 10000) - roi.x;
+            const y1 = Math.ceil(bottom * size.height / 10000) - roi.y;
+            if (x0 > 0 || y0 > 0 || x1 < width || y1 < height) {
+              // Legacy replays can supply a box inside an otherwise fully masked crop.
+              const clipped = new Uint8Array(alpha.length);
+              for (let y = Math.max(0, y0); y < Math.min(height, y1); y++) {
+                const first = y * width + Math.max(0, x0);
+                const last = y * width + Math.min(width, x1);
+                if (last > first) clipped.set(alpha.subarray(first, last), first);
+              }
+              if (!clipped.some(value => value > 0)) {
+                throw new SourceUnavailableError('op:remove-mark', 'The mark box does not overlap its target.');
+              }
+              target = clipped;
+              surround = computeRing(target, width, height, 12);
+            }
+          }
+        }
+        if (ringColorSpan(rgbCrop, target, surround) <= 12) {
+          return fillMatchRing(rgbCrop, target, surround);
         }
         if (ctx.runWorkerMarkRemoval) {
           return ctx.runWorkerMarkRemoval({
             rgbCrop,
-            alpha,
-            ring,
+            alpha: target,
+            ring: surround,
             inpaintQualified: params.inpaintQualified !== false,
             ventGuard: params.ventGuard === true,
           });

@@ -101,14 +101,9 @@ function findLayerLocation(program: LayerProgram, layerId: string): Readonly<{
   return null;
 }
 
-const GLOBAL_REFUSAL_SOURCE_KINDS = new Set([
-  'source:generative',
-  'source:inpaint:lama',
-  'source:op:recolor-surface',
-  'source:op:ground-composite',
-  'source:op:remove-mark',
-  'source:op:upscale',
-]);
+export function isSessionGlobalRefusal(sourceKind: string, reason: string | undefined): boolean {
+  return sourceKind === 'source:generative' || reason?.endsWith('unavailable in this session.') === true;
+}
 
 export function repairLayerLineage(program: LayerProgram, layerId: string): ReadonlySet<string> {
   const lineage = new Set([isReframeLayerId(layerId) ? REFRAME_LAYER_ID : layerId]);
@@ -133,7 +128,7 @@ export function triedRungsForLayer(program: LayerProgram, layerId: string): Read
       if (attempt.outcome === 'refused') tried.add(attempt.sourceKind);
     }
     // Global capability refusals (e.g., unavailable worker Source or declined generative service) block that source across all layers.
-    if (attempt.outcome === 'refused' && GLOBAL_REFUSAL_SOURCE_KINDS.has(attempt.sourceKind)) {
+    if (attempt.outcome === 'refused' && isSessionGlobalRefusal(attempt.sourceKind, attempt.reason)) {
       tried.add(attempt.sourceKind);
       if (attempt.sourceKind === 'source:generative') {
         tried.add('model:generative-source');
