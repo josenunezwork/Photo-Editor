@@ -38,8 +38,10 @@ function makeBoxMask(width: number, height: number, x0: number, y0: number, x1: 
 
 describe('generalImageTaskController LayerProgram integration', () => {
   it.each([false, true])('sends review evidence matched to the edit footprint (whole photo=%s)', async wholePhoto => {
-    const source = makeSourceAsset(64, 64);
-    const size = { width: source.width, height: source.height };
+    const edge = wholePhoto ? 1024 : 64;
+    const source = makeSourceAsset(edge, edge);
+    const size = { width: edge, height: edge };
+    const badge = wholePhoto ? makeBoxMask(edge, edge, 0, 0, 144, 144) : makeBoxMask(edge, edge, 46, 46, 60, 60);
     const scene: LayerProgramWireScene = {
       native: size, working: size, backdrop: 'plain', subject: null, tilt: null,
       corners: ['bottom-right'], logoReference: false, upscale: false,
@@ -49,10 +51,10 @@ describe('generalImageTaskController LayerProgram integration', () => {
     };
     const atlas: PartAtlas = {
       nativeSize: size, workingSize: size,
-      getMask: () => wholePhoto ? new Uint8Array(64 * 64).fill(255) : makeBoxMask(64, 64, 46, 46, 60, 60),
+      getMask: () => wholePhoto ? badge.map(value => 255 - value) : badge,
       isReliable: () => true, listPicks: () => [2], listParts: () => [wholePhoto ? 'photo' : 'badge'],
     };
-    const goal = wholePhoto ? 'Darken the whole photo.' : 'Remove the badge.';
+    const goal = wholePhoto ? 'Darken the background while preserving the badge.' : 'Remove the badge.';
     const propose = vi.fn<GeneralImageWorkerPort['propose']>(async req => generalImageTestTurn(req, req.role === 'critic'
       ? { kind: 'layer-program-review', findings: [], summary: 'Clean.' }
       : {
@@ -76,7 +78,18 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(parseGeneralImageModelRequest(review)).not.toBeNull();
     if (!review) throw new Error('Visual review was not sent.');
     expect(review.layerProgram?.review?.instructions).toContain('Outside the edit matte: 0 changed pixels');
-    expect(review.previews.slice(0, 2).map(preview => preview.assetId)).toEqual(['overview-before', 'overview-after']);
+    expect(review.previews.slice(0, 2)).toMatchObject([
+      { assetId: 'overview-before', width: edge, height: edge },
+      { assetId: 'overview-after', width: edge, height: edge },
+    ]);
+    if (wholePhoto) {
+      const original = await decodePngPixels(Buffer.from(review.previews[0]!.dataUrl.split(',')[1]!, 'base64'));
+      const draft = await decodePngPixels(Buffer.from(review.previews[1]!.dataUrl.split(',')[1]!, 'base64'));
+      expect(draft.data[(50 * edge + 50) * 4]).toBe(original.data[(50 * edge + 50) * 4]);
+      for (const [x, y] of [[256, 256], [900, 900]] as const) {
+        expect(draft.data[(y * edge + x) * 4]).toBeLessThan(original.data[(y * edge + x) * 4]!);
+      }
+    }
     expect(review.layerProgram?.review?.instructions).toContain('full draft’s 0..10000 grid');
     const pair = review.previews.slice(2).find(preview => /^crop-\d+$/.test(preview.assetId));
     expect(pair).toBeDefined();
@@ -121,9 +134,10 @@ describe('generalImageTaskController LayerProgram integration', () => {
       nextRepair: (_program, finding) => ({ kind: 'model-prompt', layerId: 'edit', mode: 'repair-layer', rung: 'model:repair-layer', doubt: finding }),
     } });
     onTestFinished(() => controller.dispose());
+    controller.setPace('until-complete');
     const task = controller.start({
       goal: 'Change the badge finish.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 },
-      sourceKey: null, pace: 'until-complete', sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+      sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
     });
     await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(2));
     const [first, pending] = controller.getSnapshot().candidates;

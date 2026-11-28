@@ -480,7 +480,7 @@ export function createGeneralImageTaskController(
         phase: 'partial',
         terminalReason: 'deadline-minor',
         selectedCandidateId: latestKeepable.id,
-        summary: 'The task time limit was reached. The selected draft is ready to keep.',
+        summary: LAYER_PROGRAM_COPY.deadlineDraftRetained,
         unmet: Object.freeze([...view.unmet, 'Task time limit reached.']),
         delivery: deliveryOf(latestKeepable, 'best-effort', 'deadline-minor', retained ? { rank: [], gate: settledGate(latestKeepable) } : undefined),
         question: null,

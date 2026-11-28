@@ -38,6 +38,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',
   repairDraftRetained: 'The repair didn’t finish. The previous draft is ready to keep.',
+  deadlineDraftRetained: 'The task time limit was reached. The selected draft is ready to keep.',
   stoppedDraftRetained: 'The task stopped. The previous draft is ready to keep.',
   cannotMeetSummary: (reason: string) => `Couldn’t complete part of the request: ${reason}`,
   draftReadyOnArrival: 'Draft ready to keep while the final check finishes.',
