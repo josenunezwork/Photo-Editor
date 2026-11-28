@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cff7ac8064c73b93d8b30dc2e2299fddaebb0b6b",
-  "editorRevision": "cff7ac8064c73b93d8b30dc2e2299fddaebb0b6b",
+  "qualifiedBase": "a533a1b719f5b9ac25b1d2c4ec9a4057f9d4d38c",
+  "editorRevision": "a533a1b719f5b9ac25b1d2c4ec9a4057f9d4d38c",
   "files": [
     {
       "path": "index.html",
@@ -1666,8 +1666,8 @@
     },
     {
       "path": "scripts/generalImageWorker/modelContract.ts",
-      "sha256": "5e2687d6b83f8f81564870ee73bb7d9dab85dbab8e19df73348eb4eb3382cfcf",
-      "bytes": 293286
+      "sha256": "afe8f41c14fac762b4a7dc484cbb705817affa9bd3083a17d9b376e92c5fd632",
+      "bytes": 293647
     },
     {
       "path": "scripts/generalImageWorker/modelContractTestView.ts",
@@ -2976,8 +2976,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFlow.ts",
-      "sha256": "c7b078d53480b0432411d636c905f3887213cab0fa76fdc7dcaf2febd7988a48",
-      "bytes": 118719
+      "sha256": "0d8edefb1cb1db8ad218365c66c5ef17683008fc9504319217786649a0c87bf5",
+      "bytes": 118970
     },
     {
       "path": "src/automationRuntime/index.ts",
@@ -5486,8 +5486,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramContract.ts",
-      "sha256": "707b4a80b88ca31836f4197d11cbf68bde1413a2f5b8acad1b7ed0f34e644942",
-      "bytes": 109653
+      "sha256": "4f87486bad90688c5c52b2ba5b6d13503f2d160d03d93b139fa0ea4f6ec3dded",
+      "bytes": 109955
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramCopy.ts",
@@ -5511,8 +5511,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRepair.ts",
-      "sha256": "b29a5a56aa3f234f3aa30b5c22d00ba64c2cda6ad802773c205bea3e89ec00e2",
-      "bytes": 50230
+      "sha256": "2c49a73d560771c01dd457c1840dad54284c7dc090d40966a50ece6816703433",
+      "bytes": 50232
     },
     {
       "path": "src/lib/automation/generalImage/layerProgramRunner.ts",
@@ -6131,8 +6131,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/fillSource.ts",
-      "sha256": "2e5b533c9c921d1cd6cb63268e63792c95d8da3da8815c615a94d29f27603878",
-      "bytes": 6664
+      "sha256": "52cd90e1120731aaf915b570c72bce6af1977e3ad32de4778ac0968442b8ca69",
+      "bytes": 6766
     },
     {
       "path": "src/lib/automation/generalImage/sources/generativeSource.ts",
@@ -6156,8 +6156,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/sources/opSource.ts",
-      "sha256": "098c9349406294fb51b5877d7849c7f41fa4efa53cd4e5831fa0fc8afb663bd6",
-      "bytes": 11558
+      "sha256": "fffa9a9185ee018bf84a7da29939dc914d1958d20b73de85960eeb79c1484bb8",
+      "bytes": 13403
     },
     {
       "path": "src/lib/automation/generalImage/sources/runSource.ts",
