@@ -1,10 +1,17 @@
 import type { Size } from '@/lib/marketplace/types';
-import type { Layer, LayerProgram, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolvedMatte } from './layerProgramTypes';
+import type { Layer, LayerProgram, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
 import { matteWriteScope, projectWriteScope } from './matteExpr';
 
 /** A write can use at most the coverage admitted by every applicable scope. */
 export function limitWriteAlpha(alpha: Uint8Array, allowed: Uint8Array): Uint8Array {
   return alpha.map((value, i) => Math.min(value, allowed[i] ?? 0));
+}
+
+/** Surface operations retain fractional contour pixels. Repair uses the interior of `within`. */
+export function admitsSoftWithin(source: Source): boolean {
+  return 'op' in source && (
+    source.op === 'recolor-surface' || source.op === 'masked-tone' || source.op === 'adjust-tone-colour'
+  );
 }
 
 /** A touch-up stays inside every retained parent bound, even when its own target is wider. */

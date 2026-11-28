@@ -2,6 +2,7 @@ import { measureProductReview } from '@/lib/automation/generalImage/productRevie
 import { recolorReviewTarget, resolveProductReviewRegion } from '@/lib/automation/generalImage/productReviewRegion';
 import { comparableProductFacts } from '@/lib/automation/generalImage/productReviewRanking';
 import { layerSourceVerificationMatte, renderLayerSource, type CompositedLayerSource } from './layerSourceComposite';
+import { constrainMatteWrites } from '@/lib/automation/generalImage/matteWriteScope';
 import type {
   CandidateLabel,
   CandidateRankDecision,
@@ -403,6 +404,7 @@ export interface RunLayerCompetitionInput {
   readonly personMask?: Uint8Array | null;
   readonly targetsPerson?: boolean;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Readonly<{ width: number; height: number }> }> | null;
+  readonly writeLimit?: (source: Source) => Uint8Array | undefined;
   readonly signal?: AbortSignal;
 }
 
@@ -443,10 +445,14 @@ export async function runLayerCompetition(
     }
     if (input.signal?.aborted) return null;
 
+    const limit = input.writeLimit?.(proposal.source);
+    const raster = limit
+      ? constrainMatteWrites(input.baseRaster, composited.raster, input.matte.roi, limit)
+      : composited.raster;
     const score = scoreLayerCandidate({
       kind,
       before: input.baseRaster,
-      after: composited.raster,
+      after: raster,
       matte: layerSourceVerificationMatte(proposal.source, input.matte),
       targetRgb: recolorReviewTarget(proposal.source),
       personMask: input.personMask,
@@ -455,7 +461,7 @@ export async function runLayerCompetition(
     });
     rendered.push(Object.freeze({
       proposal,
-      raster: composited.raster,
+      raster,
       crop: composited.patch,
       alpha: composited.alpha,
       nativeReplay: composited.nativeReplay,

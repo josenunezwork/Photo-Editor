@@ -69,6 +69,7 @@ import {
   silhouetteProtection,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
+import { admitsSoftWithin, layerWriteScope } from '@/lib/automation/generalImage/matteWriteScope';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
   classifyCompetitionKind,
@@ -1286,9 +1287,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ): Promise<{ halted: LayerProgramFlowOutcome | null; finalBase: Raster }> => {
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
+          const sourcePermission = input.writePermissionMask ?? userPermissionMask;
           const writePermissionMask = frame
-            ? reframeLayerProgramPermission(input.writePermissionMask ?? userPermissionMask, frame, initialBase, true)
-            : input.writePermissionMask;
+            ? reframeLayerProgramPermission(sourcePermission, frame, initialBase, true) : sourcePermission;
           let runningBase: Raster = initialBase;
           let runningDigest = await computeRasterDigest(runningBase);
           const prefixLayers: import('@/lib/automation/generalImage/layerProgramTypes').Layer[] = [];
@@ -1318,6 +1319,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   && rawMatte.roi.y + rawMatte.roi.height <= runningBase.height;
                 if (matteMatchesBase) {
                   const effectiveMatte = clampResolvedMatteToUserMask(rawMatte, { width: runningBase.width, height: runningBase.height }, sectionPermissionMask);
+                  const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask);
+                  const limits = new Map<boolean, Uint8Array>();
+                  const writeLimit = scope && ((source: typeof layer.source) => {
+                    const softEdges = admitsSoftWithin(source);
+                    let limit = limits.get(softEdges);
+                    if (!limit) {
+                      limit = scope(stage.grid, effectiveMatte.roi, undefined, softEdges);
+                      limits.set(softEdges, limit);
+                    }
+                    return limit;
+                  });
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
                   const competed = await runLayerCompetition({
                     layer,
@@ -1334,6 +1346,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     personMask: sectionPersonMask && sectionPersonMask.length === runningBase.width * runningBase.height ? sectionPersonMask : null,
                     targetsPerson: matteExprTargetsPerson(layer.where, personPartIdsForCompete, personPicksForCompete),
                     userPermissionMask: sectionPermissionMask,
+                    writeLimit,
                     signal,
                   });
                   const postCompeteHalted = checkLive(program);
@@ -1409,7 +1422,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       source: competed.winner.proposal.source,
                       detail: competed.winner.proposal.detail,
                     });
-                    const matteDigest = await computeMatteDigest(effectiveMatte);
+                    const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit?.(winningLayer.source));
                     const winningLayerHash = computeLayerHash(winningLayer, matteDigest, 'preview');
                     cache.set(runningDigest, winningLayerHash, { raster: competed.winner.raster, patch: competed.winner.crop, patchAlpha: competed.winner.alpha, nativeReplay: competed.winner.nativeReplay });
                     program = replaceLayerCandidateInProgram(program!, layer.id, competed.winner.proposal.source, competed.winner.proposal.detail);

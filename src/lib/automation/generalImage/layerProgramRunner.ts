@@ -12,7 +12,7 @@ import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
 import { extractMatteCrop, matteWriteScope, resolveGroundedMark } from './matteExpr';
-import { constrainMatteWrites, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
+import { admitsSoftWithin, constrainMatteWrites, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
@@ -876,10 +876,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
       const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission);
-      // Surface edits use the grounded fractional coverage. Repairs need the interior of `within`.
-      const softEdges = layer.kind === 'adjust' || 'op' in layer.source && (
-        layer.source.op === 'recolor-surface' || layer.source.op === 'masked-tone' || layer.source.op === 'adjust-tone-colour'
-      );
+      const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const writeLimit = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
       const effectiveMatte = (generative || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
