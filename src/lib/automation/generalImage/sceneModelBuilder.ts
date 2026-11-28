@@ -1618,10 +1618,11 @@ class SceneModelImpl implements SceneModel {
           return pending;
         };
         const isMark = isMarkOrOverlayNoun(query.noun);
-        const stroke = isMark ? this.findMarkStroke(query.noun, nearBox, withinPart?.mask.resolveWorkingMask() ?? null) : null;
+        const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
+        const stroke = isMark ? this.findMarkStroke(query.noun, nearBox, withinMask) : null;
+        let markCandidates: Promise<SceneRawSegmentMask[]> | undefined;
         const markMasks = isMark && this.tools.segmentText
-          ? this.findMarkText(query.noun, nearBox ?? undefined,
-            withinPart?.mask.resolveWorkingMask() ?? null, stroke?.core, textMasks, activeSignal)
+          ? () => markCandidates ??= this.findMarkText(query.noun, nearBox ?? undefined, withinMask, stroke?.core, textMasks, activeSignal)
           : undefined;
         if (hasGroundingAttributes(attributes) && attributes.noun) {
           const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope, markMasks);
@@ -1656,7 +1657,7 @@ class SceneModelImpl implements SceneModel {
     textMasks: (noun: string) => Promise<readonly SceneRawSegmentMask[] | null>,
     signal: AbortSignal,
     writeScope?: MatteWriteScope,
-    markMasks?: Promise<SceneRawSegmentMask[]>,
+    markMasks?: () => Promise<SceneRawSegmentMask[]>,
   ): Promise<PartGroundingResult | null> {
     const noun = attributes.noun!;
     const withinMask = withinPart?.mask.resolveWorkingMask();
@@ -1679,7 +1680,7 @@ class SceneModelImpl implements SceneModel {
         add(`${id}:scope:${pane.name}`, pane.mask.resolveWorkingMask(), pane);
       }
     }
-    const rawMasks = parts.length ? null : await (markMasks ?? textMasks(noun));
+    const rawMasks = parts.length ? null : await (markMasks?.() ?? textMasks(noun));
     signal.throwIfAborted();
     for (const [index, raw] of [...(rawMasks ?? [])].sort((a, b) => b.score - a.score).entries()) {
       if (!markMasks && (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamObjectScore)) continue;
@@ -1768,7 +1769,7 @@ class SceneModelImpl implements SceneModel {
     activeSignal: AbortSignal,
     attributes: ReturnType<typeof parseGroundingAttributes>,
     writeScope?: MatteWriteScope,
-    markMasks?: Promise<SceneRawSegmentMask[]>,
+    markMasks?: () => Promise<SceneRawSegmentMask[]>,
     stroke?: ReturnType<SceneModelImpl['findMarkStroke']>,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
@@ -1847,7 +1848,7 @@ class SceneModelImpl implements SceneModel {
 
     // 1. Prefer SAM text segmentation when a paired segmenter is attached.
     if (this.tools.segmentText) {
-      const rawMasks = await (markMasks ?? textMasks(query.noun));
+      const rawMasks = await (markMasks?.() ?? textMasks(query.noun));
       activeSignal.throwIfAborted();
       if (rawMasks && rawMasks.length > 0) {
         const scored: {

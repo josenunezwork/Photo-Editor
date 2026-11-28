@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { markDetectorPrompts } from './markSegmentGrounding';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, type SceneModelTools } from './sceneModel';
 
@@ -47,6 +48,11 @@ describe('mark segmentation grounding', () => {
     const result = await scene().groundPartQuery('seals', { kind: 'find', noun: 'door seals', count: 'all', near });
     expect(result.status).toBe('missing');
   });
+  it('keeps object numbering distinct from an engraved mark', () => {
+    expect(markDetectorPrompts('door number 3', true)).toEqual(['door number 3']);
+    expect(markDetectorPrompts('engraved door number 3', true)[0]).toBe('number');
+  });
+
   it('uses a scoped visual-noun hit below the old object threshold and discards unrelated hits', async () => {
     const unrelated = rectangle(14, 10, 30, 40);
     const segmentText = vi.fn(async (prompt: string) => prompt === 'watermark'

@@ -1,5 +1,6 @@
 const OVERLAY_NOUN = /\b(?:texts?|lettering|promos?|words?|letters?|watermarks?|overlays?|captions?)\b/i;
 const OBJECT_MARK_NOUN = /\b(?:badges?|stickers?|logos?|emblems?|labels?|tags?|stamps?|marks?|blemish(?:es)?|decals?|smudges?|engravings?|specks?|numbers?|digits?|seals?)\b/i;
+const OBJECT_NUMBER = /\b(?:doors?|lockers?|panels?|panes?|drawers?|cabinets?|grilles?|vents?|handles?|locks?|hinges?|frames?|compartments?|slots?|mailboxes?|bins?|shelves)\s+number\s+\d+\b/i;
 const PRODUCT_SEAL = /\b(?:door|window|lid|rubber|weather|mechanical|plumbing|shaft|oil)\s+seals?\b/i;
 
 export function isOverlayNoun(noun: string): boolean {
@@ -9,7 +10,9 @@ export function isOverlayNoun(noun: string): boolean {
 /** A product seal can have sharp edges and high contrast without being an applied mark. */
 export function isMarkOrOverlayNoun(noun: string): boolean {
   const head = noun.split(/\s+(?:on|of|from|in|over|near|at|with)\s+/i, 1)[0]!;
-  return isOverlayNoun(head) || OBJECT_MARK_NOUN.test(head.replace(PRODUCT_SEAL, ''));
+  const physicalMark = /\b(?:engraved|etched|printed|embossed|stamped|serial)\b/i.test(head);
+  const nominal = physicalMark ? head : head.replace(OBJECT_NUMBER, '');
+  return isOverlayNoun(nominal) || OBJECT_MARK_NOUN.test(nominal.replace(PRODUCT_SEAL, ''));
 }
 
 /** Keep the original noun for labels and attribute checks. Detector aliases name visible shapes. */
