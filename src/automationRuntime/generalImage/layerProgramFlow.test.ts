@@ -1083,7 +1083,7 @@ describe('runLayerProgramFlow', () => {
     expect(paid).not.toHaveBeenCalled();
   });
 
-  it.each(['gating review', 'missing query', 'review error', 'fewer gating doubts'] as const)('retains the complete advisory draft after repair by %s', async failure => {
+  it.each(['gating review', 'missing query', 'review error', 'incomplete review', 'fewer gating doubts'] as const)('retains the complete advisory draft after repair by %s', async failure => {
     const source = makeSolidRaster(64, 64, 245, 245, 245);
     const mark = makeBoxMask(64, 64, 46, 46, 60, 60);
     const other = makeBoxMask(64, 64, 8, 8, 30, 40);
@@ -1113,12 +1113,13 @@ describe('runLayerProgramFlow', () => {
       }),
       review: async ({ after }) => {
         if (after.data[(50 * 64 + 50) * 4] === 210) {
-          const doubts = failure === 'fewer gating doubts'
+          const doubts = failure === 'fewer gating doubts' || failure === 'incomplete review'
             ? [{ ...doubt, primitive: 'protected-detail' as const, gating: true, note: 'The draft erased a screw.' }, doubt]
             : [doubt];
           return { state: 'look', doubts };
         }
         if (failure === 'fewer gating doubts') return { state: 'look', doubts: [{ ...doubt, layerId: 'retry' }] };
+        if (failure === 'incomplete review') return { state: 'look', doubts: [{ ...doubt, repairable: false, note: 'Review did not complete.' }], reviewIncomplete: true };
         if (failure === 'review error') throw new ModelAdmissionError('Review returned an invalid receipt.', 'invalid-receipt');
         return { state: 'partial', doubts: [{ ...doubt, layerId: 'retry', gating: true, note: 'The repair left a blotch.' }] };
       },

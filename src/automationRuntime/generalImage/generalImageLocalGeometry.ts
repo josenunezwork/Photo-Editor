@@ -88,7 +88,9 @@ export async function planLocalGeometry(
     || input.requireInitialPlan || input.selectedMethods?.length || input.originalReferenceSharing) return null;
   const request = readLocalFrameRequest(input.goal);
   // The typed frame sets the same minimum on all four sides.
-  if (!request || (request.margin !== null && /\b(?:longest|shortest) side\b/iu.test(input.goal))) return null;
+  if (!request) return null;
+  if ((request.margin !== null || request.marginPixels !== null)
+    && /\b(?:longest|shortest)\s+(?:side|axis|dimension)\b/iu.test(input.goal)) return null;
   const bytes = decodeGeneralImagePixels(source);
   if (!bytes || signal.aborted) return null;
   const native = input.nativeSourceSize ?? source;

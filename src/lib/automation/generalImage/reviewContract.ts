@@ -891,7 +891,8 @@ export function synthesizeVerdict(input: Readonly<{
 
 export function compareLayerProgramVerdicts(a: Verdict, b: Verdict): number {
   const gating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating).length;
-  return gating(a) - gating(b)
+  return Number(Boolean(a.reviewIncomplete)) - Number(Boolean(b.reviewIncomplete))
+    || gating(a) - gating(b)
     || Number(a.state === 'partial') - Number(b.state === 'partial')
     || a.doubts.length - b.doubts.length;
 }
@@ -954,45 +955,33 @@ export async function reviewDraft(
     ]),
   ];
 
+  const incompleteReview = (note: string): Verdict => {
+    const verdict = synthesizeVerdict({
+      measuredDoubts,
+      reviewDoubts: Object.freeze([{
+        layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
+        primitive: 'intent',
+        about: 'intent',
+        box: null,
+        from: 'review',
+        gating: false,
+        note,
+      }]),
+      cannotMeet: options.cannotMeet,
+      calibration,
+      binaryFallback: options.binaryFallback,
+    });
+    return Object.freeze({ ...verdict, reviewIncomplete: true });
+  };
+
   let rawResponse: unknown;
   try {
     rawResponse = await transport(payload);
   } catch {
-    return synthesizeVerdict({
-      measuredDoubts,
-      reviewDoubts: Object.freeze([{
-        layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
-        primitive: 'intent',
-        about: 'intent',
-        box: null,
-        from: 'review',
-        gating: false,
-        note: 'Visual review could not complete; inspect the draft before keeping.',
-      }]),
-      cannotMeet: options.cannotMeet,
-      calibration,
-      binaryFallback: options.binaryFallback,
-    });
+    return incompleteReview('Visual review could not complete. Inspect the draft before keeping.');
   }
-
   const parsed = parseReviewModelResponse(rawResponse, allowedLayerIds.length > 0 ? allowedLayerIds : undefined);
-  if (!parsed) {
-    return synthesizeVerdict({
-      measuredDoubts,
-      reviewDoubts: Object.freeze([{
-        layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
-        primitive: 'intent',
-        about: 'intent',
-        box: null,
-        from: 'review',
-        gating: false,
-        note: 'Visual review returned an invalid response; inspect the draft before keeping.',
-      }]),
-      cannotMeet: options.cannotMeet,
-      calibration,
-      binaryFallback: options.binaryFallback,
-    });
-  }
+  if (!parsed) return incompleteReview('Visual review returned an invalid response. Inspect the draft before keeping.');
 
   const subtracted = payload.arm === 'matched-pairs-control'
     ? subtractControlFlaws(parsed, { before: overview.before, after: overview.after, crops })

@@ -1,4 +1,3 @@
-import { coverReviewChanges } from './criticCoverageKernel';
 import { describe, expect, it } from 'vitest';
 import {
   GENERAL_IMAGE_VERIFIER_CALIBRATION,
@@ -7,6 +6,7 @@ import {
 } from './boundedVerification';
 import {
   GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS,
+  coverReviewChanges,
   dilateSquare,
   generalImageCrossGridDetailRects,
   generalImageEditBoundaryRing,
@@ -253,6 +253,22 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     const result = subtractControlFlaws(findings, { before, after, crops });
     expect(result.dropped.map(d => d.reason)).toEqual(['unchanged-box', 'matches-control']);
     expect(result.kept.map(k => k.primitive)).toEqual(['edit-effect']);
+  });
+
+  it('keeps a left-side defect reported on the draft grid that a side-by-side overview would hide', () => {
+    const before = texturedRaster(200, 200);
+    const after = { ...before, data: before.data.slice() };
+    for (let y = 20; y < 40; y++) {
+      for (let x = 20; x < 40; x++) after.data[(y * 200 + x) * 4] = 250;
+    }
+    const finding = {
+      layerId: 'edit', primitive: 'surface', about: 'what', result: 'fail',
+      box: { left: 1000, top: 1000, right: 2000, bottom: 2000 },
+      preExisting: false, matchesControl: false, note: 'Introduced texture loss.',
+    } as const;
+    const packedBox = { ...finding, box: { ...finding.box, left: 5500, right: 6000 } };
+    expect(subtractControlFlaws([packedBox], { before, after, crops: [] }).dropped[0]?.reason).toBe('unchanged-box');
+    expect(subtractControlFlaws([finding], { before, after, crops: [] }).kept).toEqual([finding]);
   });
 
   it.each([0, 2])('keeps a new seam next to changed pixels with %i units of delta in its box', delta => {

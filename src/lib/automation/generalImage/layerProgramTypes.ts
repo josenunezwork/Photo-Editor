@@ -235,6 +235,7 @@ export interface ReviewGroundingPick {
 export interface Verdict {
   readonly state: VerdictState;
   readonly doubts: readonly Doubt[];
+  readonly reviewIncomplete?: true;
   /** On-device observations for display alongside the verdict. */
   readonly productConcerns?: readonly string[];
   readonly groundingPicks?: readonly ReviewGroundingPick[];

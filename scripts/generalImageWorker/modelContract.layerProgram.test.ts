@@ -86,6 +86,8 @@ describe('modelContract LayerProgram integration', () => {
     expect(repair.systemAppend).toBe(plan.systemAppend);
     expect(repair.promptBlocks[0]).toEqual(plan.promptBlocks[0]);
     expect(JSON.parse(repair.schemaText).$defs).toEqual(JSON.parse(plan.schemaText).$defs);
+    expect(repair.promptBlocks[2]).toMatchObject({ text: repair.stableMetadata });
+    expect(repair.promptBlocks[3]).toMatchObject({ text: expect.stringContaining('Copy targetLayerId from repair.targetLayerId.') });
   });
 
   it('keeps the ACP visual review schema fixed while binding each request to its own layer IDs', () => {

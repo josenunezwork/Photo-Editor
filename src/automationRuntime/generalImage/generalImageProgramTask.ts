@@ -1803,9 +1803,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (!current()) return;
           const candidate = execution && stagedCandidates.get(execution);
           const draftMetadata = candidate && drafts.get(candidate.pixels);
-          if (draftMetadata) {
+          if (draftMetadata && (!draftMetadata.reviewed || !verdict.reviewIncomplete)) {
             draftMetadata.verdict = verdict;
-            draftMetadata.reviewed = true;
+            if (!verdict.reviewIncomplete) draftMetadata.reviewed = true;
           }
           if (candidate && candidate === latestCandidate) {
             if (verdict.state === 'clean' && verdict.doubts.length === 0 && !verdict.productConcerns?.length) {

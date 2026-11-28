@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { measureGeneralImageFramingMargins, generalImageRetainedFrameMatte } from '@/lib/automation/generalImage/framingRaster';
 import { encodeGeneralImagePixels, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { createProgramMemoryStore } from '@/lib/automation/generalImage/roleProgramMemory';
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import type { GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -22,7 +23,7 @@ function photo(busy = false, size = { width: 260, height: 180 }, box = { x: 50, 
   return { id: 'source', role: 'source' as const, name: 'Photo', ...encodeGeneralImagePixels(size.width, size.height, rgba)! };
 }
 
-function fixture() {
+function fixture(programMemory?: ReturnType<typeof createProgramMemoryStore>) {
   const worker: GeneralImageWorkerPort = {
     status: vi.fn(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready' as const,
       provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null,
@@ -37,7 +38,7 @@ function fixture() {
   const gate = vi.fn();
   const retained: GeneralImageRetainedFrame[] = [];
   const controller = createGeneralImageTaskController(worker, { capture: vi.fn(), publish }, {
-    onRetainedFrame: (_pixels, frame) => retained.push(frame), deliveryPolicy: { gate, gateVetoesAccept: true },
+    programMemory, onRetainedFrame: (_pixels, frame) => retained.push(frame), deliveryPolicy: { gate, gateVetoesAccept: true },
   });
   const start = (goal: string, source = photo(), areaEdit = false, sharePreviews = false, maxModelCostMicros = 1_500_000, programMemoryProjectId?: string) => controller.start({ goal, assets: [source], sourceKey: null,
     binding: { documentId: 'photo', revision: 1, generation: 1 }, sharePreviews, maxImageCostMicros: 0, maxModelCostMicros, programMemoryProjectId,
@@ -131,6 +132,42 @@ describe('local photo framing', () => {
     controller.dispose();
   });
 
+  it('keeps a private framing request best effort even when a checked recipe has a different margin', async () => {
+    const memory = createProgramMemoryStore();
+    const dimensions = { width: 200, height: 200 };
+    const goal = 'Center the product. Resize to 200 × 200 with 20 px margins.';
+    const admitted = await memory.admitKeptProgram({
+      program: {
+        programId: 'previous-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0, pre: [], post: [], attempts: [], queries: [],
+        intent: [{ id: 'frame', layerId: 'reframe', say: 'Frame with 40 px margins.' }],
+        reframe: { kind: 'frame', ...dimensions, square: true, margin: null, marginPixels: 40, padding: 'auto', subject: { pick: 1 } },
+      },
+      scene: {
+        native: dimensions, working: dimensions, backdrop: 'plain', subject: { x: 50, y: 50, width: 100, height: 100 },
+        corners: [], logoReference: false, upscale: false, tilt: null,
+        parts: [{ id: 'product', pick: 1, kind: 'product', label: 'Product', reliable: true,
+          box: { left: 2500, top: 2500, right: 7500, bottom: 7500 } }],
+      },
+      goal, keptByPerson: true, measuredChecksPassed: true, verdictState: 'clean', sharePreviews: false,
+      replayChecks: ['reframe:output-size', 'reframe:margins'],
+    });
+    expect(admitted.status).toBe('admitted');
+    const { controller, start, worker, gate } = fixture(memory);
+    await start(goal, photo(false, dimensions, { x: 50, y: 50, width: 100, height: 100 }), false, false, 0, 'proj');
+    expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', delivery: { basis: 'best-effort' } });
+    expect(worker.propose).not.toHaveBeenCalled();
+    expect(gate).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
+  it.each(['side', 'axis', 'dimension'])('sends longest-%s margins to the planner', async unit => {
+    const { controller, start, retained, worker } = fixture();
+    await start(`Resize to 1600 × 800 with 10% margins on each end of its longest ${unit}.`, photo(), false, true);
+    expect(retained).toHaveLength(0);
+    expect(worker.propose).toHaveBeenCalledOnce();
+    controller.dispose();
+  });
+
   it('keeps the model path available when the local enlargement limit prevents the requested margins', async () => {
     const { controller, worker, start, retained } = fixture();
     await start('Center the product. Resize to 3000 × 3000 with 5 px margins.', photo(), false, true);
@@ -141,6 +178,7 @@ describe('local photo framing', () => {
 
   it.each([
     [`${framing} Remove the logo.`, false, false],
+    ['Square it and brighten.', false, false],
     [`${background} Brighten the product.`, false, false],
     [`${background} Remove the caption.`, false, false],
     [`${framing} Rotate it left.`, false, false],

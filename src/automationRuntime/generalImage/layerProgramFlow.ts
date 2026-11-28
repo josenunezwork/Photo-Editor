@@ -1700,7 +1700,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 if (retained) return retained;
               }
               if (!questions.length || !(error instanceof GeneralImageModelTurnError)) throw error;
-              reviewVerdict = { state: 'partial', doubts: [] };
+              reviewVerdict = { state: 'partial', doubts: [], reviewIncomplete: true };
             }
             // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
             const reviewHalted = checkLive(program);
@@ -1740,6 +1740,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }),
             program,
           );
+          if (reviewVerdict.reviewIncomplete) verdict = Object.freeze({ ...verdict, reviewIncomplete: true });
         }
 
         verdict = withProductReviewConcerns(verdict, measured.productFacts);
