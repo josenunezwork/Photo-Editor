@@ -15,6 +15,7 @@ import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecu
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from '../generalImageWorker/pythonToolContext';
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
+import { ciede2000Rgb } from './forge';
 import { readImageRgba, writePngRgba } from './imageIo';
 
 const exec = promisify(execFile);
@@ -99,15 +100,55 @@ export function makeStructuredRehearsalMask(
   return overlayStrokeFootprint(rgba, width, height, null, core)?.alpha ?? core;
 }
 
+async function scoreRehearsal(out: string): Promise<void> {
+  const { stdout: summary } = await exec('python3', [python, 'score', '--out', out]);
+  type ScoredCase = RehearsalCase & { readonly methods: Record<string, Attempt & { readonly outsideMaxDelta: number; maskedDeltaE2000?: number }> };
+  const scorePath = join(out, 'scores.json');
+  const cases = JSON.parse(await readFile(scorePath, 'utf8')) as ScoredCase[];
+  for (const item of cases) {
+    const route = item.methods.routed!;
+    const chosen = methods.findIndex(method => method === route.reason);
+    const attempted: readonly Method[] = chosen < 0 ? methods : methods.slice(0, chosen + 1);
+    item.methods.routed = {
+      ...route, wallSeconds: attempted.reduce<number>((sum, method) => sum + item.methods[method]!.wallSeconds, 0),
+    };
+    const path = join(out, item.id);
+    const [clean, ink, source] = await Promise.all([
+      readImageRgba(join(path, 'clean.png')), readImageRgba(join(path, 'truth.png')), readImageRgba(join(path, 'marked.png')),
+    ]);
+    const support: number[] = [];
+    for (let i = 0; i < ink.data.length; i += 4) if (ink.data[i]! > 4) support.push(i);
+    for (const [method, attempt] of Object.entries(item.methods)) {
+      const output = attempt.delivered ? await readImageRgba(join(path, `${method}.png`)) : source;
+      let delta = 0;
+      for (const i of support) {
+        delta += ciede2000Rgb(
+          clean.data[i]!, clean.data[i + 1]!, clean.data[i + 2]!,
+          output.data[i]!, output.data[i + 1]!, output.data[i + 2]!,
+        );
+      }
+      attempt.maskedDeltaE2000 = delta / support.length;
+    }
+  }
+  const routedDeltaE = cases.reduce((sum, item) => sum + item.methods.routed!.maskedDeltaE2000!, 0) / cases.length;
+  const report = summary + `Mean routed CIEDE2000: ${routedDeltaE.toFixed(3)}\n`;
+  await writeFile(scorePath, JSON.stringify(cases, null, 2) + '\n');
+  await writeFile(join(out, 'summary.txt'), report);
+  process.stdout.write(report);
+  const exteriorViolation = cases.find(item => Object.values(item.methods).some(attempt => attempt.outsideMaxDelta > 0));
+  if (exteriorViolation) throw new Error(`${exteriorViolation.id} changed pixels outside its mask or changed source alpha.`);
+}
+
 async function main() {
   const { values } = parseArgs({ options: {
     out: { type: 'string' }, 'photo-root': { type: 'string' }, 'docker-image': { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
+    'score-existing': { type: 'boolean' },
   } });
-  if (!values.out || !values['photo-root'] || !values['docker-image']) {
-    throw new Error('Supply --out, --photo-root, and --docker-image.');
-  }
+  if (!values.out) throw new Error('Supply --out.');
   const out = resolve(values.out);
+  if (values['score-existing']) return scoreRehearsal(out);
+  if (!values['photo-root'] || !values['docker-image']) throw new Error('Supply --photo-root and --docker-image.');
   const dockerContext = values['docker-context']!;
   const tag = values['docker-image'];
   const { stdout } = await exec('docker', ['--context', dockerContext, 'image', 'inspect', tag, '--format', '{{.Id}}']);
@@ -177,9 +218,7 @@ async function main() {
   const { stdout: sha } = await exec('git', ['rev-parse', 'HEAD']);
   await writeFile(join(out, 'run.json'), JSON.stringify({ imageId, tag, revision: sha.trim() }) + '\n');
   await writeFile(join(out, 'attempts.json'), JSON.stringify(results, null, 2) + '\n');
-  const { stdout: summary } = await exec('python3', [python, 'score', '--out', out]);
-  await writeFile(join(out, 'summary.txt'), summary);
-  process.stdout.write(summary);
+  await scoreRehearsal(out);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
