@@ -287,7 +287,11 @@ describe('worker HTTP LayerProgram contract', () => {
         const snap = controller.getSnapshot();
         expect(snap.summary, JSON.stringify({ phase: snap.phase, error: snap.error, terminalReason: snap.terminalReason, modes: received.map(turn => turn.layerProgram?.mode), attempts: snap.layerProgram?.attempts })).toBe(ending === 'Stop' ? GENERAL_IMAGE_LAYER_PROGRAM_COPY.stoppedDraftRetained
           : ending === 'deadline' ? GENERAL_IMAGE_LAYER_PROGRAM_COPY.deadlineDraftRetained : GENERAL_IMAGE_LAYER_PROGRAM_COPY.repairDraftRetained);
-        expect(snap.layerProgramVerdict).toMatchObject({ state: 'look', doubts: [{ note: 'The edge still needs attention.' }] });
+        expect(snap.phase).toBe(ending === 'Stop' ? 'stopped' : 'partial');
+        expect(snap.layerProgramVerdict).toMatchObject({
+          state: advisory ? 'look' : 'partial',
+          doubts: [{ note: 'The edge still needs attention.', gating: !advisory }],
+        });
         expect(snap.delivery).toMatchObject({ candidateId: snap.selectedCandidateId, gate: { pass: true } });
         if (advisory) {
           expect(snap.candidates).toHaveLength(2);
@@ -1289,7 +1293,7 @@ describe('worker HTTP LayerProgram contract', () => {
       expect(snap.layerProgram?.attempts).toEqual(expect.arrayContaining([
         expect.objectContaining({ layerId: 'remove-sticker', rung: 'host:adjust-matte:protect-ring', costMicros: 0 }),
       ]));
-      expect(snap.layerProgramVerdict).toMatchObject({ state: 'look', doubts: [
+      expect(snap.layerProgramVerdict).toMatchObject({ state: 'partial', doubts: [
         expect.objectContaining({ layerId: 'remove-sticker', primitive: 'protected-detail', gating: true }),
       ] });
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);

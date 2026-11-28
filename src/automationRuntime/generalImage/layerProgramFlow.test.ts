@@ -484,6 +484,45 @@ describe('runLayerProgramFlow', () => {
       execution: { reframeFrame: { requestedSize: { width: 3000, height: 3000 } } } });
   });
 
+  it('compares retained detail at native size before classifying identical previews', async () => {
+    const workingSource = makeSolidRaster(64, 64, 140, 140, 140);
+    const nativeSource = makeSolidRaster(128, 128, 140, 140, 140);
+    for (let y = 0; y < nativeSource.height; y += 1) {
+      for (let x = 0; x < nativeSource.width; x += 1) {
+        const offset = (y * nativeSource.width + x) * 4;
+        nativeSource.data.fill((x + y) % 2 ? 120 : 160, offset, offset + 3);
+      }
+    }
+    const atlas = { ...makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 12, 12, 52, 52) }), nativeSize: nativeSource };
+    const program: LayerProgram = {
+      programId: 'native-texture', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+      intent: [{ id: 'tone', layerId: 'patch', say: 'Adjust the colour while retaining texture.' }],
+      pre: [{ id: 'patch', kind: 'patch', where: { pick: 2 }, source: { fill: [180, 180, 180] }, detail: 'none' }],
+      post: [], reframe: null,
+    };
+    const finding: Doubt = { layerId: 'patch', primitive: 'surface', about: 'what', box: null,
+      from: 'review', gating: true, note: 'The change flattened the native texture.' };
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>()
+      .mockResolvedValueOnce({ state: 'look', doubts: [finding] })
+      .mockResolvedValueOnce({ state: 'clean', doubts: [] });
+    const readNativeSource = vi.fn(async () => nativeSource);
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      workingSource, readNativeSource, scene: { ...baseScene, native: nativeSource }, atlas,
+      pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal, groundQuery: okGroundQuery,
+      review, propose: async () => null, runSource,
+      nextRepair: (active, doubt) => active.attempts.length
+        ? { kind: 'cannot-meet', layerId: 'patch', reason: 'No further detail option.', doubt }
+        : { kind: 'host-step', action: 'retry-source', layerId: 'patch', rung: 'host:fixture:detail', patch: { detail: 'preserve-hf' } },
+    });
+    expect(readNativeSource).toHaveBeenCalledOnce();
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(review.mock.calls[0]?.[0].after.data).toEqual(review.mock.calls[1]?.[0].after.data);
+    expect(outcome).toMatchObject({ status: 'completed', externalPhase: 'ready',
+      program: { pre: [expect.objectContaining({ detail: 'preserve-hf' })] } });
+  });
+
   it.each([true, false])('continues past a local repair refusal when generation is available (%s)', async imageServicesAllowed => {
     const workingSource = makeSolidRaster(64, 64, 220, 220, 220);
     const mask = makeBoxMask(64, 64, 40, 40, 54, 54);

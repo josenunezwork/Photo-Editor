@@ -382,6 +382,22 @@ describe('layerProgramContract', () => {
     expect(badReview && generalImageLayerProgramReplyAllowed(badReview, reviewCtx, false)).toBe(false);
   });
 
+  it('emits the legacy ranking shape unless the browser negotiates explicit rejections', () => {
+    const review = { instructions: 'Rank A and B.', allowedLayerIds: ['patch'], candidateLabels: ['A', 'B'] };
+    const request = { mode: 'review', scene: baseScene, refusedRungs: [], review };
+    const legacy = parseGeneralImageLayerProgramContext(request)!;
+    const upgraded = parseGeneralImageLayerProgramContext({ ...request, review: { ...review, candidateRejections: true } })!;
+    const reply = {
+      kind: 'layer-program-rank', decision: { winner: 'A', ranking: ['A', 'B'], reason: 'A keeps the edge.', defectBox: null },
+    } as const;
+    const richReply = { ...reply, decision: { ...reply.decision, rejected: ['B'] as const } };
+    expect(generalImageLayerProgramReplyAllowed(reply, legacy, false)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed(richReply, legacy, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed(richReply, upgraded, false)).toBe(true);
+    expect(JSON.stringify(generalImageLayerProgramSchema(legacy, false))).not.toContain('"rejected"');
+    expect(JSON.stringify(generalImageLayerProgramSchema(upgraded, false))).toContain('"rejected"');
+  });
+
   it('requires one resolution for every named finding and bounds new delta defects to the changed area', () => {
     const changedBox = { left: 1000, top: 2000, right: 4000, bottom: 6000 };
     const context: GeneralImageLayerProgramContext = {

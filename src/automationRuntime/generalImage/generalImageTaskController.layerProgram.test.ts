@@ -205,7 +205,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(publish).toHaveBeenCalledOnce();
   });
 
-  it('waits for the delivery guard before publishing the best draft from a cannot-meet repair', async () => {
+  it.each([0, 6])('retains the best draft while its delivery gate is pending across %i host repairs', async repairs => {
     let settle!: (result: GeneralImageDeliveryGateResult) => void;
     const settled = new Promise<GeneralImageDeliveryGateResult>(resolve => { settle = resolve; });
     const publish = vi.fn<GeneralImageCanvasPort['publish']>();
@@ -234,6 +234,8 @@ describe('generalImageTaskController LayerProgram integration', () => {
       getMask: () => makeBoxMask(64, 64, 46, 46, 60, 60),
       isReliable: () => true, listPicks: () => [2], listParts: () => ['badge'],
     };
+    let reviewed = 0;
+    let firstCandidateId: string | null = null;
     const controller = createGeneralImageTaskController({
       status: async () => ({ ...candidateFixtureStatus, layerProgram: true }),
       propose, experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(),
@@ -241,10 +243,19 @@ describe('generalImageTaskController LayerProgram integration', () => {
       deliveryPolicy: { gate: () => settled, gateVetoesAccept: true },
       layerProgramHooks: {
         buildSceneAndAtlas: () => ({ scene, atlas }),
-        review: async () => ({ state: 'look', doubts: [{
-          layerId: 'remove', primitive: 'intent', about: 'intent', box: null, from: 'review',
-          gating: true, note: 'Texture remains incomplete.',
-        }] }),
+        review: async () => {
+          reviewed += 1;
+          firstCandidateId ??= controller.getSnapshot().selectedCandidateId;
+          return { state: 'look', doubts: [{
+            layerId: 'remove', primitive: 'intent', about: 'intent', box: null, from: 'review',
+            gating: true, note: 'Texture remains incomplete.',
+          }] };
+        },
+        ...(repairs ? { nextRepair: (program, doubt) => program.attempts.length < repairs
+          ? { kind: 'host-step' as const, action: 'retry-source' as const, layerId: 'remove',
+              rung: `host:fixture:${program.attempts.length}`,
+              patch: { source: { fill: [105 + program.attempts.length, 105, 105] as const } } }
+          : { kind: 'cannot-meet' as const, layerId: 'remove', reason: 'The texture remains incomplete.', doubt } } : {}),
       },
     });
     try {
@@ -253,12 +264,25 @@ describe('generalImageTaskController LayerProgram integration', () => {
         binding: { documentId: 'doc-1', revision: 1, generation: 1 }, sourceKey: 'src-key-1',
         sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
       });
-      await vi.waitFor(() => expect(propose).toHaveBeenCalledTimes(2));
-      expect(controller.getSnapshot().phase).toBe('experimenting');
+      await vi.waitFor(() => {
+        expect(reviewed).toBe(repairs + 1);
+        expect(controller.getSnapshot().phase).toBe(repairs ? 'reviewing' : 'experimenting');
+      });
       expect(controller.getSnapshot().delivery).toBeNull();
-      settle({ pass: false, failures: ['person-identity'], measured: ['person-identity'] });
-      await run;
-      expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', delivery: null, selectedCandidateId: null });
+      if (repairs) {
+        expect(controller.getSnapshot().candidates).toHaveLength(6);
+        expect(controller.getSnapshot().candidates.some(candidate => candidate.id === firstCandidateId)).toBe(true);
+        settle({ pass: true, failures: [], measured: [] });
+        await run;
+        expect(controller.getSnapshot()).toMatchObject({
+          phase: 'partial', delivery: { candidateId: firstCandidateId }, selectedCandidateId: firstCandidateId,
+        });
+      } else {
+        expect(propose).toHaveBeenCalledTimes(2);
+        settle({ pass: false, failures: ['person-identity'], measured: ['person-identity'] });
+        await run;
+        expect(controller.getSnapshot()).toMatchObject({ phase: 'partial', delivery: null, selectedCandidateId: null });
+      }
       expect(publish).not.toHaveBeenCalled();
     } finally {
       controller.dispose();
