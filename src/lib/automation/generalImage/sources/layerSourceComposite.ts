@@ -59,6 +59,7 @@ export async function renderLayerSource(
   runSource: RunSourceFn,
   destination: Raster,
   detail: DetailTransferMode,
+  excludeDetailMask?: Uint8Array,
 ): Promise<CompositedLayerSource> {
   const treatment = matte.edge ? edgeTreatment(source) : null;
   const { width, height } = crop;
@@ -100,7 +101,7 @@ export async function renderLayerSource(
         raw = await runSource(producer, repairing ? crop : edge.foreground, solverAlpha, ring, stage);
       } catch (error) {
         if (!(error instanceof SourceUnavailableError) || !needsFallback) throw error;
-        return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail);
+        return renderLayerSource(source, crop, { ...matte, edge: undefined }, stage, runSource, destination, detail, excludeDetailMask);
       }
       let fallback = raw;
       if (needsFallback) {
@@ -151,6 +152,7 @@ export async function renderLayerSource(
     patch,
     workingSource: crop.width === patch.width && crop.height === patch.height ? crop : null,
     detail,
+    excludeDetailMask,
   });
   const isolation = matte.silhouetteProtection && detail === 'none' ? silhouetteBackdrop(source) : null;
   if (!isolation || !matte.silhouetteProtection) {

@@ -18,6 +18,7 @@ import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './opera
 import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type GeneralImageRemovalReceipt } from './operationRemoval';
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
+import { constrainRemovalWrites } from './removalScope';
 
 export interface GeneralImageMaskedPatchStep {
   readonly sourceSize: Size;
@@ -29,6 +30,8 @@ export interface GeneralImageMaskedPatchStep {
   readonly featherPx: number;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
+  readonly nativeWriteLimit?: (roi: PixelRect, size: Size) => Uint8Array;
+  readonly excludeDetailMask?: Uint8Array;
   readonly frameExteriorOnly?: true;
   readonly nativeProtection?: (roi: PixelRect, size: Size) => Uint8Array | null;
 }
@@ -198,17 +201,19 @@ export function applyRetainedMaskedPatch(
     }
     return out;
   };
+  const limit = step.nativeWriteLimit?.(nativeRoi, current);
+  const constrain = (result: RgbaImage) => limit ? constrainRemovalWrites(current, result, nativeRoi, limit) : result;
   const replay = sameGrid ? undefined : step.nativeReplay;
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {
-      ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay,
+      ...step, patch: replay.fallback.patch, mask: replay.fallback.alpha, nativeReplay: replay.fallback.replay, nativeWriteLimit: undefined,
     }, permission, true, expansion);
     const protection = replay.protection('native-roi', nativeRoi);
     if (protection || replay.coverage.some(value => value & 256)) {
       refineSilhouette(current, nativeRoi, project(replay.alpha), baseline, replay.backdrop, replay.softness, protection,
         { coverage: replay.coverage, roi: workingRoi, size: step.sourceSize }, permission);
     }
-    return baseline;
+    return constrain(baseline);
   }
   const workingAlpha = replay?.kind === 'edge' ? replay.matte.alpha : step.mask;
   const workingBand = replay?.kind === 'edge' ? replay.matte.band : step.band;
@@ -280,6 +285,7 @@ export function applyRetainedMaskedPatch(
     roi: nativeRoi,
     alpha: nativeAlpha,
     band: nativeBand,
+    excludeDetailMask: step.excludeDetailMask ? project(step.excludeDetailMask) : undefined,
     patch,
     workingSource: step.workingSource ?? null,
     detail: step.detail,
@@ -295,7 +301,7 @@ export function applyRetainedMaskedPatch(
     const renderEdge = tileEdge ? replayNativeMatteEdgeTiles : replayNativeMatteEdge;
     renderEdge(current, result, nativeRoi, nativeAlpha, fitAlpha, nativeBand, replay, mapX, mapY);
   }
-  return result;
+  return constrain(result);
 }
 
 /** Projects the adjustment once so the native replay and the editable node use the same mask. */

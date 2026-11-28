@@ -6,6 +6,7 @@ import { confirmResolvedMatte, replaceGroundingRef } from './groundingConfirmati
 import type {
   MatteExpr,
   MatteGrid,
+  MatteWriteScope,
   PartAtlas,
   PartRef,
   PixelRect,
@@ -273,6 +274,97 @@ function evaluateExpr(
     out[i] = Math.max(0, left.alpha[i]! - right.alpha[i]!);
   }
   return { alpha: out, reliable: left.reliable && right.reliable };
+}
+
+/** Positive mark evidence follows its own branch through a compound matte. */
+export function resolveGroundedMark(
+  expr: MatteExpr, atlas: PartAtlas, grid: MatteGrid, roi: PixelRect,
+): Uint8Array | null {
+  if ('part' in expr || 'pick' in expr) {
+    const alpha = atlas.getMarkCore?.(expr, grid, roi);
+    return alpha?.length === roi.width * roi.height ? alpha : null;
+  }
+  const evaluate = (child: MatteExpr) => evaluateExpr(child, atlas, grid, roi.width, roi.height, roi).alpha;
+  if ('minus' in expr) {
+    const mark = resolveGroundedMark(expr.minus[0], atlas, grid, roi);
+    if (!mark) return null;
+    const excluded = evaluate(expr.minus[1]);
+    return mark.map((value, i) => Math.max(0, value - excluded[i]!));
+  }
+  const children = 'union' in expr ? expr.union : 'intersect' in expr ? expr.intersect : [];
+  let mark: Uint8Array | null = null;
+  for (const child of children) {
+    const alpha = resolveGroundedMark(child, atlas, grid, roi);
+    if (!alpha) continue;
+    if (!mark) mark = alpha.slice();
+    else for (let i = 0; i < mark.length; i++) mark[i] = Math.max(mark[i]!, alpha[i]!);
+  }
+  if (mark && 'intersect' in expr) {
+    const allowed = evaluate(expr);
+    for (let i = 0; i < mark.length; i++) mark[i] = Math.min(mark[i]!, allowed[i]!);
+  }
+  return mark;
+}
+
+/** A projected pixel may only write where its entire footprint is admitted. */
+export function projectWriteScope(alpha: Uint8Array, source: Size, target: Size, roi: PixelRect): Uint8Array {
+  const result = new Uint8Array(roi.width * roi.height);
+  if (source.width <= 0 || source.height <= 0 || alpha.length !== source.width * source.height) return result;
+  if (source.width === target.width && source.height === target.height) {
+    for (let y = 0; y < roi.height; y++) {
+      const start = (roi.y + y) * source.width + roi.x;
+      result.set(alpha.subarray(start, start + roi.width), y * roi.width);
+    }
+    return result;
+  }
+  for (let y = 0; y < roi.height; y++) {
+    const top = Math.floor((roi.y + y) * source.height / target.height);
+    const bottom = Math.ceil((roi.y + y + 1) * source.height / target.height);
+    for (let x = 0; x < roi.width; x++) {
+      const left = Math.floor((roi.x + x) * source.width / target.width);
+      const right = Math.ceil((roi.x + x + 1) * source.width / target.width);
+      let allowed = 255;
+      for (let sy = top; sy < bottom && allowed; sy++) {
+        for (let sx = left; sx < right && allowed; sx++) {
+          allowed = Math.min(allowed, alpha[sy * source.width + sx] ?? 0);
+        }
+      }
+      result[y * roi.width + x] = allowed;
+    }
+  }
+  return result;
+}
+
+/** Grounded scopes survive morphology. A union combines the permissions of its contributing targets. */
+export function matteWriteScope(expr: MatteExpr, atlas: PartAtlas): MatteWriteScope | undefined {
+  if ('part' in expr || 'pick' in expr) return atlas.getWriteScope?.(expr);
+  if ('not' in expr) return matteWriteScope(expr.not, atlas);
+  if ('holesOf' in expr) return matteWriteScope(expr.holesOf, atlas);
+  if ('ring' in expr) return matteWriteScope(expr.ring, atlas);
+  if ('minus' in expr) return matteWriteScope(expr.minus[0], atlas);
+  const union = 'union' in expr;
+  const children = union ? expr.union : expr.intersect;
+  const scopes = children.map(child => matteWriteScope(child, atlas));
+  if (!scopes.some(Boolean)) return undefined;
+  return (grid, roi) => {
+    const allowed = new Uint8Array(roi.width * roi.height).fill(union ? 0 : 255);
+    for (const [index, child] of children.entries()) {
+      const scope = scopes[index];
+      const coverage = scope ? scope(grid, roi) : evaluateExpr(child, atlas, grid, roi.width, roi.height, roi).alpha;
+      const working = atlas.workingSize;
+      const native = atlas.nativeSize;
+      const projected = !union && !scope && grid === 'native-roi'
+        && (working.width !== native.width || working.height !== native.height)
+        ? projectWriteScope(evaluateExpr(child, atlas, 'working', working.width, working.height).alpha, working, native, roi)
+        : undefined;
+      for (let i = 0; i < allowed.length; i++) {
+        const value = coverage[i] ?? 0;
+        if (union) allowed[i] = Math.max(allowed[i]!, value);
+        else allowed[i] = scope || (value >= 128 && (projected?.[i] ?? 255) >= 128) ? Math.min(allowed[i]!, value) : 0;
+      }
+    }
+    return allowed;
+  };
 }
 
 function combineWhereProtect(

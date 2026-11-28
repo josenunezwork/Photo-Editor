@@ -1,3 +1,4 @@
+import { downsampleWholePhotoRgba } from './wholePhotoScale';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from './detailTransfer';
@@ -9,6 +10,7 @@ import {
   executeLayerProgram,
   planLayerFrameExpansion,
   reframeLayerProgramAtlas,
+  reframeLayerProgramPermission,
 } from './layerProgramRunner';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
@@ -702,4 +704,110 @@ it('projects part metadata with the masks and withholds a grid cell cropped out 
   expect(reframed.getPartMeta?.({ pick: 1 })).toMatchObject({ id: 'left', box: { left: 1200, right: 4000 } });
   expect(reframed.getPartMeta?.({ pick: 2 })).toBeNull();
   expect(reframed.listGrids?.()).toEqual([]);
+});
+
+it('admits a reframed selection pixel only when its full source footprint is selected', () => {
+  const source = { width: 4, height: 2 };
+  const output = { width: 2, height: 1 };
+  const frame = { transform: { source, output, centerX: 2, centerY: 1, scale: 0.5, rotation: 0 },
+    requestedSize: null, subjectMask: null };
+  const permission = { size: source, alpha: Uint8Array.of(0, 255, 255, 255, 0, 255, 255, 255) };
+  expect(reframeLayerProgramPermission(permission, frame, output)?.alpha).toEqual(Uint8Array.of(255, 255));
+  expect(reframeLayerProgramPermission(permission, frame, output, true)?.alpha).toEqual(Uint8Array.of(0, 255));
+});
+
+describe('native detail on a grounded removal footprint', () => {
+  const width = 1000, height = 800;
+  const workWidth = 250, workHeight = 200;
+  const mark = { x: 110, y: 95, width: 30, height: 10 };
+  const halo = { x: 95, y: 80, width: 60, height: 40 };
+  const footprint = rectMask(workWidth, workHeight, mark);
+
+  async function keep(source: Extract<LayerProgram['pre'][number], { kind: 'patch' }>['source'], goal?: string, intent?: string) {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const marked = footprint[Math.floor(y / 4) * workWidth + Math.floor(x / 4)] !== 0;
+        const texture = (x + y) % 2 === 0 ? 16 : -16;
+        const value = 160 + (marked ? texture * 2 : texture);
+        data.set([value, value, value, 255], (y * width + x) * 4);
+      }
+    }
+    const native = { width, height, data };
+    const working = { width: workWidth, height: workHeight,
+      data: downsampleWholePhotoRgba(data, width, height, workWidth, workHeight) };
+    const atlas: PartAtlas = {
+      ...makeTestAtlas(working, { overlay: halo }),
+      nativeSize: native,
+      getMarkCore(ref, _grid, roi) {
+        if (!('part' in ref) || ref.part !== 'overlay') return null;
+        if (!roi) return footprint;
+        const crop = new Uint8Array(roi.width * roi.height);
+        for (let y = 0; y < roi.height; y++) {
+          const start = (roi.y + y) * workWidth + roi.x;
+          crop.set(footprint.subarray(start, start + roi.width), y * roi.width);
+        }
+        return crop;
+      },
+    };
+    const program: LayerProgram = {
+      programId: 'mark-detail', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      intent: intent ? [{ id: 'intent', layerId: 'remove', say: intent }] : [], attempts: [], queries: [], reframe: null, post: [],
+      pre: [{ id: 'remove', kind: 'patch', where: { part: 'overlay' }, source, detail: 'preserve-hf' }],
+    };
+    const cache = createLayerRenderCache();
+    const preview = () => executeLayerProgram({
+      program, atlas, cache, target: 'preview', workingSource: working, goal,
+      resolveMatte: adaptResolveMatteForRunner(),
+      runSource: (_source, crop, alpha, ring) => runSource({ fill: [161, 161, 161] }, crop, alpha, ring),
+    });
+    const fresh = await preview();
+    const cached = await preview();
+    const publish = (execution: typeof fresh) => renderLayerProgramPublication(
+      native, buildLayerProgramOperationRaster(execution).programSteps!,
+    ).after.data;
+    const output = publish(fresh);
+    expect(publish(cached)).toEqual(output);
+    return output;
+  }
+
+  it('keeps fine texture in the clean repair surround', async () => {
+    const output = await keep({ op: 'remove-mark', params: {} });
+    let texture = 0;
+    for (let y = 370; y < 410; y++) {
+      for (let x = 388; x < 428; x++) {
+        texture += Math.abs(output[(y * width + x) * 4]! - 161);
+      }
+    }
+    expect(texture / 1600).toBeGreaterThan(10);
+  });
+
+  it('does not restore mark detail in a generative patch of the grounded mark', async () => {
+    const output = await keep({ generative: { prompt: 'Remove the caption.', refs: [] } });
+    const markInterior = (400 * width + 480) * 4;
+    expect(output[markInterior]).toBe(output[markInterior + 4]);
+    const surround = (400 * width + 404) * 4;
+    expect(Math.abs(output[surround]! - output[surround + 4]!)).toBeGreaterThan(20);
+  });
+
+  it('does not treat a product-label recolor as removal of its detail', async () => {
+    const output = await keep({ generative: { prompt: 'Recolor the product label to warm grey.', refs: [] } });
+    const inside = (400 * width + 480) * 4;
+    expect(Math.abs(output[inside]! - output[inside + 4]!)).toBeGreaterThan(20);
+  });
+
+  it('uses the person’s goal and the layer action when deciding whether to remove detail', async () => {
+    const source = { generative: { prompt: 'Remove the caption.', refs: [] } } as const;
+    const recolorGoal = await keep(source, 'Recolor the label.', 'Remove the label.');
+    const recolorLayer = await keep(source, 'Remove the sticker and recolor the label.', 'Recolor the label.');
+    const inside = (400 * width + 480) * 4;
+    expect(Math.abs(recolorGoal[inside]! - recolorGoal[inside + 4]!)).toBeGreaterThan(20);
+    expect(Math.abs(recolorLayer[inside]! - recolorLayer[inside + 4]!)).toBeGreaterThan(20);
+  });
+
+  it('does not let detail exclusion grow beyond the mark contour at native size', async () => {
+    const output = await keep({ generative: { prompt: 'Remove the caption.', refs: [] } });
+    const clean = (400 * width + 436) * 4;
+    expect(Math.abs(output[clean]! - output[clean + 4]!)).toBeGreaterThan(20);
+  });
 });

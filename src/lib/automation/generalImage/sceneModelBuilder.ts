@@ -7,9 +7,11 @@ import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
+import { limitWriteAlpha } from './removalScope';
 import { sameFrameSize } from './framing';
 import type {
   MatteGrid,
+  MatteWriteScope,
   PartAtlas,
   PartAtlasPartMeta,
   PartGridCell,
@@ -23,14 +25,15 @@ import type {
 } from './layerProgramTypes';
 import { framingProductMatte, separateFramingCastShadow } from './localFrameSubject';
 import type { LocalPhotoFrameFacts } from './localFrameRunner';
-import { computeHolesOf, computeRing } from './matteExpr';
+import { computeHolesOf, computeRing, matteWriteScope, projectWriteScope } from './matteExpr';
 import { deriveClassicalSubject, estimateStudioSweepField, STUDIO_GLASS_SUBJECT_ROUTE } from './methodLocalSubject';
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
 import type { GeneralImageOperationFacts } from './operationSceneFacts';
-import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
+import { inferRequestedTextBadgeColour, isOverlayMarkNoun, overlayStrokeFootprint } from './overlayStrokeFootprint';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
+  SCENE_MODEL_GRID,
   SCENE_MODEL_LIMITS,
   SCENE_MODEL_VERSION,
   type BuildSceneModelInput,
@@ -524,6 +527,11 @@ class SceneModelImpl implements SceneModel {
   private readonly replacementLogo: GeneralImagePixels | null;
   private readonly upscaleAvailable: boolean;
   private readonly resolvedQueries = new Set<string>();
+  private overlayQueryKey: string | undefined;
+  private overlayPermission: Uint8Array | null | undefined;
+  private overlayRevision = 0;
+  private appliedOverlayRevision = 0;
+  private readonly partDependencies = new Map<ScenePartName, readonly ScenePartName[]>();
   private readonly confirmedEmptyParts = new Set<ScenePartName>();
   private readonly frameFacts: LocalPhotoFrameFacts | null;
 
@@ -655,6 +663,36 @@ class SceneModelImpl implements SceneModel {
     });
   }
 
+  private invalidatePartAndDependents(name: ScenePartName, preserveRootPick = false): void {
+    const removed = new Set<ScenePartName>([name]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const [partName, part] of this.parts) {
+        const dependencies = this.partDependencies.get(partName) ?? (part.parentName ? [part.parentName] : []);
+        if (!removed.has(partName) && dependencies.some(dependency => removed.has(dependency))) {
+          removed.add(partName);
+          changed = true;
+        }
+      }
+    }
+    for (const partName of removed) {
+      const part = this.parts.get(partName);
+      if (part?.grid) this.queryGrids.delete(part.grid.gridId);
+      this.parts.delete(partName);
+      this.partDependencies.delete(partName);
+      if (partName !== name || !preserveRootPick) {
+        const pick = this.nameToPick.get(partName);
+        if (pick !== undefined) this.pickToName.delete(pick);
+        this.nameToPick.delete(partName);
+      }
+    }
+    for (const key of this.resolvedQueries) {
+      if ([...removed].some(partName => key.startsWith(`derive:${partName}:`))) this.resolvedQueries.delete(key);
+    }
+    this.invalidateCachesAndRefreshRelations();
+  }
+
   private enforceMaskBudget(keepName: ScenePartName): void {
     let totalBytes = 0;
     for (const part of this.parts.values()) totalBytes += part.mask.retainedBytes;
@@ -665,6 +703,7 @@ class SceneModelImpl implements SceneModel {
       if (name === keepName || part.tier === 0 || part.kind === 'person') continue;
       totalBytes -= part.mask.retainedBytes;
       this.parts.delete(name);
+      this.partDependencies.delete(name);
       if (part.grid) this.queryGrids.delete(part.grid.gridId);
       const evictedPick = this.nameToPick.get(name);
       if (evictedPick !== undefined) {
@@ -698,6 +737,8 @@ class SceneModelImpl implements SceneModel {
     readonly parentName?: ScenePartName;
     readonly metadata?: Readonly<Record<string, string | number | boolean>>;
     readonly nativeRoi?: SceneNativeRoiMask | null;
+    readonly markCore?: Uint8Array;
+    readonly writeScope?: MatteWriteScope;
   }): ScenePart | null {
     const box = maskBoundingBox(options.alpha, this.workingSize.width, this.workingSize.height, 1);
     if (!box) return null;
@@ -724,9 +765,54 @@ class SceneModelImpl implements SceneModel {
       ...(options.unreliable ? { unreliable: true as const } : {}),
       surface,
       mask,
+      ...(options.markCore ? { markCore: options.markCore } : {}),
+      ...(options.writeScope ? { writeScope: options.writeScope } : {}),
       ...(options.parentName ? { parentName: options.parentName } : {}),
       ...(options.metadata ? { metadata: Object.freeze({ ...options.metadata }) } : {}),
     });
+  }
+
+  private makeWriteScope(
+    near?: SceneNormalizedBox, within?: ScenePart | null, permission?: Uint8Array | null,
+  ): MatteWriteScope | undefined {
+    if (!near && !within && !permission) return undefined;
+    const working = this.workingSize;
+    const native = this.nativeSize;
+    return (grid, roi) => {
+      const size = grid === 'working' ? working : native;
+      const allowed = permission
+        ? projectWriteScope(permission, working, size, roi) : new Uint8Array(roi.width * roi.height).fill(255);
+      const inner = within && projectWriteScope(within.mask.resolveWorkingMask(), working, size, roi);
+      const nativeInner = within && grid === 'native-roi' ? within.mask.resolveNativeRoiMask(roi) : null;
+      // Detector seeds may cover partial pixels. Write bounds admit only complete pixels.
+      const left = near ? Math.ceil(near.left * size.width / SCENE_MODEL_GRID) : 0;
+      const top = near ? Math.ceil(near.top * size.height / SCENE_MODEL_GRID) : 0;
+      const right = near ? Math.floor(near.right * size.width / SCENE_MODEL_GRID) : size.width;
+      const bottom = near ? Math.floor(near.bottom * size.height / SCENE_MODEL_GRID) : size.height;
+      for (let y = 0; y < roi.height; y++) {
+        for (let x = 0; x < roi.width; x++) {
+          const i = y * roi.width + x;
+          if ((inner && (inner[i] ?? 0) < 128) || (nativeInner && (nativeInner[i] ?? 0) < 128)
+            || roi.x + x < left || roi.x + x >= right || roi.y + y < top || roi.y + y >= bottom) allowed[i] = 0;
+        }
+      }
+      return allowed;
+    };
+  }
+
+  private mergeMarkCores(parts: readonly Pick<ScenePart, 'markCore'>[], mask: Uint8Array): Uint8Array | undefined {
+    const cores = parts.flatMap(part => part.markCore ? [part.markCore] : []);
+    if (cores.length === 0) return undefined;
+    const merged = new Uint8Array(mask.length);
+    for (const core of cores) {
+      for (let i = 0; i < merged.length; i++) merged[i] = Math.max(merged[i]!, Math.min(mask[i]!, core[i]!));
+    }
+    return merged;
+  }
+
+  private combineWriteScopes(first?: MatteWriteScope, second?: MatteWriteScope): MatteWriteScope | undefined {
+    if (!first || !second) return first ?? second;
+    return (grid, roi) => limitWriteAlpha(first(grid, roi), second(grid, roi));
   }
 
   private queryKey(query: ScenePartQuery): string {
@@ -751,8 +837,6 @@ class SceneModelImpl implements SceneModel {
       return this.getPartsByKind('glass-pane');
     } else if (query.kind === 'people-and-products' && this.resolvedQueries.has(key)) {
       return [...this.getPartsByKind('person'), ...this.getPartsByKind('product')];
-    } else if (query.kind === 'overlay-text' && this.resolvedQueries.has(key)) {
-      return this.getPartsByKind('text');
     }
 
     switch (query.kind) {
@@ -769,6 +853,8 @@ class SceneModelImpl implements SceneModel {
           label: `mark (${query.name})`,
           tier: 1,
           alpha: extracted.mask,
+          markCore: extracted.core,
+          writeScope: this.makeWriteScope(query.box),
           confidence: 0.9,
           scoreKind: 'classical',
           provenance: 'tier1-mark-stroke',
@@ -778,51 +864,54 @@ class SceneModelImpl implements SceneModel {
       }
 
       case 'overlay-text': {
-        const colour = inferRequestedTextBadgeColour(query.texts, { isText: true, isBadge: false });
-        const created: ScenePart[] = [];
-        if (colour !== null) {
-          const measured = overlayStrokeFootprint(
-            this.source.data, this.workingSize.width, this.workingSize.height, colour, undefined, query.permissionMask ?? undefined,
-          );
-          if (measured && measured.alpha.some(v => v > 0)) {
-            const name = 'text:overlay';
-            const part = this.makePartFromWorkingAlpha({
-              name,
-              kind: 'text',
-              label: `${colour} overlay text strokes`,
-              tier: 1,
-              alpha: measured.alpha,
-              confidence: 0.92,
-              scoreKind: 'classical',
-              provenance: 'tier1-mark-stroke',
-              alreadyGrown: true,
-              metadata: { colour },
-            });
-            if (part) {
-              created.push(this.registerPart(part));
-            }
-          }
-        } else if (this.tools.segmentText) {
-          const raw = await this.tools.segmentText('text caption overlay', activeSignal).catch(() => null);
-          const best = raw?.find(m => !m.unreliable && m.score >= SCENE_MODEL_LIMITS.minSamScore && m.width === this.workingSize.width && m.height === this.workingSize.height);
-          if (best) {
-            const part = this.makePartFromWorkingAlpha({
-              name: 'text:overlay',
-              kind: 'text',
-              label: 'neutral overlay caption',
-              tier: 1,
-              alpha: best.alpha,
-              confidence: best.score,
-              scoreKind: best.scoreKind,
-              provenance: 'tier1-sam',
-              ...(best.regionId ? { regionId: best.regionId } : {}),
-              ...(best.alreadyGrown ? { alreadyGrown: best.alreadyGrown } : {}),
-            });
-            if (part) created.push(this.registerPart(part));
-          }
+        activeSignal.throwIfAborted();
+        const permission = query.permissionMask ?? null;
+        const old = this.overlayPermission;
+        if (this.overlayQueryKey === key && (old === permission || (old && permission && old.length === permission.length
+          && old.every((value, index) => value === permission[index])))) {
+          const existing = this.parts.get('text:overlay');
+          if (existing) return [existing];
+          if (this.appliedOverlayRevision === this.overlayRevision) return [];
         }
-        this.resolvedQueries.add(key);
-        return created;
+        const revision = ++this.overlayRevision;
+        const { width, height } = this.workingSize;
+        const colour = inferRequestedTextBadgeColour(query.texts, { isText: true, isBadge: false });
+        const measured = colour === null ? null : overlayStrokeFootprint(
+          this.source.data, width, height, colour, undefined, permission ?? undefined,
+        );
+        const writeScope = this.makeWriteScope(undefined, null, permission?.slice());
+        const raw = await this.tools.segmentText?.('text caption overlay', activeSignal).catch(() => null);
+        const best = raw?.find(mask => !mask.unreliable && mask.score >= SCENE_MODEL_LIMITS.minSamScore
+          && mask.width === width && mask.height === height
+          && (!permission || mask.alpha.some((value, index) => value >= 128 && (permission[index] ?? 0) > 0)));
+        const segmented = best ? (permission ? limitWriteAlpha(best.alpha, permission) : best.alpha) : null;
+        // Chroma can miss part of translucent ink when the background colour changes.
+        // Keep the confirmed stroke where it joins the detected ink without changing the detector's collar.
+        const joinsInk = measured && segmented && !best?.alreadyGrown
+          && segmented.some((value, i) => value >= 128 && measured.core[i]! >= 128);
+        const mergeInk = (alpha: Uint8Array) => joinsInk
+          ? alpha.map((value, i) => Math.max(value, segmented[i]!)) : alpha;
+        let part = measured && this.makePartFromWorkingAlpha({
+          name: 'text:overlay', kind: 'text', label: `${colour} overlay text strokes`, tier: 1,
+          alpha: mergeInk(measured.alpha), markCore: mergeInk(measured.core), confidence: 0.92, scoreKind: 'classical',
+          provenance: 'tier1-mark-stroke', alreadyGrown: true, writeScope,
+          ...(colour ? { metadata: { colour } } : {}),
+        });
+        if (!part && best && segmented) {
+          part = this.makePartFromWorkingAlpha({
+            name: 'text:overlay', kind: 'text', label: 'neutral overlay caption', tier: 1,
+            alpha: segmented, markCore: best.alreadyGrown ? undefined : segmented, confidence: best.score,
+            scoreKind: best.scoreKind, provenance: 'tier1-sam', regionId: best.regionId,
+            alreadyGrown: best.alreadyGrown, writeScope,
+          });
+        }
+        activeSignal.throwIfAborted();
+        if (revision < this.appliedOverlayRevision) return [];
+        this.appliedOverlayRevision = revision;
+        this.overlayQueryKey = key;
+        this.overlayPermission = permission?.slice() ?? null;
+        this.invalidatePartAndDependents('text:overlay', Boolean(part));
+        return part ? [this.registerPart(part)] : [];
       }
 
       case 'glass-panes': {
@@ -1055,9 +1144,16 @@ class SceneModelImpl implements SceneModel {
           alpha: derived,
           confidence: Math.min(...inputs.map(p => p.confidence)),
           scoreKind: 'derived',
+          markCore: this.mergeMarkCores(query.operation === 'subtract' ? inputs.slice(0, 1) : inputs, derived),
+          writeScope: matteWriteScope(query.operation === 'union' || query.operation === 'intersect'
+            ? (query.operation === 'union'
+              ? { union: query.sourceParts.map(part => ({ part })) }
+              : { intersect: query.sourceParts.map(part => ({ part })) })
+            : { part: query.sourceParts[0]! }, this.toPartAtlas()),
           provenance: 'derived',
           parentName: inputs[0]!.name,
         });
+        if (part) this.partDependencies.set(query.name, query.sourceParts);
         this.resolvedQueries.add(key);
         return part ? [this.registerPart(part)] : [];
       }
@@ -1142,7 +1238,7 @@ class SceneModelImpl implements SceneModel {
     noun: string,
     withinMask: Uint8Array | null,
     signal: AbortSignal,
-  ): Promise<{ readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind'] } | null> {
+  ): Promise<{ readonly alpha: Uint8Array; readonly score: number; readonly scoreKind: SceneRawSegmentMask['scoreKind']; readonly alreadyGrown?: true } | null> {
     if (!this.tools.segmentBox) return null;
     const boxMasks = await this.tools.segmentBox(near, noun, signal).catch(() => null);
     const best = boxMasks?.find(m => !m.unreliable && m.score >= SCENE_MODEL_LIMITS.minSamScore);
@@ -1160,7 +1256,7 @@ class SceneModelImpl implements SceneModel {
     } else {
       for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
     }
-    return pixels >= 4 ? { alpha: base, score: best.score, scoreKind: best.scoreKind } : null;
+    return pixels >= 4 ? { alpha: base, score: best.score, scoreKind: best.scoreKind, alreadyGrown: best.alreadyGrown } : null;
   }
 
   private matchExistingPartsForNoun(noun: string, confirmation = false): readonly ScenePart[] {
@@ -1323,6 +1419,8 @@ class SceneModelImpl implements SceneModel {
           label: `mark-stroke (${id})`,
           tier: 1,
           alpha: extracted.mask,
+          markCore: extracted.core,
+          writeScope: this.makeWriteScope(query.near),
           confidence: 0.88,
           scoreKind: 'classical',
           provenance: 'tier1-mark-stroke',
@@ -1393,6 +1491,7 @@ class SceneModelImpl implements SceneModel {
         }
         const nearBox = query.near ? normalizedBoxToPixelBox(query.near, this.workingSize) : null;
 
+        const writeScope = isOverlayMarkNoun(query.noun) ? this.makeWriteScope(query.near, withinPart) : undefined;
         const attributes = parseGroundingAttributes({ noun: query.noun, ...context });
         const rawByNoun = new Map<string, Promise<readonly SceneRawSegmentMask[] | null>>();
         const textMasks = (noun: string) => {
@@ -1404,11 +1503,11 @@ class SceneModelImpl implements SceneModel {
           return pending;
         };
         if (hasGroundingAttributes(attributes) && attributes.noun) {
-          const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal);
+          const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope);
           if (evidence) return evidence;
         }
         // Use the ordinary resolver unchanged when attribute evidence is inconclusive.
-        return this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes);
+        return this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes, writeScope);
       }
     }
   }
@@ -1435,10 +1534,12 @@ class SceneModelImpl implements SceneModel {
     withinPart: ScenePart | null,
     textMasks: (noun: string) => Promise<readonly SceneRawSegmentMask[] | null>,
     signal: AbortSignal,
+    writeScope?: MatteWriteScope,
   ): Promise<PartGroundingResult | null> {
     const noun = attributes.noun!;
     const withinMask = withinPart?.mask.resolveWorkingMask();
     const parts: ScenePart[] = [];
+    const sourceAliases = new Map<ScenePartName, ScenePartName>();
     const positionRequested = attributes.row || attributes.col || attributes.item
       || attributes.horizontal || attributes.vertical || attributes.center;
     const add = (name: string, alpha: Uint8Array, options: Omit<Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0], 'name' | 'alpha'>) => {
@@ -1462,6 +1563,7 @@ class SceneModelImpl implements SceneModel {
       add(`${id}:cand:${index}`, alpha, {
         kind: withinPart ? 'product-subpart' : 'custom', label: raw.label ?? noun,
         tier: 1, confidence: raw.score, scoreKind: raw.scoreKind, provenance: 'tier1-sam',
+        ...(isOverlayMarkNoun(query.noun) && !raw.alreadyGrown ? { markCore: alpha } : {}),
         ...(withinPart ? { parentName: withinPart.name } : {}),
       });
     }
@@ -1469,7 +1571,9 @@ class SceneModelImpl implements SceneModel {
       for (const part of this.matchExistingPartsForNoun(noun, true)) {
         if (part.name === id || (groundingNoun(part.label) !== noun && !/^(?:logo|mark|label)$/.test(part.kind))) continue;
         const alpha = part.mask.resolveWorkingMask();
-        add(`${id}:scope:${part.name}`, alpha, part);
+        const alias = `${id}:scope:${part.name}`;
+        sourceAliases.set(alias, part.name);
+        add(alias, alpha, part);
       }
     }
 
@@ -1499,12 +1603,18 @@ class SceneModelImpl implements SceneModel {
       const mask = part.mask.resolveWorkingMask();
       for (let i = 0; i < alpha.length; i++) alpha[i] = Math.max(alpha[i]!, mask[i]!);
     }
+    const sourceParts = selected.map(part => sourceAliases.get(part.name) ?? part.parentName ?? part.name);
     const bound = this.makePartFromWorkingAlpha({
       ...first, name: id, label: query.noun, alpha, alreadyGrown: true,
+      writeScope: this.combineWriteScopes(writeScope, matteWriteScope(
+        { union: sourceParts.map(part => ({ part })) }, this.toPartAtlas(),
+      )),
+      markCore: this.mergeMarkCores(selected, alpha),
     });
     if (!bound) return null;
     const registeredGrid = this.indexGroundingParts(id, distinct);
     const cell = selected.length === 1 && registeredGrid?.cells.find(item => item.partId === first.name);
+    this.partDependencies.set(id, [...sourceParts, ...(withinPart ? [withinPart.name] : [])]);
     const resolved = this.registerPart(cell && registeredGrid ? { ...bound, grid: { gridId: registeredGrid.gridId, ...cell } } : bound);
     return { status: 'resolved', parts: [resolved] };
   }
@@ -1523,8 +1633,15 @@ class SceneModelImpl implements SceneModel {
     textMasks: (noun: string) => Promise<readonly SceneRawSegmentMask[] | null>,
     activeSignal: AbortSignal,
     attributes: ReturnType<typeof parseGroundingAttributes>,
+    writeScope?: MatteWriteScope,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
+    const markNoun = isOverlayMarkNoun(query.noun);
+    const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => this.makePartFromWorkingAlpha({
+      ...options,
+      writeScope: options.writeScope ?? writeScope,
+      markCore: options.markCore,
+    });
     const bind = (parts: readonly ScenePart[]): PartGroundingResult => {
       const colour = attributes.colour;
       if (colour && this.measurePartColour(parts[0]!, colour, attributes.brightness) === 'contradicts') {
@@ -1566,7 +1683,7 @@ class SceneModelImpl implements SceneModel {
           for (const entry of picked) {
             for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
           }
-          const bound = this.makePartFromWorkingAlpha({
+          const bound = makePart({
             name: id,
             kind: 'glass-pane',
             label: query.noun,
@@ -1645,7 +1762,7 @@ class SceneModelImpl implements SceneModel {
                 const chosenScore = useTextCandidate ? bestTextMatch.entry.score : boxResolved.score;
                 const chosenScoreKind = useTextCandidate ? bestTextMatch.entry.raw.scoreKind : boxResolved.scoreKind;
                 if (useTextCandidate || this.boxOverlapFraction(boxResolved.alpha, nearBox) >= 0.2) {
-                  const part = this.makePartFromWorkingAlpha({
+                  const part = makePart({
                     name: id,
                     kind: withinPart ? 'product-subpart' : 'custom',
                     label: query.noun,
@@ -1653,6 +1770,8 @@ class SceneModelImpl implements SceneModel {
                     alpha: chosenAlpha,
                     confidence: chosenScore,
                     scoreKind: chosenScoreKind,
+                    markCore: markNoun && !(useTextCandidate ? bestTextMatch.entry.raw.alreadyGrown : boxResolved.alreadyGrown)
+                      ? chosenAlpha : undefined,
                     provenance: 'tier1-sam',
                     ...(withinPart ? { parentName: withinPart.name } : {}),
                   });
@@ -1672,7 +1791,7 @@ class SceneModelImpl implements SceneModel {
               const candParts: ScenePart[] = [];
               for (let i = 0; i < Math.min(scored.length, 4); i++) {
                 const entry = scored[i]!;
-                const cand = this.makePartFromWorkingAlpha({
+                const cand = makePart({
                   name: `${id}:cand:${i}`,
                   kind: 'product-subpart',
                   label: entry.raw.label ?? `${query.noun} (${i + 1})`,
@@ -1680,6 +1799,7 @@ class SceneModelImpl implements SceneModel {
                   alpha: entry.alpha,
                   confidence: entry.score,
                   scoreKind: entry.raw.scoreKind,
+                  markCore: markNoun && !entry.raw.alreadyGrown ? entry.alpha : undefined,
                   provenance: 'tier1-sam',
                   ...(withinPart ? { parentName: withinPart.name } : {}),
                 });
@@ -1701,7 +1821,7 @@ class SceneModelImpl implements SceneModel {
             for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
           }
           const registered: ScenePart[] = [];
-          const primary = this.makePartFromWorkingAlpha({
+          const primary = makePart({
             name: id,
             kind: withinPart ? 'product-subpart' : 'custom',
             label: query.noun,
@@ -1710,13 +1830,16 @@ class SceneModelImpl implements SceneModel {
             confidence: Math.min(...selected.map(s => s.score)),
             scoreKind: selected[0]!.raw.scoreKind,
             provenance: 'tier1-sam',
+            markCore: markNoun ? this.mergeMarkCores(
+              selected.map(entry => ({ markCore: entry.raw.alreadyGrown ? undefined : entry.alpha })), union,
+            ) : undefined,
             ...(withinPart ? { parentName: withinPart.name } : {}),
           });
           if (primary) registered.push(primary);
           if (query.count === 'all' && selected.length > 1) {
             for (let i = 0; i < selected.length; i++) {
               const entry = selected[i]!;
-              const inst = this.makePartFromWorkingAlpha({
+              const inst = makePart({
                 name: `${id}:${i}`,
                 kind: withinPart ? 'product-subpart' : 'custom',
                 label: `${query.noun} ${i + 1}`,
@@ -1725,6 +1848,7 @@ class SceneModelImpl implements SceneModel {
                 confidence: entry.score,
                 scoreKind: entry.raw.scoreKind,
                 provenance: 'tier1-sam',
+                markCore: markNoun && !entry.raw.alreadyGrown ? entry.alpha : undefined,
                 parentName: id,
               });
               if (inst) registered.push(inst);
@@ -1737,8 +1861,9 @@ class SceneModelImpl implements SceneModel {
             if (query.count === 'all' && registered.length > 2) {
               const instances = registered.slice(1);
               for (const [index, entry] of scored.slice(selected.length).entries()) {
-                const part = this.makePartFromWorkingAlpha({
+                const part = makePart({
                   ...instances[0]!, name: `${id}:evidence:${index}`, alpha: entry.alpha,
+                  markCore: undefined,
                   confidence: entry.score, scoreKind: entry.raw.scoreKind, alreadyGrown: true,
                 });
                 if (part) instances.push(part);
@@ -1755,7 +1880,7 @@ class SceneModelImpl implements SceneModel {
     if (query.near && this.tools.segmentBox) {
       const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal);
       if (boxResolved) {
-        const part = this.makePartFromWorkingAlpha({
+        const part = makePart({
           name: id,
           kind: withinPart ? 'product-subpart' : 'custom',
           label: query.noun,
@@ -1763,6 +1888,7 @@ class SceneModelImpl implements SceneModel {
           alpha: boxResolved.alpha,
           confidence: boxResolved.score,
           scoreKind: boxResolved.scoreKind,
+          markCore: markNoun && !boxResolved.alreadyGrown ? boxResolved.alpha : undefined,
           provenance: 'tier1-sam',
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
@@ -1791,12 +1917,13 @@ class SceneModelImpl implements SceneModel {
         this.source.data, this.workingSize.width, this.workingSize.height, overlayColour, undefined, permMask,
       );
       if (measured && measured.alpha.some(v => v > 0)) {
-        const part = this.makePartFromWorkingAlpha({
+        const part = makePart({
           name: id,
           kind: 'text',
           label: query.noun,
           tier: 1,
           alpha: measured.alpha,
+          markCore: measured.core,
           confidence: 0.9,
           scoreKind: 'classical',
           provenance: 'tier1-mark-stroke',
@@ -1815,7 +1942,7 @@ class SceneModelImpl implements SceneModel {
         if (withinMask) {
           for (let i = 0; i < alpha.length; i++) alpha[i] = Math.min(alpha[i]!, withinMask[i]!);
         }
-        const part = this.makePartFromWorkingAlpha({
+        const part = makePart({
           name: id,
           kind: 'mark',
           label: query.noun,
@@ -1824,6 +1951,7 @@ class SceneModelImpl implements SceneModel {
           confidence: 0.84,
           scoreKind: 'classical',
           provenance: 'tier1-mark-stroke',
+          markCore: extracted.core,
           ...(withinPart ? { parentName: withinPart.name } : {}),
         });
         if (part) return bind([part]);
@@ -1862,9 +1990,13 @@ class SceneModelImpl implements SceneModel {
       for (const entry of picked) {
         for (let i = 0; i < union.length; i++) if (entry.clipped[i]! > union[i]!) union[i] = entry.clipped[i]!;
       }
-      const bound = this.makePartFromWorkingAlpha({
+      const bound = makePart({
         name: id,
         kind: picked[0]!.part.kind,
+        markCore: this.mergeMarkCores(picked.map(entry => entry.part), union),
+        writeScope: this.combineWriteScopes(writeScope, matteWriteScope(
+          { union: picked.map(entry => ({ part: entry.part.name })) }, this.toPartAtlas(),
+        )),
         label: query.noun,
         tier: 1,
         alpha: union,
@@ -1873,7 +2005,10 @@ class SceneModelImpl implements SceneModel {
         provenance: 'derived',
         parentName: picked[0]!.part.name,
       });
-      if (bound) return bind([bound]);
+      if (bound) {
+        this.partDependencies.set(id, [...picked.map(entry => entry.part.name), ...(withinPart ? [withinPart.name] : [])]);
+        return bind([bound]);
+      }
     }
 
     return Object.freeze({ status: 'missing', reason: `No grounded part matched "${query.noun}".` });
@@ -1910,9 +2045,20 @@ class SceneModelImpl implements SceneModel {
           const nativeCrop = sourceNative && sameFrameSize(sourceNative, nativeSize)
             ? { width: roi.width, height: roi.height, data: sliceRgbaRect(sourceNative.data, nativeSize.width, roi) }
             : undefined;
-          return part.mask.resolveNativeRoiMask(roi, nativeCrop);
+          const mask = part.mask.resolveNativeRoiMask(roi, nativeCrop);
+          return part.writeScope ? limitWriteAlpha(mask, part.writeScope(grid, roi)) : mask;
         }
-        return part.mask.resolveNativeMask(sourceNative);
+        const mask = part.mask.resolveNativeMask(sourceNative);
+        return part.writeScope ? limitWriteAlpha(mask, part.writeScope(grid, { x: 0, y: 0, ...nativeSize })) : mask;
+      },
+      getWriteScope: (ref: PartRef) => this.resolvePartByRef(ref)?.writeScope,
+      getMarkCore: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {
+        const part = this.resolvePartByRef(ref);
+        if (!part?.markCore || part.unreliable) return null;
+        const size = grid === 'working' ? workingSize : nativeSize;
+        const crop = roi ?? { x: 0, y: 0, ...size };
+        const core = projectWriteScope(part.markCore, workingSize, size, crop);
+        return part.writeScope ? limitWriteAlpha(core, part.writeScope(grid, crop)) : core;
       },
       isReliable: (ref: PartRef): boolean => {
         if ('part' in ref && (ref.part === 'whole-photo' || ref.part === 'full-frame')) return true;
@@ -2210,6 +2356,14 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
     cleaned = repaired;
 
     const alpha = boxToWorkingMask(expanded, working);
+    const markCore = new Uint8Array(alpha.length);
+    for (let y = expanded.y; y < expanded.y + expanded.height; y++) {
+      for (let x = expanded.x; x < expanded.x + expanded.width; x++) {
+        const i = y * working.width + x, offset = i * 4;
+        if (Math.max(...backgroundRgb.map((value, channel) => Math.abs(data[offset + channel]! - value)))
+          > MARK_HALO_CLEAN_TOLERANCE) markCore[i] = 255;
+      }
+    }
     const bounds = buildScenePartBounds(expanded, working, native);
     const surface = analyzePartSurface(source, alpha, expanded);
     parts.push(Object.freeze({
@@ -2222,6 +2376,7 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
       confidence: 0.92,
       scoreKind: 'classical',
       provenance: 'tier0-corner',
+      markCore,
       surface,
       mask: createScenePartMaskHandle({ workingAlpha: alpha, working, native }),
       metadata: Object.freeze({ corner }),
@@ -2410,6 +2565,7 @@ export function buildTier0SceneModel(input: BuildSceneModelInput): SceneModel | 
           confidence: 0.86,
           scoreKind: 'classical',
           provenance: 'tier0-margin-mark',
+          markCore: entry.core,
           surface: analyzePartSurface(cleaned, entry.mask, entry.bounds),
           mask: createScenePartMaskHandle({ workingAlpha: entry.mask, working, native }),
         }));

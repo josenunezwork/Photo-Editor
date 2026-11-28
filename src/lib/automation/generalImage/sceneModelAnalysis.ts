@@ -648,7 +648,7 @@ export function extractMarkComponentMask(
   source: RgbaImage,
   box: ScenePixelBox,
   ringPad = 14,
-): { mask: Uint8Array; bounds: ScenePixelBox } | null {
+): { mask: Uint8Array; core: Uint8Array; bounds: ScenePixelBox } | null {
   const { width, height, data } = source;
   const x0 = Math.max(0, box.x);
   const y0 = Math.max(0, box.y);
@@ -707,12 +707,14 @@ export function extractMarkComponentMask(
 
   // Dilate kept foreground components by 2 px inside the box to capture antialias edges.
   const mask = new Uint8Array(width * height);
+  const core = new Uint8Array(width * height);
   let minX = width, minY = height, maxX = -1, maxY = -1;
   for (let ly = 0; ly < bh; ly++) {
     for (let lx = 0; lx < bw; lx++) {
       if (!keptIds.has(labels[ly * bw + lx]!)) continue;
       const gx = x0 + lx;
       const gy = y0 + ly;
+      core[gy * width + gx] = 255;
       for (let dy = -2; dy <= 2; dy++) {
         const ny = gy + dy;
         if (ny < y0 || ny >= y1) continue;
@@ -730,7 +732,7 @@ export function extractMarkComponentMask(
     }
   }
   if (maxX < 0) return null;
-  return { mask, bounds: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } };
+  return { mask, core, bounds: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 } };
 }
 
 /**
@@ -942,7 +944,7 @@ export function extractDetachedMarginMarks(
   productMask: Uint8Array,
   backdropRgb: readonly [number, number, number],
   excludeMask?: Uint8Array | null,
-): readonly Readonly<{ mask: Uint8Array; bounds: ScenePixelBox }>[] {
+): readonly Readonly<{ mask: Uint8Array; core: Uint8Array; bounds: ScenePixelBox }>[] {
   const { width, height, data } = source;
   const n = width * height;
   if (productMask.length !== n) return [];
@@ -975,7 +977,7 @@ export function extractDetachedMarginMarks(
     .sort((a, b) => b.pixels - a.pixels)
     .slice(0, 6);
 
-  const results: { readonly mask: Uint8Array; readonly bounds: ScenePixelBox }[] = [];
+  const results: { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox }[] = [];
   for (const comp of significant) {
     const compBin = new Uint8Array(n);
     let fgCount = 0;
@@ -992,7 +994,7 @@ export function extractDetachedMarginMarks(
       if (padded[i] && !guardedProd[i]) mask[i] = 255;
     }
     const bounds = maskBoundingBox(mask, width, height, 128);
-    if (bounds) results.push(Object.freeze({ mask, bounds }));
+    if (bounds) results.push(Object.freeze({ mask, core: compBin.map(value => value * 255), bounds }));
   }
   return Object.freeze(results);
 }
@@ -1005,7 +1007,7 @@ export function extractDetachedMarginMarks(
 export function extractSurroundContrastMarkMask(
   source: RgbaImage,
   seedBox: ScenePixelBox,
-): { readonly mask: Uint8Array; readonly bounds: ScenePixelBox } | null {
+): { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox } | null {
   const { width, height, data } = source;
   const x0 = Math.max(0, seedBox.x);
   const y0 = Math.max(0, seedBox.y);
@@ -1067,11 +1069,13 @@ export function extractSurroundContrastMarkMask(
   if (fgCount < 4) return null;
 
   const mask = new Uint8Array(width * height);
+  const core = new Uint8Array(width * height);
   for (let ly = 0; ly < bh; ly++) {
     for (let lx = 0; lx < bw; lx++) {
       if (!local[ly * bw + lx]) continue;
       const gx = x0 + lx;
       const gy = y0 + ly;
+      core[gy * width + gx] = 255;
       for (let dy = -1; dy <= 1; dy++) {
         const ny = gy + dy;
         if (ny < y0 || ny >= y1) continue;
@@ -1084,5 +1088,5 @@ export function extractSurroundContrastMarkMask(
     }
   }
   const bounds = maskBoundingBox(mask, width, height, 128);
-  return bounds ? { mask, bounds } : null;
+  return bounds ? { mask, core, bounds } : null;
 }

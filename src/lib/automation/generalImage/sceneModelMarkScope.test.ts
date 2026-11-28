@@ -1,0 +1,286 @@
+import { describe, expect, it, vi } from 'vitest';
+import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
+import type { LayerProgram, PartQuery, MatteExpr, PixelRect, Raster, Source } from './layerProgramTypes';
+import { encodeGeneralImagePixels } from './pixels';
+import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from './sceneModel';
+
+const size = { width: 1000, height: 1000 };
+const rect = (x: number, y: number, width: number, height: number): PixelRect => ({ x, y, width, height });
+const box = (area: PixelRect) => pixelBoxToNormalizedBox(area, size);
+const caption = rect(260, 450, 36, 30);
+const studioProduct = rect(300, 200, 400, 600);
+
+function indices(area: PixelRect) {
+  return Array.from({ length: area.width * area.height }, (_, i) =>
+    (area.y + Math.floor(i / area.width)) * size.width + area.x + i % area.width);
+}
+
+function photo(background: readonly number[] = [250, 250, 250]) {
+  const data = new Uint8Array(size.width * size.height * 4);
+  for (let i = 0; i < data.length; i += 4) data.set([...background, 255], i);
+  return data;
+}
+
+function paint(data: Uint8Array, area: PixelRect, rgb: readonly number[]) {
+  for (const i of indices(area)) data.set(rgb, i * 4);
+}
+
+const rawMask = (alpha: Uint8Array) => ({ ...size, alpha, score: 0.95, scoreKind: 'detector-confidence' as const });
+
+function makeScene(
+  data: Uint8Array, strokes?: readonly PixelRect[], within?: Uint8Array, nativeSize = size,
+) {
+  const alpha = new Uint8Array(size.width * size.height);
+  for (const area of strokes ?? []) for (const i of indices(area)) alpha[i] = 255;
+  const segmentText = vi.fn(async () => strokes ? [rawMask(alpha)] : []);
+  const scene = buildTier0SceneModel({
+    pixels: encodeGeneralImagePixels(size.width, size.height, data)!,
+    nativeSize, documentRevision: 'mark-scope',
+    tools: { segmentText, resolveCapabilityMask: async () => within ? rawMask(within) : null },
+  })!;
+  const product = scene.getPart('product');
+  const backdrop = scene.getPart('backdrop');
+  if (product && backdrop) {
+    const foreground = new Uint8Array(size.width * size.height);
+    for (const i of indices(studioProduct)) foreground[i] = 255;
+    for (const [part, workingAlpha] of [[product, foreground], [backdrop, foreground.map(v => 255 - v)]] as const) {
+      scene.registerPart({ ...part, mask: createScenePartMaskHandle({ workingAlpha, working: size, native: nativeSize }) });
+    }
+  }
+  return { scene, segmentText };
+}
+
+const find = (overrides: Partial<Extract<PartQuery, { kind: 'find' }>> = {}): Extract<PartQuery, { kind: 'find' }> =>
+  ({ kind: 'find', noun: 'red overlay text', count: 'all', ...overrides });
+
+async function ground(scene: ReturnType<typeof makeScene>['scene'], query: PartQuery) {
+  const result = await scene.groundPartQuery('overlay', query);
+  if (result.status !== 'resolved') throw new Error(result.reason);
+  return result.parts[0]!.mask.resolveWorkingMask();
+}
+
+describe('overlay mark scope', () => {
+  it('rebinds the overlay alias when the selection changes on the same photo', async () => {
+    const data = photo();
+    paint(data, studioProduct, [45, 50, 60]);
+    paint(data, caption, [230, 30, 40]);
+    const { scene } = makeScene(data, [caption]);
+    const query = { kind: 'overlay-text', texts: ['red overlay text'] } as const;
+    const permissionMask = new Uint8Array(size.width * size.height);
+    for (const i of indices(rect(260, 450, 18, 30))) permissionMask[i] = 255;
+    await scene.ensurePart(query);
+    const [scoped] = await scene.ensurePart({ ...query, permissionMask });
+    const mask = scoped!.mask.resolveWorkingMask();
+    expect(mask.some(Boolean)).toBe(true);
+    expect(mask.every((value, i) => !value || permissionMask[i] === 255)).toBe(true);
+  });
+
+  it('keeps direct native mask resolution inside the projected near box', async () => {
+    const data = photo();
+    paint(data, studioProduct, [45, 50, 60]);
+    paint(data, caption, [230, 30, 40]);
+    const nativeSize = { width: 2000, height: 2000 };
+    const { scene } = makeScene(data, [caption], undefined, nativeSize);
+    await ground(scene, find({ near: box(caption) }));
+    const left = caption.x * 2, top = caption.y * 2;
+    const native = scene.toPartAtlas().getMask({ part: 'overlay' }, 'native-roi', rect(left - 1, top + 12, 2, 1));
+    expect(native?.[0]).toBe(0);
+    expect(native?.[1]).toBeGreaterThan(0);
+  });
+});
+
+
+const doubleSize = { width: 2000, height: 2000 };
+
+function crossingStroke() {
+  const data = photo();
+  paint(data, studioProduct, [45, 50, 60]);
+  const core = rect(275, 450, 65, 30);
+  for (let y = 450; y < 480; y++) {
+    for (let x = 276; x < 340; x++) {
+      const strength = Math.min(0.8, (x - 275) * 0.14);
+      const offset = (y * size.width + x) * 4;
+      for (let c = 0; c < 3; c++) data[offset + c] = Math.round(data[offset + c]! * (1 - strength) + [230, 30, 40][c]! * strength);
+    }
+  }
+  return { data, core };
+}
+
+function doubleRaster(data: Uint8Array): Raster {
+  const native = new Uint8Array(doubleSize.width * doubleSize.height * 4);
+  for (let y = 0; y < doubleSize.height; y++) {
+    for (let x = 0; x < doubleSize.width; x++) {
+      const i = (Math.floor(y / 2) * size.width + Math.floor(x / 2)) * 4;
+      native.set(data.subarray(i, i + 4), (y * doubleSize.width + x) * 4);
+    }
+  }
+  return { ...doubleSize, data: native };
+}
+
+function changedOutside(before: Raster, after: Raster, allowed: (x: number, y: number) => boolean) {
+  let count = 0;
+  for (let y = 440 * before.height / 1000; y < 490 * before.height / 1000; y++) {
+    for (let x = 260 * before.width / 1000; x < 350 * before.width / 1000; x++) {
+      const i = (y * before.width + x) * 4;
+      if (!allowed(x, y) && (before.data[i] !== after.data[i] || before.data[i + 1] !== after.data[i + 1]
+        || before.data[i + 2] !== after.data[i + 2] || before.data[i + 3] !== after.data[i + 3])) count++;
+    }
+  }
+  return count;
+}
+
+async function repair(
+  data: Uint8Array, scene: ReturnType<typeof makeScene>['scene'], part: string | MatteExpr, say = 'Remove the red mark.',
+  permission?: Readonly<{ alpha: Uint8Array; size: typeof size }>, goal = say, source: Source = { fill: 'match-ring' },
+  touchPart?: string,
+) {
+  const working = { ...size, data };
+  const native = doubleRaster(data);
+  const program: LayerProgram = {
+    programId: 'scope', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [], reframe: null, post: [],
+    intent: [
+      { id: 'intent', layerId: 'repair', say },
+      ...(touchPart ? [{ id: 'review', layerId: 'touch-up', say: 'Faint red ghost outline.' }] : []),
+    ],
+    pre: [
+      { id: 'repair', kind: 'patch', where: typeof part === 'string' ? { part } : part, source, detail: 'none' },
+      ...(touchPart ? [{ id: 'touch-up', kind: 'patch' as const, where: { part: touchPart }, source, detail: 'none' as const,
+        over: 'repair' }] : []),
+    ],
+  };
+  const preview = await executeLayerProgram({
+    program, atlas: scene.toPartAtlas(native), cache: createLayerRenderCache(), target: 'preview', workingSource: working, goal, userPermissionMask: permission,
+    resolveMatte: adaptResolveMatteForRunner(),
+    runSource: (_source, crop) => ({ ...crop, data: crop.data.map((v, i) => i % 4 === 3 ? v : 245) }),
+  });
+  const steps = buildLayerProgramOperationRaster(preview).programSteps!;
+  const kept = renderLayerProgramPublication(native, steps).after;
+  expect(changedOutside(working, preview.raster, () => false)).toBeGreaterThan(0);
+  expect(changedOutside(native, kept, () => false)).toBeGreaterThan(0);
+  return { working, native, preview: preview.raster, kept };
+}
+
+describe('removal publication scope', () => {
+  it('keeps edge fitting and replay inside near on a stroke crossing the scope edge', async () => {
+    const { data, core } = crossingStroke();
+    const { scene } = makeScene(data, [core], undefined, doubleSize);
+    await ground(scene, find({ noun: 'red sticker', near: box(rect(280, 445, 65, 40)) }));
+    const { working, native, preview, kept } = await repair(data, scene, 'overlay');
+    expect([changedOutside(working, preview, x => x >= 280), changedOutside(native, kept, x => x >= 560)]).toEqual([0, 0]);
+  });
+
+  it('protects product pixels underneath a backdrop-scoped removal', async () => {
+    const { data, core } = crossingStroke();
+    const { scene } = makeScene(data, [core], undefined, doubleSize);
+    await ground(scene, find({ noun: 'red sticker', within: { part: 'backdrop' } }));
+    const { working, native, preview, kept } = await repair(data, scene, 'overlay');
+    expect([changedOutside(working, preview, x => x < 300), changedOutside(native, kept, x => x < 600)]).toEqual([0, 0]);
+  });
+
+  it('rejects within coverage below 128 in preview and native Keep', async () => {
+    const { data, core } = crossingStroke();
+    const within = new Uint8Array(size.width * size.height).fill(127);
+    for (const i of indices(rect(280, 440, 65, 50))) within[i] = 128;
+    const { scene } = makeScene(data, [core], within, doubleSize);
+    await ground(scene, { kind: 'capability-mask', capabilityId: 'scope' });
+    await scene.groundPartQuery('mark', find({ noun: 'red stickers', within: { part: 'overlay' } }));
+    const { working, native, preview, kept } = await repair(data, scene, 'mark');
+    expect([changedOutside(working, preview, x => x >= 280), changedOutside(native, kept, x => x >= 560)]).toEqual([0, 0]);
+  });
+
+  it('keeps publication inside the native selection when the preview grid differs', async () => {
+    const { data, core } = crossingStroke();
+    const { scene } = makeScene(data, [core], undefined, doubleSize);
+    const alpha = new Uint8Array(doubleSize.width * doubleSize.height);
+    for (let y = 0; y < doubleSize.height; y++) alpha.fill(255, y * doubleSize.width + 561, (y + 1) * doubleSize.width);
+    await ground(scene, find({ noun: 'red sticker' }));
+    const { working, native, preview, kept } = await repair(data, scene, 'overlay', undefined, { alpha, size: doubleSize });
+    expect([changedOutside(working, preview, x => x >= 281), changedOutside(native, kept, x => x >= 561)]).toEqual([0, 0]);
+  });
+
+  it('does not let fitting bypass an alias permission mask', async () => {
+    const { data, core } = crossingStroke();
+    const { scene } = makeScene(data, [core], undefined, doubleSize);
+    const permissionMask = new Uint8Array(size.width * size.height);
+    for (const i of indices(rect(280, 445, 65, 40))) permissionMask[i] = 255;
+    await scene.ensurePart({ kind: 'overlay-text', texts: ['red overlay text'], permissionMask });
+    const { working, native, preview, kept } = await repair(data, scene, 'text:overlay');
+    expect([changedOutside(working, preview, x => x >= 280), changedOutside(native, kept, x => x >= 560)]).toEqual([0, 0]);
+  });
+
+  it('binds plural red stickers to the same near scope as singular stickers', async () => {
+    const { data, core } = crossingStroke();
+    const { scene } = makeScene(data, [core], undefined, doubleSize);
+    await ground(scene, find({ noun: 'red stickers', near: box(rect(280, 445, 65, 40)) }));
+    const { working, native, preview, kept } = await repair(data, scene, 'overlay');
+    expect([changedOutside(working, preview, (x, y) => x >= 280 && x < 345),
+      changedOutside(native, kept, (x, y) => x >= 560 && x < 690)]).toEqual([0, 0]);
+    expect(scene.toPartAtlas().getMarkCore?.({ part: 'overlay' }, 'working')).not.toBeNull();
+  });
+
+  it('rounds a fractional near edge inward on the native grid', async () => {
+    const data = photo();
+    paint(data, studioProduct, [45, 50, 60]);
+    paint(data, caption, [230, 30, 40]);
+    const { scene } = makeScene(data, [caption], undefined, doubleSize);
+    await ground(scene, find({ near: { left: 2605, top: 4500, right: 2800, bottom: 4800 } }));
+    const first = scene.toPartAtlas().getMask({ part: 'overlay' }, 'native-roi', rect(520, 925, 2, 1));
+    expect(first?.[0]).toBe(0);
+    expect(first?.[1]).toBeGreaterThan(0);
+    await ground(scene, find({ near: { left: 2607, top: 4500, right: 2800, bottom: 4800 } }));
+    const second = scene.toPartAtlas().getMask({ part: 'overlay' }, 'native-roi', rect(521, 925, 2, 1));
+    expect(second?.[0]).toBe(0);
+    expect(second?.[1]).toBeGreaterThan(0);
+  });
+});
+
+describe('compound removal scope', () => {
+  const target = rect(275, 450, 20, 15);
+  const near = box(rect(260, 434, 134, 100));
+  it('keeps a sub-threshold capability intersection outside the patch', async () => {
+    const data = photo();
+    paint(data, target, [230, 20, 35]);
+    paint(data, caption, [230, 20, 35]);
+    const cap = new Uint8Array(size.width * size.height).fill(255);
+    for (const i of indices(rect(275, 434, 50, 100))) cap[i] = 127;
+    const { scene } = makeScene(data, [rect(260, 450, 36, 30)], cap, doubleSize);
+    await ground(scene, find({ near }));
+    await scene.groundPartQuery('cap', { kind: 'capability-mask', capabilityId: 'intersection' });
+    const { working, native, preview, kept } = await repair(data, scene, { intersect: [{ part: 'overlay' }, { part: 'cap' }] });
+    expect(changedOutside(working, preview, x => x < 275)).toBe(0);
+    expect(changedOutside(native, kept, x => x < 550)).toBe(0);
+  });
+});
+
+it('inherits the original removal write scope for a review-driven touch-up', async () => {
+  const data = photo();
+  const target = rect(275, 452, 20, 18);
+  const markNear = rect(282, 440, 70, 45);
+  const printing = rect(318, 453, 24, 24);
+  paint(data, studioProduct, [115, 125, 135]);
+  paint(data, target, [230, 20, 35]);
+  paint(data, printing, [230, 20, 35]);
+  const { scene } = makeScene(data, [target], undefined, doubleSize);
+  await ground(scene, find({ noun: 'red sticker', near: box(markNear) }));
+  const grounded = await scene.groundPartQuery('touch', { kind: 'mark-stroke', near: box(rect(267, 443, 80, 40)) });
+  expect(grounded.status).toBe('resolved');
+  const intent = 'Remove the red sticker from the backdrop.';
+  const { working, native, preview, kept } = await repair(data, scene, 'overlay', intent, undefined, intent,
+    { fill: 'match-ring' }, 'touch');
+  expect(changedOutside(working, preview, x => x >= 282)).toBe(0);
+  expect(changedOutside(native, kept, x => x >= 564)).toBe(0);
+});
+
+it('projects the complete native selection footprint for a colloquial removal request', async () => {
+  const { data, core } = crossingStroke();
+  const { scene } = makeScene(data, [core], undefined, doubleSize);
+  const alpha = new Uint8Array(doubleSize.width * doubleSize.height);
+  for (let y = 0; y < doubleSize.height; y++) alpha.fill(255, y * doubleSize.width + 565, (y + 1) * doubleSize.width);
+  await ground(scene, find({ noun: 'red sticker' }));
+  const { working, native, preview, kept } = await repair(data, scene, 'overlay', 'Get rid of the red sticker.',
+    { alpha, size: doubleSize });
+  expect(changedOutside(working, preview, x => x >= 283)).toBe(0);
+  expect(changedOutside(native, kept, x => x >= 565)).toBe(0);
+});

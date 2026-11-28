@@ -88,16 +88,31 @@ export function renderGeneralImageFrame(source: RgbaImage, output: Size, transfo
 }
 
 export function warpGeneralImageFrameMaskOnto(
-  mask: Uint8Array, transform: GeneralImageFrameTransform, source: Size, output: Size,
+  mask: Uint8Array, transform: GeneralImageFrameTransform, source: Size, output: Size, inward = false,
 ): Uint8Array {
   if (mask.length !== source.width * source.height) throw new Error('The mask does not match the frame source.');
   const out = new Uint8Array(output.width * output.height);
   const { a, b, c, d, x, y } = inverse(transform, source, output);
+  const padX = inward ? (Math.abs(a) + Math.abs(b)) / 2 : 0;
+  const padY = inward ? (Math.abs(c) + Math.abs(d)) / 2 : 0;
   for (let row = 0; row < output.height; row++) {
     for (let col = 0; col < output.width; col++) {
       const dx = col + 0.5 - output.width / 2, dy = row + 0.5 - output.height / 2;
-      const u = Math.floor(x + a * dx + b * dy), v = Math.floor(y + c * dx + d * dy);
-      if (u >= 0 && v >= 0 && u < source.width && v < source.height) out[row * output.width + col] = mask[v * source.width + u]!;
+      const sx = x + a * dx + b * dy, sy = y + c * dx + d * dy;
+      if (!inward) {
+        const u = Math.floor(sx), v = Math.floor(sy);
+        if (u >= 0 && v >= 0 && u < source.width && v < source.height) out[row * output.width + col] = mask[v * source.width + u]!;
+        continue;
+      }
+      const left = Math.floor(sx - padX), top = Math.floor(sy - padY);
+      const right = Math.ceil(sx + padX);
+      const bottom = Math.ceil(sy + padY);
+      if (left < 0 || top < 0 || right > source.width || bottom > source.height) continue;
+      let coverage = 255;
+      for (let v = top; v < bottom && coverage; v++) {
+        for (let u = left; u < right && coverage; u++) coverage = Math.min(coverage, mask[v * source.width + u]!);
+      }
+      out[row * output.width + col] = coverage;
     }
   }
   return out;

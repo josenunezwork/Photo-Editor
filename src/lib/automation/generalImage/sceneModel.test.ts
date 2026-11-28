@@ -1,6 +1,10 @@
+import type { LayerProgram } from './layerProgramTypes';
+import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
+import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
 import { operationTestPhoto } from './operationTestFixtures';
-import { encodeGeneralImagePixels } from './pixels';
+import { decodeGeneralImagePixels, encodeGeneralImagePixels } from './pixels';
 import {
   buildTier0SceneModel,
   detectPeriodicSurface,
@@ -632,4 +636,52 @@ it.each([
   } else {
     expect(scene.getPart('target')).toBeNull();
   }
+});
+
+it.each([
+  { name: 'margin-mark:0', noun: 'caption', pixels: makeStudioPhoto({ marginCaption: true }).pixels, x: 78, y: 16 },
+  { name: 'corner-mark:bottom-right', noun: 'sticker', pixels: operationTestPhoto(true), x: 267, y: 276 },
+])('keeps high-frequency detail from restoring the removed $name through its alias', async ({ name, noun, pixels, x, y }) => {
+  const size = { width: pixels.width, height: pixels.height };
+  const working = { ...size, data: decodeGeneralImagePixels(pixels)! };
+  const native = { width: size.width * 4, height: size.height * 4, data: new Uint8Array(working.data.length * 16) };
+  for (let ny = 0; ny < native.height; ny++) {
+    for (let nx = 0; nx < native.width; nx++) {
+      const off = (Math.floor(ny / 4) * size.width + Math.floor(nx / 4)) * 4;
+      const target = (ny * native.width + nx) * 4;
+      native.data.set(working.data.subarray(off, off + 4), target);
+      if (Math.abs(nx / 4 - x) < 4 && Math.abs(ny / 4 - y) < 3 && nx % 2) {
+        native.data[target] = Math.min(255, native.data[target]! + 100);
+        native.data[target + 1] = Math.min(255, native.data[target + 1]! + 100);
+        native.data[target + 2] = Math.min(255, native.data[target + 2]! + 100);
+      }
+    }
+  }
+  const scene = buildTier0SceneModel({ pixels, nativeSize: native, documentRevision: name })!;
+  expect(scene.getPart(name)).not.toBeNull();
+  expect((await scene.groundPartQuery('ink', { kind: 'find', noun, count: 'one' })).status).toBe('resolved');
+  const [alias] = await scene.ensurePart({
+    kind: 'derive', name: 'ink-copy', partKind: 'mark', operation: 'union', sourceParts: ['ink'],
+  });
+  expect(alias).toBeDefined();
+  const atlas = scene.toPartAtlas(native);
+  for (const part of [name, 'ink', 'ink-copy']) {
+    expect(atlas.getMarkCore!({ part }, 'working')?.[y * size.width + x]).toBe(255);
+  }
+  const program: LayerProgram = {
+    programId: 'detached-detail', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [], reframe: null, post: [],
+    intent: [{ id: 'intent', layerId: 'remove', say: 'Remove the mark.' }],
+    pre: [{ id: 'remove', kind: 'patch', where: { part: 'ink-copy' }, detail: 'preserve-hf',
+      source: { generative: { prompt: 'Remove the mark.', refs: [] } } }],
+  };
+  const execution = await executeLayerProgram({
+    atlas, program, cache: createLayerRenderCache(), target: 'preview', workingSource: working, goal: 'Remove the mark.',
+    resolveMatte: adaptResolveMatteForRunner(),
+    runSource: (_source, crop) => ({ ...crop, data: crop.data.map((value, i) => i % 4 === 3 ? value : 245) }),
+  });
+  const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(execution).programSteps!).after.data;
+  const at = (y * 4 * native.width + x * 4) * 4;
+  expect(Math.abs(native.data[at]! - native.data[at + 4]!)).toBeGreaterThan(40);
+  expect(kept[at]).toBe(245);
+  expect(kept[at + 4]).toBe(245);
 });

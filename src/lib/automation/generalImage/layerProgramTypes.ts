@@ -297,6 +297,9 @@ export type MatteGroundingConfirmation =
 /** Grid resolution requested when materialising a `MatteExpr`. */
 export type MatteGrid = 'working' | 'native-roi';
 
+/** Maximum write coverage in a photo-grid crop. */
+export type MatteWriteScope = (grid: MatteGrid, roi: PixelRect) => Uint8Array;
+
 /** Resolved effective matte `clamp01(where - max(protect))` and its boundary ring band. */
 export interface ResolvedMatte {
   readonly roi: PixelRect;
@@ -322,6 +325,8 @@ export interface PartAtlas {
   readonly workingSize: Size;
   readonly nativeSize: Size;
   getMask(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
+  getWriteScope?(ref: PartRef): MatteWriteScope | undefined;
+  getMarkCore?(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
   isReliable(ref: PartRef): boolean;
   listPicks(): readonly number[];
   listParts(): readonly PartId[];

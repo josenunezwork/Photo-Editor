@@ -25,6 +25,8 @@ export interface DetailTransferCompositeInput {
   readonly workingSource?: RgbaImage | null;
   /** High-frequency detail restoration strategy. */
   readonly detail: DetailTransferMode;
+  /** Original mark contour, aligned to the destination ROI. */
+  readonly excludeDetailMask?: Uint8Array;
   /** Strictly inward Euclidean feather radius in destination pixels; never opens zero-alpha pixels. */
   readonly inwardFeatherPx?: number;
   /** Deterministic seed for `match-grain` synthesis so cold and cached renders stay byte-identical. */
@@ -516,6 +518,8 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
   const outData = destination.data.slice();
   const sameSize = !input.patchCoordinates && patch.width === roi.width && patch.height === roi.height;
   const needsPreserveHf = detail === 'preserve-hf' && (patch.width < roi.width || patch.height < roi.height);
+  const detailExcluded = needsPreserveHf && input.excludeDetailMask?.length === roi.width * roi.height
+    ? input.excludeDetailMask : undefined;
   let changedPixels = 0;
 
   if (sameSize) {
@@ -772,7 +776,7 @@ export function compositeDetailTransferPatch(input: DetailTransferCompositeInput
         const origB = destination.data[dst + 2]!;
         const origA = destination.data[dst + 3]!;
 
-        if (needsPreserveHf && vertSrcR && vertSrcG && vertSrcB && vertDetail && cAlpha > 1e-5 && origA > 0) {
+        if (needsPreserveHf && !detailExcluded?.[mIdx] && vertSrcR && vertSrcG && vertSrcB && vertDetail && cAlpha > 1e-5 && origA > 0) {
           const tau = vertDetail[bx0Arr[col]!]! * (1 - btxArr[col]!) + vertDetail[bx1Arr[col]!]! * btxArr[col]!;
           if (tau > 0.01) {
             const sR = clampCubicSample(vertSrcR, c0, c1, c2, c3, cw0, cw1, cw2, cw3);
