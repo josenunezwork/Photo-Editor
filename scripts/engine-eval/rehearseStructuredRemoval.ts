@@ -9,7 +9,7 @@ import { parseArgs, promisify } from 'node:util';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { Layer, MatteGrid, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -98,7 +98,6 @@ function startOfflineRunner(image: string, dockerContext: string) {
 }
 
 const resolveRunnerMatte = adaptResolveMatteForRunner();
-type MatteWriteScope = (grid: MatteGrid, roi: PixelRect) => Uint8Array;
 type ScopeTools = {
   removalScope(matte: ResolvedMatte, layer: Layer, atlas: PartAtlas, intent: string): MatteWriteScope | undefined;
   applyRemovalScope(matte: ResolvedMatte, grid: MatteGrid, scope: MatteWriteScope | undefined): ResolvedMatte;
@@ -195,6 +194,7 @@ export function replayRehearsalCandidate(
   scope?: MatteWriteScope,
 ) {
   const admitted = new Uint8Array(native.width * native.height);
+  const writeScope = matte.writeScope ?? scope;
   const result = applyNativePatch(native, {
     sourceSize: { width: working.width, height: working.height },
     roi: matte.roi,
@@ -204,7 +204,7 @@ export function replayRehearsalCandidate(
     band: matte.band,
     detail: candidate.proposal.detail,
     nativeReplay: candidate.nativeReplay,
-    ...(scope ? { nativeWriteLimit: (roi: PixelRect) => scope('native-roi', roi) } : {}),
+    ...(writeScope ? { nativeWriteLimit: (roi: PixelRect) => writeScope('native-roi', roi, native) } : {}),
     featherPx: 0,
   }, undefined, false, undefined, admitted);
   if (admitted.some(Boolean)) return { result, admitted };
@@ -214,7 +214,12 @@ export function replayRehearsalCandidate(
   const possibleWrites = edge
     ? edge.alpha.map((value, i) => Math.max(value, edge.edge === 'open' ? edge.band[i]! : 0))
     : candidate.alpha;
-  return { result, admitted: null, envelope: frameMask(possibleWrites, matte, working, native) };
+  const envelope = frameMask(possibleWrites, matte, working, native);
+  const limit = writeScope?.('native-roi', { x: 0, y: 0, width: native.width, height: native.height }, native);
+  if (limit) {
+    for (let i = 0; i < envelope.length; i++) envelope[i] = Math.min(envelope[i]!, limit[i]!);
+  }
+  return { result, admitted: null, envelope };
 }
 
 export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): Raster {
@@ -340,8 +345,9 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
   };
   const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
   const intent = 'Remove the mark.';
-  const scope = scopeTools?.removalScope(resolved, layer, atlas, intent);
-  const matte = scopeTools?.applyRemovalScope(resolved, 'working', scope) ?? resolved;
+  const legacyScope = scopeTools?.removalScope(resolved, layer, atlas, intent);
+  const matte = scopeTools?.applyRemovalScope(resolved, 'working', legacyScope) ?? resolved;
+  const scope = matte.writeScope ?? legacyScope;
   if (!matte.reliable || !matte.roi.width || !matte.roi.height) return failed('Grounding returned no reliable matte.');
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
   await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
@@ -357,8 +363,10 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
     signal: AbortSignal.timeout(300_000),
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
+  const workingLimit = scope?.('working', matte.roi, working);
   const competition = await runLayerCompetition({
     layer, intent, baseRaster: working, matte, runSource,
+    ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
     stage: { atlas, grid: 'working', frame: null },
     proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true }),
     sharePreviews: false,
@@ -370,7 +378,8 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
     const method = candidate.proposal.id.split(':').at(-1)!;
     const replay = native === working ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
     const result = replay?.result ?? candidate.raster;
-    const applied = frameMask(candidate.alpha, matte, working, native);
+    const effectiveAlpha = workingLimit ? candidate.alpha.map((value, i) => Math.min(value, workingLimit[i]!)) : candidate.alpha;
+    const applied = frameMask(effectiveAlpha, matte, working, native);
     const admitted = replay?.admitted;
     const envelope = replay?.envelope;
     const attempt = {
