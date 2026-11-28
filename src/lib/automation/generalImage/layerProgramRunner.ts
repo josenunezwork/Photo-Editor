@@ -209,7 +209,8 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
       const scope = atlas.getWriteScope?.(ref);
       if (!scope) return undefined;
       return (_grid, roi, _size, softEdges) => {
-        const key = ('part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`) + (softEdges ? ':soft' : '');
+        const refKey = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
+        const key = `${softEdges ? 'soft' : 'hard'}:${refKey}`;
         if (!projectedScopes.has(key)) {
           const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
           projectedScopes.set(key, warpGeneralImageFrameMaskOnto(input, frame.transform, inputSize, size, true));

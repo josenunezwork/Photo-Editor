@@ -717,6 +717,21 @@ it('admits a reframed selection pixel only when its full source footprint is sel
   expect(reframeLayerProgramPermission(permission, frame, output, true)?.alpha).toEqual(Uint8Array.of(0, 255));
 });
 
+it('keeps reframed soft-edge and hard-edge bounds separate for named parts', () => {
+  const source = { width: 4, height: 2 };
+  const roi = { x: 0, y: 0, ...source };
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(source, { door: roi, 'door:soft': roi }),
+    getWriteScope: ref => (_grid, area) => new Uint8Array(area.width * area.height)
+      .fill('part' in ref && ref.part === 'door' ? 255 : 0),
+  };
+  const reframed = reframeLayerProgramAtlas(atlas, { transform: {
+    source, output: source, centerX: 2, centerY: 1, scale: 1, rotation: 0,
+  }, requestedSize: null, subjectMask: null }, 'working');
+  expect(reframed.getWriteScope?.({ part: 'door' })?.('working', roi, source, true)).toEqual(new Uint8Array(8).fill(255));
+  expect(reframed.getWriteScope?.({ part: 'door:soft' })?.('working', roi)).toEqual(new Uint8Array(8));
+});
+
 describe('native detail on a grounded removal footprint', () => {
   const width = 1000, height = 800;
   const workWidth = 250, workHeight = 200;
