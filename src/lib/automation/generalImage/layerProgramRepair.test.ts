@@ -15,6 +15,7 @@ import {
   resolveRepairActionForDoubt,
   spliceLayerProgramRepair,
   tryParametricFollowupDiff,
+  triedRungsForLayer,
   type CompetitionAlternative,
 } from './layerProgramRepair';
 import { REVIEW_PRIMITIVES } from './reviewContract';
@@ -47,8 +48,22 @@ describe('layerProgramRepair', () => {
     expect(step).toMatchObject({ kind: 'host-step', action: 'touch-up-over' });
     if (step.kind !== 'host-step') throw new Error('Expected an initial touch-up.');
     const repaired = applyHostRepairStep(baseProgram, step, doubt, 'att-1');
+    expect(triedRungsForLayer(repaired, 'l-sticker_over_1').has('host:touch-up-over')).toBe(true);
     const retry = nextRepair(repaired, { ...doubt, layerId: 'l-sticker_over_1' });
-    expect(retry).not.toMatchObject({ kind: 'host-step', action: 'touch-up-over' });
+    expect(retry).toMatchObject({ kind: 'host-step', action: 'retry-source', layerId: 'l-sticker' });
+  });
+
+  it('applies sharpening proposed for a reframe after the output has been resized', () => {
+    const sharpen = {
+      id: 'sharpen', kind: 'adjust', where: { all: true },
+      node: { type: 'clarity', params: { amount: 0.25, scale: 1 }, opacity: 1 },
+    } as const;
+    const repaired = spliceLayerProgramRepair(baseProgram, '__reframe__', [sharpen], [], null, {
+      attemptId: 'att-1', layerId: '__reframe__', rung: 'model:repair-layer',
+      sourceKind: 'adjust:clarity', outcome: 'applied',
+    });
+    expect(repaired.post).toEqual([sharpen]);
+    expect(repaired.intent).toContainEqual(expect.objectContaining({ layerId: 'sharpen' }));
   });
 
   it('walks the monotonic host-first ladder for a patch doubt and terminates in cannot-meet with zero repeats', () => {

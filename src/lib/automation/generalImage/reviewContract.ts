@@ -894,7 +894,11 @@ export function compareLayerProgramVerdicts(a: Verdict, b: Verdict): number {
   return Number(Boolean(a.reviewIncomplete)) - Number(Boolean(b.reviewIncomplete))
     || gating(a) - gating(b)
     || Number(a.state === 'partial') - Number(b.state === 'partial')
-    || a.doubts.length - b.doubts.length;
+    || a.doubts.length - b.doubts.length
+    || a.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
+      - b.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
+    || a.doubts.filter(d => d.primitive === 'protected-detail').length
+      - b.doubts.filter(d => d.primitive === 'protected-detail').length;
 }
 
 export function withProductReviewConcerns(verdict: Verdict, facts: readonly ProductReviewFact[]): Verdict {

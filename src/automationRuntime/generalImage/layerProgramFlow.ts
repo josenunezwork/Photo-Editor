@@ -889,6 +889,21 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let sourceRefusal: Doubt | null = null;
   let lastReview: Readonly<{ digest: string; verdict: Verdict }> | null = null;
   let lastRepairTargetDoubt: Doubt | null = null;
+  let evaluatingRepair = false;
+  const rollBackRepair = (current: LayerProgram, reason: string): LayerProgram => {
+    const attempts = current.attempts.map(attempt => {
+      if (attempt.attemptId !== repairAttemptId) return attempt;
+      const { replacementLayerIds: _removedLayers, ...retained } = attempt;
+      return { ...retained, outcome: 'superseded' as const,
+        reason: reason.slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars) };
+    });
+    evaluatingRepair = false;
+    const restored = Object.freeze({ ...bestProgram, attempts: Object.freeze(attempts) });
+    onProgram?.(restored);
+    if (bestVerdict && bestExecution) onVerdict?.(bestVerdict, bestExecution);
+    return restored;
+  };
+  let repairAttemptId: string | null = null;
   let pendingForcedDoubt: Doubt | null = input.forcedRepairDoubt
     ? Object.freeze({ ...input.forcedRepairDoubt, gating: true })
     : null;
@@ -1142,7 +1157,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.
       const isCompeteEligibleLayer = (layer: import('@/lib/automation/generalImage/layerProgramTypes').Layer): boolean => {
-        if (replayingRecipe || layer.kind !== 'patch' || competedLayerIds.has(layer.id)) return false;
+        if (replayingRecipe || evaluatingRepair || bestExecution !== null || layer.kind !== 'patch' || layer.over || competedLayerIds.has(layer.id)) return false;
         const kind = classifyCompetitionKind(layer.source);
         if (!kind) return false;
         const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
@@ -1446,6 +1461,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             repairSteps,
           });
         }
+        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
+          program = rollBackRepair(program, error.message);
+          pendingForcedDoubt = lastRepairTargetDoubt;
+          continue;
+        }
         const fallbackLayerId = [...activeProgram.pre, ...activeProgram.post].find(l => l.kind === 'patch')?.id
           ?? [...program.pre, ...program.post][0]?.id
           ?? 'reframe';
@@ -1695,7 +1715,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               );
             } catch (error) {
               if (!isLive()) return checkLive(program)!;
-              if (retainingAdvisoryDraft()) {
+              if (bestExecution) {
                 const retained = retainDraft(error instanceof Error ? error.message : 'The repaired draft could not be reviewed.');
                 if (retained) return retained;
               }
@@ -1755,7 +1775,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           };
         }
 
-        if (!measured.fastFailed && (!bestVerdict || compareLayerProgramVerdicts(verdict, bestVerdict) < 0)) {
+        const comparison = bestVerdict ? compareLayerProgramVerdicts(verdict, bestVerdict) : -1;
+        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt && (measured.fastFailed || comparison > 0)) {
+          program = rollBackRepair(program, 'The repair left a worse draft.');
+          pendingForcedDoubt = lastRepairTargetDoubt;
+          continue;
+        }
+        evaluatingRepair = false;
+        if (!measured.fastFailed && comparison < 0) {
           bestExecution = execution;
           bestProgram = activeProgram;
           bestVerdict = verdict;
@@ -1906,6 +1933,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         continue;
       }
       program = repaired;
+      evaluatingRepair = bestExecution !== null;
+      repairAttemptId = repaired.attempts.at(-1)?.attemptId ?? null;
       onProgram?.(program);
       continue;
     }
@@ -1960,6 +1989,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         outcome: 'refused', reason: (reason.trim() || 'Repair request failed.').slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars), costMicros: 0,
       });
       onProgram?.(program);
+      const retained = retainDraft(reason);
+      if (retained) return retained;
       throw error;
     }
     const repairHalted = checkLive(program);
@@ -2050,6 +2081,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         continue;
       }
       program = repaired;
+      evaluatingRepair = bestExecution !== null;
+      repairAttemptId = repaired.attempts.at(-1)?.attemptId ?? null;
       onProgram?.(program);
     }
   }

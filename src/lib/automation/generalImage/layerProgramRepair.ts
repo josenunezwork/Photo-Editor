@@ -149,13 +149,25 @@ const GLOBAL_REFUSAL_SOURCE_KINDS = new Set([
   'source:op:upscale',
 ]);
 
+export function repairLayerLineage(program: LayerProgram, layerId: string): ReadonlySet<string> {
+  const lineage = new Set([isReframeLayerId(layerId) ? REFRAME_LAYER_ID : layerId]);
+  const layers = [...program.pre, ...program.post];
+  for (const id of lineage) {
+    const layer = layers.find(item => item.id === id);
+    if (layer?.kind === 'patch' && layer.over) lineage.add(layer.over);
+    for (const attempt of program.attempts) {
+      if (attempt.replacementLayerIds?.includes(id)) lineage.add(attempt.layerId);
+    }
+  }
+  return lineage;
+}
+
 export function triedRungsForLayer(program: LayerProgram, layerId: string): ReadonlySet<string> {
   const tried = new Set<string>();
-  const lineage = new Set([layerId]);
+  const lineage = repairLayerLineage(program, layerId);
   for (let index = program.attempts.length - 1; index >= 0; index--) {
     const attempt = program.attempts[index]!;
-    if (attempt.replacementLayerIds?.some(id => lineage.has(id))) lineage.add(attempt.layerId);
-    if (lineage.has(attempt.layerId)) {
+    if (lineage.has(isReframeLayerId(attempt.layerId) ? REFRAME_LAYER_ID : attempt.layerId)) {
       tried.add(attempt.rung);
       if (attempt.outcome === 'refused') tried.add(attempt.sourceKind);
     }
@@ -450,6 +462,13 @@ export function nextRepairWithContext(
   }
 
   const layer = location.layer!;
+  if (layer.kind === 'patch' && layer.over) {
+    const rung = 'host:adjust-matte:over-ring-expand';
+    const expanded = doubt.about === 'where' && doubt.primitive !== 'protected-detail'
+      && isLocalizedDoubtBox(doubt.box) && !tried.has(rung) ? expandMatte(layer.where, 4) : null;
+    if (expanded) return { kind: 'host-step', layerId: layer.id, action: 'adjust-matte', patch: { where: expanded }, rung };
+    return nextRepairWithContext(program, { ...doubt, layerId: layer.over }, context);
+  }
   if (isFrameExtensionMatte(layer.where)) {
     // Widening a seam repair into the photographed area breaks an extension-only edit.
     return tried.has('model:repair-layer')
@@ -758,6 +777,7 @@ export function applyHostRepairStep(
       layerId: step.layerId,
       rung: step.rung,
       sourceKind: preRes.sourceKind,
+      ...(step.action === 'touch-up-over' ? { replacementLayerIds: [preRes.layers.find(layer => !program.pre.includes(layer))!.id] } : {}),
       outcome: 'applied',
       costMicros: 0,
     });
@@ -776,6 +796,7 @@ export function applyHostRepairStep(
       layerId: step.layerId,
       rung: step.rung,
       sourceKind: postRes.sourceKind,
+      ...(step.action === 'touch-up-over' ? { replacementLayerIds: [postRes.layers.find(layer => !program.post.includes(layer))!.id] } : {}),
       outcome: 'applied',
       costMicros: 0,
     });
@@ -806,8 +827,16 @@ export function spliceLayerProgramRepair(
   for (const q of newQueries) mergedQueries.set(q.id, q);
 
   if (isReframeLayerId(targetLayerId)) {
+    const frameIntent = program.intent.find(item => isReframeLayerId(item.layerId));
+    const intents = replacementLayers.map(layer => ({
+      id: layer.id,
+      layerId: layer.id,
+      say: frameIntent?.say ?? 'Refine the reframed image.',
+    }));
     return Object.freeze({
       ...program,
+      intent: Object.freeze([...program.intent, ...intents]),
+      post: Object.freeze([...program.post, ...replacementLayers]),
       queries: Object.freeze([...mergedQueries.values()]),
       reframe: newReframe ?? program.reframe,
       attempts: Object.freeze([...program.attempts, Object.freeze({ ...attempt })]),
