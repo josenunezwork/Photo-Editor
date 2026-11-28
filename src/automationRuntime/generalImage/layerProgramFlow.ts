@@ -1693,7 +1693,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             continue;
           }
           const changed = changedPixelBoundingBox(previous, raster, 3);
-          if (changed && target.findingId && target.from === 'review'
+          if (input.repairFindingFeasibility !== false && changed && target.findingId && target.from === 'review'
             && !grounding.skippedLayerIds.length && !queryGrounding.skipReframe) {
             const partition = partitionProgramAroundLayer(bestProgram, attempt?.layerId ?? target.layerId);
             const replayed = new Set([target.layerId, ...partition.replayLayerIds]);
@@ -2112,7 +2112,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       return {
         targetLayerId, doubt: toWireDoubt(doubt),
         ...(triedRungs.length ? { triedRungs } : {}),
-        ...(failedSources.length ? { failedSources } : {}),
+        ...(input.repairFindingFeasibility !== false && failedSources.length ? { failedSources } : {}),
       };
     };
     const partition = partitionProgramAroundLayer(currentProgram, step.layerId);
@@ -2137,7 +2137,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ...primary,
         triedRungs: primary.triedRungs ?? [],
         ...(assessTogether ? { openFindings } : {}),
-        ...(repairDoubt.findingId ? { openFindingId: repairDoubt.findingId } : {}),
+        ...(input.repairFindingFeasibility !== false && repairDoubt.findingId ? { openFindingId: repairDoubt.findingId } : {}),
         frozenLayerIds: partition.frozenLayerIds,
         replayLayerIds: partition.replayLayerIds,
       }),
