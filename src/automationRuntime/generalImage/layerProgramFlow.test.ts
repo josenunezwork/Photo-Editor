@@ -506,9 +506,9 @@ describe('runLayerProgramFlow', () => {
         programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
         workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
         imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
-        groundQuery: entry => entry.id === 'missing-edge'
+        groundQuery: (entry, signal, context) => entry.id === 'missing-edge'
           ? { kind: 'missing', id: entry.id, query: entry.query, noun: 'edge', reason: 'No edge was found.' }
-          : okGroundQuery(entry),
+          : okGroundQuery(entry, signal, context),
         runSource, review, propose, onDraftArrived: arrivals,
       });
       expect(propose).toHaveBeenCalledOnce();
