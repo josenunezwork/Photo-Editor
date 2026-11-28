@@ -447,7 +447,7 @@ describe('runLayerProgramFlow', () => {
     }
   });
 
-  it.each(['infeasible', 'distinct operation', 'unadmitted operation'] as const)(
+  it.each(['infeasible', 'distinct operation', 'unadmitted operation', 'ungrounded operation before independent fix'] as const)(
     'accounts for related findings in one repair assessment (%s)', async decision => {
       const source = makeSolidRaster(64, 64, 220, 220, 220);
       const atlas = makeAtlas(64, 64, {}, {
@@ -472,10 +472,12 @@ describe('runLayerProgramFlow', () => {
         ...defect, layerId: 'corner', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 },
         note: 'The corner is too dark.',
       };
+      const applied = decision === 'distinct operation' || decision === 'ungrounded operation before independent fix';
       const arrivals = vi.fn();
       const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(async ({ after }) =>
         after.data[(50 * 64 + 50) * 4] === 200
-          ? { state: 'look', doubts: [{ ...defect, primitive: 'surface', note: 'The flat surface still lacks texture.' }] }
+          ? { state: 'look', doubts: [decision === 'ungrounded operation before independent fix'
+              ? edgeFinding : { ...defect, note: 'The flat surface still lacks texture.' }] }
           : { state: 'look', doubts: [defect, edgeFinding, cornerFinding] });
       const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async context => {
         const open = context.repair?.openFindings ?? [];
@@ -483,29 +485,50 @@ describe('runLayerProgramFlow', () => {
           ['base', 'base'], ['edge', 'base'], ['corner', 'corner'],
         ]);
         return { kind: 'layer-program-repair-findings', summary: 'The remaining surface needs missing detail.',
-          decisions: open.map(finding => finding.targetLayerId === 'corner' && decision !== 'infeasible'
-            ? { findingId: finding.findingId, decision: 'fix-with-operation',
+          decisions: open.map(finding => {
+            if (finding.doubt.layerId === 'base' && decision === 'ungrounded operation before independent fix') {
+              return { findingId: finding.findingId, decision: 'fix-with-operation',
+                operation: { queries: [{ id: 'missing-edge', query: { kind: 'mark-stroke',
+                  near: { left: 1000, top: 1000, right: 4000, bottom: 4000 } } }], reframe: null,
+                replacementLayers: [{ ...base, source: { fill: [160, 160, 160] } },
+                  { ...overlay, id: 'missing', where: { part: 'missing-edge' } }] } };
+            }
+            if (finding.targetLayerId === 'corner' && decision !== 'infeasible') {
+              return { findingId: finding.findingId, decision: 'fix-with-operation',
                 operation: { queries: [], reframe: null,
-                  replacementLayers: [{ ...corner, source: decision === 'distinct operation'
-                    ? { fill: [200, 200, 200] } : { generative: { prompt: 'Remake the corner.', refs: [] } } }] } }
-            : { findingId: finding.findingId, decision: 'cannot', reason: 'The local source does not have the missing detail.' }) };
+                  replacementLayers: [{ ...corner, source: applied
+                    ? { fill: [200, 200, 200] } : { generative: { prompt: 'Remake the corner.', refs: [] } } }] } };
+            }
+            return { findingId: finding.findingId, decision: 'cannot', reason: 'The local source does not have the missing detail.' };
+          }) };
       });
       const outcome = await runLayerProgramFlow({
         programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
         workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
         imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
-        groundQuery: okGroundQuery, runSource, review, propose, onDraftArrived: arrivals,
+        groundQuery: entry => entry.id === 'missing-edge'
+          ? { kind: 'missing', id: entry.id, query: entry.query, noun: 'edge', reason: 'No edge was found.' }
+          : okGroundQuery(entry),
+        runSource, review, propose, onDraftArrived: arrivals,
       });
-      const applied = decision === 'distinct operation';
       expect(propose).toHaveBeenCalledOnce();
       expect(review).toHaveBeenCalledTimes(applied ? 2 : 1);
       expect(arrivals).toHaveBeenCalledTimes(applied ? 2 : 1);
       expect(outcome).toMatchObject({
         status: applied ? 'completed' : 'cannot-meet',
-        verdict: { doubts: expect.arrayContaining([expect.objectContaining({ layerId: 'base' })]) },
+        verdict: { doubts: expect.arrayContaining([expect.objectContaining({
+          layerId: decision === 'ungrounded operation before independent fix' ? 'edge' : 'base',
+        })]) },
       });
       if (outcome.status !== 'completed' && outcome.status !== 'cannot-meet') throw new Error('Expected a retained draft.');
       expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(applied ? 200 : 180);
+      expect(outcome.program?.pre[0]).toEqual(base);
+      if (decision === 'ungrounded operation before independent fix') {
+        expect(outcome.program?.attempts).toEqual(expect.arrayContaining([
+          expect.objectContaining({ layerId: 'base', outcome: 'superseded' }),
+          expect.objectContaining({ layerId: 'corner', outcome: 'applied' }),
+        ]));
+      }
     },
   );
 

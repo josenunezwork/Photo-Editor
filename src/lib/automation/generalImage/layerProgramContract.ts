@@ -65,6 +65,8 @@ export const GENERAL_IMAGE_SCENE_OVERLAY_ASSET_ID = 'scene-numbered-parts' as co
 export const GENERAL_IMAGE_LAYER_PROGRAM_FEATURE = 'layer-program-v1' as const;
 export const GENERAL_IMAGE_LAYER_RANK_HEADER = 'X-Gimpshop-Layer-Candidate-Ranking' as const;
 export const GENERAL_IMAGE_LAYER_RANK_FEATURE = 'layer-candidate-ranking-v1' as const;
+export const GENERAL_IMAGE_REPAIR_FINDINGS_HEADER = 'X-Gimpshop-Layer-Repair-Findings' as const;
+export const GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE = 'layer-repair-findings-v1' as const;
 
 export const GENERAL_IMAGE_LAYER_PROGRAM_LIMITS = /*#__PURE__*/ Object.freeze({
   maxIntents: 12,
@@ -1168,14 +1170,23 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
   });
 }
 
+export function layerProgramFindingTarget(program: LayerProgram, layerId: string): string | null {
+  if (layerId === 'reframe' || layerId === '__reframe__') return program.reframe ? layerId : null;
+  const layers = [...program.pre, ...program.post];
+  const seen = new Set<string>();
+  while (!seen.has(layerId)) {
+    seen.add(layerId);
+    const layer = layers.find(item => item.id === layerId);
+    if (!layer) return null;
+    if (layer.kind !== 'patch' || !layer.over) return layer.id;
+    layerId = layer.over;
+  }
+  return null;
+}
+
 function parseRepairFindings(value: unknown, program: LayerProgram | null | undefined): readonly LayerProgramRepairFinding[] | null {
   const rows = readDenseDataArray(value, LIMIT.maxRepairFindings);
   if (!rows?.length || !program) return null;
-  const layerIds = new Set([...program.pre, ...program.post].map(layer => layer.id));
-  if (program.reframe) {
-    layerIds.add('reframe');
-    layerIds.add('__reframe__');
-  }
   const findings: LayerProgramRepairFinding[] = [];
   const ids = new Set<string>();
   for (const row of rows) {
@@ -1184,7 +1195,7 @@ function parseRepairFindings(value: unknown, program: LayerProgram | null | unde
     });
     const doubt = entry ? parseDoubt(entry.doubt) : null;
     if (!entry || !doubt || !safeId(entry.findingId) || ids.has(entry.findingId)
-      || !safeId(entry.targetLayerId) || !layerIds.has(entry.targetLayerId) || !layerIds.has(doubt.layerId)) return null;
+      || !safeId(entry.targetLayerId) || layerProgramFindingTarget(program, doubt.layerId) !== entry.targetLayerId) return null;
     const tried = entry.triedRungs === undefined ? undefined : readDenseDataArray(entry.triedRungs, LIMIT.maxAttempts);
     const failed = entry.failedSources === undefined ? undefined : readDenseDataArray(entry.failedSources, LIMIT.maxRefusedRungs);
     if (tried === null || tried && !tried.every((rung): rung is string => nonEmptyText(rung, 120))
@@ -1524,6 +1535,13 @@ export function partitionProgramAroundLayer(
   });
 }
 
+export function doesRepairChangeExistingQuery(program: LayerProgram, operation: LayerProgramRepairOperation): boolean {
+  return operation.queries.some(query => {
+    const existing = program.queries.find(item => item.id === query.id);
+    return existing !== undefined && JSON.stringify(existing.query) !== JSON.stringify(query.query);
+  });
+}
+
 function layerProgramFindingRepairContext(
   context: GeneralImageLayerProgramContext,
   program: LayerProgram,
@@ -1574,6 +1592,7 @@ export function generalImageLayerProgramReplyAllowed(
     return reply.decisions.every(decision => {
       const finding = byId.get(decision.findingId);
       if (!finding || decision.decision === 'cannot') return finding !== undefined;
+      if (doesRepairChangeExistingQuery(program, decision.operation)) return false;
       const repair: GeneralImageLayerProgramRepairReply = {
         kind: 'layer-program-repair', targetLayerId: finding.targetLayerId, ...decision.operation, summary: reply.summary,
       };

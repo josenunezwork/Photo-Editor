@@ -6,6 +6,8 @@ import {
   GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
   GENERAL_IMAGE_LAYER_RANK_HEADER,
   GENERAL_IMAGE_LAYER_RANK_FEATURE,
+  GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
+  GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE,
   generalImageLayerProgramReplyAllowed,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import {
@@ -206,6 +208,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
     GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER,
     GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
     GENERAL_IMAGE_LAYER_RANK_HEADER,
+    GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
     GENERAL_IMAGE_LAYER_SOURCES_HEADER,
     GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
   ].filter(header => response.hasHeader(header))];
@@ -1593,6 +1596,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           response.setHeader(GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_RANK_HEADER, GENERAL_IMAGE_LAYER_RANK_FEATURE);
+          response.setHeader(GENERAL_IMAGE_REPAIR_FINDINGS_HEADER, GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE);
           const runnableLayerSources = ready ? availableWorkerLayerSources(options.runner) : [];
           if (runnableLayerSources.length > 0) {
             response.setHeader(GENERAL_IMAGE_LAYER_SOURCES_HEADER, runnableLayerSources.join(','));

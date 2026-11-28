@@ -440,7 +440,8 @@ describe('layerProgramContract', () => {
     const later = { ...layer, id: 'later', where: { pick: 3 } } as const;
     const currentProgram: LayerProgram = {
       programId: 'repair', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
-      intent: [{ id: 'remove', layerId: 'paint', say: 'Remove the mark.' }], queries: [],
+      intent: [{ id: 'remove', layerId: 'paint', say: 'Remove the mark.' }],
+      queries: [{ id: 'shared', query: { kind: 'find', noun: 'Cabinet door', count: 'one' } }],
       pre: [layer, later], post: [], reframe: null, attempts: [],
     };
     const doubt: Doubt = { layerId: 'paint', primitive: 'surface', about: 'what', box: null,
@@ -472,7 +473,14 @@ describe('layerProgramContract', () => {
     expect(generalImageLayerProgramReplyAllowed(withLayer({
       ...later, source: { generative: { prompt: 'Rebuild the missing pixels.', refs: [] } },
     }), parsed, false)).toBe(false);
-    expect(parseGeneralImageLayerProgramContext({ ...context, repair: { ...context.repair, openFindings: [first, first] } })).toBeNull();
+    const requested = (openFindings: unknown) =>
+      parseGeneralImageLayerProgramContext({ ...context, repair: { ...context.repair, openFindings } });
+    expect(requested([first, first])).toBeNull();
+    expect(requested([first, { ...second, targetLayerId: 'paint' }])).toBeNull();
+    const changesSharedQuery = { ...reply, decisions: [cannot, {
+      ...fix, operation: { ...fix.operation, queries: [{ id: 'shared', query: { kind: 'find', noun: 'Label', count: 'one' } }] },
+    }] };
+    expect(generalImageLayerProgramReplyAllowed(changesSharedQuery, parsed, false)).toBe(false);
     for (const compact of [false, true]) {
       const schema = JSON.stringify(generalImageLayerProgramSchema(parsed, false, compact));
       expect(schema).toContain('"layer-program-repair-findings"');

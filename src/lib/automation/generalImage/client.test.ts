@@ -1,3 +1,4 @@
+import { GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE, GENERAL_IMAGE_REPAIR_FINDINGS_HEADER } from './layerProgramContract';
 import { PROJECT_METHOD_AUTHORING, type ProjectMethodAuthoringRequest } from './methodAuthoringProtocol';
 import { decodeImagePacket, ImagePacketCache, IMAGE_PACKET_HEADER, IMAGE_PACKET_TYPE, IMAGE_PACKET_VERSION } from './binaryTransport';
 import { GENERAL_IMAGE_CURRENT_REGION_INPUT_SCHEMA } from './currentRegionInputTypes';
@@ -93,6 +94,21 @@ describe('paired image worker transport', () => {
     expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).preservationReview)
       .toBe(revision === GENERAL_IMAGE_PRESERVATION_REVIEW_FEATURE ? true : undefined);
   });
+  it.each([GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE, 'unknown-revision', null])(
+    'negotiates repair feasibility only for the supported worker header %s', async revision => {
+      vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+      const status = {
+        version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'gemini',
+        model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+        localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true },
+        modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
+      };
+      const headers = revision === null ? undefined : { [GENERAL_IMAGE_REPAIR_FINDINGS_HEADER]: revision };
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(status), { headers })));
+      expect((await createGeneralImageWorkerClient(uri).status(new AbortController().signal)).layerRepairFindings)
+        .toBe(revision === GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE ? true : undefined);
+    },
+  );
   it('rejects malformed wire responses before returning to the controller', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"kind":"shell","command":"bad"}')));

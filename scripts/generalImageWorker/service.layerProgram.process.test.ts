@@ -12,6 +12,8 @@ import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_FEATURE,
   GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
+  GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE,
+  GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
   type GeneralImageLayerProgramPlanReply,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
@@ -1088,6 +1090,8 @@ describe('worker HTTP LayerProgram contract', () => {
     expect(statusRes.status).toBe(200);
     expect(statusRes.headers.get(GENERAL_IMAGE_LAYER_PROGRAM_HEADER)).toBe(GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
     expect(statusRes.headers.get('Access-Control-Expose-Headers')).toContain(GENERAL_IMAGE_LAYER_PROGRAM_HEADER);
+    expect(statusRes.headers.get(GENERAL_IMAGE_REPAIR_FINDINGS_HEADER)).toBe(GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE);
+    expect(statusRes.headers.get('Access-Control-Expose-Headers')).toContain(GENERAL_IMAGE_REPAIR_FINDINGS_HEADER);
 
     const turnRes = await fetch(`${baseUrl}/v1/turn`, {
       method: 'POST',

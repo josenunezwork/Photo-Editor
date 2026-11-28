@@ -1771,6 +1771,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         rankCrops: options.layerProgramHooks?.rankCrops,
         rankLayerCandidates: captured.sharePreviews && status.layerCandidateRanking ? rankLayerCandidates : undefined,
         nextRepair: options.layerProgramHooks?.nextRepair,
+        repairFindingFeasibility: status.layerRepairFindings === true,
         propose: async (lpContext, draftRaster) => {
           const groundingParts = lpContext.review?.groundingQuestions?.flatMap(question => question.candidates);
           const overlayPreview =

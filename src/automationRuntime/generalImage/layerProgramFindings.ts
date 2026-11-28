@@ -15,13 +15,17 @@ export function createFindingLedger() {
   const failedSources: Record<string, Set<string>> = Object.create(null);
   return {
     identify(verdict: Verdict, previous: readonly Doubt[], program: LayerProgram): Verdict {
+      const explicit = new Set(verdict.doubts.flatMap(doubt => doubt.findingId ? [doubt.findingId] : []));
       const used = new Set<string>();
       const doubts = verdict.doubts.map((doubt): TrackedFinding => {
         const lineage = repairLayerLineage(program, doubt.layerId);
-        const match = previous.find(old => old.findingId && !used.has(old.findingId)
+        const match = previous.find(old => old.findingId && !explicit.has(old.findingId) && !used.has(old.findingId)
           && lineage.has(old.layerId) && doubt.from === old.from && doubt.primitive === old.primitive
-          && overlaps(doubt.box, old.box));
-        const findingId = doubt.findingId ?? match?.findingId ?? `f${++nextId}`;
+          && doubt.about === old.about && overlaps(doubt.box, old.box));
+        let findingId = doubt.findingId && !used.has(doubt.findingId) ? doubt.findingId : match?.findingId;
+        if (findingId === undefined) {
+          do findingId = `f${++nextId}`; while (explicit.has(findingId) || used.has(findingId));
+        }
         used.add(findingId);
         return { ...doubt, findingId };
       });
@@ -32,11 +36,12 @@ export function createFindingLedger() {
       if (!program || !closedFamilies.length) return false;
       const lineage = repairLayerLineage(program, doubt.layerId);
       const post = program.post.some(layer => layer.id === doubt.layerId);
-      // Across layers, only the same defect in an explicitly overlapping region shares a refusal.
-      return closedFamilies.some(closed => overlaps(closed.doubt.box, doubt.box)
+      // A refusal cannot close a distinct defect or a measured finding discovered by a later review.
+      return closedFamilies.some(closed => closed.doubt.from === doubt.from
+        && closed.doubt.primitive === doubt.primitive && closed.doubt.about === doubt.about
+        && overlaps(closed.doubt.box, doubt.box)
         && ([...lineage].some(id => closed.lineage.has(id))
-          || ((!program.reframe || post === closed.post) && closed.doubt.box !== null && doubt.box !== null
-            && closed.doubt.primitive === doubt.primitive && closed.doubt.about === doubt.about)));
+          || ((!program.reframe || post === closed.post) && closed.doubt.box !== null && doubt.box !== null)));
     },
     exhaust(doubt: Doubt) {
       if (doubt.findingId) exhausted.add(doubt.findingId);
