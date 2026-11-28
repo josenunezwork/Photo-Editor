@@ -478,7 +478,9 @@ export function nextRepairWithContext(
     && (doubt.primitive === 'seam' || doubt.primitive === 'surface' || doubt.primitive === 'edit-effect');
 
   const tryTouchUpStep = (): HostStep | null => {
-    if (layer.kind !== 'patch' || !isLocalizedDoubtBox(doubt.box) || hasAppliedTouchUp(program, layer.id)) {
+    // Repair a residual already attributed to an overlay in place.
+    // Stacking a new overlay restarts the same repair ladder under a new ID.
+    if (layer.kind !== 'patch' || layer.over || !isLocalizedDoubtBox(doubt.box) || hasAppliedTouchUp(program, layer.id)) {
       return null;
     }
     const primaryTried = tried.has('host:touch-up-over');

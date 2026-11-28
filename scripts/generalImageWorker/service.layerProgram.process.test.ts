@@ -171,7 +171,7 @@ function connect(baseUrl: string) {
 }
 
 describe('worker HTTP LayerProgram contract', () => {
-  it.each(['four expansions', 'local admission', 'cannot build', 'render fails', 'Stop', 'deadline', 'delivery veto', 'worse advisory repair', 'advisory review error'] as const)(
+  it.each(['a repeated overlay finding', 'local admission', 'cannot build', 'render fails', 'Stop', 'deadline', 'delivery veto', 'worse advisory repair', 'advisory review error'] as const)(
     'delivers the checked draft when the repair ends with %s', async ending => {
       const size = { width: 64, height: 64 };
       const box = { left: 625, top: 1875, right: 1250, bottom: 3125 };
@@ -267,8 +267,8 @@ describe('worker HTTP LayerProgram contract', () => {
               note: 'The edge still needs attention.' }] };
           },
           nextRepair: (program, doubt) => {
-            if (ending === 'four expansions') {
-              const target = program.attempts.length === 8 ? program.attempts.at(-1)!.layerId : doubt.layerId;
+            if (ending === 'a repeated overlay finding') {
+              const target = doubt.layerId;
               const step = nextRepair(program, { ...doubt, layerId: target });
               if (step.kind === 'host-step' && step.action === 'touch-up-over') reviewLayerId = `${target}_over_${program.attempts.length + 1}`;
               return step;
@@ -284,7 +284,7 @@ describe('worker HTTP LayerProgram contract', () => {
           sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 800_000 });
         const snap = controller.getSnapshot();
         expect(snap.summary, JSON.stringify({ phase: snap.phase, error: snap.error, terminalReason: snap.terminalReason, modes: received.map(turn => turn.layerProgram?.mode), attempts: snap.layerProgram?.attempts })).toBe(ending === 'Stop' ? GENERAL_IMAGE_LAYER_PROGRAM_COPY.stoppedDraftRetained
-          : ending === 'deadline' ? 'The task time limit was reached; the latest draft is ready to keep.' : GENERAL_IMAGE_LAYER_PROGRAM_COPY.repairDraftRetained);
+          : ending === 'deadline' ? GENERAL_IMAGE_LAYER_PROGRAM_COPY.deadlineDraftRetained : GENERAL_IMAGE_LAYER_PROGRAM_COPY.repairDraftRetained);
         expect(snap.layerProgramVerdict).toMatchObject({ state: 'look', doubts: [{ note: 'The edge still needs attention.' }] });
         expect(snap.delivery).toMatchObject({ candidateId: snap.selectedCandidateId, gate: { pass: true } });
         if (advisory) {
@@ -292,10 +292,13 @@ describe('worker HTTP LayerProgram contract', () => {
           expect(snap.selectedCandidateId).toBe(snap.candidates[0]!.id);
           expect(snap.delivery?.candidateId).toBe(snap.candidates[0]!.id);
         }
-        if (ending === 'four expansions') {
-          const repair = received.find(turn => turn.layerProgram?.mode === 'repair')!.layerProgram!.currentProgram!;
-          expect(repair.attempts.filter(attempt => attempt.rung === 'host:adjust-matte:protect-ring')).toHaveLength(4);
-          expect(repair.pre.at(-1)?.protect).toEqual({ union: [{ pick: 2 }, { ring: { pick: 2 }, px: 12 }] });
+        if (ending === 'a repeated overlay finding') {
+          const repairs = received.filter(turn => turn.layerProgram?.mode === 'repair');
+          expect(repairs).toHaveLength(1);
+          const repair = repairs[0]!.layerProgram!.currentProgram!;
+          expect(repair.attempts.filter(attempt => attempt.rung === 'host:touch-up-over')).toHaveLength(1);
+          expect(repair.attempts.filter(attempt => attempt.rung === 'host:adjust-matte:protect-ring')).toHaveLength(2);
+          expect(repair.pre.at(-1)?.protect).toEqual({ union: [{ pick: 2 }, { ring: { pick: 2 }, px: 6 }] });
         } else if (ending === 'local admission') {
           expect(received).toHaveLength(1);
           expect(admissionError).toMatchObject({ reason: 'invalid-request', detail: 'pre[0].protect exceeds matte depth 3.' });

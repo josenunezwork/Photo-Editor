@@ -102,6 +102,7 @@ import {
 } from '@/lib/automation/generalImage/measuredVerification';
 import {
   attachConcreteFixesToVerdict,
+  compareLayerProgramVerdicts,
   shouldSkipReview,
   synthesizeVerdict,
   verdictToExternalOutcome,
@@ -1672,8 +1673,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               modelCalls += 1;
             }
             try {
+              const { outsideMatte, personProtection, outputSizeMatch, margins, tiltDegrees, layerEffects } = measured.measurements;
+              const effectEntries = Object.entries(layerEffects);
+              const measurements = [
+                ...(outsideMatte ? [`Outside the edit matte: ${outsideMatte.violatedPixels} changed pixels (max channel delta ${outsideMatte.maxDelta}/255).`] : []),
+                ...(personProtection ? [`Protected people: ${personProtection.violatedPixels} changed pixels.`] : []),
+                ...(outputSizeMatch === null ? [] : [`Requested output size ${outputSizeMatch ? 'matched' : 'unmatched'}.`]),
+                ...(margins?.observedMargins ? [`Subject margins in the review raster (left, top, right, bottom): ${Object.values(margins.observedMargins).join(', ')} px.`] : []),
+                ...(tiltDegrees === null ? [] : [`Residual vertical tilt: ${tiltDegrees.toFixed(2)} degrees.`]),
+                ...effectEntries.map(([layerId, effect]) => `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`),
+              ];
               reviewVerdict = await review(
-                Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024 }),
+                Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024, ...(activeProgram.reframe === null ? { aligned: true as const } : {}), measurements }),
                 crops,
                 activeProgram.intent,
                 questions.length ? questions : undefined,
@@ -1689,7 +1700,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 if (retained) return retained;
               }
               if (!questions.length || !(error instanceof GeneralImageModelTurnError)) throw error;
-              reviewVerdict = { state: 'partial', doubts: [] };
+              reviewVerdict = { state: 'partial', doubts: [], reviewIncomplete: true };
             }
             // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
             const reviewHalted = checkLive(program);
@@ -1729,6 +1740,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             }),
             program,
           );
+          if (reviewVerdict.reviewIncomplete) verdict = Object.freeze({ ...verdict, reviewIncomplete: true });
         }
 
         verdict = withProductReviewConcerns(verdict, measured.productFacts);
@@ -1743,7 +1755,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           };
         }
 
-        if (!measured.fastFailed && (!retainingAdvisoryDraft() || verdict.state === 'clean')) {
+        if (!measured.fastFailed && (!bestVerdict || compareLayerProgramVerdicts(verdict, bestVerdict) < 0)) {
           bestExecution = execution;
           bestProgram = activeProgram;
           bestVerdict = verdict;
@@ -1758,7 +1770,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               || activeProgram.pre.some(layer => layer.id === d.layerId)
               || activeProgram.post.some(layer => layer.id === d.layerId)))
           ?? null;
-        if (verdict.state === 'look' && repairDoubt === null && retainingAdvisoryDraft() && bestExecution !== execution) {
+        if (verdict.state === 'look' && repairDoubt === null && bestExecution !== execution) {
           const retained = retainDraft(verdict.doubts[0]?.note ?? 'The repair could not be confirmed.');
           if (retained) return retained;
         }

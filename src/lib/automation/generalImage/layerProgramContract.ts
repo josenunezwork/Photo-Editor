@@ -1717,7 +1717,11 @@ function buildAdjustNodeSchema(narrowAdjustSubset?: true): Record<string, unknow
   };
 }
 
-function buildLayerSchema(context: GeneralImageLayerProgramContext, imageServicesAllowed: boolean): Record<string, unknown> {
+function buildLayerSchema(
+  context: GeneralImageLayerProgramContext,
+  imageServicesAllowed: boolean,
+  matteSchema = MATTE_EXPR_SCHEMA,
+): Record<string, unknown> {
   return {
     anyOf: [
       {
@@ -1727,8 +1731,8 @@ function buildLayerSchema(context: GeneralImageLayerProgramContext, imageService
         properties: {
           id: { type: 'string' },
           kind: { type: 'string', enum: ['adjust'] },
-          where: MATTE_EXPR_SCHEMA,
-          protect: { anyOf: [{ type: 'null' }, MATTE_EXPR_SCHEMA] },
+          where: matteSchema,
+          protect: { anyOf: [{ type: 'null' }, matteSchema] },
           node: buildAdjustNodeSchema(context.narrowAdjustSubset),
         },
       },
@@ -1739,8 +1743,8 @@ function buildLayerSchema(context: GeneralImageLayerProgramContext, imageService
         properties: {
           id: { type: 'string' },
           kind: { type: 'string', enum: ['patch'] },
-          where: MATTE_EXPR_SCHEMA,
-          protect: { anyOf: [{ type: 'null' }, MATTE_EXPR_SCHEMA] },
+          where: matteSchema,
+          protect: { anyOf: [{ type: 'null' }, matteSchema] },
           over: { anyOf: [{ type: 'null' }, { type: 'string' }] },
           source: buildSourceSchema(context, imageServicesAllowed),
           detail: { type: 'string', enum: [...DETAIL_MODES] },
@@ -1750,7 +1754,7 @@ function buildLayerSchema(context: GeneralImageLayerProgramContext, imageService
   };
 }
 
-function buildReframeSchema(scene: LayerProgramWireScene): Record<string, unknown> {
+function buildReframeSchema(scene: LayerProgramWireScene, matteSchema = MATTE_EXPR_SCHEMA): Record<string, unknown> {
   const variants: Record<string, unknown>[] = [{ type: 'null' }];
   variants.push({
     type: 'object',
@@ -1763,7 +1767,7 @@ function buildReframeSchema(scene: LayerProgramWireScene): Record<string, unknow
       square: { type: 'boolean' },
       margin: { anyOf: [{ type: 'null' }, { type: 'number', minimum: 0, maximum: 0.49 }] },
       marginPixels: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 0, maximum: MAX_PROJECT_DIMENSION }] },
-      subject: { anyOf: [{ type: 'null' }, MATTE_EXPR_SCHEMA] },
+      subject: { anyOf: [{ type: 'null' }, matteSchema] },
       padding: { anyOf: [RGB_SCHEMA, { type: 'string', enum: ['transparent', 'auto'] }] },
       expand: {
         type: 'object',
@@ -1835,6 +1839,7 @@ const QUESTION_SCHEMA = Object.freeze({
 export function generalImageLayerProgramSchema(
   context: GeneralImageLayerProgramContext,
   imageServicesAllowed: boolean,
+  compactPrompt = false,
 ): Record<string, unknown> {
   if (context.mode === 'review' && context.review?.candidateLabels) {
     return {
@@ -1854,8 +1859,12 @@ export function generalImageLayerProgramSchema(
       },
     };
   }
-  const layerSchema = buildLayerSchema(context, imageServicesAllowed);
-  const reframeSchema = buildReframeSchema(context.scene);
+  // ACP reads JSON Schema as text. Share its repeated definitions without changing API schema dialects.
+  const shareDefinitions = compactPrompt && (context.mode === 'plan' || context.mode === 'diff' || context.mode === 'repair');
+  const matteSchema = shareDefinitions ? { $ref: '#/$defs/matte' } : MATTE_EXPR_SCHEMA;
+  const layerDefinition = buildLayerSchema(context, imageServicesAllowed, matteSchema);
+  const layerSchema = shareDefinitions ? { $ref: '#/$defs/layer' } : layerDefinition;
+  const reframeSchema = buildReframeSchema(context.scene, matteSchema);
   const proposals: Record<string, unknown>[] = [];
 
   if (context.mode === 'plan') {
@@ -1903,7 +1912,7 @@ export function generalImageLayerProgramSchema(
       required: ['kind', 'targetLayerId', 'queries', 'replacementLayers', 'reframe', 'summary'],
       properties: {
         kind: { type: 'string', enum: ['layer-program-repair'] },
-        targetLayerId: { type: 'string', enum: [context.repair?.targetLayerId ?? ''] },
+        targetLayerId: compactPrompt ? { type: 'string' } : { type: 'string', enum: [context.repair?.targetLayerId ?? ''] },
         queries: { type: 'array', maxItems: LIMIT.maxQueries, items: NAMED_QUERY_SCHEMA },
         replacementLayers: { type: 'array', maxItems: LIMIT.maxReplacementLayers, items: layerSchema },
         reframe: reframeSchema,
@@ -1957,7 +1966,7 @@ export function generalImageLayerProgramSchema(
           additionalProperties: false,
           required: ['layerId', 'primitive', 'about', 'result', 'box', 'preExisting', 'matchesControl', 'note'],
           properties: {
-            layerId: allowedIds.length > 0 ? { type: 'string', enum: [...allowedIds] } : { type: 'string' },
+            layerId: !compactPrompt && allowedIds.length > 0 ? { type: 'string', enum: [...allowedIds] } : { type: 'string' },
             primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
             about: { type: 'string', enum: ['where', 'what', 'intent'] },
             result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
@@ -2000,6 +2009,7 @@ export function generalImageLayerProgramSchema(
   }
 
   return {
+    ...(shareDefinitions ? { $defs: { matte: MATTE_EXPR_SCHEMA, layer: layerDefinition } } : {}),
     type: 'object',
     additionalProperties: false,
     required: ['proposal'],

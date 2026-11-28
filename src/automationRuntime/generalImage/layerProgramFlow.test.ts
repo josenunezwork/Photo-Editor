@@ -85,6 +85,50 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each([
+    { size: 80, margin: 8, defect: 'none' },
+    { size: 80, margin: 8, defect: 'missing bounds' },
+    { size: 80, margin: 8, defect: 'extra clause' },
+    { size: 3000, margin: 5, defect: 'large enlargement' },
+    { size: 600, margin: 30, defect: 'disconnected piece' },
+    { size: 600, margin: 30, defect: 'cast shadow' },
+    { size: 200, margin: null, defect: 'zero margins' },
+    { size: 600, margin: 30, defect: 'studio gradient' },
+    { size: 1600, height: 800, margin: null, percent: 0.1, defect: 'longest side' },
+  ])('reviews planner-produced framing with $defect', async ({ size, height = size, margin, percent = null, defect }) => {
+    const mask = makeBoxMask(200, 200, 50, 50, 150, 150);
+    let source = paintBox(makeSolidRaster(200, 200, 242, 242, 242), 50, 50, 150, 150, 40, 80, 120);
+    if (defect === 'disconnected piece') source = paintBox(source, 165, 60, 195, 80, 40, 80, 120);
+    if (defect === 'cast shadow') source = paintBox(source, 150, 110, 196, 140, 200, 200, 200);
+    if (defect === 'studio gradient') {
+      for (let x = 0; x < 200; x++) {
+        const grey = Math.round(232 + 20 * x / 199);
+        for (let y = 0; y < 200; y++) {
+          if (!mask[y * 200 + x]) source.data.fill(grey, (y * 200 + x) * 4, (y * 200 + x) * 4 + 3);
+        }
+      }
+    }
+    const dimensions = { width: 200, height: 200 };
+    const goal = defect === 'longest side' ? 'Resize to 1600 × 800 with 10% margins on each end of its longest side.'
+      : margin === null ? 'Center the product in a square.'
+        : `Center the product. Resize to ${size} × ${height} with ${margin} px margins.${defect === 'extra clause' ? ' Remove the logo.' : ''}`;
+    const review = vi.fn(async (): Promise<Verdict> => ({ state: 'clean', doubts: [] }));
+    await runLayerProgramFlow({
+      programId: 'measured-frame', sourceSha256: 'a'.repeat(64), goal, workingSource: source,
+      scene: { ...baseScene, native: dimensions, working: dimensions },
+      atlas: makeAtlas(200, 200, {}, defect === 'missing bounds' ? {} : { 1: mask }),
+      pace: 'until-accepted', sharePreviews: true, imageServicesAllowed: false,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      resolveMatte, runSource, groundQuery: okGroundQuery, review,
+      propose: async () => ({
+        kind: 'layer-program-plan', intent: [{ id: 'frame', layerId: 'reframe', say: 'Center the product.' }],
+        pre: [], post: [], queries: [], summary: 'Center the product.',
+        reframe: { kind: 'frame', width: size, height, square: size === height, margin: percent, marginPixels: margin, padding: 'auto', subject: { pick: 1 } },
+      }),
+    });
+    expect(review).toHaveBeenCalledOnce();
+  }, 15_000);
+
   it.each([true, false])('requires current subject bounds before offering an auto-padding replay (%s)', async available => {
     const openProgram: LayerProgram = {
       programId: 'checked-frame', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
@@ -1039,7 +1083,7 @@ describe('runLayerProgramFlow', () => {
     expect(paid).not.toHaveBeenCalled();
   });
 
-  it.each(['gating review', 'missing query', 'review error'] as const)('retains the complete advisory draft after repair by %s', async failure => {
+  it.each(['gating review', 'missing query', 'review error', 'incomplete review', 'fewer gating doubts'] as const)('retains the complete advisory draft after repair by %s', async failure => {
     const source = makeSolidRaster(64, 64, 245, 245, 245);
     const mark = makeBoxMask(64, 64, 46, 46, 60, 60);
     const other = makeBoxMask(64, 64, 8, 8, 30, 40);
@@ -1068,13 +1112,23 @@ describe('runLayerProgramFlow', () => {
           source: { fill: [100, 100, 100] } }],
       }),
       review: async ({ after }) => {
-        if (after.data[(50 * 64 + 50) * 4] === 210) return { state: 'look', doubts: [doubt] };
+        if (after.data[(50 * 64 + 50) * 4] === 210) {
+          const doubts = failure === 'fewer gating doubts' || failure === 'incomplete review'
+            ? [{ ...doubt, primitive: 'protected-detail' as const, gating: true, note: 'The draft erased a screw.' }, doubt]
+            : [doubt];
+          return { state: 'look', doubts };
+        }
+        if (failure === 'fewer gating doubts') return { state: 'look', doubts: [{ ...doubt, layerId: 'retry' }] };
+        if (failure === 'incomplete review') return {
+          state: 'look', reviewIncomplete: true,
+          doubts: [{ layerId: 'retry', primitive: 'intent', about: 'intent', box: null, from: 'review', gating: false, note: 'Review did not complete.' }],
+        };
         if (failure === 'review error') throw new ModelAdmissionError('Review returned an invalid receipt.', 'invalid-receipt');
         return { state: 'partial', doubts: [{ ...doubt, layerId: 'retry', gating: true, note: 'The repair left a blotch.' }] };
       },
     });
     expect(outcome).toMatchObject({ status: 'cannot-meet', repairRetained: true, verdict: { state: 'look' } });
-    if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(210);
+    if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(failure === 'fewer gating doubts' ? 100 : 210);
   });
 
   it('keeps uncalibrated non-generative review findings advisory (look) with 0 auto repairs, then runs repair when person chooses it', async () => {

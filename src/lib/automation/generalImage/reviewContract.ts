@@ -161,6 +161,7 @@ export interface BuildReviewPromptOptions {
   readonly arm?: ReviewPromptArm;
   readonly checks?: readonly Check[];
   readonly hasReference?: boolean;
+  readonly packedCropPairs?: boolean;
 }
 
 function buildReviewResponseSchema(): Readonly<Record<string, unknown>> {
@@ -213,15 +214,17 @@ export function buildReviewPromptPayload(
   options: BuildReviewPromptOptions = {},
 ): ReviewPromptPayload {
   const arm = options.arm ?? DEFAULT_REVIEW_PROMPT_ARM;
-  const maxPairs = generalImageVerificationMaxCropPairs(Boolean(options.hasReference));
+  const overviewCount = options.hasReference ? 3 : 2;
+  const maxPairs = options.packedCropPairs
+    ? GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - overviewCount
+    : generalImageVerificationMaxCropPairs(Boolean(options.hasReference));
   const filtered = arm === 'matched-pairs-only'
     ? crops.filter(crop => crop.reason !== 'control')
     : crops;
   const attached = filtered.slice(0, maxPairs);
-  const overviewCount = options.hasReference ? 3 : 2;
   const previewCount = arm === 'four-up-strip'
     ? Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + Math.min(4, attached.length))
-    : Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + attached.length * 2);
+    : Math.min(GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, overviewCount + attached.length * (options.packedCropPairs ? 1 : 2));
 
   const hasControl = attached.some(crop => crop.reason === 'control');
   const armGuidance = arm === 'matched-pairs-control'
@@ -254,6 +257,7 @@ export function buildReviewPromptPayload(
     'Set about="where" for mask/boundary/halo/spill/placement faults, "what" for ghost/texture/speckle/blur/blending faults, or "intent" for wrong target/colour/direction or missed clauses.',
     ...(intentLines.length > 0 ? ['Layer intent:', ...intentLines] : []),
     ...(checkLines.length > 0 ? ['Open checks:', ...checkLines] : []),
+    ...(overview.measurements?.length ? ['Device measurements (visual quality still requires review):', ...overview.measurements] : []),
     ...(cropLines.length > 0 ? ['Attached native crops:', ...cropLines] : []),
   ].join('\n');
 
@@ -885,6 +889,14 @@ export function synthesizeVerdict(input: Readonly<{
   return Object.freeze({ state, doubts: allDoubts });
 }
 
+export function compareLayerProgramVerdicts(a: Verdict, b: Verdict): number {
+  const gating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating).length;
+  return Number(Boolean(a.reviewIncomplete)) - Number(Boolean(b.reviewIncomplete))
+    || gating(a) - gating(b)
+    || Number(a.state === 'partial') - Number(b.state === 'partial')
+    || a.doubts.length - b.doubts.length;
+}
+
 export function withProductReviewConcerns(verdict: Verdict, facts: readonly ProductReviewFact[]): Verdict {
   // Only verdict doubts participate in delivery, repair, and reuse. Keep these notes out of that path.
   const notes = new Set(facts.filter(fact => fact.concern).map(fact => fact.note));
@@ -903,6 +915,7 @@ export function verdictToExternalOutcome(
 export type ReviewModelTransport = (payload: ReviewPromptPayload) => Promise<unknown>;
 
 export interface ReviewDraftOptions {
+  readonly packedCropPairs?: boolean;
   readonly arm?: ReviewPromptArm;
   readonly checks?: readonly Check[];
   readonly measuredDoubts?: readonly Doubt[];
@@ -931,6 +944,7 @@ export async function reviewDraft(
     arm: options.arm,
     checks: options.checks,
     hasReference: options.hasReference,
+    packedCropPairs: options.packedCropPairs,
   });
 
   const allowedLayerIds = [
@@ -941,45 +955,33 @@ export async function reviewDraft(
     ]),
   ];
 
+  const incompleteReview = (note: string): Verdict => {
+    const verdict = synthesizeVerdict({
+      measuredDoubts,
+      reviewDoubts: Object.freeze([{
+        layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
+        primitive: 'intent',
+        about: 'intent',
+        box: null,
+        from: 'review',
+        gating: false,
+        note,
+      }]),
+      cannotMeet: options.cannotMeet,
+      calibration,
+      binaryFallback: options.binaryFallback,
+    });
+    return Object.freeze({ ...verdict, reviewIncomplete: true });
+  };
+
   let rawResponse: unknown;
   try {
     rawResponse = await transport(payload);
   } catch {
-    return synthesizeVerdict({
-      measuredDoubts,
-      reviewDoubts: Object.freeze([{
-        layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
-        primitive: 'intent',
-        about: 'intent',
-        box: null,
-        from: 'review',
-        gating: false,
-        note: 'Visual review could not complete; inspect the draft before keeping.',
-      }]),
-      cannotMeet: options.cannotMeet,
-      calibration,
-      binaryFallback: options.binaryFallback,
-    });
+    return incompleteReview('Visual review could not complete. Inspect the draft before keeping.');
   }
-
   const parsed = parseReviewModelResponse(rawResponse, allowedLayerIds.length > 0 ? allowedLayerIds : undefined);
-  if (!parsed) {
-    return synthesizeVerdict({
-      measuredDoubts,
-      reviewDoubts: Object.freeze([{
-        layerId: intent[0]?.layerId ?? crops[0]?.layerId ?? REFRAME_LAYER_ID,
-        primitive: 'intent',
-        about: 'intent',
-        box: null,
-        from: 'review',
-        gating: false,
-        note: 'Visual review returned an invalid response; inspect the draft before keeping.',
-      }]),
-      cannotMeet: options.cannotMeet,
-      calibration,
-      binaryFallback: options.binaryFallback,
-    });
-  }
+  if (!parsed) return incompleteReview('Visual review returned an invalid response. Inspect the draft before keeping.');
 
   const subtracted = payload.arm === 'matched-pairs-control'
     ? subtractControlFlaws(parsed, { before: overview.before, after: overview.after, crops })

@@ -87,7 +87,10 @@ export async function planLocalGeometry(
   if (input.assets.length !== 1 || input.areaEdit || input.canonicalRegionKey || input.canonicalRegion
     || input.requireInitialPlan || input.selectedMethods?.length || input.originalReferenceSharing) return null;
   const request = readLocalFrameRequest(input.goal);
+  // The typed frame sets the same minimum on all four sides.
   if (!request) return null;
+  if ((request.margin !== null || request.marginPixels !== null)
+    && /\b(?:longest|shortest)\s+(?:side|axis|dimension)\b/iu.test(input.goal)) return null;
   const bytes = decodeGeneralImagePixels(source);
   if (!bytes || signal.aborted) return null;
   const native = input.nativeSourceSize ?? source;
@@ -123,13 +126,16 @@ export async function planLocalGeometry(
           : reframe.padding === 'transparent'
             ? { kind: 'transparent', rgb: [0, 0, 0], label: '', isWhiteStudio: false }
             : { kind: 'solid', rgb: reframe.padding, label: '', isWhiteStudio: false },
-      }, image, native, facts);
+      }, image, native, facts, { literalPixelMargins: true });
       if (!frame) throw new Error('The local frame could not be measured.');
       measured = frame.measured;
       for (let offset = 3; offset < frame.rgba.length; offset += 4) if (frame.rgba[offset] === 255) opaquePixels++;
       return { frame: frame.frame, raster: { ...frame.frame.transform.output, data: frame.rgba } };
     }, signal);
     if (!rendered?.frame || (rendered.pixels.rgbaBase64 === source.rgbaBase64 && size.width === source.width && size.height === source.height)) return null;
+    const explicitMargin = request.margin !== null || request.marginPixels !== null;
+    if (request.background === null && explicitMargin && !measured.includes('subject-fill')
+      && input.sharePreviews && input.maxModelCostMicros > 0) return null;
     return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels } };
   } catch {
     return null;

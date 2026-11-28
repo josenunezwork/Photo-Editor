@@ -63,28 +63,34 @@ function imageContentDigest(mimeType: string, data: string): string {
   return createHash('sha256').update(mimeType).update('\0').update(data).digest('hex');
 }
 
+const ACP_OUTPUT_RULES = [
+  'CRITICAL OUTPUT AND TOOL RULES:',
+  '- Do NOT call any tool, run any command, read or write any file, browse the web, search, or spawn subagents.',
+  '- Return ONLY one raw JSON object matching the required JSON Schema. No prose, no markdown fences, and no text outside the JSON object.',
+].join('\n');
+
 /**
  * Projects the shared contract into an ACP system prompt append plus ordered multimodal prompt blocks.
  * Images are passed inline as ACP base64 image blocks because `agy --input-format stream-json` rejects image blocks.
  */
 export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProjectedRequest {
-  const contract = prepareGeneralImageModelContract(request);
+  const contract = prepareGeneralImageModelContract(request, true);
   const schemaText = JSON.stringify(contract.schema);
   if (Buffer.byteLength(schemaText) > MAX_SCHEMA_BYTES) throw new GeneralImageModelTurnError('provider-refused');
-  const systemAppend = [
-    contract.instructions,
-    '',
-    'CRITICAL OUTPUT AND TOOL RULES:',
-    '- Do NOT call any tool, run any command, read or write any file, browse the web, search, or spawn subagents.',
-    '- Return ONLY one raw JSON object matching the required JSON Schema. No prose, no markdown fences, and no text outside the JSON object.',
-  ].join('\n');
+  const systemAppend = request.layerProgram ? ACP_OUTPUT_RULES : `${contract.instructions}\n\n${ACP_OUTPUT_RULES}`;
   const schemaLead = `Return ONLY one raw JSON object conforming strictly to this JSON Schema. Do not wrap it in prose and do not call any tool:\n${schemaText}`;
-  const promptBlocks: AgyPromptBlock[] = [];
+  const prefix = request.layerProgram
+    ? [...(contract.declarations ? [contract.declarations] : []), schemaLead]
+    : [];
+  const promptBlocks: AgyPromptBlock[] = prefix.map(text => Object.freeze({ type: 'text', text }));
   const previews: AgyProjectedPreview[] = [];
   let imageCount = 0;
-  let totalBytes = Buffer.byteLength(systemAppend) + Buffer.byteLength(schemaLead);
+  const extraText = request.layerProgram ? prefix : [schemaLead];
+  let totalBytes = Buffer.byteLength(systemAppend) + extraText.reduce((bytes, part) => bytes + Buffer.byteLength(part), 0);
   let pendingPreviewMetadata: string | null = null;
-  for (const part of generalImageModelInputParts(contract)) {
+  const [metadata, ...inputParts] = generalImageModelInputParts(contract);
+  const parts = metadata ? [metadata, ...(request.layerProgram ? [{ text: contract.instructions }] : []), ...inputParts] : inputParts;
+  for (const part of parts) {
     if ('text' in part) {
       totalBytes += Buffer.byteLength(part.text);
       promptBlocks.push(Object.freeze({ type: 'text', text: part.text }));
@@ -112,7 +118,7 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     }));
     pendingPreviewMetadata = null;
   }
-  promptBlocks.push(Object.freeze({ type: 'text', text: schemaLead }));
+  if (!request.layerProgram) promptBlocks.push(Object.freeze({ type: 'text', text: schemaLead }));
   if (totalBytes > MAX_INPUT_BYTES) {
     throw new GeneralImageModelTurnError('provider-refused', null, 'agy-cli:input-bound', 'request-too-large');
   }

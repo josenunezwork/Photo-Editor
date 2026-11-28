@@ -1,4 +1,4 @@
-import { GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { coverReviewChanges, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   type PartQueryResolver,
@@ -18,18 +18,20 @@ import {
   buildCandidateRankPromptPayload,
   CANDIDATE_CONTACT_SHEET_ID,
   CANDIDATE_CONTACT_SHEET_MAX_EDGE,
+  compareLayerProgramVerdicts,
   programLayerKindMap,
   reviewDraft,
   synthesizeVerdict,
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
-import { deriveProgramChecks } from '@/lib/automation/generalImage/measuredVerification';
+import { deriveProgramChecks, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
 import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layerProgramRepair';
 import type {
   CandidateRankerFn,
   LayerProgram,
   LayerRenderCache,
   PartAtlas,
+  Raster,
   ReviewDraftFn,
   Rgb,
   Verdict,
@@ -90,6 +92,7 @@ import {
   measureGeneralImageCandidate,
 } from '@/lib/automation/generalImage/pixels';
 import {
+  downsampleRgba8StraightAlpha,
   imageServiceSupportsApprovedReferences,
 } from '@/lib/automation/generalImage/approvedReferences';
 import {
@@ -148,11 +151,26 @@ export interface GeneralImageProgramSession {
   steerEpoch: number;
   pendingSteerDirection: string | null;
   groundedDraftLayerIds?: ReadonlySet<string>;
-  advisoryDraftId?: string;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
-  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; groundedLayerIds: ReadonlySet<string> }>;
+  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; groundedLayerIds: ReadonlySet<string> }>;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
+}
+
+/** Review is advisory to Keep, but a finished review outranks a pending one when retaining a draft. */
+export function orderLayerProgramDrafts(
+  session: GeneralImageProgramSession, candidates: readonly GeneralImageCandidate[], revision: number,
+): GeneralImageCandidate[] {
+  const reviewedVerdict = (candidate: GeneralImageCandidate) => {
+    const draft = session.drafts?.get(candidate.pixels);
+    return candidate.reviewRevision === revision && draft?.reviewed ? draft.verdict : null;
+  };
+  return [...candidates].sort((a, b) => {
+    const first = reviewedVerdict(a), second = reviewedVerdict(b);
+    if (first && second) return compareLayerProgramVerdicts(first, second);
+    if (first || second) return first ? -1 : 1;
+    return candidates.indexOf(b) - candidates.indexOf(a);
+  });
 }
 
 export function restoreLayerProgramDraft(session: GeneralImageProgramSession, candidate: GeneralImageCandidate): Partial<GeneralImageTaskView> {
@@ -286,6 +304,22 @@ function measureSceneRoleMetrics(
     if (whole !== null) luma['full-frame'] = whole;
   }
   return Object.freeze({ partLuminanceByRole: Object.freeze(luma), backdropRgb });
+}
+
+function pairedReviewPreview(before: Raster, after: Raster, id: string, maxEdge: number): GeneralImagePreview {
+  const scale = Math.min(1, maxEdge / Math.max(before.width * 2, before.height));
+  const width = Math.max(1, Math.round(before.width * scale));
+  const height = Math.max(1, Math.round(before.height * scale));
+  const rowBytes = width * 4;
+  const left = scale === 1 ? before.data : downsampleRgba8StraightAlpha(before.data, before.width, before.height, width, height);
+  const right = scale === 1 ? after.data : downsampleRgba8StraightAlpha(after.data, after.width, after.height, width, height);
+  const data = new Uint8Array(2 * rowBytes * height);
+  for (let y = 0; y < height; y += 1) {
+    const offset = y * rowBytes;
+    data.set(left.subarray(offset, offset + rowBytes), offset * 2);
+    data.set(right.subarray(offset, offset + rowBytes), offset * 2 + rowBytes);
+  }
+  return renderGeneralImagePreviewFromBytes(width * 2, height, data, id, 'candidate', maxEdge);
 }
 
 function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
@@ -742,7 +776,6 @@ export function createGeneralImageProgramTask<RequestToken>(
       reframe === activeSession.localFrame?.program.reframe ? activeSession.localFrame.frame : undefined;
     const flowEpoch = activeSession.steerEpoch;
     const steerDirection = activeSession.pendingSteerDirection;
-    if (steerDirection !== null) delete activeSession.advisoryDraftId;
     activeSession.pendingSteerDirection = null;
     const forcedRepairDoubt = activeSession.pendingForcedRepairDoubt ?? null;
     activeSession.pendingForcedRepairDoubt = null;
@@ -1047,15 +1080,11 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent, groundingQuestions, unconfirmed) => {
+      const paired = overview.aligned
+        && overview.before.width === overview.after.width && overview.before.height === overview.after.height
+        && crops.every(({ before, after }) => before.width === after.width && before.height === after.height);
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
       const checks = activeSession.program ? deriveProgramChecks(activeSession.program) : [];
-      const allowedLayerIds = [
-        ...new Set([
-          ...intent.map(item => item.layerId),
-          ...crops.map(crop => crop.layerId),
-          ...checks.map(check => check.layerId),
-        ]),
-      ];
       const groundingPreviews: GeneralImagePreview[] = [];
       const targetInstructions: string[] = [];
       if (captured.sharePreviews) {
@@ -1078,8 +1107,15 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (overlay) groundingPreviews.push(overlay);
         }
       }
-      const cropLimit = Math.floor((GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - 2 - groundingPreviews.length) / 2);
-      const attachedCrops = crops.slice(0, cropLimit);
+      const availableSlots = GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - 2 - groundingPreviews.length - Number(Boolean(reference));
+      const attachedCrops = paired
+        ? coverReviewChanges(overview.before, overview.after, crops, availableSlots, intent[0]?.layerId ?? REFRAME_LAYER_ID)
+        : crops.slice(0, Math.floor(availableSlots / 2));
+      const allowedLayerIds = [...new Set([
+        ...intent.map(item => item.layerId),
+        ...attachedCrops.map(crop => crop.layerId),
+        ...checks.map(check => check.layerId),
+      ])];
       let groundingPicks: Verdict['groundingPicks'];
       let caughtAdmissionError: ModelAdmissionError | null = null;
       const result = await reviewDraft(
@@ -1094,32 +1130,34 @@ export function createGeneralImageProgramTask<RequestToken>(
               renderGeneralImagePreviewFromBytes(overview.before.width, overview.before.height, overview.before.data, 'overview-before', 'source', edge),
               renderGeneralImagePreviewFromBytes(overview.after.width, overview.after.height, overview.after.data, 'overview-after', 'candidate', edge),
             );
-            for (const pair of attachedCrops.slice(0, payload.crops.length)) {
-              reviewPreviews.push(
-                renderGeneralImagePreviewFromBytes(
-                  pair.before.width,
-                  pair.before.height,
-                  pair.before.data,
-                  `${pair.id}-before`,
-                  'source',
-                  Math.max(pair.before.width, pair.before.height),
-                ),
-                renderGeneralImagePreviewFromBytes(
-                  pair.after.width,
-                  pair.after.height,
-                  pair.after.data,
-                  `${pair.id}-after`,
-                  'candidate',
-                  Math.max(pair.after.width, pair.after.height),
-                ),
-              );
+            const pairs = attachedCrops.slice(0, payload.crops.length);
+            if (paired) {
+              const overviewBytes = reviewPreviews.reduce((bytes, preview) => bytes + preview.dataUrl.length, 0);
+              let cropEdge = GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE;
+              let previews = pairs.map(pair => pairedReviewPreview(pair.before, pair.after, pair.id, cropEdge));
+              // Preserve every region when high-entropy crops would exceed the transport envelope.
+              while (cropEdge > 128 && overviewBytes + previews.reduce((bytes, preview) => bytes + preview.dataUrl.length, 0) > 11 * 1024 * 1024) {
+                cropEdge = Math.floor(cropEdge * 0.75);
+                previews = pairs.map(pair => pairedReviewPreview(pair.before, pair.after, pair.id, cropEdge));
+              }
+              reviewPreviews.push(...previews);
+            } else {
+              for (const pair of pairs) {
+                reviewPreviews.push(
+                  renderGeneralImagePreviewFromBytes(pair.before.width, pair.before.height, pair.before.data, `${pair.id}-before`, 'source', Math.max(pair.before.width, pair.before.height)),
+                  renderGeneralImagePreviewFromBytes(pair.after.width, pair.after.height, pair.after.data, `${pair.id}-after`, 'candidate', Math.max(pair.after.width, pair.after.height)),
+                );
+              }
             }
           }
           try {
+            const evidenceInstructions = paired
+              ? `${payload.instructions}\nEach named crop shows the original on the left and the draft on the right. Locate findings on overview-after and report boxes only in that full draft’s 0..10000 grid. Use the listed full-photo crop box to place a crop defect, or return null if you cannot locate it.`
+              : payload.instructions;
             const reply = await proposeReview({
               instructions: targetInstructions.length > 0
-                ? `${payload.instructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a failed finding with primitive="intent" and about="intent" if the draft edits the wrong part. Treat the outlines as annotations.`
-                : payload.instructions,
+                ? `${evidenceInstructions} The numbered contours show unconfirmed edit targets per layer in ${targetInstructions.join('. ')}. Compare each contour with the requested part and report a failed finding with primitive="intent" and about="intent" if the draft edits the wrong part. Treat the outlines as annotations.`
+                : evidenceInstructions,
               allowedLayerIds: [...new Set([...allowedLayerIds, ...(groundingQuestions ?? []).map(question => question.layerId)])],
               ...(groundingQuestions ? { groundingQuestions } : {}),
             }, reviewPreviews);
@@ -1140,6 +1178,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           checks,
           layerKinds,
           hasReference: Boolean(reference),
+          packedCropPairs: paired,
         },
       );
       if (caughtAdmissionError) throw caughtAdmissionError;
@@ -1313,8 +1352,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const previous = ports.view().candidates;
       const newest = previous.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1));
-      const priorDeliverable = previous.find(entry => entry.id === activeSession.advisoryDraftId)
-        ?? [...previous].reverse().find(entry => drafts.has(entry.pixels)
+      const priorDeliverable = orderLayerProgramDrafts(activeSession, previous, revision).find(entry => drafts.has(entry.pixels)
         && ports.deliveryGateDisposition(entry, ports.settledGate(entry)) === 'pass');
       if (priorDeliverable && !newest.includes(priorDeliverable)) newest.splice(0, 1, priorDeliverable);
       const nextCandidates = [...newest, candidate];
@@ -1533,9 +1571,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     const deliverRetainedDraft = async (reason: GeneralImageTaskTerminalReason, excludedId?: string, cause?: GeneralImageModelRefusalCause | null): Promise<boolean> => {
-      const candidates = [...ports.view().candidates].reverse();
-      const preferred = candidates.find(candidate => candidate.id === activeSession.advisoryDraftId);
-      const ordered = preferred ? [preferred, ...candidates.filter(candidate => candidate !== preferred)] : candidates;
+      const ordered = orderLayerProgramDrafts(activeSession, ports.view().candidates, revision);
       for (const candidate of ordered) {
         if (candidate.id === excludedId || !drafts.has(candidate.pixels) || generalImageDeliveryStaticIneligibility(candidate)) continue;
         const gate = await ports.gateOf(candidate);
@@ -1767,10 +1803,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (!current()) return;
           const candidate = execution && stagedCandidates.get(execution);
           const draftMetadata = candidate && drafts.get(candidate.pixels);
-          if (draftMetadata) draftMetadata.verdict = verdict;
-          if (candidate && !activeSession.advisoryDraftId && verdict.state === 'look'
-            && verdict.doubts.some(doubt => doubt.from === 'review' && !doubt.gating && doubt.repairable)) {
-            activeSession.advisoryDraftId = candidate.id;
+          if (draftMetadata && (!draftMetadata.reviewed || !verdict.reviewIncomplete)) {
+            draftMetadata.verdict = verdict;
+            if (!verdict.reviewIncomplete) draftMetadata.reviewed = true;
           }
           if (candidate && candidate === latestCandidate) {
             if (verdict.state === 'clean' && verdict.doubts.length === 0 && !verdict.productConcerns?.length) {
@@ -1945,7 +1980,6 @@ export function createGeneralImageProgramTask<RequestToken>(
     ports.lifecycle.running = false;
     ports.endDeadline();
     const isClean = flowOutcome.verdict.state === 'clean';
-    if (isClean) delete activeSession.advisoryDraftId;
     const headline = isClean
       ? (flowOutcome.verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
       : (flowOutcome.verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
