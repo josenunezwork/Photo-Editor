@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { markDetectorPrompts } from './markSegmentGrounding';
+import { joinDetectedStrokes, markDetectorPrompts } from './markSegmentGrounding';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, type SceneModelTools } from './sceneModel';
 
@@ -62,9 +62,17 @@ describe('mark segmentation grounding', () => {
     expect(result.status).toBe('resolved');
     if (result.status !== 'resolved') return;
     expect(result.parts[0]?.provenance).toBe('tier1-sam');
-    expect(result.parts[0]?.mask.resolveWorkingMask()).toEqual(target);
+    expect(result.parts[0]?.markCore).toEqual(target);
+    expect(result.parts[0]?.mask.resolveWorkingMask()[10 * width + 14]).toBe(0);
     expect(segmentText.mock.calls).toEqual([['watermark', expect.any(AbortSignal)]]);
     expect(segmentTextNear).not.toHaveBeenCalled();
+  });
+
+  it('retains a stroke the detector touches without joining a disconnected second mark', () => {
+    const detected = rectangle(88, 87, 6, 26);
+    const other = rectangle(125, 105, 6, 6);
+    const measured = target.map((value, i) => Math.max(value, other[i]!));
+    expect(joinDetectedStrokes(detected, measured, width, height)).toEqual(target);
   });
 
   it('ranks box alternatives after rejecting seed spill and foreground disagreement', async () => {

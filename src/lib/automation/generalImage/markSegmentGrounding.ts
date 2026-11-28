@@ -1,3 +1,5 @@
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+
 const OVERLAY_NOUN = /\b(?:texts?|lettering|promos?|words?|letters?|watermarks?|overlays?|captions?)\b/i;
 const OBJECT_MARK_NOUN = /\b(?:badges?|stickers?|logos?|emblems?|labels?|tags?|stamps?|marks?|blemish(?:es)?|decals?|smudges?|engravings?|specks?|numbers?|digits?|seals?)\b/i;
 const OBJECT_NUMBER = /\b(?:doors?|lockers?|panels?|panes?|drawers?|cabinets?|grilles?|vents?|handles?|locks?|hinges?|frames?|compartments?|slots?|mailboxes?|bins?|shelves)\s+number\s+\d+\b/i;
@@ -46,4 +48,17 @@ export function overlapsMarkEvidence(alpha: Uint8Array, evidence: Uint8Array): b
     if (evidence[i]! >= 128) intersection++;
   }
   return intersection >= 4 && intersection >= area * 0.2;
+}
+
+
+/** Retain stroke components that the detector touches so a second red mark stays outside the edit. */
+export function joinDetectedStrokes(
+  detected: Uint8Array, measured: Uint8Array, width: number, height: number,
+): Uint8Array {
+  const { labels, components } = labelComponents(measured, width, height);
+  const joined = new Uint8Array(components.length + 1);
+  for (let i = 0; i < detected.length; i++) {
+    if (detected[i]! >= 128 && labels[i]!) joined[labels[i]!] = 1;
+  }
+  return detected.map((value, i) => joined[labels[i]!] ? Math.max(value, measured[i]!) : value);
 }

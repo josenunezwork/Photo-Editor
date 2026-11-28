@@ -7,7 +7,7 @@ import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
-import { isMarkOrOverlayNoun, isOverlayNoun, markDetectorPrompts, overlapsMarkEvidence } from './markSegmentGrounding';
+import { isMarkOrOverlayNoun, isOverlayNoun, joinDetectedStrokes, markDetectorPrompts, overlapsMarkEvidence } from './markSegmentGrounding';
 import { limitWriteAlpha } from './matteWriteScope';
 import { sameFrameSize } from './framing';
 import type {
@@ -1773,11 +1773,20 @@ class SceneModelImpl implements SceneModel {
     stroke?: ReturnType<SceneModelImpl['findMarkStroke']>,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
-    const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => this.makePartFromWorkingAlpha({
-      ...options,
-      writeScope: options.writeScope ?? writeScope,
-      markCore: options.markCore,
-    });
+    const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => {
+      const scope = options.writeScope ?? writeScope;
+      if (options.name === id && !options.alreadyGrown && options.markCore && nearBox
+        && options.provenance === 'tier1-sam' && options.scoreKind === 'detector-confidence' && isOverlayNoun(query.noun)) {
+        const { width, height } = this.workingSize;
+        const permission = scope?.('working', { x: 0, y: 0, width, height });
+        const core = stroke ? joinDetectedStrokes(options.markCore, stroke.core, width, height) : options.markCore;
+        const footprint = overlayStrokeFootprint(this.source.data, width, height, null, core, permission);
+        if (footprint) return this.makePartFromWorkingAlpha({
+          ...options, writeScope: scope, alpha: footprint.alpha, markCore: footprint.core, alreadyGrown: true,
+        });
+      }
+      return this.makePartFromWorkingAlpha({ ...options, writeScope: scope });
+    };
     const bind = (parts: readonly ScenePart[]): PartGroundingResult => {
       const colour = attributes.colour;
       if (colour && this.measurePartColour(parts[0]!, colour, attributes.brightness) === 'contradicts') {
