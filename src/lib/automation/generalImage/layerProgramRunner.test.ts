@@ -2,6 +2,7 @@ import { downsampleWholePhotoRgba } from './wholePhotoScale';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from './detailTransfer';
+import { parseLayerProgram } from './layerProgramContract';
 import {
   applyLayerReframe,
   createLayerProgramRenderer,
@@ -810,4 +811,36 @@ describe('native detail on a grounded removal footprint', () => {
     const clean = (400 * width + 436) * 4;
     expect(Math.abs(output[clean]! - output[clean + 4]!)).toBeGreaterThan(20);
   });
+});
+
+it('passes only admitted removal alpha to a generative source and skips an empty scope', async () => {
+  const source = makePhoto(48, 32);
+  const mark = { x: 10, y: 8, width: 24, height: 16 };
+  const program = parseLayerProgram({
+    programId: 'generative-removal', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    intent: [{ id: 'intent', say: 'Remove the watermark.', layerId: 'remove' }],
+    queries: [], post: [], reframe: null, attempts: [],
+    pre: [{ id: 'remove', kind: 'patch', where: { part: 'mark' },
+      source: { generative: { prompt: 'Remove the watermark.', refs: [] } }, detail: 'preserve-hf' }],
+  });
+  expect(program?.pre[0]).toMatchObject({ detail: 'preserve-hf' });
+  const retained = async (left: number) => {
+    const atlas: PartAtlas = {
+      ...makeTestAtlas(source, { mark }),
+      getWriteScope: () => (_grid, roi) =>
+        Uint8Array.from({ length: roi.width * roi.height }, (_, i) => roi.x + i % roi.width >= left ? 255 : 0),
+    };
+    const producer = vi.fn<RunSourceFn>(async (_source, crop, alpha) => {
+      expect(alpha.some(Boolean)).toBe(true);
+      expect(alpha.every((value, i) => !value || crop.roi.x + i % crop.roi.width >= left)).toBe(true);
+      return { ...crop, data: Uint8Array.from(crop.data, (value, i) => i % 4 === 3 ? value : 64) };
+    });
+    await executeLayerProgram({
+      atlas, program: program!, cache: createLayerRenderCache(), target: 'preview', workingSource: source,
+      resolveMatte: adaptResolveMatteForRunner(), runSource: producer,
+    });
+    return producer.mock.calls.length;
+  };
+  expect(await retained(22)).toBe(1);
+  expect(await retained(48)).toBe(0);
 });
