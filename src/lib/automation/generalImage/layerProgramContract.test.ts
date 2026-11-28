@@ -461,7 +461,8 @@ describe('layerProgramContract', () => {
     expect(parseGeneralImageProposalForRole(reply, 'planner')).toEqual(reply);
     expect(generalImageLayerProgramReplyAllowed(reply, parsed, false)).toBe(true);
     for (const decisions of [[cannot], [cannot, cannot], [cannot, { ...fix, findingId: 'unknown' }]]) {
-      expect(generalImageLayerProgramReplyAllowed({ ...reply, decisions }, parsed, false)).toBe(false);
+      const invalid = { ...reply, decisions };
+      expect(generalImageLayerProgramReplyAllowed(invalid, parsed, false)).toBe(false);
     }
     const withLayer = (replacement: unknown) => ({
       ...reply, decisions: [cannot, { ...fix, operation: { ...fix.operation, replacementLayers: [replacement] } }],
