@@ -801,6 +801,10 @@ class SceneModelImpl implements SceneModel {
     };
   }
 
+  private groundedCore(part: ScenePart): Uint8Array | undefined {
+    return part.markCore ?? (!part.mask.alreadyGrown && part.provenance !== 'derived' ? part.mask.resolveWorkingMask() : undefined);
+  }
+
   private mergeMarkCores(parts: readonly Pick<ScenePart, 'markCore'>[], mask: Uint8Array): Uint8Array | undefined {
     const cores = parts.flatMap(part => part.markCore ? [part.markCore] : []);
     if (cores.length === 0) return undefined;
@@ -1151,7 +1155,8 @@ class SceneModelImpl implements SceneModel {
           confidence: Math.min(...inputs.map(p => p.confidence)),
           scoreKind: 'derived',
           markCore: query.operation === 'invert' ? undefined
-            : this.mergeMarkCores(query.operation === 'subtract' ? inputs.slice(0, 1) : inputs, derived),
+            : this.mergeMarkCores((query.operation === 'subtract' ? inputs.slice(0, 1) : inputs)
+              .map(input => ({ markCore: this.groundedCore(input) })), derived),
           writeScope: query.operation === 'invert' ? undefined : matteWriteScope(query.operation === 'union' || query.operation === 'intersect'
             ? (query.operation === 'union'
               ? { union: query.sourceParts.map(part => ({ part })) }
@@ -1585,7 +1590,7 @@ class SceneModelImpl implements SceneModel {
         const alpha = part.mask.resolveWorkingMask();
         const alias = `${id}:scope:${part.name}`;
         sourceAliases.set(alias, part.name);
-        add(alias, alpha, part);
+        add(alias, alpha, { ...part, markCore: this.groundedCore(part) });
       }
     }
 
@@ -2004,7 +2009,7 @@ class SceneModelImpl implements SceneModel {
       const bound = makePart({
         name: id,
         kind: picked[0]!.part.kind,
-        markCore: this.mergeMarkCores(picked.map(entry => entry.part), union),
+        markCore: this.mergeMarkCores(picked.map(entry => ({ markCore: this.groundedCore(entry.part) })), union),
         writeScope: this.combineWriteScopes(writeScope, matteWriteScope(
           { union: picked.map(entry => ({ part: entry.part.name })) }, this.toPartAtlas(),
         )),
@@ -2065,10 +2070,12 @@ class SceneModelImpl implements SceneModel {
       getWriteScope: (ref: PartRef) => this.resolvePartByRef(ref)?.writeScope,
       getMarkCore: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {
         const part = this.resolvePartByRef(ref);
-        if (!part?.markCore || part.unreliable) return null;
+        if (!part || part.unreliable) return null;
+        const grounded = this.groundedCore(part);
+        if (!grounded) return null;
         const size = grid === 'working' ? workingSize : nativeSize;
         const crop = roi ?? { x: 0, y: 0, ...size };
-        const core = projectWriteScope(part.markCore, workingSize, size, crop);
+        const core = projectWriteScope(grounded, workingSize, size, crop);
         return part.writeScope ? limitWriteAlpha(core, part.writeScope(grid, crop)) : core;
       },
       isReliable: (ref: PartRef): boolean => {

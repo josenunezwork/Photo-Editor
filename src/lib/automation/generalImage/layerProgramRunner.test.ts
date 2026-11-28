@@ -851,3 +851,31 @@ it('passes only admitted removal alpha to a generative source and skips an empty
   expect(await retained(22)).toBe(1);
   expect(await retained(48)).toBe(0);
 });
+
+it('clips the editable adjustment mask again on the native grid', async () => {
+  const source = makePhoto(48, 32);
+  const native = makePhoto(96, 64);
+  const mark = { x: 8, y: 8, width: 24, height: 16 };
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(source, { mark }),
+    nativeSize: native,
+    getWriteScope: () => (grid, roi) => Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
+      roi.x + i % roi.width >= (grid === 'working' ? 12 : 25) ? 255 : 0),
+  };
+  const program = parseLayerProgram({
+    programId: 'adjustment-scope', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    intent: [{ id: 'intent', say: 'Brighten the mark.', layerId: 'tone' }],
+    queries: [], post: [], reframe: null, attempts: [],
+    pre: [{ id: 'tone', kind: 'adjust', where: { part: 'mark' }, node: { type: 'exposure', params: { exposure: 1 } } }],
+  })!;
+  const execution = await executeLayerProgram({
+    atlas, program, cache: createLayerRenderCache(), target: 'preview', workingSource: source,
+    resolveMatte: adaptResolveMatteForRunner(), runSource,
+  });
+  const steps = buildLayerProgramOperationRaster(execution).programSteps!;
+  const publication = renderLayerProgramPublication(native, steps);
+  const [layer] = publication.layers;
+  expect(layer?.kind).toBe('adjust');
+  if (layer?.kind !== 'adjust') throw new Error('Missing editable adjustment');
+  expect(layer.adjustment.mask?.slice(32 * native.width + 23, 32 * native.width + 26)).toEqual(Uint8Array.of(0, 0, 255));
+});

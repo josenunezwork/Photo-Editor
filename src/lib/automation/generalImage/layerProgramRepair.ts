@@ -813,19 +813,18 @@ export function spliceLayerProgramRepair(
       return primaryId && primaryId !== targetLayerId && layer.over === targetLayerId
         ? [Object.freeze({ ...layer, over: primaryId })] : [layer];
     };
-    const intent = primaryId && primaryId !== targetLayerId ? Object.freeze(program.intent.map(item =>
-      item.layerId === targetLayerId ? Object.freeze({ ...item, layerId: primaryId }) : item,
-    )) : program.intent;
+    const updated = Object.freeze([...prior.slice(0, index), ...replacementLayers, ...prior.slice(index + 1).flatMap(rebind)]);
+    const post = section === 'post' ? updated : Object.freeze(program.post.flatMap(rebind));
+    const intent = primaryId === targetLayerId ? program.intent : Object.freeze(program.intent.flatMap(item => {
+      if (removedParents.has(item.layerId)) return [];
+      return [primaryId && item.layerId === targetLayerId ? Object.freeze({ ...item, layerId: primaryId }) : item];
+    }));
     return Object.freeze({
       ...program,
       intent,
       queries: Object.freeze([...mergedQueries.values()]),
-      pre: section === 'pre'
-        ? Object.freeze([...prior.slice(0, index), ...replacementLayers, ...prior.slice(index + 1).flatMap(rebind)])
-        : program.pre,
-      post: section === 'post'
-        ? Object.freeze([...prior.slice(0, index), ...replacementLayers, ...prior.slice(index + 1).flatMap(rebind)])
-        : Object.freeze(program.post.flatMap(rebind)),
+      pre: section === 'pre' ? updated : program.pre,
+      post,
       reframe: newReframe ?? program.reframe,
       attempts: Object.freeze([...program.attempts, Object.freeze({
         ...attempt,
