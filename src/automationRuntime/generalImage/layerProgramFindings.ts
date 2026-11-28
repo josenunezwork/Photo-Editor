@@ -32,6 +32,15 @@ export function createFindingLedger() {
     exhaust(doubt: Doubt) {
       if (doubt.findingId) exhausted.add(doubt.findingId);
     },
+    exhaustRelatedSynthesisFindings(target: Doubt, doubts: readonly Doubt[], program: LayerProgram) {
+      if (target.primitive !== 'intent' && target.primitive !== 'edit-effect' && target.primitive !== 'surface') return;
+      if (target.about === 'where') return;
+      const rootLineage = repairLayerLineage(program, target.layerId);
+      for (const other of doubts) {
+        if (other.from !== 'review' || other.gating || !other.findingId || !overlaps(target.box, other.box)) continue;
+        if ([...repairLayerLineage(program, other.layerId)].some(id => rootLineage.has(id))) exhausted.add(other.findingId);
+      }
+    },
     recordRung(doubt: Doubt, rung: string) {
       if (!doubt.findingId) return;
       const rungs = tried.get(doubt.findingId) ?? new Set<string>();

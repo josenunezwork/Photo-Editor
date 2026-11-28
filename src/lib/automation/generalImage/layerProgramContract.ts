@@ -1883,9 +1883,9 @@ const CANNOT_MEET_SCHEMA = Object.freeze({
   properties: {
     kind: { type: 'string', enum: ['layer-program-cannot-meet'] },
     layerId: { anyOf: [{ type: 'null' }, { type: 'string' }] },
-    reason: { type: 'string' },
+    reason: { type: 'string', maxLength: LIMIT.maxReasonChars },
     deliverBestDraft: { type: 'boolean' },
-    summary: { type: 'string' },
+    summary: { type: 'string', maxLength: LIMIT.maxSummaryChars },
   },
 });
 

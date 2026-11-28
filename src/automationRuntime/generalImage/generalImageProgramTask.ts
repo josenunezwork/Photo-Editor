@@ -1122,9 +1122,23 @@ export function createGeneralImageProgramTask<RequestToken>(
         const useOverview = padded.width * padded.height > after.width * after.height * 0.25
           || delta.affected.some(finding => !finding.box);
         const reviewPreviews: GeneralImagePreview[] = [];
+        const targetInstructions: string[] = [];
         const draftCrop = cropReviewRaster(after, padded);
         const edge = GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE;
         if (captured.sharePreviews) {
+          if (unconfirmed) {
+            const overlays = [
+              renderReviewGroundingOverlay(overview.before, unconfirmed.targets, 'source'),
+              unconfirmed.reframedSource
+                ? renderReviewGroundingOverlay(unconfirmed.reframedSource, unconfirmed.targets, 'reframed')
+                : null,
+            ];
+            for (const overlay of overlays) {
+              if (!overlay) continue;
+              reviewPreviews.push(overlay.preview);
+              targetInstructions.push(`${overlay.preview.assetId} (${overlay.labels})`);
+            }
+          }
           if (useOverview) {
             for (const [id, raster] of [['previous-draft', delta.previous], ['repaired-draft', after]] as const) {
               reviewPreviews.push(renderGeneralImagePreviewFromBytes(raster.width, raster.height, raster.data, id, 'candidate', 512));
@@ -1145,6 +1159,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           'Return exactly one resolution per listed findingId. Use resolved only when the original defect is visibly gone, persists when it remains or evidence is inconclusive, and worsened when it became worse.',
           'Use findings only for distinct new defects caused by the repair. Each new finding needs a tight non-null box in the full draft grid entirely inside changedBox. Do not repeat old findings or list passes.',
           'Use only allowedLayerIds. Use the original photo, where shown, to distinguish new defects from existing scene detail.',
+          ...(targetInstructions.length ? [`These numbered contours are unconfirmed edit targets: ${targetInstructions.join('. ')}. Verify the touched targets against the request. Wrong targets are intent defects. The contours are annotations.`] : []),
         ].join(' ');
         try {
           const reply = await proposeReview({ instructions, allowedLayerIds, deltaReview: { openFindings, changedBox } }, reviewPreviews);
@@ -1994,7 +2009,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     if (flowOutcome.status === 'cannot-meet') {
-      if (!flowOutcome.execution && (flowOutcome.repairRetained || forcedRepairDoubt)
+      if ((flowOutcome.repairRetained || forcedRepairDoubt)
         && (await deliverRetainedDraft('planner-complete') || !current())) return;
       activeSession.program = flowOutcome.program;
       const primaryDoubtNote = flowOutcome.verdict.doubts[0]?.note;

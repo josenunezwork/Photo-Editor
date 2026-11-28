@@ -107,6 +107,35 @@ describe('modelContract LayerProgram integration', () => {
     expect(second.promptBlocks[1]).not.toEqual(first.promptBlocks[1]);
   });
 
+  it('projects a focused review with bounded finding IDs and rejects invented resolutions', () => {
+    const box = { left: 1000, top: 2000, right: 4000, bottom: 6000 };
+    const req = makeRequest({
+      mode: 'review', scene, refusedRungs: [],
+      review: {
+        instructions: 'Check only the repaired edge.', allowedLayerIds: ['patch'],
+        deltaReview: {
+          changedBox: box,
+          openFindings: [{ findingId: 'f1', layerId: 'patch', primitive: 'seam', about: 'where', box, note: 'Halo.' }],
+        },
+      },
+    }, {
+      role: 'critic', routing: { route: 'critic', reason: 'critic' },
+      requirements: [{ id: 'req-1', text: 'Remove the corner badge.' }],
+      remainingExperiments: 0,
+    });
+    const parsed = parseGeneralImageModelRequest(req)!;
+    expect(parsed).not.toBeNull();
+    const projected = projectAgyRequest(parsed);
+    expect(projected.stableMetadata).toContain('"findingId":"f1"');
+    expect(projected.schemaText).toContain('"resolutions"');
+    expect(Buffer.byteLength(projected.schemaText)).toBeLessThan(8_000);
+    const answer = (findingId: string) => ({ proposal: {
+      kind: 'layer-program-review', findings: [], summary: 'Repaired.', resolutions: [{ findingId, status: 'resolved' }],
+    } });
+    expect(() => validateGeneralImageModelProposal(answer('f1'), parsed)).not.toThrow();
+    expect(() => validateGeneralImageModelProposal(answer('f2'), parsed)).toThrow();
+  });
+
   it('isolates photo-specific planner guidance from the fixed ACP declarations', () => {
     const a = projectAgyRequest(makeRequest({ mode: 'plan', scene, refusedRungs: [] }));
     const b = projectAgyRequest(makeRequest({

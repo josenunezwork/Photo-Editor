@@ -263,7 +263,8 @@ function chooseTouchUpSource(
         }),
       });
     }
-    return Object.freeze({ fill: 'match-ring' as const });
+    // A flat fill cannot recolor a fringe while preserving the shading underneath.
+    return null;
   }
   if (!fallback && !tried.has('source:inpaint:donor')) {
     return Object.freeze({ inpaint: 'donor' as const });
@@ -271,7 +272,9 @@ function chooseTouchUpSource(
   if (!tried.has('source:inpaint:lama') && (!('inpaint' in src) || src.inpaint !== 'lama')) {
     return Object.freeze({ inpaint: 'lama' as const });
   }
-  return tried.has('source:fill') ? null : Object.freeze({ fill: 'match-ring' as const });
+  // A flat fill cannot reconstruct protected hardware or surface texture.
+  return tried.has('source:fill') || layer.protect || doubt.primitive === 'protected-detail' || doubt.primitive === 'surface'
+    ? null : Object.freeze({ fill: 'match-ring' as const });
 }
 
 function nextDeterministicSource(

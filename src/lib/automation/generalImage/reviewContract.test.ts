@@ -14,7 +14,7 @@ import {
   generalImageVerificationMaxCropPairs,
   rankCrops,
 } from './criticCoverageKernel';
-import type { Raster, ResolvedMatte, ReviewOverview } from './layerProgramTypes';
+import type { DeltaReviewRequest, Raster, ResolvedMatte, ReviewOverview, TrackedFinding, Verdict } from './layerProgramTypes';
 import {
   ARCHIVED_TWO_FAMILY_PRIMITIVE_CALIBRATION,
   CALIBRATED_PRIMITIVE_CALIBRATION,
@@ -24,6 +24,11 @@ import {
   buildCandidateRankPromptPayload,
   buildReviewPromptPayload,
   createReviewer,
+  changedPixelBoundingBox,
+  compareLayerProgramVerdicts,
+  isRepairRegionNoOp,
+  measureFindingRegionDelta,
+  mergeDeltaReviewVerdict,
   isPrimitiveGatingForKind,
   parseCandidateRankResponse,
   parseReviewModelResponse,
@@ -592,5 +597,56 @@ describe('LayerProgram changed-region coverage', () => {
         expect(crop.after.data[offset]).toBe(grey);
       }
     }
+  });
+});
+
+describe('reviewing a repaired region', () => {
+  it.each([
+    [400, 400, 0, 0, true],
+    [400, 400, 90, 3, true],
+    [400, 400, 33, 12, true],
+    [50, 120, 71, 68, false],
+    [60, 80, 27, 25, false],
+  ])('measures a %d × %d region with %d changed pixels at delta %d', (width, height, pixels, value, noOp) => {
+    const before = { width, height, data: new Uint8Array(width * height * 4) };
+    const after = { ...before, data: before.data.slice() };
+    for (let index = 0; index < pixels; index += 1) after.data[index * 4] = value;
+    const delta = measureFindingRegionDelta(before, after, { left: 0, top: 0, right: 10_000, bottom: 10_000 })!;
+    expect(delta.maxDelta).toBe(value);
+    expect(delta.changedPixelsGt3).toBe(value > 3 ? pixels : 0);
+    expect(isRepairRegionNoOp(delta)).toBe(noOp);
+    expect(changedPixelBoundingBox(before, after, 3)).toEqual(value > 3
+      ? { x: 0, y: 0, width: Math.min(width, pixels), height: Math.ceil(pixels / width) } : null);
+  });
+
+  const finding: TrackedFinding = {
+    findingId: 'f1', layerId: 'patch', from: 'review', primitive: 'seam', about: 'where',
+    box: { left: 2000, top: 2000, right: 3000, bottom: 3000 }, gating: false, repairable: true, note: 'Edge halo.',
+  };
+  const verdict = (...doubts: readonly TrackedFinding[]): Verdict => ({ state: 'look', doubts });
+
+  it('prefers the resolved core goal and retains protection and gating priority', () => {
+    const seam = verdict(finding);
+    expect(compareLayerProgramVerdicts(seam, verdict({ ...finding, primitive: 'intent' }))).toBeLessThan(0);
+    expect(compareLayerProgramVerdicts(seam, verdict({ ...finding, primitive: 'protected-detail' }))).toBeLessThan(0);
+    expect(compareLayerProgramVerdicts(verdict({ ...finding, gating: true }), seam)).toBeGreaterThan(0);
+    expect(compareLayerProgramVerdicts(verdict({ ...finding, findingId: 'f2' }), seam, { resolvedTargetFinding: 'f1' })).toBeLessThan(0);
+  });
+
+  it('keeps persisted findings and control-subtracts new defects, and fails closed on a missing ID', () => {
+    const raster = texturedRaster(64, 64);
+    const second = { ...finding, findingId: 'f2' };
+    const delta: DeltaReviewRequest = {
+      affected: [finding, second], targeted: finding, previous: raster, changedBox: finding.box!,
+    };
+    const resolutions = [{ findingId: 'f1', status: 'resolved' }, { findingId: 'f2', status: 'worsened' }] as const;
+    const flaw = {
+      ...finding, result: 'fail', box: finding.box, preExisting: true, matchesControl: false,
+    } as const;
+    const overview: ReviewOverview = { before: raster, after: raster, maxEdge: 1024, aligned: true };
+    expect(mergeDeltaReviewVerdict(delta, resolutions, [flaw], overview, {}, CALIBRATED_PRIMITIVE_CALIBRATION))
+      .toMatchObject({ state: 'look', doubts: [second], worsenedFindingIds: ['f2'] });
+    expect(mergeDeltaReviewVerdict(delta, resolutions.slice(0, 1), [], overview, {}, CALIBRATED_PRIMITIVE_CALIBRATION))
+      .toMatchObject({ reviewIncomplete: true, doubts: [finding, second] });
   });
 });

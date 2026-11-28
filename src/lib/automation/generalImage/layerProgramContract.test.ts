@@ -382,6 +382,56 @@ describe('layerProgramContract', () => {
     expect(badReview && generalImageLayerProgramReplyAllowed(badReview, reviewCtx, false)).toBe(false);
   });
 
+  it('requires one resolution for every named finding and bounds new delta defects to the changed area', () => {
+    const changedBox = { left: 1000, top: 2000, right: 4000, bottom: 6000 };
+    const context: GeneralImageLayerProgramContext = {
+      mode: 'review', scene: baseScene, refusedRungs: [],
+      review: {
+        instructions: 'Check the repair.', allowedLayerIds: ['patch'],
+        deltaReview: {
+          changedBox,
+          openFindings: [{ findingId: 'f1', layerId: 'patch', primitive: 'seam', about: 'where', box: changedBox, note: 'Halo.' }],
+        },
+      },
+    };
+    const parsed = parseGeneralImageLayerProgramContext(context)!;
+    expect(parsed).toEqual(context);
+    const reply = {
+      kind: 'layer-program-review', summary: 'Fixed.', findings: [],
+      resolutions: [{ findingId: 'f1', status: 'resolved' }],
+    };
+    expect(generalImageLayerProgramReplyAllowed(reply, parsed, false)).toBe(true);
+    expect(generalImageLayerProgramReplyAllowed({ ...reply, resolutions: [{ findingId: 'f2', status: 'resolved' }] }, parsed, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed({ ...reply, findings: [{
+      layerId: 'patch', primitive: 'seam', about: 'where', result: 'fail', note: 'New halo.',
+      box: { ...changedBox, left: 0 }, preExisting: false, matchesControl: false,
+    }] }, parsed, false)).toBe(false);
+    expect(parseGeneralImageLayerProgramReply({ ...reply, resolutions: [{ ...reply.resolutions[0], extra: true }] })).toBeNull();
+    expect(JSON.stringify(generalImageLayerProgramSchema(parsed, false))).toContain('"resolutions"');
+  });
+
+  it('refuses an identical patch on a tracked finding and admits a distinct grounded matte', () => {
+    const layer = { id: 'patch', kind: 'patch', source: { inpaint: 'lama' }, where: { pick: 1 }, detail: 'none' } as const;
+    const currentProgram: LayerProgram = {
+      programId: 'repair', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
+      intent: [{ id: 'remove', layerId: 'patch', say: 'Remove the mark.' }], queries: [],
+      pre: [layer], post: [], reframe: null, attempts: [],
+    };
+    const context: GeneralImageLayerProgramContext = {
+      mode: 'repair', scene: baseScene, refusedRungs: [], currentProgram,
+      repair: {
+        targetLayerId: 'patch', openFindingId: 'f1', failedSources: ['source:inpaint:lama'],
+        triedRungs: [], frozenLayerIds: [], replayLayerIds: [],
+        doubt: { layerId: 'patch', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true, note: 'Disrupted texture.' },
+      },
+    };
+    const parsed = parseGeneralImageLayerProgramContext(context)!;
+    expect(parsed.repair?.failedSources).toEqual(['source:inpaint:lama']);
+    const reply = { kind: 'layer-program-repair', targetLayerId: 'patch', replacementLayers: [layer], reframe: null, queries: [], summary: 'Repair.' };
+    expect(generalImageLayerProgramReplyAllowed(reply, parsed, false)).toBe(false);
+    expect(generalImageLayerProgramReplyAllowed({ ...reply, replacementLayers: [{ ...layer, where: { pick: 3 } }] }, parsed, false)).toBe(true);
+  });
+
   it('parses startingProgram on mode=plan, admits layer-program-diff against it, and stays under the 48 KiB schema cap', () => {
     const startingProgram = {
       programId: 'lp-mem-1',

@@ -297,8 +297,13 @@ describe('worker HTTP LayerProgram contract', () => {
           expect(repairs).toHaveLength(1);
           const repair = repairs[0]!.layerProgram!.currentProgram!;
           expect(repair.attempts.filter(attempt => attempt.rung === 'host:touch-up-over')).toHaveLength(1);
-          expect(repair.attempts.filter(attempt => attempt.rung === 'host:adjust-matte:protect-ring')).toHaveLength(2);
-          expect(repair.pre.at(-1)?.protect).toEqual({ union: [{ pick: 2 }, { ring: { pick: 2 }, px: 6 }] });
+          expect(repair.attempts.filter(attempt => attempt.rung === 'host:adjust-matte:protect-ring')).toHaveLength(1);
+          expect(repair.attempts.find(attempt => attempt.rung === 'host:adjust-matte:protect-ring')?.outcome).toBe('superseded');
+          expect(repairs[0]!.layerProgram!.repair?.targetLayerId).toBe(layerId);
+          expect(repair.pre.at(-1)?.protect).toEqual({ pick: 2 });
+        } else if (ending === 'worse advisory repair') {
+          expect(received.filter(turn => turn.layerProgram?.mode === 'repair')).toHaveLength(1);
+          expect(snap.layerProgram?.attempts.some(attempt => attempt.outcome === 'superseded')).toBe(true);
         } else if (ending === 'local admission') {
           expect(received).toHaveLength(1);
           expect(admissionError).toMatchObject({ reason: 'invalid-request', detail: 'pre[0].protect exceeds matte depth 3.' });
@@ -952,6 +957,9 @@ describe('worker HTTP LayerProgram contract', () => {
           layerId: 'paint', primitive: 'surface', about: 'what', result: 'fail', box: null,
           preExisting: false, matchesControl: false, note: 'The generated texture has a visible artefact.',
         }] : [], summary: 'Reviewed.',
+        ...(context.review?.deltaReview ? {
+          resolutions: context.review.deltaReview.openFindings.map(finding => ({ findingId: finding.findingId, status: 'resolved' as const })),
+        } : {}),
       });
     }, {
       imageEdit,

@@ -66,6 +66,26 @@ describe('layerProgramRepair', () => {
     expect(repaired.intent).toContainEqual(expect.objectContaining({ layerId: 'sharpen' }));
   });
 
+  it('routes tonal seams away from mark strokes and skips failed inpainting sources', () => {
+    const layer = baseProgram.pre[0]!;
+    const doubt: Doubt = {
+      layerId: layer.id, primitive: 'seam', about: 'what', from: 'review', gating: true,
+      box: { left: 7800, top: 8200, right: 9200, bottom: 9400 }, note: 'A visible seam remains.',
+    };
+    const composite: LayerProgram = { ...baseProgram, pre: [{
+      id: layer.id, kind: 'patch', where: layer.where, source: { op: 'ground-composite', params: {} }, detail: 'none',
+    }] };
+    expect(nextRepairWithContext(composite, doubt, { imageServicesAllowed: false }))
+      .not.toMatchObject({ kind: 'host-step', action: 'touch-up-over' });
+    expect(nextRepairWithContext(baseProgram, doubt, {
+      failedSourcesByLayer: { [layer.id]: new Set(['source:inpaint:donor', 'source:inpaint:lama']) },
+    })).toMatchObject({ kind: 'model-prompt', mode: 'repair-layer' });
+    expect(nextRepairWithContext(baseProgram, { ...doubt, primitive: 'protected-detail', about: 'where' }, {
+      imageServicesAllowed: false, unavailableSources: new Set(['source:inpaint:donor', 'source:inpaint:lama']),
+      activeDoubtsForLayer: [{ ...doubt, primitive: 'surface', box: null }],
+    })).not.toMatchObject({ rung: 'host:adjust-matte:protect-ring' });
+  });
+
   it('walks the monotonic host-first ladder for a patch doubt and terminates in cannot-meet with zero repeats', () => {
     const doubt: Doubt = {
       layerId: 'l-sticker',
@@ -236,7 +256,7 @@ describe('layerProgramRepair', () => {
     }
   });
 
-  it('prefers localized touch-up-over before any redo on recolor/composite near-misses and attaches concrete look fixes', () => {
+  it('prefers a localized recolor touch-up and escalates instead of applying a flat fill', () => {
     const recolorProg: LayerProgram = {
       programId: 'prog-recolor-touchup',
       sourceSha256: 'b'.repeat(64),
@@ -284,7 +304,6 @@ describe('layerProgramRepair', () => {
     expect(fix.label.length).toBeGreaterThan(4);
     expect(fix.box).toEqual(localBevelDoubt.box);
 
-    // If the first touch-up Source is refused, a fallback local touch-up runs before redoing the whole base layer.
     const afterRefusedTouchUp = recordLayerProgramAttempt(recolorProg, {
       attemptId: 'att-ref',
       layerId: 'l-rec',
@@ -292,13 +311,7 @@ describe('layerProgramRepair', () => {
       sourceKind: 'source:op:recolor-surface',
       outcome: 'refused',
     });
-    const fallbackStep = nextRepair(afterRefusedTouchUp, localBevelDoubt);
-    expect(fallbackStep.kind).toBe('host-step');
-    if (fallbackStep.kind === 'host-step') {
-      expect(fallbackStep.action).toBe('touch-up-over');
-      expect(fallbackStep.rung).toBe('host:touch-up-over:fallback');
-      expect((fallbackStep.patch as { source?: unknown }).source).toEqual({ fill: 'match-ring' });
-    }
+    expect(nextRepair(afterRefusedTouchUp, localBevelDoubt)).toMatchObject({ kind: 'model-prompt', mode: 'repair-layer' });
   });
 
   it('escalates to ranked competition alternatives at $0, skips no-op reframe-snap on upscale, and maps every gating doubt to a concrete rung naming unmet criteria', () => {

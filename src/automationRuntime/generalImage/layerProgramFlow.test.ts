@@ -371,6 +371,82 @@ describe('runLayerProgramFlow', () => {
     }));
   });
 
+  it('skips review and staging when a repair only changes pixels outside the finding', async () => {
+    const source = makeSolidRaster(96, 96, 220, 220, 220);
+    const atlas = makeAtlas(96, 96, {}, { 2: makeBoxMask(96, 96, 61, 61, 78, 78) });
+    const program: LayerProgram = {
+      programId: 'off-target-repair', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+      intent: [{ id: 'patch', layerId: 'patch', say: 'Fill the patch without a visible edge.' }],
+      pre: [{ id: 'patch', kind: 'patch', where: { pick: 2 }, source: { fill: [180, 180, 180] }, detail: 'none' }],
+      post: [], reframe: null,
+    };
+    const finding: Doubt = {
+      layerId: 'patch', primitive: 'seam', about: 'where', box: { left: 1000, top: 1000, right: 2200, bottom: 2200 },
+      from: 'review', gating: true, note: 'The visible edge needs blending.',
+    };
+    const review = vi.fn(async (): Promise<Verdict> => ({ state: 'look', doubts: [finding] }));
+    const arrived = vi.fn();
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256,
+      existingProgram: program, workingSource: source, scene: baseScene, atlas, pace: 'until-complete',
+      sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal, groundQuery: okGroundQuery, runSource, review, propose: async () => null,
+      onDraftArrived: arrived,
+      nextRepair: (current, doubt) => current.attempts.length === 0
+        ? { kind: 'host-step', layerId: 'patch', action: 'retry-source',
+            patch: { source: { fill: [110, 110, 110] } }, rung: 'host:test:off-target' }
+        : { kind: 'cannot-meet', layerId: 'patch', reason: 'No distinct local repair.', doubt },
+    });
+    expect(review).toHaveBeenCalledOnce();
+    expect(arrived).toHaveBeenCalledOnce();
+    expect(outcome).toMatchObject({
+      status: 'cannot-meet', deliverBestDraft: true,
+      program: { attempts: expect.arrayContaining([expect.objectContaining({ outcome: 'superseded' })]) },
+    });
+    if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(70 * 96 + 70) * 4]).toBe(180);
+  });
+
+  it('reuses an earlier raster review after a better intermediate draft and keeps the better draft', async () => {
+    const source = makeSolidRaster(64, 64, 220, 220, 220);
+    const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 40, 40, 54, 54) });
+    const first = { id: 'patch', kind: 'patch', where: { pick: 2 }, source: { fill: [180, 180, 180] }, detail: 'none' } as const;
+    const program: LayerProgram = {
+      programId: 'review-history', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+      intent: [{ id: 'patch', layerId: 'patch', say: 'Match the patch with the surrounding tone.' }],
+      pre: [first], post: [], reframe: null,
+    };
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(
+      async ({ after }, _crops, _intent, _grounding, _targets, delta) => {
+        const isFirst = after.data[(48 * 64 + 48) * 4] === 180;
+        if (!isFirst) expect(delta?.affected.map(finding => finding.findingId)).toEqual(['f1']);
+        return { state: 'look', doubts: [{
+          layerId: 'patch', primitive: isFirst ? 'intent' : 'seam', about: 'what',
+          box: { left: 6250, top: 6250, right: 8500, bottom: 8500 }, from: 'review',
+          gating: true, repairable: true, note: isFirst ? 'The patch is too dark.' : 'The edge has a faint transition.',
+        }] };
+      },
+    );
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256,
+      existingProgram: program, workingSource: source, scene: baseScene, atlas, pace: 'until-complete',
+      sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal, groundQuery: okGroundQuery, runSource, review, propose: async () => null,
+      nextRepair: (current, doubt) => current.attempts.length < 2
+        ? { kind: 'host-step', layerId: 'patch', action: 'retry-source',
+            patch: { source: { fill: current.attempts.length ? first.source.fill : [205, 205, 205] } },
+            rung: `host:test:${current.attempts.length}` }
+        : { kind: 'cannot-meet', layerId: 'patch', reason: 'No distinct local repair.', doubt },
+    });
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(outcome).toMatchObject({
+      status: 'cannot-meet', deliverBestDraft: true, verdict: { doubts: [{ primitive: 'seam' }] },
+    });
+    if (outcome.status === 'cannot-meet') {
+      expect(outcome.execution?.raster.data[(48 * 64 + 48) * 4]).toBe(205);
+      expect(outcome.program?.attempts).toContainEqual(expect.objectContaining({ rung: 'host:test:1', outcome: 'superseded' }));
+    }
+  });
+
   it('keeps a checked draft if a later repair Source is refused and cannot be replaced', async () => {
     const source = paintBox(makeSolidRaster(64, 64, 210, 210, 210), 40, 40, 54, 54, 230, 20, 25);
     const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 40, 40, 54, 54) });
