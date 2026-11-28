@@ -279,6 +279,7 @@ export interface LayerProgramReviewContext {
   readonly instructions: string;
   readonly allowedLayerIds: readonly string[];
   readonly candidateLabels?: readonly CandidateLabel[];
+  readonly candidateRejections?: true;
   readonly deltaReview?: DeltaReviewContext;
   readonly groundingQuestions?: readonly ReviewGroundingQuestion[];
 }
@@ -1089,7 +1090,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
   if (v.review !== undefined) {
     const rv = readExactDataRecord(v.review, {
       required: ['instructions', 'allowedLayerIds'],
-      optional: ['candidateLabels', 'groundingQuestions', 'deltaReview'],
+      optional: ['candidateLabels', 'candidateRejections', 'groundingQuestions', 'deltaReview'],
     });
     const rawIds = rv ? readDenseDataArray(rv.allowedLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers + 2) : null;
     if (!rv || !nonEmptyText(rv.instructions, LIMIT.maxReviewInstructionChars) || !rawIds || !rawIds.every(safeId)) return null;
@@ -1098,6 +1099,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
       mode !== 'review' || rawIds.length !== 1 || !labels || labels.length < 2
       || new Set(labels).size !== labels.length || !labels.every(label => CANDIDATE_LABELS.includes(label as CandidateLabel))
     )) return null;
+    if (rv.candidateRejections !== undefined && (!labels || rv.candidateRejections !== true)) return null;
     let groundingQuestions: readonly ReviewGroundingQuestion[] | undefined;
     if (rv.groundingQuestions !== undefined) {
       const raw = readDenseDataArray(rv.groundingQuestions, LIMIT.maxGroundingQuestions);
@@ -1145,6 +1147,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
       instructions: rv.instructions,
       allowedLayerIds: Object.freeze([...rawIds]),
       ...(labels ? { candidateLabels: Object.freeze(labels as CandidateLabel[]) } : {}),
+      ...(rv.candidateRejections ? { candidateRejections: true as const } : {}),
       ...(groundingQuestions ? { groundingQuestions } : {}),
       ...(deltaReview ? { deltaReview } : {}),
     });
@@ -1580,6 +1583,7 @@ export function generalImageLayerProgramReplyAllowed(
   const candidateLabels = context.review?.candidateLabels;
   if (candidateLabels) {
     return context.mode === 'review' && reply.kind === 'layer-program-rank'
+      && (context.review?.candidateRejections || reply.decision.rejected === undefined)
       && parseCandidateRankResponse(reply.decision, candidateLabels) !== null;
   }
 
@@ -1638,8 +1642,8 @@ export function generalImageLayerProgramReplyAllowed(
         || reply.resolutions.length !== delta.openFindings.length
         || !reply.resolutions.every(resolution => delta.openFindings.some(finding => finding.findingId === resolution.findingId))
         || reply.findings.some(finding => finding.result === 'pass' || !finding.box
-          || finding.box.left < changedBox.left || finding.box.right > changedBox.right
-          || finding.box.top < changedBox.top || finding.box.bottom > changedBox.bottom)) return false;
+          || finding.box.right < changedBox.left || finding.box.left > changedBox.right
+          || finding.box.bottom < changedBox.top || finding.box.top > changedBox.bottom)) return false;
     } else if (reply.resolutions !== undefined) return false;
     if (reply.groundingPicks !== undefined) {
       const questions = context.review.groundingQuestions;
@@ -2101,7 +2105,7 @@ export function generalImageLayerProgramSchema(
           required: ['kind', 'decision'],
           properties: {
             kind: { type: 'string', enum: ['layer-program-rank'] },
-            decision: candidateRankResponseSchema(context.review.candidateLabels),
+            decision: candidateRankResponseSchema(context.review.candidateLabels, context.review.candidateRejections),
           },
         },
       },

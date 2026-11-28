@@ -403,10 +403,14 @@ describe('layerProgramContract', () => {
     expect(generalImageLayerProgramReplyAllowed(reply, parsed, false)).toBe(true);
     const unknownResolution = { ...reply, resolutions: [{ findingId: 'f2', status: 'resolved' }] };
     expect(generalImageLayerProgramReplyAllowed(unknownResolution, parsed, false)).toBe(false);
-    const outsideDefect = { ...reply, findings: [{
+    const boundaryDefect = { ...reply, findings: [{
       layerId: 'patch', primitive: 'seam', about: 'where', result: 'fail', note: 'New halo.',
-      box: { ...changedBox, left: 0 }, preExisting: false, matchesControl: false,
+      box: { ...changedBox, left: changedBox.left - 1 }, preExisting: false, matchesControl: false,
     }] };
+    expect(generalImageLayerProgramReplyAllowed(boundaryDefect, parsed, false)).toBe(true);
+    const outsideDefect = { ...boundaryDefect, findings: boundaryDefect.findings.map(finding => ({
+      ...finding, box: { ...changedBox, left: 0, right: 900 },
+    })) };
     expect(generalImageLayerProgramReplyAllowed(outsideDefect, parsed, false)).toBe(false);
     expect(parseGeneralImageLayerProgramReply({ ...reply, resolutions: [{ ...reply.resolutions[0], extra: true }] })).toBeNull();
     expect(JSON.stringify(generalImageLayerProgramSchema(parsed, false))).toContain('"resolutions"');

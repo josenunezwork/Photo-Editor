@@ -402,8 +402,7 @@ function pixelDelta(before: Raster['data'], after: Raster['data'], offset: numbe
 }
 
 export function isRepairRegionNoOp(delta: NonNullable<ReturnType<typeof measureFindingRegionDelta>>): boolean {
-  return delta.changedPixelsGt3 === 0
-    || (delta.area >= 16_000 && delta.changedPixelsGt3 < 64 && delta.changedPixelsGt3 / delta.area < 0.002);
+  return delta.maxDelta === 0;
 }
 
 export function changedPixelBoundingBox(before: Raster, after: Raster, threshold: number): PixelRect | null {
@@ -422,13 +421,59 @@ export function changedPixelBoundingBox(before: Raster, after: Raster, threshold
   return right > left ? { x: left, y: top, width: right - left, height: bottom - top } : null;
 }
 
+/** Maps all repair changes to 1:1 review pairs and keeps collateral changes separate from the repair. */
+export function repairReviewCrops(request: DeltaReviewRequest, after: Raster, maxEdge: number): readonly PixelRect[] {
+  const { width, height } = after;
+  const padding = 8;
+  const tileWidth = Math.floor(maxEdge / 2) - 2 * padding;
+  const tileHeight = maxEdge - 2 * padding;
+  const expected = request.expectedBox && normRectToPixelRect(request.expectedBox, width, height);
+  const crops: PixelRect[] = [];
+  const addCrop = (rect: PixelRect) => {
+    const x = Math.max(0, rect.x - padding), y = Math.max(0, rect.y - padding);
+    const right = Math.min(width, rect.x + rect.width + padding);
+    const bottom = Math.min(height, rect.y + rect.height + padding);
+    if (crops.some(prior => x >= prior.x && y >= prior.y
+      && right <= prior.x + prior.width && bottom <= prior.y + prior.height)) return;
+    crops.push({ x, y, width: right - x, height: bottom - y });
+  };
+  for (const box of [request.expectedBox, ...request.affected.map(finding => finding.box)]) {
+    if (!box) continue;
+    const rect = normRectToPixelRect(box, width, height);
+    for (let y = rect.y; y < rect.y + rect.height; y += tileHeight) {
+      for (let x = rect.x; x < rect.x + rect.width; x += tileWidth) {
+        addCrop({ x, y, width: Math.min(tileWidth, rect.x + rect.width - x), height: Math.min(tileHeight, rect.y + rect.height - y) });
+      }
+    }
+  }
+  for (let y = 0; y < height; y += tileHeight) {
+    for (let x = 0; x < width; x += tileWidth) {
+      const right = Math.min(width, x + tileWidth), bottom = Math.min(height, y + tileHeight);
+      let minX = right, minY = bottom, maxX = -1, maxY = -1;
+      for (let py = y; py < bottom; py += 1) {
+        const expectedRow = expected && py >= expected.y && py < expected.y + expected.height;
+        for (let px = x; px < right; px += 1) {
+          if (expectedRow && px >= expected.x && px < expected.x + expected.width) continue;
+          if (!pixelDelta(request.previous.data, after.data, (py * width + px) * 4)) continue;
+          minX = Math.min(minX, px);
+          minY = Math.min(minY, py);
+          maxX = Math.max(maxX, px);
+          maxY = py;
+        }
+      }
+      if (maxX >= minX) addCrop({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 });
+    }
+  }
+  return crops;
+}
+
 /**
  * Drops pre-existing photo flaws from reviewer findings (D5 control subtraction).
  * Never drops `'edit-effect'` or `'intent'` failures because an unchanged region is a valid missed-edit defect.
  */
 export function subtractControlFlaws(
   findings: readonly ReviewModelFinding[],
-  input: Readonly<{ before?: Raster; after?: Raster; crops: readonly CropPair[] }>,
+  input: Readonly<{ before?: Raster; after?: Raster; crops: readonly CropPair[]; exactChange?: boolean }>,
 ): ControlSubtractionResult {
   const controlCrops = input.crops.filter(crop => crop.reason === 'control');
   const kept: ReviewModelFinding[] = [];
@@ -457,7 +502,7 @@ export function subtractControlFlaws(
         // An unchanged edge can become a visible seam when the adjacent pixel changes.
         const seam = finding.primitive === 'seam';
         const maxDelta = measureFindingRegionDelta(input.before, input.after, finding.box, seam ? 1 : 0)?.maxDelta ?? null;
-        if (maxDelta !== null && maxDelta <= (seam ? 0 : CONTROL_UNCHANGED_MAX_DELTA)) {
+        if (maxDelta !== null && maxDelta <= (seam || input.exactChange ? 0 : CONTROL_UNCHANGED_MAX_DELTA)) {
           dropped.push(Object.freeze({ finding, reason: 'unchanged-box' as const }));
           continue;
         }
@@ -904,10 +949,10 @@ export function mergeDeltaReviewVerdict(
   }
   const persisted = request.affected.filter(doubt => status.get(doubt.findingId) !== 'resolved');
   const { kept } = subtractControlFlaws(regressions, {
-    before: overview.aligned ? overview.before : undefined, after: overview.after, crops: [],
+    before: request.previous, after: overview.after, crops: [], exactChange: true,
   });
   return {
-    ...synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [...persisted, ...reviewFindingsToDoubts(kept, layerKinds, calibration)] }),
+    ...synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [...persisted, ...reviewFindingsToDoubts(kept, layerKinds, calibration)], calibration }),
     worsenedFindingIds: resolutions.filter(entry => entry.status === 'worsened').map(entry => entry.findingId),
   };
 }
@@ -946,18 +991,18 @@ export function compareLayerProgramVerdicts(a: Verdict, b: Verdict, options?: { 
   const resolvedWithoutRegression = (next: Verdict, prior: Verdict): boolean => Boolean(target
     && prior.doubts.some(doubt => doubt.findingId === target)
     && !next.doubts.some(doubt => doubt.findingId === target)
-    && !next.doubts.some(doubt => (doubt.gating || doubt.primitive === 'protected-detail')
+    && !next.doubts.some(doubt => ((doubt.gating && doubt.primitive !== 'seam') || doubt.primitive === 'protected-detail')
       && !prior.doubts.some(old => old.findingId === doubt.findingId && old.gating === doubt.gating)));
 
   const gating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating).length;
   return Number(Boolean(a.reviewIncomplete)) - Number(Boolean(b.reviewIncomplete))
     || gating(a) - gating(b)
     || Number(a.state === 'partial') - Number(b.state === 'partial')
-    || a.doubts.length - b.doubts.length
-    || a.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
-      - b.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
     || a.doubts.filter(d => d.primitive === 'protected-detail').length
       - b.doubts.filter(d => d.primitive === 'protected-detail').length
+    || a.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
+      - b.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
+    || a.doubts.length - b.doubts.length
     || Number(resolvedWithoutRegression(b, a)) - Number(resolvedWithoutRegression(a, b));
 }
 
@@ -1332,12 +1377,12 @@ export interface CandidateRankPromptPayload {
 
 export const CANDIDATE_CONTACT_SHEET_ID = 'layer-candidate-contact-sheet';
 
-export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
+export function candidateRankResponseSchema(labels: readonly CandidateLabel[], candidateRejections = false) {
   const normCoord = { type: 'integer', minimum: 0, maximum: NORM_RECT_GRID };
   return Object.freeze({
     type: 'object',
     additionalProperties: false,
-    required: ['winner', 'ranking', 'reason', 'defectBox'],
+    required: ['winner', 'ranking', 'reason', 'defectBox', ...(candidateRejections ? ['rejected'] : [])],
     properties: {
       winner: { type: 'string', enum: [...labels] },
       ranking: {
@@ -1346,6 +1391,9 @@ export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
         maxItems: labels.length,
         items: { type: 'string', enum: [...labels] },
       },
+      ...(candidateRejections ? {
+        rejected: { type: 'array', maxItems: labels.length - 1, items: { type: 'string', enum: [...labels] } },
+      } : {}),
       reason: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
       defectBox: {
         anyOf: [
@@ -1367,7 +1415,7 @@ function productFactLines(facts: readonly ProductReviewFact[]): string[] {
 }
 
 /** Builds the single-call reviewer payload and strict JSON schema to rank 2–4 candidates on one contact sheet. */
-export function buildCandidateRankPromptPayload(input: CandidateRankInput): CandidateRankPromptPayload {
+export function buildCandidateRankPromptPayload(input: CandidateRankInput, candidateRejections = false): CandidateRankPromptPayload {
   const candidates = comparableProductFacts(input.candidates);
   const candidateLines = candidates.flatMap(c => [
     `- ${c.label} (${c.sourceKind}, measured=${c.measuredScore.toFixed(3)}): ${c.summary}`,
@@ -1382,6 +1430,9 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput): Cand
     ...(candidates.some(candidate => candidate.productFacts?.length) ? [PRODUCT_REVIEW_COPY.ranker] : []),
     ...candidateLines,
     'Return winner (best tile letter), ranking (best to worst), a short reason, and defectBox (0..10000) if even the winner still has a localized flaw.',
+    ...(candidateRejections ? [
+      'List losing tiles in rejected only if they plainly erase or corrupt required detail or introduce major texture damage. Leave rejected empty when candidates merely differ in quality.',
+    ] : []),
   ].join('\n');
 
   return Object.freeze({
@@ -1391,7 +1442,7 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput): Cand
     cropNormRect: input.cropNormRect,
     candidates: Object.freeze([...candidates]),
     previewCount: 1 as const,
-    schema: candidateRankResponseSchema(candidates.map(candidate => candidate.label)),
+    schema: candidateRankResponseSchema(candidates.map(candidate => candidate.label), candidateRejections),
   });
 }
 

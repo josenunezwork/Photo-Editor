@@ -21,20 +21,22 @@ import {
   compareLayerProgramVerdicts,
   programLayerKindMap,
   mergeDeltaReviewVerdict,
+  repairReviewCrops,
+  type ReviewModelFinding,
   reviewDraft,
   synthesizeVerdict,
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
-import { deriveProgramChecks, normRectToPixelRect, pixelRectToNormRect, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
+import { deriveProgramChecks, pixelRectToNormRect, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
 import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layerProgramRepair';
 import type {
   CandidateRankerFn,
+  FindingResolution,
   LayerProgram,
   LayerRenderCache,
   PartAtlas,
   Raster,
   PixelRect,
-  NormRect,
   ReviewDraftFn,
   Rgb,
   Verdict,
@@ -50,6 +52,7 @@ import {
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
 import { adaptResolveMatteForRunner, createSceneModelQueryResolver, measureLayerProgramExecution, runLayerProgramFlow } from './layerProgramFlow';
+import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { GENERAL_IMAGE_OPERATION_PREVIEW_EDGE } from '@/lib/automation/generalImage/operationRegistry';
 import { renderGeneralImagePreviewFromBytes } from '@/lib/automation/generalImage/pixels';
 import { type GeneralImageFramedServiceInput, type GeneralImageRetainedFrame } from '@/lib/automation/generalImage/framing';
@@ -157,7 +160,7 @@ export interface GeneralImageProgramSession {
   groundedDraftLayerIds?: ReadonlySet<string>;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
-  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; groundedLayerIds: ReadonlySet<string> }>;
+  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; superseded?: true; groundedLayerIds: ReadonlySet<string> }>;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
 }
 
@@ -169,7 +172,7 @@ export function orderLayerProgramDrafts(
     const draft = session.drafts?.get(candidate.pixels);
     return candidate.reviewRevision === revision && draft?.reviewed ? draft.verdict : null;
   };
-  return [...candidates].sort((a, b) => {
+  return candidates.filter(candidate => !session.drafts?.get(candidate.pixels)?.superseded).sort((a, b) => {
     const first = reviewedVerdict(a), second = reviewedVerdict(b);
     if (first && second) {
       const preferred = session.bestReviewedDraft?.revision === revision ? session.bestReviewedDraft.candidateId : undefined;
@@ -336,13 +339,6 @@ function cropReviewRaster(raster: Raster, { x, y, width, height }: PixelRect): R
     data.set(raster.data.subarray(start, start + width * 4), row * width * 4);
   }
   return { width, height, data };
-}
-
-function unionReviewBoxes(a: NormRect, b: NormRect): NormRect {
-  return {
-    left: Math.min(a.left, b.left), top: Math.min(a.top, b.top),
-    right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom),
-  };
 }
 
 function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
@@ -1089,13 +1085,14 @@ export function createGeneralImageProgramTask<RequestToken>(
       const remainingCalls = budget.modelCallCapacity?.remainingGlobalCalls ?? budget.remainingModelCalls;
       if (!current() || remainingCalls <= 1) return null;
       const { width, height, data } = input.contactSheet;
-      const payload = buildCandidateRankPromptPayload(input);
+      const payload = buildCandidateRankPromptPayload(input, status.layerRepairFindings);
       // Preserve native 1:1 contact-sheet resolution (up to 1184×792) instead of downscaling to 1024 px.
       const nativeContactEdge = Math.min(CANDIDATE_CONTACT_SHEET_MAX_EDGE, Math.max(width, height));
       const reply = await proposeReview({
         instructions: payload.instructions,
         allowedLayerIds: [input.layerId],
         candidateLabels: input.candidates.map(candidate => candidate.label),
+        ...(status.layerRepairFindings ? { candidateRejections: true as const } : {}),
       }, [
         renderGeneralImagePreviewFromBytes(width, height, data, CANDIDATE_CONTACT_SHEET_ID, 'candidate', nativeContactEdge),
       ]);
@@ -1110,61 +1107,61 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (delta) {
         const { after } = overview;
         const changedBox = delta.changedBox;
-        const cropBox = delta.affected.reduce((box, finding) => finding.box ? unionReviewBoxes(box, finding.box) : box, changedBox);
-        const roi = normRectToPixelRect(cropBox, after.width, after.height);
-        const x = Math.max(0, roi.x - 8), y = Math.max(0, roi.y - 8);
-        const padded = {
-          x, y,
-          width: Math.min(after.width, roi.x + roi.width + 8) - x,
-          height: Math.min(after.height, roi.y + roi.height + 8) - y,
-        };
-        const contextBox = pixelRectToNormRect(padded, after.width, after.height);
-        const useOverview = padded.width * padded.height > after.width * after.height * 0.25
-          || delta.affected.some(finding => !finding.box);
-        const reviewPreviews: GeneralImagePreview[] = [];
-        const targetInstructions: string[] = [];
-        const draftCrop = cropReviewRaster(after, padded);
         const edge = GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE;
-        if (captured.sharePreviews) {
-          if (unconfirmed) {
-            const overlays = [
-              renderReviewGroundingOverlay(overview.before, unconfirmed.targets, 'source'),
-              unconfirmed.reframedSource
-                ? renderReviewGroundingOverlay(unconfirmed.reframedSource, unconfirmed.targets, 'reframed')
-                : null,
-            ];
-            for (const overlay of overlays) {
-              if (!overlay) continue;
-              reviewPreviews.push(overlay.preview);
-              targetInstructions.push(`${overlay.preview.assetId} (${overlay.labels})`);
-            }
+        const rects = repairReviewCrops(delta, after, edge);
+        const details = rects.map((rect, index) => {
+          const id = `repair-region-${index + 1}`;
+          return {
+            id, rect, box: pixelRectToNormRect(rect, after.width, after.height),
+          };
+        });
+        const contextPreviews: GeneralImagePreview[] = [];
+        if (delta.affected.some(finding => !finding.box)) {
+          for (const [id, raster] of [['previous-draft', delta.previous], ['repaired-draft', after]] as const) {
+            contextPreviews.push(renderGeneralImagePreviewFromBytes(raster.width, raster.height, raster.data, id, 'candidate', 512));
           }
-          if (useOverview) {
-            for (const [id, raster] of [['previous-draft', delta.previous], ['repaired-draft', after]] as const) {
-              reviewPreviews.push(renderGeneralImagePreviewFromBytes(raster.width, raster.height, raster.data, id, 'candidate', 512));
-            }
-          }
-          if (paired) {
-            reviewPreviews.push(pairedReviewPreview(cropReviewRaster(overview.before, padded), draftCrop, 'source-and-repair', edge));
-          }
-          reviewPreviews.push(pairedReviewPreview(cropReviewRaster(delta.previous, padded), draftCrop, 'previous-and-repair', edge));
+        }
+        if (paired && rects.length === 1 && rects[0]) {
+          contextPreviews.push(pairedReviewPreview(cropReviewRaster(overview.before, rects[0]), cropReviewRaster(after, rects[0]), 'source-and-repair', edge));
         }
         const openFindings = delta.affected.map(({ findingId, layerId, primitive, about, box, note }) => ({
           findingId, layerId, primitive, about, box, note,
         }));
         const allowedLayerIds = [...new Set([...Object.keys(layerKinds), ...openFindings.map(finding => finding.layerId)])];
-        const instructions = [
-          'Review only the repair. Each pair has the named source or previous draft on the left and the new draft on the right.',
-          `The crops cover ${JSON.stringify(contextBox)} in the full draft’s 0..10000 grid.`,
-          'Return exactly one resolution per listed findingId. Use resolved only when the original defect is visibly gone, persists when it remains or evidence is inconclusive, and worsened when it became worse.',
-          'Use findings only for distinct new defects caused by the repair. Each new finding needs a tight non-null box in the full draft grid entirely inside changedBox. Do not repeat old findings or list passes.',
-          'Use only allowedLayerIds. Use the original photo, where shown, to distinguish new defects from existing scene detail.',
-          ...(targetInstructions.length ? [`These numbered contours are unconfirmed edit targets: ${targetInstructions.join('. ')}. Verify the touched targets against the request. Wrong targets are intent defects. The contours are annotations.`] : []),
-        ].join(' ');
+        const batchSize = GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS - contextPreviews.length;
+        const resolutions = new Map<string, FindingResolution>();
+        const regressions = new Map<string, ReviewModelFinding>();
         try {
-          const reply = await proposeReview({ instructions, allowedLayerIds, deltaReview: { openFindings, changedBox } }, reviewPreviews);
-          if (reply?.kind === 'layer-program-review') {
-            return mergeDeltaReviewVerdict(delta, reply.resolutions, reply.findings, overview, layerKinds, CALIBRATED_PRIMITIVE_CALIBRATION);
+          for (let offset = 0; offset < details.length; offset += batchSize) {
+            const batch = details.slice(offset, offset + batchSize);
+            const relevantFindings = details.length <= batchSize ? openFindings : openFindings.filter(({ box }) =>
+              !box || batch.some(detail => box.left < detail.box.right && detail.box.left < box.right
+                && box.top < detail.box.bottom && detail.box.top < box.bottom));
+            const requestedFindings = relevantFindings.length ? relevantFindings : openFindings.slice(0, 1);
+            const instructions = [
+              'Review only the repair. Each pair shows the previous draft on the left and the repair on the right, except source-and-repair, which shows the original photo on the left.',
+              `Crop coordinates on the full draft’s 0..10000 grid: ${batch.map(detail => `${detail.id} ${JSON.stringify(detail.box)}`).join(', ')}.`,
+              'Return one resolution per findingId. Use resolved only when the original defect is visibly gone, persists when it remains or the crop does not show it, and worsened when it became worse.',
+              'List only distinct new defects caused by this repair with tight non-null boxes in the full draft grid. A seam can straddle the changed region. Do not list old findings or passes. Use only allowedLayerIds.',
+            ].join(' ');
+            const reply = await proposeReview(
+              { instructions, allowedLayerIds, deltaReview: { openFindings: requestedFindings, changedBox } },
+              [...contextPreviews, ...batch.map(({ rect, id }) =>
+                pairedReviewPreview(cropReviewRaster(delta.previous, rect), cropReviewRaster(after, rect), id, edge))],
+            );
+            if (reply?.kind !== 'layer-program-review' || reply.resolutions?.length !== requestedFindings.length) break;
+            for (const resolution of relevantFindings.length ? reply.resolutions : []) {
+              const prior = resolutions.get(resolution.findingId);
+              if (!prior || resolution.status === 'worsened' || (resolution.status === 'persists' && prior.status === 'resolved')) {
+                resolutions.set(resolution.findingId, resolution);
+              }
+            }
+            for (const finding of reply.findings) {
+              regressions.set(JSON.stringify([finding.layerId, finding.primitive, finding.about, finding.box]), finding);
+            }
+            if (offset + batchSize >= details.length) {
+              return mergeDeltaReviewVerdict(delta, [...resolutions.values()], [...regressions.values()], overview, layerKinds, CALIBRATED_PRIMITIVE_CALIBRATION);
+            }
           }
         } catch (error) {
           if (error instanceof ModelAdmissionError) throw error;
@@ -1439,9 +1436,18 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const previous = ports.view().candidates;
       const newest = previous.slice(-(GENERAL_IMAGE_LIMITS.maxCandidates - 1));
-      const priorDeliverable = orderLayerProgramDrafts(activeSession, previous, revision).find(entry => drafts.has(entry.pixels)
+      const ordered = orderLayerProgramDrafts(activeSession, previous, revision);
+      const pendingBest = activeSession.bestReviewedDraft?.revision === revision
+        ? ordered.find(entry => entry.id === activeSession.bestReviewedDraft?.candidateId) : undefined;
+      const priorDeliverable = ordered.find(entry => drafts.has(entry.pixels)
         && ports.deliveryGateDisposition(entry, ports.settledGate(entry)) === 'pass');
-      if (priorDeliverable && !newest.includes(priorDeliverable)) newest.splice(0, 1, priorDeliverable);
+      const protectedDrafts = new Set([pendingBest, priorDeliverable]);
+      for (const retained of protectedDrafts) {
+        if (retained && !newest.includes(retained)) {
+          const replace = newest.findIndex(entry => !protectedDrafts.has(entry));
+          if (replace >= 0) newest.splice(replace, 1, retained);
+        }
+      }
       const nextCandidates = [...newest, candidate];
       const nextAttempts =
         generative && lastGenerativeApprovedDigests.length > 0
@@ -1695,6 +1701,25 @@ export function createGeneralImageProgramTask<RequestToken>(
         programId: `lp-${ports.view().taskId}`,
         sourceSha256,
         workingSource: workingRaster,
+        readNativeSource: async () => {
+          if (!captured.binding || !canvas.readOperationCrop || userMask || captured.areaEdit || captured.canonicalRegion || captured.canonicalRegionKey) return null;
+          const { width, height } = nativeSize;
+          const data = new Uint8Array(width * height * 4);
+          const edge = GENERAL_IMAGE_REMOVAL_MAX_CROP;
+          for (let y = 0; y < height; y += edge) {
+            for (let x = 0; x < width; x += edge) {
+              const tile = { x, y, width: Math.min(edge, width - x), height: Math.min(edge, height - y) };
+              const pixels = await canvas.readOperationCrop(captured.binding, tile, signal);
+              if (!pixels || !current()) return null;
+              const stride = tile.width * 4;
+              if (pixels.length !== stride * tile.height) return null;
+              for (let row = 0; row < tile.height; row += 1) {
+                data.set(pixels.subarray(row * stride, (row + 1) * stride), ((y + row) * width + x) * 4);
+              }
+            }
+          }
+          return { width, height, data };
+        },
         goal: ports.view().goal,
         scene: activeSession.scene,
         atlas: activeSession.atlas,
@@ -1882,6 +1907,11 @@ export function createGeneralImageProgramTask<RequestToken>(
             });
           }
         },
+        onRepairRolledBack: execution => {
+          const candidate = stagedCandidates.get(execution);
+          const draft = candidate && drafts.get(candidate.pixels);
+          if (current() && draft) draft.superseded = true;
+        },
         onBestReviewedDraft: (execution, restored) => {
           const candidate = stagedCandidates.get(execution);
           if (!current() || !candidate) return;
@@ -1904,7 +1934,7 @@ export function createGeneralImageProgramTask<RequestToken>(
             if (!verdict.reviewIncomplete) draftMetadata.reviewed = true;
           }
           if (candidate && candidate === latestCandidate) {
-            if (verdict.state === 'clean' && verdict.doubts.length === 0 && !verdict.productConcerns?.length) {
+            if (verdict.state === 'clean' && verdict.doubts.length === 0 && !verdict.reviewIncomplete && !verdict.productConcerns?.length) {
               const draft = ports.memoryDrafts.get(latestCandidate.pixels);
               if (draft) {
                 ports.memoryDrafts.set(latestCandidate.pixels, { ...draft, verdictState: 'clean' });

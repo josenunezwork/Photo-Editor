@@ -113,13 +113,12 @@ import {
   attachConcreteFixesToVerdict,
   compareLayerProgramVerdicts,
   changedPixelBoundingBox,
-  isRepairRegionNoOp,
-  measureFindingRegionDelta,
   shouldSkipReview,
   synthesizeVerdict,
   verdictToExternalOutcome,
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
 import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 
@@ -193,6 +192,7 @@ export interface LayerProgramFlowInput {
   readonly goal?: string;
   readonly workingSource: Raster;
   readonly nativeSource?: Raster;
+  readonly readNativeSource?: () => Promise<Raster | null>;
   readonly scene: LayerProgramWireScene;
   readonly atlas: PartAtlas;
   readonly cache?: LayerRenderCache;
@@ -255,6 +255,7 @@ export interface LayerProgramFlowInput {
   readonly onPhase?: (phase: GeneralImageTaskPhase, summary: string) => void;
   readonly onProgram?: (program: LayerProgram) => void;
   readonly onRepairStarted?: () => void;
+  readonly onRepairRolledBack?: (execution: LayerProgramExecutionResult) => void;
   readonly onBestReviewedDraft?: (execution: LayerProgramExecutionResult, restored: boolean) => void;
   readonly onDraftArrived?: (arrival: LayerProgramDraftArrival) => void | Promise<void>;
   readonly waitBeforeReview?: () => Promise<boolean>;
@@ -899,7 +900,33 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   const competitionAlternativesByLayer: Record<string, readonly CompetitionAlternative[]> = {};
   const omittedSourceDoubts: Doubt[] = [];
   let sourceRefusal: Doubt | null = null;
-  const reviewedByDigest = new Map<string, { verdict: Verdict; tracked: readonly Doubt[] }>();
+  const reviewedDrafts = new Map<string, { verdict: Verdict; tracked: readonly Doubt[] }>();
+  const reviewKey = (draft: LayerProgramExecutionResult, active: LayerProgram) =>
+    JSON.stringify([draft.outputDigest, draft.reframeFrame, draft.traces.map(trace => trace.layerHash), active.pre, active.reframe, active.post, active.queries]);
+  const nativeSize = atlas.nativeSize;
+  let nativeReviewSource: Promise<Raster | null> | undefined;
+  const rendersIdenticallyAtKeepSize = async (before: LayerProgramExecutionResult, after: LayerProgramExecutionResult) => {
+    const firstSize = before.reframeFrame?.requestedSize ?? nativeSize;
+    const secondSize = after.reframeFrame?.requestedSize ?? nativeSize;
+    if (firstSize.width !== secondSize.width || firstSize.height !== secondSize.height) return false;
+    const nativeGrid = nativeSize.width === workingSource.width && nativeSize.height === workingSource.height;
+    // A cropped or protected source can only prove a no-op with the same native permission as Keep.
+    if (userPermissionMask) return false;
+    nativeReviewSource ??= nativeSource || nativeGrid
+      ? Promise.resolve(nativeSource ?? workingSource) : input.readNativeSource?.().catch(() => null);
+    const source = await nativeReviewSource;
+    if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
+    const render = (draft: LayerProgramExecutionResult) =>
+      renderLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? []).after;
+    try {
+      const oldRaster = render(before), newRaster = render(after);
+      return oldRaster.width === newRaster.width && oldRaster.height === newRaster.height
+        && oldRaster.data.every((value, index) => value === newRaster.data[index]);
+    } catch {
+      // Without the publication replay there is no evidence that the repair is a no-op.
+      return false;
+    }
+  };
   const findings = createFindingLedger();
   let workingVerdict: Verdict | null = null;
   const unavailableSources = new Set([
@@ -913,6 +940,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     active.pre.find(layer => layer.id === layerId) ?? active.post.find(layer => layer.id === layerId),
   ]);
   const triedOperations = new Set<string>();
+  let groupedRepairRejected = false;
   const operationKey = ({ targetLayerId, queries, replacementLayers, reframe }: GeneralImageLayerProgramRepairReply) =>
     JSON.stringify([targetLayerId, queries, replacementLayers.map(({ id: _id, ...layer }) => layer), reframe]);
   const inProgram = (doubt: Doubt, active: LayerProgram) =>
@@ -1686,14 +1714,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ?? (!execution.reframeFrame ? mattes.find(item => item.layerId === target.layerId)?.matte : undefined);
           const targetBox = target.box ?? (matte && matte.roi.width > 0 && matte.roi.height > 0
             ? pixelRectToNormRect(matte.roi, raster.width, raster.height) : null);
-          const region = targetBox && measureFindingRegionDelta(previous, raster, targetBox);
-          if (execution.outputDigest === bestExecution.outputDigest || region && isRepairRegionNoOp(region)) {
-            program = rollBackRepair(program, 'Repair produced no measurable change in the targeted finding region.', false);
+          if (execution.outputDigest === bestExecution.outputDigest && await rendersIdenticallyAtKeepSize(bestExecution, execution)) {
+            program = rollBackRepair(program, 'The repair leaves the same pixels at full size.', false);
             pendingForcedDoubt = target;
             continue;
           }
-          const changed = changedPixelBoundingBox(previous, raster, 3);
+          const changed = changedPixelBoundingBox(previous, raster, 0);
+          const repairHalted = checkLive(program);
+          if (repairHalted) return repairHalted;
           if (input.repairFindingFeasibility !== false && changed && target.findingId && target.from === 'review'
+            && JSON.stringify(activeProgram.reframe) === JSON.stringify(bestProgram.reframe)
+            && !queryGrounding.unconfirmedLayerIds.length && !matteGrounding.unconfirmedLayerIds.length
             && !grounding.skippedLayerIds.length && !queryGrounding.skipReframe) {
             const partition = partitionProgramAroundLayer(bestProgram, attempt?.layerId ?? target.layerId);
             const replayed = new Set([target.layerId, ...partition.replayLayerIds]);
@@ -1702,7 +1733,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (affected.length <= GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxDoubts
               && affected.some(doubt => doubt.findingId === tracked.findingId)) {
               deltaReview = {
-                previous, targeted: tracked, affected,
+                previous, targeted: tracked, affected, expectedBox: targetBox,
                 changedBox: pixelRectToNormRect(changed, raster.width, raster.height),
               };
               untouchedFindings = untouched;
@@ -1735,7 +1766,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // ── Review (single stateless call, skipped for deterministic-only programs or !sharePreviews) ──
         const skipModelReview = measured.fastFailed
           || !sharePreviews
-          || shouldSkipReview(activeProgram, openChecks);
+          || (shouldSkipReview(activeProgram, openChecks)
+            && !(evaluatingRepair && bestVerdict?.doubts.some(doubt => doubt.from === 'review')));
 
         if (skipModelReview && questions.length) {
           const updated = await askWithoutDraft(program);
@@ -1751,7 +1783,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           verdict = enrichVerdictWithFixes(
             synthesizeVerdict({
               measuredDoubts: initialMeasuredDoubts,
-              reviewDoubts: [],
+              reviewDoubts: evaluatingRepair ? bestVerdict?.doubts.filter(doubt => doubt.from === 'review') ?? [] : [],
             }),
             program,
           );
@@ -1764,7 +1796,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               .map(({ layerId, matte }) => ({ layerId, matte, grid: 'reframed' as const })),
           ];
           const cached = questions.length === 0 && targets.length === 0
-            ? reviewedByDigest.get(execution.outputDigest) : undefined;
+            ? reviewedDrafts.get(reviewKey(execution, activeProgram)) : undefined;
           const activeIds = new Set([...activeProgram.pre, ...activeProgram.post].map(layer => layer.id));
           if (activeProgram.reframe) {
             activeIds.add('reframe');
@@ -1843,7 +1875,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             if (deltaReview && untouchedFindings.length) {
               reviewVerdict = {
                 ...reviewVerdict,
-                state: reviewVerdict.state === 'clean' ? 'look' : reviewVerdict.state,
+                state: untouchedFindings.some(finding => finding.gating) ? 'partial'
+                  : reviewVerdict.state === 'clean' ? 'look' : reviewVerdict.state,
                 doubts: [...reviewVerdict.doubts, ...untouchedFindings],
               };
             }
@@ -1886,6 +1919,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           if (reviewVerdict.reviewIncomplete) verdict = Object.freeze({ ...verdict, reviewIncomplete: true });
         }
 
+        if (verdict.state !== 'partial' && verdict.doubts.some(doubt => doubt.from === 'review' && doubt.gating)) {
+          verdict = { ...verdict, state: 'partial' };
+        }
         verdict = withProductReviewConcerns(verdict, measured.productFacts);
         if (!measured.fastFailed && grounding.doubts.length && (grounding.skippedLayerIds.length || queryGrounding.skipReframe)) {
           const retained = retainDraft(grounding.doubts[0]!.note);
@@ -1902,13 +1938,18 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         // Focused review carries surviving visual IDs explicitly. Its new defects need fresh IDs.
         const previous = reviewSnapshot ?? (deltaReview ? priorFindings.filter(doubt => doubt.from !== 'review') : priorFindings);
         verdict = findings.identify(verdict, previous, program);
-        if (visualReview) reviewedByDigest.set(execution.outputDigest, { verdict: visualReview, tracked: verdict.doubts });
+        if (visualReview) {
+          const { worsenedFindingIds: _worsenedInThisComparison, ...visualVerdict } = visualReview;
+          reviewedDrafts.set(reviewKey(execution, activeProgram), { verdict: visualVerdict, tracked: verdict.doubts });
+        }
         workingVerdict = verdict;
         const comparison = bestVerdict ? compareLayerProgramVerdicts(verdict, bestVerdict, {
           resolvedTargetFinding: evaluatingRepair ? lastRepairTargetDoubt?.findingId : undefined,
         }) : -1;
-        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt && (measured.fastFailed || comparison > 0 || (comparison === 0 && verdict.worsenedFindingIds?.length))) {
-          program = rollBackRepair(program, 'The repair left a worse draft.');
+        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt
+          && (measured.fastFailed || comparison >= 0 || verdict.worsenedFindingIds?.length)) {
+          input.onRepairRolledBack?.(execution);
+          program = rollBackRepair(program, 'The repair did not improve the reviewed draft.', comparison !== 0);
           pendingForcedDoubt = lastRepairTargetDoubt;
           continue;
         }
@@ -1929,7 +1970,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const retained = retainDraft(verdict.doubts[0]?.note ?? 'The repair could not be confirmed.');
           if (retained) return retained;
         }
-        if (verdict.state === 'clean' || (verdict.state === 'look' && repairDoubt === null)) {
+        if (verdict.state === 'clean' || (verdict.state === 'look' && repairDoubt === null && !verdict.doubts.some(doubt => doubt.gating))) {
           if (activeOpenMemoryCandidate) {
             activeOpenMemoryCandidate = false;
             if (verdict.state === 'clean' && verdict.doubts.length === 0) {
@@ -2048,9 +2089,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
     onPhase?.('experimenting', COPY.repairingStatus);
     repairSteps += 1;
-    findings.recordRung(repairDoubt, step.rung);
-
     if (step.kind === 'host-step') {
+      findings.recordRung(repairDoubt, step.rung);
       const unavailable = hostStepSourceUnavailableReason(step, scene);
       if (unavailable) {
         program = recordLayerProgramAttempt(program, {
@@ -2117,7 +2157,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     };
     const partition = partitionProgramAroundLayer(currentProgram, step.layerId);
     const primary = describeFinding(repairDoubt, step.layerId);
-    const openFindings = !namedRepair && bestExecution && !input.nextRepair && input.repairFindingFeasibility !== false
+    const openFindings = !groupedRepairRejected && !namedRepair && bestExecution && !input.nextRepair && input.repairFindingFeasibility !== false
       && !repairImageServicesAllowed && repairDoubt.findingId
       ? openDoubts(verdict, currentProgram).flatMap(doubt => {
           const target = layerProgramFindingTarget(currentProgram, doubt.layerId);
@@ -2143,6 +2183,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }),
     });
 
+    if (!assessTogether) findings.recordRung(repairDoubt, step.rung);
+    const assessmentRung = assessTogether ? 'model:repair-findings' : step.rung;
+    const assessmentSource = step.mode === 'generative-source' ? 'source:generative' : assessmentRung;
+    const resumeSingleFinding = () => {
+      groupedRepairRejected = true;
+      pendingForcedDoubt = repairDoubt;
+    };
+
     let repairReply: GeneralImageProposal | null;
     if (named && repairDoubt.findingId) {
       namedRepairs.delete(repairDoubt.findingId);
@@ -2161,13 +2209,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           : error instanceof GeneralImageModelTurnError ? error.detail ?? error.reason
           : error instanceof Error ? error.message : 'Repair request failed.';
         program = recordLayerProgramAttempt(program, {
-          attemptId: nextAttemptId(), layerId: step.layerId, rung: step.rung,
-          sourceKind: step.mode === 'generative-source' ? 'source:generative' : 'model:repair-layer',
+          attemptId: nextAttemptId(), layerId: step.layerId, rung: assessmentRung,
+          sourceKind: assessmentSource,
           outcome: 'refused', reason: (reason.trim() || 'Repair request failed.').slice(0, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxReasonChars), costMicros: 0,
         });
         onProgram?.(program);
-        if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-proposal' && !assessTogether) {
-          pendingForcedDoubt = repairDoubt;
+        if (error instanceof GeneralImageModelTurnError && error.reason === 'invalid-proposal') {
+          if (assessTogether) resumeSingleFinding();
+          else pendingForcedDoubt = repairDoubt;
           continue;
         }
         const retained = retainDraft(reason);
@@ -2185,14 +2234,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       program = recordLayerProgramAttempt(program, {
         attemptId: nextAttemptId(),
         layerId: step.layerId,
-        rung: step.rung,
-        sourceKind: step.mode === 'generative-source' ? 'source:generative' : 'model:repair-layer',
+        rung: assessmentRung,
+        sourceKind: assessmentSource,
         outcome: 'refused',
         reason,
         costMicros: 0,
       });
       onProgram?.(program);
-      if (assessTogether) return retainDraft(reason)!;
+      if (assessTogether) resumeSingleFinding();
       if (named) pendingForcedDoubt = repairDoubt;
       continue;
     }
@@ -2244,7 +2293,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         sourceKind: step.mode === 'generative-source' ? 'source:generative' : 'model:repair-layer',
         outcome: 'cannot-meet', reason: parsedRepair.reason, costMicros: 0,
       });
-      if (step.mode === 'generative-source' && bestExecution) {
+      if (bestExecution && (step.mode === 'generative-source' || repairImageServicesAllowed)) {
         onProgram?.(program);
         pendingForcedDoubt = repairDoubt;
         continue;

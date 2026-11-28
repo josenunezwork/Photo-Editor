@@ -371,7 +371,7 @@ describe('runLayerProgramFlow', () => {
     }));
   });
 
-  it('skips review and staging when a repair only changes pixels outside the finding', async () => {
+  it('reviews and rolls back a repair which only changes pixels outside the finding', async () => {
     const source = makeSolidRaster(96, 96, 220, 220, 220);
     const atlas = makeAtlas(96, 96, {}, { 2: makeBoxMask(96, 96, 61, 61, 78, 78) });
     const program: LayerProgram = {
@@ -384,7 +384,12 @@ describe('runLayerProgramFlow', () => {
       layerId: 'patch', primitive: 'seam', about: 'where', box: { left: 1000, top: 1000, right: 2200, bottom: 2200 },
       from: 'review', gating: true, note: 'The visible edge needs blending.',
     };
-    const review = vi.fn(async (): Promise<Verdict> => ({ state: 'look', doubts: [finding] }));
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(
+      async (_overview, _crops, _intent, _grounding, _targets, delta) => {
+        if (delta) expect(delta.changedBox.left).toBeGreaterThan(finding.box!.right);
+        return { state: 'look', doubts: [delta?.targeted ?? finding] };
+      },
+    );
     const arrived = vi.fn();
     const outcome = await runLayerProgramFlow({
       programId: program.programId, sourceSha256: program.sourceSha256,
@@ -397,8 +402,8 @@ describe('runLayerProgramFlow', () => {
             patch: { source: { fill: [110, 110, 110] } }, rung: 'host:test:off-target' }
         : { kind: 'cannot-meet', layerId: 'patch', reason: 'No distinct local repair.', doubt },
     });
-    expect(review).toHaveBeenCalledOnce();
-    expect(arrived).toHaveBeenCalledOnce();
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(arrived).toHaveBeenCalledTimes(2);
     expect(outcome).toMatchObject({
       status: 'cannot-meet', deliverBestDraft: true,
       program: { attempts: expect.arrayContaining([expect.objectContaining({ outcome: 'superseded' })]) },
@@ -447,6 +452,131 @@ describe('runLayerProgramFlow', () => {
     }
   });
 
+  it('reviews a native-size repair when both reframe previews have identical pixels', async () => {
+    const workingSource = makeSolidRaster(64, 64, 120, 120, 120);
+    const atlas = makeAtlas(64, 64, {}, {});
+    const program: LayerProgram = {
+      programId: 'native-resize', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [],
+      intent: [{ id: 'size', layerId: 'reframe', say: 'Resize the photo.' }],
+      pre: [], post: [], reframe: { kind: 'upscale', scale: 2, width: 2400, height: 2400 },
+    };
+    const finding: Doubt = { layerId: 'reframe', from: 'review', about: 'intent', primitive: 'intent',
+      box: null, gating: true, note: 'Wrong output size.' };
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>()
+      .mockResolvedValueOnce({ state: 'look', doubts: [finding] })
+      .mockResolvedValueOnce({ state: 'clean', doubts: [] });
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      workingSource, scene: { ...baseScene, upscale: true }, atlas, pace: 'until-complete', sharePreviews: true,
+      imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal, groundQuery: okGroundQuery, review,
+      nextRepair: (active, doubt) => active.attempts.length
+        ? { kind: 'cannot-meet', layerId: 'reframe', reason: 'Resize retry was exhausted.', doubt }
+        : { kind: 'model-prompt', layerId: 'reframe', mode: 'repair-layer', rung: 'model:repair-layer', doubt },
+      propose: async () => ({ kind: 'layer-program-repair', targetLayerId: 'reframe',
+        replacementLayers: [], queries: [], reframe: { kind: 'upscale', scale: 2, width: 3000, height: 3000 },
+        summary: 'Use the requested size.' }),
+    });
+    expect(review).toHaveBeenCalledTimes(2);
+    expect(review.mock.calls.map(([{ after }]) => after.width)).toEqual([2048, 2048]);
+    expect(review.mock.calls[1]?.[5]).toBeUndefined();
+    expect(outcome).toMatchObject({ status: 'completed', externalPhase: 'ready',
+      execution: { reframeFrame: { requestedSize: { width: 3000, height: 3000 } } } });
+  });
+
+  it.each([true, false])('continues past a local repair refusal when generation is available (%s)', async imageServicesAllowed => {
+    const workingSource = makeSolidRaster(64, 64, 220, 220, 220);
+    const mask = makeBoxMask(64, 64, 40, 40, 54, 54);
+    const atlas = makeAtlas(64, 64, {}, { 2: mask });
+    const patch = { id: 'patch', kind: 'patch', where: { pick: 2 }, detail: 'none' } as const;
+    const program: LayerProgram = {
+      programId: 'local-refusal', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+      intent: [{ id: 'patch', layerId: 'patch', say: 'Fill the patch.' }],
+      pre: [{ ...patch, source: { fill: [180, 180, 180] } }], post: [], reframe: null,
+    };
+    const finding: Doubt = { layerId: 'patch', primitive: 'intent', about: 'what',
+      box: { left: 6250, top: 6250, right: 8438, bottom: 8438 }, from: 'review',
+      gating: false, repairable: true, note: 'The material looks wrong.' };
+    const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async context => {
+      const tried = context.repair?.triedRungs ?? [];
+      if (!tried.includes('model:repair-layer')) return { kind: 'layer-program-cannot-meet', layerId: 'patch',
+        reason: 'Local reconstruction is unavailable.', summary: 'Material remains.', deliverBestDraft: false };
+      expect(context.refusedRungs).not.toContain('source:generative');
+      return { kind: 'layer-program-repair', targetLayerId: 'patch', queries: [], reframe: null,
+        replacementLayers: [{ ...patch, source: { generative: { prompt: 'Restore the surface.', refs: [] } } }],
+        summary: 'Restore the surface.' };
+    });
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>()
+      .mockResolvedValueOnce({ state: 'look', doubts: [finding] })
+      .mockResolvedValueOnce({ state: 'clean', doubts: [] });
+    const run = vi.fn<RunSourceFn>((source, crop, alpha, band) =>
+      runSource('generative' in source ? { fill: [200, 200, 200] } : source, crop, alpha, band));
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      workingSource, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
+      imageServicesAllowed, steerEpoch: 0, isSteerEpochCurrent: () => true, repairFindingFeasibility: false,
+      signal: new AbortController().signal, groundQuery: okGroundQuery, review, propose, runSource: run,
+    });
+    expect(propose).toHaveBeenCalledTimes(imageServicesAllowed ? 2 : 1);
+    for (const [context] of propose.mock.calls) {
+      expect(context.repair?.openFindingId).toBeUndefined();
+      expect(context.repair?.failedSources).toBeUndefined();
+      expect(context.repair?.openFindings).toBeUndefined();
+    }
+    expect(review.mock.calls.every(args => !args[5])).toBe(true);
+    expect(run.mock.calls.filter(([source]) => 'generative' in source)).toHaveLength(imageServicesAllowed ? 1 : 0);
+    expect(outcome).toMatchObject(imageServicesAllowed
+      ? { status: 'completed', externalPhase: 'ready' }
+      : { status: 'cannot-meet', deliverBestDraft: true });
+  });
+
+  it.each(['deterministic replacement', 'reviewed patch replacement'])(
+    'retains an untouched gating finding after a %s', async replacement => {
+      const source = makeSolidRaster(96, 96, 220, 220, 220);
+      const atlas = makeAtlas(96, 96, {}, {
+        1: makeBoxMask(96, 96, 8, 8, 28, 28),
+        2: makeBoxMask(96, 96, 62, 62, 86, 86),
+      });
+      const adjust = { id: 'first', kind: 'adjust', where: { pick: 1 },
+        node: { type: 'exposure', params: { exposure: -0.5 } } } as const;
+      const patch = { id: 'second', kind: 'patch', where: { pick: 2 },
+        source: { fill: [170, 170, 170] }, detail: 'none' } as const;
+      const program: LayerProgram = {
+        programId: 'untouched-gating', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+        intent: [{ id: 'tone', layerId: 'first', say: 'Adjust both areas.' }],
+        pre: [adjust, patch], post: [], reframe: null,
+      };
+      const first: Doubt = { layerId: 'first', primitive: 'protected-detail', about: 'where',
+        box: { left: 833, top: 833, right: 2917, bottom: 2917 }, from: 'review', gating: true,
+        repairable: true, note: 'The lettering is unreadable.' };
+      const second: Doubt = { ...first, layerId: 'second', primitive: 'seam', gating: false,
+        box: { left: 6458, top: 6458, right: 8958, bottom: 8958 }, note: 'The edge is visible.' };
+      const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(
+        async (_overview, _crops, _intent, _grounding, _targets, delta) =>
+          delta ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [first, second] },
+      );
+      const propose: Parameters<typeof runLayerProgramFlow>[0]['propose'] = async context => ({
+        kind: 'layer-program-repair-findings', summary: 'Repair the second area.',
+        decisions: (context.repair?.openFindings ?? []).map(finding => finding.targetLayerId === 'first'
+          ? { findingId: finding.findingId, decision: 'cannot', reason: 'Missing detail.' }
+          : { findingId: finding.findingId, decision: 'fix-with-operation', operation: {
+              queries: [], reframe: null, replacementLayers: [replacement === 'deterministic replacement'
+                ? { ...adjust, id: 'second', where: patch.where, node: { type: 'exposure', params: { exposure: -0.2 } } }
+                : { ...patch, source: { fill: [195, 195, 195] } }],
+            } }),
+      });
+      const outcome = await runLayerProgramFlow({
+        programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+        workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
+        imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+        signal: new AbortController().signal, groundQuery: okGroundQuery, runSource, review, propose,
+      });
+      expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, verdict: {
+        state: 'partial', doubts: [expect.objectContaining({ layerId: 'first', gating: true })],
+      } });
+    },
+  );
+
   it.each(['infeasible', 'distinct operation', 'unadmitted operation', 'ungrounded operation before independent fix'] as const)(
     'accounts for related findings in one repair assessment (%s)', async decision => {
       const source = makeSolidRaster(64, 64, 220, 220, 220);
@@ -472,15 +602,24 @@ describe('runLayerProgramFlow', () => {
         ...defect, layerId: 'corner', box: { left: 7187, top: 7187, right: 9375, bottom: 9375 },
         note: 'The corner is too dark.',
       };
-      const applied = decision === 'distinct operation' || decision === 'ungrounded operation before independent fix';
+      const applied = decision !== 'infeasible';
       const arrivals = vi.fn();
-      const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(async ({ after }) =>
-        after.data[(50 * 64 + 50) * 4] === 200
-          ? { state: 'look', doubts: [decision === 'ungrounded operation before independent fix'
-              ? edgeFinding : { ...defect, note: 'The flat surface still lacks texture.' }] }
-          : { state: 'look', doubts: [defect, edgeFinding, cornerFinding] });
+      const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>(
+        async ({ after }, _crops, _intent, _grounding, _targets, delta) => {
+          if (!delta) return { state: 'look', doubts: [defect, edgeFinding, cornerFinding] };
+          const cornerFixed = after.data[(50 * 64 + 50) * 4] === 200;
+          return { state: 'look', doubts: delta.affected.filter(finding => !cornerFixed || finding.layerId !== 'corner') };
+        },
+      );
       const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async context => {
         const open = context.repair?.openFindings ?? [];
+        if (decision === 'unadmitted operation' && open.length === 0) {
+          return context.repair?.targetLayerId === 'corner'
+            ? { kind: 'layer-program-repair', targetLayerId: 'corner', summary: 'Fix the corner.', queries: [],
+                reframe: null, replacementLayers: [{ ...corner, source: { fill: [200, 200, 200] } }] }
+            : { kind: 'layer-program-cannot-meet', layerId: context.repair?.targetLayerId ?? null,
+                reason: 'No repair for the other area.', deliverBestDraft: true, summary: 'Other issue persists.' };
+        }
         expect(open.map(finding => [finding.doubt.layerId, finding.targetLayerId])).toEqual([
           ['base', 'base'], ['edge', 'base'], ['corner', 'corner'],
         ]);
@@ -496,7 +635,7 @@ describe('runLayerProgramFlow', () => {
             if (finding.targetLayerId === 'corner' && decision !== 'infeasible') {
               return { findingId: finding.findingId, decision: 'fix-with-operation',
                 operation: { queries: [], reframe: null,
-                  replacementLayers: [{ ...corner, source: applied
+                  replacementLayers: [{ ...corner, source: decision !== 'unadmitted operation'
                     ? { fill: [200, 200, 200] } : { generative: { prompt: 'Remake the corner.', refs: [] } } }] } };
             }
             return { findingId: finding.findingId, decision: 'cannot', reason: 'The local source does not have the missing detail.' };
@@ -511,9 +650,16 @@ describe('runLayerProgramFlow', () => {
           : okGroundQuery(entry, signal, context),
         runSource, review, propose, onDraftArrived: arrivals,
       });
-      expect(propose).toHaveBeenCalledOnce();
-      expect(review).toHaveBeenCalledTimes(applied ? 2 : 1);
-      expect(arrivals).toHaveBeenCalledTimes(applied ? 2 : 1);
+      if (decision === 'unadmitted operation') {
+        expect(propose.mock.calls.map(([context]) => [context.repair?.targetLayerId, Boolean(context.repair?.openFindings)]))
+          .toEqual([['base', true], ['base', false], ['corner', false]]);
+      } else {
+        expect(propose).toHaveBeenCalledOnce();
+      }
+      if (decision !== 'unadmitted operation') {
+        expect(review).toHaveBeenCalledTimes(applied ? 2 : 1);
+        expect(arrivals).toHaveBeenCalledTimes(applied ? 2 : 1);
+      }
       expect(outcome).toMatchObject({
         status: applied ? 'completed' : 'cannot-meet',
         verdict: { doubts: expect.arrayContaining([expect.objectContaining({
@@ -1018,7 +1164,7 @@ describe('runLayerProgramFlow', () => {
     if (exhausted.status === 'cannot-meet') {
       expect(exhausted.deliverBestDraft).toBe(true);
       expect(exhausted.execution).not.toBeNull();
-      expect(exhausted.verdict).toMatchObject({ state: 'look', doubts: [persistentDoubt] });
+      expect(exhausted.verdict).toMatchObject({ state: 'partial', doubts: [persistentDoubt] });
     }
   });
 
@@ -1290,7 +1436,10 @@ describe('runLayerProgramFlow', () => {
         return { state: 'partial', doubts: [{ ...doubt, layerId: 'retry', gating: true, note: 'The repair left a blotch.' }] };
       },
     });
-    expect(outcome).toMatchObject({ status: 'cannot-meet', repairRetained: true, verdict: { state: 'look' } });
+    expect(outcome).toMatchObject({
+      status: 'cannot-meet', repairRetained: true,
+      verdict: { state: failure === 'incomplete review' ? 'partial' : 'look' },
+    });
     if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(failure === 'fewer gating doubts' ? 100 : 210);
   });
 

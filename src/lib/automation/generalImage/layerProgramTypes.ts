@@ -564,6 +564,7 @@ export interface FindingResolution {
 
 export interface DeltaReviewRequest {
   readonly affected: readonly TrackedFinding[];
+  readonly expectedBox?: NormRect | null;
   readonly changedBox: NormRect;
   readonly previous: Raster;
   readonly targeted: TrackedFinding;

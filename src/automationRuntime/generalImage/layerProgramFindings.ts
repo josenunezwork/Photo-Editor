@@ -25,7 +25,8 @@ export function createFindingLedger() {
         const match = previous.find(old => old.findingId && !explicit.has(old.findingId) && !used.has(old.findingId)
           && findingFrames.get(old.findingId) === frame
           && lineage.has(old.layerId) && doubt.from === old.from && doubt.primitive === old.primitive
-          && doubt.about === old.about && doubt.note === old.note && overlaps(doubt.box, old.box));
+          && doubt.about === old.about && doubt.note === old.note
+          && (overlaps(doubt.box, old.box) || !doubt.box && !old.box && doubt.layerId === old.layerId));
         let findingId = doubt.findingId && explicit.has(doubt.findingId) && !used.has(doubt.findingId) ? doubt.findingId : match?.findingId;
         if (findingId === undefined) {
           do findingId = `f${++nextId}`; while (explicit.has(findingId) || used.has(findingId) || findingFrames.has(findingId));

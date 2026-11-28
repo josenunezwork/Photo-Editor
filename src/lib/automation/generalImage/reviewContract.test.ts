@@ -29,6 +29,7 @@ import {
   isRepairRegionNoOp,
   measureFindingRegionDelta,
   mergeDeltaReviewVerdict,
+  repairReviewCrops,
   isPrimitiveGatingForKind,
   parseCandidateRankResponse,
   parseReviewModelResponse,
@@ -609,8 +610,8 @@ describe('LayerProgram changed-region coverage', () => {
 describe('reviewing a repaired region', () => {
   it.each([
     [400, 400, 0, 0, true],
-    [400, 400, 90, 3, true],
-    [400, 400, 33, 12, true],
+    [400, 400, 90, 3, false],
+    [180, 180, 60, 255, false],
     [50, 120, 71, 68, false],
     [60, 80, 27, 25, false],
   ])('measures a %d × %d region with %d changed pixels at delta %d', (width, height, pixels, value, noOp) => {
@@ -637,6 +638,34 @@ describe('reviewing a repaired region', () => {
     expect(compareLayerProgramVerdicts(seam, verdict({ ...finding, primitive: 'protected-detail' }))).toBeLessThan(0);
     expect(compareLayerProgramVerdicts(verdict({ ...finding, gating: true }), seam)).toBeGreaterThan(0);
     expect(compareLayerProgramVerdicts(verdict({ ...finding, findingId: 'f2' }), seam, { resolvedTargetFinding: 'f1' })).toBeLessThan(0);
+  });
+
+  it('keeps the edit over two minor seams, and keeps detail over an intent-only improvement', () => {
+    const seams = verdict(finding, { ...finding, findingId: 'f2' });
+    const missedEdit = verdict({ ...finding, primitive: 'edit-effect', box: null });
+    const intent = verdict({ ...finding, primitive: 'intent' });
+    const damage = verdict({ ...finding, primitive: 'protected-detail' });
+    expect(compareLayerProgramVerdicts(missedEdit, seams)).toBeGreaterThan(0);
+    expect(compareLayerProgramVerdicts(seams, missedEdit)).toBeLessThan(0);
+    expect(compareLayerProgramVerdicts(damage, intent)).toBeGreaterThan(0);
+  });
+
+  it('gives distant off-target changes at 3/255 their own unscaled crop', () => {
+    const width = 1024, height = 700;
+    const before = { width, height, data: new Uint8Array(width * height * 4) };
+    const after = { ...before, data: before.data.slice() };
+    after.data[(110 * width + 50) * 4] = 3;
+    after.data[(480 * width + 848) * 4] = 255;
+    const expected = { left: 8000, top: 6600, right: 8600, bottom: 7000 };
+    const targeted = { ...finding, box: expected };
+    const request: DeltaReviewRequest = {
+      targeted, affected: [targeted], previous: before, expectedBox: expected,
+      changedBox: { left: 488, top: 1571, right: 8292, bottom: 6872 },
+    };
+    const crops = repairReviewCrops(request, after, 1024);
+    expect(crops).toHaveLength(2);
+    expect(crops).toContainEqual({ x: 42, y: 102, width: 17, height: 17 });
+    expect(crops.every(crop => crop.width * 2 <= 1024 && crop.height <= 1024)).toBe(true);
   });
 
   it('keeps persisted findings and control-subtracts new defects, and fails closed on a missing ID', () => {
