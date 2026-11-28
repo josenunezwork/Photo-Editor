@@ -55,7 +55,7 @@ describe('layerProgramRepair', () => {
 
   it('applies sharpening proposed for a reframe after the output has been resized', () => {
     const sharpen = {
-      id: 'sharpen', kind: 'adjust', where: { all: true },
+      id: 'sharpen', kind: 'adjust', where: { part: 'image' },
       node: { type: 'clarity', params: { amount: 0.25, scale: 1 }, opacity: 1 },
     } as const;
     const repaired = spliceLayerProgramRepair(baseProgram, '__reframe__', [sharpen], [], null, {

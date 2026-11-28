@@ -20,11 +20,12 @@ import {
   CANDIDATE_CONTACT_SHEET_MAX_EDGE,
   compareLayerProgramVerdicts,
   programLayerKindMap,
+  mergeDeltaReviewVerdict,
   reviewDraft,
   synthesizeVerdict,
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
-import { deriveProgramChecks, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
+import { deriveProgramChecks, normRectToPixelRect, pixelRectToNormRect, REFRAME_LAYER_ID } from '@/lib/automation/generalImage/measuredVerification';
 import { describeConcreteFixForDoubt } from '@/lib/automation/generalImage/layerProgramRepair';
 import type {
   CandidateRankerFn,
@@ -32,6 +33,8 @@ import type {
   LayerRenderCache,
   PartAtlas,
   Raster,
+  PixelRect,
+  NormRect,
   ReviewDraftFn,
   Rgb,
   Verdict,
@@ -140,6 +143,7 @@ export interface GeneralImageProgramSession {
   openProgramEntryId: string | null;
   openRecipeChecks?: readonly string[];
   startingProgram: LayerProgram | null;
+  bestReviewedDraft?: Readonly<{ revision: number; candidateId: string }>;
   startingProgramEntryId: string | null;
   startingProgramInfo: LayerProgramStartingProgramInfo | null;
   partLuminanceByRole: Readonly<Partial<Record<RoleName, number>>>;
@@ -167,7 +171,10 @@ export function orderLayerProgramDrafts(
   };
   return [...candidates].sort((a, b) => {
     const first = reviewedVerdict(a), second = reviewedVerdict(b);
-    if (first && second) return compareLayerProgramVerdicts(first, second);
+    if (first && second) {
+      const preferred = session.bestReviewedDraft?.revision === revision ? session.bestReviewedDraft.candidateId : undefined;
+      return Number(b.id === preferred) - Number(a.id === preferred) || compareLayerProgramVerdicts(first, second);
+    }
     if (first || second) return first ? -1 : 1;
     return candidates.indexOf(b) - candidates.indexOf(a);
   });
@@ -320,6 +327,22 @@ function pairedReviewPreview(before: Raster, after: Raster, id: string, maxEdge:
     data.set(right.subarray(offset, offset + rowBytes), offset * 2 + rowBytes);
   }
   return renderGeneralImagePreviewFromBytes(width * 2, height, data, id, 'candidate', maxEdge);
+}
+
+function cropReviewRaster(raster: Raster, { x, y, width, height }: PixelRect): Raster {
+  const data = new Uint8Array(width * height * 4);
+  for (let row = 0; row < height; row += 1) {
+    const start = ((y + row) * raster.width + x) * 4;
+    data.set(raster.data.subarray(start, start + width * 4), row * width * 4);
+  }
+  return { width, height, data };
+}
+
+function unionReviewBoxes(a: NormRect, b: NormRect): NormRect {
+  return {
+    left: Math.min(a.left, b.left), top: Math.min(a.top, b.top),
+    right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom),
+  };
 }
 
 function generativeLayerIds(program: LayerProgram): ReadonlySet<string> {
@@ -1079,11 +1102,60 @@ export function createGeneralImageProgramTask<RequestToken>(
       return reply?.kind === 'layer-program-rank' ? reply.decision : null;
     };
 
-    const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent, groundingQuestions, unconfirmed) => {
+    const defaultReviewFn: ReviewDraftFn = async (overview, crops, intent, groundingQuestions, unconfirmed, delta) => {
       const paired = overview.aligned
         && overview.before.width === overview.after.width && overview.before.height === overview.after.height
         && crops.every(({ before, after }) => before.width === after.width && before.height === after.height);
       const layerKinds = activeSession.program ? programLayerKindMap(activeSession.program) : {};
+      if (delta) {
+        const { after } = overview;
+        const changedBox = delta.changedBox;
+        const cropBox = delta.affected.reduce((box, finding) => finding.box ? unionReviewBoxes(box, finding.box) : box, changedBox);
+        const roi = normRectToPixelRect(cropBox, after.width, after.height);
+        const x = Math.max(0, roi.x - 8), y = Math.max(0, roi.y - 8);
+        const padded = {
+          x, y,
+          width: Math.min(after.width, roi.x + roi.width + 8) - x,
+          height: Math.min(after.height, roi.y + roi.height + 8) - y,
+        };
+        const contextBox = pixelRectToNormRect(padded, after.width, after.height);
+        const useOverview = padded.width * padded.height > after.width * after.height * 0.25
+          || delta.affected.some(finding => !finding.box);
+        const reviewPreviews: GeneralImagePreview[] = [];
+        const draftCrop = cropReviewRaster(after, padded);
+        const edge = GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE;
+        if (captured.sharePreviews) {
+          if (useOverview) {
+            for (const [id, raster] of [['previous-draft', delta.previous], ['repaired-draft', after]] as const) {
+              reviewPreviews.push(renderGeneralImagePreviewFromBytes(raster.width, raster.height, raster.data, id, 'candidate', 512));
+            }
+          }
+          if (paired) {
+            reviewPreviews.push(pairedReviewPreview(cropReviewRaster(overview.before, padded), draftCrop, 'source-and-repair', edge));
+          }
+          reviewPreviews.push(pairedReviewPreview(cropReviewRaster(delta.previous, padded), draftCrop, 'previous-and-repair', edge));
+        }
+        const openFindings = delta.affected.map(({ findingId, layerId, primitive, about, box, note }) => ({
+          findingId, layerId, primitive, about, box, note,
+        }));
+        const allowedLayerIds = [...new Set([...Object.keys(layerKinds), ...openFindings.map(finding => finding.layerId)])];
+        const instructions = [
+          'Review only the repair. Each pair has the named source or previous draft on the left and the new draft on the right.',
+          `The crops cover ${JSON.stringify(contextBox)} in the full draft’s 0..10000 grid.`,
+          'Return exactly one resolution per listed findingId. Use resolved only when the original defect is visibly gone, persists when it remains or evidence is inconclusive, and worsened when it became worse.',
+          'Use findings only for distinct new defects caused by the repair. Each new finding needs a tight non-null box in the full draft grid entirely inside changedBox. Do not repeat old findings or list passes.',
+          'Use only allowedLayerIds. Use the original photo, where shown, to distinguish new defects from existing scene detail.',
+        ].join(' ');
+        try {
+          const reply = await proposeReview({ instructions, allowedLayerIds, deltaReview: { openFindings, changedBox } }, reviewPreviews);
+          if (reply?.kind === 'layer-program-review') {
+            return mergeDeltaReviewVerdict(delta, reply.resolutions, reply.findings, overview, layerKinds, CALIBRATED_PRIMITIVE_CALIBRATION);
+          }
+        } catch (error) {
+          if (error instanceof ModelAdmissionError) throw error;
+        }
+        return { state: 'look', doubts: delta.affected, reviewIncomplete: true };
+      }
       const checks = activeSession.program ? deriveProgramChecks(activeSession.program) : [];
       const groundingPreviews: GeneralImagePreview[] = [];
       const targetInstructions: string[] = [];
@@ -1794,6 +1866,14 @@ export function createGeneralImageProgramTask<RequestToken>(
             });
           }
         },
+        onBestReviewedDraft: (execution, restored) => {
+          const candidate = stagedCandidates.get(execution);
+          if (!current() || !candidate) return;
+          activeSession.bestReviewedDraft = { revision, candidateId: candidate.id };
+          if (restored && ports.view().selectedCandidateId === latestCandidate?.id) {
+            ports.set({ selectedCandidateId: candidate.id, incumbentCandidateId: candidate.id, partialPreview: null });
+          }
+        },
         onDraftArrived: async arrival => {
           if (!current()) return;
           const candidate = await stageLayerProgramDraft(arrival.execution, arrival.program, arrival.measuredChecksPassed, current, arrival.verdict, arrival.replayChecks);
@@ -1914,7 +1994,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     if (flowOutcome.status === 'cannot-meet') {
-      if ((flowOutcome.repairRetained || forcedRepairDoubt)
+      if (!flowOutcome.execution && (flowOutcome.repairRetained || forcedRepairDoubt)
         && (await deliverRetainedDraft('planner-complete') || !current())) return;
       activeSession.program = flowOutcome.program;
       const primaryDoubtNote = flowOutcome.verdict.doubts[0]?.note;

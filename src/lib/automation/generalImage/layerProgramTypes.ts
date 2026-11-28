@@ -203,6 +203,7 @@ export interface DoubtSuggestedFix {
 
 /** Single measured or reviewer doubt pinned to a layer and optional defect box. */
 export interface Doubt {
+  readonly findingId?: string;
   readonly layerId: string;
   readonly primitive: Primitive;
   readonly about: DoubtAbout;
@@ -233,6 +234,7 @@ export interface ReviewGroundingPick {
 }
 
 export interface Verdict {
+  readonly worsenedFindingIds?: readonly string[];
   readonly state: VerdictState;
   readonly doubts: readonly Doubt[];
   readonly reviewIncomplete?: true;
@@ -548,12 +550,32 @@ export interface ReviewGroundingTarget {
   readonly grid: 'source' | 'reframed';
 }
 
+export type TrackedFinding = Doubt & Readonly<{ findingId: string }>;
+
+export interface DeltaReviewContext {
+  readonly openFindings: readonly Pick<TrackedFinding, 'findingId' | 'layerId' | 'primitive' | 'about' | 'box' | 'note'>[];
+  readonly changedBox: NormRect;
+}
+
+export interface FindingResolution {
+  readonly findingId: string;
+  readonly status: 'resolved' | 'persists' | 'worsened';
+}
+
+export interface DeltaReviewRequest {
+  readonly affected: readonly TrackedFinding[];
+  readonly changedBox: NormRect;
+  readonly previous: Raster;
+  readonly targeted: TrackedFinding;
+}
+
 export type ReviewDraftFn = (
   overview: ReviewOverview,
   crops: readonly CropPair[],
   intent: readonly LayerIntent[],
   grounding?: readonly ReviewGroundingQuestion[],
   unconfirmed?: Readonly<{ targets: readonly ReviewGroundingTarget[]; reframedSource: Raster | null }>,
+  delta?: DeltaReviewRequest,
 ) => Promise<Verdict>;
 
 /** Candidate letter assigned to each tile in a single-call competition contact sheet. */

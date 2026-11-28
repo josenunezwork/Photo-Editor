@@ -14,6 +14,8 @@ import type {
   CandidateRankSummary,
   Check,
   CropPair,
+  DeltaReviewRequest,
+  FindingResolution,
   Doubt,
   DoubtAbout,
   DoubtSuggestedFix,
@@ -370,27 +372,54 @@ function normRectInside(inner: NormRect, outer: NormRect): boolean {
   return inner.left >= outer.left && inner.top >= outer.top && inner.right <= outer.right && inner.bottom <= outer.bottom;
 }
 
-function maxPixelDeltaInBox(before: Raster, after: Raster, box: NormRect, margin = 0): number | null {
+export function measureFindingRegionDelta(before: Raster, after: Raster, box: NormRect, padPx = 8) {
   if (before.width !== after.width || before.height !== after.height) return null;
   const pixelBox = normRectToPixelRect(box, before.width, before.height);
   if (pixelBox.width < 1 || pixelBox.height < 1) return null;
+  const left = Math.max(0, pixelBox.x - padPx);
+  const top = Math.max(0, pixelBox.y - padPx);
+  const right = Math.min(before.width, pixelBox.x + pixelBox.width + padPx);
+  const bottom = Math.min(before.height, pixelBox.y + pixelBox.height + padPx);
   let maxDelta = 0;
-  const right = Math.min(before.width, pixelBox.x + pixelBox.width + margin);
-  const bottom = Math.min(before.height, pixelBox.y + pixelBox.height + margin);
-  for (let y = Math.max(0, pixelBox.y - margin); y < bottom; y += 1) {
-    const row = y * before.width;
-    for (let x = Math.max(0, pixelBox.x - margin); x < right; x += 1) {
-      const o = (row + x) * 4;
-      const d = Math.max(
-        Math.abs(before.data[o]! - after.data[o]!),
-        Math.abs(before.data[o + 1]! - after.data[o + 1]!),
-        Math.abs(before.data[o + 2]! - after.data[o + 2]!),
-        Math.abs(before.data[o + 3]! - after.data[o + 3]!),
-      );
-      if (d > maxDelta) maxDelta = d;
+  let changedPixelsGt3 = 0;
+  for (let y = top; y < bottom; y += 1) {
+    for (let offset = (y * before.width + left) * 4; offset < (y * before.width + right) * 4; offset += 4) {
+      const delta = pixelDelta(before.data, after.data, offset);
+      maxDelta = Math.max(maxDelta, delta);
+      if (delta > 3) changedPixelsGt3 += 1;
     }
   }
-  return maxDelta;
+  return { maxDelta, changedPixelsGt3, area: (right - left) * (bottom - top) };
+}
+
+function pixelDelta(before: Raster['data'], after: Raster['data'], offset: number): number {
+  return Math.max(
+    Math.abs(before[offset]! - after[offset]!),
+    Math.abs(before[offset + 1]! - after[offset + 1]!),
+    Math.abs(before[offset + 2]! - after[offset + 2]!),
+    Math.abs(before[offset + 3]! - after[offset + 3]!),
+  );
+}
+
+export function isRepairRegionNoOp(delta: NonNullable<ReturnType<typeof measureFindingRegionDelta>>): boolean {
+  return delta.changedPixelsGt3 === 0
+    || (delta.area >= 16_000 && delta.changedPixelsGt3 < 64 && delta.changedPixelsGt3 / delta.area < 0.002);
+}
+
+export function changedPixelBoundingBox(before: Raster, after: Raster, threshold: number): PixelRect | null {
+  const { width, height } = before;
+  if (width !== after.width || height !== after.height) return null;
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (pixelDelta(before.data, after.data, (y * width + x) * 4) <= threshold) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + 1);
+      bottom = y + 1;
+    }
+  }
+  return right > left ? { x: left, y: top, width: right - left, height: bottom - top } : null;
 }
 
 /**
@@ -427,7 +456,7 @@ export function subtractControlFlaws(
       if (input.before && input.after) {
         // An unchanged edge can become a visible seam when the adjacent pixel changes.
         const seam = finding.primitive === 'seam';
-        const maxDelta = maxPixelDeltaInBox(input.before, input.after, finding.box, seam ? 1 : 0);
+        const maxDelta = measureFindingRegionDelta(input.before, input.after, finding.box, seam ? 1 : 0)?.maxDelta ?? null;
         if (maxDelta !== null && maxDelta <= (seam ? 0 : CONTROL_UNCHANGED_MAX_DELTA)) {
           dropped.push(Object.freeze({ finding, reason: 'unchanged-box' as const }));
           continue;
@@ -860,6 +889,29 @@ export function reviewFindingsToDoubts(
   return Object.freeze(doubts);
 }
 
+export function mergeDeltaReviewVerdict(
+  request: DeltaReviewRequest,
+  resolutions: readonly FindingResolution[] | undefined,
+  regressions: readonly ReviewModelFinding[],
+  overview: ReviewOverview,
+  layerKinds: Readonly<Record<string, ReviewLayerKind>>,
+  calibration: PrimitiveCalibrationTable,
+): Verdict {
+  const status = new Map(resolutions?.map(entry => [entry.findingId, entry.status]));
+  if (!resolutions || status.size !== resolutions.length || status.size !== request.affected.length
+    || request.affected.some(doubt => !status.has(doubt.findingId))) {
+    return { state: 'look', doubts: request.affected, reviewIncomplete: true };
+  }
+  const persisted = request.affected.filter(doubt => status.get(doubt.findingId) !== 'resolved');
+  const { kept } = subtractControlFlaws(regressions, {
+    before: overview.aligned ? overview.before : undefined, after: overview.after, crops: [],
+  });
+  return {
+    ...synthesizeVerdict({ measuredDoubts: [], reviewDoubts: [...persisted, ...reviewFindingsToDoubts(kept, layerKinds, calibration)] }),
+    worsenedFindingIds: resolutions.filter(entry => entry.status === 'worsened').map(entry => entry.findingId),
+  };
+}
+
 /**
  * Synthesizes the internal three-state D3 `Verdict` (`clean` | `look` | `partial`) from measured and reviewer doubts.
  * When `binaryFallback` is enabled (D3 reverse condition: `clean` coverage < 50% of consensus passes),
@@ -889,7 +941,14 @@ export function synthesizeVerdict(input: Readonly<{
   return Object.freeze({ state, doubts: allDoubts });
 }
 
-export function compareLayerProgramVerdicts(a: Verdict, b: Verdict): number {
+export function compareLayerProgramVerdicts(a: Verdict, b: Verdict, options?: { readonly resolvedTargetFinding?: string }): number {
+  const target = options?.resolvedTargetFinding;
+  const resolvedWithoutRegression = (next: Verdict, prior: Verdict): boolean => Boolean(target
+    && prior.doubts.some(doubt => doubt.findingId === target)
+    && !next.doubts.some(doubt => doubt.findingId === target)
+    && !next.doubts.some(doubt => (doubt.gating || doubt.primitive === 'protected-detail')
+      && !prior.doubts.some(old => old.findingId === doubt.findingId && old.gating === doubt.gating)));
+
   const gating = (verdict: Verdict) => verdict.doubts.filter(doubt => doubt.gating).length;
   return Number(Boolean(a.reviewIncomplete)) - Number(Boolean(b.reviewIncomplete))
     || gating(a) - gating(b)
@@ -898,7 +957,8 @@ export function compareLayerProgramVerdicts(a: Verdict, b: Verdict): number {
     || a.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
       - b.doubts.filter(d => d.primitive === 'intent' || d.primitive === 'edit-effect').length
     || a.doubts.filter(d => d.primitive === 'protected-detail').length
-      - b.doubts.filter(d => d.primitive === 'protected-detail').length;
+      - b.doubts.filter(d => d.primitive === 'protected-detail').length
+    || Number(resolvedWithoutRegression(b, a)) - Number(resolvedWithoutRegression(a, b));
 }
 
 export function withProductReviewConcerns(verdict: Verdict, facts: readonly ProductReviewFact[]): Verdict {

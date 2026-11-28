@@ -35,6 +35,10 @@ export interface CompetitionAlternative {
 }
 
 export interface NextRepairContext {
+  readonly failedSourcesByLayer?: Readonly<Record<string, ReadonlySet<string>>>;
+  readonly activeDoubtsForLayer?: readonly Doubt[];
+  readonly unavailableSources?: ReadonlySet<string>;
+  readonly triedForFinding?: ReadonlySet<string>;
   readonly imageServicesAllowed?: boolean;
   /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
   readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
@@ -261,28 +265,13 @@ function chooseTouchUpSource(
     }
     return Object.freeze({ fill: 'match-ring' as const });
   }
-  if ('op' in src && src.op === 'ground-composite') {
-    const p = readParamObject(src.params);
-    if (!fallback && !tried.has('source:op:ground-composite')) {
-      const prevContact = typeof p.contact === 'number' && Number.isFinite(p.contact) ? p.contact : 0.5;
-      return Object.freeze({
-        op: 'ground-composite' as const,
-        params: Object.freeze({
-          ...p,
-          harmonize: 0,
-          contact: Math.min(0.75, Math.max(0.35, prevContact)),
-        }),
-      });
-    }
-    return Object.freeze({ fill: 'match-ring' as const });
-  }
   if (!fallback && !tried.has('source:inpaint:donor')) {
     return Object.freeze({ inpaint: 'donor' as const });
   }
   if (!tried.has('source:inpaint:lama') && (!('inpaint' in src) || src.inpaint !== 'lama')) {
     return Object.freeze({ inpaint: 'lama' as const });
   }
-  return Object.freeze({ fill: 'match-ring' as const });
+  return tried.has('source:fill') ? null : Object.freeze({ fill: 'match-ring' as const });
 }
 
 function nextDeterministicSource(
@@ -430,7 +419,11 @@ export function nextRepairWithContext(
   doubt: Doubt,
   context?: NextRepairContext,
 ): RepairStep {
-  const tried = triedRungsForLayer(program, doubt.layerId);
+  const lineage = repairLayerLineage(program, doubt.layerId);
+  const tried = new Set(triedRungsForLayer(program, doubt.layerId));
+  for (const rung of context?.triedForFinding ?? []) tried.add(rung);
+  for (const id of lineage) for (const source of context?.failedSourcesByLayer?.[id] ?? []) tried.add(source);
+  for (const source of context?.unavailableSources ?? []) tried.add(source);
   const location = findLayerLocation(program, doubt.layerId);
   if (!location) {
     return cannotMeet(doubt, `Layer "${doubt.layerId}" is not present in the active program.`);
@@ -475,7 +468,7 @@ export function nextRepairWithContext(
       ? cannotMeet(doubt, 'The added canvas could not be repaired within the extension.')
       : Object.freeze({ kind: 'model-prompt', layerId: layer.id, mode: 'repair-layer', doubt, rung: 'model:repair-layer' });
   }
-  const layerAlternatives = context?.competitionAlternatives?.[layer.id];
+  const layerAlternatives = [...lineage].map(id => context?.competitionAlternatives?.[id]).find(Boolean);
   const generativeStep: RepairStep | null = context?.imageServicesAllowed !== false
     && layer.kind === 'patch' && !('generative' in layer.source)
     && !tried.has('model:generative-source') && !tried.has('source:generative')
@@ -499,7 +492,8 @@ export function nextRepairWithContext(
   const tryTouchUpStep = (): HostStep | null => {
     // Repair a residual already attributed to an overlay in place.
     // Stacking a new overlay restarts the same repair ladder under a new ID.
-    if (layer.kind !== 'patch' || layer.over || !isLocalizedDoubtBox(doubt.box) || hasAppliedTouchUp(program, layer.id)) {
+    if (layer.kind !== 'patch' || 'op' in layer.source && layer.source.op === 'ground-composite'
+      || !isLocalizedDoubtBox(doubt.box) || hasAppliedTouchUp(program, layer.id)) {
       return null;
     }
     const primaryTried = tried.has('host:touch-up-over');
@@ -519,7 +513,11 @@ export function nextRepairWithContext(
 
   const tryProtectRingStep = (): HostStep | null => {
     const rung = 'host:adjust-matte:protect-ring';
-    if (tried.has(rung)) return null;
+    if (tried.has(rung) || doubt.primitive !== 'protected-detail' || (doubt.about !== 'where' && !layer.protect)) return null;
+    if (layer.kind === 'patch' && context?.activeDoubtsForLayer?.some(other =>
+      (other.primitive === 'surface' || other.primitive === 'edit-effect') && !isLocalizedDoubtBox(other.box))
+      && tried.has('source:inpaint:donor') && tried.has('source:inpaint:lama')
+      && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives)) return null;
     const nextProtect = layer.protect
       ? expandMatte(layer.protect, 3)
       : parseMatteExpr(normalizeMatteExpr({ ring: layer.where, px: 2 }, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxMatteTerms));

@@ -347,7 +347,7 @@ describe('runLayerProgramFlow', () => {
     };
     const review = vi.fn(async (): Promise<Verdict> => ({
       state: 'look', doubts: [{
-        layerId: 'remove', primitive: 'protected-detail', about: 'what', box: null, from: 'review',
+        layerId: 'remove', primitive: 'protected-detail', about: 'where', box: null, from: 'review',
         gating: true, note: 'The badge border has a visible artifact.',
       }],
     }));
@@ -366,7 +366,9 @@ describe('runLayerProgramFlow', () => {
     expect(review).toHaveBeenCalledTimes(1);
     if (outcome.status !== 'cannot-meet') throw new Error('Expected a partial draft.');
     expect(outcome.deliverBestDraft).toBe(true);
-    expect(outcome.program?.attempts.some(attempt => attempt.rung === 'host:adjust-matte:protect-ring')).toBe(true);
+    expect(outcome.program?.attempts).toContainEqual(expect.objectContaining({
+      rung: 'host:adjust-matte:protect-ring', outcome: 'superseded',
+    }));
   });
 
   it('keeps a checked draft if a later repair Source is refused and cannot be replaced', async () => {

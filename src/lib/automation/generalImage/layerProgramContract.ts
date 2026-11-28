@@ -10,6 +10,8 @@ import type {
   CandidateLabel,
   CandidateRankDecision,
   DetailTransferMode,
+  DeltaReviewContext,
+  FindingResolution,
   Doubt,
   DoubtAbout,
   DoubtOrigin,
@@ -243,6 +245,8 @@ export interface LayerProgramPointCandidate {
 export interface LayerProgramRepairContext {
   readonly targetLayerId: string;
   readonly doubt: Doubt;
+  readonly failedSources?: readonly string[];
+  readonly openFindingId?: string;
   readonly triedRungs: readonly string[];
   readonly frozenLayerIds: readonly string[];
   readonly replayLayerIds: readonly string[];
@@ -263,6 +267,7 @@ export interface LayerProgramReviewContext {
   readonly instructions: string;
   readonly allowedLayerIds: readonly string[];
   readonly candidateLabels?: readonly CandidateLabel[];
+  readonly deltaReview?: DeltaReviewContext;
   readonly groundingQuestions?: readonly ReviewGroundingQuestion[];
 }
 
@@ -341,6 +346,7 @@ export type GeneralImageLayerProgramCannotMeetReply = Readonly<{
 export type GeneralImageLayerProgramReviewReply = Readonly<{
   kind: 'layer-program-review';
   findings: readonly ReviewModelFinding[];
+  resolutions?: readonly FindingResolution[];
   groundingPicks?: readonly ReviewGroundingPick[];
   summary: string;
 }>;
@@ -1006,14 +1012,19 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
 
   let repair: LayerProgramRepairContext | undefined;
   if (v.repair !== undefined) {
-    const r = readExactDataRecord(v.repair, { required: ['targetLayerId', 'doubt', 'triedRungs', 'frozenLayerIds', 'replayLayerIds'] });
+    const r = readExactDataRecord(v.repair, { required: ['targetLayerId', 'doubt', 'triedRungs', 'frozenLayerIds', 'replayLayerIds'], optional: ['failedSources', 'openFindingId'] });
     const doubt = r ? parseDoubt(r.doubt) : null;
     const tried = r ? readDenseDataArray(r.triedRungs, LIMIT.maxAttempts) : null;
     const frozen = r ? readDenseDataArray(r.frozenLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers) : null;
     const replay = r ? readDenseDataArray(r.replayLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers) : null;
     if (!r || !safeId(r.targetLayerId) || !doubt || !tried || !tried.every((s): s is string => nonEmptyText(s, 120))
       || !frozen || !frozen.every(safeId) || !replay || !replay.every(safeId)) return null;
+    const failed = r.failedSources === undefined ? undefined : readDenseDataArray(r.failedSources, LIMIT.maxRefusedRungs);
+    if (failed === null || failed && !failed.every((entry): entry is string => nonEmptyText(entry, 80))
+      || r.openFindingId !== undefined && !safeId(r.openFindingId)) return null;
     repair = Object.freeze({
+      ...(failed ? { failedSources: Object.freeze(failed as string[]) } : {}),
+      ...(safeId(r.openFindingId) ? { openFindingId: r.openFindingId } : {}),
       targetLayerId: r.targetLayerId,
       doubt,
       triedRungs: Object.freeze([...tried]),
@@ -1049,7 +1060,7 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
   if (v.review !== undefined) {
     const rv = readExactDataRecord(v.review, {
       required: ['instructions', 'allowedLayerIds'],
-      optional: ['candidateLabels', 'groundingQuestions'],
+      optional: ['candidateLabels', 'groundingQuestions', 'deltaReview'],
     });
     const rawIds = rv ? readDenseDataArray(rv.allowedLayerIds, LIMIT.maxPreLayers + LIMIT.maxPostLayers + 2) : null;
     if (!rv || !nonEmptyText(rv.instructions, LIMIT.maxReviewInstructionChars) || !rawIds || !rawIds.every(safeId)) return null;
@@ -1081,11 +1092,32 @@ export function parseGeneralImageLayerProgramContext(value: unknown): GeneralIma
       }
       groundingQuestions = questions;
     }
+    let deltaReview: DeltaReviewContext | undefined;
+    if (rv.deltaReview !== undefined) {
+      const delta = readExactDataRecord(rv.deltaReview, { required: ['openFindings', 'changedBox'] });
+      const changedBox = delta && parseNormRect(delta.changedBox);
+      const entries = delta && readDenseDataArray(delta.openFindings, LIMIT.maxDoubts);
+      if (mode !== 'review' || !changedBox || !entries?.length || labels || groundingQuestions) return null;
+      const openFindings: DeltaReviewContext['openFindings'][number][] = [];
+      for (const item of entries) {
+        const finding = readExactDataRecord(item, { required: ['findingId', 'layerId', 'primitive', 'about', 'box', 'note'] });
+        if (!finding || !safeId(finding.findingId)) return null;
+        const doubt = parseDoubt({
+          layerId: finding.layerId, primitive: finding.primitive, about: finding.about, box: finding.box,
+          note: finding.note, from: 'review', gating: false,
+        });
+        if (!doubt || !rawIds.includes(doubt.layerId) || openFindings.some(old => old.findingId === finding.findingId)) return null;
+        const { layerId, primitive, about, box, note } = doubt;
+        openFindings.push({ findingId: finding.findingId, layerId, primitive, about, box, note });
+      }
+      deltaReview = { openFindings, changedBox };
+    }
     review = Object.freeze({
       instructions: rv.instructions,
       allowedLayerIds: Object.freeze([...rawIds]),
       ...(labels ? { candidateLabels: Object.freeze(labels as CandidateLabel[]) } : {}),
       ...(groundingQuestions ? { groundingQuestions } : {}),
+      ...(deltaReview ? { deltaReview } : {}),
     });
   }
 
@@ -1189,10 +1221,23 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
       return Object.freeze({ kind: 'layer-program-point' as const, queryId: v.queryId, selectedPick, near, summary: v.summary });
     }
     case 'layer-program-review': {
-      const v = readExactDataRecord(value, { required: ['kind', 'findings', 'summary'], optional: ['groundingPicks'] });
+      const v = readExactDataRecord(value, { required: ['kind', 'findings', 'summary'], optional: ['groundingPicks', 'resolutions'] });
       if (!v || !nonEmptyText(v.summary, LIMIT.maxSummaryChars)) return null;
       const findings = parseReviewModelResponse({ findings: v.findings });
       if (!findings) return null;
+      let resolutions: FindingResolution[] | undefined;
+      if (v.resolutions !== undefined) {
+        const raw = readDenseDataArray(v.resolutions, LIMIT.maxDoubts);
+        if (!raw?.length) return null;
+        resolutions = [];
+        for (const item of raw) {
+          const entry = readExactDataRecord(item, { required: ['findingId', 'status'] });
+          if (!entry || !safeId(entry.findingId)
+            || (entry.status !== 'resolved' && entry.status !== 'persists' && entry.status !== 'worsened')
+            || resolutions.some(old => old.findingId === entry.findingId)) return null;
+          resolutions.push({ findingId: entry.findingId, status: entry.status });
+        }
+      }
       let groundingPicks: readonly ReviewGroundingPick[] | undefined;
       if (v.groundingPicks !== undefined) {
         const raw = readDenseDataArray(v.groundingPicks, LIMIT.maxGroundingQuestions);
@@ -1211,6 +1256,7 @@ export function parseGeneralImageLayerProgramReply(value: unknown): GeneralImage
         kind: 'layer-program-review' as const,
         findings,
         ...(groundingPicks ? { groundingPicks } : {}),
+        ...(resolutions ? { resolutions } : {}),
         summary: v.summary,
       });
     }
@@ -1404,6 +1450,16 @@ export function generalImageLayerProgramReplyAllowed(
       const allowed = new Set(context.review.allowedLayerIds);
       if (reply.findings.some(f => !allowed.has(f.layerId))) return false;
     }
+    const delta = context.review.deltaReview;
+    if (delta) {
+      const { changedBox } = delta;
+      if (reply.groundingPicks !== undefined || !reply.resolutions
+        || reply.resolutions.length !== delta.openFindings.length
+        || !reply.resolutions.every(resolution => delta.openFindings.some(finding => finding.findingId === resolution.findingId))
+        || reply.findings.some(finding => finding.result === 'pass' || !finding.box
+          || finding.box.left < changedBox.left || finding.box.right > changedBox.right
+          || finding.box.top < changedBox.top || finding.box.bottom > changedBox.bottom)) return false;
+    } else if (reply.resolutions !== undefined) return false;
     if (reply.groundingPicks !== undefined) {
       const questions = context.review.groundingQuestions;
       if (!questions || questions.length === 0) return false;
@@ -1461,9 +1517,19 @@ export function generalImageLayerProgramReplyAllowed(
         && 'op' in layer.source && layer.source.op === 'ground-composite')) return false;
     if (postTarget && isFrameExtensionMatte(postTarget.where)
       && (reply.reframe !== null || reply.replacementLayers.some(layer => !isFrameExtensionMatte(layer.where)))) return false;
-    const post = repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
-    if (!postFrameSourcesAdmitted(post, reply.reframe ?? repairProgram.reframe)) return false;
-    const repairParts = postTarget ? postFrameParts(knownParts, repairProgram.reframe) : knownParts;
+    const reframeTarget = !target && repairProgram.reframe !== null
+      && (reply.targetLayerId === '__reframe__' || reply.targetLayerId === 'reframe');
+    const [replacement] = reply.replacementLayers;
+    if (context.repair.openFindingId && target?.kind === 'patch' && reply.replacementLayers.length === 1
+      && replacement?.kind === 'patch' && replacement.detail === target.detail && reply.queries.length === 0
+      && reply.reframe === null && JSON.stringify(replacement.source) === JSON.stringify(target.source)
+      && JSON.stringify(replacement.where) === JSON.stringify(target.where)
+      && JSON.stringify(replacement.protect) === JSON.stringify(target.protect)) return false;
+    const effectiveFrame = reply.reframe ?? repairProgram.reframe;
+    const post = reframeTarget ? [...repairProgram.post, ...reply.replacementLayers]
+      : repairProgram.post.flatMap(layer => layer === postTarget ? reply.replacementLayers : [layer]);
+    if (post.length > LIMIT.maxPostLayers || !postFrameSourcesAdmitted(post, effectiveFrame)) return false;
+    const repairParts = postTarget || reframeTarget ? postFrameParts(knownParts, effectiveFrame) : knownParts;
     if (!layersAdmitted(reply.replacementLayers, frozenIds, knownPicks, repairParts, context, imageServicesAllowed)) return false;
     if (reply.reframe !== null && !reframeAdmitted(reply.reframe, knownPicks, knownParts, context.scene)) return false;
     return true;
@@ -1956,6 +2022,7 @@ export function generalImageLayerProgramSchema(
   } else if (context.mode === 'review') {
     const allowedIds = context.review?.allowedLayerIds ?? [];
     const groundingQuestions = context.review?.groundingQuestions ?? [];
+    const delta = context.review?.deltaReview;
     const reviewProps: Record<string, unknown> = {
       kind: { type: 'string', enum: ['layer-program-review'] },
       findings: {
@@ -1969,8 +2036,8 @@ export function generalImageLayerProgramSchema(
             layerId: !compactPrompt && allowedIds.length > 0 ? { type: 'string', enum: [...allowedIds] } : { type: 'string' },
             primitive: { type: 'string', enum: [...REVIEW_PRIMITIVES] },
             about: { type: 'string', enum: ['where', 'what', 'intent'] },
-            result: { type: 'string', enum: ['pass', 'fail', 'unclear'] },
-            box: { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
+            result: { type: 'string', enum: delta ? ['fail', 'unclear'] : ['pass', 'fail', 'unclear'] },
+            box: delta ? NORM_RECT_SCHEMA : { anyOf: [{ type: 'null' }, NORM_RECT_SCHEMA] },
             preExisting: { type: 'boolean' },
             matchesControl: { type: 'boolean' },
             note: { type: 'string' },
@@ -1980,6 +2047,19 @@ export function generalImageLayerProgramSchema(
       summary: { type: 'string' },
     };
     const requiredReviewFields = ['kind', 'findings', 'summary'];
+    if (delta) {
+      reviewProps.resolutions = {
+        type: 'array', minItems: delta.openFindings.length, maxItems: delta.openFindings.length,
+        items: {
+          type: 'object', additionalProperties: false, required: ['findingId', 'status'],
+          properties: {
+            findingId: { type: 'string', enum: delta.openFindings.map(finding => finding.findingId) },
+            status: { type: 'string', enum: ['resolved', 'persists', 'worsened'] },
+          },
+        },
+      };
+      requiredReviewFields.push('resolutions');
+    }
     if (groundingQuestions.length > 0) {
       const queryIds = groundingQuestions.map(q => q.queryId);
       const allowedPicks = [...new Set(groundingQuestions.flatMap(q => q.candidates.map(c => c.pick)))];
