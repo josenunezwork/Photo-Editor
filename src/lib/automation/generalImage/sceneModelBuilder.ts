@@ -980,11 +980,13 @@ class SceneModelImpl implements SceneModel {
         if (!this.tools.segmentText) return [];
         const created: ScenePart[] = [];
         const people = await this.tools.segmentText('person', activeSignal).catch(() => null);
-        if (people !== null) {
-          this._peopleChecked = true;
+        const admittedPeople = people?.filter(raw => !raw.unreliable && !raw.cleanupGuarded
+          && raw.score >= SCENE_MODEL_LIMITS.minSamObjectScore);
+        // Rejected candidates leave the people check inconclusive even though mark grounding receives their scores.
+        if (people?.length === 0 || admittedPeople?.length) this._peopleChecked = true;
+        if (admittedPeople?.length) {
           let idx = 0;
-          for (const raw of people) {
-            if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamObjectScore) continue;
+          for (const raw of admittedPeople) {
             const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
               ? raw.alpha
               : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);

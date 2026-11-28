@@ -105,7 +105,7 @@ describe('mark segmentation grounding', () => {
   it('keeps sub-threshold people and products out of the delivery-gate parts', async () => {
     const model = scene({ segmentText: async () => [detection(target, 0.79)] });
     expect(await model.ensurePart({ kind: 'people-and-products' })).toEqual([]);
-    expect(model.tierState.peopleChecked).toBe(true);
+    expect(model.tierState.peopleChecked).toBe(false);
   });
 
 });

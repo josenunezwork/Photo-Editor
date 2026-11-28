@@ -3,6 +3,7 @@ import { decodeGeneralImageBytes, decodeGeneralImagePixels } from '@/lib/automat
 import {
   getOrBuildSceneModel,
   SCENE_MODEL_GRID,
+  SCENE_MODEL_LIMITS,
   SceneModelCache,
   type SceneGlassPaneDetection,
   type SceneModel,
@@ -113,7 +114,7 @@ export function createWorkerSceneModelTools(
       || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
     const out: SceneRawSegmentMask[] = [];
     for (const raw of response.masks) {
-      if (raw.scoreKind !== expectedScoreKind) continue;
+      if (raw.scoreKind !== expectedScoreKind || raw.score < SCENE_MODEL_LIMITS.minSamScopedMarkScore) continue;
       const decoded = decodeGeneralImageBytes(raw.alpha8Base64, frame.width * frame.height);
       if (!decoded) continue;
       const cleaned = cleanSamMask(decoded, frame.width, frame.height);
