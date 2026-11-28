@@ -1337,7 +1337,7 @@ export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
   return Object.freeze({
     type: 'object',
     additionalProperties: false,
-    required: ['winner', 'ranking', 'reason', 'defectBox'],
+    required: ['winner', 'ranking', 'reason', 'defectBox', 'rejected'],
     properties: {
       winner: { type: 'string', enum: [...labels] },
       ranking: {
@@ -1346,6 +1346,7 @@ export function candidateRankResponseSchema(labels: readonly CandidateLabel[]) {
         maxItems: labels.length,
         items: { type: 'string', enum: [...labels] },
       },
+      rejected: { type: 'array', maxItems: labels.length - 1, items: { type: 'string', enum: [...labels] } },
       reason: { type: 'string', minLength: 1, maxLength: MAX_NOTE_LENGTH },
       defectBox: {
         anyOf: [
@@ -1382,6 +1383,7 @@ export function buildCandidateRankPromptPayload(input: CandidateRankInput): Cand
     ...(candidates.some(candidate => candidate.productFacts?.length) ? [PRODUCT_REVIEW_COPY.ranker] : []),
     ...candidateLines,
     'Return winner (best tile letter), ranking (best to worst), a short reason, and defectBox (0..10000) if even the winner still has a localized flaw.',
+    'List losing tiles in rejected only if they plainly erase or corrupt required detail or introduce major texture damage. Leave rejected empty when candidates merely differ in quality.',
   ].join('\n');
 
   return Object.freeze({
@@ -1400,7 +1402,7 @@ export function parseCandidateRankResponse(
   value: unknown,
   allowedLabels: readonly CandidateLabel[],
 ): CandidateRankDecision | null {
-  const row = readExactDataRecord(value, { required: ['winner', 'ranking', 'reason', 'defectBox'] });
+  const row = readExactDataRecord(value, { required: ['winner', 'ranking', 'reason', 'defectBox'], optional: ['rejected'] });
   if (!row) return null;
   const allowedSet = new Set<string>(allowedLabels);
   if (typeof row.winner !== 'string' || !allowedSet.has(row.winner)) return null;
@@ -1414,12 +1416,16 @@ export function parseCandidateRankResponse(
     ranking.push(item as CandidateLabel);
   }
   if (ranking[0] !== row.winner) return null;
+  const rejected = row.rejected === undefined ? undefined : readDenseDataArray(row.rejected, allowedLabels.length - 1);
+  if (rejected === null || rejected && (new Set(rejected).size !== rejected.length
+    || rejected.some(label => typeof label !== 'string' || !allowedSet.has(label) || label === row.winner))) return null;
   if (typeof row.reason !== 'string' || !row.reason.trim() || row.reason.length > MAX_NOTE_LENGTH) return null;
   const defectBox = row.defectBox === null ? null : parseNormRect(row.defectBox);
   if (row.defectBox !== null && !defectBox) return null;
   return Object.freeze({
     winner: row.winner as CandidateLabel,
     ranking: Object.freeze(ranking),
+    ...(rejected ? { rejected: Object.freeze(rejected as CandidateLabel[]) } : {}),
     reason: row.reason.trim(),
     defectBox,
   });

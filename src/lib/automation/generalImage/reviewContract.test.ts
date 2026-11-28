@@ -430,6 +430,10 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     const payload = buildCandidateRankPromptPayload(rankInput);
     expect(payload.previewCount).toBe(1);
     expect(parseCandidateRankResponse({ winner: 'B', ranking: ['B', 'A'], reason: 'B has no bevel speckles.', defectBox: null }, ['A', 'B'])?.winner).toBe('B');
+    const rejected = { winner: 'B', ranking: ['B', 'A'], reason: 'A erases the protected bevel.', defectBox: null, rejected: ['A'] };
+    expect(parseCandidateRankResponse(rejected, ['A', 'B'])?.rejected).toEqual(['A']);
+    expect(parseCandidateRankResponse({ ...rejected, rejected: ['B'] }, ['A', 'B'])).toBeNull();
+    expect(parseCandidateRankResponse({ ...rejected, rejected: ['C'] }, ['A', 'B'])).toBeNull();
     // Rejects inconsistent ranking where winner is not first or unknown label is present.
     expect(parseCandidateRankResponse({ winner: 'B', ranking: ['A', 'B'], reason: 'Bad.', defectBox: null }, ['A', 'B'])).toBeNull();
     expect(parseCandidateRankResponse({ winner: 'C', ranking: ['C'], reason: 'Out of range.', defectBox: null }, ['A', 'B'])).toBeNull();

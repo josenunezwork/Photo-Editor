@@ -495,7 +495,7 @@ export function nextRepairWithContext(
   const tryTouchUpStep = (): HostStep | null => {
     // Repair a residual already attributed to an overlay in place.
     // Stacking a new overlay restarts the same repair ladder under a new ID.
-    if (layer.kind !== 'patch' || 'op' in layer.source && layer.source.op === 'ground-composite'
+    if (layer.kind !== 'patch' || 'op' in layer.source && !['remove-mark', 'remove-corner-mark', 'recolor-surface'].includes(layer.source.op)
       || !isLocalizedDoubtBox(doubt.box) || hasAppliedTouchUp(program, layer.id)) {
       return null;
     }

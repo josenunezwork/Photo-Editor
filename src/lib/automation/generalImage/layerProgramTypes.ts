@@ -604,6 +604,7 @@ export interface CandidateRankInput {
 export interface CandidateRankDecision {
   readonly winner: CandidateLabel;
   readonly ranking: readonly CandidateLabel[];
+  readonly rejected?: readonly CandidateLabel[];
   readonly reason: string;
   readonly defectBox: NormRect | null;
 }

@@ -910,11 +910,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ?? null;
   let lastRepairTargetDoubt: Doubt | null = null;
   let evaluatingRepair = false;
-  const rollBackRepair = (current: LayerProgram, reason: string): LayerProgram => {
+  const rollBackRepair = (current: LayerProgram, reason: string, sourceFailed = true): LayerProgram => {
     const attempts = current.attempts.map(attempt => {
       if (attempt.attemptId !== repairAttemptId) return attempt;
-      if (attempt.rung.includes('retry-source') || attempt.rung.includes('competition-alternative')
-        || attempt.rung.includes('touch-up-over') || attempt.rung === 'model:repair-layer') {
+      if (sourceFailed && !attempt.rung.startsWith('host:competition-alternative:')
+        && (attempt.rung.includes('retry-source') || attempt.rung.includes('touch-up-over') || attempt.rung === 'model:repair-layer')) {
         const root = [...repairLayerLineage(current, attempt.layerId)].at(-1) ?? attempt.layerId;
         findings.failSource(root, attempt.sourceKind);
       }
@@ -1284,13 +1284,17 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     }
                     // Retain passing non-winning competition candidates in ranked order so review-driven repair
                     // can escalate to a verified alternative Source at $0 before any model redo.
+                    const labelById = new Map(competed.contactSheet?.tiles.map(tile => [tile.candidateId, tile.label]));
+                    const rejected = new Set<string>(competed.rankDecision?.rejected);
+                    const isRejected = (candidate: typeof competed.winner) =>
+                      rejected.has(labelById.get(candidate.proposal.id) ?? '');
                     const passingRunners = competed.candidates
-                      .filter(c => c.score.passedHardChecks && c.proposal.id !== competed.winner.proposal.id);
+                      .filter(c => c.score.passedHardChecks && !isRejected(c) && c.proposal.id !== competed.winner.proposal.id);
                     if (passingRunners.length > 0) {
                       const rankOrder = competed.rankDecision?.ranking ?? [];
                       const ranked = [...passingRunners].sort((a, b) => {
-                        const ia = rankOrder.indexOf(a.proposal.label);
-                        const ib = rankOrder.indexOf(b.proposal.label);
+                        const ia = rankOrder.findIndex(label => label === labelById.get(a.proposal.id));
+                        const ib = rankOrder.findIndex(label => label === labelById.get(b.proposal.id));
                         if (ia >= 0 && ib >= 0) return ia - ib;
                         if (ia >= 0) return -1;
                         if (ib >= 0) return 1;
@@ -1320,8 +1324,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                       });
                     }
                     for (const candidate of competed.candidates) {
-                      if (!candidate.score.passedHardChecks && candidate.proposal.sourceKind !== competed.winner.proposal.sourceKind) {
-                        findings.failSource(layer.id, canonicalSourceRefusalKind(candidate.proposal.sourceKind));
+                      const kind = candidate.proposal.sourceKind;
+                      if ((!candidate.score.passedHardChecks || isRejected(candidate)) && kind !== competed.winner.proposal.sourceKind
+                        && !passingRunners.some(other => other.proposal.sourceKind === kind)) {
+                        findings.failSource(layer.id, canonicalSourceRefusalKind(kind));
                       }
                     }
                     const baselineRefused = competed.refused.some(r => r.proposal.label === 'A');
@@ -1652,7 +1658,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             ? pixelRectToNormRect(matte.roi, raster.width, raster.height) : null);
           const region = targetBox && measureFindingRegionDelta(previous, raster, targetBox);
           if (execution.outputDigest === bestExecution.outputDigest || region && isRepairRegionNoOp(region)) {
-            program = rollBackRepair(program, 'Repair produced no measurable change in the targeted finding region.');
+            program = rollBackRepair(program, 'Repair produced no measurable change in the targeted finding region.', false);
             pendingForcedDoubt = target;
             continue;
           }
