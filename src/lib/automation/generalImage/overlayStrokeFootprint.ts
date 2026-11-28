@@ -2,8 +2,13 @@ import { dilateSquare } from './criticCoverageKernel';
 
 export type TextBadgeColour = 'red' | 'green' | 'blue' | 'yellow' | 'orange' | 'purple';
 
-const TEXT_NOUN_SOURCE = '(?:text|lettering|promo\\w*|words?|letters?|watermark|overlay|label|stamp|caption)';
-const BADGE_NOUN_SOURCE = '(?:badge|sticker|seal|logo|emblem)';
+const TEXT_NOUN_SOURCE = '(?:texts?|lettering|promo\\w*|words?|letters?|watermarks?|overlays?|labels?|stamps?|captions?)';
+const BADGE_NOUN_SOURCE = '(?:badges?|stickers?|seals?|logos?|emblems?|marks?)';
+const OVERLAY_MARK_NOUN = new RegExp(`\\b(?:${TEXT_NOUN_SOURCE}|${BADGE_NOUN_SOURCE})\\b`, 'i');
+
+export function isOverlayMarkNoun(noun: string): boolean {
+  return OVERLAY_MARK_NOUN.test(noun);
+}
 
 const COLOUR_ADJECTIVE_SOURCE: readonly (readonly [TextBadgeColour, string])[] = [
   ['red', '(?:red|crimson|scarlet|salmon|coral)'],
