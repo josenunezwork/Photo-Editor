@@ -1308,7 +1308,7 @@ class SceneModelImpl implements SceneModel {
 
   /**
    * Grounds a `LayerProgram` `PartQuery` on the device or paired local worker.
-   * `near` is used strictly as a detector seed; no path rasterises a rectangle as a mask.
+   * Mark queries retain their detector bounds for removal rendering and native replay.
    */
   async groundPartQuery(
     id: PartId,
