@@ -284,3 +284,14 @@ it('projects the complete native selection footprint for a colloquial removal re
   expect(changedOutside(working, preview, x => x >= 283)).toBe(0);
   expect(changedOutside(native, kept, x => x >= 565)).toBe(0);
 });
+
+it('uses the crop replay grid for near bounds rather than the full document dimensions', async () => {
+  const data = photo();
+  paint(data, caption, [230, 30, 40]);
+  const { scene } = makeScene(data, [caption], undefined, { width: 4000, height: 3000 });
+  await ground(scene, find({ near: box(caption) }));
+  const scope = scene.toPartAtlas().getWriteScope?.({ part: 'overlay' });
+  const roi = rect(519, 920, 2, 1);
+  expect(scope?.('native-roi', roi, doubleSize)).toEqual(Uint8Array.of(0, 255));
+  expect(scope?.('native-roi', roi)).toEqual(Uint8Array.of(0, 0));
+});

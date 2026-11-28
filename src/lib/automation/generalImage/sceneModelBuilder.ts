@@ -778,12 +778,12 @@ class SceneModelImpl implements SceneModel {
     if (!near && !within && !permission) return undefined;
     const working = this.workingSize;
     const native = this.nativeSize;
-    return (grid, roi) => {
-      const size = grid === 'working' ? working : native;
+    return (grid, roi, gridSize) => {
+      const size = gridSize ?? (grid === 'working' ? working : native);
       const allowed = permission
         ? projectWriteScope(permission, working, size, roi) : new Uint8Array(roi.width * roi.height).fill(255);
       const inner = within && projectWriteScope(within.mask.resolveWorkingMask(), working, size, roi);
-      const nativeInner = within && grid === 'native-roi' ? within.mask.resolveNativeRoiMask(roi) : null;
+      const nativeInner = within && grid === 'native-roi' && sameFrameSize(size, native) ? within.mask.resolveNativeRoiMask(roi) : null;
       // Detector seeds may cover partial pixels. Write bounds admit only complete pixels.
       const left = near ? Math.ceil(near.left * size.width / SCENE_MODEL_GRID) : 0;
       const top = near ? Math.ceil(near.top * size.height / SCENE_MODEL_GRID) : 0;
@@ -812,7 +812,7 @@ class SceneModelImpl implements SceneModel {
 
   private combineWriteScopes(first?: MatteWriteScope, second?: MatteWriteScope): MatteWriteScope | undefined {
     if (!first || !second) return first ?? second;
-    return (grid, roi) => limitWriteAlpha(first(grid, roi), second(grid, roi));
+    return (grid, roi, size) => limitWriteAlpha(first(grid, roi, size), second(grid, roi, size));
   }
 
   private queryKey(query: ScenePartQuery): string {

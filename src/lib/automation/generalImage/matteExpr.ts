@@ -346,19 +346,23 @@ export function matteWriteScope(expr: MatteExpr, atlas: PartAtlas): MatteWriteSc
   const children = union ? expr.union : expr.intersect;
   const scopes = children.map(child => matteWriteScope(child, atlas));
   if (!scopes.some(Boolean)) return undefined;
-  return (grid, roi) => {
+  return (grid, roi, gridSize) => {
     const allowed = new Uint8Array(roi.width * roi.height).fill(union ? 0 : 255);
+    const working = atlas.workingSize;
+    const native = atlas.nativeSize;
+    const size = gridSize ?? (grid === 'working' ? working : native);
+    const differentGrid = grid === 'native-roi' && (native.width !== size.width || native.height !== size.height);
     for (const [index, child] of children.entries()) {
       const scope = scopes[index];
-      const coverage = scope ? scope(grid, roi) : evaluateExpr(child, atlas, grid, roi.width, roi.height, roi).alpha;
-      const working = atlas.workingSize;
-      const native = atlas.nativeSize;
-      const projected = !union && !scope && grid === 'native-roi'
-        && (working.width !== native.width || working.height !== native.height)
-        ? projectWriteScope(evaluateExpr(child, atlas, 'working', working.width, working.height).alpha, working, native, roi)
+      const needsProjection = !scope && (differentGrid || (!union && grid === 'native-roi'
+        && (working.width !== size.width || working.height !== size.height)));
+      const projected = needsProjection
+        ? projectWriteScope(evaluateExpr(child, atlas, 'working', working.width, working.height).alpha, working, size, roi)
         : undefined;
+      const coverage = scope ? scope(grid, roi, size) : differentGrid ? projected
+        : evaluateExpr(child, atlas, grid, roi.width, roi.height, roi).alpha;
       for (let i = 0; i < allowed.length; i++) {
-        const value = coverage[i] ?? 0;
+        const value = coverage?.[i] ?? 0;
         if (union) allowed[i] = Math.max(allowed[i]!, value);
         else allowed[i] = scope || (value >= 128 && (projected?.[i] ?? 255) >= 128) ? Math.min(allowed[i]!, value) : 0;
       }

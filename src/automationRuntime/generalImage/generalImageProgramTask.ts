@@ -1305,6 +1305,11 @@ export function createGeneralImageProgramTask<RequestToken>(
           })
         : null;
 
+    const canonical = captured.canonicalRegion;
+    const removalPermissionMask = captured.areaEdit && captured.binding
+      ? canvas.readAreaWriteScope?.(captured.binding)
+      : canonical ? { alpha: canonical.alpha8, size: canonical } : null;
+
     let latestCandidate: GeneralImageCandidate | null = null;
     let checkedProgram: LayerProgram | null = null;
     const stagedCandidates = new WeakMap<LayerProgramExecutionResult, GeneralImageCandidate>();
@@ -1750,6 +1755,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService(),
         userPermissionMask,
+        removalPermissionMask,
         retainedReframe,
         checkGenerativeScope: (prog, groundedAtlas, resolve, requireProtection) => {
           if (!inferGenerativeRegion || !canUseImageService() || ports.clickScope.currentWholePhotoScope()) return;

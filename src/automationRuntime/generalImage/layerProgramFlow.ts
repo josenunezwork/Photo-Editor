@@ -202,6 +202,7 @@ export interface LayerProgramFlowInput {
   readonly imageServicesAllowed: boolean;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
+  readonly removalPermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
   readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn, requireProtection: boolean) => void;
   readonly personMask?: Uint8Array | null;
@@ -1286,6 +1287,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ): Promise<{ halted: LayerProgramFlowOutcome | null; finalBase: Raster }> => {
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
+          const removalPermissionMask = frame
+            ? reframeLayerProgramPermission(input.removalPermissionMask ?? userPermissionMask, frame, initialBase, true)
+            : input.removalPermissionMask;
           let runningBase: Raster = initialBase;
           let runningDigest = await computeRasterDigest(runningBase);
           const prefixLayers: import('@/lib/automation/generalImage/layerProgramTypes').Layer[] = [];
@@ -1440,6 +1444,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   runSource: (source, crop, alpha, band, prefixStage) =>
                     runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
                   userPermissionMask: sectionPermissionMask,
+                  removalPermissionMask,
                   signal,
                   isSteerEpochCurrent,
                 });
@@ -1483,6 +1488,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 runSource,
                 retainedReframe: input.retainedReframe,
                 userPermissionMask,
+                removalPermissionMask: input.removalPermissionMask,
                 signal,
                 isSteerEpochCurrent,
               });
@@ -1525,6 +1531,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           runSource,
           requireGenerativeProtection,
           userPermissionMask,
+          removalPermissionMask: input.removalPermissionMask,
           retainedReframe: input.retainedReframe,
           onPartialPreview: replayingRecipe ? undefined : onPartialPreview,
           signal,

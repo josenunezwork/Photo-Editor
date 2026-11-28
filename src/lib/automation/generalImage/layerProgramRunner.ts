@@ -144,6 +144,7 @@ export interface LayerProgramRunnerDeps {
   readonly goal?: string;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
+  readonly removalPermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   /** Optional display-only progressive frame listener fenced by `steerEpoch`; never cached or written to History. */
   readonly onPartialPreview?: LayerProgramPartialListener;
   /** Optional abort signal cancelling async source execution cleanly. */
@@ -842,8 +843,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     permission: LayerProgramRunnerDeps['userPermissionMask'],
     frame: GeneralImageRetainedFrame | null = null,
   ): Promise<boolean> => {
+    const sourcePermission = input.removalPermissionMask ?? input.userPermissionMask;
     const removalPermission = frame
-      ? reframeLayerProgramPermission(input.userPermissionMask, frame, current, true) : permission;
+      ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
     for (const layer of layers) {
       if (isStale()) return false;
 
@@ -881,11 +883,11 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const effectiveMatte = generative && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeWriteLimit = scope && layer.kind === 'patch' && removal && ((roi: PixelRect, output: Size) => {
-        if (!frame) return scope('native-roi', roi);
+        if (!frame) return scope('native-roi', roi, output);
         const nativeFrame = frame.nativeExpansion
           ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
         const nativeAtlas = reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output);
-        const nativePermission = reframeLayerProgramPermission(input.userPermissionMask, nativeFrame, output, true);
+        const nativePermission = reframeLayerProgramPermission(sourcePermission, nativeFrame, output, true);
         return removalScope(layer, nativeAtlas, removal.intent, input.goal, nativePermission, removal.ancestors)?.('native-roi', roi)
           ?? new Uint8Array(roi.width * roi.height);
       });

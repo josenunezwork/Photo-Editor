@@ -3,6 +3,7 @@ import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativ
 import { isIdentityGeneralImageFrameTransform, sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
 import type { GeneralImageRetainedMaskedAdjustment } from '@/lib/automation/generalImage/operationPlanRunner';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { GENERAL_IMAGE_REMOVAL_MAX_CROP } from '@/lib/automation/generalImage/operationRemoval';
 import { generalImageRetainedFrameMatte, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
@@ -1161,6 +1162,15 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       } catch {
         return null;
       }
+    },
+    readAreaWriteScope: (binding: GeneralImageSourceBinding) => {
+      const area = areaCaptures.get(binding);
+      if (!area || !liveCapture(binding)) return null;
+      const { canonicalRegion, plan: { cropRect } } = area;
+      return {
+        alpha: projectWriteScope(canonicalRegion.alpha8, canonicalRegion, canonicalRegion, cropRect),
+        size: { width: cropRect.width, height: cropRect.height },
+      };
     },
     // ── 4. Source Capture ─────────────────────────────────────────────────────
     capture: async (signal: AbortSignal, options?: GeneralImageCaptureOptions) => {

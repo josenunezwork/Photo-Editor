@@ -298,7 +298,7 @@ export type MatteGroundingConfirmation =
 export type MatteGrid = 'working' | 'native-roi';
 
 /** Maximum write coverage in a photo-grid crop. */
-export type MatteWriteScope = (grid: MatteGrid, roi: PixelRect) => Uint8Array;
+export type MatteWriteScope = (grid: MatteGrid, roi: PixelRect, gridSize?: Size) => Uint8Array;
 
 /** Resolved effective matte `clamp01(where - max(protect))` and its boundary ring band. */
 export interface ResolvedMatte {

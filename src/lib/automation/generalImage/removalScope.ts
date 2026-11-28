@@ -45,10 +45,10 @@ export function removalScope(
   const grounded = [layer, ...ancestry].map(item => matteWriteScope(item.where, atlas))
     .filter(scope => scope !== undefined);
   if (!grounded.length && !permission) return undefined;
-  return (grid, roi) => {
-    const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+  return (grid, roi, gridSize) => {
+    const size = gridSize ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize);
     let allowed: Uint8Array = new Uint8Array(roi.width * roi.height).fill(255);
-    for (const bound of grounded) allowed = limitWriteAlpha(allowed, bound(grid, roi));
+    for (const bound of grounded) allowed = limitWriteAlpha(allowed, bound(grid, roi, size));
     if (permission) allowed = limitWriteAlpha(allowed, projectWriteScope(permission.alpha, permission.size, size, roi));
     return allowed;
   };
