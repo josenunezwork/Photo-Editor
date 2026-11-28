@@ -35,10 +35,8 @@ describe('sources plug-in seam and runSource', () => {
   it('refuses a surround fill when every source pixel is masked', async () => {
     const crop = makeCrop(60, 60);
     const alpha = new Uint8Array(3600).fill(255);
-    const result = await runSource({ fill: 'match-ring' }, crop, alpha, new Uint8Array(3600)).then(
-      () => null, (error: unknown) => error,
-    );
-    expect(result).toBeInstanceOf(SourceUnavailableError);
+    await expect(async () => runSource({ fill: 'match-ring' }, crop, alpha, new Uint8Array(3600)))
+      .rejects.toBeInstanceOf(SourceUnavailableError);
   });
 
   it('uses a legacy remove-mark box only to recover missing local context', async () => {
