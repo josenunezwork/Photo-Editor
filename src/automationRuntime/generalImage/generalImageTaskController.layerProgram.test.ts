@@ -1,7 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
-import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Doubt, PartAtlas, Verdict } from '@/lib/automation/generalImage/layerProgramTypes';
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
 import * as productRegion from '@/lib/automation/generalImage/productReviewRegion';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
@@ -76,17 +76,67 @@ describe('generalImageTaskController LayerProgram integration', () => {
     expect(parseGeneralImageModelRequest(review)).not.toBeNull();
     if (!review) throw new Error('Visual review was not sent.');
     expect(review.layerProgram?.review?.instructions).toContain('Outside the edit matte: 0 changed pixels');
-    expect(review.previews[0]?.assetId).toBe(wholePhoto ? 'overview-before' : 'overview-pair');
-    if (wholePhoto) {
-      expect(review.previews[1]?.assetId).toBe('overview-after');
-    } else {
-      expect(review.previews[1]?.assetId).toMatch(/^crop-\d+$/);
-      const pair = review.previews[0]!;
+    expect(review.previews.slice(0, 2).map(preview => preview.assetId)).toEqual(['overview-before', 'overview-after']);
+    expect(review.layerProgram?.review?.instructions).toContain('full draft’s 0..10000 grid');
+    const pair = review.previews.slice(2).find(preview => /^crop-\d+$/.test(preview.assetId));
+    expect(pair).toBeDefined();
+    if (!wholePhoto && pair) {
       const decoded = await decodePngPixels(Buffer.from(pair.dataUrl.split(',')[1]!, 'base64'));
       expect(decoded).toMatchObject({ width: 128, height: 64 });
       expect(decoded.data[(50 * 128 + 50) * 4]).toBe(220);
       expect(decoded.data[(50 * 128 + 64 + 50) * 4]).toBe(240);
     }
+  });
+
+  it('retains the reviewed draft when Stop interrupts the next draft’s critic', async () => {
+    const source = makeSourceAsset(64, 64);
+    const size = { width: 64, height: 64 };
+    const box = { left: 7187, top: 7187, right: 9375, bottom: 9375 };
+    const scene: LayerProgramWireScene = {
+      native: size, working: size, backdrop: 'plain', subject: null, tilt: null,
+      corners: ['bottom-right'], logoReference: false, upscale: false,
+      parts: [{ pick: 2, id: 'badge', kind: 'mark', label: 'Badge', box, reliable: true }],
+    };
+    const atlas: PartAtlas = {
+      nativeSize: size, workingSize: size, isReliable: () => true,
+      getMask: () => makeBoxMask(64, 64, 46, 46, 60, 60), listPicks: () => [2], listParts: () => ['badge'],
+    };
+    const doubt: Doubt = { layerId: 'edit', primitive: 'protected-detail', about: 'what', box, from: 'review', gating: true, note: 'Hardware detail was lost.' };
+    const patch = { id: 'edit', kind: 'patch', where: { pick: 2 }, source: { fill: [120, 120, 120] }, detail: 'none' } as const;
+    const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request,
+      request.layerProgram?.mode === 'repair'
+        ? { kind: 'layer-program-repair', targetLayerId: 'edit', queries: [], reframe: null, summary: 'Repair the finish.',
+            replacementLayers: [{ ...patch, source: { fill: [180, 180, 180] } }] }
+        : { kind: 'layer-program-plan', intent: [{ id: 'i-edit', layerId: 'edit', say: 'Change the badge finish.' }],
+            queries: [], reframe: null, summary: 'Change the finish.', pre: [patch], post: [] }));
+    let releaseReview!: (verdict: Verdict) => void;
+    const nextReview = new Promise<Verdict>(resolve => { releaseReview = resolve; });
+    const review = vi.fn().mockResolvedValueOnce({ state: 'look', doubts: [doubt] }).mockReturnValueOnce(nextReview);
+    const publish = vi.fn();
+    const controller = createGeneralImageTaskController({
+      status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
+      experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
+    }, { capture: vi.fn(), publish }, { layerProgramHooks: {
+      buildSceneAndAtlas: () => ({ scene, atlas }), review,
+      nextRepair: (_program, finding) => ({ kind: 'model-prompt', layerId: 'edit', mode: 'repair-layer', rung: 'model:repair-layer', doubt: finding }),
+    } });
+    onTestFinished(() => controller.dispose());
+    const task = controller.start({
+      goal: 'Change the badge finish.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 },
+      sourceKey: null, pace: 'until-complete', sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
+    });
+    await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(2));
+    const [first, pending] = controller.getSnapshot().candidates;
+    expect(pending?.review).toBe('pending');
+    controller.stop();
+    releaseReview({ state: 'clean', doubts: [] });
+    await task;
+    expect(controller.getSnapshot()).toMatchObject({
+      phase: 'stopped', selectedCandidateId: first?.id, delivery: { candidateId: first?.id },
+      layerProgramVerdict: { doubts: [{ note: doubt.note }] },
+    });
+    expect(controller.getSnapshot().candidates.find(candidate => candidate.id === pending?.id)?.review).toBe('unreviewed');
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it('shows the measured margin on a keepable draft when the visible subject is smaller than its matte', async () => {

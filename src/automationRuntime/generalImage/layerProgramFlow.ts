@@ -102,6 +102,7 @@ import {
 } from '@/lib/automation/generalImage/measuredVerification';
 import {
   attachConcreteFixesToVerdict,
+  compareLayerProgramVerdicts,
   shouldSkipReview,
   synthesizeVerdict,
   verdictToExternalOutcome,
@@ -1674,12 +1675,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
             try {
               const { outsideMatte, personProtection, outputSizeMatch, margins, tiltDegrees, layerEffects } = measured.measurements;
               const effectEntries = Object.entries(layerEffects);
-              const localized = activeProgram.reframe === null && mattes.length > 0
-                && mattes.every(({ matte }) => matte.reliable)
-                && effectEntries.length === mattes.length
-                && effectEntries.every(([, effect]) => effect.mattePixels > 0)
-                && effectEntries.reduce((pixels, [, effect]) => pixels + effect.mattePixels, 0) < workingSource.width * workingSource.height
-                && crops.some(crop => crop.reason !== 'control');
               const measurements = [
                 ...(outsideMatte ? [`Outside the edit matte: ${outsideMatte.violatedPixels} changed pixels (max channel delta ${outsideMatte.maxDelta}/255).`] : []),
                 ...(personProtection ? [`Protected people: ${personProtection.violatedPixels} changed pixels.`] : []),
@@ -1689,7 +1684,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 ...effectEntries.map(([layerId, effect]) => `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`),
               ];
               reviewVerdict = await review(
-                Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024, ...(localized ? { localized: true as const } : {}), measurements }),
+                Object.freeze({ before: workingSource, after: execution.raster, maxEdge: 1024, ...(activeProgram.reframe === null ? { aligned: true as const } : {}), measurements }),
                 crops,
                 activeProgram.intent,
                 questions.length ? questions : undefined,
@@ -1759,7 +1754,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           };
         }
 
-        if (!measured.fastFailed && (!retainingAdvisoryDraft() || verdict.state === 'clean')) {
+        if (!measured.fastFailed && (!bestVerdict || compareLayerProgramVerdicts(verdict, bestVerdict) < 0)) {
           bestExecution = execution;
           bestProgram = activeProgram;
           bestVerdict = verdict;
@@ -1774,7 +1769,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               || activeProgram.pre.some(layer => layer.id === d.layerId)
               || activeProgram.post.some(layer => layer.id === d.layerId)))
           ?? null;
-        if (verdict.state === 'look' && repairDoubt === null && retainingAdvisoryDraft() && bestExecution !== execution) {
+        if (verdict.state === 'look' && repairDoubt === null && bestExecution !== execution) {
           const retained = retainDraft(verdict.doubts[0]?.note ?? 'The repair could not be confirmed.');
           if (retained) return retained;
         }

@@ -412,7 +412,7 @@ export interface ReviewOverview {
   readonly before: Raster;
   readonly after: Raster;
   readonly maxEdge: number;
-  readonly localized?: true;
+  readonly aligned?: true;
   readonly measurements?: readonly string[];
 }
 

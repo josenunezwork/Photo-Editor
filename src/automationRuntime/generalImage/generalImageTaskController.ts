@@ -65,7 +65,7 @@ import {
 import { createGeneralImageTaskTrace } from './generalImageTaskTrace';
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
-import { createGeneralImageProgramTask, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
+import { createGeneralImageProgramTask, orderLayerProgramDrafts, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
@@ -457,8 +457,7 @@ export function createGeneralImageTaskController(
     if (!session || session.taskId !== view.taskId) return null;
     const eligible = (entry: GeneralImageCandidate) => entry.hardChecks === 'passed' && session.drafts?.has(entry.pixels)
       && deliveryGateDisposition(entry, settledGate(entry)) === 'pass';
-    const candidate = view.candidates.find(entry => entry.id === session.advisoryDraftId && eligible(entry))
-      ?? [...view.candidates].reverse().find(eligible);
+    const candidate = orderLayerProgramDrafts(session, view.candidates, view.intentRevision).find(eligible);
     return candidate ? { candidate, session } : null;
   };
 
@@ -481,7 +480,7 @@ export function createGeneralImageTaskController(
         phase: 'partial',
         terminalReason: 'deadline-minor',
         selectedCandidateId: latestKeepable.id,
-        summary: 'The task time limit was reached; the latest draft is ready to keep.',
+        summary: 'The task time limit was reached. The selected draft is ready to keep.',
         unmet: Object.freeze([...view.unmet, 'Task time limit reached.']),
         delivery: deliveryOf(latestKeepable, 'best-effort', 'deadline-minor', retained ? { rank: [], gate: settledGate(latestKeepable) } : undefined),
         question: null,
@@ -1506,14 +1505,16 @@ export function createGeneralImageTaskController(
         if (worker.spendLedger && !isLocalUpscaleTask() && !isLocalFrameTask()) {
           spend.refreshAfterStop();
         }
-        const candidates = Object.freeze(
-          view.candidates.map(candidate =>
-            candidate.review === 'pending'
-              ? Object.freeze({ ...candidate, review: 'unreviewed' as const, reviewSummary: QUALITY_COPY.stopped })
-              : candidate,
-          ),
-        );
         const retained = lastDeliverableLayerDraft();
+        const candidates = Object.freeze(view.candidates.map(candidate => {
+          if (candidate.review !== 'pending') return candidate;
+          const reviewed = retained?.session.drafts?.get(candidate.pixels);
+          if (reviewed?.reviewed) return Object.freeze({
+            ...candidate, review: 'revise' as const,
+            reviewSummary: reviewed.verdict?.doubts[0]?.note ?? candidate.reviewSummary,
+          });
+          return Object.freeze({ ...candidate, review: 'unreviewed' as const, reviewSummary: QUALITY_COPY.stopped });
+        }));
         set({
           ...(retained ? {
             ...restoreLayerProgramDraft(retained.session, retained.candidate),

@@ -490,6 +490,67 @@ function extractRgbCrop(raster: Raster, roi: PixelRect): RgbCrop {
   return Object.freeze({ width: roi.width, height: roi.height, data: out, roi });
 }
 
+/**
+ * Retains ranked detail when it covers the changes. Otherwise crop every occupied
+ * tile, including changes outside the requested mattes and small isolated defects.
+ */
+export function coverReviewChanges(
+  before: Raster, after: Raster, ranked: readonly CropPair[], limit: number, layerId: string,
+): readonly CropPair[] {
+  if (limit < 1) return [];
+  const { width, height } = after;
+  const covered = new Uint8Array(width * height);
+  const preferred = ranked.slice(0, limit);
+  rasterize(preferred.filter(crop => crop.reason !== 'control').map(crop => crop.roi), width, height, covered);
+
+  // A horizontal pair fits the review preview at native scale up to 512 × 1024 per panel.
+  let columns = 1;
+  let rows = 1;
+  while (columns * rows < limit) {
+    const wider = width / columns * 2 >= height / rows;
+    if (width / columns <= 512 && height / rows <= 1024) break;
+    if (wider && (columns + 1) * rows <= limit) columns++;
+    else if (columns * (rows + 1) <= limit) rows++;
+    else if ((columns + 1) * rows <= limit) columns++;
+    else break;
+  }
+  const tileWidth = Math.ceil(width / columns);
+  const tileHeight = Math.ceil(height / rows);
+  const tiles = Array.from({ length: rows * columns }, () => ({ left: width, top: height, right: 0, bottom: 0 }));
+  for (let y = 0, i = 0; y < height; y++) {
+    const row = Math.floor(y / tileHeight) * columns;
+    for (let x = 0; x < width; x++, i++) {
+      if (covered[i]) continue;
+      const o = i * 4;
+      if (before.data[o] === after.data[o] && before.data[o + 1] === after.data[o + 1]
+        && before.data[o + 2] === after.data[o + 2] && before.data[o + 3] === after.data[o + 3]) continue;
+      const tile = tiles[row + Math.floor(x / tileWidth)]!;
+      tile.left = Math.min(tile.left, x);
+      tile.top = Math.min(tile.top, y);
+      tile.right = Math.max(tile.right, x + 1);
+      tile.bottom = Math.max(tile.bottom, y + 1);
+    }
+  }
+  const occupied = tiles.filter(tile => tile.right > tile.left);
+  if (occupied.length === 0) return preferred;
+
+  // If ranked crops leave no room for complete coverage, re-tile the whole change
+  // instead of dropping overflow or sending only the strongest changes.
+  if (preferred.length + occupied.length > limit) return coverReviewChanges(before, after, [], limit, layerId);
+  const additional = occupied.map((tile, index): CropPair => {
+    const x = Math.max(0, tile.left - MIN_MARGIN), y = Math.max(0, tile.top - MIN_MARGIN);
+    const roi = {
+      x, y, width: Math.min(width, tile.right + MIN_MARGIN) - x, height: Math.min(height, tile.bottom + MIN_MARGIN) - y,
+    };
+    return {
+      id: `coverage-${index + 1}`, layerId, roi, reason: 'peak-change', score: 0,
+      normRect: pixelRectToNormRect(roi, width, height),
+      before: extractRgbCrop(before, roi), after: extractRgbCrop(after, roi),
+    };
+  });
+  return [...preferred, ...additional];
+}
+
 function findPeakWeightedBox(
   weights: Float32Array,
   width: number,

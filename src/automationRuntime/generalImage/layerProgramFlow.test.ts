@@ -1083,7 +1083,7 @@ describe('runLayerProgramFlow', () => {
     expect(paid).not.toHaveBeenCalled();
   });
 
-  it.each(['gating review', 'missing query', 'review error'] as const)('retains the complete advisory draft after repair by %s', async failure => {
+  it.each(['gating review', 'missing query', 'review error', 'fewer gating doubts'] as const)('retains the complete advisory draft after repair by %s', async failure => {
     const source = makeSolidRaster(64, 64, 245, 245, 245);
     const mark = makeBoxMask(64, 64, 46, 46, 60, 60);
     const other = makeBoxMask(64, 64, 8, 8, 30, 40);
@@ -1112,13 +1112,19 @@ describe('runLayerProgramFlow', () => {
           source: { fill: [100, 100, 100] } }],
       }),
       review: async ({ after }) => {
-        if (after.data[(50 * 64 + 50) * 4] === 210) return { state: 'look', doubts: [doubt] };
+        if (after.data[(50 * 64 + 50) * 4] === 210) {
+          const doubts = failure === 'fewer gating doubts'
+            ? [{ ...doubt, primitive: 'protected-detail' as const, gating: true, note: 'The draft erased a screw.' }, doubt]
+            : [doubt];
+          return { state: 'look', doubts };
+        }
+        if (failure === 'fewer gating doubts') return { state: 'look', doubts: [{ ...doubt, layerId: 'retry' }] };
         if (failure === 'review error') throw new ModelAdmissionError('Review returned an invalid receipt.', 'invalid-receipt');
         return { state: 'partial', doubts: [{ ...doubt, layerId: 'retry', gating: true, note: 'The repair left a blotch.' }] };
       },
     });
     expect(outcome).toMatchObject({ status: 'cannot-meet', repairRetained: true, verdict: { state: 'look' } });
-    if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(210);
+    if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(failure === 'fewer gating doubts' ? 100 : 210);
   });
 
   it('keeps uncalibrated non-generative review findings advisory (look) with 0 auto repairs, then runs repair when person chooses it', async () => {

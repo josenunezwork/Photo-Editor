@@ -38,6 +38,19 @@ const baseProgram: LayerProgram = {
 };
 
 describe('layerProgramRepair', () => {
+  it('does not add a second touch-up layer when the same finding moves onto the first', () => {
+    const doubt: Doubt = {
+      layerId: 'l-sticker', primitive: 'seam', about: 'what', from: 'review', gating: true,
+      box: { left: 7800, top: 8200, right: 9200, bottom: 9400 }, note: 'Residual mark.',
+    };
+    const step = nextRepair(baseProgram, doubt);
+    expect(step).toMatchObject({ kind: 'host-step', action: 'touch-up-over' });
+    if (step.kind !== 'host-step') throw new Error('Expected an initial touch-up.');
+    const repaired = applyHostRepairStep(baseProgram, step, doubt, 'att-1');
+    const retry = nextRepair(repaired, { ...doubt, layerId: 'l-sticker_over_1' });
+    expect(retry).not.toMatchObject({ kind: 'host-step', action: 'touch-up-over' });
+  });
+
   it('walks the monotonic host-first ladder for a patch doubt and terminates in cannot-meet with zero repeats', () => {
     const doubt: Doubt = {
       layerId: 'l-sticker',

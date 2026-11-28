@@ -1,3 +1,4 @@
+import { coverReviewChanges } from './criticCoverageKernel';
 import { describe, expect, it } from 'vitest';
 import {
   GENERAL_IMAGE_VERIFIER_CALIBRATION,
@@ -544,5 +545,36 @@ describe('reviewContract (D3 states, D4 calibration, D5 3-arm prompt and control
     expect(isPrimitiveGatingForKind('composition', 'reframe-frame', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
     expect(isPrimitiveGatingForKind('intent', 'patch-op', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
     expect(isPrimitiveGatingForKind('surface', 'reframe-upscale', CALIBRATED_PRIMITIVE_CALIBRATION).gating).toBe(false);
+  });
+});
+
+
+describe('LayerProgram changed-region coverage', () => {
+  it('covers the low-delta fourth region and a 12 × 12 px defect outside the strongest crops', () => {
+    const width = 1024, height = 1024;
+    const before = { width, height, data: new Uint8Array(width * height * 4).fill(255) };
+    const after = { ...before, data: before.data.slice() };
+    const regions = [[80, 80, 160, 0], [700, 110, 100, 10], [120, 690, 80, 20], [790, 810, 24, 230], [945, 950, 12, 205]] as const;
+    for (const [x, y, side, grey] of regions) {
+      for (let row = y; row < y + side; row++) {
+        for (let col = x; col < x + side; col++) after.data[(row * width + col) * 4] = grey;
+      }
+    }
+    const ranked = rankCrops(before, after, [], 4).filter(crop => crop.reason !== 'control');
+    const covers = (crop: (typeof ranked)[number], x: number, y: number, side: number) => crop.roi.x <= x && crop.roi.y <= y
+      && crop.roi.x + crop.roi.width >= x + side && crop.roi.y + crop.roi.height >= y + side;
+    expect(ranked.some(crop => covers(crop, 945, 950, 12))).toBe(false);
+    for (const limit of [4, 8]) {
+      const crops = coverReviewChanges(before, after, ranked, limit, 'edit');
+      expect(crops.length).toBeLessThanOrEqual(limit);
+      for (const [x, y, side, grey] of regions) {
+        const crop = crops.find(candidate => covers(candidate, x, y, side));
+        expect(crop, `crop covering ${x},${y}`).toBeDefined();
+        if (!crop) continue;
+        const offset = ((y - crop.roi.y) * crop.roi.width + x - crop.roi.x) * 4;
+        expect(crop.before.data[offset]).toBe(255);
+        expect(crop.after.data[offset]).toBe(grey);
+      }
+    }
   });
 });
