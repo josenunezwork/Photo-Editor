@@ -77,6 +77,7 @@ export function buildLayerProgramOperationRaster(
     roi: adj.roi,
     mask: adj.mask.slice(),
     maskSize: Object.freeze({ ...adj.maskSize }),
+    ...(adj.nativeWriteLimit ? { nativeWriteLimit: adj.nativeWriteLimit } : {}),
   })]));
 
   const programSteps: GeneralImageRetainedLayerStep[] = [];

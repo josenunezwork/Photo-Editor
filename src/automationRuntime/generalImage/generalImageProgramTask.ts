@@ -1306,7 +1306,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
 
     const canonical = captured.canonicalRegion;
-    const removalPermissionMask = captured.areaEdit && captured.binding
+    const writePermissionMask = captured.areaEdit && captured.binding
       ? await canvas.readAreaWriteScope?.(captured.binding, signal)
       : canonical ? { alpha: canonical.alpha8, size: canonical } : null;
 
@@ -1578,6 +1578,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
         runSource: runSourceFn,
         userPermissionMask,
+        writePermissionMask,
         retainedReframe,
         signal: steerAbort.signal,
         isSteerEpochCurrent: ep => !ports.disposed() && activeSession.steerEpoch === ep,
@@ -1757,11 +1758,12 @@ export function createGeneralImageProgramTask<RequestToken>(
         sharePreviews: captured.sharePreviews,
         imageServicesAllowed: canUseImageService(),
         userPermissionMask,
-        removalPermissionMask,
+        writePermissionMask,
         retainedReframe,
         checkGenerativeScope: (prog, groundedAtlas, resolve, requireProtection) => {
           if (!inferGenerativeRegion || !canUseImageService() || ports.clickScope.currentWholePhotoScope()) return;
-          const region = resolveGenerativeProgramRegion(prog, workingRaster, groundedAtlas, resolve, retainedReframe, requireProtection, captured.goal, userPermissionMask);
+          const region = resolveGenerativeProgramRegion(prog, workingRaster, groundedAtlas, resolve, retainedReframe,
+            requireProtection, writePermissionMask ?? userPermissionMask);
           if (region && generativeRegionRequiresGrant(region)) throw new WholePhotoScopeRequiredError();
         },
         hasImageServiceCapacity: canUseImageService,

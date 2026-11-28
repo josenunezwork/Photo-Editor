@@ -791,18 +791,25 @@ describe('native detail on a grounded removal footprint', () => {
     expect(Math.abs(output[surround]! - output[surround + 4]!)).toBeGreaterThan(20);
   });
 
+  it('uses the grounded core for a generative removal regardless of the overall goal wording', async () => {
+    const output = await keep({ generative: { prompt: 'Heal the blemish.', refs: [] } },
+      'Make this photo without the blemish.', 'Remove the blemish.');
+    const inside = (400 * width + 480) * 4;
+    expect(output[inside]).toBe(output[inside + 4]);
+  });
+
   it('does not treat a product-label recolor as removal of its detail', async () => {
     const output = await keep({ generative: { prompt: 'Recolor the product label to warm grey.', refs: [] } });
     const inside = (400 * width + 480) * 4;
     expect(Math.abs(output[inside]! - output[inside + 4]!)).toBeGreaterThan(20);
   });
 
-  it('uses the person’s goal and the layer action when deciding whether to remove detail', async () => {
+  it('uses the layer action when the overall goal names a different edit', async () => {
     const source = { generative: { prompt: 'Remove the caption.', refs: [] } } as const;
     const recolorGoal = await keep(source, 'Recolor the label.', 'Remove the label.');
     const recolorLayer = await keep(source, 'Remove the sticker and recolor the label.', 'Recolor the label.');
     const inside = (400 * width + 480) * 4;
-    expect(Math.abs(recolorGoal[inside]! - recolorGoal[inside + 4]!)).toBeGreaterThan(20);
+    expect(recolorGoal[inside]).toBe(recolorGoal[inside + 4]);
     expect(Math.abs(recolorLayer[inside]! - recolorLayer[inside + 4]!)).toBeGreaterThan(20);
   });
 

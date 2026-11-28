@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
 import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
+import { spliceLayerProgramRepair } from './layerProgramRepair';
 import type { LayerProgram, PartQuery, MatteExpr, PixelRect, Raster, Source } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from './sceneModel';
@@ -134,7 +135,7 @@ function changedOutside(before: Raster, after: Raster, allowed: (x: number, y: n
 async function repair(
   data: Uint8Array, scene: ReturnType<typeof makeScene>['scene'], part: string | MatteExpr, say = 'Remove the red mark.',
   permission?: Readonly<{ alpha: Uint8Array; size: typeof size }>, goal = say, source: Source = { fill: 'match-ring' },
-  touchPart?: string,
+  touchPart?: string, replaceParent = false,
 ) {
   const working = { ...size, data };
   const native = doubleRaster(data);
@@ -151,7 +152,10 @@ async function repair(
     ],
   };
   const preview = await executeLayerProgram({
-    program, atlas: scene.toPartAtlas(native), cache: createLayerRenderCache(), target: 'preview', workingSource: working, goal, userPermissionMask: permission,
+    program: replaceParent ? spliceLayerProgramRepair(program, 'repair', [{ ...program.pre[0]!, id: 'replacement' }],
+      [], null, { attemptId: 'redo', layerId: 'repair', sourceKind: 'fill', rung: 'model-repair', outcome: 'applied', costMicros: 0 })
+      : program,
+    atlas: scene.toPartAtlas(native), cache: createLayerRenderCache(), target: 'preview', workingSource: working, goal, userPermissionMask: permission,
     resolveMatte: adaptResolveMatteForRunner(),
     runSource: (_source, crop) => ({ ...crop, data: crop.data.map((v, i) => i % 4 === 3 ? v : 245) }),
   });
@@ -294,4 +298,75 @@ it('uses the crop replay grid for near bounds rather than the full document dime
   const roi = rect(519, 920, 2, 1);
   expect(scope?.('native-roi', roi, doubleSize)).toEqual(Uint8Array.of(0, 255));
   expect(scope?.('native-roi', roi)).toEqual(Uint8Array.of(0, 0));
+});
+
+it.each(['not', 'derive'] as const)('keeps the positive write bound when intersecting with a %s', async operation => {
+  const data = photo();
+  const other = rect(740, 450, 30, 26);
+  paint(data, caption, [230, 30, 40]);
+  paint(data, other, [30, 80, 210]);
+  const { scene, segmentText } = makeScene(data, [caption], undefined, doubleSize);
+  await ground(scene, find({ noun: 'red sticker', near: box(caption) }));
+  const blue = new Uint8Array(size.width * size.height);
+  for (const i of indices(other)) blue[i] = 255;
+  segmentText.mockResolvedValue([rawMask(blue)]);
+  await scene.groundPartQuery('blue', find({ noun: 'blue badge', near: box(other) }));
+  let excluded: MatteExpr = { not: { part: 'blue' } };
+  if (operation === 'derive') {
+    await scene.ensurePart({ kind: 'derive', name: 'not-blue', partKind: 'custom', operation: 'invert', sourceParts: ['blue'] });
+    excluded = { part: 'not-blue' };
+  }
+  const { working, native, preview, kept } = await repair(data, scene, { intersect: [{ part: 'overlay' }, excluded] });
+  expect(changedOutside(working, preview, (x, y) => x >= caption.x && x < caption.x + caption.width
+    && y >= caption.y && y < caption.y + caption.height)).toBe(0);
+  expect(changedOutside(native, kept, (x, y) => x >= caption.x * 2 && x < (caption.x + caption.width) * 2
+    && y >= caption.y * 2 && y < (caption.y + caption.height) * 2)).toBe(0);
+});
+
+it('admits the soft within rim of a recolour in a compound request', async () => {
+  const data = photo();
+  paint(data, caption, [230, 30, 40]);
+  const within = new Uint8Array(size.width * size.height);
+  for (const i of indices(caption)) within[i] = 100;
+  for (const i of indices(rect(caption.x + 4, caption.y, caption.width - 4, caption.height))) within[i] = 255;
+  const { scene } = makeScene(data, [caption], within, doubleSize);
+  await scene.groundPartQuery('surface', { kind: 'capability-mask', capabilityId: 'surface' });
+  await ground(scene, find({ noun: 'red badge', within: { part: 'surface' } }));
+  const { working, native, preview, kept } = await repair(data, scene, 'overlay', 'Recolor the badge to blue.', undefined,
+    'Remove the corner sticker and recolor the badge to blue.', { op: 'recolor-surface', params: { targetRgb: [30, 90, 220] } });
+  expect(changedOutside(working, preview, (x, y) => within[y * size.width + x] !== 100)).toBeGreaterThan(0);
+  expect(changedOutside(native, kept, (x, y) => within[Math.floor(y / 2) * size.width + Math.floor(x / 2)] !== 100)).toBeGreaterThan(0);
+  expect(changedOutside(working, preview, (x, y) => Boolean(within[y * size.width + x]))).toBe(0);
+  expect(changedOutside(native, kept, (x, y) => Boolean(within[Math.floor(y / 2) * size.width + Math.floor(x / 2)]))).toBe(0);
+});
+
+it.each(['Wipe off', 'Paint out', 'Heal', 'Help me clean up', 'Make this photo without'])(
+  'caps writes for the goal phrasing “%s”', async verb => {
+    const { data, core } = crossingStroke();
+    const { scene } = makeScene(data, [core], undefined, doubleSize);
+    await ground(scene, find({ noun: 'red sticker', near: box(rect(280, 445, 65, 40)) }));
+    const { working, native, preview, kept } = await repair(data, scene, 'overlay', 'Remove the sticker.', undefined, `${verb} the sticker.`);
+    expect([changedOutside(working, preview, x => x >= 280), changedOutside(native, kept, x => x >= 560)]).toEqual([0, 0]);
+  },
+);
+
+it.each(['blemish', 'decal', 'price tag', 'smudge'])('bounds writes and retains a grounded core for a %s', async noun => {
+  const { data, core } = crossingStroke();
+  const { scene } = makeScene(data, [core], undefined, doubleSize);
+  await ground(scene, find({ noun, count: 'one', near: box(rect(280, 445, 65, 40)), within: { part: 'backdrop' } }));
+  const { working, native, preview, kept } = await repair(data, scene, 'overlay', `Remove the ${noun}.`);
+  expect([changedOutside(working, preview, x => x >= 280 && x < 300),
+    changedOutside(native, kept, x => x >= 560 && x < 600)]).toEqual([0, 0]);
+  expect(scene.toPartAtlas().getMarkCore?.({ part: 'overlay' }, 'working')?.[460 * size.width + 285]).toBe(255);
+});
+
+it('keeps touch-up writes inside the parent bound after repair replaces its id', async () => {
+  const { data, core } = crossingStroke();
+  const { scene } = makeScene(data, [core], undefined, doubleSize);
+  await ground(scene, find({ noun: 'red sticker', near: box(rect(282, 440, 25, 45)), within: { part: 'backdrop' } }));
+  await scene.groundPartQuery('touch', { kind: 'mark-stroke', near: box(rect(270, 445, 70, 35)) });
+  const { working, native, preview, kept } = await repair(data, scene, 'overlay', undefined, undefined, undefined,
+    { fill: 'match-ring' }, 'touch', true);
+  expect([changedOutside(working, preview, x => x >= 282 && x < 300),
+    changedOutside(native, kept, x => x >= 564 && x < 600)]).toEqual([0, 0]);
 });

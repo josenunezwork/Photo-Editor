@@ -34,7 +34,7 @@ export type PartRef =
 
 /**
  * Closed part-grounding queries evaluated on the device or paired local worker.
- * `near` is an optional detector seed only; never a mask rectangle.
+ * `near` seeds grounding and limits where the grounded matte may write.
  */
 export type PartQuery =
   | Readonly<{ kind: 'find'; noun: string; count: 'one' | 'all'; within?: PartRef; near?: NormRect }>
@@ -298,7 +298,7 @@ export type MatteGroundingConfirmation =
 export type MatteGrid = 'working' | 'native-roi';
 
 /** Maximum write coverage in a photo-grid crop. */
-export type MatteWriteScope = (grid: MatteGrid, roi: PixelRect, gridSize?: Size) => Uint8Array;
+export type MatteWriteScope = (grid: MatteGrid, roi: PixelRect, gridSize?: Size, softEdges?: boolean) => Uint8Array;
 
 /** Resolved effective matte `clamp01(where - max(protect))` and its boundary ring band. */
 export interface ResolvedMatte {
@@ -311,6 +311,7 @@ export interface ResolvedMatte {
   /** The outside-pixel verifier also checks the band for Sources that can use it. */
   readonly admitsEdgeWrites?: true;
   readonly grounding?: MatteGroundingConfirmation;
+  readonly writeScope?: MatteWriteScope;
   /** Native protections are resolved on the photo grid before a retained cutout can write. */
   readonly silhouetteProtection?: (grid: MatteGrid, roi: PixelRect) => Uint8Array | null;
 }

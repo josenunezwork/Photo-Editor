@@ -18,7 +18,7 @@ import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './opera
 import { applyGeneralImageRemovalPatch, type GeneralImageRemovalPatch, type GeneralImageRemovalReceipt } from './operationRemoval';
 import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
-import { constrainRemovalWrites } from './removalScope';
+import { constrainMatteWrites } from './matteWriteScope';
 
 export interface GeneralImageMaskedPatchStep {
   readonly sourceSize: Size;
@@ -43,6 +43,7 @@ export interface GeneralImageRetainedMaskedAdjustment {
   readonly mask: Uint8Array | null;
   readonly maskSize: Size;
   readonly roi?: PixelRect;
+  readonly nativeWriteLimit?: GeneralImageMaskedPatchStep['nativeWriteLimit'];
 }
 
 type RasterStep =
@@ -202,7 +203,7 @@ export function applyRetainedMaskedPatch(
     return out;
   };
   const limit = step.nativeWriteLimit?.(nativeRoi, current);
-  const constrain = (result: RgbaImage) => limit ? constrainRemovalWrites(current, result, nativeRoi, limit) : result;
+  const constrain = (result: RgbaImage) => limit ? constrainMatteWrites(current, result, nativeRoi, limit) : result;
   const replay = sameGrid ? undefined : step.nativeReplay;
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {
@@ -311,8 +312,9 @@ export function nativeRetainedAdjustmentMask(
   const mask = adjustment.mask
     ? resampleRetainedMask(adjustment.mask, adjustment.maskSize.width, adjustment.maskSize.height, size.width, size.height)
     : new Uint8Array(size.width * size.height).fill(255);
-  if (!permission) return mask;
-  return Uint8Array.from(mask, (value, index) => Math.min(value, permission[index]!));
+  const limit = adjustment.nativeWriteLimit?.({ x: 0, y: 0, ...size }, size);
+  if (!permission && !limit) return mask;
+  return Uint8Array.from(mask, (value, index) => Math.min(value, permission ? permission[index] ?? 0 : 255, limit ? limit[index] ?? 0 : 255));
 }
 
 export function applyNativeRetainedAdjustment(

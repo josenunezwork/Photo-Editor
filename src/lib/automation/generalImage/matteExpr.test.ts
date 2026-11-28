@@ -68,6 +68,29 @@ function makeTestAtlas(w: number, h: number, masks: Record<string, Uint8Array>, 
 }
 
 describe('matteExpr and resolveMatte', () => {
+  it('carries branch bounds through set operations without applying an inverted positive bound', () => {
+    const a = { part: 'a' } as const;
+    const b = { part: 'b' } as const;
+    const c = { part: 'c' } as const;
+    const roi = { x: 0, y: 0, width: 5, height: 1 };
+    const masks = { a: Uint8Array.of(255, 0, 0, 0, 0), b: Uint8Array.of(0, 0, 255, 0, 0), c: Uint8Array.of(0, 0, 0, 0, 255) };
+    const bounds = { a: Uint8Array.of(255, 255, 255, 0, 0), b: Uint8Array.of(0, 0, 255, 255, 0) };
+    const atlas: PartAtlas = {
+      ...makeTestAtlas(5, 1, masks),
+      getWriteScope: ref => 'part' in ref && (ref.part === 'a' || ref.part === 'b') ? () => bounds[ref.part as 'a' | 'b'] : undefined,
+    };
+    const write = (expr: MatteExpr) => resolveMatte(expr, undefined, atlas, 'working').writeScope?.('working', roi);
+    expect(write({ intersect: [a, b] })).toEqual(Uint8Array.of(0, 0, 255, 0, 0));
+    expect(write({ union: [a, b] })).toEqual(Uint8Array.of(255, 255, 255, 255, 0));
+    expect(write({ union: [a, c] })).toEqual(Uint8Array.of(255, 255, 255, 0, 255));
+    expect(write({ intersect: [a, { not: b }] })).toEqual(Uint8Array.of(255, 255, 0, 0, 0));
+    expect(write({ not: a })).toBeUndefined();
+    expect(write({ not: { not: a } })).toEqual(bounds.a);
+    expect(write({ minus: [a, b] })).toEqual(bounds.a);
+    expect(write({ ring: a, px: 2 })).toEqual(bounds.a);
+    expect(write({ holesOf: a })).toEqual(bounds.a);
+  });
+
   it('flattens equivalent host expressions while keeping union order and soft alpha', () => {
     const first = { part: 'first' } as const;
     const second = { part: 'second' } as const;

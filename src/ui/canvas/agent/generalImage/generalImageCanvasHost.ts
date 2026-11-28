@@ -1840,7 +1840,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         let programPublication: ReturnType<typeof import('@/lib/automation/generalImage/layerProgramKeep').renderLayerProgramPublication> | null = null;
         const programOffset = programSteps && area && !programHasFrame ? area.plan.cropRect : { x: 0, y: 0 };
 
-        if (isAdjustmentsOnlyKeep && activeCanonicalRegion === null) {
+        if (isAdjustmentsOnlyKeep && activeCanonicalRegion === null && !retainedAdjustments.some(adj => adj.nativeWriteLimit)) {
           candidate = new Uint8Array(0);
           publishedForm = 'overlay';
           layerWidth = target.width;

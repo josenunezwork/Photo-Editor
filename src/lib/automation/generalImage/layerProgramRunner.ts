@@ -11,8 +11,8 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
-import { extractMatteCrop, resolveGroundedMark } from './matteExpr';
-import { constrainRemovalWrites, limitWriteAlpha, removalLayerContext, removalScope } from './removalScope';
+import { extractMatteCrop, matteWriteScope, resolveGroundedMark } from './matteExpr';
+import { constrainMatteWrites, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
@@ -102,6 +102,7 @@ export interface RetainedProgramAdjustmentLayer {
   readonly roi: PixelRect;
   readonly mask: Uint8Array;
   readonly maskSize: Size;
+  readonly nativeWriteLimit?: RetainedProgramPatchLayer['nativeWriteLimit'];
 }
 
 export interface LayerProgramExecutionResult {
@@ -144,7 +145,7 @@ export interface LayerProgramRunnerDeps {
   readonly goal?: string;
   /** User-drawn permission on the source grid. Layers after geometry use its transformed coverage. */
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
-  readonly removalPermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   /** Optional display-only progressive frame listener fenced by `steerEpoch`; never cached or written to History. */
   readonly onPartialPreview?: LayerProgramPartialListener;
   /** Optional abort signal cancelling async source execution cleanly. */
@@ -207,10 +208,10 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     getWriteScope(ref) {
       const scope = atlas.getWriteScope?.(ref);
       if (!scope) return undefined;
-      const key = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
-      return (_grid, roi) => {
+      return (_grid, roi, _size, softEdges) => {
+        const key = ('part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`) + (softEdges ? ':soft' : '');
         if (!projectedScopes.has(key)) {
-          const input = scope(inputGrid, { x: 0, y: 0, ...inputSize });
+          const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
           projectedScopes.set(key, warpGeneralImageFrameMaskOnto(input, frame.transform, inputSize, size, true));
         }
         const mask = projectedScopes.get(key)!;
@@ -610,10 +611,10 @@ function isGenerativePatch(layer: Layer): layer is Extract<Layer, { kind: 'patch
 }
 
 function generativeDetailExclusion(
-  layer: Layer, atlas: PartAtlas, grid: MatteGrid, matte: ResolvedMatte, intent: string, goal?: string,
+  layer: Layer, atlas: PartAtlas, grid: MatteGrid, matte: ResolvedMatte, intent?: string,
 ): Uint8Array | undefined {
   if (!isGenerativePatch(layer) || layer.detail !== 'preserve-hf' || !atlas.getMarkCore) return undefined;
-  if (!isRemovalRequest(intent || layer.source.generative.prompt) || (goal && !isRemovalRequest(goal))) return undefined;
+  if (!isRemovalRequest(intent || layer.source.generative.prompt)) return undefined;
   const mark = resolveGroundedMark(layer.where, atlas, grid, matte.roi);
   if (!mark || mark.length !== matte.alpha.length) return undefined;
   const exclusion = limitWriteAlpha(mark, matte.alpha);
@@ -652,7 +653,6 @@ export function resolveGenerativeProgramRegion(
   resolveMatte: ResolveMatteFn,
   retainedReframe?: LayerProgramRunnerDeps['retainedReframe'],
   requireProtection = false,
-  goal?: string,
   permission?: LayerProgramRunnerDeps['userPermissionMask'],
 ): Uint8Array | null {
   const pre = program.pre.filter(isGenerativePatch), post = program.post.filter(isGenerativePatch);
@@ -670,9 +670,8 @@ export function resolveGenerativeProgramRegion(
         ? clampGenerativeMatte(target, resolveMatte(protection, undefined, sectionAtlas, 'working'), sectionAtlas.workingSize, required)
         : target;
       if (!matte) continue;
-      const { intent, ancestors } = removalLayerContext(program, layer);
       const scope = isFrameExtensionMatte(layer.where)
-        ? undefined : removalScope(layer, sectionAtlas, intent, goal, allowed, ancestors);
+        ? undefined : layerWriteScope(program, layer, target, sectionAtlas, allowed);
       unionLayerProgramPatchMask(alpha, sectionAtlas.workingSize.width, matte.roi, scope ? limitWriteAlpha(matte.alpha, scope('working', matte.roi)) : matte.alpha);
     }
     return alpha;
@@ -843,8 +842,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     permission: LayerProgramRunnerDeps['userPermissionMask'],
     frame: GeneralImageRetainedFrame | null = null,
   ): Promise<boolean> => {
-    const sourcePermission = input.removalPermissionMask ?? input.userPermissionMask;
-    const removalPermission = frame
+    const sourcePermission = input.writePermissionMask ?? input.userPermissionMask;
+    const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
     for (const layer of layers) {
       if (isStale()) return false;
@@ -876,22 +875,25 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const permittedMatte = clampMatteToUserMask(matte, { width: current.width, height: current.height }, permission);
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
-      const removal = layer.kind === 'patch' ? removalLayerContext(program, layer) : undefined;
-      const scope = layer.kind === 'patch' && !extension && removal
-        ? removalScope(layer, sectionAtlas, removal.intent, input.goal, removalPermission, removal.ancestors) : undefined;
-      const writeLimit = scope?.(matteGrid, permittedMatte.roi);
-      const effectiveMatte = generative && writeLimit
+      const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission);
+      // Surface edits use the grounded fractional coverage. Repairs need the interior of `within`.
+      const softEdges = layer.kind === 'adjust' || 'op' in layer.source && (
+        layer.source.op === 'recolor-surface' || layer.source.op === 'masked-tone' || layer.source.op === 'adjust-tone-colour'
+      );
+      const writeLimit = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
+      const effectiveMatte = (generative || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
-      const nativeWriteLimit = scope && layer.kind === 'patch' && removal && ((roi: PixelRect, output: Size) => {
-        if (!frame) return scope('native-roi', roi, output);
+      const nativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
+        if (!frame) return scope('native-roi', roi, output, softEdges);
         const nativeFrame = frame.nativeExpansion
           ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
         const nativeAtlas = reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output);
         const nativePermission = reframeLayerProgramPermission(sourcePermission, nativeFrame, output, true);
-        return removalScope(layer, nativeAtlas, removal.intent, input.goal, nativePermission, removal.ancestors)?.('native-roi', roi)
+        const nativeMatte = { writeScope: matteWriteScope(layer.where, nativeAtlas) };
+        return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission)?.('native-roi', roi, output, softEdges)
           ?? new Uint8Array(roi.width * roi.height);
       });
-      const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, removal?.intent ?? '', input.goal);
+      const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
       const layerHash = computeLayerHash(layer, matteDigest, target);
 
@@ -904,6 +906,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           roi: effectiveMatte.roi,
           mask: expandRoiMatteToFull(effectiveMatte, { width: current.width, height: current.height }),
           maskSize: { width: current.width, height: current.height },
+          ...(nativeWriteLimit ? { nativeWriteLimit } : {}),
         }));
       }
 
@@ -977,7 +980,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         if (isStale()) return false;
 
-        next = writeLimit ? constrainRemovalWrites(current, composited.raster, effectiveMatte.roi, writeLimit) : composited.raster;
+        next = writeLimit ? constrainMatteWrites(current, composited.raster, effectiveMatte.roi, writeLimit) : composited.raster;
         changedPixels = writeLimit ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
         const produced = composited.patch;
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };

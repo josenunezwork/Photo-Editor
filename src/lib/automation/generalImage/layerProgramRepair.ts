@@ -803,6 +803,16 @@ export function spliceLayerProgramRepair(
   if (index >= 0) {
     const ids = Object.freeze(replacementLayers.map(layer => layer.id));
     const primaryId = ids.includes(targetLayerId) ? targetLayerId : ids[0];
+    const removedParents = new Set(primaryId ? [] : [targetLayerId]);
+    const rebind = (layer: Layer): Layer[] => {
+      if (layer.kind !== 'patch' || !layer.over) return [layer];
+      if (removedParents.has(layer.over)) {
+        removedParents.add(layer.id);
+        return [];
+      }
+      return primaryId && primaryId !== targetLayerId && layer.over === targetLayerId
+        ? [Object.freeze({ ...layer, over: primaryId })] : [layer];
+    };
     const intent = primaryId && primaryId !== targetLayerId ? Object.freeze(program.intent.map(item =>
       item.layerId === targetLayerId ? Object.freeze({ ...item, layerId: primaryId }) : item,
     )) : program.intent;
@@ -810,7 +820,12 @@ export function spliceLayerProgramRepair(
       ...program,
       intent,
       queries: Object.freeze([...mergedQueries.values()]),
-      [section]: Object.freeze([...prior.slice(0, index), ...replacementLayers, ...prior.slice(index + 1)]),
+      pre: section === 'pre'
+        ? Object.freeze([...prior.slice(0, index), ...replacementLayers, ...prior.slice(index + 1).flatMap(rebind)])
+        : program.pre,
+      post: section === 'post'
+        ? Object.freeze([...prior.slice(0, index), ...replacementLayers, ...prior.slice(index + 1).flatMap(rebind)])
+        : Object.freeze(program.post.flatMap(rebind)),
       reframe: newReframe ?? program.reframe,
       attempts: Object.freeze([...program.attempts, Object.freeze({
         ...attempt,

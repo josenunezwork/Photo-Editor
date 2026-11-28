@@ -335,10 +335,14 @@ export function projectWriteScope(alpha: Uint8Array, source: Size, target: Size,
   return result;
 }
 
-/** Grounded scopes survive morphology. A union combines the permissions of its contributing targets. */
+/**
+ * Positive bounds intersect or unite with their branches. A branch without a bound contributes its
+ * own coverage when combined with a bounded branch. Subtraction keeps the left ceiling and
+ * morphology cannot enlarge a ceiling. The complement may write beyond the positive ceiling.
+ */
 export function matteWriteScope(expr: MatteExpr, atlas: PartAtlas): MatteWriteScope | undefined {
   if ('part' in expr || 'pick' in expr) return atlas.getWriteScope?.(expr);
-  if ('not' in expr) return matteWriteScope(expr.not, atlas);
+  if ('not' in expr) return 'not' in expr.not ? matteWriteScope(expr.not.not, atlas) : undefined;
   if ('holesOf' in expr) return matteWriteScope(expr.holesOf, atlas);
   if ('ring' in expr) return matteWriteScope(expr.ring, atlas);
   if ('minus' in expr) return matteWriteScope(expr.minus[0], atlas);
@@ -346,7 +350,7 @@ export function matteWriteScope(expr: MatteExpr, atlas: PartAtlas): MatteWriteSc
   const children = union ? expr.union : expr.intersect;
   const scopes = children.map(child => matteWriteScope(child, atlas));
   if (!scopes.some(Boolean)) return undefined;
-  return (grid, roi, gridSize) => {
+  return (grid, roi, gridSize, softEdges) => {
     const allowed = new Uint8Array(roi.width * roi.height).fill(union ? 0 : 255);
     const working = atlas.workingSize;
     const native = atlas.nativeSize;
@@ -359,12 +363,13 @@ export function matteWriteScope(expr: MatteExpr, atlas: PartAtlas): MatteWriteSc
       const projected = needsProjection
         ? projectWriteScope(evaluateExpr(child, atlas, 'working', working.width, working.height).alpha, working, size, roi)
         : undefined;
-      const coverage = scope ? scope(grid, roi, size) : differentGrid ? projected
+      const coverage = scope ? scope(grid, roi, size, softEdges) : differentGrid ? projected
         : evaluateExpr(child, atlas, grid, roi.width, roi.height, roi).alpha;
+      const threshold = softEdges ? 1 : 128;
       for (let i = 0; i < allowed.length; i++) {
         const value = coverage?.[i] ?? 0;
         if (union) allowed[i] = Math.max(allowed[i]!, value);
-        else allowed[i] = scope || (value >= 128 && (projected?.[i] ?? 255) >= 128) ? Math.min(allowed[i]!, value) : 0;
+        else allowed[i] = scope || (value >= threshold && (projected?.[i] ?? 255) >= threshold) ? Math.min(allowed[i]!, value) : 0;
       }
     }
     return allowed;
@@ -449,6 +454,7 @@ export const resolveMatte: ResolveMatteFn = (
     });
   }
   const whereWork = evaluateExpr(effectiveWhere, atlas, 'working', workW, workH);
+  const writeScope = matteWriteScope(effectiveWhere, atlas);
   const protectWork = protect ? evaluateExpr(protect, atlas, 'working', workW, workH) : null;
   const workCombined = combineWhereProtect(whereWork, protectWork);
   const edge = protect || hasSubtraction(where) ? 'bounded' : 'open';
@@ -463,6 +469,7 @@ export const resolveMatte: ResolveMatteFn = (
       alpha: workCombined.alpha,
       band,
       reliable: workCombined.reliable,
+      ...(writeScope ? { writeScope } : {}),
       ...(workCombined.reliable ? { edge } : {}),
       ...(grounding ? { grounding } : {}),
     });
@@ -475,6 +482,7 @@ export const resolveMatte: ResolveMatteFn = (
       alpha: new Uint8Array(0),
       band: new Uint8Array(0),
       reliable: workCombined.reliable,
+      ...(writeScope ? { writeScope } : {}),
       ...(workCombined.reliable ? { edge } : {}),
       ...(grounding ? { grounding } : {}),
     });
@@ -511,6 +519,7 @@ export const resolveMatte: ResolveMatteFn = (
     alpha: natCombined.alpha,
     band,
     reliable: natCombined.reliable,
+    ...(writeScope ? { writeScope } : {}),
     ...(natCombined.reliable ? { edge } : {}),
     ...(grounding ? { grounding } : {}),
   });

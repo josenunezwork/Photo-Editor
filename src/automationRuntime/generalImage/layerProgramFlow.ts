@@ -202,7 +202,7 @@ export interface LayerProgramFlowInput {
   readonly imageServicesAllowed: boolean;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
-  readonly removalPermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
   readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn, requireProtection: boolean) => void;
   readonly personMask?: Uint8Array | null;
@@ -285,6 +285,7 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
     const gridSize = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
     if (matte.roi.width === 0 || matte.roi.height === 0) {
       return Object.freeze({
+        ...matte,
         roi: Object.freeze({ x: 0, y: 0, width: 0, height: 0 }),
         alpha: new Uint8Array(0),
         band: new Uint8Array(0),
@@ -300,12 +301,10 @@ export function adaptResolveMatteForRunner(baseResolveMatte: ResolveMatteFn = de
     const paddedRoi = Object.freeze({ x: x0, y: y0, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) });
     const cropped = extractMatteCrop(matte, gridSize, paddedRoi);
     return protectMatteEdgeBand(Object.freeze({
+      ...matte,
       roi: paddedRoi,
       alpha: cropped.alpha,
       band: cropped.band,
-      reliable: matte.reliable,
-      edge: matte.edge,
-      ...(matte.silhouetteProtection ? { silhouetteProtection: matte.silhouetteProtection } : {}),
     }), atlas, grid);
   };
 }
@@ -1287,9 +1286,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ): Promise<{ halted: LayerProgramFlowOutcome | null; finalBase: Raster }> => {
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
-          const removalPermissionMask = frame
-            ? reframeLayerProgramPermission(input.removalPermissionMask ?? userPermissionMask, frame, initialBase, true)
-            : input.removalPermissionMask;
+          const writePermissionMask = frame
+            ? reframeLayerProgramPermission(input.writePermissionMask ?? userPermissionMask, frame, initialBase, true)
+            : input.writePermissionMask;
           let runningBase: Raster = initialBase;
           let runningDigest = await computeRasterDigest(runningBase);
           const prefixLayers: import('@/lib/automation/generalImage/layerProgramTypes').Layer[] = [];
@@ -1444,7 +1443,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   runSource: (source, crop, alpha, band, prefixStage) =>
                     runSource(source, crop, alpha, band, prefixStage && { ...prefixStage, frame }),
                   userPermissionMask: sectionPermissionMask,
-                  removalPermissionMask,
+                  writePermissionMask,
                   signal,
                   isSteerEpochCurrent,
                 });
@@ -1488,7 +1487,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 runSource,
                 retainedReframe: input.retainedReframe,
                 userPermissionMask,
-                removalPermissionMask: input.removalPermissionMask,
+                writePermissionMask: input.writePermissionMask,
                 signal,
                 isSteerEpochCurrent,
               });
@@ -1531,7 +1530,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           runSource,
           requireGenerativeProtection,
           userPermissionMask,
-          removalPermissionMask: input.removalPermissionMask,
+          writePermissionMask: input.writePermissionMask,
           retainedReframe: input.retainedReframe,
           onPartialPreview: replayingRecipe ? undefined : onPartialPreview,
           signal,
