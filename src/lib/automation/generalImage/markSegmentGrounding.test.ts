@@ -110,7 +110,7 @@ describe('mark segmentation grounding', () => {
     expect(result.status).toBe('resolved');
     if (result.status !== 'resolved') return;
     expect(result.parts[0]?.confidence).toBe(0.58);
-    expect(calls).toEqual([query.noun, 'watermark', 'words', 'letters', 'box', 'crop watermark']);
+    expect(calls).toEqual([query.noun, 'box', 'watermark', 'words', 'letters', 'crop watermark']);
   });
 
   it('keeps sub-threshold people and products out of the delivery-gate parts', async () => {

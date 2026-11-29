@@ -276,10 +276,10 @@ describe('mark admission', () => {
     const whole = first.alpha.map((value, i) => Math.max(value, second.alpha[i]!));
     const scene = image.scene({
       ...detect({ watermark: first }),
-      segmentBox: async () => [{ ...first, alpha: whole, score: 0.94 }],
+      segmentBox: async () => [{ ...first, alpha: whole, score: 0.75 }],
     });
     await scene.groundPartQuery('target', find('red overlay text', { near: image.near(rect(85, 110, 100, 40)) }));
-    expect(scene.getPart('target')?.confidence).toBe(0.94);
+    expect(scene.getPart('target')?.confidence).toBe(0.75);
     expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(whole);
   });
 
@@ -296,6 +296,24 @@ describe('mark admission', () => {
     expect(called).toEqual([noun]);
     expect(scene.getPart('target')?.confidence).toBe(0.92);
     expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(exact.alpha);
+  });
+
+  it('retains an ordinary box result before considering an alternate text prompt', async () => {
+    const image = fixture();
+    const noun = 'red overlay text';
+    const ink = image.region(rect(110, 120, 40, 10), [220, 25, 25, 255], 0.93);
+    const called: string[] = [];
+    const scene = image.scene({
+      segmentText: async prompt => {
+        called.push(prompt);
+        return prompt === 'watermark' ? [{ ...ink, score: 0.71 }] : [];
+      },
+      segmentBox: async () => [ink],
+    });
+    await scene.groundPartQuery('target', find(noun, { near: image.near(rect(100, 110, 60, 40)) }));
+    expect(called).toEqual([noun]);
+    expect(scene.getPart('target')?.confidence).toBe(0.93);
+    expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(ink.alpha);
   });
 
   it('skips an ordinary exact-noun detection when its colour contradicts the requested overlay', async () => {

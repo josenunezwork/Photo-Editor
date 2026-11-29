@@ -1454,7 +1454,7 @@ class SceneModelImpl implements SceneModel {
     attributes: ReturnType<typeof parseGroundingAttributes>,
     count: 'one' | 'all',
     allowOriginal = true,
-  ): Promise<{ mask: SceneRawSegmentMask; widened: boolean } | null> {
+  ): Promise<{ mask: SceneRawSegmentMask; widened: boolean; deferred?: true } | null> {
     if (!this.tools.segmentBox) return null;
     const boxMasks = await this.tools.segmentBox(near, noun, signal).catch(() => null);
     signal.throwIfAborted();
@@ -1471,9 +1471,12 @@ class SceneModelImpl implements SceneModel {
         original.push({ ...raw, ...this.workingSize, alpha });
       }
     }
-    const first = original[0];
+    const selectors = { ...attributes, colour: undefined, brightness: undefined };
+    const ordinary = isMark && hasGroundingAttributes(selectors)
+      ? this.matchingMarkMasks(original, selectors, count) : original;
+    const first = ordinary[0];
     // A single ordinary seed result also covers faint marks and a seed drawn as tightly as the mark.
-    if (first && (original.length === 1 || !isMark)) return { mask: first, widened: false };
+    if (first && (ordinary.length === 1 || !isMark)) return { mask: first, widened: false };
     const box = normalizedBoxToPixelBox(near, this.workingSize);
     if (isMark && (this.isTightMarkScope(box) || isOverlayNoun(noun))) {
       const evidence = extractSurroundContrastMarkMask(this.source, box)?.core;
@@ -1492,7 +1495,7 @@ class SceneModelImpl implements SceneModel {
         if (matching.length && !(attributes.count && attributes.count > 1)) return { mask: matching[0]!, widened: true };
       }
     }
-    return first ? { mask: first, widened: false } : null;
+    return first ? { mask: first, widened: false, deferred: true } : null;
   }
 
   private async resolveSparseMarkBox(
@@ -2052,6 +2055,10 @@ class SceneModelImpl implements SceneModel {
       }
     }
 
+    let boxResolution: ReturnType<SceneModelImpl['resolveSamBoxMask']> | undefined;
+    const resolveBox = (near: SceneNormalizedBox) => boxResolution ??=
+      this.resolveSamBoxMask(near, query.noun, withinMask, activeSignal, markAttributes, query.count);
+
     const resolveTextMasks = async (rawMasks: readonly SceneRawSegmentMask[], widened: boolean): Promise<PartGroundingResult | null> => {
       activeSignal.throwIfAborted();
       const scored: {
@@ -2108,7 +2115,7 @@ class SceneModelImpl implements SceneModel {
             && !(top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25)
             && !(top.score > second.score + 0.08);
           if ((multiAmbiguous || topSpillsBeyondNear) && this.tools.segmentBox) {
-            const box = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, markAttributes, query.count);
+            const box = await resolveBox(query.near);
             if (box) {
               const boxResolved = box.mask;
               const matchedByBox = scored
@@ -2237,21 +2244,42 @@ class SceneModelImpl implements SceneModel {
       return null;
     };
 
-    // Try the exact noun at ordinary confidence before adding alternate prompts.
+    const bindBoxMask = (mask: SceneRawSegmentMask, widened: boolean) => {
+      const part = makePart({
+        name: id,
+        kind: withinPart ? 'product-subpart' : 'custom',
+        label: query.noun,
+        tier: 1,
+        alpha: mask.alpha,
+        confidence: mask.score,
+        scoreKind: mask.scoreKind,
+        markCore: !mask.alreadyGrown ? mask.alpha : undefined,
+        provenance: 'tier1-sam',
+        ...(withinPart ? { parentName: withinPart.name } : {}),
+      }, widened);
+      return part ? bind([part]) : null;
+    };
+
     if (this.tools.segmentText) {
       const original = await resolveTextMasks(await textMasks(query.noun) ?? [], false);
       if (original) return original;
-      if (isMarkOrOverlayNoun(query.noun)) {
-        const enhanced = await this.findMarkText(query.noun, nearBox ?? undefined, withinMask, textMasks,
-          activeSignal, markAttributes, query.count, false, stroke?.core);
-        const addition = await resolveTextMasks(enhanced, true);
-        if (addition) return addition;
-      }
+    }
+    const box = query.near && nearBox ? await resolveBox(query.near) : null;
+    if (box && !box.widened && !box.deferred) {
+      const original = bindBoxMask(box.mask, false);
+      if (original) return original;
+    }
+
+    // Alternate detector nouns add evidence only after the ordinary routes have missed.
+    if (this.tools.segmentText && isMarkOrOverlayNoun(query.noun)) {
+      const enhanced = await this.findMarkText(query.noun, nearBox ?? undefined, withinMask, textMasks,
+        activeSignal, markAttributes, query.count, false, stroke?.core);
+      const addition = await resolveTextMasks(enhanced, true);
+      if (addition) return addition;
     }
 
     // A tight crop adds a detector candidate only after the full-frame prompts and box have missed.
     if (query.near && nearBox) {
-      const box = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, markAttributes, query.count);
       let found = box?.mask ?? null;
       if (!found && isMarkOrOverlayNoun(query.noun)) {
         const fraction = nearBox.width * nearBox.height / (this.workingSize.width * this.workingSize.height);
@@ -2266,19 +2294,8 @@ class SceneModelImpl implements SceneModel {
         }
       }
       if (found) {
-        const part = makePart({
-          name: id,
-          kind: withinPart ? 'product-subpart' : 'custom',
-          label: query.noun,
-          tier: 1,
-          alpha: found.alpha,
-          confidence: found.score,
-          scoreKind: found.scoreKind,
-          markCore: !found.alreadyGrown ? found.alpha : undefined,
-          provenance: 'tier1-sam',
-          ...(withinPart ? { parentName: withinPart.name } : {}),
-        }, box?.widened ?? true);
-        if (part) return bind([part]);
+        const addition = bindBoxMask(found, box?.widened ?? true);
+        if (addition) return addition;
       }
     }
 
