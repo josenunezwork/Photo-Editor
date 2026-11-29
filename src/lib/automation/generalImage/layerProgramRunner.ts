@@ -12,7 +12,7 @@ import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
 import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
@@ -27,6 +27,7 @@ import type {
   LayerRenderCacheEntry,
   MatteExpr,
   MatteGrid,
+  MatteWriteScope,
   PartAtlas,
   PartAtlasPartMeta,
   PartRef,
@@ -180,6 +181,15 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     return crop;
   };
   const projectedScopes = new Map<string, Uint8Array>();
+  const warpScope = (key: string, scope: MatteWriteScope, roi: PixelRect, softEdges?: boolean) => {
+    let mask = projectedScopes.get(key);
+    if (!mask) {
+      const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
+      mask = warpGeneralImageFrameMaskOnto(input, frame.transform, inputSize, size, true);
+      projectedScopes.set(key, mask);
+    }
+    return projectWriteScope(mask, size, size, roi);
+  };
   const projectedMeta = new Map<string, PartAtlasPartMeta | null>();
   const projectMeta = (part: PartAtlasPartMeta): PartAtlasPartMeta | null => {
     if (projectedMeta.has(part.id)) return projectedMeta.get(part.id) ?? null;
@@ -213,19 +223,13 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
       if (!scope) return undefined;
       return (_grid, roi, _size, softEdges) => {
         const refKey = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
-        const key = `${softEdges ? 'soft' : 'hard'}:${refKey}`;
-        if (!projectedScopes.has(key)) {
-          const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
-          projectedScopes.set(key, warpGeneralImageFrameMaskOnto(input, frame.transform, inputSize, size, true));
-        }
-        const mask = projectedScopes.get(key)!;
-        const crop = new Uint8Array(roi.width * roi.height);
-        for (let row = 0; row < roi.height; row++) {
-          const offset = (roi.y + row) * size.width + roi.x;
-          crop.set(mask.subarray(offset, offset + roi.width), row * roi.width);
-        }
-        return crop;
+        return warpScope(`${softEdges ? 'soft' : 'hard'}:${refKey}`, scope, roi, softEdges);
       };
+    },
+    getExactMatteWriteScope(where, exclude) {
+      const allowance = exactMatteScope(where, atlas, exclude);
+      const key = `matte:${exclude}:${JSON.stringify(where)}`;
+      return (_grid, roi) => warpScope(key, allowance, roi);
     },
     ...(atlas.getMarkCore ? {
       getMarkCore: (ref: PartRef, _grid: MatteGrid, roi?: PixelRect) => projectMask(ref, 'mark', roi),

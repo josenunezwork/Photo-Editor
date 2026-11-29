@@ -141,7 +141,7 @@ interface RepairControl {
   readonly protected: readonly PixelRect[];
   readonly matte?: PixelRect;
   readonly backdrop?: (x: number, y: number) => Rgb;
-  readonly constraint?: 'minus' | 'intersect' | 'minus hull' | 'intersect hull';
+  readonly constraint?: 'minus' | 'intersect' | 'minus hull' | 'intersect hull' | 'named fence' | 'picked logo';
   readonly part?: readonly [ScenePartKind, PixelRect];
   readonly about?: Doubt['about'];
   readonly primitive?: Doubt['primitive'];
@@ -214,6 +214,12 @@ for (const kind of ['logo', 'hardware', 'person'] as const) {
 }
 controls.push({ name: 'abutting grounded logo', part: ['logo', trim], pixels: [[markBox, red], [trim, red]],
   protected: [trim], expectedRepair: 'host:adjust-matte:ring-expand' });
+controls.push(
+  { name: 'a directly picked mark classified as a logo', constraint: 'picked logo', pixels: [[markBox, red]], protected: [] },
+  { name: 'a named fence intersected with a picked mark', constraint: 'named fence', matte: rect(20, 40, 25, 20),
+    pixels: [[markBox, red], [trim, [20, 20, 20]]], protected: [trim], about: 'what', finding: rightDoubt,
+    expectedRepair: 'host:touch-up-over' },
+);
 const hull = rect(30, 40, 20, 16);
 const strokes = [32, 38, 44].map(x => rect(x, 40, 2, 16));
 controls.push({
@@ -253,13 +259,18 @@ describe('local removal write bounds', () => {
         mask: createScenePartMaskHandle({ workingAlpha: alpha, working: size, native: nativeSize }),
       });
     };
-    register('mark', 'mark', control.matte ?? markBox);
+    register('mark', control.constraint === 'picked logo' ? 'logo' : 'mark', control.matte ?? markBox);
     if (control.part) register('trim', ...control.part);
     if (control.constraint?.startsWith('minus')) register('excluded', 'custom', trim);
-    if (control.constraint?.startsWith('intersect')) register('left-zone', 'custom', rect(0, 0, 40, 100));
+    if (control.constraint?.startsWith('intersect') || control.constraint === 'named fence') {
+      register('left-zone', 'custom', rect(0, 0, 40, 100));
+    }
     const mark = { part: 'mark' };
+    const pickedMark = { pick: scene.getPickForPart('mark')! };
     const where: MatteExpr = control.constraint?.startsWith('minus') ? { minus: [mark, { part: 'excluded' }] }
-      : control.constraint?.startsWith('intersect') ? { intersect: [mark, { pick: scene.getPickForPart('left-zone')! }] } : mark;
+      : control.constraint?.startsWith('intersect') ? { intersect: [mark, { pick: scene.getPickForPart('left-zone')! }] }
+      : control.constraint === 'named fence' ? { intersect: [pickedMark, { part: 'left-zone' }] }
+      : control.constraint === 'picked logo' ? pickedMark : mark;
     const layerId = 'remove';
     const program: LayerProgram = {
       programId: 'repair-scope', sourceSha256: 'a'.repeat(64), steerEpoch: 0,

@@ -1,5 +1,5 @@
 import type { Size } from '@/lib/marketplace/types';
-import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
+import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
 import { collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
 
 /** A write can use at most the coverage admitted by every applicable scope. */
@@ -30,7 +30,9 @@ export function conservativeWritePermission(
   return { ...working, alpha: working.alpha.map(value => value === 255 ? 255 : 0) };
 }
 
-function exactMatteScope(expr: MatteExpr, atlas: PartAtlas, exclude = false): MatteWriteScope {
+export function exactMatteScope(expr: MatteExpr, atlas: PartAtlas, exclude = false): MatteWriteScope {
+  const retainedScope = atlas.getExactMatteWriteScope?.(expr, exclude);
+  if (retainedScope) return retainedScope;
   return (grid, roi, output) => {
     const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
     const working = atlas.workingSize;
@@ -67,6 +69,12 @@ function combineScopes(scopes: readonly MatteWriteScope[], union = false): Matte
   };
 }
 
+function groundedMarkRef(ref: PartRef, atlas: PartAtlas): boolean {
+  const part = atlas.getPartMeta?.(ref);
+  return part ? ['mark', 'label', 'logo', 'text'].includes(part.kind)
+    : atlas.getMarkCore?.(ref, 'working')?.some(Boolean) === true;
+}
+
 /** Explicit Boolean bounds survive a larger repair matte or a newly grounded overlay. */
 function compoundWriteScope(expr: MatteExpr, atlas: PartAtlas, overlay: boolean): MatteWriteScope | undefined {
   if ('minus' in expr) {
@@ -77,8 +85,10 @@ function compoundWriteScope(expr: MatteExpr, atlas: PartAtlas, overlay: boolean)
   if ('intersect' in expr) {
     // A fresh mark-stroke overlay can repair a missed border, while explicit picks still fence it in.
     const picks = expr.intersect.filter(child => 'pick' in child);
-    const target = expr.intersect.filter(child => !('pick' in child));
-    const bounds = overlay && picks.length && target.length === 1 && 'part' in target[0]! ? picks : expr.intersect;
+    const target = expr.intersect.find(child => 'part' in child);
+    const canRepairMarkBorder = overlay && target && picks.length > 0 && picks.length === expr.intersect.length - 1
+      && groundedMarkRef(target, atlas) && !picks.some(pick => groundedMarkRef(pick, atlas));
+    const bounds = canRepairMarkBorder ? picks : expr.intersect;
     return combineScopes(bounds.flatMap(child => {
       const nested = compoundWriteScope(child, atlas, overlay);
       const exact = exactMatteScope(child, atlas);
@@ -111,13 +121,13 @@ export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas): Mat
   const target = resolveMatte(where, undefined, atlas, 'working');
   if (!target.reliable || !target.roi.width || !target.roi.height) return undefined;
   const { workingSize: size } = atlas;
-  const refs = collectMatteRefs(where).filter(ref => 'part' in ref).map(ref => ref.part);
+  const targetIds = new Set(collectMatteRefs(where).map(ref => atlas.getPartMeta?.(ref)?.id ?? ('part' in ref ? ref.part : undefined)));
   const protectedIds = new Set(atlas.listEdgeProtectedParts?.());
   const products = new Set(atlas.listPartMeta?.().filter(part => part.kind === 'product' || part.kind === 'product-subpart')
     .map(part => part.id));
   const scopes: MatteWriteScope[] = [];
   for (const id of new Set([...protectedIds, ...products])) {
-    if (refs.includes(id)) continue;
+    if (targetIds.has(id)) continue;
     const ref = { part: id };
     const part = atlas.getMask(ref, 'working');
     if (!part || part.length !== size.width * size.height || !atlas.isReliable(ref)) continue;

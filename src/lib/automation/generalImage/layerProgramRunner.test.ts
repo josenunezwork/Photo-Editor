@@ -35,6 +35,7 @@ import type {
 } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
 import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
+import { groundedMarkWriteScope } from './matteWriteScope';
 import { runSource } from './sources';
 import { registerMarkCollar } from './markCollarRepair';
 
@@ -854,6 +855,22 @@ it('keeps reframed soft-edge and hard-edge bounds separate for named parts', () 
   }, requestedSize: null, subjectMask: null }, 'working');
   expect(reframed.getWriteScope?.({ part: 'door' })?.('working', roi, source, true)).toEqual(new Uint8Array(8).fill(255));
   expect(reframed.getWriteScope?.({ part: 'door:soft' })?.('working', roi)).toEqual(new Uint8Array(8));
+});
+
+it('keeps a subpixel parent exclusion through preview and native reframing', () => {
+  const source = { width: 4, height: 2 };
+  const output = { width: 2, height: 1 };
+  const roi = { x: 0, y: 0, ...output };
+  const atlas = makeTestAtlas(source, { mark: { x: 0, y: 0, ...source }, trim: { x: 0, y: 0, width: 1, height: 2 } });
+  const frame = { transform: { source, output, centerX: 2, centerY: 1, scale: 0.5, rotation: 0 },
+    requestedSize: null, subjectMask: null };
+  const where = { minus: [{ part: 'mark' }, { part: 'trim' }] } as const;
+  for (const grid of ['working', 'native-roi'] as const) {
+    const framed = reframeLayerProgramAtlas(atlas, frame, grid);
+    expect(framed.getMask({ part: 'trim' }, grid, roi)).toEqual(Uint8Array.of(0, 0));
+    const scope = groundedMarkWriteScope(where, undefined, framed, false);
+    expect(scope?.(grid, roi)).toEqual(Uint8Array.of(0, 255));
+  }
 });
 
 describe('native detail on a grounded removal footprint', () => {
