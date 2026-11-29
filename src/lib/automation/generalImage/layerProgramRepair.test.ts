@@ -1,6 +1,6 @@
 import { partitionProgramAroundLayer } from './layerProgramContract';
 import { describe, expect, it } from 'vitest';
-import type { Doubt, LayerProgram, PartAtlas } from './layerProgramTypes';
+import type { Doubt, LayerProgram } from './layerProgramTypes';
 import { parseLayerProgram } from './layerProgramContract';
 import {
   COMPETITION_ALT_RUNG_PREFIX,
@@ -12,7 +12,6 @@ import {
   nextRepair,
   nextRepairWithContext,
   recordLayerProgramAttempt,
-  removalCollarHasMarkColour,
   resolveRepairActionForDoubt,
   spliceLayerProgramRepair,
   tryParametricFollowupDiff,
@@ -40,60 +39,6 @@ const baseProgram: LayerProgram = {
 };
 
 describe('layerProgramRepair', () => {
-  const mark = { id: 'tag', kind: 'patch', where: { part: 'sticker' }, source: { inpaint: 'donor' }, detail: 'none' } as const;
-  const removal = { ...baseProgram, pre: [mark], reframe: null };
-  const collateral: Doubt = {
-    layerId: mark.id, primitive: 'protected-detail', about: 'where', from: 'review', gating: true,
-    box: { left: 4500, top: 4400, right: 5500, bottom: 5300 }, note: 'The lock edge is damaged.',
-  };
-
-  it('still protects the collar when the damage has no mark colour', () => {
-    const size = { width: 12, height: 12 };
-    const markPixel = 5 * size.width + 5;
-    const collarPixel = markPixel + 1;
-    const alpha = new Uint8Array(size.width * size.height);
-    alpha[markPixel] = 255;
-    const atlas: PartAtlas = {
-      workingSize: size, nativeSize: size, getMask: () => alpha, getMarkCore: () => alpha,
-      isReliable: () => true, listPicks: () => [], listParts: () => ['sticker'],
-    };
-    const data = new Uint8Array(alpha.length * 4).fill(255);
-    data.set([41, 156, 80, 255], markPixel * 4);
-    const source = { ...size, data };
-    const damaged = { ...size, data: data.slice() };
-    damaged.data.set([120, 120, 120, 255], collarPixel * 4);
-    const open = { ...collateral, box: null };
-    const hasMark = () => removalCollarHasMarkColour(mark, null, source, damaged, atlas);
-    expect(hasMark()).toBe(false);
-    expect(nextRepairWithContext(removal, open, { collarHasMarkColour: hasMark }))
-      .toMatchObject({ rung: 'host:adjust-matte:protect-ring', patch: { protect: { ring: mark.where, px: 2 } } });
-    data.set([44, 152, 79, 255], collarPixel * 4);
-    expect(hasMark()).toBe(false);
-    damaged.data.set(data.subarray(collarPixel * 4, collarPixel * 4 + 4), collarPixel * 4);
-    expect(hasMark()).toBe(true);
-  });
-
-  it('does not protect measured ink and clears a previous synthetic moat when expanding the removal', () => {
-    const context = { collarHasMarkColour: () => true };
-    expect(nextRepairWithContext(removal, collateral, context))
-      .not.toMatchObject({ rung: 'host:adjust-matte:protect-ring' });
-    const initial = nextRepairWithContext(removal, collateral, { collarHasMarkColour: () => false });
-    if (initial.kind !== 'host-step') throw new Error('Expected synthetic collar protection.');
-    const protectedProgram = applyHostRepairStep(removal, initial, collateral, 'protect');
-    const residue: Doubt = { ...collateral, primitive: 'seam', note: 'The coloured corner remains.' };
-    const expand = nextRepairWithContext(protectedProgram, residue, context);
-    expect(expand).toMatchObject({ rung: 'host:adjust-matte:ring-expand' });
-    if (expand.kind !== 'host-step') throw new Error('Expected a matte repair.');
-    const expanded = applyHostRepairStep(protectedProgram, expand, residue, 'expand');
-    expect(expanded.pre[0]?.protect).toBeUndefined();
-    expect(expanded.pre[0]?.where).toEqual({ union: [mark.where, { ring: mark.where, px: 4 }] });
-
-    const explicit = { ...removal, pre: [{ ...mark, protect: { pick: 1 } }] };
-    const explicitExpand = nextRepairWithContext(explicit, residue, context);
-    if (explicitExpand.kind !== 'host-step') throw new Error('Expected expansion around explicit protection.');
-    expect(applyHostRepairStep(explicit, explicitExpand, residue, 'expand').pre[0]?.protect).toEqual({ pick: 1 });
-  });
-
   it.each(['source:op:remove-mark', 'source:inpaint:lama', 'source:inpaint:donor'])(
     'keeps a local %s refusal on its own layer lineage', sourceKind => {
       const program = recordLayerProgramAttempt(baseProgram, {

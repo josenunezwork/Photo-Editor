@@ -42,7 +42,6 @@ import {
   nextRepair as defaultNextRepair,
   nextRepairWithContext,
   recordLayerProgramAttempt,
-  removalCollarHasMarkColour,
   repairLayerLineage,
   spliceLayerProgramRepair,
   triedRungsForLayer,
@@ -2066,10 +2065,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           failedSourcesByLayer: findings.failedSources,
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
           triedForFinding: findings.tried(repairDoubt),
-          collarHasMarkColour: (layer, box) => {
-            const raster = execution?.preReframeRaster ?? execution?.raster;
-            return !!raster && program?.pre.includes(layer) === true && removalCollarHasMarkColour(layer, box, workingSource, raster, atlas);
-          },
         });
     const step = !namedRepair && proposedStep.kind !== 'cannot-meet' && findings.tried(repairDoubt).has(proposedStep.rung)
       ? { kind: 'cannot-meet' as const, layerId: proposedStep.layerId, reason: 'The proposed repair has already been tried for this finding.' }

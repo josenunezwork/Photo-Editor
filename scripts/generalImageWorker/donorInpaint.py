@@ -90,8 +90,6 @@ def _harmonic_illumination_transfer(
     donor_crop: np.ndarray,
     mask_crop: np.ndarray,
     ring_crop: np.ndarray,
-    *,
-    preserve_edges: bool = False,
 ) -> np.ndarray:
     """Solves a screened harmonic illumination offset inside `mask_crop` so donor structure
     stays razor-sharp while matching the target's local shading and seam boundary."""
@@ -158,12 +156,7 @@ def _harmonic_illumination_transfer(
             bnd_src = src_i[bnd_mask]
             by_v = ny_v[bnd_mask]
             bx_v = nx_v[bnd_mask]
-            diff = target_crop[by_v, bx_v] - donor_crop[by_v, bx_v]
-            if preserve_edges:
-                # A dark groove at the boundary is geometry, not a shadow to spread across the patch.
-                darkening = np.maximum(med_offset - 8.0, bound_lo)
-                diff = np.where(diff < darkening, darkening, diff)
-            diff = np.clip(diff, bound_lo[None, :], bound_hi[None, :])
+            diff = np.clip(target_crop[by_v, bx_v] - donor_crop[by_v, bx_v], bound_lo[None, :], bound_hi[None, :])
             diag[bnd_src] += 1.0
             rhs[bnd_src] += diff
 
@@ -191,7 +184,6 @@ def _evaluate_shift_ring(
     dy: float,
     dx: float,
     invalid_mask: np.ndarray,
-    seam_weights: np.ndarray | None = None,
 ) -> tuple[float, float, float]:
     """Evaluates illumination-compensated ring RGB MAE and signed gradient MAE for a candidate shift."""
     h, w = invalid_mask.shape
@@ -217,56 +209,7 @@ def _evaluate_shift_ring(
     grad_mae = float(np.mean(dgx + dgy)) * 0.5
     offset_penalty = 0.08 * float(np.mean(np.abs(med_off)))
     score = rgb_mae + 0.70 * grad_mae + offset_penalty
-    if seam_weights is not None:
-        # Interpolate signed gradients at the same fractional offset as the donor RGB.
-        sy_f = ring_ys[use] + dy
-        sx_f = ring_xs[use] + dx
-        donor_gx = ndimage.map_coordinates(gx_f, [sy_f, sx_f], order=1, mode="nearest")
-        donor_gy = ndimage.map_coordinates(gy_f, [sy_f, sx_f], order=1, mode="nearest")
-        weights = seam_weights[use]
-        error = (np.abs(ring_gx[use] - donor_gx) + np.abs(ring_gy[use] - donor_gy)
-                 + np.abs(diffs - med_off).mean(axis=1))
-        # Missing donor perimeter cannot be used to hide a structural mismatch.
-        score += 0.8 * float(weights @ error + 40 * (seam_weights.sum() - weights.sum())) / seam_weights.sum()
     return score, rgb_mae, grad_mae
-
-
-def _crossing_edge_strength(gradient, across, along, mask_across, mask_along, near, extent):
-    first = np.full(extent, np.iinfo(np.int32).max)
-    last = np.full(extent, -1)
-    np.minimum.at(first, mask_across, mask_along)
-    np.maximum.at(last, mask_across, mask_along)
-    crosses = last[across] >= 0
-    before = near & crosses & (along < first[across])
-    after = near & crosses & (along > last[across])
-
-    def mean_side(side):
-        count = np.bincount(across[side], minlength=extent)
-        total = np.bincount(across[side], weights=gradient[side], minlength=extent)
-        return np.where(count >= 3, total / np.maximum(count, 1), 0)
-
-    leading = mean_side(before)[across]
-    trailing = mean_side(after)[across]
-    strength = np.minimum(np.abs(leading), np.abs(trailing))
-    return np.where((leading * trailing > 0) & (before | after), strength, 0.0)
-
-
-def _seam_weights(gx, gy, dist_out, ys, xs, mask_ys, mask_xs):
-    """Weight the edges entering and leaving the hole at the same phase and polarity."""
-    near = (dist_out[ys, xs] >= 3) & (dist_out[ys, xs] <= 14)
-    h, w = dist_out.shape
-    vertical = _crossing_edge_strength(gx[ys, xs], xs, ys, mask_xs, mask_ys, near, w)
-    horizontal = _crossing_edge_strength(gy[ys, xs], ys, xs, mask_ys, mask_xs, near, h)
-    strength = np.maximum(vertical, horizontal)
-    edges = near & (strength >= 20)
-    # Dense edge fields are handled by the ordinary periodic matcher.
-    if not 8 <= np.count_nonzero(edges) <= 0.24 * np.count_nonzero(near):
-        return None
-    normal_x = float(vertical[edges].sum())
-    normal_y = float(horizontal[edges].sum())
-    if max(normal_x, normal_y) < 1.5 * min(normal_x, normal_y):
-        return None
-    return np.where(edges, strength, 0.0).astype(np.float64), normal_x > normal_y
 
 
 def _find_top_shifts(
@@ -458,7 +401,6 @@ def donor_inpaint(
     ring_gx = gx_f[ring_ys, ring_xs].astype(np.float64)
     ring_gy = gy_f[ring_ys, ring_xs].astype(np.float64)
     invalid_bool = mask_bool | (rgba[..., 3] < 240)
-    seam = _seam_weights(gx_f, gy_f, dist_out, ring_ys, ring_xs, ys_m, xs_m) if subpixel else None
     min_sep = max(_MIN_CANDIDATE_SEPARATION, min(mh, mw) // 4)
 
     # Step 1: Try exact single-shift clean donor candidates across distinct spatial basins.
@@ -468,21 +410,18 @@ def donor_inpaint(
     for iy, ix, _ in candidates:
         dy0 = float(iy - origin_y)
         dx0 = float(ix - origin_x)
-        m0 = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy,
-                                  dy0, dx0, invalid_bool)
+        m0 = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, dy0, dx0, invalid_bool)
         if m0[0] < 1e8:
             evaluated_cands.append((m0[0], m0[1], m0[2], dy0, dx0))
 
     evaluated_cands.sort(key=lambda item: item[0])
 
-    def _refine_one(base_dy: float, base_dx: float, base_metrics: tuple[float, float, float],
-                    weights: np.ndarray | None = None, normal_x: bool | None = None) -> tuple[float, float, tuple[float, float, float]]:
+    def _refine_one(base_dy: float, base_dx: float, base_metrics: tuple[float, float, float]) -> tuple[float, float, tuple[float, float, float]]:
         b_dy, b_dx, b_m = base_dy, base_dx, base_metrics
         if not subpixel:
             return b_dy, b_dx, b_m
-        offsets = (-0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75)
-        for sdy in (0.0,) if normal_x is True else offsets:
-            for sdx in (0.0,) if normal_x is False else offsets:
+        for sdy in (-0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75):
+            for sdx in (-0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75):
                 if sdy == 0.0 and sdx == 0.0:
                     continue
                 cand_dy = base_dy + sdy
@@ -498,8 +437,7 @@ def donor_inpaint(
                 if (np.any(invalid_bool[y_lo, x_lo]) or np.any(invalid_bool[y_lo, x_hi])
                         or np.any(invalid_bool[y_hi, x_lo]) or np.any(invalid_bool[y_hi, x_hi])):
                     continue
-                ms = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy,
-                                          cand_dy, cand_dx, invalid_bool, weights)
+                ms = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy, cand_dy, cand_dx, invalid_bool)
                 if ms[0] < b_m[0]:
                     b_m = ms
                     b_dy = cand_dy
@@ -528,22 +466,12 @@ def donor_inpaint(
 
     if refined_donors:
         best_sc, rgb_mae, grad_mae, dy_star, dx_star = refined_donors[0]
+        confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
         # Keep only consensus peers within _CONSENSUS_SCORE_RATIO of the best donor.
         peers = [
             d for d in refined_donors
             if d[0] <= best_sc * _CONSENSUS_SCORE_RATIO
         ][:_MAX_CONSENSUS_DONORS]
-        align_seam = False
-        if seam is not None and len(peers) < 3:
-            # Keep the selected repeated object. A stronger seam alone cannot substitute different hardware.
-            seam_weights, normal_x = seam
-            m = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy,
-                                     dy_star, dx_star, invalid_bool, seam_weights)
-            dy_seam, dx_seam, (_, seam_mae, seam_grad) = _refine_one(dy_star, dx_star, m, seam_weights, normal_x)
-            if seam_mae <= _MAX_ACCEPT_RING_MAE and seam_grad <= _MAX_ACCEPT_RING_GRAD:
-                dy_star, dx_star, rgb_mae, grad_mae = dy_seam, dx_seam, seam_mae, seam_grad
-                align_seam = True
-        confidence = float(np.clip(1.0 - (rgb_mae / 28.0 + grad_mae / 22.0) * 0.5, 0.0, 1.0))
         crop_ys, crop_xs = np.mgrid[cy0:cy1, cx0:cx1]
         ring_crop_bool = ring_crop & ~mask_crop
         if len(peers) >= 3:
@@ -560,9 +488,7 @@ def donor_inpaint(
 
         accepted = rgb_mae <= _MAX_ACCEPT_RING_MAE and grad_mae <= _MAX_ACCEPT_RING_GRAD
         if accepted or not require_verified:
-            blended_crop = _harmonic_illumination_transfer(
-                target_crop, donor_crop, mask_crop, ring_crop, preserve_edges=align_seam,
-            )
+            blended_crop = _harmonic_illumination_transfer(target_crop, donor_crop, mask_crop, ring_crop)
             patched_u8 = np.clip(np.rint(blended_crop), 0, 255).astype(np.uint8)
             output[cy0:cy1, cx0:cx1, :3][mask_crop] = patched_u8[mask_crop]
         applied = 1 if (accepted or not require_verified) else 0

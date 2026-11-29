@@ -999,51 +999,6 @@ export function extractDetachedMarginMarks(
   return Object.freeze(results);
 }
 
-/** A clipped, discoloured tip may differ a little from the ink that remains in the core. */
-export function matchesChromaticMark(data: Uint8Array | Uint8ClampedArray, pixel: number, seed: number): boolean {
-  const p = pixel * 4;
-  const s = seed * 4;
-  const r = data[p]!, g = data[p + 1]!, b = data[p + 2]!;
-  return data[p + 3]! >= 128
-    && Math.max(r, g, b) - Math.min(r, g, b) >= 24
-    && Math.max(Math.abs(r - data[s]!), Math.abs(g - data[s + 1]!), Math.abs(b - data[s + 2]!)) <= 16;
-}
-
-function closeChromaticMarkCorners(
-  source: RgbaImage,
-  mark: { readonly mask: Uint8Array; readonly core: Uint8Array; readonly bounds: ScenePixelBox },
-  near: ScenePixelBox,
-  dilation: number,
-): typeof mark {
-  const { width, height, data } = source;
-  const { mask, core, bounds } = mark;
-  const reach = dilation + 1;
-  const x0 = Math.max(near.x, bounds.x - 1);
-  const y0 = Math.max(near.y, bounds.y - 1);
-  const x1 = Math.min(near.x + near.width, bounds.x + bounds.width + 1);
-  const y1 = Math.min(near.y + near.height, bounds.y + bounds.height + 1);
-  let added = false;
-  for (let y = y0; y < y1; y++) {
-    for (let x = x0; x < x1; x++) {
-      const p = y * width + x;
-      if (mask[p] || Math.max(data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!)
-        - Math.min(data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!) < 24) continue;
-      for (let dy = -reach; dy <= reach && !mask[p]; dy++) {
-        if (y + dy < y0 || y + dy >= y1) continue;
-        for (let dx = -reach; dx <= reach; dx++) {
-          if (x + dx < x0 || x + dx >= x1 || Math.max(Math.abs(dx), Math.abs(dy)) !== reach) continue;
-          const seed = (y + dy) * width + x + dx;
-          if (!core[seed] || !matchesChromaticMark(data, p, seed)) continue;
-          mask[p] = 255;
-          added = true;
-          break;
-        }
-      }
-    }
-  }
-  return added ? { mask, core, bounds: maskBoundingBox(mask, width, height, 128)! } : mark;
-}
-
 /**
  * Detector-seeded mark/stroke segmentation using a `near` seed box without ever rasterising a rectangle.
  * Compares pixels inside the seed box against its immediate surround ring to isolate foreground marks,
@@ -1060,9 +1015,8 @@ export function extractSurroundContrastMarkMask(
   const y1 = Math.min(height, seedBox.y + seedBox.height);
   if (x1 - x0 < 3 || y1 - y0 < 3) return null;
 
-  const near = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
-  const comp = extractMarkComponentMask(source, near, 14);
-  if (comp) return closeChromaticMarkCorners(source, comp, near, 2);
+  const comp = extractMarkComponentMask(source, { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, 14);
+  if (comp) return comp;
 
   // Fallback for faint specks or translucent marks: compare against median surround ring with adaptive threshold.
   const ringPad = Math.max(8, Math.min(20, Math.round(Math.min(x1 - x0, y1 - y0) * 0.25)));
@@ -1134,5 +1088,5 @@ export function extractSurroundContrastMarkMask(
     }
   }
   const bounds = maskBoundingBox(mask, width, height, 128);
-  return bounds ? closeChromaticMarkCorners(source, { mask, core, bounds }, near, 1) : null;
+  return bounds ? { mask, core, bounds } : null;
 }

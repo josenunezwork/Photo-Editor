@@ -14,17 +14,14 @@ import type {
   NamedPartQuery,
   NextRepairFn,
   NormRect,
-  PartAtlas,
-  Raster,
   ReframeSpec,
   RepairStep,
   Source,
 } from './layerProgramTypes';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLayerProgramDiffReply } from './layerProgramContract';
-import { normalizeMatteExpr, resolveMatte } from './matteExpr';
+import { normalizeMatteExpr } from './matteExpr';
 
-import { NORM_RECT_GRID, normRectToPixelRect, REFRAME_LAYER_ID } from './measuredVerification';
-import { matchesChromaticMark } from './sceneModelAnalysis';
+import { NORM_RECT_GRID, REFRAME_LAYER_ID } from './measuredVerification';
 
 /** Passing, distinct non-winning candidate retained from per-layer competition for $0 repair escalation. */
 export interface CompetitionAlternative {
@@ -43,7 +40,6 @@ export interface NextRepairContext {
   readonly unavailableSources?: ReadonlySet<string>;
   readonly triedForFinding?: ReadonlySet<string>;
   readonly imageServicesAllowed?: boolean;
-  readonly collarHasMarkColour?: (layer: Layer, box: NormRect | null) => boolean;
   /** Ranked runner-up passing candidates from per-layer competition, keyed by `layerId`. */
   readonly competitionAlternatives?: Readonly<Record<string, readonly CompetitionAlternative[]>>;
 }
@@ -57,56 +53,8 @@ export type RepairRungCategory =
   | 'cannot-meet';
 
 export const COMPETITION_ALT_RUNG_PREFIX = 'host:competition-alternative:';
-const PROTECT_RING = 'host:adjust-matte:protect-ring';
-const EXPAND_RING = 'host:adjust-matte:ring-expand';
-const PROTECT_RING_PX = 2;
 
 const isReframeLayerId = (layerId: string): boolean => layerId === 'reframe' || layerId === REFRAME_LAYER_ID;
-
-export function removalCollarHasMarkColour(
-  layer: Layer,
-  box: NormRect | null,
-  source: Raster,
-  draft: Raster,
-  atlas: PartAtlas,
-): boolean {
-  if (layer.kind !== 'patch' || !('inpaint' in layer.source
-    || ('op' in layer.source && layer.source.op === 'remove-mark'))) return false;
-  const { where } = layer;
-  if (!('part' in where || 'pick' in where) || source.width !== draft.width || source.height !== draft.height) return false;
-  const core = atlas.getMarkCore?.(where, 'working');
-  const { width, height, data } = source;
-  if (core?.length !== width * height || width !== atlas.workingSize.width || height !== atlas.workingSize.height) return false;
-  const collar = resolveMatte({ ring: where, px: PROTECT_RING_PX }, undefined, atlas, 'working');
-  if (!collar.reliable || !collar.roi.width) return false;
-  const scope = collar.writeScope?.('working', collar.roi);
-  const location = box && normRectToPixelRect(box, width, height);
-  const { roi, alpha } = collar;
-  for (let y = roi.y; y < roi.y + roi.height; y++) {
-    for (let x = roi.x; x < roi.x + roi.width; x++) {
-      const index = y * width + x;
-      if (!alpha[index] || (scope && !scope[(y - roi.y) * roi.width + x - roi.x])) continue;
-      if (location && (x < location.x || x >= location.x + location.width
-        || y < location.y || y >= location.y + location.height)) continue;
-      const p = index * 4;
-      if (data[p] !== draft.data[p] || data[p + 1] !== draft.data[p + 1] || data[p + 2] !== draft.data[p + 2]) continue;
-      for (let dy = -PROTECT_RING_PX; dy <= PROTECT_RING_PX; dy++) {
-        for (let dx = -PROTECT_RING_PX; dx <= PROTECT_RING_PX; dx++) {
-          if (x + dx < 0 || x + dx >= width || y + dy < 0 || y + dy >= height) continue;
-          const seed = (y + dy) * width + x + dx;
-          if (core[seed] && matchesChromaticMark(data, index, seed)) return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-function hasSyntheticProtectRing(program: LayerProgram, layer: Layer): boolean {
-  return !!layer.protect && 'ring' in layer.protect && layer.protect.px === PROTECT_RING_PX
-    && JSON.stringify(normalizeMatteExpr(layer.protect.ring)) === JSON.stringify(normalizeMatteExpr(layer.where))
-    && program.attempts.some(attempt => attempt.layerId === layer.id && attempt.rung === PROTECT_RING && attempt.outcome === 'applied');
-}
 
 function expandMatte(expr: MatteExpr, px: number): MatteExpr | null {
   const { maxMatteTerms, maxRingPx } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
@@ -519,16 +467,15 @@ export function nextRepairWithContext(
   };
 
   const tryProtectRingStep = (): HostStep | null => {
-    const rung = PROTECT_RING;
+    const rung = 'host:adjust-matte:protect-ring';
     if (tried.has(rung) || doubt.primitive !== 'protected-detail' || (doubt.about !== 'where' && !layer.protect)) return null;
-    if ((!layer.protect || hasSyntheticProtectRing(program, layer)) && context?.collarHasMarkColour?.(layer, doubt.box)) return null;
     if (layer.kind === 'patch' && context?.activeDoubtsForLayer?.some(other =>
       (other.primitive === 'surface' || other.primitive === 'edit-effect') && !isLocalizedDoubtBox(other.box))
       && tried.has('source:inpaint:donor') && tried.has('source:inpaint:lama')
       && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives)) return null;
     const nextProtect = layer.protect
       ? expandMatte(layer.protect, 3)
-      : parseMatteExpr(normalizeMatteExpr({ ring: layer.where, px: PROTECT_RING_PX }, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxMatteTerms));
+      : parseMatteExpr(normalizeMatteExpr({ ring: layer.where, px: 2 }, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxMatteTerms));
     if (!nextProtect) return null;
     return Object.freeze({
       kind: 'host-step' as const,
@@ -554,12 +501,11 @@ export function nextRepairWithContext(
   // 1. `where` faults: adjust matte on device first (matte boundary faults need mask expansion/protection),
   //    then localized `over` touch-up if a localized defect box remains, then competition alternative, then point / repair-layer.
   if (doubt.about === 'where') {
-    const markInCollar = context?.collarHasMarkColour?.(layer, doubt.box) === true;
-    if (doubt.primitive === 'protected-detail' && (!markInCollar || (layer.protect && !hasSyntheticProtectRing(program, layer)))) {
+    if (doubt.primitive === 'protected-detail') {
       const protectStep = tryProtectRingStep();
       if (protectStep) return protectStep;
     } else {
-      const rung = EXPAND_RING;
+      const rung = 'host:adjust-matte:ring-expand';
       const expandedWhere = !tried.has(rung) ? expandMatte(layer.where, 4) : null;
       if (expandedWhere) {
         return Object.freeze({
@@ -757,21 +703,17 @@ export function applyHostRepairStep(
       return { layers: Object.freeze(nextLayers), sourceKind: describeLayerSourceKind(touchLayer) };
     }
 
-    // The host-created outer ring coincides with the first two pixels of the expansion.
-    const { protect: priorProtect, ...base } = target;
-    const protect = step.patch.protect ?? (step.rung === EXPAND_RING && hasSyntheticProtectRing(program, target)
-      ? undefined : priorProtect);
-    const updated: Layer = base.kind === 'adjust'
+    const updated: Layer = target.kind === 'adjust'
       ? Object.freeze({
-          ...base,
+          ...target,
           ...(step.patch.where ? { where: step.patch.where } : {}),
-          ...(protect ? { protect } : {}),
+          ...(step.patch.protect ? { protect: step.patch.protect } : {}),
           ...('node' in step.patch && step.patch.node ? { node: step.patch.node } : {}),
         })
       : Object.freeze({
-          ...base,
+          ...target,
           ...(step.patch.where ? { where: step.patch.where } : {}),
-          ...(protect ? { protect } : {}),
+          ...(step.patch.protect ? { protect: step.patch.protect } : {}),
           ...('source' in step.patch && step.patch.source ? { source: step.patch.source } : {}),
           ...('detail' in step.patch && step.patch.detail ? { detail: step.patch.detail } : {}),
         });
