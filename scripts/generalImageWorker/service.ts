@@ -1662,18 +1662,16 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           });
         } else {
           const rawMasks = parsed.kind === 'segment-text'
-            ? await tools.segmentText?.(parsed.text, controller.signal) ?? null
+            ? parsed.near
+              ? await tools.segmentTextNear?.(parsed.text, parsed.near, controller.signal) ?? null
+              : await tools.segmentText?.(parsed.text, controller.signal) ?? null
             : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
           result = Object.freeze({
             kind: 'masks' as const,
             masks: Object.freeze(
-              (rawMasks ?? []).map(mask => Object.freeze({
-                alpha8Base64: bytesToBase64(mask.alpha),
-                width: mask.width,
-                height: mask.height,
-                score: mask.score,
-                scoreKind: mask.scoreKind,
-                ...(mask.label ? { label: mask.label } : {}),
+              (rawMasks ?? []).map(({ alpha, ...metadata }) => Object.freeze({
+                ...metadata,
+                alpha8Base64: bytesToBase64(alpha),
               })),
             ),
           });

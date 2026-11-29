@@ -1,7 +1,7 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { decodeGeneralImageBytes } from './pixels';
 import { parseGeneralImagePixels } from './protocol';
-import { SCENE_MODEL_GRID, type SceneNormalizedBox, type ScenePixelBox } from './sceneModelTypes';
+import { SCENE_MODEL_GRID, type SceneNormalizedBox, type ScenePixelBox, type SceneRawSegmentMask } from './sceneModelTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from './types';
 
 export type GeneralImageSceneSamRequest =
@@ -11,6 +11,7 @@ export type GeneralImageSceneSamRequest =
       source: GeneralImagePixels;
       sourceSha256: string;
       text: string;
+      near?: ScenePixelBox;
     }>
   | Readonly<{
       version: typeof GENERAL_IMAGE_PROTOCOL;
@@ -27,14 +28,9 @@ export type GeneralImageSceneSamRequest =
       sourceSha256: string;
     }>;
 
-export interface GeneralImageSceneSamWireMask {
-  readonly alpha8Base64: string;
-  readonly width: number;
-  readonly height: number;
-  readonly score: number;
-  readonly scoreKind: 'predicted-iou' | 'detector-confidence';
-  readonly label?: string;
-}
+export type GeneralImageSceneSamWireMask = Omit<SceneRawSegmentMask, 'alpha'> & Readonly<{
+  alpha8Base64: string;
+}>;
 
 export interface GeneralImageSceneSamWireGlassPanes {
   readonly paneCount: number;
@@ -85,16 +81,19 @@ export function parseGeneralImageSceneSamRequest(value: unknown): GeneralImageSc
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const kind = (value as { readonly kind?: unknown }).kind;
   if (kind === 'segment-text') {
-    const v = readExactDataRecord(value, { required: ['version', 'kind', 'source', 'sourceSha256', 'text'] });
+    const v = readExactDataRecord(value, { required: ['version', 'kind', 'source', 'sourceSha256', 'text'], optional: ['near'] });
     if (!v || v.version !== GENERAL_IMAGE_PROTOCOL || typeof v.sourceSha256 !== 'string' || !SHA256_RE.test(v.sourceSha256)) return null;
     const source = parseGeneralImagePixels(v.source);
     if (!source || typeof v.text !== 'string' || v.text.trim().length === 0 || v.text.length > 160) return null;
+    const near = v.near === undefined ? undefined : parsePixelBox(v.near, source.width, source.height);
+    if (v.near !== undefined && (!near || near.x + near.width > source.width || near.y + near.height > source.height)) return null;
     return Object.freeze({
       version: GENERAL_IMAGE_PROTOCOL,
       kind: 'segment-text' as const,
       source,
       sourceSha256: v.sourceSha256,
       text: v.text.trim(),
+      ...(near ? { near } : {}),
     });
   }
   if (kind === 'segment-box') {
@@ -136,12 +135,16 @@ export function parseGeneralImageSceneSamResult(value: unknown): GeneralImageSce
     if (!v || !Array.isArray(v.masks) || v.masks.length > 32) return null;
     const masks: GeneralImageSceneSamWireMask[] = [];
     for (const raw of v.masks) {
-      const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'width', 'height', 'score', 'scoreKind'], optional: ['label'] });
+      const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'width', 'height', 'score', 'scoreKind'], optional: ['label', 'regionId', 'unreliable', 'cleanupGuarded', 'alreadyGrown', 'detectedCount', 'inferredCount'] });
       if (!m || !isSafeInt(m.width, 1, 8192) || !isSafeInt(m.height, 1, 8192)) return null;
       if (typeof m.alpha8Base64 !== 'string' || !decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height)) return null;
       if (typeof m.score !== 'number' || !Number.isFinite(m.score) || m.score < 0 || m.score > 1) return null;
       if (m.scoreKind !== 'predicted-iou' && m.scoreKind !== 'detector-confidence') return null;
       if (m.label !== undefined && (typeof m.label !== 'string' || m.label.length > 160)) return null;
+      if (m.regionId !== undefined && (typeof m.regionId !== 'string' || m.regionId.length > 160)) return null;
+      if ([m.unreliable, m.cleanupGuarded, m.alreadyGrown].some(flag => flag !== undefined && flag !== true)) return null;
+      if (m.detectedCount !== undefined && !isSafeInt(m.detectedCount, 0, 256)) return null;
+      if (m.inferredCount !== undefined && !isSafeInt(m.inferredCount, 0, 256)) return null;
       masks.push(Object.freeze({
         alpha8Base64: m.alpha8Base64,
         width: m.width,
@@ -149,6 +152,12 @@ export function parseGeneralImageSceneSamResult(value: unknown): GeneralImageSce
         score: m.score,
         scoreKind: m.scoreKind,
         ...(typeof m.label === 'string' ? { label: m.label } : {}),
+        ...(typeof m.regionId === 'string' ? { regionId: m.regionId } : {}),
+        ...(m.unreliable === true ? { unreliable: true as const } : {}),
+        ...(m.cleanupGuarded === true ? { cleanupGuarded: true as const } : {}),
+        ...(m.alreadyGrown === true ? { alreadyGrown: true as const } : {}),
+        ...(typeof m.detectedCount === 'number' ? { detectedCount: m.detectedCount } : {}),
+        ...(typeof m.inferredCount === 'number' ? { inferredCount: m.inferredCount } : {}),
       }));
     }
     return Object.freeze({ kind: 'masks' as const, masks: Object.freeze(masks) });

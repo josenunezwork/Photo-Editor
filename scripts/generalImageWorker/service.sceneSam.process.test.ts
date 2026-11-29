@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +15,7 @@ import {
   type Sam31Response,
   type Sam31Status,
 } from '@/lib/segmentation/sam31Protocol';
-import type { GeneralImageAsset, GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend } from './service';
@@ -196,6 +197,67 @@ function createSam31Harness(width: number, height: number) {
 }
 
 describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> sceneModelWorkerAdapter', () => {
+  it('preserves guarded speck masks and executes cropped text through the HTTP protocol', async () => {
+    const width = 300;
+    const height = 300;
+    const rgba = new Uint8Array(width * height * 4);
+    const source = encodeGeneralImagePixels(width, height, rgba)!;
+    const sourceSha256 = createHash('sha256').update(rgba).digest('hex');
+    const seen: Sam31Request[] = [];
+    const { sam31 } = createSam31Harness(width, height);
+    const segment = async (req: Sam31Request): Promise<Sam31Response> => {
+      seen.push(req);
+      const alpha = new Uint8Array(req.source.width * req.source.height);
+      if (req.source.width === width) {
+        for (let i = 0; i < 120; i++) {
+          const x = 5 + (i % 12) * 20;
+          const y = 5 + Math.floor(i / 12) * 20;
+          alpha.fill(255, y * width + x, y * width + x + 2);
+          alpha.fill(255, (y + 1) * width + x, (y + 1) * width + x + 2);
+        }
+      } else {
+        for (let y = 4; y < 10; y++) alpha.fill(255, y * req.source.width + 4, y * req.source.width + 12);
+      }
+      return {
+        version: SAM31_VERSION, requestId: req.requestId, sourceSha256: req.source.sha256,
+        width: req.source.width, height: req.source.height, modelId: SAM31_MODEL_ID,
+        checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps', mode: 'text',
+        masks: [{ alpha8Base64: bytesToBase64(alpha), score: 0.85, scoreKind: 'detector-confidence' }],
+        detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
+      };
+    };
+    const port = await freePort();
+    activeService = createGeneralImageWorkerService({
+      origin: TEST_ORIGIN, port, token: TEST_TOKEN,
+      backend: { status: async () => candidateFixtureStatus, propose: vi.fn(), imageEdit: vi.fn() },
+      runner: { available: async () => true, experiment: vi.fn(), cancel: async () => {} },
+      sam31: { ...sam31, segment },
+    });
+    await activeService.listen();
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      headers.set('Origin', TEST_ORIGIN);
+      return originalFetch(rawUrl.replace('http://127.0.0.1:48732', `http://127.0.0.1:${port}`), { ...init, headers });
+    }) as typeof fetch;
+    const worker = createGeneralImageWorkerClient(`http://127.0.0.1:48732#${TEST_TOKEN}`);
+    for (const text of ['cabinet', 'watermark']) {
+      const result = await worker.sceneSamQuery!({ version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source, sourceSha256, text }, new AbortController().signal);
+      expect(result.kind).toBe('masks');
+      if (result.kind !== 'masks') throw new Error('expected masks');
+      expect(result.masks[0]).toMatchObject({ unreliable: true, cleanupGuarded: true });
+    }
+    const cropped = await worker.sceneSamQuery!({
+      version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source, sourceSha256, text: 'words',
+      near: { x: 80, y: 90, width: 20, height: 20 },
+    }, new AbortController().signal);
+    expect(seen.at(-1)?.source).toMatchObject({ width: 40, height: 40 });
+    expect(cropped.kind).toBe('masks');
+    if (cropped.kind !== 'masks') throw new Error('expected masks');
+    expect(cropped.masks[0]).toMatchObject({ width, height });
+  });
+
   it('resolves find, auto-people, and glass-pane queries on a non-plain scene with 0 outside-matte delta', async () => {
     const photo = makeScenePhoto(128, 128);
     const { sam31, seenRequests } = createSam31Harness(128, 128);

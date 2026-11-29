@@ -466,14 +466,27 @@ export function createGeneralImageProgramTask<RequestToken>(
                   for (const m of res.masks) {
                     const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
                     if (!alpha) continue;
-                    out.push(Object.freeze({
-                      alpha,
-                      width: m.width,
-                      height: m.height,
-                      score: m.score,
-                      scoreKind: m.scoreKind,
-                      ...(m.label ? { label: m.label } : {}),
-                    }));
+                    const { alpha8Base64: _encoded, ...metadata } = m;
+                    out.push(Object.freeze({ ...metadata, alpha }));
+                  }
+                  return out.length > 0 ? Object.freeze(out) : null;
+                },
+                segmentTextNear: async (
+                  text: string,
+                  near: import('@/lib/automation/generalImage/sceneModelTypes').ScenePixelBox,
+                  toolSignal: AbortSignal,
+                ) => {
+                  const res = await worker.sceneSamQuery!(
+                    { version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source: samSourcePixels, sourceSha256, text, near },
+                    toolSignal,
+                  ).catch(() => null);
+                  if (!res || res.kind !== 'masks' || res.masks.length === 0) return null;
+                  const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
+                  for (const m of res.masks) {
+                    const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
+                    if (!alpha) continue;
+                    const { alpha8Base64: _encoded, ...metadata } = m;
+                    out.push(Object.freeze({ ...metadata, alpha }));
                   }
                   return out.length > 0 ? Object.freeze(out) : null;
                 },
@@ -498,14 +511,8 @@ export function createGeneralImageProgramTask<RequestToken>(
                   for (const m of res.masks) {
                     const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
                     if (!alpha) continue;
-                    out.push(Object.freeze({
-                      alpha,
-                      width: m.width,
-                      height: m.height,
-                      score: m.score,
-                      scoreKind: m.scoreKind,
-                      ...(m.label ? { label: m.label } : {}),
-                    }));
+                    const { alpha8Base64: _encoded, ...metadata } = m;
+                    out.push(Object.freeze({ ...metadata, alpha }));
                   }
                   return out.length > 0 ? Object.freeze(out) : null;
                 },
