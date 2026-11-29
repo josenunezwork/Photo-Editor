@@ -276,7 +276,8 @@ class UnmixOverlayTextTests(unittest.TestCase):
         source = clean.copy()
         source[stroke, :3] = np.rint(0.39 * clean[stroke, :3] + 0.61 * np.array([26, 65, 222]))
         permission = ndimage.binary_dilation(stroke, iterations=7)
-        result = unmix(source, permission, overlay_color="blue", report_opacity_evidence=True)
+        result = unmix(source, permission, overlay_color="blue", report_opacity_evidence=True,
+                       allow_boundary_recovery=True)
         self.assertEqual(result["measurements"]["hasDropShadow"], 0)
         self.assertEqual(result["measurements"]["unmixFirstAllowed"], 1)
         np.testing.assert_array_equal(result["pixels"][~permission], source[~permission])
