@@ -75,6 +75,25 @@ describe('development photo dispatch', () => {
     }
   });
 
+  it('retains the archived rubric and marks partial transport failure incomplete', async () => {
+    const { root, out, args } = await fixture();
+    const dispatch = vi.fn<calibration.CalibrationJudge['dispatch']>()
+      .mockResolvedValueOnce('{"winner":"B","reason":"Cleaner edges."}')
+      .mockRejectedValueOnce(new Error('Judge timeout.'));
+    const open = vi.spyOn(calibration, 'openCalibrationJudge').mockResolvedValue({
+      family: 'agy-cli', model: 'gemini-4-neon-low', executableProfile: 'test', dispatch,
+    });
+    try {
+      await expect(runPairwiseReplay([...args, '--send-dev-evidence'])).resolves.toEqual({ incomplete: true });
+      const receipt: unknown = JSON.parse(await readFile(join(out, 'trial-r1.json'), 'utf8'));
+      expect(receipt).toMatchObject({ absolute: { preference: 'right' }, pairwise: { preference: null, basis: 'incomplete' } });
+      expect(dispatch).toHaveBeenCalledTimes(2);
+    } finally {
+      open.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('refuses to open the opted-in judge on a mismatched source', async () => {
     const { root, runKey, args } = await fixture();
     const open = vi.spyOn(calibration, 'openCalibrationJudge').mockRejectedValue(new Error('Unexpected judge transport.'));

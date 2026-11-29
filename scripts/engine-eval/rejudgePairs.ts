@@ -151,6 +151,7 @@ async function runTrial(trial: Awaited<ReturnType<typeof prepareTrial>>, judge: 
   const rightEvidence = judge && freshAbsolute ? evidence(rightImage) : null;
   const ids = task.rubric.map(check => check.id);
   const dispatch = judge?.dispatch ?? (() => Promise.reject(new Error('Pairwise dispatch requires --send-dev-evidence.')));
+  let incomplete = false;
   for (let repeat = 1; repeat <= spec.repeats; repeat++) {
     signal.throwIfAborted();
     const path = join(out, `${spec.id}-r${repeat}.json`);
@@ -158,6 +159,7 @@ async function runTrial(trial: Awaited<ReturnType<typeof prepareTrial>>, judge: 
     const control = overview?.kind === 'compare' && judge ? await judgePairwise(overview, dispatch, signal) : null;
     const freshLeft = judge && leftEvidence ? await freshRubric(judge, leftEvidence, ids, signal) : null;
     const freshRight = judge && rightEvidence ? await freshRubric(judge, rightEvidence, ids, signal) : null;
+    if (pairwise?.basis === 'incomplete' || control?.basis === 'incomplete' || freshLeft?.error || freshRight?.error) incomplete = true;
     const freshPreference = rubricPreference(freshLeft?.passed != null ? { passed: freshLeft.passed } : null,
       freshRight?.passed != null ? { passed: freshRight.passed } : null);
     await writeFile(path, JSON.stringify({
@@ -165,6 +167,7 @@ async function runTrial(trial: Awaited<ReturnType<typeof prepareTrial>>, judge: 
       absolute, pairwise, control, freshAbsolute: { left: freshLeft, right: freshRight, preference: freshPreference },
     }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   }
+  return incomplete;
 }
 
 export async function runPairwiseReplay(args: readonly string[]) {
@@ -205,11 +208,13 @@ export async function runPairwiseReplay(args: readonly string[]) {
       trials: trials.map(trial => trial.binding),
     }, null, 2) + '\n', { mode: 0o600 });
     let next = 0;
+    let incomplete = false;
     const outcomes = await Promise.allSettled(Array.from({ length: workers }, async () => {
       try {
         while (next < trials.length) {
           const trial = trials[next++]!;
-          await runTrial(trial, judge, requestedOut, !!values['repeat-absolute'], stop.signal);
+          const trialIncomplete = await runTrial(trial, judge, requestedOut, !!values['repeat-absolute'], stop.signal);
+          incomplete ||= trialIncomplete;
           console.log(`Finished ${trial.spec.id}.`);
         }
       } catch (error) {
@@ -218,6 +223,7 @@ export async function runPairwiseReplay(args: readonly string[]) {
       }
     }));
     for (const result of outcomes) if (result.status === 'rejected') throw result.reason;
+    return { incomplete };
   } finally {
     process.off('SIGINT', abort);
     process.off('SIGTERM', abort);
@@ -225,8 +231,13 @@ export async function runPairwiseReplay(args: readonly string[]) {
 }
 
 if (process.argv[1]?.endsWith('/rejudgePairs.ts')) {
-  await runPairwiseReplay(process.argv.slice(2)).catch(error => {
+  try {
+    if ((await runPairwiseReplay(process.argv.slice(2))).incomplete) {
+      console.error('Judge evidence is incomplete. The archive rubric and all attempts are saved in the output directory.');
+      process.exitCode = 2;
+    }
+  } catch (error) {
     console.error(error instanceof Error ? error.message : 'Pairwise evaluator failed.');
     process.exitCode = 1;
-  });
+  }
 }
