@@ -2125,7 +2125,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         protectedParts, fringeTarget && contour ? { target: fringeTarget, original: resolved, contour } : undefined);
       if (!collar) return repairDoubt!.about === 'what' ? fallback : 'none';
       collars.set(layerId, collar);
-      return 'measured';
+      return collar.restoresExterior ? 'restores-exterior' : 'measured';
     };
     const proposedStep = namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,

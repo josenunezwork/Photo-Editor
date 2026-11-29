@@ -18,6 +18,7 @@ export interface MarkCollar {
   readonly prior: Uint8Array;
   readonly pigment: number;
   readonly fringeTarget?: MatteExpr;
+  readonly restoresExterior?: true;
 }
 
 const measuredCollars = new WeakMap<Layer, MarkCollar>();
@@ -120,13 +121,22 @@ export function measureMarkCollar(
   const enclosed = computeHolesOf(matching, width, height);
   const mask = new Uint8Array(size.width * size.height);
   const prior = new Uint8Array(mask.length);
+  let restoredExterior = false;
+  let retainedExteriorOrProtection = false;
   for (let i = 0; i < matching.length; i++) {
-    if (!admitted[i] || data[i * 4 + 3] !== 255 || !(matching[i] === 255 || (changed[i] && enclosed[i]))) continue;
+    const kept = admitted[i] && data[i * 4 + 3] === 255 && (matching[i] === 255 || (changed[i] && enclosed[i]));
+    if (fringe && changed[i] && !fringe.original[i]) {
+      if (kept) retainedExteriorOrProtection = true;
+      else restoredExterior = true;
+    }
+    if (!kept) continue;
+    if (protectedParts?.[i]) retainedExteriorOrProtection = true;
     const offset = (roi.y + Math.floor(i / width)) * size.width + roi.x + i % width;
     mask[offset] = 255;
     if (changed[i]) prior[offset] = 255;
   }
-  return { size, mask, prior, pigment, ...(fringe ? { fringeTarget: fringe.target } : {}) };
+  return { size, mask, prior, pigment, ...(fringe ? { fringeTarget: fringe.target } : {}),
+    ...(restoredExterior && !retainedExteriorOrProtection ? { restoresExterior: true } : {}) };
 }
 
 /** Keep the measured mask on the host. The serialized program continues to use its grounded target. */

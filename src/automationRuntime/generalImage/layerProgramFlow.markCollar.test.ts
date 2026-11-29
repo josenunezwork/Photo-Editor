@@ -21,9 +21,10 @@ function fixtureMask(image: Raster): Uint8Array {
 
 describe('retained price-tag repair ladder', () => {
   it.each([
-    { folder: 'grey-grille-price-tag', residualCount: 24 },
-    { folder: 'wood-door-seam-price-tag', residualCount: 12 },
-  ])('refits the donor around the remaining pigment on $folder', async ({ folder, residualCount }) => {
+    { folder: 'grey-grille-price-tag', residualCount: 24, primitive: 'seam' },
+    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'seam' },
+    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'protected-detail' },
+  ] as const)('refits the donor around the $folder pigment after a $primitive finding', async ({ folder, residualCount, primitive }) => {
     const source = loadFixture(folder, 'source');
     const donor = loadFixture(folder, 'donor');
     const archive = loadFixture(folder, 'archive');
@@ -60,7 +61,7 @@ describe('retained price-tag repair ladder', () => {
       queries: [], post: [], reframe: null, attempts: [],
     };
     const doubt: Doubt = {
-      layerId, primitive: 'seam', about: 'where', from: 'review', gating: true,
+      layerId, primitive, about: 'where', from: 'review', gating: true,
       box: { left: 4000, right: 7500, top: 2000, bottom: 6200 },
       note: 'Pigment remains at the edge of the mark.',
     };
