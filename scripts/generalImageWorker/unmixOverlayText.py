@@ -122,6 +122,25 @@ def _uot_detect_strokes(L, a, b, overlay_mask, overlay_color):
     return seed, fringe
 
 
+def _uot_flat_clear_collar(rgb, fringe, write):
+    # A flat run of observed colour continuing away from the stroke can cross
+    # a surface boundary that the nearest clean sample approaches sideways.
+    y, x = np.nonzero(write & ~fringe)
+    clear = np.zeros(fringe.shape, dtype=bool)
+    h, w = fringe.shape
+    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        yy, xx = y + 2 * dy, x + 2 * dx
+        inside = (yy >= 0) & (yy < h) & (xx >= 0) & (xx < w)
+        start = y[inside], x[inside]
+        middle = y[inside] + dy, x[inside] + dx
+        end = yy[inside], xx[inside]
+        colours = rgb[start]
+        clear[start] |= (~fringe[middle] & ~fringe[end]
+                         & np.all(rgb[middle] == colours, axis=-1)
+                         & np.all(rgb[end] == colours, axis=-1))
+    return clear
+
+
 def _uot_fit_overlay_across_strokes(rgb, seed, fringe):
     # Clean samples on both sides of a stroke can agree even where the adjacent window includes a seam.
     clean = ~ndimage.binary_dilation(fringe, iterations=2)
@@ -169,6 +188,65 @@ def _uot_fit_overlay_across_strokes(rgb, seed, fringe):
         return None
     return {"alpha": alpha, "overlay": ink, "fitMae": mae, "pairs": int(keep.sum()),
             "hasOpacityAnchor": True, "pairedSurfaceSpan": span, "isTranslucent": 1}
+
+
+def _uot_fit_overlay_at_boundary(rgb, seed, fringe, shadow):
+    # Fit against nearby samples on the same material. A wide uniform window
+    # can reject every sample when a narrow glyph crosses several surfaces.
+    flat = np.ones(seed.shape, dtype=bool)
+    for channel in range(3):
+        values = rgb[..., channel]
+        flat &= ndimage.maximum_filter(values, size=3) - ndimage.minimum_filter(values, size=3) < 14
+    exterior = flat & ~ndimage.binary_dilation(fringe, iterations=2)
+    if shadow is not None:
+        exterior &= shadow < np.float32(0.01)
+    if not exterior.any():
+        return None
+    distance, nearest = ndimage.distance_transform_edt(~exterior, return_indices=True)
+    y, x = np.nonzero(flat & ndimage.binary_erosion(seed) & (distance <= 14))
+    if len(y) < 32:
+        return None
+    stride = (len(y) + 7999) // 8000
+    y, x = y[::stride], x[::stride]
+    clean = rgb[tuple(nearest[:, y, x])].astype(np.float64)
+    mixed = rgb[y, x].astype(np.float64)
+    weight = np.ones(len(clean))
+    for iteration in range(5):
+        if np.count_nonzero(weight) < 32:
+            return None
+        u_mean = np.average(clean, axis=0, weights=weight)
+        c_mean = np.average(mixed, axis=0, weights=weight)
+        du = clean - u_mean
+        weighted = weight[:, None] * du
+        slope = float(np.sum(weighted * (mixed - c_mean)) / max(1, np.sum(weighted * du)))
+        alpha = 1 - slope
+        intercept = c_mean - slope * u_mean
+        error = np.abs(mixed - (slope * clean + intercept)).mean(axis=1)
+        if shadow is None:
+            # Reject distant material mismatches instead of letting their high
+            # leverage flatten the slope across the remaining surfaces.
+            weight = np.maximum(0, 1 - (error / (10 - 1.5 * iteration)) ** 2) ** 2
+        else:
+            weight = 1 / np.maximum(1, error / 3)
+    if not 0.12 <= alpha <= 0.85:
+        return None
+    ink = intercept / alpha
+    if np.any((ink < -3) | (ink > 258)):
+        return None
+    ink = np.clip(ink, 0, 255)
+    error = np.abs(mixed - (slope * clean + alpha * ink)).mean(axis=1)
+    inliers = error <= 5
+    pairs = int(inliers.sum())
+    if pairs < max(32, 0.45 * len(clean)):
+        return None
+    lo, hi = np.percentile(clean[inliers], (2, 98), axis=0)
+    span = float((hi - lo).max())
+    mae = float(error[inliers].mean())
+    if span < 25 or mae > 3.5:
+        return None
+    return {"alpha": alpha, "overlay": ink.astype(np.float32), "fitMae": mae,
+            "pairs": pairs, "pairedSurfaceSpan": span, "hasOpacityAnchor": True,
+            "isTranslucent": 1, "boundaryFit": True}
 
 
 def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=None):
@@ -540,7 +618,7 @@ def _uot_shadow_reference(luma, median, clear, near_strokes):
     return reference, sample_near
 
 
-def _uot_fit_drop_shadow(luma, strokes):
+def _uot_fit_drop_shadow(luma, strokes, *, directional=False):
     # Compare the original's darkening with a displaced, blurred copy of the glyphs.
     # The fit samples only visible shadow, because the text may knock out its shadow under the ink.
     distance = ndimage.distance_transform_edt(~strokes).astype(np.float32)
@@ -562,7 +640,7 @@ def _uot_fit_drop_shadow(luma, strokes):
     target = 1 - luma[sample_y, sample_x] / reference[sample_y, sample_x]
     tolerance = np.float32(0.055)
     null_error = float(np.minimum(target ** 2, tolerance ** 2).mean())
-    if null_error < 0.0002:
+    if null_error < (0.00005 if directional else 0.0002):
         return None
 
     glyphs = strokes.astype(np.float32)
@@ -604,6 +682,8 @@ def _uot_fit_drop_shadow(luma, strokes):
     if best_gain < 0.17:
         return None
     dy, dx, sigma, strength = best_fit
+    if directional and math.hypot(dx, dy) < 1.5:
+        return None
     blurred = ndimage.gaussian_filter(glyphs, sigma, mode="constant")
     alpha = ndimage.shift(blurred, (dy, dx), order=0, mode="constant") * np.float32(strength)
     return alpha, reference
@@ -625,12 +705,12 @@ def _uot_shadow_recovery(luma, strokes, fit):
     return support, gain
 
 
-def _uot_persistent_edges(luma, across=5, along=11):
+def _uot_persistent_edges(luma, across=5, along=11, contrast=26):
     edges = np.zeros(luma.shape, dtype=bool)
     for axis, size in ((0, (1, along)), (1, (along, 1))):
         line = ndimage.median_filter(luma, size=size)
         line_range = ndimage.maximum_filter1d(line, size=across, axis=axis) - ndimage.minimum_filter1d(line, size=across, axis=axis)
-        edges |= line_range > np.float32(26)
+        edges |= line_range > np.float32(contrast)
     return edges
 
 
@@ -1365,7 +1445,9 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white, plate_mask=
         np.einsum("ij,ij->i", chroma, delta) / np.maximum(1, np.einsum("ij,ij->i", delta, delta)), 0, opacity,
     )
     del chroma, delta, reference, yy, xx, y, x
-    seed_interior = ndimage.binary_erosion(seed, iterations=4)
+    boundary_fit = est.get("boundaryFit", False)
+    erosion = 1 if boundary_fit else 4
+    seed_interior = ndimage.binary_erosion(seed, iterations=erosion)
     matte[seed_interior] = opacity
     y, x = np.nonzero(nearby & ~seed_interior & (matte > 0.01))
     # A locally constant exposed surface gives luminance a sharper contour than the chroma estimate.
@@ -1375,8 +1457,13 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white, plate_mask=
     luma_tint = (luma[y, x] - ref_luma[y, x]) / np.where(np.abs(contrast) > 20, contrast, 1)
     agrees = (ref_span[y, x] < 10) & (np.abs(contrast) > 20) & (np.abs(luma_tint - matte[y, x]) < 0.18)
     matte[y[agrees], x[agrees]] = np.clip(luma_tint[agrees], 0, opacity)
-    del seed_interior, ref_luma, ref_span, contrast, luma_tint, agrees, y, x
-    core = ndimage.binary_erosion(matte >= opacity * 0.90, iterations=4)
+    del ref_luma, ref_span, contrast, luma_tint, agrees, y, x
+    core = ndimage.binary_erosion(matte >= opacity * 0.90, iterations=erosion)
+    if boundary_fit:
+        # Eroding a narrow stroke twice loses its observed interior. Its
+        # recovered colour still comes from the actual transmitted RGB.
+        core |= seed_interior
+    del seed_interior
     outer = ndimage.binary_dilation(matte > opacity * 0.18, iterations=4) & nearby
     rim = outer & ~core
     recovered = rgb.copy()
@@ -1385,7 +1472,7 @@ def _uot_recover_source_detail(rgb, seed, fringe, est, studio_white, plate_mask=
     core_luma = (luma - opacity * ink_luma) / (1 - opacity)
     for channel in range(3):
         core_chroma = (rgb[..., channel] - opacity * ink[channel]) / (1 - opacity) - core_luma
-        smooth_chroma = ndimage.median_filter(core_chroma, size=5)
+        smooth_chroma = core_chroma if boundary_fit else ndimage.median_filter(core_chroma, size=5)
         recovered[core, channel] = np.clip(core_luma[core] + smooth_chroma[core], 0, 255)
     del core_luma, core_chroma, smooth_chroma
 
@@ -1477,6 +1564,7 @@ def unmix_overlay_text(
     overlay_color="auto",
     clean_white_backdrop=True,
     report_opacity_evidence=False,
+    allow_boundary_recovery=False,
 ):
     """Recovers small white/light nameplates and translucent coloured text overlays on device by alpha-unmixing.
 
@@ -1552,11 +1640,21 @@ def unmix_overlay_text(
     stroke_px = int(stroke_fringe.sum())
     rgb = src_c.astype(np.float32)
     source_luma = _uot_luma(rgb)
-    shadow_fit = _uot_fit_drop_shadow(source_luma, stroke_fringe) if mode != "plates" and stroke_px >= 16 else None
+    shadow_fit = None
+    if mode != "plates" and stroke_px >= 16:
+        shadow_fit = _uot_fit_drop_shadow(source_luma, stroke_fringe, directional=allow_boundary_recovery)
     shadow = shadow_fit[0] if shadow_fit is not None else None
     est = _uot_fit_overlay_across_strokes(rgb, stroke_seed, stroke_fringe) if report_opacity_evidence and shadow is None else None
     if est is None and int(stroke_seed.sum()) >= 16:
         est = _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, min(h, w), shadow)
+        if (report_opacity_evidence and allow_boundary_recovery
+                and (est is None or est["pairs"] < 32 or est["fitMae"] > 3.5
+                     or est["pairedSurfaceSpan"] < 25 or not est["isTranslucent"])):
+            visible_shadow = None
+            if shadow_fit is not None:
+                supported, _ = _uot_shadow_recovery(source_luma, stroke_fringe, shadow_fit)
+                visible_shadow = np.where(supported, shadow, 0)
+            est = _uot_fit_overlay_at_boundary(rgb, stroke_seed, stroke_fringe, visible_shadow) or est
     if est is None:
         return _empty_result(stroke_px)
 
@@ -1608,8 +1706,14 @@ def unmix_overlay_text(
         del act_u, act_mean, proj
 
     luma_u = _uot_luma(u_neutral)
-    fitted_shadow = shadow_fit is not None
-    has_drop_shadow = int(fitted_shadow) or _uot_measure_shadow_companion(source_luma, luma_u, stroke_seed, stroke_fringe, min(h, w))
+    if allow_boundary_recovery:
+        # A displaced bright halo can prevent direct inversion without needing a dark-shadow lift.
+        has_drop_shadow = int(shadow_fit is not None
+                              or _uot_fit_drop_shadow(255 - source_luma, stroke_fringe, directional=True) is not None)
+    else:
+        has_drop_shadow = int(shadow_fit is not None) or _uot_measure_shadow_companion(
+            source_luma, luma_u, stroke_seed, stroke_fringe, min(h, w),
+        )
     del source_luma, shadow, shadow_fit
     unmix_first_allowed = 1 if (int(est["isTranslucent"]) == 1 and has_drop_shadow == 0) else 0
     det_plates, ext_bg, light_surface, plate_boxes = _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, cx0, cy0)
@@ -1626,7 +1730,8 @@ def unmix_overlay_text(
     source_detail_recovered = 0
     out_c = base[cy0:cy1, cx0:cx1, :3].astype(np.float32, copy=True)
     source_detail = None
-    if mode == "auto" and est["isTranslucent"] and est["hasOpacityAnchor"] and est["pairs"] >= 12 and est["fitMae"] <= 3.0:
+    fit_limit = 3.5 if est.get("boundaryFit") else 3.0
+    if mode == "auto" and est["isTranslucent"] and est["hasOpacityAnchor"] and est["pairs"] >= 12 and est["fitMae"] <= fit_limit:
         studio_white = clean_white_backdrop and _uot_has_studio_white_border(src_c, stroke_fringe)
         if has_drop_shadow:
             source_detail = _uot_recover_shadowed_detail(rgb, stroke_seed, stroke_fringe, est, studio_white, plate_mask=det_plates)
@@ -1675,6 +1780,8 @@ def unmix_overlay_text(
     elif source_detail is not None:
         recovered, supported, white = source_detail
         write = supported & ov_perm
+        if report_opacity_evidence and allow_boundary_recovery and not has_drop_shadow:
+            write &= ~_uot_flat_clear_collar(src_c, stroke_fringe, write & ~white)
         _uot_clean_recovered_traces(recovered, src_c, write & ~white, det_plates)
         out_c[write] = recovered[write]
         white_cleaned_px = int((white & write & np.any(src_c < 255, axis=-1)).sum())
@@ -1825,6 +1932,8 @@ def unmix_overlay_text(
         measurements["sourceDetailRecovered"] = source_detail_recovered
     if report_opacity_evidence:
         measurements["pairedSurfaceSpan"] = round(est["pairedSurfaceSpan"], 3)
+        if est.get("boundaryFit"):
+            measurements["boundaryFit"] = 1
     plates_out = []
     plate_rects = []
     for idx_b, box in enumerate(plate_boxes, 1):
@@ -2366,24 +2475,54 @@ def _ror_finalize_straight_silhouettes(out_c, src_f, sil_lines, bg_rgb, allowed,
     return fixed_px, deltas_b, deltas_a
 
 
-def _ror_shadow_fit_in_crop(src, overlay_mask, crop, luma, strokes, overlay_color):
+def _ror_shadow_fit_in_crop(src, overlay_mask, crop, luma, strokes, overlay_color, *, directional):
     # The finding limits writes. Fitting only inside a finding can mistake one seam for the shadow of an entire word.
     fit_crop = _uot_mask_crop(overlay_mask, 48)
     overlap = tuple(slice(max(a.start, b.start), min(a.stop, b.stop)) for a, b in zip(fit_crop, crop))
     local = tuple(slice(a.start - b.start, a.stop - b.start) for a, b in zip(overlap, crop))
     if fit_crop == overlap:
-        fit = _uot_fit_drop_shadow(luma[local], strokes[local])
+        fit = _uot_fit_drop_shadow(luma[local], strokes[local], directional=directional)
         return local, fit
 
     source = src[fit_crop][..., :3]
     lightness, a, b = _uot_rgb_to_lab_u8(source)
     _, full_strokes = _uot_detect_strokes(lightness, a, b, overlay_mask[fit_crop], overlay_color)
     del lightness, a, b
-    fit = _uot_fit_drop_shadow(_uot_luma(source), full_strokes)
+    fit = _uot_fit_drop_shadow(_uot_luma(source), full_strokes, directional=directional)
     if fit is None:
         return local, None
     fit_overlap = tuple(slice(a.start - b.start, a.stop - b.start) for a, b in zip(overlap, fit_crop))
     return local, tuple(field[fit_overlap] for field in fit)
+
+
+def _ror_reduce_residual_ink(out, source, strokes, permitted, ink, writes):
+    # Chroma evidence in the original glyph can survive on seams and plates. Use
+    # nearby clean chroma while retaining the recovered luminance of the structure.
+    high = ink > (ink.min() + ink.max()) / 2
+    if high.all() or not high.any():
+        return None
+
+    def opponent(rgb):
+        return rgb[..., high].min(axis=-1) - rgb[..., ~high].max(axis=-1)
+
+    y, x = np.nonzero(strokes & permitted)
+    source_chroma = opponent(source[y, x].astype(np.int16))
+    current = opponent(out[y, x])
+    residual = (source_chroma >= 40) & (current >= 40)
+    if not residual.any():
+        return None
+    y, x, current = y[residual], x[residual], current[residual]
+    clean = (~strokes | permitted) & (opponent(out) < 28)
+    if not clean.any():
+        return None
+    distance, nearest = ndimage.distance_transform_edt(~clean, return_indices=True)
+    supported = distance[y, x] <= 16
+    y, x, current = y[supported], x[supported], current[supported]
+    nearby = out[tuple(nearest[:, y, x])]
+    values = out[y, x]
+    out[y, x] = np.clip(nearby + (_uot_luma(values) - _uot_luma(nearby))[:, None], 0, 255)
+    writes[y, x] = True
+    return current, opponent(out[y, x])
 
 
 def refine_overlay_residue(
@@ -2397,6 +2536,8 @@ def refine_overlay_residue(
     antialias_px=5,
     protect_mask=None,
     clean_white_backdrop=True,
+    from_measured_unmix=False,
+    fitted_ink=None,
 ):
     """Refines residual ghost outlines, edge ticks, and panel mottling on a candidate using the original photo as the map.
 
@@ -2407,6 +2548,7 @@ def refine_overlay_residue(
     steps) and replaces them from that surface's own local statistics and texture while keeping structural seams,
     rivets, locks, and plates sharp. Supplying `boxes` limits writes to their union, including zero writes for
     an empty list. Protected pixels and all alpha bytes stay byte-identical to `base_rgba`.
+    `from_measured_unmix` indicates that the base comes from fitted translucent recovery.
     """
     base = np.asarray(base_rgba)
     src = np.asarray(source_rgba)
@@ -2491,10 +2633,14 @@ def refine_overlay_residue(
         del near_f
 
     footprint = ndimage.binary_dilation(stroke_raw, iterations=aa)
+    luma_base = _uot_luma(base_c)
     allowed = footprint & ov_c & perm_c
+    if from_measured_unmix:
+        # An unchanged collar needs visible ink or separately fitted shadow evidence before refinement.
+        clean_white = (src_c.min(axis=-1) == 255) & (base_c.min(axis=-1) == 255)
+        allowed &= ~clean_white & (stroke_fringe | np.any(base_c != src_c, axis=-1))
 
     # Reuse unmix_overlay_text's plate detector on unmixed source luma so crisp small stickers/labels stay untouched.
-    luma_base = _uot_luma(base_c)
     if est is not None:
         inv_s = np.float32(1.0 / max(1.0 - float(est["alpha"]), 0.12))
         unmix_luma = luma_base.copy()
@@ -2509,6 +2655,8 @@ def refine_overlay_residue(
     det_plates, _, _, _ = _uot_detect_plates(unmix_luma, stroke_seed, stroke_fringe, cx0, cy0)
     del unmix_luma
     plate_guard = ndimage.binary_dilation(det_plates, iterations=2)
+    if from_measured_unmix:
+        plate_guard |= clean_white
     del det_plates
     if prot_full is not None:
         plate_guard |= ndimage.binary_dilation(prot_full[cy0:cy1, cx0:cx1], iterations=2)
@@ -2517,7 +2665,9 @@ def refine_overlay_residue(
     work = base_c.copy()
     shadow_write = np.zeros_like(allowed)
     source_luma = _uot_luma(src_f)
-    shadow_crop, shadow_fit = _ror_shadow_fit_in_crop(src, ov_full, crop, source_luma, stroke_fringe, overlay_color)
+    shadow_crop, shadow_fit = _ror_shadow_fit_in_crop(
+        src, ov_full, crop, source_luma, stroke_fringe, overlay_color, directional=from_measured_unmix,
+    )
     shadow_footprint = None
     if shadow_fit is not None:
         shadow_footprint = shadow_fit[0] >= 0.015
@@ -2543,6 +2693,16 @@ def refine_overlay_residue(
     # The original luminance protects existing edges while directional samples
     # can still repair speckles alongside rails and breaks unsupported by the source.
     edge_region = (ndimage.maximum_filter(luma_base, size=5) - ndimage.minimum_filter(luma_base, size=5)) > 20
+    if from_measured_unmix:
+        # Before shadow lifting, protect bevels that still have coherent contrast after direct inversion.
+        recovered_edges = _uot_persistent_edges(luma_base, along=21, contrast=14)
+        if shadow_footprint is not None:
+            # A long glyph edge can leave a straight shadow. Require continuity
+            # farther along the candidate before protecting it from smoothing.
+            longer = _uot_persistent_edges(luma_base, along=41, contrast=14)
+            recovered_edges[shadow_crop] &= ~shadow_footprint | longer[shadow_crop]
+            del longer
+        edge_region &= ~recovered_edges
     deltas_before_list, deltas_after_list = _uot_clean_recovered_traces(work, src_c, allowed & edge_region, plate_guard)
     edge_ghosts_found = edge_ghosts_fixed = sum(delta.size for delta in deltas_before_list)
     del edge_region
@@ -2613,6 +2773,9 @@ def refine_overlay_residue(
         np.copyto(persistent[shadow_crop], longer[shadow_crop], where=shadow_footprint)
         del longer
     struct_core |= persistent
+    if from_measured_unmix:
+        struct_core |= recovered_edges
+        del recovered_edges
     del persistent
     del edge_range5, rb_range5
     struct_guard = ndimage.binary_dilation(struct_core, iterations=1) | plate_guard | ext_white
@@ -2795,6 +2958,16 @@ def refine_overlay_residue(
         edge_ghosts_fixed += sil_fixed
         deltas_before_list.extend(sil_db)
         deltas_after_list.extend(sil_da)
+    if from_measured_unmix and fitted_ink is not None:
+        # These pixels already have colour and permission evidence. Structural
+        # guards still protect their luminance and all explicitly protected pixels.
+        correction = _ror_reduce_residual_ink(out_c, src_c, stroke_raw, ov_c & perm_c, fitted_ink, write_mask)
+        if correction is not None:
+            before, after = correction
+            edge_ghosts_found += before.size
+            edge_ghosts_fixed += int(np.count_nonzero(after < 40))
+            deltas_before_list.append(before)
+            deltas_after_list.append(np.abs(after))
     del src_f, plate_guard, clean_prod
     out_u8 = np.round(np.clip(out_c, np.float32(0.0), np.float32(255.0))).astype(np.uint8)
     del out_c
@@ -2838,3 +3011,18 @@ def refine_overlay_residue(
             "boxFiltered": int(box_filtered),
         },
     }
+
+
+def recover_refused_overlay(source, mask):
+    """Try the boundary fit and seam-safe refinement after measured removal refuses the established fit."""
+    unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask,
+                                 report_opacity_evidence=True, allow_boundary_recovery=True)
+    fit = unmixed["measurements"]
+    fit_limit = 3.5 if fit.get("boundaryFit") else 3.0
+    if not (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
+            and fit["fitMae"] <= fit_limit and fit["changedPixels"] > 0):
+        return None
+    ink = np.array([fit["overlayR"], fit["overlayG"], fit["overlayB"]], dtype=np.float32)
+    recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
+                                       clean_white_backdrop=True, from_measured_unmix=True, fitted_ink=ink)["pixels"]
+    return recovered, fit

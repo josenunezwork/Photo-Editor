@@ -30,7 +30,8 @@ export interface GeneralImageMaskedPatchStep {
   readonly featherPx: number;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
-  readonly nativeWriteLimit?: (roi: PixelRect, size: Size) => Uint8Array;
+  readonly nativeWriteLimit?: (roi: PixelRect, raster: RgbaImage) => Uint8Array;
+  readonly preserveAlpha?: true;
   readonly excludeDetailMask?: Uint8Array;
   readonly frameExteriorOnly?: true;
   readonly nativeProtection?: (roi: PixelRect, size: Size) => Uint8Array | null;
@@ -43,7 +44,7 @@ export interface GeneralImageRetainedMaskedAdjustment {
   readonly mask: Uint8Array | null;
   readonly maskSize: Size;
   readonly roi?: PixelRect;
-  readonly nativeWriteLimit?: GeneralImageMaskedPatchStep['nativeWriteLimit'];
+  readonly nativeWriteLimit?: (roi: PixelRect, size: Size) => Uint8Array;
 }
 
 type RasterStep =
@@ -203,7 +204,8 @@ export function applyRetainedMaskedPatch(
     return out;
   };
   const limit = step.nativeWriteLimit?.(nativeRoi, current);
-  const constrain = (result: RgbaImage) => limit ? constrainMatteWrites(current, result, nativeRoi, limit) : result;
+  const constrain = (result: RgbaImage) => limit
+    ? constrainMatteWrites(current, result, nativeRoi, limit, step.preserveAlpha) : result;
   const replay = sameGrid ? undefined : step.nativeReplay;
   if (replay?.kind === 'silhouette') {
     const baseline = applyRetainedMaskedPatch(current, {

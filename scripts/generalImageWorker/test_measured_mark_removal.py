@@ -3,9 +3,11 @@ from unittest.mock import patch
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage
 
 import measuredMarkRemoval as removal
-from unmixOverlayText import refine_overlay_residue, unmix_overlay_text
+import unmixOverlayText as overlay_recovery
+from unmixOverlayText import _uot_fit_overlay_at_boundary, recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
 
 
 class MeasuredMarkRemovalTest(unittest.TestCase):
@@ -18,7 +20,9 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         permission = np.zeros_like(source)
         permission[self.mask, 3] = 255
         with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
-                            refine_overlay_residue=refine_overlay_residue, inpaint_local_region=lama,
+                            refine_overlay_residue=refine_overlay_residue,
+                            recover_refused_overlay=recover_refused_overlay,
+                            inpaint_local_region=lama,
                             _MEASURED_REMOVAL_INPAINT_QUALIFIED=lama is not None,
                             _MEASURED_REMOVAL_VENT_GUARD=vent_guard):
             result = removal.edit({"source": source, "mask": permission}, {"sourceAssetId": "source"})
@@ -67,6 +71,37 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         diff = result["pixels"][support, :3].astype(float) - self.source[support, :3]
         self.assertLess(np.abs(diff).mean(), 10)
 
+    def test_thin_ink_over_a_multitone_panel_recovers_the_source(self):
+        self.source[..., :3] = (191, 195, 197)
+        self.source[:, 83:130, :3] = (134, 135, 139)
+        self.source[:, 130:163, :3] = (192, 83, 64)
+        self.source[97:109, :, :3] //= 2
+        ink = np.zeros_like(self.mask)
+        ink[86:93, 51:171] = True
+        marked = self.source.copy()
+        marked[ink, :3] = np.rint(0.41 * self.source[ink, :3] + 0.59 * np.array([25, 64, 223]))
+        self.mask = ndimage.binary_dilation(ink, iterations=6)
+        fit = _uot_fit_overlay_at_boundary(marked[..., :3].astype(np.float32), ink, ink, None)
+        self.assertIsNotNone(fit)
+        self.assertAlmostEqual(fit["alpha"], 0.59, delta=0.06)
+        self.assertLessEqual(fit["fitMae"], 3.5)
+        recovered, measurements = recover_refused_overlay(marked, self.mask)
+        self.assertAlmostEqual(measurements["overlayAlpha"], 0.59, delta=0.06)
+        self.assertLessEqual(measurements["fitMae"], 3.5)
+        error = np.abs(recovered[ink, :3].astype(float) - self.source[ink, :3])
+        self.assertLessEqual(error.mean(), 6)
+        np.testing.assert_array_equal(recovered[~ink], marked[~ink])
+
+    def test_opaque_green_ink_cannot_establish_transmittance(self):
+        self.source[..., :3] = (191, 168, 110)
+        self.source[:, 104:132, :3] = (44, 46, 49)
+        marked = self.source.copy()
+        ink = np.zeros_like(self.mask)
+        ink[84:91, 52:170] = True
+        marked[ink, :3] = (41, 141, 75)
+        self.assertIsNone(_uot_fit_overlay_at_boundary(marked[..., :3].astype(np.float32), ink, ink, None))
+        self.assertNotEqual(self.run_edit(marked)["measurements"]["removalMethod"], 2)
+
     def test_shaded_grained_uniform_surface_preserves_gradient_and_grain(self):
         rng = np.random.default_rng(7)
         h, w = self.source.shape[:2]
@@ -110,8 +145,10 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
             return refine_overlay_residue(*args, **kwargs)
         permission = np.zeros_like(marked)
         permission[self.mask, 3] = 255
-        with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
-                            refine_overlay_residue=spy_refine, inpaint_local_region=None,
+        with patch.object(overlay_recovery, "refine_overlay_residue", spy_refine), patch.multiple(
+                            removal, create=True, unmix_overlay_text=unmix_overlay_text,
+                            refine_overlay_residue=spy_refine, recover_refused_overlay=recover_refused_overlay,
+                            inpaint_local_region=None,
                             _MEASURED_REMOVAL_INPAINT_QUALIFIED=False):
             result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
         self.assertEqual(result["measurements"]["removalMethod"], 2)
@@ -119,6 +156,27 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertTrue(refine_calls[0].get("clean_white_backdrop"))
         diff = np.abs(result["pixels"][self.mask, :3].astype(float) - self.source[self.mask, :3])
         self.assertLess(float(diff.mean()), 8.0)
+
+    def test_established_overlay_returns_its_refined_pixels_without_trying_recovery(self):
+        self.source[:, :114, :3] = 210
+        self.source[:, 114:, :3] = 157
+        marked = self.source.copy()
+        marked[78:105, 60:165, :3] = (210, 60, 45)
+        permission = np.zeros_like(marked)
+        permission[self.mask, 3] = 255
+        fit = {"isTranslucent": 1, "samplePairs": 20, "pairedSurfaceSpan": 53,
+               "fitMae": 1.0, "changedPixels": 100, "overlayAlpha": 0.6}
+        refined = self.source.copy()
+        refined[91, 112, :3] = marked[91, 112, :3]
+        with patch.multiple(removal, create=True,
+                            unmix_overlay_text=lambda *args, **kwargs: {"pixels": self.source, "measurements": fit},
+                            refine_overlay_residue=lambda *args, **kwargs: {"pixels": refined},
+                            recover_refused_overlay=lambda *_: self.fail("The established fit was admitted")), patch.object(
+                                removal, "_removal_has_occluder", return_value=False):
+            result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
+        self.assertEqual(result["measurements"]["removalMethod"], 2)
+        self.assertEqual(result["measurements"]["overlayAlpha"], 0.6)
+        np.testing.assert_array_equal(result["pixels"], refined)
 
     def test_unmeasurable_region_returns_no_draft_pixels(self):
         self.source[..., :3] = np.random.default_rng(1).integers(60, 180, size=(184, 220, 1))

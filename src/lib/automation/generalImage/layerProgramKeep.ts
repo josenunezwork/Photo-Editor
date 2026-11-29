@@ -66,6 +66,7 @@ export function buildLayerProgramOperationRaster(
           + patch.roi.x + index % patch.roi.width] === 255) ? { frameExteriorOnly: true as const } : {}),
       ...(patch.nativeReplay ? { nativeReplay: copyLayerEdgeReplay(patch.nativeReplay) } : {}),
       ...(patch.nativeWriteLimit ? { nativeWriteLimit: patch.nativeWriteLimit } : {}),
+      ...(patch.preserveAlpha ? { preserveAlpha: patch.preserveAlpha } : {}),
       ...(patch.excludeDetailMask ? { excludeDetailMask: patch.excludeDetailMask.slice() } : {}),
       ...(patch.nativeProtection ? { nativeProtection: patch.nativeProtection } : {}),
     }),

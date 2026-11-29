@@ -97,6 +97,47 @@ def _make_drop_shadow_scene(offset=(7, -5), softness=4.0, strength=0.58):
 
 
 class RefineOverlayResidueTests(unittest.TestCase):
+    def test_preserves_a_low_contrast_bevel_alongside_a_clean_white_margin(self):
+        _, refine = load_helpers()
+        y, x = np.indices((170, 210))
+        base = np.full((170, 210, 4), 255, dtype=np.uint8)
+        base[:, 50:160, :3] = 162
+        bevel = (x == 106)
+        base[bevel, :3] = 142
+        overlay = (y >= 76) & (y < 90) & (x >= 35) & (x < 176)
+        source = base.copy()
+        source[overlay, :3] = np.rint(0.4 * base[overlay, :3] + 0.6 * np.array([205, 64, 42]))
+        candidate = base.copy()
+        candidate[overlay & (x >= 58) & (x < 95), :3] += 12
+        permission = ndimage.binary_dilation(overlay, iterations=9)
+        result = refine(candidate, source, permission, edit_mask=permission, overlay_color="red", from_measured_unmix=True)
+        actual = result["pixels"]
+        np.testing.assert_array_equal(actual[bevel], base[bevel])
+        np.testing.assert_array_equal(actual[(base[..., :3] == 255).all(axis=-1)], base[(base[..., :3] == 255).all(axis=-1)])
+        self.assertLess(np.abs(actual[82, 64:84, :3].astype(float) - 162).mean(), 5)
+
+    def test_residual_ink_on_a_seam_is_eligible_without_losing_its_contrast(self):
+        _, refine = load_helpers()
+        clean = np.full((120, 170, 4), 200, dtype=np.uint8)
+        clean[..., 3] = 255
+        clean[:, 82:88, :3] = 106
+        ink = np.array([205, 64, 42], dtype=np.float32)
+        stroke = np.zeros(clean.shape[:2], dtype=bool)
+        stroke[53:67, 45:125] = True
+        source = clean.copy()
+        source[stroke, :3] = np.rint(0.4 * clean[stroke, :3] + 0.6 * ink)
+        candidate = clean.copy()
+        candidate[stroke & (clean[..., 0] == 106), :3] = (153, 95, 81)
+        scope = ndimage.binary_dilation(stroke, iterations=5)
+        protected = np.zeros_like(scope)
+        protected[55, 82] = True
+        result = refine(candidate, source, scope, edit_mask=scope, protect_mask=protected,
+                        overlay_color="red", from_measured_unmix=True, fitted_ink=ink)["pixels"]
+        np.testing.assert_array_equal(result[protected | ~scope], candidate[protected | ~scope])
+        np.testing.assert_array_equal(result[..., 3], candidate[..., 3])
+        np.testing.assert_allclose(result[59:64, 83:87, :3], 106, atol=2)
+        np.testing.assert_array_equal(result[45:50, 82:88, :3], clean[45:50, 82:88, :3])
+
     def test_unmix_removes_displaced_soft_shadows_beyond_the_letter_rim(self):
         unmix, _ = load_helpers()
         for mode, offset, softness in (("auto", (7, -5), 4.0), ("unmix", (-5, 8), 2.5)):

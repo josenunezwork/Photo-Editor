@@ -270,6 +270,13 @@ def edit(images, context):
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
 
+        fallback = recover_refused_overlay(source, mask)
+        if fallback is not None:
+            recovered, fit = fallback
+            output[mask, :3] = recovered[mask, :3]
+            measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
+            return finish("Recovered detail from the fitted translucent overlay.")
+
     inpaint = globals().get("inpaint_local_region")
     if opaque and _MEASURED_REMOVAL_INPAINT_QUALIFIED and callable(inpaint):
         if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_periodic_vent_pattern(rgb, mask):

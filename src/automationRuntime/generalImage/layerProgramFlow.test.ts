@@ -12,6 +12,9 @@ import type {
   Verdict,
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
+import { MARK_COLLAR_RUNG } from '@/lib/automation/generalImage/markCollarRepair';
+import { applyHostRepairStep, nextRepairWithContext } from '@/lib/automation/generalImage/layerProgramRepair';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
 import * as productMeasurements from '@/lib/automation/generalImage/productReviewMeasurements';
@@ -86,6 +89,77 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each(['fringe', 'collateral', 'outside scope', 'explicit protection'] as const)(
+    'uses the target layer’s actual mark footprint for %s', async kind => {
+      const size = { width: 64, height: 64 };
+      const { width, height } = size;
+      const clean = makeSolidRaster(width, height, 130, 101, 90);
+      let source = paintBox(clean, 28, 28, 36, 36, 27, 206, 75);
+      if (kind !== 'collateral') source = paintBox(source, 36, 32, 37, 33, 27, 206, 75);
+      source = paintBox(source, 38, 32, 39, 33, 27, 206, 75);
+      const core = makeBoxMask(width, height, 28, 28, 36, 36);
+      const near = makeBoxMask(width, height, 24, 24, kind === 'outside scope' ? 36 : 42, 40);
+      const atlas: PartAtlas = {
+        ...makeAtlas(width, height, { badge: core }, {}),
+        getMask: (_ref, _grid, roi) => roi ? Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
+          core[(roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width]!) : core,
+        getMarkCore: (_ref, _grid, roi) => roi ? Uint8Array.from({ length: roi.width * roi.height }, (_, i) =>
+          core[(roi.y + Math.floor(i / roi.width)) * width + roi.x + i % roi.width]!) : core,
+      };
+      const layer = {
+        id: 'badge-edit', kind: 'patch', source: { inpaint: 'donor' }, detail: 'none',
+        where: { part: 'badge' },
+      } as const;
+      const program: LayerProgram = {
+        programId: 'collar', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+        intent: [{ id: 'remove', layerId: layer.id, say: 'Remove the printed badge.' }],
+        queries: [], pre: [layer], post: [], reframe: null, attempts: [],
+      };
+      const doubt: Doubt = {
+        layerId: layer.id, primitive: 'protected-detail', about: 'where',
+        box: { left: 5400, right: 6400, top: 4500, bottom: 5600 },
+        from: 'review', gating: true, note: 'Check the detail at the edge of the edit.',
+      };
+      const protect: LayerProgram['pre'][number]['protect'] = { ring: layer.where, px: -1 };
+      const beforeProtection = kind === 'explicit protection' ? { ...program, pre: [{ ...layer, protect }] } : program;
+      const protectStep = nextRepairWithContext(beforeProtection, doubt, { imageServicesAllowed: false });
+      if (protectStep.kind !== 'host-step') throw new Error('Expected a protect-ring step.');
+      const existingProgram = kind === 'fringe' || kind === 'explicit protection'
+        ? applyHostRepairStep(beforeProtection, protectStep, doubt, 'att-1') : program;
+      const runPatch: RunSourceFn = (_source, crop) => ({
+        ...crop, data: makeSolidRaster(crop.width, crop.height, 130, 101, 90).data,
+      });
+      const attempted: string[] = [];
+      const outcome = await runLayerProgramFlow({
+        programId: program.programId, sourceSha256: program.sourceSha256, workingSource: source, existingProgram,
+        scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false,
+        steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+        resolveMatte, runSource: runPatch, groundQuery: okGroundQuery, propose: async () => null,
+        writePermissionMask: { alpha: near, size }, competitionConfig: { enabledKinds: { removal: false } },
+        review: async ({ after }) => {
+          const pixel = (32 * width + 36) * 4;
+          return after.data[pixel] === 130 && kind !== 'collateral'
+            ? { state: 'clean', doubts: [] }
+            : { state: 'look', doubts: [doubt] };
+        },
+        onProgram: program => attempted.push(...program.attempts.map(attempt => attempt.rung)),
+      });
+      if (kind !== 'fringe') {
+        if (kind !== 'explicit protection') expect(attempted).toContain('host:adjust-matte:protect-ring');
+        expect(attempted).not.toContain(MARK_COLLAR_RUNG);
+        expect(attempted).not.toContain('host:adjust-matte:ring-expand');
+        return;
+      }
+      expect(outcome.status).toBe('completed');
+      if (outcome.status !== 'completed') throw new Error('Expected a repaired draft.');
+      expect(outcome.program.attempts.some(attempt => attempt.rung === MARK_COLLAR_RUNG && attempt.outcome === 'applied')).toBe(true);
+      const expected = paintBox(clean, 38, 32, 39, 33, 27, 206, 75);
+      expect(outcome.execution.raster.data).toEqual(expected.data);
+      const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
+      expect(renderLayerProgramPublication(source, steps).after.data).toEqual(expected.data);
+    },
+  );
+
   it.each([
     { size: 80, margin: 8, defect: 'none' },
     { size: 80, margin: 8, defect: 'missing bounds' },
