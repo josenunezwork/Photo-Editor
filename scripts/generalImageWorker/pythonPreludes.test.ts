@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
@@ -218,6 +219,15 @@ describe('host-shipped Python helper preludes', () => {
     // A standalone docstring is blanked while preserving line count; a triple-quoted string assigned to a variable is kept.
     const sample = 'def f():\n    """Usage:\n    # docstring line\n    """\n    s = """keep\n    # inside value\n    """\n    # a comment\n    return s\n';
     expect(generalImageShippedHelperSource(sample)).toBe('def f():\n\n\n\n    s = """keep\n    # inside value\n    """\n\n    return s\n');
+  });
+
+  it('admits the shipped measured removal program with its overlay helper', () => {
+    const source = readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8');
+    const program = `${source}\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = False\n_MEASURED_REMOVAL_VENT_GUARD = False`;
+    expect(generalImageReferencedPythonHelpers(program)).toEqual([GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME]);
+    const prepared = prepareGeneralImageProgram(program);
+    expect(prepared?.lineOffset).toBe(1);
+    expect(prepared?.program.endsWith(program)).toBe(true);
   });
 
   it('checks the combined length of every shipped prelude, not each one alone', () => {

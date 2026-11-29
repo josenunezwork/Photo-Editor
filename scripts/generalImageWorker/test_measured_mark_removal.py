@@ -6,7 +6,8 @@ from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 
 import measuredMarkRemoval as removal
-from unmixOverlayText import _uot_fit_overlay_at_boundary, refine_overlay_residue, unmix_overlay_text
+import unmixOverlayText as overlay_recovery
+from unmixOverlayText import _uot_fit_overlay_at_boundary, recover_measured_overlay, refine_overlay_residue
 
 
 class MeasuredMarkRemovalTest(unittest.TestCase):
@@ -18,8 +19,8 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
     def run_edit(self, source, *, lama=None, vent_guard=False):
         permission = np.zeros_like(source)
         permission[self.mask, 3] = 255
-        with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
-                            refine_overlay_residue=refine_overlay_residue, inpaint_local_region=lama,
+        with patch.multiple(removal, create=True, recover_measured_overlay=recover_measured_overlay,
+                            inpaint_local_region=lama,
                             _MEASURED_REMOVAL_INPAINT_QUALIFIED=lama is not None,
                             _MEASURED_REMOVAL_VENT_GUARD=vent_guard):
             result = removal.edit({"source": source, "mask": permission}, {"sourceAssetId": "source"})
@@ -143,8 +144,8 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
             return refine_overlay_residue(*args, **kwargs)
         permission = np.zeros_like(marked)
         permission[self.mask, 3] = 255
-        with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
-                            refine_overlay_residue=spy_refine, inpaint_local_region=None,
+        with patch.object(overlay_recovery, "refine_overlay_residue", spy_refine), patch.multiple(
+                            removal, create=True, recover_measured_overlay=recover_measured_overlay, inpaint_local_region=None,
                             _MEASURED_REMOVAL_INPAINT_QUALIFIED=False):
             result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
         self.assertEqual(result["measurements"]["removalMethod"], 2)
@@ -154,15 +155,17 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertLess(float(diff.mean()), 8.0)
 
     def test_cleaner_established_overlay_result_is_selected_as_a_whole(self):
-        self.source[:, :114, :3] = 175
-        self.source[:, 114:, :3] = 215
+        self.source[:, :114, :3] = 210
+        self.source[:, 114:, :3] = 157
+        self.source[:, 110:117, :3] = 30
         marked = self.source.copy()
-        marked[78:105, 60:165, :3] = (200, 110, 100)
+        ink = np.array([210, 60, 45])
+        region = marked[78:105, 60:165, :3]
+        region[:] = np.rint(0.4 * region + 0.6 * ink)
         candidate = self.source.copy()
         candidate[91, 112, :3] = marked[91, 112, :3]
         fit = {"overlayAlpha": 0.6, "fitMae": 1.0}
-        ink = np.array([210, 60, 45])
-        with patch.object(removal, "_removal_recover_overlay", side_effect=[
+        with patch.object(overlay_recovery, "_uot_recover_measured_candidate", side_effect=[
             (candidate, fit, ink), (self.source, fit, ink),
         ]) as recover:
             result = self.run_edit(marked)
