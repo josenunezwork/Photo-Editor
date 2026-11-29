@@ -461,7 +461,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                     },
                     toolSignal,
                   ).catch(() => null);
-                  if (!res || res.kind !== 'masks' || res.masks.length === 0) return null;
+                  if (!res || res.kind !== 'masks' || res.unavailable) return null;
                   const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
                   for (const m of res.masks) {
                     const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
@@ -469,7 +469,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                     const { alpha8Base64: _encoded, ...metadata } = m;
                     out.push(Object.freeze({ ...metadata, alpha }));
                   }
-                  return out.length > 0 ? Object.freeze(out) : null;
+                  return out.length > 0 || res.masks.length === 0 ? Object.freeze(out) : null;
                 },
                 segmentTextNear: async (
                   text: string,
@@ -480,7 +480,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                     { version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source: samSourcePixels, sourceSha256, text, near },
                     toolSignal,
                   ).catch(() => null);
-                  if (!res || res.kind !== 'masks' || res.masks.length === 0) return null;
+                  if (!res || res.kind !== 'masks' || res.unavailable) return null;
                   const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
                   for (const m of res.masks) {
                     const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
@@ -488,7 +488,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                     const { alpha8Base64: _encoded, ...metadata } = m;
                     out.push(Object.freeze({ ...metadata, alpha }));
                   }
-                  return out.length > 0 ? Object.freeze(out) : null;
+                  return out.length > 0 || res.masks.length === 0 ? Object.freeze(out) : null;
                 },
                 segmentBox: async (
                   box: import('@/lib/automation/generalImage/sceneModelTypes').SceneNormalizedBox,
@@ -506,7 +506,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                     },
                     toolSignal,
                   ).catch(() => null);
-                  if (!res || res.kind !== 'masks' || res.masks.length === 0) return null;
+                  if (!res || res.kind !== 'masks' || res.unavailable) return null;
                   const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
                   for (const m of res.masks) {
                     const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
@@ -514,7 +514,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                     const { alpha8Base64: _encoded, ...metadata } = m;
                     out.push(Object.freeze({ ...metadata, alpha }));
                   }
-                  return out.length > 0 ? Object.freeze(out) : null;
+                  return out.length > 0 || res.masks.length === 0 ? Object.freeze(out) : null;
                 },
                 countGlassPanes: async (toolSignal: AbortSignal) => {
                   const res = await worker.sceneSamQuery!(

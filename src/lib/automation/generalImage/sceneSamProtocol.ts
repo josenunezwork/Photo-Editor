@@ -43,7 +43,7 @@ export interface GeneralImageSceneSamWireGlassPanes {
 }
 
 export type GeneralImageSceneSamResult =
-  | Readonly<{ kind: 'masks'; masks: readonly GeneralImageSceneSamWireMask[] }>
+  | Readonly<{ kind: 'masks'; masks: readonly GeneralImageSceneSamWireMask[]; unavailable?: true }>
   | Readonly<{ kind: 'glass-panes'; panes: GeneralImageSceneSamWireGlassPanes | null }>;
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
@@ -131,8 +131,9 @@ export function parseGeneralImageSceneSamResult(value: unknown): GeneralImageSce
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const kind = (value as { readonly kind?: unknown }).kind;
   if (kind === 'masks') {
-    const v = readExactDataRecord(value, { required: ['kind', 'masks'] });
+    const v = readExactDataRecord(value, { required: ['kind', 'masks'], optional: ['unavailable'] });
     if (!v || !Array.isArray(v.masks) || v.masks.length > 32) return null;
+    if (v.unavailable !== undefined && (v.unavailable !== true || v.masks.length > 0)) return null;
     const masks: GeneralImageSceneSamWireMask[] = [];
     for (const raw of v.masks) {
       const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'width', 'height', 'score', 'scoreKind'], optional: ['label', 'regionId', 'unreliable', 'cleanupGuarded', 'alreadyGrown', 'detectedCount', 'inferredCount'] });
@@ -160,7 +161,11 @@ export function parseGeneralImageSceneSamResult(value: unknown): GeneralImageSce
         ...(typeof m.inferredCount === 'number' ? { inferredCount: m.inferredCount } : {}),
       }));
     }
-    return Object.freeze({ kind: 'masks' as const, masks: Object.freeze(masks) });
+    return Object.freeze({
+      kind: 'masks' as const,
+      masks: Object.freeze(masks),
+      ...(v.unavailable === true ? { unavailable: true as const } : {}),
+    });
   }
   if (kind === 'glass-panes') {
     const v = readExactDataRecord(value, { required: ['kind', 'panes'] });

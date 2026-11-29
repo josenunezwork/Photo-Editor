@@ -1668,6 +1668,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
           result = Object.freeze({
             kind: 'masks' as const,
+            ...(rawMasks === null ? { unavailable: true as const } : {}),
             masks: Object.freeze(
               (rawMasks ?? []).map(({ alpha, ...metadata }) => Object.freeze({
                 ...metadata,

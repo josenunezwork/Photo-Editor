@@ -96,6 +96,52 @@ describe('mark admission', () => {
     if (result.status === 'resolved') expect(result.parts[0]?.confidence).not.toBe(score);
   });
 
+  it.each([2, 12, 28])('protects a known %i-pixel-wide piece of hardware inside a tight seed', async width => {
+    const image = fixture();
+    const hardware = image.region(rect(100, 120, width, width), [32, 32, 32, 255], 0.95);
+    const scene = image.scene(detect({ sticker: hardware }));
+    const product = scene.getPart('product')!;
+    scene.registerPart({
+      ...product, name: 'known-lock', kind: 'hardware', label: 'lock',
+      mask: createScenePartMaskHandle({ workingAlpha: hardware.alpha, working: scene.workingSize, native: scene.nativeSize }),
+    });
+    const result = await scene.groundPartQuery('target', find('sticker', { near: image.near(rect(90, 110, 54, 50)) }));
+    expect(result.status).toBe('missing');
+    expect(scene.toPartAtlas().getMask({ part: 'target' }, 'working')).toBeNull();
+  });
+
+  it('protects an identified printed label unless that text is requested', async () => {
+    const image = fixture();
+    const print = image.region(rect(100, 120, 30, 14), [30, 30, 30, 255], 0.92);
+    const scene = image.scene(detect({
+      watermark: { ...print, label: 'printed product label' },
+      label: { ...print, label: 'printed product label' },
+    }));
+    const near = image.near(rect(90, 110, 54, 39));
+    const product = scene.getPart('product')!;
+    scene.registerPart({
+      ...product, name: 'known-label', kind: 'label', label: 'printed product label',
+      mask: createScenePartMaskHandle({ workingAlpha: print.alpha, working: scene.workingSize, native: scene.nativeSize }),
+    });
+    expect((await scene.groundPartQuery('watermark', find('watermark', { near }))).status).toBe('missing');
+    expect((await scene.groundPartQuery('label', find('label', { near }))).status).toBe('resolved');
+  });
+
+  it('records face protection when a person query misses', async () => {
+    const image = fixture();
+    const face = image.region(rect(110, 115, 40, 50), [190, 115, 85, 255], 0.75);
+    const scene = image.scene(detect({ face }));
+    expect((await scene.groundPartQuery('people', { kind: 'auto-people' })).status).toBe('resolved');
+    expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toEqual(face.alpha);
+  });
+
+  it('refuses to put an empty guard in the atlas when the detector failed', async () => {
+    const scene = fixture().scene({ segmentText: async () => null });
+    const result = await scene.groundPartQuery('people', { kind: 'auto-people' });
+    expect(result.status).toBe('missing');
+    expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toBeNull();
+  });
+
   it('retains the main box fallback for faint ink at a seam', async () => {
     const image = fixture(300, 300, 115);
     image.region(rect(150, 0, 150, 300), [185, 185, 185, 255], 0);

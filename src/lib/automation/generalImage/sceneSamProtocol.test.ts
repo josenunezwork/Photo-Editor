@@ -22,3 +22,10 @@ describe('scene SAM protocol', () => {
     expect(parseGeneralImageSceneSamRequest({ ...request, near: { x: 3, y: 1, width: 2, height: 2 } })).toBeNull();
   });
 });
+
+it('distinguishes a verified empty detection from an unavailable segmenter', () => {
+  expect(parseGeneralImageSceneSamResult({ kind: 'masks', masks: [] })).toEqual({ kind: 'masks', masks: [] });
+  expect(parseGeneralImageSceneSamResult({ kind: 'masks', masks: [], unavailable: true }))
+    .toEqual({ kind: 'masks', masks: [], unavailable: true });
+  expect(parseGeneralImageSceneSamResult({ kind: 'masks', masks: [], unavailable: false })).toBeNull();
+});

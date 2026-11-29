@@ -112,6 +112,7 @@ export function createWorkerSceneModelTools(
     if (response.version !== SAM31_VERSION || response.mode !== expectedMode
       || response.sourceSha256 !== frame.sha256 || response.width !== frame.width || response.height !== frame.height
       || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
+    if (response.detectedCount === 0) return Object.freeze([]);
     const out: SceneRawSegmentMask[] = [];
     for (const raw of response.masks) {
       if (raw.scoreKind !== expectedScoreKind || raw.score < SCENE_MODEL_LIMITS.minSamScopedMarkScore) continue;
@@ -130,7 +131,9 @@ export function createWorkerSceneModelTools(
         scoreKind: raw.scoreKind,
       }));
     }
-    return out.length > 0 ? Object.freeze(out) : null;
+    const belowDetectorFloor = !response.hasMore && response.masks.every(raw =>
+      raw.scoreKind === expectedScoreKind && raw.score < SCENE_MODEL_LIMITS.minSamScopedMarkScore);
+    return out.length > 0 || belowDetectorFloor ? Object.freeze(out) : null;
   };
 
   const segmentText = async (frame: Sam31Request['source'], text: string, signal: AbortSignal) => {

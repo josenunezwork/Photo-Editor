@@ -143,6 +143,25 @@ describe('sceneModelWorkerAdapter', () => {
     expect(result?.alpha.filter(value => value >= 128)).toHaveLength(48);
   });
 
+  it('returns a completed empty text search separately from a failed search', async () => {
+    const photo = makePhoto();
+    const segmenter: WorkerSceneModelSegmenter = {
+      async segment(req) {
+        if (req.mode === 'text' && req.text === 'face') throw new Error('Detector unavailable');
+        return {
+          version: SAM31_VERSION, requestId: req.requestId, sourceSha256: photo.sha,
+          width: photo.width, height: photo.height, mode: 'text', modelId: SAM31_MODEL_ID,
+          checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND,
+          detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 }, masks: [],
+        };
+      },
+    };
+    const tools = createWorkerSceneModelTools(photo.pixels, photo.sha, segmenter);
+    const signal = new AbortController().signal;
+    expect(await tools.segmentText!('person', signal)).toEqual([]);
+    expect(await tools.segmentText!('face', signal)).toBeNull();
+  });
+
   it('degrades cleanly to Tier-0 when segmenter is failed or absent', () => {
     const photo = makePhoto();
     const cache = new SceneModelCache(2);

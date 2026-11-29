@@ -894,13 +894,15 @@ class SceneModelImpl implements SceneModel {
         const textMasks = (text: string) => this.tools.segmentText?.(text, activeSignal).catch(() => null) ?? Promise.resolve(null);
         const noun = 'text caption overlay';
         const scope = permission ? maskBoundingBox(permission, width, height, 128) ?? undefined : undefined;
-        const attributes = parseGroundingAttributes({ noun, goal: query.texts.join(' '), includeMarkNouns: true });
-        const original = textMasks(noun);
-        const candidates = scope ? await this.findMarkText(noun, scope, permission, textMasks, activeSignal, attributes, 'all') : [];
-        const raw = candidates.length ? null : await original;
-        const best = candidates[0] ?? raw?.find(mask => !mask.unreliable && !mask.cleanupGuarded
+        const raw = await textMasks(noun);
+        let best = raw?.find(mask => !mask.unreliable && !mask.cleanupGuarded
           && mask.score >= SCENE_MODEL_LIMITS.minSamObjectScore && mask.width === width && mask.height === height
           && (!permission || mask.alpha.some((value, i) => value >= 128 && permission[i]! > 0)));
+        if (!best && scope) {
+          const attributes = parseGroundingAttributes({ noun, goal: query.texts.join(' '), includeMarkNouns: true });
+          [best] = await this.findMarkText(noun, scope, permission,
+            text => text === noun ? Promise.resolve(raw) : textMasks(text), activeSignal, attributes, 'all');
+        }
         const candidate = best && !this.hasProtectedMarkLabel(best, noun)
           ? (permission ? limitWriteAlpha(best.alpha, permission) : best.alpha) : null;
         const segmented = candidate && !this.overlapsProtectedMarkDetail(candidate, noun) ? candidate : null;
