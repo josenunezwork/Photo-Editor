@@ -1,6 +1,6 @@
+import { PNG } from 'pngjs';
 import { isRecord } from '@/lib/guards';
 import { cropRgba, resizeRgbaBilinear, type RgbaImage } from './imageIo';
-import { PNG } from 'pngjs';
 import type { EvalBox, RecordedModelUsage } from './types';
 
 export type PairOrder = 'AB' | 'BA';
@@ -93,7 +93,9 @@ function difference(a: RgbaImage, b: RgbaImage, width: number, height: number) {
 function makeSheet(rows: readonly (readonly RgbaImage[])[], cellWidth: number, cellHeight: number) {
   const width = 3 * cellWidth + 4 * GAP;
   const height = rows.length * cellHeight + (rows.length + 1) * GAP;
-  const data = Buffer.alloc(width * height * 4, 32);
+  const sheet = new PNG({ width, height });
+  const { data } = sheet;
+  data.fill(32);
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
   rows.forEach((row, r) => row.forEach((image, c) => {
     const x0 = GAP + c * (cellWidth + GAP) + Math.floor((cellWidth - image.width) / 2);
@@ -107,16 +109,28 @@ function makeSheet(rows: readonly (readonly RgbaImage[])[], cellWidth: number, c
       }
     }
   }));
-  return PNG.sync.write({ width, height, data });
+  return PNG.sync.write(sheet);
 }
 
 export function preparePairwise(input: {
-  request: string; source: RgbaImage; left: RgbaImage; right: RgbaImage; overviewOnly?: boolean;
+  request: string; source: RgbaImage; left: RgbaImage; right: RgbaImage; overviewOnly?: boolean; focus?: EvalBox;
 }) {
-  const { request, source, left, right, overviewOnly } = input;
-  if (identical(left, right)) return { kind: 'identical' } as const;
+  const { request, overviewOnly, focus } = input;
+  if (identical(input.left, input.right)) return { kind: 'identical' } as const;
   // Without shared coordinates the difference map would mix real edits with resampling or crop shifts.
-  if (!sameSize(left, right)) return { kind: 'unaligned' } as const;
+  if (!sameSize(input.left, input.right)) return { kind: 'unaligned' } as const;
+
+  const focused = (image: RgbaImage) => {
+    if (!focus) return image;
+    if (!sameSize(image, input.left) || focus.x + focus.width > image.width || focus.y + focus.height > image.height) {
+      throw new Error('Pairwise focus must fit all three aligned images.');
+    }
+    return cropRgba(image, focus);
+  };
+  const source = focused(input.source);
+  const left = focused(input.left);
+  const right = focused(input.right);
+  if (focus && identical(left, right)) return { kind: 'no-focus-difference' } as const;
 
   const fit = (image: RgbaImage, w: number, h: number) => {
     const scale = Math.min(w / image.width, h / image.height);
@@ -169,7 +183,7 @@ function parseVote(answer: string): { winner: Slot; reason: string } {
 
 export async function judgePairwise(prepared: ReturnType<typeof preparePairwise>, dispatch: PairDispatch, signal: AbortSignal) {
   if (prepared.kind === 'identical') return { preference: 'tie', basis: 'identical', votes: [] } as const;
-  if (prepared.kind === 'unaligned') return { preference: null, basis: 'unaligned', votes: [] } as const;
+  if (prepared.kind !== 'compare') return { preference: null, basis: prepared.kind, votes: [] } as const;
   const votes = [];
   for (const order of ['AB', 'BA'] as const) {
     signal.throwIfAborted();
