@@ -307,7 +307,7 @@ export function measureGroundingColour(
       }
     }
   }
-  if (!smallMark && count >= MIN_COLOUR_SAMPLES && opposed >= count * STRONG_COLOUR_FRACTION) return 'contradicts';
+  if ((!smallMark || matches < 5) && count >= MIN_COLOUR_SAMPLES && opposed >= count * STRONG_COLOUR_FRACTION) return 'contradicts';
   if (matches >= 5 && (matches >= count * (smallMark ? 0.05 : 0.55)
     || colourMatchScore(colour, brightness ?? null, dominantRgb) >= COLOUR_MATCH)) return 'matches';
   return 'unknown';

@@ -1322,7 +1322,7 @@ class SceneModelImpl implements SceneModel {
         dominantRgb: surface.dominantRgb,
         reliable: true,
         colourEvidence: attributes.colour
-          ? measureGroundingColour(this.source, mask.alpha, bounds, attributes.colour, attributes.brightness, surface.dominantRgb)
+          ? measureGroundingColour(this.source, mask.alpha, bounds, attributes.colour, attributes.brightness, surface.dominantRgb, true)
           : undefined,
       });
       distinct.push(mask);

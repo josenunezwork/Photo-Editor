@@ -118,6 +118,17 @@ describe('mark admission', () => {
     if (result.status === 'resolved') expect(result.parts[0]?.confidence).not.toBe(score);
   });
 
+  it('confirms thin red ink inside a neutral detector collar', async () => {
+    const image = fixture();
+    const mask = image.region(rect(110, 120, 40, 20), [150, 150, 150, 255], 0.7);
+    image.region(rect(110, 126, 40, 5), [220, 25, 25, 255], 0);
+    const scene = image.scene(detect({ watermark: mask }));
+    const near = image.near(rect(100, 110, 60, 40));
+    const result = await scene.groundPartQuery('target', find('red overlay text', { near }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.provenance).toBe('tier1-sam');
+  });
+
   it('keeps the lower detector cutoff inside a tight explicit scope', async () => {
     const image = fixture();
     const ink = image.region(rect(110, 122, 30, 14), [215, 20, 20, 255], 0.65);
