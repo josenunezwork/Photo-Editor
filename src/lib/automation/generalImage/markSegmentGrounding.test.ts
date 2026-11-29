@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { joinDetectedStrokes, markDetectorPrompts } from './markSegmentGrounding';
+import { isTextLikeContrastCore, joinDetectedStrokes, markDetectorPrompts } from './markSegmentGrounding';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, type SceneModelTools } from './sceneModel';
 
@@ -68,6 +68,14 @@ describe('mark segmentation grounding', () => {
     expect(result.parts[0]?.mask.resolveWorkingMask()[10 * width + 14]).toBe(0);
     expect(segmentText.mock.calls).toEqual([['watermark', expect.any(AbortSignal)]]);
     expect(segmentTextNear).not.toHaveBeenCalled();
+  });
+
+  it('recognizes a sparse contrast core of strokes but rejects a solid shape', () => {
+    const strokes = Array.from({ length: 6 }, (_, i) => rectangle(50 + i * 8, 50, 4, 18));
+    const core = strokes[0]!.map((_, i) => strokes.some(stroke => stroke[i]) ? 255 : 0);
+    expect(isTextLikeContrastCore(core, width, height)).toBe(true);
+    expect(isTextLikeContrastCore(target, width, height)).toBe(false);
+    expect(isTextLikeContrastCore(new Uint8Array(core.length), width, height)).toBe(false);
   });
 
   it('retains a stroke the detector touches without joining a disconnected second mark', () => {

@@ -51,6 +51,28 @@ export function overlapsMarkEvidence(alpha: Uint8Array, evidence: Uint8Array): b
 }
 
 
+// Lettering leaves gaps inside its bounds and has more edge per pixel than compact hardware.
+export function isTextLikeContrastCore(core: Uint8Array, width: number, height: number): boolean {
+  let left = width, top = height, right = -1, bottom = -1;
+  let area = 0, edges = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const on = core[i]! >= 128;
+      if (x + 1 < width && on !== (core[i + 1]! >= 128)) edges++;
+      if (y + 1 < height && on !== (core[i + width]! >= 128)) edges++;
+      if (!on) continue;
+      area++;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = y;
+    }
+  }
+  return area > 0 && area <= 0.75 * (right - left + 1) * (bottom - top + 1)
+    && edges >= 10 * Math.sqrt(area);
+}
+
 /** Retain stroke components that the detector touches so a second red mark stays outside the edit. */
 export function joinDetectedStrokes(
   detected: Uint8Array, measured: Uint8Array, width: number, height: number,

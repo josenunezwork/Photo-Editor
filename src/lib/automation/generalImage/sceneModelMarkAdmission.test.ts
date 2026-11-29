@@ -139,6 +139,42 @@ describe('mark admission', () => {
     expect(scene.getPart('target')?.provenance).not.toBe('tier1-sam');
   });
 
+  function lettering(image: ReturnType<typeof fixture>, x: number, y: number, step: number, rgb: number[], score: number) {
+    const strokes = Array.from({ length: 8 }, (_, i) => image.region(rect(x + i * step, y + i * step, 6, 15), rgb, score));
+    return { ...strokes[0]!, alpha: strokes[0]!.alpha.map((_, i) => strokes.some(stroke => stroke.alpha[i]) ? 255 : 0) };
+  }
+
+  it('admits sparse red lettering spanning both axes of a wide scope', async () => {
+    const image = fixture();
+    const ink = lettering(image, 58, 60, 24, [220, 25, 25, 255], 0.72);
+    const scene = image.scene(detect({ watermark: ink }));
+    const result = await scene.groundPartQuery('target', find('red overlay text', { near: image.near(rect(40, 40, 220, 220)) }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.provenance).toBe('tier1-sam');
+  });
+
+  it.each([true, false])('requires neutral caption geometry on a product (lettering: %s)', async isLettering => {
+    const image = fixture();
+    const rgb = [25, 25, 25, 255];
+    const ink = isLettering ? lettering(image, 106, 115, 8, rgb, 0.65) : image.region(rect(106, 115, 30, 14), rgb, 0.65);
+    const scene = image.scene(detect({ caption: ink }));
+    await scene.groundPartQuery('target', find('overlay caption', { near: image.near(rect(96, 102, 86, 88)) }));
+    expect(scene.getPart('target')?.provenance === 'tier1-sam').toBe(isLettering);
+  });
+
+  it.each([
+    ['red promotional text', 0.81, true],
+    ['red promotional text', 0.79, false],
+    ['overlay text', 0.85, false],
+  ] as const)('requires colour and ordinary detector confidence to alias unscoped %s at %s', async (noun, score, admitted) => {
+    const image = fixture();
+    const rgb = admitted || score < 0.8 ? [220, 25, 25, 255] : [25, 25, 25, 255];
+    const ink = lettering(image, 58, 60, 12, rgb, score);
+    const scene = image.scene(detect({ watermark: ink }));
+    await scene.groundPartQuery('target', find(noun));
+    expect(scene.getPart('target')?.provenance === 'tier1-sam').toBe(admitted);
+  });
+
   it('requires contrast evidence at the candidate even when another feature contrasts inside the scope', async () => {
     const image = fixture();
     image.region(rect(140, 122, 20, 12), [30, 30, 30, 255], 0);

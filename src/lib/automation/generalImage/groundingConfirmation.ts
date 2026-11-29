@@ -26,7 +26,7 @@ const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seven
 const ORDINAL = `(?:${ORDINALS.join('|')}|[1-9]\\d?(?:st|nd|rd|th)|last)`;
 const TARGET = '(?:(?:door|drawer|cabinet) handles?|mailbox doors?|locker doors?|doors?|lockers?|mailboxes?|compartments?|panes?|drawers?|panels?|bench(?:es)?|cubb(?:y|ies)|bins?|stickers?|badges?|logos?|labels?|handles?|locks?|knobs?|marks?|signs?|products?|people|persons?)';
 const MODIFIER = `(?:${ORDINAL}|${COLOUR_TERMS}|leftmost|rightmost|topmost|bottommost|left|right|top|bottom|upper|lower|middle|cent(?:er|re)|largest|biggest|smallest|large|small|dark|light|bright|both|one|two|three|four|five|[1-9]\\d?)`;
-const MARK_TARGET = 'overlay texts?|price tags?|(?:engraved|etched|embossed|printed|serial) (?:numbers?|digits?)|watermarks?|captions?|texts?|lettering|words?|letters?|overlays?|tags?|numbers?|digits?|decals?|stamps?|emblems?|engravings?|blemish(?:es)?|smudges?|specks?';
+const MARK_TARGET = '(?:overlay|promo(?:tional)?) texts?|price tags?|(?:engraved|etched|embossed|printed|serial) (?:numbers?|digits?)|watermarks?|captions?|texts?|lettering|words?|letters?|overlays?|tags?|numbers?|digits?|decals?|stamps?|emblems?|engravings?|blemish(?:es)?|smudges?|specks?';
 function targetPhrase(target: string): RegExp {
   return new RegExp(`\\b((?:${MODIFIER}[- ]+)*)(${target})\\b([^.!?;,]*)`, 'i');
 }
@@ -38,7 +38,7 @@ export function groundingNoun(label: string, target = TARGET_PHRASE): string | n
   if (!noun) return null;
   if (noun.endsWith(' handles') || noun.endsWith(' handle')) return 'handle';
   if (noun.endsWith(' doors') || noun.endsWith(' door')) return 'door';
-  if (/^overlay texts?$/.test(noun)) return 'text';
+  if (/^(?:overlay|promo(?:tional)?) texts?$/.test(noun)) return 'text';
   if (/^price tags?$/.test(noun)) return 'tag';
   if (/^(?:engraved|etched|embossed|printed|serial) (?:numbers?|digits?)$/.test(noun)) return noun.split(' ')[1]!.replace(/s$/, '');
   if (noun === 'people' || noun === 'persons') return 'person';
