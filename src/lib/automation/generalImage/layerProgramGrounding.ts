@@ -26,6 +26,7 @@ export type GroundedQueryOutcome =
 export interface PartQueryResolutionContext {
   readonly intent?: string;
   readonly goal?: string;
+  readonly hasExternalWriteScope?: true;
 }
 
 /**
@@ -119,10 +120,15 @@ export async function groundLayerProgramQueries(
     }
     const targetId = targets.length === 1 ? targets[0]!.id : framed ? 'reframe' : null;
     const intent = targetId ? program.intent.find(item => item.layerId === targetId)?.say : undefined;
+    const soleTarget = affected.length === 1 && targets[0];
+    const hasExternalWriteScope = Boolean(framed || !soleTarget || !('part' in soleTarget.where) || soleTarget.protect);
     const scope = 'within' in entry.query ? entry.query.within : 'inside' in entry.query ? entry.query.inside : undefined;
     const outcome = scope && 'part' in scope && ungrounded.has(scope.part)
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }
-      : await resolver(entry, signal, { intent, goal: targetId ? goalForGrounding(goal, targetId) : undefined });
+      : await resolver(entry, signal, {
+        intent, goal: targetId ? goalForGrounding(goal, targetId) : undefined,
+        ...(entry.query.kind === 'find' && hasExternalWriteScope ? { hasExternalWriteScope: true as const } : {}),
+      });
     if (outcome.kind === 'resolved') {
       resolvedIds.push(outcome.id);
       if (outcome.unconfirmed) for (const layer of affected) unconfirmedLayerIds.add(layer.id);

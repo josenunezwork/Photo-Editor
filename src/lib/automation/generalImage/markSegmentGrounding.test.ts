@@ -164,6 +164,14 @@ describe('mark segmentation grounding', () => {
     expect(segmentText.mock.calls).toEqual([['top watermark', expect.any(AbortSignal)]]);
   });
 
+  it('declines alternate evidence when a separate permission mask limits the actual edit', async () => {
+    const model = scene({ segmentText: async prompt => prompt === 'words'
+      ? [detection(lower, 0.97), detection(target, 0.93)] : [] });
+    const result = await model.groundPartQuery('stamp', { kind: 'find', noun: 'top watermark', count: 'one' }, undefined,
+      { goal: 'Remove the top watermark.', hasExternalWriteScope: true });
+    expect(result.status).toBe('missing');
+  });
+
   it('keeps sub-threshold people and products out of the delivery-gate parts', async () => {
     const model = scene({ segmentText: async () => [{ width, height, alpha: target, score: 0.79, scoreKind: 'detector-confidence' }] });
     expect(await model.ensurePart({ kind: 'people-and-products' })).toEqual([]);

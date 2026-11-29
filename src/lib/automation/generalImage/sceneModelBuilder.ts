@@ -1544,7 +1544,7 @@ class SceneModelImpl implements SceneModel {
           if (evidence) return evidence;
         }
         const ordinary = await this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes, writeScope);
-        if (ordinary.status !== 'missing' || !this.tools.segmentText) return ordinary;
+        if (ordinary.status !== 'missing' || !this.tools.segmentText || context?.hasExternalWriteScope) return ordinary;
         const prompts = markDetectorPrompts(query.noun, Boolean(nearBox || withinPart)).filter(prompt => prompt !== query.noun);
         if (!prompts.length) return ordinary;
         const extraAttributes = parseExtraMarkAttributes({ noun: query.noun, ...context });

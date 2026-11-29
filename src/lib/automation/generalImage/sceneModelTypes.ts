@@ -275,6 +275,7 @@ export type ScenePartQuery =
 export interface PartGroundingContext {
   readonly intent?: string;
   readonly goal?: string;
+  readonly hasExternalWriteScope?: true;
 }
 
 /** Outcome of grounding one `LayerProgram` `PartQuery` on the device or paired local worker. */
