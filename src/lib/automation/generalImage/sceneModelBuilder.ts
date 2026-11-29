@@ -8,7 +8,7 @@ import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
 import { limitWriteAlpha } from './matteWriteScope';
-import { markDetectorPrompts } from './markSegmentGrounding';
+import { isOverlayNoun, markDetectorPrompts } from './markSegmentGrounding';
 import { sameFrameSize } from './framing';
 import type {
   MatteGrid,
@@ -31,7 +31,7 @@ import { deriveClassicalSubject, estimateStudioSweepField, STUDIO_GLASS_SUBJECT_
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
 import type { GeneralImageOperationFacts } from './operationSceneFacts';
-import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
+import { inferRequestedTextBadgeColour, overlayStrokeFootprint, scopedOverlayStrokeFootprint } from './overlayStrokeFootprint';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
   SCENE_MODEL_GRID,
@@ -1752,6 +1752,7 @@ class SceneModelImpl implements SceneModel {
     writeScope?: MatteWriteScope,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
+    const missing = () => Object.freeze({ status: 'missing' as const, reason: `No grounded part matched "${query.noun}".` });
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => this.makePartFromWorkingAlpha({
       ...options,
       writeScope: options.writeScope ?? writeScope,
@@ -2024,6 +2025,7 @@ class SceneModelImpl implements SceneModel {
 
     // 2. Classical chromatic overlay-text stroke detector when noun specifies a coloured text/badge overlay.
     const overlayColour = inferRequestedTextBadgeColour([query.noun], { isText: true, isBadge: true });
+    let contrast: ReturnType<typeof extractSurroundContrastMarkMask> | undefined;
     if (overlayColour !== null) {
       let permMask: Uint8Array | undefined;
       if (withinMask && nearBox) {
@@ -2039,9 +2041,13 @@ class SceneModelImpl implements SceneModel {
       } else if (nearBox) {
         permMask = boxToWorkingMask(nearBox, this.workingSize);
       }
-      const measured = overlayStrokeFootprint(
-        this.source.data, this.workingSize.width, this.workingSize.height, overlayColour, undefined, permMask,
-      );
+      const { width, height } = this.workingSize;
+      const scoped = nearBox && permMask && isOverlayNoun(query.noun)
+        ? scopedOverlayStrokeFootprint(this.source.data, width, height, overlayColour, nearBox, permMask,
+          (contrast = extractSurroundContrastMarkMask(this.source, nearBox))?.core)
+        : null;
+      const measured = scoped ? scoped.footprint
+        : overlayStrokeFootprint(this.source.data, width, height, overlayColour, undefined, permMask);
       if (measured && measured.alpha.some(v => v > 0)) {
         const part = makePart({
           name: id,
@@ -2058,11 +2064,13 @@ class SceneModelImpl implements SceneModel {
         });
         if (part) return bind([part]);
       }
+      // The same colour block cannot become a mark through a less selective fallback.
+      if (scoped?.blockedSolid) return missing();
     }
 
     // 3. Detector-seeded foreground contrast extraction when `near` is supplied (never rasterises the box).
     if (nearBox) {
-      const extracted = extractSurroundContrastMarkMask(this.source, nearBox);
+      const extracted = contrast === undefined ? extractSurroundContrastMarkMask(this.source, nearBox) : contrast;
       if (extracted) {
         const alpha = extracted.mask.slice();
         if (withinMask) {
@@ -2139,7 +2147,7 @@ class SceneModelImpl implements SceneModel {
       }
     }
 
-    return Object.freeze({ status: 'missing', reason: `No grounded part matched "${query.noun}".` });
+    return missing();
   }
 
   // ── Executor & PartAtlas API ──────────────────────────────────────────────
