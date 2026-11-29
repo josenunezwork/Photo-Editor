@@ -167,8 +167,8 @@ async function runTrial(trial: Awaited<ReturnType<typeof prepareTrial>>, judge: 
   }
 }
 
-async function main() {
-  const { values } = parseArgs({ args: process.argv.slice(2).filter(arg => arg !== '--'), options: {
+export async function runPairwiseReplay(args: readonly string[]) {
+  const { values } = parseArgs({ args: args.filter(arg => arg !== '--'), options: {
     pairs: { type: 'string' }, out: { type: 'string' }, tasks: { type: 'string', default: 'scripts/engine-eval/tasks.json' },
     'removal-dev': { type: 'string' }, 'send-dev-evidence': { type: 'boolean' }, 'repeat-absolute': { type: 'boolean' },
     workers: { type: 'string', default: '1' },
@@ -225,7 +225,7 @@ async function main() {
 }
 
 if (process.argv[1]?.endsWith('/rejudgePairs.ts')) {
-  await main().catch(error => {
+  await runPairwiseReplay(process.argv.slice(2)).catch(error => {
     console.error(error instanceof Error ? error.message : 'Pairwise evaluator failed.');
     process.exitCode = 1;
   });
