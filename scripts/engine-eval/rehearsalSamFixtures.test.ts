@@ -23,11 +23,11 @@ it('replays an exact worker response through the production adapter and distingu
     const signal = new AbortController().signal;
     const capture = await rehearsalSamFixture(directory, 'mark-01', native);
     const captureTools = createWorkerSceneModelTools(source, sha, capture.segmenter);
-    await expect(captureTools.segmentText!('red overlay text', signal)).resolves.toBeNull();
+    await expect(captureTools.segmentText!('red overlay text', signal)).resolves.toEqual([]);
     await capture.finish();
     const replay = await rehearsalSamFixture(directory, 'mark-01');
     const replayTools = createWorkerSceneModelTools(source, sha, replay.segmenter);
-    await expect(replayTools.segmentText!('red overlay text', signal)).resolves.toBeNull();
+    await expect(replayTools.segmentText!('red overlay text', signal)).resolves.toEqual([]);
     await expect(replay.finish()).resolves.toBeUndefined();
     expect(native.segment).toHaveBeenCalledTimes(1);
 

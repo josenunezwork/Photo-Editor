@@ -597,7 +597,6 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     steerEpoch,
     isSteerEpochCurrent,
     signal,
-    groundQuery,
     review,
     propose,
     onPartialPreview,
@@ -606,6 +605,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     onDraftArrived,
     onVerdict,
   } = input;
+  const groundQuery: PartQueryResolver = userPermissionMask || input.writePermissionMask || personMask
+    ? (entry, signal, context) => input.groundQuery(entry, signal, { ...context, hasExternalWriteScope: true })
+    : input.groundQuery;
   const goal = input.goal ?? '';
   const removesContent = /\b(?:remov(?:e|ing)|eras(?:e|ing)|delet(?:e|ing))\b/iu.test(goal);
   const namesSomethingToKeep = /\b(?:keep(?:ing)?|leav(?:e|ing))\s+(?!(?:the rest|everything else|all other pixels)\b)[^.!?]{1,120}\b(?:unchanged|untouched|intact)\b/iu.test(goal)

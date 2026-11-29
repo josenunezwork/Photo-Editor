@@ -1,0 +1,571 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`declines bottom watermark when the only detector hit is at the opposite end 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "6076daa22d1daa2ff1a1475dc94cc0f33b47f53c5f048d54f86b7947fb9fc6b3",
+  "status": "missing",
+}
+`;
+
+exports[`declines top sticker when the only detector hit is at the opposite end 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "c423ef928f4b97e2579bb86cd0867312ec8a563346173aa1dffeb644bb201d97",
+  "status": "missing",
+}
+`;
+
+exports[`keeps a low-score blemish detection over a face out of the edit 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "35d2f2240a9ae79b09f3c0bb5057e4a1832f3407099bfa5b9ffc89ef9f999ac6",
+  "status": "missing",
+}
+`;
+
+exports[`keeps a separate anodized plate near a seam outside the promotional text edit 1`] = `
+{
+  "keep": {
+    "pixels": 17484,
+    "sha256": "6118b13687f782b109e36b44bef3b9f2dc70384ee48390ec416c34a01223e1a1",
+  },
+  "preview": {
+    "pixels": 4371,
+    "sha256": "5c5563343becf6677475c3713d644bdfbf3b18f6ceaa7ab5b99c0bcc3cfbdec0",
+  },
+  "scene": "8ef84dc58ab0a9756028a30c8e5d24b210613bc17499951f3355c9b56bf7b93c",
+  "status": "resolved",
+}
+`;
+
+exports[`keeps vividly opposed mixed-colour ink out of red badge 1`] = `
+{
+  "keep": {
+    "pixels": 5684,
+    "sha256": "02558ec60b7adc74804b09e34e6b79771b4aa76e7cb87f79c73ad68fd6fad87b",
+  },
+  "preview": {
+    "pixels": 1421,
+    "sha256": "947a53adf95554824a36e172de3cc02dc4e8f22c18690a872d4037a7efb23d71",
+  },
+  "scene": "0d507a597e7f85a27d47bd1ccd99a03d06a8c0e0cbc75bc391449654ceeec635",
+  "status": "resolved",
+}
+`;
+
+exports[`keeps vividly opposed mixed-colour ink out of red overlay text 1`] = `
+{
+  "keep": {
+    "pixels": 5724,
+    "sha256": "51f5d78e466078b640c4e222a0b6245e1ec9d4db9e53199dd69c0e022a06954a",
+  },
+  "preview": {
+    "pixels": 1431,
+    "sha256": "9a93e65bbb2ed13269917e67692fc55475375f28f9728a846d25d97e778c1431",
+  },
+  "scene": "02b69a0bc1ef19330cc32728af1d2703fe4807122ad882f72fcfde085fe6dcbd",
+  "status": "resolved",
+}
+`;
+
+exports[`leaves a blue wordmark untouched for overlay request bottom watermark 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "f540cd12e8b6ce7286860c0a39ef54621dd03d910d8e4954341225e405b6654d",
+  "status": "missing",
+}
+`;
+
+exports[`leaves a blue wordmark untouched for overlay request red watermark 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "f540cd12e8b6ce7286860c0a39ef54621dd03d910d8e4954341225e405b6654d",
+  "status": "missing",
+}
+`;
+
+exports[`leaves a blue wordmark untouched for overlay request two captions 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "f540cd12e8b6ce7286860c0a39ef54621dd03d910d8e4954341225e405b6654d",
+  "status": "missing",
+}
+`;
+
+exports[`preserves blue branding when asked for red badge 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "0d419e047be30cd025250d6e93fbc56beba4eecf5ee79cad1f6143eaff0e8ca8",
+  "status": "missing",
+}
+`;
+
+exports[`preserves blue branding when asked for red text 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "8180cf963183aef29d28d1c7c5d25025afd335d45798a80177f797add1f71679",
+  "status": "missing",
+}
+`;
+
+exports[`preserves blue branding when asked for two stickers 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "0d419e047be30cd025250d6e93fbc56beba4eecf5ee79cad1f6143eaff0e8ca8",
+  "status": "missing",
+}
+`;
+
+exports[`preserves main on the product hardware mistaken for price tag 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "9c6ad16ae35bf5209d02758b432fc2125c1329ba6a3ef3381bbcc948c92fbd30",
+  "status": "missing",
+}
+`;
+
+exports[`preserves main on the product hardware mistaken for red sticker 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "1fb4f9456c7736e2a2da729c7145543275a3459beebce6d2cf1528a343c4f205",
+  "status": "missing",
+}
+`;
+
+exports[`preserves printed black branding on an unscoped ensure 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "0c5e204a4c3d8bd41ed6a0594e309ed88ddb3459b847b56177ff9cdd4d25f937",
+  "status": "missing",
+}
+`;
+
+exports[`preserves printed black branding on an unscoped find 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "0c5e204a4c3d8bd41ed6a0594e309ed88ddb3459b847b56177ff9cdd4d25f937",
+  "status": "missing",
+}
+`;
+
+exports[`rejects fragmented guarded detector masks for cabinet 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "9827b5fdb422e539b7e1f9c3a72e227b9026b37421409b1421cc7b3a520d798d",
+  "status": "missing",
+}
+`;
+
+exports[`rejects fragmented guarded detector masks for watermark 1`] = `
+{
+  "keep": {
+    "pixels": 0,
+    "sha256": "e1038a405281e3a4ba6a65048621871508e751e77f2289c359b50edd90be6914",
+  },
+  "preview": {
+    "pixels": 0,
+    "sha256": "958749651d67b7f935648ba3457e50047e20e2fe965a87f459334d4bde823246",
+  },
+  "scene": "9827b5fdb422e539b7e1f9c3a72e227b9026b37421409b1421cc7b3a520d798d",
+  "status": "missing",
+}
+`;
+
+exports[`retains a single top watermark in a box with a separate dark keyhole 1`] = `
+{
+  "keep": {
+    "pixels": 2240,
+    "sha256": "ed8a4c3de08761b0fd6ce999e45a9037b595404ca0138bfd49ce1db216ed117e",
+  },
+  "preview": {
+    "pixels": 560,
+    "sha256": "284e9efd70fbf7c91c111d8ff20a0ae9c66850514613798e19685533dd03816f",
+  },
+  "scene": "5ad370d00e88bdbedec60a926fe3430c7d1e2a56ba2640ee44f04108595da61b",
+  "status": "resolved",
+}
+`;
+
+exports[`retains an ordinary unscoped hit for bottom price tag without peers 1`] = `
+{
+  "keep": {
+    "pixels": 2240,
+    "sha256": "ed8a4c3de08761b0fd6ce999e45a9037b595404ca0138bfd49ce1db216ed117e",
+  },
+  "preview": {
+    "pixels": 560,
+    "sha256": "284e9efd70fbf7c91c111d8ff20a0ae9c66850514613798e19685533dd03816f",
+  },
+  "scene": "e99bb7252a0e41485b7d3b586f7b30aa2d9282d3e637d72b07cb6d6de16093e3",
+  "status": "resolved",
+}
+`;
+
+exports[`retains an ordinary unscoped hit for small blemish without peers 1`] = `
+{
+  "keep": {
+    "pixels": 2240,
+    "sha256": "ed8a4c3de08761b0fd6ce999e45a9037b595404ca0138bfd49ce1db216ed117e",
+  },
+  "preview": {
+    "pixels": 560,
+    "sha256": "284e9efd70fbf7c91c111d8ff20a0ae9c66850514613798e19685533dd03816f",
+  },
+  "scene": "d9c52e7dc99b900f47c2bdbe901e68cf00ef5c01cc7eff7360f495da50c6a680",
+  "status": "resolved",
+}
+`;
+
+exports[`retains an ordinary unscoped hit for top watermark without peers 1`] = `
+{
+  "keep": {
+    "pixels": 2240,
+    "sha256": "ed8a4c3de08761b0fd6ce999e45a9037b595404ca0138bfd49ce1db216ed117e",
+  },
+  "preview": {
+    "pixels": 560,
+    "sha256": "284e9efd70fbf7c91c111d8ff20a0ae9c66850514613798e19685533dd03816f",
+  },
+  "scene": "cd9703af8105c63a935f10d4ad1df675822416bfa0546f3443053106d6de4f34",
+  "status": "resolved",
+}
+`;
+
+exports[`retains faint bottom watermark at a two-tone seam 1`] = `
+{
+  "keep": {
+    "pixels": 1000,
+    "sha256": "7440809d7309246bf83ee6b5eaedb06f0f3c33059c324779a0d4de739a60caa6",
+  },
+  "preview": {
+    "pixels": 250,
+    "sha256": "5e0e41394809c43de8b8ba5a34248b42a5906c513e6a0aac392e800b5e5b6180",
+  },
+  "scene": "d4a8f1c444d56bb3abeb01502d3851443445a73b5776e4442f211a55a10056f7",
+  "status": "resolved",
+}
+`;
+
+exports[`retains faint watermark at a two-tone seam 1`] = `
+{
+  "keep": {
+    "pixels": 1000,
+    "sha256": "7440809d7309246bf83ee6b5eaedb06f0f3c33059c324779a0d4de739a60caa6",
+  },
+  "preview": {
+    "pixels": 250,
+    "sha256": "5e0e41394809c43de8b8ba5a34248b42a5906c513e6a0aac392e800b5e5b6180",
+  },
+  "scene": "bb8b494964a28a68f75e5402a82a56f2dbf3faf2092fdcbae81dbc6b6c377125",
+  "status": "resolved",
+}
+`;
+
+exports[`retains only the ordinary collar where promotional ink touches adjacent branding 1`] = `
+{
+  "keep": {
+    "pixels": 3672,
+    "sha256": "8ac71a9dd666278f1011b115366e3c095bcf211fb232df29951b4b06c638e742",
+  },
+  "preview": {
+    "pixels": 918,
+    "sha256": "0e040cb6d89528fdc31ddaed40606ea0e68cb6895a6143c3e9843bf787cd8374",
+  },
+  "scene": "2eaa7a4ab30a255ec48f2060ad7a461823896aae7b1474065e600474de40f732",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the first ordinary box response beside a higher-contrast keyhole 1`] = `
+{
+  "keep": {
+    "pixels": 1000,
+    "sha256": "37356c174cc6c48e2906920f5eb1ddc852d95a714d7c4e65f011ad3fee07a480",
+  },
+  "preview": {
+    "pixels": 250,
+    "sha256": "f39924304a7f904e939bd98d4053d42269501b88819396453ad98e63e0da5e4a",
+  },
+  "scene": "e29b8cbc5e2954d1954d9b49dfd862403991f5a57f8825975d668342f8d244c3",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for barcode 1`] = `
+{
+  "keep": {
+    "pixels": 1536,
+    "sha256": "e6eba18f1cc2c914d586d4f925f2c12c5e0ae59e025b1d1aedec12dc1f079751",
+  },
+  "preview": {
+    "pixels": 384,
+    "sha256": "8fe979885196e5e4db4601f4e746a0971628a21867cbdb098fa532d2ea73ab12",
+  },
+  "scene": "14c046c5b863de466f8b0ccf73bcf12831b1a5049df0845a28a8fecde794ee39",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for descriptive query red corner sticker 1`] = `
+{
+  "keep": {
+    "pixels": 6360,
+    "sha256": "b43ebcff2c91e061f940a0faa1588def365e905e79dc7afe43d1a8bfe919acfa",
+  },
+  "preview": {
+    "pixels": 1590,
+    "sha256": "42f5e2766398896b2dde9bf68a7924e07d809ee7de98157e0ad110a4cd7f9c0c",
+  },
+  "scene": "8010a7e7c9346e69ee8444f106f94bc87f19afba0fc77e96b6be32ed6ac9ebce",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for descriptive query red diagonal watermark 1`] = `
+{
+  "keep": {
+    "pixels": 6360,
+    "sha256": "b43ebcff2c91e061f940a0faa1588def365e905e79dc7afe43d1a8bfe919acfa",
+  },
+  "preview": {
+    "pixels": 1590,
+    "sha256": "42f5e2766398896b2dde9bf68a7924e07d809ee7de98157e0ad110a4cd7f9c0c",
+  },
+  "scene": "1973591b0584fe962d1a2cc332789c1aad3c8d4881dc0b9ca214e5e07e6ece95",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for descriptive query red promo 1`] = `
+{
+  "keep": {
+    "pixels": 6360,
+    "sha256": "b43ebcff2c91e061f940a0faa1588def365e905e79dc7afe43d1a8bfe919acfa",
+  },
+  "preview": {
+    "pixels": 1590,
+    "sha256": "42f5e2766398896b2dde9bf68a7924e07d809ee7de98157e0ad110a4cd7f9c0c",
+  },
+  "scene": "d1fbfa420194c97f43972cf7456bdd8dc3d573ea910aadf4b0e258ab30527150",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for descriptive query red promotional watermark 1`] = `
+{
+  "keep": {
+    "pixels": 6360,
+    "sha256": "b43ebcff2c91e061f940a0faa1588def365e905e79dc7afe43d1a8bfe919acfa",
+  },
+  "preview": {
+    "pixels": 1590,
+    "sha256": "42f5e2766398896b2dde9bf68a7924e07d809ee7de98157e0ad110a4cd7f9c0c",
+  },
+  "scene": "123ad1fb3f7d43d2a0efedca7791df1a78b8d5e4d6bb342510eddf6197ce50f0",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for descriptive query red round badge 1`] = `
+{
+  "keep": {
+    "pixels": 6360,
+    "sha256": "b43ebcff2c91e061f940a0faa1588def365e905e79dc7afe43d1a8bfe919acfa",
+  },
+  "preview": {
+    "pixels": 1590,
+    "sha256": "42f5e2766398896b2dde9bf68a7924e07d809ee7de98157e0ad110a4cd7f9c0c",
+  },
+  "scene": "3703fea927b4203e094d1bbbbdf48c6fcaa1d02b3f9ba17d1b1cf71ceb50ebb0",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for descriptive query red seal 1`] = `
+{
+  "keep": {
+    "pixels": 6360,
+    "sha256": "b43ebcff2c91e061f940a0faa1588def365e905e79dc7afe43d1a8bfe919acfa",
+  },
+  "preview": {
+    "pixels": 1590,
+    "sha256": "42f5e2766398896b2dde9bf68a7924e07d809ee7de98157e0ad110a4cd7f9c0c",
+  },
+  "scene": "2d8afcb7aa438efc3d5d27646ce29ef560a2514301cc557978f17be9bfc8da51",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for dust spot 1`] = `
+{
+  "keep": {
+    "pixels": 1536,
+    "sha256": "e6eba18f1cc2c914d586d4f925f2c12c5e0ae59e025b1d1aedec12dc1f079751",
+  },
+  "preview": {
+    "pixels": 384,
+    "sha256": "8fe979885196e5e4db4601f4e746a0971628a21867cbdb098fa532d2ea73ab12",
+  },
+  "scene": "f70d51e78866e8bdb59c40eeffd269c2b0c8f60403fddd65c4ade3251c573179",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary foreground fallback for scratch 1`] = `
+{
+  "keep": {
+    "pixels": 1536,
+    "sha256": "e6eba18f1cc2c914d586d4f925f2c12c5e0ae59e025b1d1aedec12dc1f079751",
+  },
+  "preview": {
+    "pixels": 384,
+    "sha256": "8fe979885196e5e4db4601f4e746a0971628a21867cbdb098fa532d2ea73ab12",
+  },
+  "scene": "31e9155bea2da75e8aac820a5df5fd5d40249f7fa22f4f396ebcbf5919592b15",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary mask when it fills the tight box 1`] = `
+{
+  "keep": {
+    "pixels": 3200,
+    "sha256": "1c1fa34689c3d90aeb6a7002d622eededc6ddf2c45aa13bd6556f883f4474885",
+  },
+  "preview": {
+    "pixels": 800,
+    "sha256": "5dc45c7e4731bfa65f922c4dd1e6fe4fd749db8b96b35eea2e2056c39fd282b2",
+  },
+  "scene": "b75aa9686de2414aa75253dc594983aba0ec7cd750f2da9ad0e981804109da87",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the ordinary text footprint above a dark nameplate 1`] = `
+{
+  "keep": {
+    "pixels": 5120,
+    "sha256": "23f87bc803446c0156d499ca6681998bc055cf9631e2ec2be16580e1455c5ca7",
+  },
+  "preview": {
+    "pixels": 1280,
+    "sha256": "114fe5530730eacd2381c5fa050090d4efae7502eb6e23a9d8ea43e672e91012",
+  },
+  "scene": "819e152e44ac3ab5ce217d6e991275f8844d43ed976ce387a3422a0806e4f442",
+  "status": "resolved",
+}
+`;
+
+exports[`retains the unscoped red-sticker edit offline 1`] = `
+{
+  "keep": {
+    "pixels": 3744,
+    "sha256": "78f43e883b2e6c7eefb63cdbae6ede9e5062874d602423ddc935bac961505d6b",
+  },
+  "preview": {
+    "pixels": 936,
+    "sha256": "97ade7d488b9c9165b73e988005f24ca66c7928b044fe8cd816c3e4921ccafc9",
+  },
+  "scene": "2176bbd75c85c31c1c4f745a3a19eefc437680641854af6920a75b888c1c538b",
+  "status": "resolved",
+}
+`;

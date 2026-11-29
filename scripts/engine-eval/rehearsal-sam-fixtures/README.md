@@ -4,7 +4,8 @@ These compressed worker responses come from the 52 planted development cases.
 The first capture used main's grounding at `934f3be4473f10a2ca8ff84e7a6a60bb97a8bb29`.
 The captures on `f4f655971ff9624cf82421ed46b5f004b0ebe0a8` and
 `9074afb2c23ee65bfe9bef5634f33487ea3629ba` added responses for the prompts those
-revisions issue. All use the fixed local SAM 3.1 Multiplex worker on Apple MPS.
+revisions issue. The capture on `11f847560` adds the visual-noun, scoped-crop and
+sub-box requests used by mark grounding. All use the fixed local SAM 3.1 Multiplex worker on Apple MPS.
 The fixtures contain masks and response metadata. Source photos are prepared
 separately from the development photo root.
 
@@ -51,8 +52,10 @@ grounding needs extra prompts. A capture adds only missing requests.
 
 `sam-metrics.json` lists the worker adapter's candidates for each query.
 `sam-summary.txt` pools pixel counts per group, using the union of the
-returned candidates. A route that uses classical grounding gets a separate SAM
-box probe for measurement and keeps its original grounding at replay. Ink and
+returned candidates. Use each `find` case's `selectedSam` field to compare the
+mask actually admitted by grounding, since the returned candidates can include
+unrelated detections. A route that uses classical grounding gets a separate
+SAM box probe for measurement and keeps its original grounding at replay. Ink and
 companion support come from the planted alpha before JPEG re-encoding, with
 alpha greater than 4. Companion support excludes ink. The union and eroded masks
 use alpha at least 128. The erosion column evaluates the old operation on all

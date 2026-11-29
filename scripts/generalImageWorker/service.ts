@@ -1666,14 +1666,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             : await tools.segmentBox?.(parsed.box, parsed.label, controller.signal) ?? null;
           result = Object.freeze({
             kind: 'masks' as const,
+            ...(rawMasks === null ? { unavailable: true as const } : {}),
+            ...(rawMasks?.length === 0 ? { confirmedEmpty: true as const } : {}),
             masks: Object.freeze(
-              (rawMasks ?? []).map(mask => Object.freeze({
-                alpha8Base64: bytesToBase64(mask.alpha),
-                width: mask.width,
-                height: mask.height,
-                score: mask.score,
-                scoreKind: mask.scoreKind,
-                ...(mask.label ? { label: mask.label } : {}),
+              (rawMasks ?? []).map(({ alpha, ...metadata }) => Object.freeze({
+                ...metadata,
+                alpha8Base64: bytesToBase64(alpha),
               })),
             ),
           });
