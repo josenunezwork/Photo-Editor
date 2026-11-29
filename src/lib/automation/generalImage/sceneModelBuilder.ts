@@ -1437,14 +1437,33 @@ class SceneModelImpl implements SceneModel {
     attributes: ReturnType<typeof parseGroundingAttributes>,
     count: 'one' | 'all',
     allowOriginal = true,
-  ): Promise<SceneRawSegmentMask | null> {
+  ): Promise<{ mask: SceneRawSegmentMask; widened: boolean } | null> {
     if (!this.tools.segmentBox) return null;
     const boxMasks = await this.tools.segmentBox(near, noun, signal).catch(() => null);
     signal.throwIfAborted();
+    const isMark = isMarkOrOverlayNoun(noun);
+    const original: SceneRawSegmentMask[] = [];
+    if (allowOriginal) {
+      for (const raw of boxMasks ?? []) {
+        if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamObjectScore
+          || (isMark && this.hasProtectedMarkLabel(raw, noun))) continue;
+        const base = this.onWorkingGrid(raw);
+        const alpha = withinMask ? limitWriteAlpha(base, withinMask) : base;
+        if (this.countMaskPixels(alpha) < 4 || (isMark && this.overlapsProtectedMarkDetail(alpha, noun))) continue;
+        original.push({ ...raw, ...this.workingSize, alpha });
+      }
+    }
+    const first = original[0];
+    // A single ordinary seed result also covers faint marks and a seed drawn as tightly as the mark.
+    if (first && (original.length === 1 || !isMark)) return { mask: first, widened: false };
     const box = normalizedBoxToPixelBox(near, this.workingSize);
-    if (isMarkOrOverlayNoun(noun) && (this.isTightMarkScope(box) || isOverlayNoun(noun))) {
+    if (isMark && (this.isTightMarkScope(box) || isOverlayNoun(noun))) {
       const evidence = extractSurroundContrastMarkMask(this.source, box)?.core;
       if (evidence) {
+        // Competing ordinary masks need scope and contrast evidence before a lower score can take precedence.
+        const supported = original.find(raw =>
+          this.boxOverlapFraction(raw.alpha, box) >= 0.7 && overlapsMarkEvidence(raw.alpha, evidence));
+        if (supported) return { mask: supported, widened: false };
         const candidates = (boxMasks ?? []).flatMap(raw => {
           const mask = this.admitScopedMark(
             raw, noun, box, withinMask, evidence, SCENE_MODEL_LIMITS.minSamMarkBoxScore, attributes.colour, false,
@@ -1452,18 +1471,10 @@ class SceneModelImpl implements SceneModel {
           return mask && this.countMaskPixels(mask.alpha) < 0.95 * box.width * box.height ? [mask] : [];
         }).sort((a, b) => b.score - a.score);
         const matching = this.matchingMarkMasks(candidates, attributes, count);
-        if (matching.length && !(attributes.count && attributes.count > 1)) return matching[0]!;
+        if (matching.length && !(attributes.count && attributes.count > 1)) return { mask: matching[0]!, widened: true };
       }
     }
-    // The original box seed still works for faint marks, seams and a seed drawn as tightly as the mark.
-    if (!allowOriginal) return null;
-    const best = boxMasks?.find(raw => !raw.unreliable && !raw.cleanupGuarded && raw.score >= SCENE_MODEL_LIMITS.minSamObjectScore
-      && (!isMarkOrOverlayNoun(noun) || !this.hasProtectedMarkLabel(raw, noun)));
-    if (!best) return null;
-    const base = this.onWorkingGrid(best);
-    const alpha = withinMask ? limitWriteAlpha(base, withinMask) : base;
-    if (this.countMaskPixels(alpha) < 4) return null;
-    return { ...best, ...this.workingSize, alpha };
+    return first ? { mask: first, widened: false } : null;
   }
 
   private async resolveSparseMarkBox(
@@ -1495,7 +1506,7 @@ class SceneModelImpl implements SceneModel {
       const bottom = Math.min(near.y + near.height, bounds.y + bounds.height + 4);
       const seed = pixelBoxToNormalizedBox({ x: left, y: top, width: right - left, height: bottom - top }, this.workingSize);
       const mask = await this.resolveSamBoxMask(seed, noun, withinMask, signal, attributes, 'all', false);
-      if (mask) masks.push(mask);
+      if (mask) masks.push(mask.mask);
     }
     // A partly recovered mark can lose more ink than the classical fallback.
     if (masks.length < 3) return null;
@@ -1758,7 +1769,7 @@ class SceneModelImpl implements SceneModel {
         const isMark = isMarkOrOverlayNoun(query.noun);
         const markAttributes = isMark ? parseGroundingAttributes({ noun: query.noun, ...context, includeMarkNouns: true }) : attributes;
         const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
-        const stroke = isMark ? this.findMarkStroke(query.noun, nearBox, withinMask) : null;
+        const stroke = this.findMarkStroke(query.noun, nearBox, withinMask);
         if (hasGroundingAttributes(attributes) && attributes.noun) {
           const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope);
           if (evidence) return evidence;
@@ -1919,18 +1930,19 @@ class SceneModelImpl implements SceneModel {
     stroke?: ReturnType<SceneModelImpl['findMarkStroke']>,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
-    const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => {
+    const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0], widened = false) => {
       const scope = options.writeScope ?? writeScope;
       if (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(options.alpha, query.noun)) return null;
-      if (options.name === id && !options.alreadyGrown && options.markCore && nearBox
+      if (widened && options.name === id && !options.alreadyGrown && options.markCore
         && options.provenance === 'tier1-sam' && isOverlayNoun(query.noun) && stroke) {
         const { width, height } = this.workingSize;
         const permission = scope?.('working', { x: 0, y: 0, width, height });
         // Only source strokes joined to the SAM core add to a detector footprint.
-        const joined = joinDetectedStrokes(options.markCore, stroke.core, width, height);
-        const footprint = joined.some((value, i) => value > options.markCore![i]!)
+        const detected = options.markCore;
+        const joined = joinDetectedStrokes(detected, stroke.core, width, height);
+        const footprint = joined.some((value, i) => value > detected[i]!)
           ? overlayStrokeFootprint(this.source.data, width, height, null, joined, permission) : null;
-        const grown = footprint && this.protectOverlayFootprint(footprint, nearBox);
+        const grown = footprint && this.protectOverlayFootprint(footprint, nearBox ?? undefined);
         if (grown && !this.overlapsProtectedMarkDetail(grown.alpha, query.noun)) return this.makePartFromWorkingAlpha({
           ...options, writeScope: scope, alpha: grown.alpha, markCore: grown.core, alreadyGrown: true,
         });
@@ -2005,191 +2017,198 @@ class SceneModelImpl implements SceneModel {
       }
     }
 
-    // 1. Prefer SAM text segmentation when a paired segmenter is attached.
-    if (this.tools.segmentText) {
-      const enhanced = isMarkOrOverlayNoun(query.noun)
-        ? await this.findMarkText(query.noun, nearBox ?? undefined, withinMask, textMasks, activeSignal, markAttributes, query.count,
-          false, stroke?.core)
-        : [];
-      const rawMasks = enhanced.length ? enhanced : await textMasks(query.noun);
+    const resolveTextMasks = async (rawMasks: readonly SceneRawSegmentMask[], widened: boolean): Promise<PartGroundingResult | null> => {
       activeSignal.throwIfAborted();
-      if (rawMasks && rawMasks.length > 0) {
-        const scored: {
-          readonly alpha: Uint8Array;
-          readonly raw: (typeof rawMasks)[number];
-          readonly score: number;
-          readonly nearOverlap: number;
-          readonly nearIoU: number;
-        }[] = [];
-        for (const raw of rawMasks) {
-          if (raw.unreliable || raw.cleanupGuarded || (!enhanced.length && raw.score < SCENE_MODEL_LIMITS.minSamObjectScore)) continue;
-          if (isMarkOrOverlayNoun(query.noun) && this.hasProtectedMarkLabel(raw, query.noun)) continue;
-          const base = raw.width === this.workingSize.width && raw.height === this.workingSize.height
-            ? raw.alpha.slice()
-            : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
-          let pixels = 0;
-          if (withinMask) {
-            for (let i = 0; i < base.length; i++) {
-              const v = Math.min(base[i]!, withinMask[i]!);
-              base[i] = v;
-              if (v >= 128) pixels++;
-            }
-          } else {
-            for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
+      const scored: {
+        readonly alpha: Uint8Array;
+        readonly raw: (typeof rawMasks)[number];
+        readonly score: number;
+        readonly nearOverlap: number;
+        readonly nearIoU: number;
+      }[] = [];
+      for (const raw of rawMasks) {
+        if (raw.unreliable || raw.cleanupGuarded || (!widened && raw.score < SCENE_MODEL_LIMITS.minSamObjectScore)) continue;
+        if (isMarkOrOverlayNoun(query.noun) && this.hasProtectedMarkLabel(raw, query.noun)) continue;
+        const base = raw.width === this.workingSize.width && raw.height === this.workingSize.height
+          ? raw.alpha.slice()
+          : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+        let pixels = 0;
+        if (withinMask) {
+          for (let i = 0; i < base.length; i++) {
+            const v = Math.min(base[i]!, withinMask[i]!);
+            base[i] = v;
+            if (v >= 128) pixels++;
           }
-          if (pixels < 4 || (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(base, query.noun))) continue;
-          const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
-          const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
-          if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
-          scored.push({ alpha: base, raw, score: raw.score, nearOverlap, nearIoU });
+        } else {
+          for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
         }
-        if (scored.length > 0) {
-          scored.sort((a, b) =>
-            (nearBox ? ((b.nearIoU + b.nearOverlap) - (a.nearIoU + a.nearOverlap)) : 0)
-            || (b.score - a.score));
+        if (pixels < 4 || (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(base, query.noun))) continue;
+        const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
+        const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
+        if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
+        scored.push({ alpha: base, raw, score: raw.score, nearOverlap, nearIoU });
+      }
+      if (scored.length > 0) {
+        scored.sort((a, b) =>
+          (nearBox ? ((b.nearIoU + b.nearOverlap) - (a.nearIoU + a.nearOverlap)) : 0)
+          || (b.score - a.score));
 
-          // When a `near` seed box is given for `count === 'one'` and the text mask is either ambiguous
-          // or much larger than the box (e.g. whole locker bank when pointing to one door), ask the
-          // segmenter with the box first before falling back to a Point call.
-          if (query.count === 'one' && query.near && nearBox) {
-            const top = scored[0]!;
-            const second = scored[1];
-            const topSpillsBeyondNear = top.nearIoU < 0.35 && top.nearOverlap < 0.55;
-            const multiAmbiguous = second !== undefined
-              && !(top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25)
-              && !(top.score > second.score + 0.08);
-            if ((multiAmbiguous || topSpillsBeyondNear) && this.tools.segmentBox) {
-              const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, markAttributes, query.count);
-              if (boxResolved) {
-                const matchedByBox = scored
-                  .map(entry => ({ entry, iou: this.maskPairIoU(entry.alpha, boxResolved.alpha) }))
-                  .sort((a, b) => b.iou - a.iou);
-                const bestTextMatch = matchedByBox[0];
-                const secondTextMatch = matchedByBox[1];
-                const useTextCandidate = bestTextMatch !== undefined
-                  && bestTextMatch.iou >= 0.45
-                  && (!secondTextMatch || bestTextMatch.iou >= secondTextMatch.iou + 0.15);
-                const chosenAlpha = useTextCandidate ? bestTextMatch.entry.alpha : boxResolved.alpha;
-                const chosenScore = useTextCandidate ? bestTextMatch.entry.score : boxResolved.score;
-                const chosenScoreKind = useTextCandidate ? bestTextMatch.entry.raw.scoreKind : boxResolved.scoreKind;
-                if (useTextCandidate || this.boxOverlapFraction(boxResolved.alpha, nearBox) >= 0.2) {
-                  const part = makePart({
-                    name: id,
-                    kind: withinPart ? 'product-subpart' : 'custom',
-                    label: query.noun,
-                    tier: 1,
-                    alpha: chosenAlpha,
-                    confidence: chosenScore,
-                    scoreKind: chosenScoreKind,
-                    markCore: !(useTextCandidate ? bestTextMatch.entry.raw.alreadyGrown : boxResolved.alreadyGrown)
-                      ? chosenAlpha : undefined,
-                    provenance: 'tier1-sam',
-                    ...(withinPart ? { parentName: withinPart.name } : {}),
-                  });
-                  if (part) return bind([part]);
-                }
-              }
-            }
-          }
-
-          if (query.count === 'one' && scored.length > 1) {
-            const top = scored[0]!;
-            const second = scored[1]!;
-            const disambiguatedByNear = nearBox !== null
-              && (top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25);
-            const disambiguatedByScore = top.score > second.score + 0.08;
-            if (!disambiguatedByNear && !disambiguatedByScore) {
-              const candParts: ScenePart[] = [];
-              for (let i = 0; i < Math.min(scored.length, 4); i++) {
-                const entry = scored[i]!;
-                const cand = makePart({
-                  name: `${id}:cand:${i}`,
-                  kind: 'product-subpart',
-                  label: entry.raw.label ?? `${query.noun} (${i + 1})`,
+        // When a `near` seed box is given for `count === 'one'` and the text mask is either ambiguous
+        // or much larger than the box (e.g. whole locker bank when pointing to one door), ask the
+        // segmenter with the box first before falling back to a Point call.
+        if (query.count === 'one' && query.near && nearBox) {
+          const top = scored[0]!;
+          const second = scored[1];
+          const topSpillsBeyondNear = top.nearIoU < 0.35 && top.nearOverlap < 0.55;
+          const multiAmbiguous = second !== undefined
+            && !(top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25)
+            && !(top.score > second.score + 0.08);
+          if ((multiAmbiguous || topSpillsBeyondNear) && this.tools.segmentBox) {
+            const box = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, markAttributes, query.count);
+            if (box) {
+              const boxResolved = box.mask;
+              const matchedByBox = scored
+                .map(entry => ({ entry, iou: this.maskPairIoU(entry.alpha, boxResolved.alpha) }))
+                .sort((a, b) => b.iou - a.iou);
+              const bestTextMatch = matchedByBox[0];
+              const secondTextMatch = matchedByBox[1];
+              const useTextCandidate = bestTextMatch !== undefined
+                && bestTextMatch.iou >= 0.45
+                && (!secondTextMatch || bestTextMatch.iou >= secondTextMatch.iou + 0.15);
+              const chosenAlpha = useTextCandidate ? bestTextMatch.entry.alpha : boxResolved.alpha;
+              const chosenScore = useTextCandidate ? bestTextMatch.entry.score : boxResolved.score;
+              const chosenScoreKind = useTextCandidate ? bestTextMatch.entry.raw.scoreKind : boxResolved.scoreKind;
+              if (useTextCandidate || this.boxOverlapFraction(boxResolved.alpha, nearBox) >= 0.2) {
+                const part = makePart({
+                  name: id,
+                  kind: withinPart ? 'product-subpart' : 'custom',
+                  label: query.noun,
                   tier: 1,
-                  alpha: entry.alpha,
-                  confidence: entry.score,
-                  scoreKind: entry.raw.scoreKind,
-                  markCore: !entry.raw.alreadyGrown ? entry.alpha : undefined,
+                  alpha: chosenAlpha,
+                  confidence: chosenScore,
+                  scoreKind: chosenScoreKind,
+                  markCore: !(useTextCandidate ? bestTextMatch.entry.raw.alreadyGrown : boxResolved.alreadyGrown)
+                    ? chosenAlpha : undefined,
                   provenance: 'tier1-sam',
                   ...(withinPart ? { parentName: withinPart.name } : {}),
-                });
-                if (cand) candParts.push(this.registerPart(cand));
-              }
-              if (candParts.length > 1) {
-                return Object.freeze({
-                  status: 'ambiguous',
-                  candidates: Object.freeze(candParts),
-                  reason: `Multiple "${query.noun}" candidates matched with similar confidence.`,
-                });
+                }, useTextCandidate ? widened : box.widened);
+                if (part) return bind([part]);
               }
             }
           }
+        }
 
-          const selected = query.count === 'one' ? scored.slice(0, 1) : scored.slice(0, 8);
-          const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
-          for (const entry of selected) {
-            for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
-          }
-          const registered: ScenePart[] = [];
-          const primary = makePart({
-            name: id,
-            kind: withinPart ? 'product-subpart' : 'custom',
-            label: query.noun,
-            tier: 1,
-            alpha: union,
-            confidence: Math.min(...selected.map(s => s.score)),
-            scoreKind: selected[0]!.raw.scoreKind,
-            provenance: 'tier1-sam',
-            markCore: this.mergeMarkCores(
-              selected.map(entry => ({ markCore: entry.raw.alreadyGrown ? undefined : entry.alpha })), union,
-            ),
-            ...(withinPart ? { parentName: withinPart.name } : {}),
-          });
-          if (primary) registered.push(primary);
-          if (query.count === 'all' && selected.length > 1) {
-            for (let i = 0; i < selected.length; i++) {
-              const entry = selected[i]!;
-              const inst = makePart({
-                name: `${id}:${i}`,
-                kind: withinPart ? 'product-subpart' : 'custom',
-                label: `${query.noun} ${i + 1}`,
+        if (query.count === 'one' && scored.length > 1) {
+          const top = scored[0]!;
+          const second = scored[1]!;
+          const disambiguatedByNear = nearBox !== null
+            && (top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25);
+          const disambiguatedByScore = top.score > second.score + 0.08;
+          if (!disambiguatedByNear && !disambiguatedByScore) {
+            const candParts: ScenePart[] = [];
+            for (let i = 0; i < Math.min(scored.length, 4); i++) {
+              const entry = scored[i]!;
+              const cand = makePart({
+                name: `${id}:cand:${i}`,
+                kind: 'product-subpart',
+                label: entry.raw.label ?? `${query.noun} (${i + 1})`,
                 tier: 1,
                 alpha: entry.alpha,
                 confidence: entry.score,
                 scoreKind: entry.raw.scoreKind,
-                provenance: 'tier1-sam',
                 markCore: !entry.raw.alreadyGrown ? entry.alpha : undefined,
-                parentName: id,
+                provenance: 'tier1-sam',
+                ...(withinPart ? { parentName: withinPart.name } : {}),
               });
-              if (inst) registered.push(inst);
+              if (cand) candParts.push(this.registerPart(cand));
             }
-          }
-          if (registered.length > 0) {
-            const outcome = bind(registered);
-            if (outcome.status !== 'resolved') return outcome;
-            // Index additional evidence without changing the ordinary eight-mask union.
-            if (query.count === 'all' && registered.length > 2) {
-              const instances = registered.slice(1);
-              for (const [index, entry] of scored.slice(selected.length).entries()) {
-                const part = makePart({
-                  ...instances[0]!, name: `${id}:evidence:${index}`, alpha: entry.alpha,
-                  markCore: undefined,
-                  confidence: entry.score, scoreKind: entry.raw.scoreKind, alreadyGrown: true,
-                });
-                if (part) instances.push(part);
-              }
-              this.indexGroundingParts(id, instances);
+            if (candParts.length > 1) {
+              return Object.freeze({
+                status: 'ambiguous',
+                candidates: Object.freeze(candParts),
+                reason: `Multiple "${query.noun}" candidates matched with similar confidence.`,
+              });
             }
-            return outcome;
           }
         }
+
+        const selected = query.count === 'one' ? scored.slice(0, 1) : scored.slice(0, 8);
+        const union = new Uint8Array(this.workingSize.width * this.workingSize.height);
+        for (const entry of selected) {
+          for (let i = 0; i < union.length; i++) if (entry.alpha[i]! > union[i]!) union[i] = entry.alpha[i]!;
+        }
+        const registered: ScenePart[] = [];
+        const primary = makePart({
+          name: id,
+          kind: withinPart ? 'product-subpart' : 'custom',
+          label: query.noun,
+          tier: 1,
+          alpha: union,
+          confidence: Math.min(...selected.map(s => s.score)),
+          scoreKind: selected[0]!.raw.scoreKind,
+          provenance: 'tier1-sam',
+          markCore: this.mergeMarkCores(
+            selected.map(entry => ({ markCore: entry.raw.alreadyGrown ? undefined : entry.alpha })), union,
+          ),
+          ...(withinPart ? { parentName: withinPart.name } : {}),
+        }, widened);
+        if (primary) registered.push(primary);
+        if (query.count === 'all' && selected.length > 1) {
+          for (let i = 0; i < selected.length; i++) {
+            const entry = selected[i]!;
+            const inst = makePart({
+              name: `${id}:${i}`,
+              kind: withinPart ? 'product-subpart' : 'custom',
+              label: `${query.noun} ${i + 1}`,
+              tier: 1,
+              alpha: entry.alpha,
+              confidence: entry.score,
+              scoreKind: entry.raw.scoreKind,
+              provenance: 'tier1-sam',
+              markCore: !entry.raw.alreadyGrown ? entry.alpha : undefined,
+              parentName: id,
+            });
+            if (inst) registered.push(inst);
+          }
+        }
+        if (registered.length > 0) {
+          const outcome = bind(registered);
+          if (outcome.status !== 'resolved') return outcome;
+          // Index additional evidence without changing the ordinary eight-mask union.
+          if (query.count === 'all' && registered.length > 2) {
+            const instances = registered.slice(1);
+            for (const [index, entry] of scored.slice(selected.length).entries()) {
+              const part = makePart({
+                ...instances[0]!, name: `${id}:evidence:${index}`, alpha: entry.alpha,
+                markCore: undefined,
+                confidence: entry.score, scoreKind: entry.raw.scoreKind, alreadyGrown: true,
+              });
+              if (part) instances.push(part);
+            }
+            this.indexGroundingParts(id, instances);
+          }
+          return outcome;
+        }
+      }
+      return null;
+    };
+
+    // Try the exact noun at ordinary confidence before adding alternate prompts.
+    if (this.tools.segmentText) {
+      const original = await resolveTextMasks(await textMasks(query.noun) ?? [], false);
+      if (original) return original;
+      if (isMarkOrOverlayNoun(query.noun)) {
+        const enhanced = await this.findMarkText(query.noun, nearBox ?? undefined, withinMask, textMasks,
+          activeSignal, markAttributes, query.count, false, stroke?.core);
+        const addition = await resolveTextMasks(enhanced, true);
+        if (addition) return addition;
       }
     }
 
     // A tight crop adds a detector candidate only after the full-frame prompts and box have missed.
     if (query.near && nearBox) {
-      let found = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, markAttributes, query.count);
+      const box = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, markAttributes, query.count);
+      let found = box?.mask ?? null;
       if (!found && isMarkOrOverlayNoun(query.noun)) {
         const fraction = nearBox.width * nearBox.height / (this.workingSize.width * this.workingSize.height);
         const cropText = this.tools.segmentTextNear;
@@ -2214,7 +2233,7 @@ class SceneModelImpl implements SceneModel {
           markCore: !found.alreadyGrown ? found.alpha : undefined,
           provenance: 'tier1-sam',
           ...(withinPart ? { parentName: withinPart.name } : {}),
-        });
+        }, box?.widened ?? true);
         if (part) return bind([part]);
       }
     }

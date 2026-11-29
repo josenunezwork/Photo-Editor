@@ -66,7 +66,7 @@ describe('mark segmentation grounding', () => {
     expect(result.parts[0]?.provenance).toBe('tier1-sam');
     expect(result.parts[0]?.markCore).toEqual(target);
     expect(result.parts[0]?.mask.resolveWorkingMask()[10 * width + 14]).toBe(0);
-    expect(segmentText.mock.calls).toEqual([['watermark', expect.any(AbortSignal)]]);
+    expect(segmentText.mock.calls).toEqual([[query.noun, expect.any(AbortSignal)], ['watermark', expect.any(AbortSignal)]]);
     expect(segmentTextNear).not.toHaveBeenCalled();
   });
 
@@ -110,7 +110,7 @@ describe('mark segmentation grounding', () => {
     expect(result.status).toBe('resolved');
     if (result.status !== 'resolved') return;
     expect(result.parts[0]?.confidence).toBe(0.58);
-    expect(calls).toEqual(['watermark', 'words', 'letters', query.noun, 'box', 'crop watermark']);
+    expect(calls).toEqual([query.noun, 'watermark', 'words', 'letters', 'box', 'crop watermark']);
   });
 
   it('keeps sub-threshold people and products out of the delivery-gate parts', async () => {

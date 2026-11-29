@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { parseGroundingAttributes } from './groundingConfirmation';
 import type { PartQuery, PixelRect } from './layerProgramTypes';
@@ -266,6 +267,108 @@ describe('mark admission', () => {
     recovered = true;
     expect((await scene.groundPartQuery('people', { kind: 'auto-people' })).status).toBe('resolved');
     expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toEqual(face.alpha);
+  });
+
+  it('uses ordinary exact-noun text before asking for a wider alias', async () => {
+    const image = fixture();
+    const noun = 'red overlay text';
+    const exact = image.region(rect(110, 120, 40, 10), [220, 25, 25, 255], 0.92);
+    const called: string[] = [];
+    const scene = image.scene({ segmentText: async prompt => {
+      called.push(prompt);
+      return prompt === noun ? [exact] : [{ ...exact, score: 0.7 }];
+    } });
+    await scene.groundPartQuery('target', find(noun, { near: image.near(rect(100, 110, 60, 40)) }));
+    expect(called).toEqual([noun]);
+    expect(scene.getPart('target')?.confidence).toBe(0.92);
+    expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(exact.alpha);
+  });
+
+  it('matches the pinned main resolver byte for byte when wider admission declines', async () => {
+    const outcomes: unknown[] = [];
+    for (const noun of ['red overlay text', 'neutral caption', 'dust spot', 'scratch', 'barcode',
+      'faint seam watermark', 'full-box watermark', 'red sticker']) {
+      const image = fixture();
+      const toolBox = rect(100, 110, 60, 40);
+      const red = noun.startsWith('red');
+      const full = noun === 'full-box watermark';
+      const faint = noun === 'faint seam watermark';
+      if (faint) image.region(rect(150, 0, 150, 300), [185, 185, 185, 255], 0);
+      const ink = image.region(full ? toolBox : rect(110, 120, 32, 15),
+        red ? [225, 25, 25, 255] : faint ? [122, 122, 122, 255] : [45, 45, 45, 255], full ? 0.95 : 0.94);
+      if (noun === 'red overlay text') image.region(rect(110, 135, 32, 4), [54, 54, 54, 255], 0);
+      const scene = image.scene(noun === 'red sticker' ? {} : {
+        segmentText: async () => [{ ...ink, score: 0.49 }],
+        ...(full || faint ? { segmentBox: async () => [ink] } : {}),
+      });
+      await scene.groundPartQuery('target', find(noun, noun === 'red sticker' ? {} : { near: image.near(toolBox) }));
+      const part = scene.getPart('target')!;
+      outcomes.push([
+        noun, part.provenance, part.confidence, part.mask.alreadyGrown ?? null,
+        createHash('sha256').update(part.mask.resolveWorkingMask()).digest('hex'),
+      ]);
+    }
+    // These bytes come from the main resolver at a429242d7 with identical raster and tool inputs.
+    expect(outcomes).toMatchInlineSnapshot(`
+      [
+        [
+          "red overlay text",
+          "tier1-mark-stroke",
+          0.9,
+          true,
+          "139dd895c9d03de0f2876bdbad7835fa8f4f44a515345b88ad19b750630a78df",
+        ],
+        [
+          "neutral caption",
+          "tier1-mark-stroke",
+          0.84,
+          null,
+          "0ceac87ce5c2266a1fdc9a2b5fc4625a764a1477695ee2da103b144b57d8ce91",
+        ],
+        [
+          "dust spot",
+          "tier1-mark-stroke",
+          0.84,
+          null,
+          "0ceac87ce5c2266a1fdc9a2b5fc4625a764a1477695ee2da103b144b57d8ce91",
+        ],
+        [
+          "scratch",
+          "tier1-mark-stroke",
+          0.84,
+          null,
+          "0ceac87ce5c2266a1fdc9a2b5fc4625a764a1477695ee2da103b144b57d8ce91",
+        ],
+        [
+          "barcode",
+          "tier1-mark-stroke",
+          0.84,
+          null,
+          "0ceac87ce5c2266a1fdc9a2b5fc4625a764a1477695ee2da103b144b57d8ce91",
+        ],
+        [
+          "faint seam watermark",
+          "tier1-sam",
+          0.94,
+          null,
+          "a29b1d66cc8eb53ca2b8be279d22ac950e71a39920bf3c76acb9ed2feb3e0ba0",
+        ],
+        [
+          "full-box watermark",
+          "tier1-sam",
+          0.95,
+          null,
+          "091c1587dddf1d2ec1597c58cb35a321e95a5830b4d81936e39376a09e80e0ee",
+        ],
+        [
+          "red sticker",
+          "tier1-mark-stroke",
+          0.9,
+          true,
+          "21c8804830a2b6a1eed41f965f34c5c0d51b38c31d8b8076314087b3d6884c06",
+        ],
+      ]
+    `);
   });
 
   it('retains the main box fallback for faint ink at a seam', async () => {
