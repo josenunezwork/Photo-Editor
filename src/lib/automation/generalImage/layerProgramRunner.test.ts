@@ -99,6 +99,14 @@ describe('measured collar publication limits', () => {
     expect(execution.raster.data).toEqual(expected);
   });
 
+  it('skips the source when the original working mask cannot be resolved', async () => {
+    const working = makePhoto(16, 16);
+    const atlas = makeTestAtlas(size, {});
+    const { execution } = await render(working, atlas, adaptResolveMatteForRunner());
+    expect(execution.raster.data).toEqual(working.data);
+    expect(execution.retainedPatches).toEqual([]);
+  });
+
   it('clips native Keep to matching pigment on the actual native photo', async () => {
     const working = makePhoto(16, 16);
     working.data.set(pigment, (7 * 16 + 8) * 4);

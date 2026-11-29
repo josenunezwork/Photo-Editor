@@ -89,7 +89,7 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
-  it.each(['fringe', 'collateral', 'outside scope', 'explicit protection'] as const)(
+  it.each(['fringe', 'collateral', 'outside scope', 'explicit protection', 'protected part'] as const)(
     'uses the target layer’s actual mark footprint for %s', async kind => {
       const size = { width: 64, height: 64 };
       const { width, height } = size;
@@ -99,11 +99,16 @@ describe('runLayerProgramFlow', () => {
       source = paintBox(source, 38, 32, 39, 33, 27, 206, 75);
       const core = makeBoxMask(width, height, 28, 28, 36, 36);
       const target = makeBoxMask(width, height, 28, 28, 37, 36);
+      const logo = makeBoxMask(width, height, 36, 32, 37, 33);
       const near = makeBoxMask(width, height, 24, 24, kind === 'outside scope' ? 36 : 42, 40);
       const atlas: PartAtlas = {
         ...makeAtlas(width, height, { badge: core }, {}),
-        getMask: (_ref, _grid, roi) => roi ? projectWriteScope(target, size, size, roi) : target,
+        getMask: (ref, _grid, roi) => {
+          const mask = 'part' in ref && ref.part === 'logo' ? logo : target;
+          return roi ? projectWriteScope(mask, size, size, roi) : mask;
+        },
         getMarkCore: (_ref, _grid, roi) => roi ? projectWriteScope(core, size, size, roi) : core,
+        listEdgeProtectedParts: () => kind === 'protected part' ? ['logo'] : [],
       };
       const layer = {
         id: 'badge-edit', kind: 'patch', source: { inpaint: 'donor' }, detail: 'none',
@@ -126,6 +131,7 @@ describe('runLayerProgramFlow', () => {
       const existingProgram = kind === 'fringe' || kind === 'explicit protection'
         ? applyHostRepairStep(beforeProtection, protectStep, doubt, 'att-1') : program;
       const attempted: string[] = [];
+      const reviewedFringe: number[] = [];
       const runPatch: RunSourceFn = (_source, crop) => {
         const data = makeSolidRaster(crop.width, crop.height, 130, 101, 90).data;
         if (!attempted.includes(MARK_COLLAR_RUNG) && kind !== 'collateral') {
@@ -141,6 +147,7 @@ describe('runLayerProgramFlow', () => {
         writePermissionMask: { alpha: near, size }, competitionConfig: { enabledKinds: { removal: false } },
         review: async ({ after }) => {
           const pixel = (32 * width + 36) * 4;
+          reviewedFringe.push(after.data[pixel]!);
           return after.data[pixel] === 130 && kind !== 'collateral'
             ? { state: 'clean', doubts: [] }
             : { state: 'look', doubts: [doubt] };
@@ -151,6 +158,10 @@ describe('runLayerProgramFlow', () => {
         if (kind !== 'explicit protection') expect(attempted).toContain('host:adjust-matte:protect-ring');
         expect(attempted).not.toContain(MARK_COLLAR_RUNG);
         expect(attempted).not.toContain('host:adjust-matte:ring-expand');
+        if (kind === 'protected part') {
+          expect(reviewedFringe.length).toBeGreaterThan(0);
+          expect([...new Set(reviewedFringe)]).toEqual([27]);
+        }
         return;
       }
       expect(outcome.status).toBe('completed');
@@ -174,13 +185,16 @@ describe('runLayerProgramFlow', () => {
       const mark = makeBoxMask(100, 100, kind === 'protected-detail' ? 20 : 21, 40, kind === 'protected-detail' ? 40 : 45, 60);
       const logo = makeBoxMask(100, 100, 40, 40, 55, 60);
       const pick = makeBoxMask(100, 100, 0, 0, 40, 100);
+      const leftFringe = makeBoxMask(100, 100, 20, 40, 21, 60);
+      const parts: Readonly<Record<string, Uint8Array>> = { mark, logo };
       const atlas: PartAtlas = {
         ...makeAtlas(100, 100, { mark, logo }, { 1: pick }),
         nativeSize,
         getMask(ref, grid, roi) {
-          const mask = 'pick' in ref ? ref.pick === 1 ? pick : null : ref.part === 'mark' ? mark : ref.part === 'logo' ? logo : null;
+          const mask = 'pick' in ref ? ref.pick === 1 ? pick : null
+            : ref.part.startsWith('l1_touchup_') ? leftFringe : parts[ref.part];
           const output = grid === 'working' ? size : nativeSize;
-          return mask && projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output });
+          return mask ? projectWriteScope(mask, size, output, roi ?? { x: 0, y: 0, ...output }) : null;
         },
         getMarkCore: (ref, _grid, roi) => 'part' in ref && ref.part === 'mark'
           ? projectWriteScope(mark, size, size, roi ?? { x: 0, y: 0, ...size }) : null,
