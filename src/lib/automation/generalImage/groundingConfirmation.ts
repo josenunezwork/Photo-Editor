@@ -106,6 +106,32 @@ export function parseGroundingAttributes(input: { noun: string; intent?: string;
 }
 
 type Attributes = ReturnType<typeof parseGroundingAttributes>;
+
+const SIMPLE_MARK_PHRASE = new RegExp(`^(?:(?:please\\s+)?(?:remove|erase|delete|find)\\s+)?(?:the\\s+)?((?:${MODIFIER}[- ]+)*)(${MARK_TARGET}|${TARGET})[.!?]?$`, 'i');
+
+/** Alternate prompts require attributes that the ordinary measure can confirm in full. */
+export function parseExtraMarkAttributes(input: { noun: string; intent?: string; goal?: string }): Attributes | null {
+  const noun = groundingNoun(input.noun, MARK_TARGET_PHRASE);
+  if (!noun || !SIMPLE_MARK_PHRASE.test(input.noun.trim())) return null;
+  let attributes: Attributes | null = null;
+  for (const text of [input.noun, input.intent, input.goal]) {
+    if (!text?.trim()) continue;
+    const phrase = SIMPLE_MARK_PHRASE.exec(text.trim());
+    if (!phrase || groundingNoun(phrase[2]!, MARK_TARGET_PHRASE) !== noun) return null;
+    if (!phrase[1]!.trim()) continue;
+    const measured = parseGroundingAttributes({ noun: text, includeMarkNouns: true });
+    if (!hasGroundingAttributes(measured) || (measured.brightness && !measured.colour)) return null;
+    const positions = [measured.horizontal, measured.vertical, measured.center, measured.item].filter(Boolean);
+    if (positions.length > 1) return null;
+    // The measure reads one value per attribute. Repeated modifiers can hide a conflicting value.
+    const expected = [measured.colour, measured.brightness, measured.count, measured.size, ...positions].filter(Boolean);
+    if (phrase[1]!.trim().split(/[-\s]+/).length !== expected.length) return null;
+    if (attributes && JSON.stringify(attributes) !== JSON.stringify(measured)) return null;
+    attributes = measured;
+  }
+  return attributes;
+}
+
 export function hasGroundingAttributes(attributes: Attributes): boolean {
   return Boolean(attributes.row || attributes.col || attributes.item || attributes.pick || attributes.colour
     || attributes.count || attributes.horizontal || attributes.vertical || attributes.size || attributes.center);
