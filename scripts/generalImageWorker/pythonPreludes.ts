@@ -60,8 +60,6 @@ const HELPER_DEPENDENCIES: Readonly<Partial<Record<GeneralImagePythonHelperName,
   [GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME]: [GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME],
 };
 const USES = new Map(GENERAL_IMAGE_PYTHON_HELPER_NAMES.map(name => [name, new RegExp(`\\b${name}\\b`)]));
-// Measured removal calls the overlay solver through its admission and selection entry point.
-USES.set(GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, /\b(?:unmix_overlay_text|recover_measured_overlay)\b/);
 /** Packed sources keyed by file so repeated preparations skip re-reading disk. */
 const shippedSources = new Map<string, string>();
 /** Cached joint prelude lines keyed by sorted-registry file list. */

@@ -1564,7 +1564,7 @@ def unmix_overlay_text(
     overlay_color="auto",
     clean_white_backdrop=True,
     report_opacity_evidence=False,
-    established_fit=False,
+    allow_boundary_recovery=False,
 ):
     """Recovers small white/light nameplates and translucent coloured text overlays on device by alpha-unmixing.
 
@@ -1642,12 +1642,12 @@ def unmix_overlay_text(
     source_luma = _uot_luma(rgb)
     shadow_fit = None
     if mode != "plates" and stroke_px >= 16:
-        shadow_fit = _uot_fit_drop_shadow(source_luma, stroke_fringe, directional=not established_fit)
+        shadow_fit = _uot_fit_drop_shadow(source_luma, stroke_fringe, directional=allow_boundary_recovery)
     shadow = shadow_fit[0] if shadow_fit is not None else None
     est = _uot_fit_overlay_across_strokes(rgb, stroke_seed, stroke_fringe) if report_opacity_evidence and shadow is None else None
     if est is None and int(stroke_seed.sum()) >= 16:
         est = _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, min(h, w), shadow)
-        if (report_opacity_evidence and not established_fit
+        if (report_opacity_evidence and allow_boundary_recovery
                 and (est is None or est["pairs"] < 32 or est["fitMae"] > 3.5
                      or est["pairedSurfaceSpan"] < 25 or not est["isTranslucent"])):
             visible_shadow = None
@@ -1706,15 +1706,14 @@ def unmix_overlay_text(
         del act_u, act_mean, proj
 
     luma_u = _uot_luma(u_neutral)
-    if established_fit:
-        # Keep the original shadow test available with the established opacity estimator.
-        has_drop_shadow = int(shadow_fit is not None) or _uot_measure_shadow_companion(
-            source_luma, luma_u, stroke_seed, stroke_fringe, min(h, w),
-        )
-    else:
+    if allow_boundary_recovery:
         # A displaced bright halo can prevent direct inversion without needing a dark-shadow lift.
         has_drop_shadow = int(shadow_fit is not None
                               or _uot_fit_drop_shadow(255 - source_luma, stroke_fringe, directional=True) is not None)
+    else:
+        has_drop_shadow = int(shadow_fit is not None) or _uot_measure_shadow_companion(
+            source_luma, luma_u, stroke_seed, stroke_fringe, min(h, w),
+        )
     del source_luma, shadow, shadow_fit
     unmix_first_allowed = 1 if (int(est["isTranslucent"]) == 1 and has_drop_shadow == 0) else 0
     det_plates, ext_bg, light_surface, plate_boxes = _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, cx0, cy0)
@@ -1781,7 +1780,7 @@ def unmix_overlay_text(
     elif source_detail is not None:
         recovered, supported, white = source_detail
         write = supported & ov_perm
-        if report_opacity_evidence and not established_fit and not has_drop_shadow:
+        if report_opacity_evidence and allow_boundary_recovery and not has_drop_shadow:
             write &= ~_uot_flat_clear_collar(src_c, stroke_fringe, write & ~white)
         _uot_clean_recovered_traces(recovered, src_c, write & ~white, det_plates)
         out_c[write] = recovered[write]
@@ -3014,19 +3013,10 @@ def refine_overlay_residue(
     }
 
 
-def _uot_strong_ink_count(pixels, mask, ink):
-    # Split channels at the midpoint of the fitted ink's range to count strong chroma
-    # in its direction. Using the same split for both results keeps the comparison fair.
-    high = ink > (ink.min() + ink.max()) / 2
-    if high.all() or not high.any():
-        return 0
-    rgb = pixels[mask, :3].astype(np.int16)
-    return int(np.count_nonzero(rgb[:, high].min(axis=-1) - rgb[:, ~high].max(axis=-1) >= 40))
-
-
-def _uot_recover_measured_candidate(source, mask, *, established_fit=False):
+def recover_refused_overlay(source, mask):
+    """Try the boundary fit and seam-safe refinement after measured removal refuses the established fit."""
     unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask,
-                                 report_opacity_evidence=True, established_fit=established_fit)
+                                 report_opacity_evidence=True, allow_boundary_recovery=True)
     fit = unmixed["measurements"]
     fit_limit = 3.5 if fit.get("boundaryFit") else 3.0
     if not (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
@@ -3034,23 +3024,5 @@ def _uot_recover_measured_candidate(source, mask, *, established_fit=False):
         return None
     ink = np.array([fit["overlayR"], fit["overlayG"], fit["overlayB"]], dtype=np.float32)
     recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
-                                       clean_white_backdrop=True, from_measured_unmix=not established_fit,
-                                       fitted_ink=ink)["pixels"]
-    return recovered, fit, ink
-
-
-def recover_measured_overlay(source, mask):
-    """Return a fitted overlay recovery and its measurements when admitted."""
-    candidate = _uot_recover_measured_candidate(source, mask)
-    residual = _uot_strong_ink_count(candidate[0], mask, candidate[2]) if candidate is not None else None
-    # A clean candidate cannot lose on residue, so skip the second reconstruction.
-    if residual != 0:
-        established = _uot_recover_measured_candidate(source, mask, established_fit=True)
-        if established is not None and (
-            candidate is None or _uot_strong_ink_count(established[0], mask, candidate[2]) < residual
-        ):
-            candidate = established
-    if candidate is None:
-        return None
-    recovered, fit, _ = candidate
+                                       clean_white_backdrop=True, from_measured_unmix=True, fitted_ink=ink)["pixels"]
     return recovered, fit

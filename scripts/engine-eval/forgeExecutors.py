@@ -15,11 +15,13 @@ WORKER_DIR = SCRIPT_DIR.parent / "generalImageWorker"
 sys.path.insert(0, str(WORKER_DIR))
 
 from recolorToTarget import recolor_to_target
-from unmixOverlayText import recover_measured_overlay, refine_overlay_residue, unmix_overlay_text
+from unmixOverlayText import recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
 import measuredMarkRemoval as mmr
 
 # Wire unmix helpers into measuredMarkRemoval globals the same way the worker sandbox does.
-mmr.recover_measured_overlay = recover_measured_overlay
+mmr.unmix_overlay_text = unmix_overlay_text
+mmr.refine_overlay_residue = refine_overlay_residue
+mmr.recover_refused_overlay = recover_refused_overlay
 
 LAMA_DOCKER_IMAGE = "gimpshop/general-image-worker:cx-lama1-v4"
 LAMA_DOCKER_HOST = f"unix://{Path.home()}/.colima/gimpshop-image-agent/docker.sock"

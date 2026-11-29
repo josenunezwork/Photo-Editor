@@ -7,7 +7,7 @@ from scipy import ndimage
 
 import measuredMarkRemoval as removal
 import unmixOverlayText as overlay_recovery
-from unmixOverlayText import _uot_fit_overlay_at_boundary, recover_measured_overlay, refine_overlay_residue
+from unmixOverlayText import _uot_fit_overlay_at_boundary, recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
 
 
 class MeasuredMarkRemovalTest(unittest.TestCase):
@@ -19,7 +19,9 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
     def run_edit(self, source, *, lama=None, vent_guard=False):
         permission = np.zeros_like(source)
         permission[self.mask, 3] = 255
-        with patch.multiple(removal, create=True, recover_measured_overlay=recover_measured_overlay,
+        with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
+                            refine_overlay_residue=refine_overlay_residue,
+                            recover_refused_overlay=recover_refused_overlay,
                             inpaint_local_region=lama,
                             _MEASURED_REMOVAL_INPAINT_QUALIFIED=lama is not None,
                             _MEASURED_REMOVAL_VENT_GUARD=vent_guard):
@@ -83,13 +85,12 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertIsNotNone(fit)
         self.assertAlmostEqual(fit["alpha"], 0.59, delta=0.06)
         self.assertLessEqual(fit["fitMae"], 3.5)
-        result = self.run_edit(marked)
-        self.assertEqual(result["measurements"]["removalMethod"], 2)
-        self.assertAlmostEqual(result["measurements"]["overlayAlpha"], 0.59, delta=0.06)
-        self.assertLessEqual(result["measurements"]["overlayFitMae"], 3.5)
-        error = np.abs(result["pixels"][ink, :3].astype(float) - self.source[ink, :3])
+        recovered, measurements = recover_refused_overlay(marked, self.mask)
+        self.assertAlmostEqual(measurements["overlayAlpha"], 0.59, delta=0.06)
+        self.assertLessEqual(measurements["fitMae"], 3.5)
+        error = np.abs(recovered[ink, :3].astype(float) - self.source[ink, :3])
         self.assertLessEqual(error.mean(), 6)
-        np.testing.assert_array_equal(result["pixels"][~ink], marked[~ink])
+        np.testing.assert_array_equal(recovered[~ink], marked[~ink])
 
     def test_opaque_green_ink_cannot_establish_transmittance(self):
         self.source[..., :3] = (191, 168, 110)
@@ -145,7 +146,9 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         permission = np.zeros_like(marked)
         permission[self.mask, 3] = 255
         with patch.object(overlay_recovery, "refine_overlay_residue", spy_refine), patch.multiple(
-                            removal, create=True, recover_measured_overlay=recover_measured_overlay, inpaint_local_region=None,
+                            removal, create=True, unmix_overlay_text=unmix_overlay_text,
+                            refine_overlay_residue=spy_refine, recover_refused_overlay=recover_refused_overlay,
+                            inpaint_local_region=None,
                             _MEASURED_REMOVAL_INPAINT_QUALIFIED=False):
             result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
         self.assertEqual(result["measurements"]["removalMethod"], 2)
@@ -154,25 +157,26 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         diff = np.abs(result["pixels"][self.mask, :3].astype(float) - self.source[self.mask, :3])
         self.assertLess(float(diff.mean()), 8.0)
 
-    def test_cleaner_established_overlay_result_is_selected_as_a_whole(self):
+    def test_established_overlay_returns_its_refined_pixels_without_trying_recovery(self):
         self.source[:, :114, :3] = 210
         self.source[:, 114:, :3] = 157
-        self.source[:, 110:117, :3] = 30
         marked = self.source.copy()
-        ink = np.array([210, 60, 45])
-        region = marked[78:105, 60:165, :3]
-        region[:] = np.rint(0.4 * region + 0.6 * ink)
-        candidate = self.source.copy()
-        candidate[91, 112, :3] = marked[91, 112, :3]
-        fit = {"overlayAlpha": 0.6, "fitMae": 1.0}
-        with patch.object(overlay_recovery, "_uot_recover_measured_candidate", side_effect=[
-            (candidate, fit, ink), (self.source, fit, ink),
-        ]) as recover:
-            result, selected_fit = recover_measured_overlay(marked, self.mask)
-        self.assertEqual(recover.call_count, 2)
-        self.assertTrue(recover.call_args.kwargs["established_fit"])
-        self.assertEqual(selected_fit, fit)
-        np.testing.assert_array_equal(result, self.source)
+        marked[78:105, 60:165, :3] = (210, 60, 45)
+        permission = np.zeros_like(marked)
+        permission[self.mask, 3] = 255
+        fit = {"isTranslucent": 1, "samplePairs": 20, "pairedSurfaceSpan": 53,
+               "fitMae": 1.0, "changedPixels": 100, "overlayAlpha": 0.6}
+        refined = self.source.copy()
+        refined[91, 112, :3] = marked[91, 112, :3]
+        with patch.multiple(removal, create=True,
+                            unmix_overlay_text=lambda *args, **kwargs: {"pixels": self.source, "measurements": fit},
+                            refine_overlay_residue=lambda *args, **kwargs: {"pixels": refined},
+                            recover_refused_overlay=lambda *_: self.fail("The established fit was admitted")), patch.object(
+                                removal, "_removal_has_occluder", return_value=False):
+            result = removal.edit({"source": marked, "mask": permission}, {"sourceAssetId": "source"})
+        self.assertEqual(result["measurements"]["removalMethod"], 2)
+        self.assertEqual(result["measurements"]["overlayAlpha"], 0.6)
+        np.testing.assert_array_equal(result["pixels"], refined)
 
     def test_unmeasurable_region_returns_no_draft_pixels(self):
         self.source[..., :3] = np.random.default_rng(1).integers(60, 180, size=(184, 220, 1))

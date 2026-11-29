@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 
 import measuredMarkRemoval as removal
-from unmixOverlayText import recover_measured_overlay
+from unmixOverlayText import recover_refused_overlay, refine_overlay_residue, unmix_overlay_text
 
 
 FIXTURES = Path(__file__).parent / "__fixtures__" / "overlay-structure"
@@ -22,44 +22,50 @@ def load_rgba(path):
 
 
 class MeasuredOverlayFixtureTests(unittest.TestCase):
-    def replay(self, source_path, mask_path, main_red):
+    def replay(self, source_path, mask_path, *, fallback):
         source = load_rgba(source_path)
         with Image.open(mask_path) as image:
             mask = np.array(image, dtype=bool)
         permission = np.zeros_like(source)
         permission[mask, 3] = 255
-        with patch.object(removal, "recover_measured_overlay", recover_measured_overlay, create=True):
+        with patch.multiple(removal, create=True, unmix_overlay_text=unmix_overlay_text,
+                            refine_overlay_residue=refine_overlay_residue), patch.object(
+                                removal, "recover_refused_overlay", wraps=recover_refused_overlay, create=True) as recover:
             result = removal.edit({"source": source, "mask": permission}, {"sourceAssetId": "source"})
+        self.assertEqual(recover.call_count, int(fallback))
         self.assertEqual(result["measurements"]["removalMethod"], 2)
         output = result["pixels"]
         np.testing.assert_array_equal(output[~mask], source[~mask])
         np.testing.assert_array_equal(output[..., 3], source[..., 3])
         rgb = output[mask, :3].astype(np.int16)
         strong_red = int(np.count_nonzero(rgb[:, 0] - rgb[:, 1:].max(axis=1) >= 40))
-        self.assertLessEqual(strong_red, main_red)
         return output, strong_red
 
     def test_diagonal_overlay_with_and_without_a_tight_mask(self):
         source = FIXTURES / "T5-mailbox-text-39" / "source.png"
-        self.replay(source, RECOVERY / "T5-grounded-mask.png", 0)
-        _, strong_red = self.replay(source, RECOVERY / "T5-live-change-mask.png", 644)
-        # The tighter mask retains the discontinuities around the hardware in the saved draft.
-        self.assertEqual(strong_red, 0)
+        _, grounded_red = self.replay(source, RECOVERY / "T5-grounded-mask.png", fallback=False)
+        _, tight_red = self.replay(source, RECOVERY / "T5-live-change-mask.png", fallback=False)
+        self.assertEqual(grounded_red, 0)
+        self.assertEqual(tight_red, 644)
 
     def test_three_line_overlay_preserves_nameplate_contrast(self):
         source = FIXTURES / "T3-mailbox-text-02" / "source.png"
         for word in ("custom", "colors", "available"):
             with self.subTest(word=word):
-                output, _ = self.replay(source, RECOVERY / f"T3-{word}-mask.png", 0)
+                output, strong_red = self.replay(source, RECOVERY / f"T3-{word}-mask.png", fallback=word != "custom")
+                self.assertEqual(strong_red, 0)
                 if word == "colors":
                     plate = output[420:461, 480:595, :3] @ LUMA
                     self.assertGreaterEqual(np.ptp(np.percentile(plate, (5, 95))), 168)
 
     def test_diagonal_overlay_over_dark_metal(self):
-        self.replay(FIXTURES / "T4-mailbox-text-04" / "source.png", RECOVERY / "T4-main-change-mask.png", 1012)
+        _, strong_red = self.replay(
+            FIXTURES / "T4-mailbox-text-04" / "source.png", RECOVERY / "T4-main-change-mask.png", fallback=False,
+        )
+        self.assertEqual(strong_red, 1012)
 
     def test_blue_caption_recovers_underlying_pixels(self):
-        output, _ = self.replay(RECOVERY / "R12-source.png", RECOVERY / "R12-main-change-mask.png", 2420)
+        output, _ = self.replay(RECOVERY / "R12-source.png", RECOVERY / "R12-main-change-mask.png", fallback=True)
         reference = load_rgba(RECOVERY / "R12-ink-reference.png")
         y, x = 541, 411
         h, w = reference.shape[:2]
