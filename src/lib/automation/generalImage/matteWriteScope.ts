@@ -121,7 +121,9 @@ export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas): Mat
     const ref = { part: id };
     const part = atlas.getMask(ref, 'working');
     if (!part || part.length !== size.width * size.height || !atlas.isReliable(ref)) continue;
-    const sameFootprint = part.every((value, i) => Boolean(value) === Boolean(target.alpha[i]));
+    const kind = atlas.getPartMeta?.(ref)?.kind;
+    const sameFootprint = (kind === 'label' || kind === 'text')
+      && part.every((value, i) => Boolean(value) === Boolean(target.alpha[i]));
     const containsMark = products.has(id) && target.alpha.every((value, i) => !value || part[i]);
     if (!sameFootprint && !containsMark) scopes.push(exactMatteScope(ref, atlas, true));
   }

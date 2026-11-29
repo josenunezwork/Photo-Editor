@@ -1315,7 +1315,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ): Promise<{ halted: LayerProgramFlowOutcome | null; finalBase: Raster }> => {
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
-          const sourcePermission = input.writePermissionMask ?? conservativeWritePermission(atlas.nativeSize, userPermissionMask);
+          const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
           const writePermissionMask = frame
             ? reframeLayerProgramPermission(sourcePermission, frame, initialBase, true) : sourcePermission;
           let runningBase: Raster = initialBase;

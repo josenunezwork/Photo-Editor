@@ -1,5 +1,5 @@
 import { partitionProgramAroundLayer } from './layerProgramContract';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Doubt, LayerProgram } from './layerProgramTypes';
 import { parseLayerProgram } from './layerProgramContract';
 import {
@@ -39,13 +39,15 @@ const baseProgram: LayerProgram = {
 };
 
 describe('layerProgramRepair', () => {
-  it('tries protect-ring before a measured collar on a protected-detail finding', () => {
+  it('restores protect-ring without measuring a collar on a protected-detail finding', () => {
     const doubt: Doubt = {
       layerId: 'l-sticker', primitive: 'protected-detail', about: 'where', from: 'review', gating: true,
       box: null, note: 'Check the adjacent hardware.',
     };
-    const step = nextRepairWithContext(baseProgram, doubt, { imageServicesAllowed: false, markCollar: () => 'measured' });
+    const markCollar = vi.fn(() => 'restores-exterior' as const);
+    const step = nextRepairWithContext(baseProgram, doubt, { imageServicesAllowed: false, markCollar });
     expect(step).toMatchObject({ rung: 'host:adjust-matte:protect-ring' });
+    expect(markCollar).not.toHaveBeenCalled();
   });
 
   it.each(['source:op:remove-mark', 'source:inpaint:lama', 'source:inpaint:donor'])(

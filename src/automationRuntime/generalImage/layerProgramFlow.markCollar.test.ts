@@ -4,11 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { PNG } from 'pngjs';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
-import type { Doubt, LayerProgram, PartAtlas, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Doubt, LayerProgram, MatteExpr, PartAtlas, PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { MARK_COLLAR_RUNG } from '@/lib/automation/generalImage/markCollarRepair';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
+import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from '@/lib/automation/generalImage/sceneModel';
+import type { ScenePartKind } from '@/lib/automation/generalImage/sceneModelTypes';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
-import { runLayerProgramFlow } from './layerProgramFlow';
+import { createSceneModelQueryResolver, runLayerProgramFlow } from './layerProgramFlow';
 
 function loadFixture(folder: string, name: string): Raster {
   const { data, width, height } = PNG.sync.read(readFileSync(resolve('tests/fixtures/photos/mark-collar', folder, name + '.png')));
@@ -21,16 +24,14 @@ function fixtureMask(image: Raster): Uint8Array {
 
 describe('retained price-tag repair ladder', () => {
   it.each([
-    { folder: 'grey-grille-price-tag', residualCount: 24, primitive: 'seam' },
-    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'seam' },
-    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'protected-detail' },
-  ] as const)('refits the donor around the $folder pigment after a $primitive finding', async ({ folder, residualCount, primitive }) => {
+    { folder: 'grey-grille-price-tag', residualCount: 24, primitive: 'seam', repair: true },
+    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'protected-detail', repair: false },
+  ] as const)('replays $folder using the ordinary ladder after a $primitive finding', async ({ folder, residualCount, primitive, repair }) => {
     const source = loadFixture(folder, 'source');
     const donor = loadFixture(folder, 'donor');
     const archive = loadFixture(folder, 'archive');
     const truth = fixtureMask(loadFixture(folder, 'truth'));
     const matte = fixtureMask(loadFixture(folder, 'matte'));
-    const archiveMatte = fixtureMask(loadFixture(folder, 'archive-matte'));
     const permission = fixtureMask(loadFixture(folder, 'scope'));
     const { width, height } = source;
     const size = { width, height };
@@ -42,13 +43,18 @@ describe('retained price-tag repair ladder', () => {
     }
     expect(residual).toHaveLength(residualCount);
     expect(residual.every(i => matte[i] === 0)).toBe(true);
-    const markMask: PartAtlas['getMask'] = (ref, _grid, roi) => 'part' in ref && ref.part === 'tag'
-      ? roi ? projectWriteScope(matte, size, size, roi) : matte : null;
+    const touchup = new Uint8Array(matte.length);
+    for (const i of residual) touchup[i] = 255;
+    const markMask: PartAtlas['getMask'] = (ref, _grid, roi) => {
+      if (!('part' in ref)) return null;
+      const mask = ref.part === 'tag' ? matte : ref.part.startsWith('remove-tag_touchup_') ? touchup : null;
+      return roi && mask ? projectWriteScope(mask, size, size, roi) : mask;
+    };
     const atlas: PartAtlas = {
       workingSize: size, nativeSize: size,
       getMask: markMask,
       getMarkCore: markMask,
-      isReliable: ref => 'part' in ref && ref.part === 'tag',
+      isReliable: ref => markMask(ref, 'working') !== null,
       listParts: () => ['tag'],
       listPicks: () => [],
     };
@@ -61,13 +67,12 @@ describe('retained price-tag repair ladder', () => {
       queries: [], post: [], reframe: null, attempts: [],
     };
     const doubt: Doubt = {
-      layerId, primitive, about: 'where', from: 'review', gating: true,
-      box: { left: 4000, right: 7500, top: 2000, bottom: 6200 },
+      layerId, primitive, about: repair ? 'what' : 'where', from: 'review', gating: true,
+      box: { left: 2100, right: 8000, top: 2900, bottom: 7100 },
       note: 'Pigment remains at the edge of the mark.',
     };
     const applied: string[] = [];
     const reviewResidue: number[] = [];
-    let replayedArchive = false;
     const outcome = await runLayerProgramFlow({
       programId: program.programId, sourceSha256: program.sourceSha256, workingSource: source, existingProgram: program,
       scene: { native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [],
@@ -76,15 +81,16 @@ describe('retained price-tag repair ladder', () => {
       pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false,
       steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
       runSource: (method, crop, alpha) => {
-        if (!('inpaint' in method) || method.inpaint !== 'donor') {
+        if (!('inpaint' in method)) {
           throw new SourceUnavailableError('op:remove-mark', 'The available methods could not establish a supported removal.');
         }
-        const archived = projectWriteScope(archiveMatte, size, size, crop.roi);
-        const matchesArchive = alpha.every((value, i) => value === archived[i]);
-        replayedArchive ||= matchesArchive;
-        return { ...crop, data: sliceDestinationRoi(matchesArchive ? archive : donor, crop.roi) };
+        const overlay = projectWriteScope(touchup, size, size, crop.roi);
+        const matchesOverlay = alpha.every((value, i) => !value || overlay[i]);
+        return { ...crop, data: sliceDestinationRoi(repair && matchesOverlay ? archive : donor, crop.roi) };
       },
-      groundQuery: () => { throw new Error('The fixture already contains its grounded target.'); },
+      groundQuery: entry => repair && entry.id.startsWith('remove-tag_touchup_')
+        ? { kind: 'resolved', id: entry.id, reliable: true, box: doubt.box! }
+        : { kind: 'missing', id: entry.id, query: entry.query, reason: 'This residue has no separate grounded target.' },
       propose: async () => null,
       competitionConfig: { enabledKinds: { removal: false } },
       onProgram: current => {
@@ -98,17 +104,227 @@ describe('retained price-tag repair ladder', () => {
         return left === 0 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] };
       },
     });
-    expect(applied).toEqual(['host:retry-source:inpaint:donor', MARK_COLLAR_RUNG]);
-    expect(replayedArchive).toBe(true);
-    expect(reviewResidue).toEqual([residualCount, 0]);
-    expect(outcome.status).toBe('completed');
-    if (outcome.status !== 'completed') throw new Error('Expected an accepted local repair.');
+    expect(applied).not.toContain(MARK_COLLAR_RUNG);
+    expect(applied.slice(0, 2)).toEqual(['host:retry-source:inpaint:donor', repair
+      ? 'host:touch-up-over' : 'host:adjust-matte:protect-ring']);
+    expect(reviewResidue[0]).toBe(residualCount);
+    expect(reviewResidue.at(-1)).toBe(repair ? 0 : residualCount);
+    expect(outcome.verdict?.state).toBe(repair ? 'clean' : 'partial');
+    if (!outcome.execution) throw new Error('Expected a retained draft.');
     const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
     const kept = renderLayerProgramPublication(source, steps, permission).after;
-    expect(Buffer.from(outcome.execution.raster.data).equals(archive.data)).toBe(true);
-    expect(Buffer.from(kept.data).equals(archive.data)).toBe(true);
-    const cleanChanges = truth.reduce((count, covered, i) => count + Number(!covered
+    expect(kept.data).toEqual(outcome.execution.raster.data);
+    expect(residual.filter(i => source.data.subarray(i * 4, i * 4 + 4)
+      .every((value, c) => value === kept.data[i * 4 + c]))).toHaveLength(repair ? 0 : residualCount);
+    const newCleanChanges = truth.reduce((count, covered, i) => count + Number(!covered
+      && source.data.subarray(i * 4, i * 4 + 4).every((value, c) => value === donor.data[i * 4 + c])
       && source.data.subarray(i * 4, i * 4 + 4).some((value, c) => value !== kept.data[i * 4 + c])), 0);
-    expect(cleanChanges).toBe(0);
+    expect(newCleanChanges).toBe(0);
+  });
+});
+
+type Rgb = readonly [number, number, number];
+const grey: Rgb = [160, 160, 160];
+const red: Rgb = [220, 30, 30];
+const rect = (x: number, y: number, width: number, height: number): PixelRect => ({ x, y, width, height });
+const markBox = rect(20, 40, 20, 20);
+const trim = rect(40, 40, 15, 20);
+const logo = rect(39, 40, 16, 20);
+const leftDoubt = rect(18, 38, 6, 24);
+const rightDoubt = rect(36, 38, 10, 24);
+const contains = (box: PixelRect, x: number, y: number) =>
+  x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
+
+interface RepairControl {
+  readonly name: string;
+  readonly pixels: readonly (readonly [PixelRect, Rgb])[];
+  readonly protected: readonly PixelRect[];
+  readonly matte?: PixelRect;
+  readonly backdrop?: (x: number, y: number) => Rgb;
+  readonly constraint?: 'minus' | 'intersect' | 'minus hull' | 'intersect hull';
+  readonly part?: readonly [ScenePartKind, PixelRect];
+  readonly about?: Doubt['about'];
+  readonly primitive?: Doubt['primitive'];
+  readonly finding?: PixelRect;
+  readonly selection?: 'working' | 'native';
+  readonly odd?: boolean;
+  readonly expectedRepair?: string;
+}
+
+function photo(size: Pick<Raster, 'width' | 'height'>, control: RepairControl): Raster {
+  const { width, height } = size;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const wx = Math.floor((x + 0.5) * 100 / width), wy = Math.floor((y + 0.5) * 100 / height);
+      let rgb = control.backdrop?.(wx, wy) ?? grey;
+      for (const [box, colour] of control.pixels) if (contains(box, wx, wy)) rgb = colour;
+      data.set(rgb, (y * width + x) * 4);
+      data[(y * width + x) * 4 + 3] = 255;
+    }
+  }
+  return { ...size, data };
+}
+
+const controls: RepairControl[] = [];
+for (const constraint of ['minus', 'intersect'] as const) {
+  for (const colour of [[20, 20, 20], red] as const) {
+    controls.push({
+      name: `${constraint}, right seam and ${colour === red ? 'same-colour' : 'black'} logo`,
+      pixels: [[markBox, red], [trim, colour]], protected: [trim],
+      matte: rect(20, 40, 25, 20), constraint, about: 'what', finding: rightDoubt,
+      backdrop: (_x, y) => y < 50 ? grey : [158, 158, 158],
+      expectedRepair: 'host:touch-up-over',
+    });
+  }
+  controls.push({
+    name: `${constraint}, left seam with an unrefined hull`, constraint: `${constraint} hull`,
+    pixels: [[markBox, red], [trim, red]], protected: [trim],
+    matte: rect(21, 40, 24, 20), expectedRepair: 'host:adjust-matte:ring-expand',
+  });
+}
+for (const gap of [1, 2]) {
+  const lettering = Array.from({ length: 3 }, (_, i) => rect(40 + i * (gap + 1), 40, 1, 20));
+  controls.push({ name: `lettering with a ${gap}-pixel gap`, pixels: [[markBox, red], ...lettering.map(box => [box, red] as const)],
+    protected: lettering, expectedRepair: 'host:adjust-matte:ring-expand' });
+}
+const redRim = rect(40, 40, 1, 20);
+const antialiased = rect(41, 40, 1, 20);
+const shaded = rect(41, 40, 14, 20);
+controls.push(
+  { name: 'antialiased trim', pixels: [[markBox, red], [redRim, red], [antialiased, [190, 95, 95]]],
+    protected: [redRim, antialiased], expectedRepair: 'host:adjust-matte:ring-expand' },
+  { name: 'trim with one-level shading', pixels: [[markBox, red], [redRim, red], [shaded, [219, 30, 30]]],
+    protected: [trim], expectedRepair: 'host:adjust-matte:ring-expand' },
+  { name: 'diagonal pinstripe across a one-pixel gap', pixels: [[rect(20, 40, 19, 20), red], [rect(39, 40, 1, 1), red],
+    [rect(40, 41, 1, 19), red]], protected: [rect(40, 41, 1, 19)], expectedRepair: 'host:adjust-matte:ring-expand' },
+  { name: 'protected detail with an antialiased halo opposite ungrounded trim',
+    pixels: [[rect(19, 40, 1, 20), [194, 116, 116]], [markBox, red], [redRim, red], [shaded, [219, 30, 30]]],
+    protected: [trim], primitive: 'protected-detail', finding: rect(36, 38, 8, 24), expectedRepair: 'host:adjust-matte:protect-ring' },
+);
+for (const kind of ['product', 'product-subpart'] as const) {
+  controls.push({ name: `adjacent grounded ${kind}`, part: [kind, rect(40, 20, 40, 60)],
+    pixels: [[markBox, red], [rect(19, 46, 1, 4), red], [rect(40, 20, 40, 60), [210, 28, 28]], [redRim, red]],
+    protected: [rect(40, 20, 40, 60)], expectedRepair: 'host:adjust-matte:ring-expand' });
+}
+for (const kind of ['logo', 'hardware', 'person'] as const) {
+  controls.push({ name: `one-column overlap with grounded ${kind}`, part: [kind, logo],
+    pixels: [[markBox, red], [rect(19, 46, 1, 4), red], [logo, red]],
+    protected: [logo], expectedRepair: 'host:adjust-matte:ring-expand' });
+}
+controls.push({ name: 'abutting grounded logo', part: ['logo', trim], pixels: [[markBox, red], [trim, red]],
+  protected: [trim], expectedRepair: 'host:adjust-matte:ring-expand' });
+const hull = rect(30, 40, 20, 16);
+const strokes = [32, 38, 44].map(x => rect(x, 40, 2, 16));
+controls.push({
+  name: 'mostly clean panel between thin strokes', matte: hull,
+  pixels: [[hull, [180, 180, 180]], ...strokes.map(box => [box, red] as const)],
+  protected: [rect(30, 40, 2, 16), rect(34, 40, 4, 16), rect(40, 40, 4, 16), rect(46, 40, 4, 16)],
+  backdrop: () => [179, 179, 179], expectedRepair: 'host:adjust-matte:ring-expand',
+});
+for (const odd of [false, true]) {
+  for (const selection of ['working', 'native'] as const) {
+    controls.push({
+      name: `${selection} selection with a half-covered working pixel on the ${odd ? '201 × 203' : '2×'} native grid`,
+      pixels: [[rect(20, 40, 21, 20), red]], protected: [], matte: rect(20, 40, 21, 20), selection, odd,
+    });
+  }
+}
+
+describe('local removal write bounds', () => {
+  it.each(controls)('preserves $name on every preview and native Keep', async control => {
+    const size = { width: 100, height: 100 };
+    const nativeSize = control.odd ? { width: 201, height: 203 } : { width: 200, height: 200 };
+    const working = photo(size, control);
+    const native = photo(nativeSize, control);
+    const scene = buildTier0SceneModel({
+      pixels: encodeGeneralImagePixels(size.width, size.height, working.data)!,
+      nativeSize, documentRevision: 'repair-scope',
+    })!;
+    const template = scene.getPart('backdrop') ?? scene.listParts()[0]!;
+    const register = (name: string, kind: ScenePartKind, area: PixelRect) => {
+      const alpha = Uint8Array.from({ length: 10_000 }, (_, i) =>
+        contains(area, i % 100, Math.floor(i / 100)) ? 255 : 0);
+      const { unreliable: _unreliable, ...reliable } = template;
+      scene.registerPart({
+        ...reliable, name, kind, label: name, tier: 1, provenance: 'derived', markCore: kind === 'mark' ? alpha : undefined,
+        bounds: { working: area, native: area, normalized: pixelBoxToNormalizedBox(area, size) },
+        coverage: area.width * area.height / 10_000,
+        mask: createScenePartMaskHandle({ workingAlpha: alpha, working: size, native: nativeSize }),
+      });
+    };
+    register('mark', 'mark', control.matte ?? markBox);
+    if (control.part) register('trim', ...control.part);
+    if (control.constraint?.startsWith('minus')) register('excluded', 'custom', trim);
+    if (control.constraint?.startsWith('intersect')) register('left-zone', 'custom', rect(0, 0, 40, 100));
+    const mark = { part: 'mark' };
+    const where: MatteExpr = control.constraint?.startsWith('minus') ? { minus: [mark, { part: 'excluded' }] }
+      : control.constraint?.startsWith('intersect') ? { intersect: [mark, { pick: scene.getPickForPart('left-zone')! }] } : mark;
+    const layerId = 'remove';
+    const program: LayerProgram = {
+      programId: 'repair-scope', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [{ id: layerId, kind: 'patch', where, detail: 'none', source: { inpaint: 'donor' } }],
+      post: [], reframe: null, queries: [], attempts: [],
+      intent: [{ id: 'goal', layerId, say: 'Remove the temporary sticker.' }],
+    };
+    const box = pixelBoxToNormalizedBox(control.finding ?? leftDoubt, size);
+    const doubt: Doubt = { layerId, primitive: control.primitive ?? 'seam', about: control.about ?? 'where',
+      from: 'review', gating: true, box, note: 'There is an edge to repair.' };
+    const permission = control.selection ? {
+      size, alpha: Uint8Array.from({ length: 10_000 }, (_, i) => i % 100 < 40 ? 255 : i % 100 === 40 ? 128 : 0),
+    } : undefined;
+    const exactPermission = control.selection === 'native' ? {
+      size: nativeSize,
+      alpha: Uint8Array.from({ length: nativeSize.width * nativeSize.height }, (_, i) => i % nativeSize.width < 81 ? 255 : 0),
+    } : undefined;
+    const previews: Raster[] = [];
+    const attempts: string[] = [];
+    let reviews = 0;
+    const realAtlas = scene.toPartAtlas(native);
+    const atlas = control.constraint?.endsWith('hull') ? { ...realAtlas, getMarkCore: undefined } : realAtlas;
+    const fill: Rgb = control.matte === hull ? [181, 181, 181] : grey;
+    const result = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, workingSource: working, existingProgram: program,
+      scene: { native: nativeSize, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [],
+        logoReference: false, upscale: false, inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemoval: true, parts: [] },
+      atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false, steerEpoch: 0,
+      isSteerEpochCurrent: () => true, signal: new AbortController().signal,
+      userPermissionMask: permission, writePermissionMask: exactPermission,
+      runSource: (_source, crop) => {
+        const data = crop.data.slice();
+        for (let i = 0; i < data.length; i += 4) data.set(fill, i);
+        return { ...crop, data };
+      },
+      groundQuery: createSceneModelQueryResolver(scene),
+      propose: async () => null, competitionConfig: { enabledKinds: { removal: false } },
+      onProgram: current => { attempts.push(...current.attempts.map(attempt => attempt.rung)); },
+      onDraftArrived: ({ execution }) => { previews.push(execution.raster); },
+      review: async () => !control.expectedRepair || reviews++ > 0 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] },
+    });
+    if (!result.execution) throw new Error('Expected a keepable removal draft.');
+    expect(previews.length).toBeGreaterThan(0);
+    const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(result.execution).programSteps ?? []).after;
+    for (const [source, after] of [
+      ...previews.map(preview => [working, preview] as const), [working, result.execution.raster], [native, kept],
+    ] as const) {
+      let protectedWrites = 0, editWrites = 0;
+      for (let y = 0; y < source.height; y++) {
+        for (let x = 0; x < source.width; x++) {
+          const wx = Math.floor((x + 0.5) * size.width / source.width);
+          const wy = Math.floor((y + 0.5) * size.height / source.height);
+          const offset = (y * source.width + x) * 4;
+          const changed = source.data.subarray(offset, offset + 4).some((value, c) => value !== after.data[offset + c]);
+          if (!changed) continue;
+          const outOfPick = control.constraint?.startsWith('intersect') && wx >= 40;
+          const outOfSelection = control.selection && (source === native ? x >= 81 : wx > 40);
+          if (outOfPick || outOfSelection || control.protected.some(area => contains(area, wx, wy))) protectedWrites++;
+          else editWrites++;
+        }
+      }
+      expect(protectedWrites, `${source.width} × ${source.height}`).toBe(0);
+      expect(editWrites).toBeGreaterThan(0);
+    }
+    if (control.expectedRepair) expect(attempts[0]).toBe(control.expectedRepair);
+    expect(attempts).not.toContain(MARK_COLLAR_RUNG);
   });
 });

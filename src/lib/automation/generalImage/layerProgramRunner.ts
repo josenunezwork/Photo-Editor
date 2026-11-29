@@ -823,7 +823,7 @@ export function localRemovalTarget(program: LayerProgram, layer: Layer, atlas: P
     && (attempt.rung === 'host:adjust-matte:ring-expand' || attempt.rung === 'host:adjust-matte:over-ring-expand'));
   const edge = 'union' in layer.where ? layer.where.union.at(-1) : expanded ? layer.where : undefined;
   const original = expanded && edge && 'ring' in edge ? edge.ring : layer.where;
-  if (typed || atlas.getMarkCore || expanded || layer.over || !('part' in original)) return original;
+  if (typed || atlas.getMarkCore || layer.over || !('part' in original || 'pick' in original)) return original;
   return undefined;
 }
 
@@ -878,7 +878,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
-  const sourcePermission = input.writePermissionMask ?? conservativeWritePermission(atlas.nativeSize, input.userPermissionMask);
+  const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
   let parentDigest = await computeRasterDigest(current);
