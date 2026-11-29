@@ -163,7 +163,7 @@ describe('runLayerProgramFlow', () => {
       else expect(attempted).toContain('host:adjust-matte:protect-ring');
       expect(reviewedFringe.length).toBeGreaterThan(0);
       expect([...new Set(reviewedFringe)]).toEqual([kind === 'collateral' ? 130 : 27]);
-      if (!outcome.execution) throw new Error('Expected a retained draft.');
+      if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a retained draft.');
       const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
       expect(renderLayerProgramPublication(source, steps).after.data).toEqual(outcome.execution.raster.data);
     },

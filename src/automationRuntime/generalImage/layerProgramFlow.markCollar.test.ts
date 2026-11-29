@@ -90,7 +90,7 @@ describe('retained price-tag repair ladder', () => {
       },
       groundQuery: entry => repair && entry.id.startsWith('remove-tag_touchup_')
         ? { kind: 'resolved', id: entry.id, reliable: true, box: doubt.box! }
-        : { kind: 'missing', id: entry.id, query: entry.query, reason: 'This residue has no separate grounded target.' },
+        : { kind: 'missing', id: entry.id, query: entry.query, noun: 'price tag', reason: 'This residue has no separate grounded target.' },
       propose: async () => null,
       competitionConfig: { enabledKinds: { removal: false } },
       onProgram: current => {
@@ -109,8 +109,8 @@ describe('retained price-tag repair ladder', () => {
       ? 'host:touch-up-over' : 'host:adjust-matte:protect-ring']);
     expect(reviewResidue[0]).toBe(residualCount);
     expect(reviewResidue.at(-1)).toBe(repair ? 0 : residualCount);
+    if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a retained draft.');
     expect(outcome.verdict?.state).toBe(repair ? 'clean' : 'partial');
-    if (!outcome.execution) throw new Error('Expected a retained draft.');
     const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
     const kept = renderLayerProgramPublication(source, steps, permission).after;
     expect(kept.data).toEqual(outcome.execution.raster.data);
@@ -301,7 +301,7 @@ describe('local removal write bounds', () => {
       onDraftArrived: ({ execution }) => { previews.push(execution.raster); },
       review: async () => !control.expectedRepair || reviews++ > 0 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] },
     });
-    if (!result.execution) throw new Error('Expected a keepable removal draft.');
+    if (!('execution' in result) || !result.execution) throw new Error('Expected a keepable removal draft.');
     expect(previews.length).toBeGreaterThan(0);
     const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(result.execution).programSteps ?? []).after;
     for (const [source, after] of [
