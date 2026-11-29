@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { parseExtraMarkAttributes } from './groundingConfirmation';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, type SceneModelTools } from './sceneModel';
@@ -13,10 +14,14 @@ function rectangle(x: number, y: number, w: number, h: number): Uint8Array {
 }
 
 const target = rectangle(88, 87, 24, 26);
-function scene(tools: SceneModelTools = {}) {
+const lower = rectangle(88, 147, 24, 26);
+const detection = (alpha: Uint8Array, score: number) =>
+  ({ width, height, alpha, score, scoreKind: 'detector-confidence' as const });
+
+function scene(tools: SceneModelTools = {}, ink: readonly number[] = [225, 12, 12, 255]) {
   const rgba = new Uint8Array(width * height * 4);
   for (let i = 0; i < target.length; i++) {
-    rgba.set(target[i] ? [225, 12, 12, 255] : [78, 82, 85, 255], i * 4);
+    rgba.set(target[i] ? ink : [78, 82, 85, 255], i * 4);
   }
   return buildTier0SceneModel({
     pixels: encodeGeneralImagePixels(width, height, rgba)!,
@@ -41,6 +46,72 @@ describe('mark segmentation grounding', () => {
   it('keeps object numbering distinct from an engraved mark', () => {
     expect(markDetectorPrompts('door number 3', true)).toEqual(['door number 3']);
     expect(markDetectorPrompts('engraved door number 3', true)[0]).toBe('number');
+  });
+
+  it('grounds an alternate prompt only after measuring the requested position against a peer', async () => {
+    const model = scene({ segmentText: async prompt => prompt === 'words'
+      ? [detection(lower, 0.97), detection(target, 0.8)] : [] });
+    const result = await model.groundPartQuery('stamp', { kind: 'find', noun: 'top watermark', count: 'one' });
+    expect(result.status).toBe('resolved');
+    expect(model.getPart('stamp')?.mask.resolveWorkingMask()).toEqual(target);
+    expect(model.getPart('stamp')?.confidence).toBe(0.8);
+    expect(model.listParts().some(part => part.name.startsWith('stamp:cand:'))).toBe(false);
+  });
+
+  it.each([
+    ['a single peer', [detection(target, 0.93)]],
+    ['a sub-threshold peer', [detection(lower, 0.97), detection(target, 0.79)]],
+    ['a guarded peer', [detection(lower, 0.97), { ...detection(target, 0.95), cleanupGuarded: true as const }]],
+  ])('leaves the ordinary scene unchanged with %s', async (_label, masks) => {
+    const model = scene({ segmentText: async prompt => prompt === 'words' ? masks : [] });
+    const before = model.toCompactDescription();
+    expect((await model.groundPartQuery('stamp', { kind: 'find', noun: 'top watermark', count: 'one' })).status)
+      .toBe('missing');
+    expect(model.toCompactDescription()).toEqual(before);
+  });
+
+  it('requires two confirmed eligible masks when the request names two marks', async () => {
+    for (const score of [0.79, 0.8]) {
+      const model = scene({ segmentText: async prompt => prompt === 'words'
+        ? [detection(lower, 0.97), detection(target, score)] : [] });
+      const result = await model.groundPartQuery('stamp', { kind: 'find', noun: 'two watermarks', count: 'all' });
+      expect(result.status).toBe(score < 0.8 ? 'missing' : 'resolved');
+      if (result.status === 'resolved') {
+        expect(model.getPart('stamp')?.mask.resolveWorkingMask()).toEqual(target.map((value, i) => value || lower[i]!));
+      }
+    }
+  });
+
+  it.each([
+    ['matches', [245, 245, 245, 255], 'resolved'],
+    ['opposes', [20, 65, 220, 255], 'missing'],
+    ['is inconclusive about', [155, 155, 155, 255], 'missing'],
+  ] as const)('requires a mask whose measured colour %s the requested ink', async (_evidence, ink, status) => {
+    const model = scene({ segmentText: async prompt => prompt === 'words' ? [detection(target, 0.93)] : [] }, ink);
+    expect((await model.groundPartQuery('stamp', { kind: 'find', noun: 'white watermark', count: 'one' })).status)
+      .toBe(status);
+  });
+
+  it('keeps an alternate mark off a protected face', async () => {
+    const model = scene({ segmentText: async prompt => {
+      if (prompt === 'face') return [detection(target, 0.75)];
+      return prompt === 'words' ? [detection(lower, 0.97), detection(target, 0.93)] : [];
+    } });
+    expect((await model.groundPartQuery('people', { kind: 'auto-people' })).status).toBe('resolved');
+    expect((await model.groundPartQuery('stamp', { kind: 'find', noun: 'top watermark', count: 'one' })).status)
+      .toBe('missing');
+  });
+
+  it.each([
+    'red diagonal watermark', 'red promotional watermark', 'red promo', 'red corner sticker', 'red round badge',
+    'red seal', 'red red watermark', 'top left watermark', 'dark watermark',
+  ])('defers %s to the ordinary path when every modifier cannot be confirmed', noun => {
+    expect(parseExtraMarkAttributes({ noun })).toBeNull();
+  });
+
+  it('declines alternate prompts when the goal adds an unconfirmed modifier', () => {
+    expect(parseExtraMarkAttributes({ noun: 'top watermark', goal: 'Remove the top red watermark.' })).toBeNull();
+    expect(parseExtraMarkAttributes({ noun: 'watermark', goal: 'Remove the top watermark.' })).toMatchObject({ vertical: -1 });
   });
 
   it('keeps sub-threshold people and products out of the delivery-gate parts', async () => {
