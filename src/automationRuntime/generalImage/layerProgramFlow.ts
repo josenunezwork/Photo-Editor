@@ -39,6 +39,7 @@ import {
   describeConcreteFixForDoubt,
   describeLayerSourceKind,
   isSessionGlobalRefusal,
+  isSyntheticProtectRing,
   nextRepair as defaultNextRepair,
   nextRepairWithContext,
   recordLayerProgramAttempt,
@@ -2092,12 +2093,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         const user = projectWriteScope(userPermissionMask.alpha, userPermissionMask.size, sourceSize, roi);
         for (let i = 0; i < admitted.length; i++) admitted[i] = Math.min(admitted[i]!, user[i]!);
       }
-      const protection = layer.protect;
-      const syntheticRing = protection && 'ring' in protection && protection.px === 2
-        && JSON.stringify(protection.ring) === JSON.stringify(layer.where)
-        && program!.attempts.some(attempt => attempt.layerId === layerId
-          && attempt.rung === 'host:adjust-matte:protect-ring' && attempt.outcome === 'applied');
-      const protect = syntheticRing ? undefined : protection;
+      const protect = isSyntheticProtectRing(layer.protect) ? undefined : layer.protect;
       if (protect) {
         const matte = baseResolveMatte(protect, undefined, atlas, 'working');
         if (!matte.reliable) return 'none';

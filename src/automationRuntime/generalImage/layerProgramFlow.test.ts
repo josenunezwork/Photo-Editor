@@ -13,6 +13,7 @@ import type {
 } from '@/lib/automation/generalImage/layerProgramTypes';
 import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { MARK_COLLAR_RUNG } from '@/lib/automation/generalImage/markCollarRepair';
+import { applyHostRepairStep, nextRepairWithContext } from '@/lib/automation/generalImage/layerProgramRepair';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { runDeviceDonorInpaint, runSource, runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { PartQueryResolver } from '@/lib/automation/generalImage/layerProgramGrounding';
@@ -88,7 +89,7 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
-  it.each(['fringe', 'collateral', 'outside scope'] as const)(
+  it.each(['fringe', 'collateral', 'outside scope', 'explicit protection'] as const)(
     'uses the target layer’s actual mark footprint for %s', async kind => {
       const size = { width: 64, height: 64 };
       const { width, height } = size;
@@ -119,12 +120,18 @@ describe('runLayerProgramFlow', () => {
         box: { left: 5400, right: 6400, top: 4500, bottom: 5600 },
         from: 'review', gating: true, note: 'Check the detail at the edge of the edit.',
       };
+      const protect: LayerProgram['pre'][number]['protect'] = { ring: layer.where, px: 2 };
+      const protectStep = nextRepairWithContext(program, doubt, { imageServicesAllowed: false });
+      if (protectStep.kind !== 'host-step') throw new Error('Expected a protect-ring step.');
+      const existingProgram = kind === 'fringe'
+        ? applyHostRepairStep(program, protectStep, doubt, 'att-1')
+        : kind === 'explicit protection' ? { ...program, pre: [{ ...layer, protect }] } : program;
       const runPatch: RunSourceFn = (_source, crop) => ({
         ...crop, data: makeSolidRaster(crop.width, crop.height, 130, 101, 90).data,
       });
       const attempted: string[] = [];
       const outcome = await runLayerProgramFlow({
-        programId: program.programId, sourceSha256: program.sourceSha256, workingSource: source, existingProgram: program,
+        programId: program.programId, sourceSha256: program.sourceSha256, workingSource: source, existingProgram,
         scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: false,
         steerEpoch: 0, isSteerEpochCurrent: () => true, signal: new AbortController().signal,
         resolveMatte, runSource: runPatch, groundQuery: okGroundQuery, propose: async () => null,
@@ -138,7 +145,7 @@ describe('runLayerProgramFlow', () => {
         onProgram: program => attempted.push(...program.attempts.map(attempt => attempt.rung)),
       });
       if (kind !== 'fringe') {
-        expect(attempted).toContain('host:adjust-matte:protect-ring');
+        if (kind !== 'explicit protection') expect(attempted).toContain('host:adjust-matte:protect-ring');
         expect(attempted).not.toContain(MARK_COLLAR_RUNG);
         expect(attempted).not.toContain('host:adjust-matte:ring-expand');
         return;

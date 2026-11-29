@@ -56,6 +56,12 @@ export type RepairRungCategory =
   | 'cannot-meet';
 
 export const COMPETITION_ALT_RUNG_PREFIX = 'host:competition-alternative:';
+const PROTECT_RING_RUNG = 'host:adjust-matte:protect-ring';
+const syntheticProtectRings = new WeakSet<MatteExpr>();
+
+export function isSyntheticProtectRing(protect: MatteExpr | undefined): boolean {
+  return protect !== undefined && syntheticProtectRings.has(protect);
+}
 
 const isReframeLayerId = (layerId: string): boolean => layerId === 'reframe' || layerId === REFRAME_LAYER_ID;
 
@@ -474,7 +480,7 @@ export function nextRepairWithContext(
   };
 
   const tryProtectRingStep = (): HostStep | null => {
-    const rung = 'host:adjust-matte:protect-ring';
+    const rung = PROTECT_RING_RUNG;
     if (tried.has(rung) || doubt.primitive !== 'protected-detail' || (doubt.about !== 'where' && !layer.protect)) return null;
     if (layer.kind === 'patch' && context?.activeDoubtsForLayer?.some(other =>
       (other.primitive === 'surface' || other.primitive === 'edit-effect') && !isLocalizedDoubtBox(other.box))
@@ -710,6 +716,9 @@ export function applyHostRepairStep(
       return { layers: Object.freeze(nextLayers), sourceKind: describeLayerSourceKind(touchLayer) };
     }
 
+    if (step.rung === PROTECT_RING_RUNG && !target.protect && step.patch.protect) {
+      syntheticProtectRings.add(step.patch.protect);
+    }
     const updated: Layer = target.kind === 'adjust'
       ? Object.freeze({
           ...target,
