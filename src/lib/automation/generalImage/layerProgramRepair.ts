@@ -20,6 +20,7 @@ import type {
 } from './layerProgramTypes';
 import { GENERAL_IMAGE_LAYER_PROGRAM_LIMITS, parseMatteExpr, type GeneralImageLayerProgramDiffReply } from './layerProgramContract';
 import { normalizeMatteExpr } from './matteExpr';
+import { MARK_COLLAR_RUNG } from './markCollarRepair';
 
 import { NORM_RECT_GRID, REFRAME_LAYER_ID } from './measuredVerification';
 
@@ -35,6 +36,8 @@ export interface CompetitionAlternative {
 }
 
 export interface NextRepairContext {
+  /** False keeps ordinary matte repairs; none or measured identifies a grounded mark repair. */
+  readonly markCollar?: (layerId: string) => false | 'none' | 'measured';
   readonly failedSourcesByLayer?: Readonly<Record<string, ReadonlySet<string>>>;
   readonly activeDoubtsForLayer?: readonly Doubt[];
   readonly unavailableSources?: ReadonlySet<string>;
@@ -53,6 +56,12 @@ export type RepairRungCategory =
   | 'cannot-meet';
 
 export const COMPETITION_ALT_RUNG_PREFIX = 'host:competition-alternative:';
+const PROTECT_RING_RUNG = 'host:adjust-matte:protect-ring';
+const syntheticProtectRings = new WeakSet<MatteExpr>();
+
+export function isSyntheticProtectRing(protect: MatteExpr | undefined): boolean {
+  return protect !== undefined && syntheticProtectRings.has(protect);
+}
 
 const isReframeLayerId = (layerId: string): boolean => layerId === 'reframe' || layerId === REFRAME_LAYER_ID;
 
@@ -410,9 +419,13 @@ export function nextRepairWithContext(
   }
 
   const layer = location.layer!;
+  const markCollar = context?.markCollar?.(layer.id) ?? false;
+  if (markCollar === 'measured' && !tried.has(MARK_COLLAR_RUNG)) {
+    return { kind: 'host-step', layerId: layer.id, action: 'adjust-matte', patch: {}, rung: MARK_COLLAR_RUNG };
+  }
   if (layer.kind === 'patch' && layer.over) {
     const rung = 'host:adjust-matte:over-ring-expand';
-    const expanded = doubt.about === 'where' && doubt.primitive !== 'protected-detail'
+    const expanded = !markCollar && doubt.about === 'where' && doubt.primitive !== 'protected-detail'
       && isLocalizedDoubtBox(doubt.box) && !tried.has(rung) ? expandMatte(layer.where, 4) : null;
     if (expanded) return { kind: 'host-step', layerId: layer.id, action: 'adjust-matte', patch: { where: expanded }, rung };
     return nextRepairWithContext(program, { ...doubt, layerId: layer.over }, context);
@@ -447,7 +460,7 @@ export function nextRepairWithContext(
   const tryTouchUpStep = (): HostStep | null => {
     // Repair a residual already attributed to an overlay in place.
     // Stacking a new overlay restarts the same repair ladder under a new ID.
-    if (layer.kind !== 'patch' || 'op' in layer.source && !['remove-mark', 'remove-corner-mark', 'recolor-surface'].includes(layer.source.op)
+    if (markCollar || layer.kind !== 'patch' || 'op' in layer.source && !['remove-mark', 'remove-corner-mark', 'recolor-surface'].includes(layer.source.op)
       || !isLocalizedDoubtBox(doubt.box) || hasAppliedTouchUp(program, layer.id)) {
       return null;
     }
@@ -467,7 +480,7 @@ export function nextRepairWithContext(
   };
 
   const tryProtectRingStep = (): HostStep | null => {
-    const rung = 'host:adjust-matte:protect-ring';
+    const rung = PROTECT_RING_RUNG;
     if (tried.has(rung) || doubt.primitive !== 'protected-detail' || (doubt.about !== 'where' && !layer.protect)) return null;
     if (layer.kind === 'patch' && context?.activeDoubtsForLayer?.some(other =>
       (other.primitive === 'surface' || other.primitive === 'edit-effect') && !isLocalizedDoubtBox(other.box))
@@ -504,7 +517,7 @@ export function nextRepairWithContext(
     if (doubt.primitive === 'protected-detail') {
       const protectStep = tryProtectRingStep();
       if (protectStep) return protectStep;
-    } else {
+    } else if (!markCollar) {
       const rung = 'host:adjust-matte:ring-expand';
       const expandedWhere = !tried.has(rung) ? expandMatte(layer.where, 4) : null;
       if (expandedWhere) {
@@ -703,6 +716,9 @@ export function applyHostRepairStep(
       return { layers: Object.freeze(nextLayers), sourceKind: describeLayerSourceKind(touchLayer) };
     }
 
+    if (step.rung === PROTECT_RING_RUNG && !target.protect && step.patch.protect) {
+      syntheticProtectRings.add(step.patch.protect);
+    }
     const updated: Layer = target.kind === 'adjust'
       ? Object.freeze({
           ...target,
