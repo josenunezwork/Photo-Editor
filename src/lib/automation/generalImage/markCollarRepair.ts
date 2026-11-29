@@ -1,7 +1,7 @@
 import type { Size } from '@/lib/marketplace/types';
 import { computeHolesOf, projectWriteScope } from './matteExpr';
 import { limitWriteAlpha, resolvedMatteWriteAlpha } from './matteWriteScope';
-import type { Layer, MatteGrid, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolveMatteFn, RgbCrop } from './layerProgramTypes';
+import type { Layer, MatteExpr, MatteGrid, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolveMatteFn, RgbCrop } from './layerProgramTypes';
 
 export const MARK_COLLAR_RUNG = 'host:adjust-matte:mark-collar';
 const COLLAR_PART = 'measured-mark-collar';
@@ -17,6 +17,7 @@ export interface MarkCollar {
   readonly mask: Uint8Array;
   readonly prior: Uint8Array;
   readonly pigment: number;
+  readonly fringeTarget?: MatteExpr;
 }
 
 const measuredCollars = new WeakMap<Layer, MarkCollar>();
@@ -27,6 +28,12 @@ export function registerMarkCollar(layer: Layer, collar: MarkCollar): void {
 
 export function hasMeasuredMarkCollar(layer: Layer): boolean {
   return measuredCollars.has(layer);
+}
+
+/** A detector's contour can miss solid edge pixels. Compound or explicitly protected mattes define hard edges. */
+export function markCollarFringeTarget(layer: Layer): MatteExpr | undefined {
+  if (layer.kind !== 'patch' || layer.over || layer.protect || !('part' in layer.where)) return undefined;
+  return { union: [layer.where, { ring: layer.where, px: 1 }] };
 }
 
 function opaqueColour(data: Uint8Array, offset: number): number {
@@ -57,6 +64,7 @@ function connectPigment(mask: Uint8Array, width: number, height: number, queue: 
 export function measureMarkCollar(
   footprint: MarkWriteFootprint, core: Uint8Array, admitted: Uint8Array,
   protectedParts: Uint8Array | null,
+  fringe?: Readonly<{ target: MatteExpr; original: Uint8Array; contour: Uint8Array }>,
 ): MarkCollar | null {
   const { source, changed, size } = footprint;
   const { width, height, roi, data } = source;
@@ -96,6 +104,17 @@ export function measureMarkCollar(
   }
   connectPigment(matching, width, height, queue);
   if (!queue.some(i => !changed[i])) return null;
+  if (fringe) {
+    // A solid continuation beyond the measured edge could be adjacent product trim.
+    for (const i of queue) {
+      if (fringe.original[i]) continue;
+      let continues = false;
+      visitNeighbours(i, width, height, neighbour => {
+        if (!fringe.contour[neighbour] && opaqueColour(data, neighbour * 4) === pigment) continues = true;
+      });
+      if (continues) return null;
+    }
+  }
 
   // Retain already edited pinholes inside the pigment outline without opening the surrounding surface.
   const enclosed = computeHolesOf(matching, width, height);
@@ -107,7 +126,7 @@ export function measureMarkCollar(
     mask[offset] = 255;
     if (changed[i]) prior[offset] = 255;
   }
-  return { size, mask, prior, pigment };
+  return { size, mask, prior, pigment, ...(fringe ? { fringeTarget: fringe.target } : {}) };
 }
 
 /** Keep the measured mask on the host. The serialized program continues to use its grounded target. */
@@ -117,6 +136,7 @@ export function resolveLayerMatte(
   const collar = measuredCollars.get(layer);
   if (!collar) return resolve(layer.where, layer.protect, atlas, grid);
   const { protect } = layer;
+  const where = collar.fringeTarget ?? layer.where;
   const scope = (size: Size, roi: PixelRect) => projectWriteScope(collar.mask, collar.size, size, roi);
   const measuredAtlas: PartAtlas = {
     ...atlas,
@@ -127,14 +147,17 @@ export function resolveLayerMatte(
     },
     isReliable: ref => ('part' in ref && ref.part === COLLAR_PART) || atlas.isReliable(ref),
   };
-  const matte = resolve({ intersect: [layer.where, { part: COLLAR_PART }] }, protect, measuredAtlas, grid);
+  const matte = resolve({ intersect: [where, { part: COLLAR_PART }] }, protect, measuredAtlas, grid);
   const original = resolve(layer.where, protect, atlas, grid);
+  const contour = collar.fringeTarget ? resolve(where, protect, atlas, grid) : original;
   const writeScope: MatteWriteScope = (targetGrid, roi, output, softEdges) => {
     const size = targetGrid === 'working' ? atlas.workingSize : atlas.nativeSize;
     const empty = () => new Uint8Array(roi.width * roi.height);
     if (output && (size.width !== output.width || size.height !== output.height)) return empty();
     const bound = targetGrid === grid ? original : resolve(layer.where, protect, atlas, targetGrid);
-    const allowed = resolvedMatteWriteAlpha(bound, size, roi);
+    if (!bound.reliable) return empty();
+    const admitted = targetGrid === grid ? contour : collar.fringeTarget ? resolve(where, protect, atlas, targetGrid) : bound;
+    const allowed = resolvedMatteWriteAlpha(admitted, size, roi);
     if (!allowed) return empty();
     let coverage = limitWriteAlpha(scope(size, roi), allowed);
     if (bound.writeScope) coverage = limitWriteAlpha(coverage, bound.writeScope(targetGrid, roi, size, softEdges));
@@ -144,7 +167,7 @@ export function resolveLayerMatte(
       if (!excluded) return empty();
       for (let i = 0; i < coverage.length; i++) if (excluded[i]) coverage[i] = 0;
     }
-    const protectedParts = markCollarProtectedParts(atlas, targetGrid, roi);
+    const protectedParts = markCollarProtectedParts(layer, atlas, targetGrid, roi);
     if (protectedParts) {
       const prior = projectWriteScope(collar.prior, collar.size, size, roi);
       for (let i = 0; i < coverage.length; i++) if (protectedParts[i] && !prior[i]) coverage[i] = 0;
@@ -184,8 +207,9 @@ export function limitMarkCollar(
   return limit;
 }
 
-export function markCollarProtectedParts(atlas: PartAtlas, grid: MatteGrid, roi: PixelRect): Uint8Array | null {
-  const parts = atlas.listEdgeProtectedParts?.() ?? [];
+export function markCollarProtectedParts(layer: Layer, atlas: PartAtlas, grid: MatteGrid, roi: PixelRect): Uint8Array | null {
+  const { where } = layer;
+  const parts = atlas.listEdgeProtectedParts?.().filter(part => !('part' in where) || part !== where.part) ?? [];
   if (parts.length === 0) return null;
   const excluded = new Uint8Array(roi.width * roi.height);
   for (const part of parts) {
