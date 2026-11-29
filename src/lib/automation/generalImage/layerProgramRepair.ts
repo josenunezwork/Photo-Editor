@@ -419,7 +419,11 @@ export function nextRepairWithContext(
   }
 
   const layer = location.layer!;
-  const markCollar = context?.markCollar?.(layer.id) ?? false;
+  // A protected-detail finding gets its protection step before any attempt to recover missed pigment.
+  const hasProtectedDetailDoubt = doubt.primitive === 'protected-detail'
+    || context?.activeDoubtsForLayer?.some(other => other.gating && other.primitive === 'protected-detail');
+  const mayMeasureCollar = !hasProtectedDetailDoubt || tried.has(PROTECT_RING_RUNG);
+  const markCollar = mayMeasureCollar ? context?.markCollar?.(layer.id) ?? false : false;
   if (markCollar === 'measured' && !tried.has(MARK_COLLAR_RUNG)) {
     return { kind: 'host-step', layerId: layer.id, action: 'adjust-matte', patch: {}, rung: MARK_COLLAR_RUNG };
   }
@@ -486,9 +490,13 @@ export function nextRepairWithContext(
       (other.primitive === 'surface' || other.primitive === 'edit-effect') && !isLocalizedDoubtBox(other.box))
       && tried.has('source:inpaint:donor') && tried.has('source:inpaint:lama')
       && !nextCompetitionAlternativeStep(layer, tried, layerAlternatives)) return null;
-    const nextProtect = layer.protect
-      ? expandMatte(layer.protect, 3)
-      : parseMatteExpr(normalizeMatteExpr({ ring: layer.where, px: 2 }, GENERAL_IMAGE_LAYER_PROGRAM_LIMITS.maxMatteTerms));
+    const { maxMatteTerms, maxRingPx } = GENERAL_IMAGE_LAYER_PROGRAM_LIMITS;
+    const protect = layer.protect;
+    // An inner protection ring must widen inward to retain the pixels it already excludes.
+    const nextProtect = protect && 'ring' in protect && protect.px < 0
+      ? parseMatteExpr({ ring: protect.ring, px: Math.max(-maxRingPx, protect.px - 3) })
+      : protect ? expandMatte(protect, 3)
+        : parseMatteExpr(normalizeMatteExpr({ ring: layer.where, px: 2 }, maxMatteTerms));
     if (!nextProtect) return null;
     return Object.freeze({
       kind: 'host-step' as const,

@@ -1,10 +1,17 @@
 import type { Size } from '@/lib/marketplace/types';
 import type { Layer, LayerProgram, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
-import { matteWriteScope, projectWriteScope } from './matteExpr';
+import { extractMatteCrop, matteWriteScope, projectWriteScope } from './matteExpr';
 
 /** A write can use at most the coverage admitted by every applicable scope. */
 export function limitWriteAlpha(alpha: Uint8Array, allowed: Uint8Array): Uint8Array {
   return alpha.map((value, i) => Math.min(value, allowed[i] ?? 0));
+}
+
+/** A write ceiling cannot stand in for a missing or unreliable resolved mask. */
+export function resolvedMatteWriteAlpha(matte: ResolvedMatte, size: Size, roi: PixelRect): Uint8Array | null {
+  if (!matte.reliable || (matte.alpha.length !== size.width * size.height
+    && matte.alpha.length !== matte.roi.width * matte.roi.height)) return null;
+  return extractMatteCrop(matte, size, roi).alpha;
 }
 
 /** Surface operations retain fractional contour pixels. Repair uses the interior of `within`. */
