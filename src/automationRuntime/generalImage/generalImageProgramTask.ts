@@ -1570,6 +1570,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         atlas: activeSession.atlas,
         resolveMatte: resolveMatteFn,
         userPermissionMask,
+        writePermissionMask,
         personMask: resolveSessionPersonMask(),
       });
       const steerCurrent = () =>
