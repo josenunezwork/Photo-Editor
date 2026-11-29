@@ -1316,6 +1316,7 @@ class SceneModelImpl implements SceneModel {
       candidates.push({
         id: String(distinct.length),
         kind: 'mark',
+        label: attributes.noun ?? 'mark',
         box: pixelBoxToNormalizedBox(bounds, this.workingSize),
         coverage: maskCoverage(mask.alpha),
         dominantRgb: surface.dominantRgb,
