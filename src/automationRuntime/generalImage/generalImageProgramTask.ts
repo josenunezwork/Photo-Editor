@@ -471,25 +471,6 @@ export function createGeneralImageProgramTask<RequestToken>(
                   }
                   return out.length > 0 || res.masks.length === 0 ? Object.freeze(out) : null;
                 },
-                segmentTextNear: async (
-                  text: string,
-                  near: import('@/lib/automation/generalImage/sceneModelTypes').ScenePixelBox,
-                  toolSignal: AbortSignal,
-                ) => {
-                  const res = await worker.sceneSamQuery!(
-                    { version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source: samSourcePixels, sourceSha256, text, near },
-                    toolSignal,
-                  ).catch(() => null);
-                  if (!res || res.kind !== 'masks' || res.unavailable) return null;
-                  const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
-                  for (const m of res.masks) {
-                    const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
-                    if (!alpha) continue;
-                    const { alpha8Base64: _encoded, ...metadata } = m;
-                    out.push(Object.freeze({ ...metadata, alpha }));
-                  }
-                  return out.length > 0 || res.masks.length === 0 ? Object.freeze(out) : null;
-                },
                 segmentBox: async (
                   box: import('@/lib/automation/generalImage/sceneModelTypes').SceneNormalizedBox,
                   label: string | undefined,

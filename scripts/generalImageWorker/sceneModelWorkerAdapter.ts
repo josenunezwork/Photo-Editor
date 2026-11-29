@@ -9,7 +9,6 @@ import {
   type SceneModel,
   type SceneModelTools,
   type SceneNormalizedBox,
-  type ScenePixelBox,
   type SceneRawSegmentMask,
 } from '@/lib/automation/generalImage/sceneModel';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
@@ -105,27 +104,26 @@ export function createWorkerSceneModelTools(
 
   const parseMasks = (
     response: Sam31Response,
-    frame: Sam31Request['source'],
     expectedMode: 'text' | 'interactive',
     expectedScoreKind: 'predicted-iou' | 'detector-confidence',
     minScore: number = SCENE_MODEL_LIMITS.minSamScore,
   ): readonly SceneRawSegmentMask[] | null => {
     if (response.version !== SAM31_VERSION || response.mode !== expectedMode
-      || response.sourceSha256 !== frame.sha256 || response.width !== frame.width || response.height !== frame.height
+      || response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height
       || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
     if (response.detectedCount === 0) return Object.freeze([]);
     const out: SceneRawSegmentMask[] = [];
     for (const raw of response.masks) {
       if (raw.scoreKind !== expectedScoreKind || raw.score < minScore) continue;
-      const decoded = decodeGeneralImageBytes(raw.alpha8Base64, frame.width * frame.height);
+      const decoded = decodeGeneralImageBytes(raw.alpha8Base64, source.width * source.height);
       if (!decoded) continue;
-      const cleaned = cleanSamMask(decoded, frame.width, frame.height);
+      const cleaned = cleanSamMask(decoded, source.width, source.height);
       if (!cleaned.alpha.some(v => v >= 128)) continue;
-      const unreliable = cleaned.guarded && isUnreliableSamMask(cleaned.alpha, frame.width, frame.height, 2);
+      const unreliable = cleaned.guarded && isUnreliableSamMask(cleaned.alpha, source.width, source.height, 2);
       out.push(Object.freeze({
         alpha: Uint8Array.from(cleaned.alpha),
-        width: frame.width,
-        height: frame.height,
+        width: source.width,
+        height: source.height,
         ...(cleaned.guarded ? { cleanupGuarded: true as const } : {}),
         ...(unreliable ? { unreliable: true as const } : {}),
         score: raw.score,
@@ -137,14 +135,14 @@ export function createWorkerSceneModelTools(
     return out.length > 0 || belowDetectorFloor ? Object.freeze(out) : null;
   };
 
-  const segmentText = async (frame: Sam31Request['source'], text: string, signal: AbortSignal) => {
+  const segmentText = async (text: string, signal: AbortSignal) => {
     const requestId = `scene-text-${++seq}`;
     const response = await segmenter.segment({
-      version: SAM31_VERSION, requestId, source: frame, mode: 'text', text,
+      version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text,
     }, signal).catch(() => null);
     // Protection needs to distinguish a weak person detection from a completed empty search.
     const floor = /^(?:person|face)$/.test(text) ? 0 : SCENE_MODEL_LIMITS.minSamScore;
-    return response?.requestId === requestId ? parseMasks(response, frame, 'text', 'detector-confidence', floor) : null;
+    return response?.requestId === requestId ? parseMasks(response, 'text', 'detector-confidence', floor) : null;
   };
 
   return Object.freeze({
@@ -153,28 +151,7 @@ export function createWorkerSceneModelTools(
         await segmenter.prewarmPhoto!(samSource, signal).catch(() => undefined);
       },
     } : {}),
-    segmentText: (text: string, signal: AbortSignal) => segmentText(samSource, text, signal),
-    segmentTextNear: async (text: string, near: ScenePixelBox, signal: AbortSignal) => {
-      // Leave context around the seed for the detector, then map back before applying the original write scope.
-      const x = Math.max(0, near.x - Math.ceil(near.width / 2));
-      const y = Math.max(0, near.y - Math.ceil(near.height / 2));
-      const width = Math.min(source.width, near.x + Math.ceil(near.width * 1.5)) - x;
-      const height = Math.min(source.height, near.y + Math.ceil(near.height * 1.5)) - y;
-      const input = Buffer.from(source.rgbaBase64, 'base64');
-      const crop = Buffer.alloc(width * height * 4);
-      for (let row = 0; row < height; row++) {
-        const start = ((y + row) * source.width + x) * 4;
-        input.copy(crop, row * width * 4, start, start + width * 4);
-      }
-      const masks = await segmentText({ width, height, rgbaBase64: crop.toString('base64'), sha256: sha256(crop) }, text, signal);
-      return masks?.map(mask => {
-        const alpha = new Uint8Array(source.width * source.height);
-        for (let row = 0; row < height; row++) {
-          alpha.set(mask.alpha.subarray(row * width, (row + 1) * width), (y + row) * source.width + x);
-        }
-        return { ...mask, alpha, width: source.width, height: source.height };
-      }) ?? null;
-    },
+    segmentText,
     segmentBox: async (box: SceneNormalizedBox, _label: string | undefined, signal: AbortSignal) => {
       const requestId = `scene-box-${++seq}`;
       const response = await segmenter.segment({
@@ -191,7 +168,7 @@ export function createWorkerSceneModelTools(
           ],
         },
       }, signal).catch(() => null);
-      return response && response.requestId === requestId ? parseMasks(response, samSource, 'interactive', 'predicted-iou') : null;
+      return response && response.requestId === requestId ? parseMasks(response, 'interactive', 'predicted-iou') : null;
     },
     countGlassPanes: async (signal: AbortSignal) => detectGlassPaneBank(samSource, segmenter, signal),
   });

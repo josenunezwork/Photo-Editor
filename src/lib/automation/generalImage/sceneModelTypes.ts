@@ -255,7 +255,6 @@ export interface SceneGlassPaneDetection {
 /** Optional on-device tool ports invoked lazily during Tier-1 resolution; zero network upload. */
 export interface SceneModelTools {
   readonly segmentText?: (text: string, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
-  readonly segmentTextNear?: (text: string, near: ScenePixelBox, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
   readonly segmentBox?: (box: SceneNormalizedBox, label: string | undefined, signal: AbortSignal) => Promise<readonly SceneRawSegmentMask[] | null>;
   readonly countGlassPanes?: (signal: AbortSignal) => Promise<SceneGlassPaneDetection | null>;
   readonly prewarm?: (signal: AbortSignal) => Promise<void>;

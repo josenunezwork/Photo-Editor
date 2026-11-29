@@ -197,26 +197,20 @@ function createSam31Harness(width: number, height: number) {
 }
 
 describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> sceneModelWorkerAdapter', () => {
-  it('preserves guarded speck masks and executes cropped text through the HTTP protocol', async () => {
+  it('preserves guarded speck mask flags through the HTTP protocol', async () => {
     const width = 300;
     const height = 300;
     const rgba = new Uint8Array(width * height * 4);
     const source = encodeGeneralImagePixels(width, height, rgba)!;
     const sourceSha256 = createHash('sha256').update(rgba).digest('hex');
-    const seen: Sam31Request[] = [];
     const { sam31 } = createSam31Harness(width, height);
     const segment = async (req: Sam31Request): Promise<Sam31Response> => {
-      seen.push(req);
-      const alpha = new Uint8Array(req.source.width * req.source.height);
-      if (req.source.width === width) {
-        for (let i = 0; i < 120; i++) {
-          const x = 5 + (i % 12) * 20;
-          const y = 5 + Math.floor(i / 12) * 20;
-          alpha.fill(255, y * width + x, y * width + x + 2);
-          alpha.fill(255, (y + 1) * width + x, (y + 1) * width + x + 2);
-        }
-      } else {
-        for (let y = 4; y < 10; y++) alpha.fill(255, y * req.source.width + 4, y * req.source.width + 12);
+      const alpha = new Uint8Array(width * height);
+      for (let i = 0; i < 120; i++) {
+        const x = 5 + (i % 12) * 20;
+        const y = 5 + Math.floor(i / 12) * 20;
+        alpha.fill(255, y * width + x, y * width + x + 2);
+        alpha.fill(255, (y + 1) * width + x, (y + 1) * width + x + 2);
       }
       return {
         version: SAM31_VERSION, requestId: req.requestId, sourceSha256: req.source.sha256,
@@ -248,14 +242,6 @@ describe('Tier-1 SAM grounding through controller -> /v1/sam/scene-query -> scen
       if (result.kind !== 'masks') throw new Error('expected masks');
       expect(result.masks[0]).toMatchObject({ unreliable: true, cleanupGuarded: true });
     }
-    const cropped = await worker.sceneSamQuery!({
-      version: GENERAL_IMAGE_PROTOCOL, kind: 'segment-text', source, sourceSha256, text: 'words',
-      near: { x: 80, y: 90, width: 20, height: 20 },
-    }, new AbortController().signal);
-    expect(seen.at(-1)?.source).toMatchObject({ width: 40, height: 40 });
-    expect(cropped.kind).toBe('masks');
-    if (cropped.kind !== 'masks') throw new Error('expected masks');
-    expect(cropped.masks[0]).toMatchObject({ width, height });
   });
 
   it('resolves find, auto-people, and glass-pane queries on a non-plain scene with 0 outside-matte delta', async () => {
