@@ -2125,10 +2125,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
       const protectedParts = markCollarProtectedParts(layer, atlas, 'working', roi);
       const collar = measureMarkCollar({ source: { ...source, roi }, size: sourceSize, changed }, core, admitted,
-        protectedParts, fringeTarget && contour ? { target: fringeTarget, original: resolved, contour } : undefined);
+        protectedParts, fringeTarget && contour ? { target: fringeTarget, original: resolved } : undefined);
       if (!collar) return repairDoubt!.about === 'what' ? fallback : 'none';
       collars.set(layerId, collar);
-      return collar.restoresExterior ? 'restores-exterior' : 'measured';
+      return 'measured';
     };
     const proposedStep = namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,

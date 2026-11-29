@@ -44,7 +44,7 @@ describe('layerProgramRepair', () => {
       layerId: 'l-sticker', primitive: 'protected-detail', about: 'where', from: 'review', gating: true,
       box: null, note: 'Check the adjacent hardware.',
     };
-    const markCollar = vi.fn(() => 'restores-exterior' as const);
+    const markCollar = vi.fn(() => 'measured' as const);
     const step = nextRepairWithContext(baseProgram, doubt, { imageServicesAllowed: false, markCollar });
     expect(step).toMatchObject({ rung: 'host:adjust-matte:protect-ring' });
     expect(markCollar).not.toHaveBeenCalled();

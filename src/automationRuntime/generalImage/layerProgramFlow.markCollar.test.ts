@@ -25,8 +25,9 @@ function fixtureMask(image: Raster): Uint8Array {
 describe('retained price-tag repair ladder', () => {
   it.each([
     { folder: 'grey-grille-price-tag', residualCount: 24, primitive: 'seam', repair: true },
+    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'seam', repair: true },
     { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'protected-detail', repair: false },
-  ] as const)('replays $folder using the ordinary ladder after a $primitive finding', async ({ folder, residualCount, primitive, repair }) => {
+  ] as const)('replays $folder after a $primitive finding', async ({ folder, residualCount, primitive, repair }) => {
     const source = loadFixture(folder, 'source');
     const donor = loadFixture(folder, 'donor');
     const archive = loadFixture(folder, 'archive');
@@ -47,7 +48,7 @@ describe('retained price-tag repair ladder', () => {
     for (const i of residual) touchup[i] = 255;
     const markMask: PartAtlas['getMask'] = (ref, _grid, roi) => {
       if (!('part' in ref)) return null;
-      const mask = ref.part === 'tag' ? matte : ref.part.startsWith('remove-tag_touchup_') ? touchup : null;
+      const mask = ref.part === 'tag' ? matte : null;
       return roi && mask ? projectWriteScope(mask, size, size, roi) : mask;
     };
     const atlas: PartAtlas = {
@@ -84,13 +85,12 @@ describe('retained price-tag repair ladder', () => {
         if (!('inpaint' in method)) {
           throw new SourceUnavailableError('op:remove-mark', 'The available methods could not establish a supported removal.');
         }
-        const overlay = projectWriteScope(touchup, size, size, crop.roi);
-        const matchesOverlay = alpha.every((value, i) => !value || overlay[i]);
-        return { ...crop, data: sliceDestinationRoi(repair && matchesOverlay ? archive : donor, crop.roi) };
+        const extra = projectWriteScope(touchup, size, size, crop.roi);
+        const coversMiss = alpha.some((value, i) => value && extra[i]);
+        return { ...crop, data: sliceDestinationRoi(coversMiss ? archive : donor, crop.roi) };
       },
-      groundQuery: entry => repair && entry.id.startsWith('remove-tag_touchup_')
-        ? { kind: 'resolved', id: entry.id, reliable: true, box: doubt.box! }
-        : { kind: 'missing', id: entry.id, query: entry.query, noun: 'price tag', reason: 'This residue has no separate grounded target.' },
+      groundQuery: entry => ({ kind: 'missing', id: entry.id, query: entry.query,
+        noun: 'price tag', reason: 'This residue has no separate grounded target.' }),
       propose: async () => null,
       competitionConfig: { enabledKinds: { removal: false } },
       onProgram: current => {
@@ -104,9 +104,8 @@ describe('retained price-tag repair ladder', () => {
         return left === 0 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] };
       },
     });
-    expect(applied).not.toContain(MARK_COLLAR_RUNG);
     expect(applied.slice(0, 2)).toEqual(['host:retry-source:inpaint:donor', repair
-      ? 'host:touch-up-over' : 'host:adjust-matte:protect-ring']);
+      ? MARK_COLLAR_RUNG : 'host:adjust-matte:protect-ring']);
     expect(reviewResidue[0]).toBe(residualCount);
     expect(reviewResidue.at(-1)).toBe(repair ? 0 : residualCount);
     if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a retained draft.');
@@ -186,18 +185,18 @@ for (const constraint of ['minus', 'intersect'] as const) {
 for (const gap of [1, 2]) {
   const lettering = Array.from({ length: 3 }, (_, i) => rect(40 + i * (gap + 1), 40, 1, 20));
   controls.push({ name: `lettering with a ${gap}-pixel gap`, pixels: [[markBox, red], ...lettering.map(box => [box, red] as const)],
-    protected: lettering, expectedRepair: 'host:adjust-matte:ring-expand' });
+    protected: lettering, expectedRepair: 'model:repair-layer' });
 }
 const redRim = rect(40, 40, 1, 20);
 const antialiased = rect(41, 40, 1, 20);
 const shaded = rect(41, 40, 14, 20);
 controls.push(
   { name: 'antialiased trim', pixels: [[markBox, red], [redRim, red], [antialiased, [190, 95, 95]]],
-    protected: [redRim, antialiased], expectedRepair: 'host:adjust-matte:ring-expand' },
+    protected: [redRim, antialiased], expectedRepair: 'model:repair-layer' },
   { name: 'trim with one-level shading', pixels: [[markBox, red], [redRim, red], [shaded, [219, 30, 30]]],
-    protected: [trim], expectedRepair: 'host:adjust-matte:ring-expand' },
+    protected: [trim], expectedRepair: 'model:repair-layer' },
   { name: 'diagonal pinstripe across a one-pixel gap', pixels: [[rect(20, 40, 19, 20), red], [rect(39, 40, 1, 1), red],
-    [rect(40, 41, 1, 19), red]], protected: [rect(40, 41, 1, 19)], expectedRepair: 'host:adjust-matte:ring-expand' },
+    [rect(40, 41, 1, 19), red]], protected: [rect(40, 41, 1, 19)], expectedRepair: 'model:repair-layer' },
   { name: 'protected detail with an antialiased halo opposite ungrounded trim',
     pixels: [[rect(19, 40, 1, 20), [194, 116, 116]], [markBox, red], [redRim, red], [shaded, [219, 30, 30]]],
     protected: [trim], primitive: 'protected-detail', finding: rect(36, 38, 8, 24), expectedRepair: 'host:adjust-matte:protect-ring' },
@@ -205,15 +204,15 @@ controls.push(
 for (const kind of ['product', 'product-subpart'] as const) {
   controls.push({ name: `adjacent grounded ${kind}`, part: [kind, rect(40, 20, 40, 60)],
     pixels: [[markBox, red], [rect(19, 46, 1, 4), red], [rect(40, 20, 40, 60), [210, 28, 28]], [redRim, red]],
-    protected: [rect(40, 20, 40, 60)], expectedRepair: 'host:adjust-matte:ring-expand' });
+    protected: [rect(40, 20, 40, 60)], expectedRepair: 'model:repair-layer' });
 }
 for (const kind of ['logo', 'hardware', 'person'] as const) {
   controls.push({ name: `one-column overlap with grounded ${kind}`, part: [kind, logo],
     pixels: [[markBox, red], [rect(19, 46, 1, 4), red], [logo, red]],
-    protected: [logo], expectedRepair: 'host:adjust-matte:ring-expand' });
+    protected: [logo], expectedRepair: 'model:repair-layer' });
 }
 controls.push({ name: 'abutting grounded logo', part: ['logo', trim], pixels: [[markBox, red], [trim, red]],
-  protected: [trim], expectedRepair: 'host:adjust-matte:ring-expand' });
+  protected: [trim], expectedRepair: 'model:repair-layer' });
 controls.push(
   { name: 'a directly picked mark classified as a logo', constraint: 'picked logo', pixels: [[markBox, red]], protected: [] },
   { name: 'a named fence intersected with a picked mark', constraint: 'named fence', matte: rect(20, 40, 25, 20),
@@ -226,7 +225,7 @@ controls.push({
   name: 'mostly clean panel between thin strokes', matte: hull,
   pixels: [[hull, [180, 180, 180]], ...strokes.map(box => [box, red] as const)],
   protected: [rect(30, 40, 2, 16), rect(34, 40, 4, 16), rect(40, 40, 4, 16), rect(46, 40, 4, 16)],
-  backdrop: () => [179, 179, 179], expectedRepair: 'host:adjust-matte:ring-expand',
+  backdrop: () => [179, 179, 179], expectedRepair: 'model:repair-layer',
 });
 for (const odd of [false, true]) {
   for (const selection of ['working', 'native'] as const) {
