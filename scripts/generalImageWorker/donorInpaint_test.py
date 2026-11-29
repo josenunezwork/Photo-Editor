@@ -2,10 +2,23 @@
 import unittest
 import numpy as np
 
-from donorInpaint import donor_inpaint, edit
+from donorInpaint import _has_solid_opaque_mark, donor_inpaint, edit
 
 
 class DonorInpaintTest(unittest.TestCase):
+    def test_requires_solid_mark_support_around_enclosed_print(self):
+        rgba = np.full((16, 16, 4), 255, dtype=np.uint8)
+        mask = np.zeros((16, 16), dtype=bool)
+        mask[4:12, 5:11] = True
+        rgba[mask, :3] = (45, 170, 70)
+        rgba[6:9, 7:10, :3] = 245
+
+        self.assertTrue(_has_solid_opaque_mark(rgba, mask))
+
+        # A gap connecting the interior to the surround is unsupported product detail.
+        rgba[4:7, 8, :3] = 245
+        self.assertFalse(_has_solid_opaque_mark(rgba, mask))
+
     def test_aligns_three_pixel_seam_across_an_opaque_tag_beside_a_lock(self):
         yy, xx = np.mgrid[:134, :118]
         phase = yy % 62

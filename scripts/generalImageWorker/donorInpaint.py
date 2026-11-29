@@ -269,6 +269,24 @@ def _seam_weights(gx, gy, dist_out, ys, xs, mask_ys, mask_xs):
     return np.where(edges, strength, 0.0).astype(np.float64), normal_x > normal_y
 
 
+def _has_solid_opaque_mark(rgba: np.ndarray, mask: np.ndarray) -> bool:
+    """Check that the eroded matte fits inside one solid chromatic imprint."""
+    interior = ndimage.binary_erosion(mask)
+    opaque = rgba[..., 3] >= 240
+    if not interior.any() or not opaque[interior].all():
+        return False
+    rgb = rgba[..., :3]
+    colors, counts = np.unique(rgb[interior], axis=0, return_counts=True)
+    winner = int(counts.argmax())
+    pigment = colors[winner]
+    # The dominant pigment provides evidence of an opaque mark in a photo with hidden structure.
+    if counts[winner] * 2 <= counts.sum() or int(pigment.max()) - int(pigment.min()) < 24:
+        return False
+    # A one-pixel matte boundary can be soft. Enclosed lettering can interrupt the pigment.
+    support = mask & opaque & np.all(rgb == pigment, axis=2)
+    return bool(ndimage.binary_fill_holes(support)[interior].all())
+
+
 def _find_top_shifts(
     score_map: np.ndarray,
     valid_map: np.ndarray,
@@ -534,7 +552,7 @@ def donor_inpaint(
             if d[0] <= best_sc * _CONSENSUS_SCORE_RATIO
         ][:_MAX_CONSENSUS_DONORS]
         align_seam = False
-        if seam is not None and len(peers) < 3:
+        if seam is not None and len(peers) < 3 and _has_solid_opaque_mark(rgba[cy0:cy1, cx0:cx1], mask_crop):
             # Keep the selected repeated object. A stronger seam alone cannot substitute different hardware.
             seam_weights, normal_x = seam
             m = _evaluate_shift_ring(rgb_f, gx_f, gy_f, ring_ys, ring_xs, ring_rgb, ring_gx, ring_gy,
