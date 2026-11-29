@@ -168,11 +168,11 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         with patch.object(overlay_recovery, "_uot_recover_measured_candidate", side_effect=[
             (candidate, fit, ink), (self.source, fit, ink),
         ]) as recover:
-            result = self.run_edit(marked)
+            result, selected_fit = recover_measured_overlay(marked, self.mask)
         self.assertEqual(recover.call_count, 2)
         self.assertTrue(recover.call_args.kwargs["established_fit"])
-        self.assertEqual(result["measurements"]["removalMethod"], 2)
-        np.testing.assert_array_equal(result["pixels"], self.source)
+        self.assertEqual(selected_fit, fit)
+        np.testing.assert_array_equal(result, self.source)
 
     def test_unmeasurable_region_returns_no_draft_pixels(self):
         self.source[..., :3] = np.random.default_rng(1).integers(60, 180, size=(184, 220, 1))
