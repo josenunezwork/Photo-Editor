@@ -1,5 +1,5 @@
 import { coverReviewChanges, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
-import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   type PartQueryResolver,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
@@ -1666,7 +1666,12 @@ export function createGeneralImageProgramTask<RequestToken>(
       return true;
     };
 
-    const deliverRetainedDraft = async (reason: GeneralImageTaskTerminalReason, excludedId?: string, cause?: GeneralImageModelRefusalCause | null): Promise<boolean> => {
+    const deliverRetainedDraft = async (
+      reason: GeneralImageTaskTerminalReason,
+      excludedId?: string,
+      cause?: GeneralImageModelRefusalCause | null,
+      draftNote?: Readonly<{ candidateId: string; text: string }>,
+    ): Promise<boolean> => {
       const ordered = orderLayerProgramDrafts(activeSession, ports.view().candidates, revision);
       for (const candidate of ordered) {
         if (candidate.id === excludedId || !drafts.has(candidate.pixels) || generalImageDeliveryStaticIneligibility(candidate)) continue;
@@ -1684,7 +1689,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           phase: 'partial',
           terminalReason: reason,
           modelRefusalCause: cause ?? null,
-          summary: reason === 'invalid-receipt' ? MODEL_COPY.invalidReceipt : LAYER_PROGRAM_COPY.repairDraftRetained,
+          summary: reason === 'invalid-receipt' ? MODEL_COPY.invalidReceipt
+            : draftNote?.candidateId === candidate.id ? draftNote.text
+            : layerProgramPartialDraftNote(retained.layerProgramVerdict?.doubts ?? []),
           unmet: Object.freeze((retained.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note)),
           delivery: reason === 'invalid-receipt' ? null : ports.deliveryOf(reviewed, 'best-effort', 'repair-failed', { gate, rank: [] }),
           selectedCandidateId: candidate.id,
@@ -2045,8 +2052,10 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     if (flowOutcome.status === 'cannot-meet') {
+      const staged = flowOutcome.execution ? stagedCandidates.get(flowOutcome.execution) : undefined;
+      const draftNote = staged && flowOutcome.partialDraftNote ? { candidateId: staged.id, text: flowOutcome.partialDraftNote } : undefined;
       if ((flowOutcome.repairRetained || forcedRepairDoubt)
-        && (await deliverRetainedDraft('planner-complete') || !current())) return;
+        && (await deliverRetainedDraft('planner-complete', undefined, undefined, draftNote) || !current())) return;
       activeSession.program = flowOutcome.program;
       const primaryDoubtNote = flowOutcome.verdict.doubts[0]?.note;
       const summaryText = primaryDoubtNote && primaryDoubtNote.trim().length > 0
@@ -2054,7 +2063,6 @@ export function createGeneralImageProgramTask<RequestToken>(
         : LAYER_PROGRAM_COPY.cannotMeetSummary(flowOutcome.reason);
       const unmet = Object.freeze(flowOutcome.verdict.doubts.map(d => d.note));
       if (flowOutcome.deliverBestDraft && flowOutcome.execution && flowOutcome.program) {
-        const staged = stagedCandidates.get(flowOutcome.execution);
         const candidate = staged && ports.view().candidates.some(entry => entry.id === staged.id)
           ? staged : await stageLayerProgramDraft(flowOutcome.execution, flowOutcome.program, false, current, flowOutcome.verdict);
         if (!current()) return;
@@ -2067,12 +2075,13 @@ export function createGeneralImageProgramTask<RequestToken>(
         activeSession.groundedDraftLayerIds = new Set(flowOutcome.execution.traces.map(trace => trace.layerId));
         ports.lifecycle.running = false;
         ports.endDeadline();
-        const reviewed = ports.updateCandidate(candidate, 'revise', summaryText, []);
+        const partialDraftNote = flowOutcome.partialDraftNote ?? layerProgramPartialDraftNote(flowOutcome.verdict.doubts, 'cannot-meet');
+        const reviewed = ports.updateCandidate(candidate, 'revise', partialDraftNote, []);
         ports.retainDeadlineDelivery(ports.view().taskId!, reviewed.id);
         ports.set({
           phase: 'partial',
           terminalReason: 'planner-complete',
-          summary: summaryText,
+          summary: partialDraftNote,
           unmet,
           layerProgram: flowOutcome.program,
           layerProgramVerdict: flowOutcome.verdict,

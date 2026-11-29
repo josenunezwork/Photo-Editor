@@ -367,7 +367,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const review = selected && state.view ? reviewCopy(selected, state.view, sharePreviews) : null;
   const criticRejected = selected !== null && (selected.review === 'revise' || selected.review === 'rejected');
   const selectedHeadline = selected ? generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary, selected.localFallback) : '';
-  const criticWarning = criticRejected && state.view && !['published', 'stopped', 'expired', 'failed'].includes(state.view.phase)
+  const partialDraftNote = selected?.layerProgram && state.view?.phase === 'partial'
+    && state.view.delivery?.candidateId === selected.id
+    && ['repair-failed', 'cannot-meet'].includes(state.view.delivery.stopReason ?? '')
+    ? state.view.summary : null;
+  const criticWarning = !partialDraftNote && criticRejected && state.view && !['published', 'stopped', 'expired', 'failed'].includes(state.view.phase)
     ? RESULT_COPY.criticNotSatisfied(selectedHeadline)
     : null;
   // Avoid duplicating the critic headline when the ready/partial headline already renders that exact review sentence.
@@ -375,7 +379,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const keepCheckMessage = selected && state.view?.selectedKeepCheck === 'pending' ? RESULT_COPY.checkingKeep
     : selected && state.view?.selectedKeepCheck === 'failed' ? RESULT_COPY.checkFailed : null;
   const retainedDraftNote = selected?.layerProgram && state.view?.delivery?.candidateId === selected.id
-    && ['repair-failed', 'stopped', 'deadline-minor'].includes(state.view.delivery.stopReason ?? '')
+    && ['stopped', 'deadline-minor'].includes(state.view.delivery.stopReason ?? '')
     ? state.view.summary : null;
   const resultAdvice = keepCheckMessage ?? (selected?.upscale
     ? selected.reviewSummary !== selected.summary ? selected.reviewSummary
@@ -1847,7 +1851,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p data-general-image-result-headline={view.delivery?.basis ?? 'review'} className="text-[13px] font-medium leading-5 text-primary">{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : generalImageResultHeadline(selected.review === 'pending' || selected.review === 'unreviewed' ? '' : selected.reviewSummary, selected.summary, selected.localFallback)}</p> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p
+                role={partialDraftNote ? 'status' : undefined}
+                data-general-image-result-headline={view.delivery?.basis ?? 'review'}
+                className="text-[13px] font-medium leading-5 text-primary"
+              >{partialDraftNote ?? (view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline)}</p> : null}
               {view.layerProgram ? <GeneralImageLayerProgramPanel
                 program={view.layerProgram}
                 verdict={view.layerProgramVerdict}
@@ -1879,7 +1887,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected?.reviewRevision === view.intentRevision
                 ? selected.verificationNotes?.map(note => <p key={note} data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {retainedDraftNote && view.phase !== 'published' ? <p role="status" className="text-[12px] leading-4 text-secondary">{retainedDraftNote}</p> : null}
-              {!retainedDraftNote && resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
+              {!retainedDraftNote && (!partialDraftNote || keepCheckMessage) && resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
                 <p className="text-[13px] font-medium leading-5 text-primary">{keptUndone ? COPY.keptUndone : COPY.kept}</p>
