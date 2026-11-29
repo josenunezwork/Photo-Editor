@@ -81,7 +81,7 @@ export function parseCalibrationChecks(answer: string, requiredIds: readonly str
   return requiredIds.map(id => byId.get(id)!);
 }
 
-type Evidence = ReturnType<typeof calibrationEvidence>;
+type Evidence = Pick<ReturnType<typeof calibrationEvidence>, 'images' | 'prompt'>;
 
 function imageParts(evidence: Evidence) {
   return evidence.images.map(image => ({ caption: image.caption, data: Buffer.from(image.bytes).toString('base64') }));
@@ -149,8 +149,10 @@ export interface CalibrationJudge {
 }
 
 /** Opens only subscription transports and pins each executable for the life of this run. */
-export async function openCalibrationJudge(family: JudgeFamily, signal: AbortSignal): Promise<CalibrationJudge> {
-  const model = CALIBRATION_MODELS[family];
+export async function openCalibrationJudge(
+  family: JudgeFamily, signal: AbortSignal, agyEffort: 'low' | 'medium' = 'medium',
+): Promise<CalibrationJudge> {
+  const model = family === 'agy-cli' && agyEffort === 'low' ? 'gemini-4-neon-low' : CALIBRATION_MODELS[family];
   const path = family === 'codex-cli' ? CODEX_CLI_DEFAULT_EXECUTABLE
     : family === 'agy-cli' ? AGY_CLI_DEFAULT_EXECUTABLE : join(homedir(), '.local', 'bin', 'claude');
   const deadline = performance.now() + TIMEOUT_MS;
@@ -183,7 +185,7 @@ export async function openCalibrationJudge(family: JudgeFamily, signal: AbortSig
         promptBlocks.push({ type: 'text', text: part.caption }, { type: 'image', mimeType: 'image/png', data: part.data });
       }
       const result = await runAgyCliProcess({
-        executable, model, effort: 'medium', systemAppend: INSTRUCTIONS, promptBlocks,
+        executable, model, effort: agyEffort, systemAppend: INSTRUCTIONS, promptBlocks,
         deadline: performance.now() + TIMEOUT_MS,
       }, turnSignal);
       if (result.receipt.exitCode !== 0 || result.receipt.failure || result.receipt.permissionDenials) {
