@@ -122,6 +122,25 @@ def _uot_detect_strokes(L, a, b, overlay_mask, overlay_color):
     return seed, fringe
 
 
+def _uot_flat_clear_collar(rgb, fringe, write):
+    # A flat run of observed colour continuing away from the stroke can cross
+    # a surface boundary that the nearest clean sample approaches sideways.
+    y, x = np.nonzero(write & ~fringe)
+    clear = np.zeros(fringe.shape, dtype=bool)
+    h, w = fringe.shape
+    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        yy, xx = y + 2 * dy, x + 2 * dx
+        inside = (yy >= 0) & (yy < h) & (xx >= 0) & (xx < w)
+        start = y[inside], x[inside]
+        middle = y[inside] + dy, x[inside] + dx
+        end = yy[inside], xx[inside]
+        colours = rgb[start]
+        clear[start] |= (~fringe[middle] & ~fringe[end]
+                         & np.all(rgb[middle] == colours, axis=-1)
+                         & np.all(rgb[end] == colours, axis=-1))
+    return clear
+
+
 def _uot_fit_overlay_across_strokes(rgb, seed, fringe):
     # Clean samples on both sides of a stroke can agree even where the adjacent window includes a seam.
     clean = ~ndimage.binary_dilation(fringe, iterations=2)
@@ -1659,6 +1678,8 @@ def unmix_overlay_text(
     elif source_detail is not None:
         recovered, supported, white = source_detail
         write = supported & ov_perm
+        if report_opacity_evidence and not has_drop_shadow:
+            write &= ~_uot_flat_clear_collar(src_c, stroke_fringe, write & ~white)
         _uot_clean_recovered_traces(recovered, src_c, write & ~white, det_plates)
         out_c[write] = recovered[write]
         white_cleaned_px = int((white & write & np.any(src_c < 255, axis=-1)).sum())
@@ -2383,6 +2404,7 @@ def refine_overlay_residue(
     antialias_px=5,
     protect_mask=None,
     clean_white_backdrop=True,
+    limit_unmixed_collar=False,
 ):
     """Refines residual ghost outlines, edge ticks, and panel mottling on a candidate using the original photo as the map.
 
@@ -2393,6 +2415,7 @@ def refine_overlay_residue(
     steps) and replaces them from that surface's own local statistics and texture while keeping structural seams,
     rivets, locks, and plates sharp. Supplying `boxes` limits writes to their union, including zero writes for
     an empty list. Protected pixels and all alpha bytes stay byte-identical to `base_rgba`.
+    With `limit_unmixed_collar`, panel and edge smoothing need visible ink or a change from unmixing.
     """
     base = np.asarray(base_rgba)
     src = np.asarray(source_rgba)
@@ -2482,6 +2505,8 @@ def refine_overlay_residue(
     luma_base = _uot_luma(base_c)
     clean_white = (src_c.min(axis=-1) == 255) & (base_c.min(axis=-1) == 255)
     allowed = footprint & ov_c & perm_c & ~clean_white
+    if limit_unmixed_collar:
+        allowed &= stroke_fringe | np.any(base_c != src_c, axis=-1)
 
     # Reuse unmix_overlay_text's plate detector on unmixed source luma so crisp small stickers/labels stay untouched.
     if est is not None:
