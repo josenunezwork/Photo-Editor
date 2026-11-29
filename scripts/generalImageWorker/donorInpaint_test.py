@@ -9,13 +9,13 @@ class DonorInpaintTest(unittest.TestCase):
     def test_aligns_three_pixel_seam_across_an_opaque_tag_beside_a_lock(self):
         yy, xx = np.mgrid[:134, :118]
         phase = yy % 62
-        seam_center = 52.5 - 0.5 * (yy >= 62)
-        seam = np.clip(2.0 - np.abs(xx - seam_center), 0, 1)
-        wood = 173 + 6 * np.sin(xx / 2.5) + 5 * np.cos(phase / 4)
-        luma = wood - 123 * seam
-        lock_x = xx - (seam_center - 52)
+        shift = np.where(yy >= 62, 0, 0.45)
+        seam = np.interp(xx - shift, np.arange(49, 56), [0, 15, 91, 149, 105, 2, 0], left=0, right=0)
+        wood = 174 + 2.4 * (np.sin(xx * 1.4) + np.cos(xx * 1.9)) + 5 * np.cos(phase / 4)
+        luma = wood - seam
+        lock_x = xx - shift * 0.25
         lock = np.clip(np.minimum(lock_x - 55, 70 - lock_x), 0, 1) * ((phase >= 23) & (phase < 39))
-        dials = 43 + 8 * np.cos(lock_x * np.pi / 2)
+        dials = 49 + 10 * np.cos(lock_x * np.pi / 2)
         luma = luma * (1 - lock) + dials * lock
         truth = np.full((134, 118, 4), 255, dtype=np.uint8)
         truth[..., :3] = np.rint(luma[..., None])
@@ -29,10 +29,11 @@ class DonorInpaintTest(unittest.TestCase):
         np.testing.assert_array_equal(out[~mask], marked[~mask])
         np.testing.assert_array_equal(out[..., 3], marked[..., 3])
         seam_profile = out[88:97, 48:56, 0].mean(axis=0)
+        truth_profile = truth[88:97, 48:56, 0].mean(axis=0)
         self.assertEqual(int(np.count_nonzero(seam_profile < 135)), 3, (seam_profile, result["measurements"]))
-        dark = np.maximum(0, 135 - seam_profile)
-        center = np.average(np.arange(48, 56), weights=dark)
-        self.assertLess(abs(center - 52), 0.5, seam_profile)
+        center = np.average(np.arange(48, 56), weights=np.maximum(0, 135 - seam_profile))
+        expected = np.average(np.arange(48, 56), weights=np.maximum(0, 135 - truth_profile))
+        self.assertLess(abs(center - expected), 0.5, seam_profile)
 
     def test_reconstructs_perforated_grille_lattice_with_shading_ramp_and_zero_outside_delta(self):
         h, w = 220, 260
