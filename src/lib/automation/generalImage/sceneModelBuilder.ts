@@ -905,7 +905,8 @@ class SceneModelImpl implements SceneModel {
         }
         const candidate = best && !this.hasProtectedMarkLabel(best, noun)
           ? (permission ? limitWriteAlpha(best.alpha, permission) : best.alpha) : null;
-        const segmented = candidate && !this.overlapsProtectedMarkDetail(candidate, noun) ? candidate : null;
+        let segmented = candidate && !this.overlapsProtectedMarkDetail(candidate, noun) ? candidate : null;
+        if (segmented && measured) segmented = this.excludeSeparateOverlayObjects(segmented, measured.core, scope);
         // Chroma can miss part of translucent ink when the background colour changes.
         // Keep the confirmed stroke where it joins the detected ink without changing the detector's collar.
         const joined = measured && segmented && !best?.alreadyGrown && overlapsMarkEvidence(measured.core, segmented)
@@ -1389,6 +1390,9 @@ class SceneModelImpl implements SceneModel {
     // Use evidence from the requested surround or named stroke colour independently of detector bounds.
     const evidence = near ? extractSurroundContrastMarkMask(this.source, near)?.core : strokeCore;
     if (!evidence) return [];
+    const selection = { ...attributes, colour: undefined, brightness: undefined };
+    const checkCompleteness = near && overlay && strokeCore && count === 'all'
+      && !hasGroundingAttributes(selection);
     const prompts = markDetectorPrompts(noun, Boolean(near));
     for (const prompt of zoom ? prompts.slice(0, 1) : prompts) {
       const rawMasks = await textMasks(prompt);
@@ -1402,9 +1406,22 @@ class SceneModelImpl implements SceneModel {
         return mask ? [mask] : [];
       }).sort((a, b) => b.score - a.score);
       const matching = this.matchingMarkMasks(admitted, attributes, count);
-      if (matching.length) return matching;
+      if (!matching.length) continue;
+      if (checkCompleteness && !this.coversOverlayStrokes(matching.slice(0, 8), strokeCore)) return [];
+      return matching;
     }
     return [];
+  }
+
+  private coversOverlayStrokes(masks: readonly SceneRawSegmentMask[], strokeCore: Uint8Array): boolean {
+    let ink = 0;
+    let covered = 0;
+    for (let i = 0; i < strokeCore.length; i++) {
+      if (strokeCore[i]! < 128) continue;
+      ink++;
+      if (masks.some(mask => mask.alpha[i]! >= 128)) covered++;
+    }
+    return covered >= 0.65 * ink;
   }
 
   private admitUnscopedOverlay(
@@ -1449,7 +1466,8 @@ class SceneModelImpl implements SceneModel {
           || (isMark && this.hasProtectedMarkLabel(raw, noun))) continue;
         const base = this.onWorkingGrid(raw);
         const alpha = withinMask ? limitWriteAlpha(base, withinMask) : base;
-        if (this.countMaskPixels(alpha) < 4 || (isMark && this.overlapsProtectedMarkDetail(alpha, noun))) continue;
+        if (this.countMaskPixels(alpha) < 4 || (isMark
+          && (this.overlapsProtectedMarkDetail(alpha, noun) || this.contradictsMarkColour(alpha, attributes)))) continue;
         original.push({ ...raw, ...this.workingSize, alpha });
       }
     }
@@ -1461,12 +1479,12 @@ class SceneModelImpl implements SceneModel {
       const evidence = extractSurroundContrastMarkMask(this.source, box)?.core;
       if (evidence) {
         // Competing ordinary masks need scope and contrast evidence before a lower score can take precedence.
-        const supported = original.find(raw =>
-          this.boxOverlapFraction(raw.alpha, box) >= 0.7 && overlapsMarkEvidence(raw.alpha, evidence));
-        if (supported) return { mask: supported, widened: false };
+        if (first && this.boxOverlapFraction(first.alpha, box) >= 0.7 && overlapsMarkEvidence(first.alpha, evidence)) {
+          return { mask: first, widened: false };
+        }
         const candidates = (boxMasks ?? []).flatMap(raw => {
           const mask = this.admitScopedMark(
-            raw, noun, box, withinMask, evidence, SCENE_MODEL_LIMITS.minSamMarkBoxScore, attributes.colour, false,
+            raw, noun, box, withinMask, evidence, SCENE_MODEL_LIMITS.minSamMarkBoxScore, attributes.colour, true,
           );
           return mask && this.countMaskPixels(mask.alpha) < 0.95 * box.width * box.height ? [mask] : [];
         }).sort((a, b) => b.score - a.score);
@@ -1775,7 +1793,7 @@ class SceneModelImpl implements SceneModel {
           if (evidence) return evidence;
         }
         // Use the ordinary resolver unchanged when attribute evidence is inconclusive.
-        return this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes, markAttributes, writeScope, stroke);
+        return this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, markAttributes, writeScope, stroke);
       }
     }
   }
@@ -1897,13 +1915,24 @@ class SceneModelImpl implements SceneModel {
       /\b(?:logo|badge|sticker|mark|text|label)\b/i.test(part.label) || /^(?:logo|mark|label|text)$/.test(part.kind));
   }
 
-  private protectOverlayFootprint(footprint: OverlayStrokeFootprint, scope?: ScenePixelBox): OverlayStrokeFootprint {
+  private excludeSeparateOverlayObjects(alpha: Uint8Array, core: Uint8Array, scope?: ScenePixelBox): Uint8Array {
     const { width, height } = this.workingSize;
-    const bounds = scope ?? maskBoundingBox(footprint.alpha, width, height);
+    const bounds = scope ?? maskBoundingBox(alpha, width, height);
     const contrast = bounds && extractSurroundContrastMarkMask(this.source, bounds)?.core;
-    if (!contrast) return footprint;
-    const alpha = excludeDisjointContrastObjects(footprint.alpha, footprint.core, contrast, width, height);
+    return contrast ? excludeDisjointContrastObjects(alpha, core, contrast, width, height) : alpha;
+  }
+
+  private protectOverlayFootprint(footprint: OverlayStrokeFootprint, scope?: ScenePixelBox): OverlayStrokeFootprint {
+    const alpha = this.excludeSeparateOverlayObjects(footprint.alpha, footprint.core, scope);
     return alpha === footprint.alpha ? footprint : { ...footprint, alpha };
+  }
+
+  private contradictsMarkColour(alpha: Uint8Array, attributes: ReturnType<typeof parseGroundingAttributes>): boolean {
+    if (!attributes.colour) return false;
+    const bounds = maskBoundingBox(alpha, this.workingSize.width, this.workingSize.height, 128);
+    if (!bounds) return false;
+    const { dominantRgb } = analyzePartSurface(this.source, alpha, bounds);
+    return measureGroundingColour(this.source, alpha, bounds, attributes.colour, attributes.brightness, dominantRgb, true) === 'contradicts';
   }
 
   private findMarkStroke(noun: string, near: ScenePixelBox | null, within: Uint8Array | null) {
@@ -1924,7 +1953,6 @@ class SceneModelImpl implements SceneModel {
     nearBox: ScenePixelBox | null,
     textMasks: (noun: string) => Promise<readonly SceneRawSegmentMask[] | null>,
     activeSignal: AbortSignal,
-    attributes: ReturnType<typeof parseGroundingAttributes>,
     markAttributes: ReturnType<typeof parseGroundingAttributes>,
     writeScope?: MatteWriteScope,
     stroke?: ReturnType<SceneModelImpl['findMarkStroke']>,
@@ -1933,6 +1961,13 @@ class SceneModelImpl implements SceneModel {
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0], widened = false) => {
       const scope = options.writeScope ?? writeScope;
       if (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(options.alpha, query.noun)) return null;
+      if (options.provenance === 'tier1-sam' && isOverlayNoun(query.noun)
+        && stroke && overlapsMarkEvidence(options.alpha, stroke.core)) {
+        const alpha = this.excludeSeparateOverlayObjects(options.alpha, stroke.core, nearBox ?? undefined);
+        if (alpha !== options.alpha) {
+          options = { ...options, alpha, markCore: options.markCore && limitWriteAlpha(options.markCore, alpha) };
+        }
+      }
       if (widened && options.name === id && !options.alreadyGrown && options.markCore
         && options.provenance === 'tier1-sam' && isOverlayNoun(query.noun) && stroke) {
         const { width, height } = this.workingSize;
@@ -1950,8 +1985,8 @@ class SceneModelImpl implements SceneModel {
       return this.makePartFromWorkingAlpha({ ...options, writeScope: scope });
     };
     const bind = (parts: readonly ScenePart[]): PartGroundingResult => {
-      const colour = attributes.colour;
-      if (colour && this.measurePartColour(parts[0]!, colour, attributes.brightness) === 'contradicts') {
+      const { colour, brightness } = markAttributes;
+      if (colour && this.measurePartColour(parts[0]!, colour, brightness) === 'contradicts') {
         return { status: 'missing', reason: COPY.groundingColourMismatch(colour) };
       }
       return { status: 'resolved', parts: parts.map(part => this.registerPart(part)), unconfirmed: true };
@@ -2042,11 +2077,20 @@ class SceneModelImpl implements SceneModel {
         } else {
           for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
         }
-        if (pixels < 4 || (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(base, query.noun))) continue;
+        if (pixels < 4 || (isMarkOrOverlayNoun(query.noun)
+          && (this.overlapsProtectedMarkDetail(base, query.noun) || this.contradictsMarkColour(base, markAttributes)))) continue;
         const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
         const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
         if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
         scored.push({ alpha: base, raw, score: raw.score, nearOverlap, nearIoU });
+      }
+      const selectors = { ...markAttributes, colour: undefined, brightness: undefined };
+      if (!widened && isMarkOrOverlayNoun(query.noun) && hasGroundingAttributes(selectors)) {
+        const masks = scored.map(entry => ({ ...entry.raw, ...this.workingSize, alpha: entry.alpha }));
+        const selected = new Set(this.matchingMarkMasks(masks, selectors, query.count).map(mask => mask.alpha));
+        for (let i = scored.length - 1; i >= 0; i--) {
+          if (!selected.has(scored[i]!.alpha)) scored.splice(i, 1);
+        }
       }
       if (scored.length > 0) {
         scored.sort((a, b) =>

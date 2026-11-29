@@ -269,6 +269,20 @@ describe('mark admission', () => {
     expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toEqual(face.alpha);
   });
 
+  it('tries the box when alternate text detection covers only one word in a scoped caption', async () => {
+    const image = fixture();
+    const first = image.region(rect(95, 120, 24, 13), [225, 25, 25, 255], 0.7);
+    const second = image.region(rect(132, 120, 42, 13), [225, 25, 25, 255], 0.7);
+    const whole = first.alpha.map((value, i) => Math.max(value, second.alpha[i]!));
+    const scene = image.scene({
+      ...detect({ watermark: first }),
+      segmentBox: async () => [{ ...first, alpha: whole, score: 0.94 }],
+    });
+    await scene.groundPartQuery('target', find('red overlay text', { near: image.near(rect(85, 110, 100, 40)) }));
+    expect(scene.getPart('target')?.confidence).toBe(0.94);
+    expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(whole);
+  });
+
   it('uses ordinary exact-noun text before asking for a wider alias', async () => {
     const image = fixture();
     const noun = 'red overlay text';
@@ -282,6 +296,27 @@ describe('mark admission', () => {
     expect(called).toEqual([noun]);
     expect(scene.getPart('target')?.confidence).toBe(0.92);
     expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(exact.alpha);
+  });
+
+  it('skips an ordinary exact-noun detection when its colour contradicts the requested overlay', async () => {
+    const image = fixture();
+    const noun = 'red overlay text';
+    const wrong = image.region(rect(110, 120, 22, 12), [20, 65, 220, 255], 0.92);
+    const right = image.region(rect(142, 120, 26, 14), [220, 25, 25, 255], 0.7);
+    const scene = image.scene(detect({ [noun]: wrong, watermark: right }));
+    await scene.groundPartQuery('target', find(noun, { near: image.near(rect(100, 110, 80, 36)) }));
+    expect(scene.getPart('target')?.confidence).toBe(0.7);
+    expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(right.alpha);
+  });
+
+  it('returns the first ordinary box result when a competing mask fails widened identity', async () => {
+    const image = fixture();
+    const first = image.region(rect(100, 120, 20, 10), [150, 150, 150, 255], 0.94);
+    const compact = image.region(rect(140, 120, 20, 10), [35, 35, 35, 255], 0.95);
+    const scene = image.scene({ segmentBox: async () => [first, compact] });
+    await scene.groundPartQuery('target', find('watermark', { near: image.near(rect(90, 110, 90, 36)) }));
+    expect(scene.getPart('target')?.confidence).toBe(0.94);
+    expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(first.alpha);
   });
 
   it('matches the pinned main resolver byte for byte when wider admission declines', async () => {
@@ -426,6 +461,28 @@ describe('mark admission', () => {
     const alpha = scene.getPart(id)!.mask.resolveWorkingMask();
     expect(shadow.alpha.every((value, i) => !value || alpha[i])).toBe(true);
   });
+
+  it.each(['exact text', 'scoped alias', 'unscoped alias', 'overlay part'])(
+    'excludes a separate nameplate even when the %s detector includes it', async route => {
+      const image = fixture(500);
+      const noun = 'red overlay text';
+      const ink = lettering(image, 160, 160, 8, [225, 20, 30, 255], 0.92);
+      const plate = image.region(rect(160, 233, 80, 16), [25, 25, 25, 255], 0);
+      const raw = { ...ink, alpha: ink.alpha.map((value, i) => Math.max(value, plate.alpha[i]!)) };
+      const prompt = route === 'exact text' ? noun : route === 'overlay part' ? 'text caption overlay' : 'watermark';
+      const scene = image.scene(detect({ [prompt]: raw }));
+      const near = image.near(rect(145, 145, 111, 120));
+      if (route === 'overlay part') {
+        await scene.ensurePart({ kind: 'overlay-text', texts: ['Remove the red overlay text.'] });
+      } else {
+        await scene.groundPartQuery('target', find(noun, route === 'unscoped alias' ? {} : { near }));
+      }
+      const part = scene.getPart(route === 'overlay part' ? 'text:overlay' : 'target')!;
+      const alpha = part.mask.resolveWorkingMask();
+      expect(alpha.filter((value, i) => value && plate.alpha[i])).toHaveLength(0);
+      expect(ink.alpha.every((value, i) => !value || alpha[i])).toBe(true);
+    },
+  );
 
   it.each(['SAM', 'classic', 'overlay alias'])('keeps a dark nameplate two pixels from red text out of the %s footprint', async route => {
     const image = fixture(1000);
