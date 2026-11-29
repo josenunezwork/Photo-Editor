@@ -89,16 +89,18 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
-  it.each(['fringe', 'collateral', 'outside scope', 'explicit protection', 'protected part'] as const)(
+  it.each(['fringe', 'target label', 'collateral', 'outside scope', 'explicit protection', 'protected part', 'connected trim'] as const)(
     'uses the target layer’s actual mark footprint for %s', async kind => {
+      const removesFringe = kind === 'fringe' || kind === 'target label';
       const size = { width: 64, height: 64 };
       const { width, height } = size;
       const clean = makeSolidRaster(width, height, 130, 101, 90);
       let source = paintBox(clean, 28, 28, 36, 36, 27, 206, 75);
       if (kind !== 'collateral') source = paintBox(source, 36, 32, 37, 33, 27, 206, 75);
       source = paintBox(source, 38, 32, 39, 33, 27, 206, 75);
+      if (kind === 'connected trim') source = paintBox(source, 36, 32, 40, 33, 27, 206, 75);
       const core = makeBoxMask(width, height, 28, 28, 36, 36);
-      const target = makeBoxMask(width, height, 28, 28, 37, 36);
+      const target = makeBoxMask(width, height, 28, 28, kind === 'connected trim' ? 36 : 37, 36);
       const logo = makeBoxMask(width, height, 36, 32, 37, 33);
       const near = makeBoxMask(width, height, 24, 24, kind === 'outside scope' ? 36 : 42, 40);
       const atlas: PartAtlas = {
@@ -108,7 +110,7 @@ describe('runLayerProgramFlow', () => {
           return roi ? projectWriteScope(mask, size, size, roi) : mask;
         },
         getMarkCore: (_ref, _grid, roi) => roi ? projectWriteScope(core, size, size, roi) : core,
-        listEdgeProtectedParts: () => kind === 'protected part' ? ['logo'] : [],
+        listEdgeProtectedParts: () => kind === 'protected part' ? ['logo'] : kind === 'target label' ? ['badge'] : [],
       };
       const layer = {
         id: 'badge-edit', kind: 'patch', source: { inpaint: 'donor' }, detail: 'none',
@@ -120,15 +122,16 @@ describe('runLayerProgramFlow', () => {
         queries: [], pre: [layer], post: [], reframe: null, attempts: [],
       };
       const doubt: Doubt = {
-        layerId: layer.id, primitive: 'protected-detail', about: 'where',
+        layerId: layer.id, primitive: kind === 'connected trim' ? 'seam' : 'protected-detail', about: 'where',
         box: { left: 5400, right: 6400, top: 4500, bottom: 5600 },
         from: 'review', gating: true, note: 'Check the detail at the edge of the edit.',
       };
       const protect: LayerProgram['pre'][number]['protect'] = { ring: layer.where, px: -1 };
       const beforeProtection = kind === 'explicit protection' ? { ...program, pre: [{ ...layer, protect }] } : program;
-      const protectStep = nextRepairWithContext(beforeProtection, doubt, { imageServicesAllowed: false });
+      const protectStep = nextRepairWithContext(beforeProtection, { ...doubt, primitive: 'protected-detail' },
+        { imageServicesAllowed: false });
       if (protectStep.kind !== 'host-step') throw new Error('Expected a protect-ring step.');
-      const existingProgram = kind === 'fringe' || kind === 'explicit protection'
+      const existingProgram = removesFringe || kind === 'explicit protection'
         ? applyHostRepairStep(beforeProtection, protectStep, doubt, 'att-1') : program;
       const attempted: string[] = [];
       const reviewedFringe: number[] = [];
@@ -154,11 +157,11 @@ describe('runLayerProgramFlow', () => {
         },
         onProgram: program => attempted.push(...program.attempts.map(attempt => attempt.rung)),
       });
-      if (kind !== 'fringe') {
-        if (kind !== 'explicit protection') expect(attempted).toContain('host:adjust-matte:protect-ring');
+      if (!removesFringe) {
+        if (kind !== 'explicit protection' && kind !== 'connected trim') expect(attempted).toContain('host:adjust-matte:protect-ring');
         expect(attempted).not.toContain(MARK_COLLAR_RUNG);
         expect(attempted).not.toContain('host:adjust-matte:ring-expand');
-        if (kind === 'protected part') {
+        if (kind === 'protected part' || kind === 'connected trim') {
           expect(reviewedFringe.length).toBeGreaterThan(0);
           expect([...new Set(reviewedFringe)]).toEqual([27]);
         }

@@ -72,7 +72,7 @@ import {
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
 import { admitsSoftWithin, layerWriteScope, limitWriteAlpha, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
-import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
+import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
@@ -2103,9 +2103,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const { protect } = layer;
       const original = baseResolveMatte(layer.where, protect, atlas, 'working');
       const resolved = resolvedMatteWriteAlpha(original, sourceSize, roi);
-      if (!resolved) return 'none';
+      if (!resolved?.some(Boolean)) return 'none';
+      const fringeTarget = markCollarFringeTarget(layer);
+      const contour = fringeTarget
+        ? resolvedMatteWriteAlpha(baseResolveMatte(fringeTarget, undefined, atlas, 'working'), sourceSize, roi) : null;
       const scope = layerWriteScope(program!, layer, original, atlas, input.writePermissionMask ?? userPermissionMask);
-      let admitted = scope ? limitWriteAlpha(resolved, scope('working', roi, sourceSize)) : resolved.slice();
+      let admitted = contour ?? resolved;
+      admitted = scope ? limitWriteAlpha(admitted, scope('working', roi, sourceSize)) : admitted.slice();
       if (userPermissionMask) {
         const user = projectWriteScope(userPermissionMask.alpha, userPermissionMask.size, sourceSize, roi);
         admitted = limitWriteAlpha(admitted, user);
@@ -2116,12 +2120,12 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (!protectedPixels) return 'none';
         for (let i = 0; i < admitted.length; i++) if (protectedPixels[i]) admitted[i] = 0;
       }
-      const protectedParts = markCollarProtectedParts(atlas, 'working', roi);
+      const protectedParts = markCollarProtectedParts(layer, atlas, 'working', roi);
       const collar = measureMarkCollar({ source: { ...source, roi }, size: sourceSize, changed }, core, admitted,
-        protectedParts);
+        protectedParts, fringeTarget && contour ? { target: fringeTarget, original: resolved, contour } : undefined);
       if (!collar) return repairDoubt!.about === 'what' ? fallback : 'none';
       collars.set(layerId, collar);
-      return 'measured';
+      return collar.restoresExterior ? 'restores-exterior' : 'measured';
     };
     const proposedStep = namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,

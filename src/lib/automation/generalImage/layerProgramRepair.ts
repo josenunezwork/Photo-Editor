@@ -37,7 +37,7 @@ export interface CompetitionAlternative {
 
 export interface NextRepairContext {
   /** False keeps ordinary matte repairs; none or measured identifies a grounded mark repair. */
-  readonly markCollar?: (layerId: string) => false | 'none' | 'measured';
+  readonly markCollar?: (layerId: string) => false | 'none' | 'measured' | 'restores-exterior';
   readonly failedSourcesByLayer?: Readonly<Record<string, ReadonlySet<string>>>;
   readonly activeDoubtsForLayer?: readonly Doubt[];
   readonly unavailableSources?: ReadonlySet<string>;
@@ -414,12 +414,12 @@ export function nextRepairWithContext(
   }
 
   const layer = location.layer!;
-  // A protected-detail finding gets its protection step before any attempt to recover missed pigment.
   const hasProtectedDetailDoubt = doubt.primitive === 'protected-detail'
     || context?.activeDoubtsForLayer?.some(other => other.gating && other.primitive === 'protected-detail');
-  const mayMeasureCollar = !hasProtectedDetailDoubt || tried.has(PROTECT_RING_RUNG);
-  const markCollar = mayMeasureCollar ? context?.markCollar?.(layer.id) ?? false : false;
-  if (markCollar === 'measured' && !tried.has(MARK_COLLAR_RUNG)) {
+  const collar = context?.markCollar?.(layer.id) ?? false;
+  // A collar that restores prior exterior writes already addresses the purpose of a new outer ring.
+  const markCollar = !hasProtectedDetailDoubt || tried.has(PROTECT_RING_RUNG) || collar === 'restores-exterior' ? collar : false;
+  if ((markCollar === 'measured' || markCollar === 'restores-exterior') && !tried.has(MARK_COLLAR_RUNG)) {
     return { kind: 'host-step', layerId: layer.id, action: 'adjust-matte', patch: {}, rung: MARK_COLLAR_RUNG };
   }
   if (layer.kind === 'patch' && layer.over) {
