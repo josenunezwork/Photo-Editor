@@ -39,7 +39,6 @@ import {
   describeConcreteFixForDoubt,
   describeLayerSourceKind,
   isSessionGlobalRefusal,
-  isSyntheticProtectRing,
   nextRepair as defaultNextRepair,
   nextRepairWithContext,
   recordLayerProgramAttempt,
@@ -488,7 +487,7 @@ export function measureLayerProgramExecution(input: Readonly<{
     subjectBoxAfter = { x, y, width: right - x, height: bottom - y };
   }
   const postPermission = postFrame && postSize ? reframeLayerProgramPermission(userPermissionMask, postFrame, postSize) : null;
-  const postWritePermission = postFrame && postSize && writePermissionMask
+  const postWritePermission = postFrame && postSize && writePermissionMask && program.post.some(hasMeasuredMarkCollar)
     ? reframeLayerProgramPermission(writePermissionMask, postFrame, postSize, true) : null;
   const postAtlas = postFrame && postSize && program.post.length > 0
     ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize) : null;
@@ -2101,8 +2100,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (!core?.some(Boolean)) return fallback;
       if (repairDoubt!.primitive === 'composition' || repairDoubt!.about === 'intent') return 'none';
 
-      const ignoredSyntheticProtect = isSyntheticProtectRing(layer.protect) ? layer.protect : undefined;
-      const protect = ignoredSyntheticProtect ? undefined : layer.protect;
+      const { protect } = layer;
       const original = baseResolveMatte(layer.where, protect, atlas, 'working');
       const resolved = resolvedMatteWriteAlpha(original, sourceSize, roi);
       if (!resolved) return 'none';
@@ -2120,7 +2118,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
       const protectedParts = markCollarProtectedParts(atlas, 'working', roi);
       const collar = measureMarkCollar({ source: { ...source, roi }, size: sourceSize, changed }, core, admitted,
-        protectedParts, ignoredSyntheticProtect);
+        protectedParts);
       if (!collar) return repairDoubt!.about === 'what' ? fallback : 'none';
       collars.set(layerId, collar);
       return 'measured';

@@ -1,7 +1,7 @@
 import type { Size } from '@/lib/marketplace/types';
 import { computeHolesOf, projectWriteScope } from './matteExpr';
 import { limitWriteAlpha, resolvedMatteWriteAlpha } from './matteWriteScope';
-import type { Layer, MatteExpr, MatteGrid, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolveMatteFn, RgbCrop } from './layerProgramTypes';
+import type { Layer, MatteGrid, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolveMatteFn, RgbCrop } from './layerProgramTypes';
 
 export const MARK_COLLAR_RUNG = 'host:adjust-matte:mark-collar';
 const COLLAR_PART = 'measured-mark-collar';
@@ -17,7 +17,6 @@ export interface MarkCollar {
   readonly mask: Uint8Array;
   readonly prior: Uint8Array;
   readonly pigment: number;
-  readonly ignoredSyntheticProtect?: MatteExpr;
 }
 
 const measuredCollars = new WeakMap<Layer, MarkCollar>();
@@ -57,7 +56,7 @@ function connectPigment(mask: Uint8Array, width: number, height: number, queue: 
 /** Recover solid pigment immediately next to actual writes seeded by grounded mark evidence. */
 export function measureMarkCollar(
   footprint: MarkWriteFootprint, core: Uint8Array, admitted: Uint8Array,
-  protectedParts: Uint8Array | null, ignoredSyntheticProtect?: MatteExpr,
+  protectedParts: Uint8Array | null,
 ): MarkCollar | null {
   const { source, changed, size } = footprint;
   const { width, height, roi, data } = source;
@@ -108,7 +107,7 @@ export function measureMarkCollar(
     mask[offset] = 255;
     if (changed[i]) prior[offset] = 255;
   }
-  return { size, mask, prior, pigment, ignoredSyntheticProtect };
+  return { size, mask, prior, pigment };
 }
 
 /** Keep the measured mask on the host. The serialized program continues to use its grounded target. */
@@ -117,7 +116,7 @@ export function resolveLayerMatte(
 ): ReturnType<ResolveMatteFn> {
   const collar = measuredCollars.get(layer);
   if (!collar) return resolve(layer.where, layer.protect, atlas, grid);
-  const protect = layer.protect === collar.ignoredSyntheticProtect ? undefined : layer.protect;
+  const { protect } = layer;
   const scope = (size: Size, roi: PixelRect) => projectWriteScope(collar.mask, collar.size, size, roi);
   const measuredAtlas: PartAtlas = {
     ...atlas,
