@@ -62,6 +62,26 @@ describe('mark segmentation grounding', () => {
     expect(model.listParts().some(part => part.name.startsWith('stamp:cand:'))).toBe(false);
   });
 
+  it('stops after ordinary admission without asking for alternate nouns', async () => {
+    const segmentText = vi.fn(async (prompt: string) => prompt === 'top watermark' ? [detection(target, 0.95)] : []);
+    const result = await findMark(scene({ segmentText }), 'top watermark');
+    expect(result.status).toBe('resolved');
+    expect(segmentText.mock.calls.map(([prompt]) => prompt)).not.toContain('words');
+    expect(segmentText.mock.calls.map(([prompt]) => prompt)).not.toContain('letters');
+  });
+
+  it('reuses completed empty alternate searches and retries unavailable ones across repair rounds', async () => {
+    const segmentText = vi.fn(async (prompt: string) => prompt === 'words' ? null : []);
+    const model = scene({ segmentText });
+    const before = model.toCompactDescription();
+    expect((await findMark(model, 'top watermark')).status).toBe('missing');
+    expect((await findMark(model, 'top watermark')).status).toBe('missing');
+    const prompts = segmentText.mock.calls.map(([prompt]) => prompt);
+    expect(prompts.filter(prompt => prompt === 'letters')).toHaveLength(1);
+    expect(prompts.filter(prompt => prompt === 'words')).toHaveLength(2);
+    expect(model.toCompactDescription()).toEqual(before);
+  });
+
   it.each([
     ['a single peer', [detection(target, 0.93)]],
     ['a sub-threshold peer', [detection(lower, 0.97), detection(target, 0.79)]],

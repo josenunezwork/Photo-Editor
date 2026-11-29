@@ -528,6 +528,7 @@ class SceneModelImpl implements SceneModel {
   private readonly replacementLogo: GeneralImagePixels | null;
   private readonly upscaleAvailable: boolean;
   private readonly resolvedQueries = new Set<string>();
+  private readonly emptyAlternateMarkPrompts = new Set<string>();
   private readonly samTextQueryKeys = new WeakMap<ScenePart, string>();
   private overlayQueryKey: string | undefined;
   private overlayPermission: Uint8Array | null | undefined;
@@ -1550,6 +1551,16 @@ class SceneModelImpl implements SceneModel {
         const extraAttributes = parseExtraMarkAttributes({ noun: query.noun, ...context });
         if (!extraAttributes || (extraAttributes.count ?? 0) > (query.count === 'one' ? 1 : 8)) return ordinary;
         for (const prompt of prompts) {
+          // The scene keeps the same source pixels across repair rounds. Retry unavailable probes, but
+          // a completed empty alias has no mask to admit under any edit scope.
+          if (this.emptyAlternateMarkPrompts.has(prompt)) continue;
+          const raw = await textMasks(prompt);
+          activeSignal.throwIfAborted();
+          if (raw?.length === 0) {
+            this.emptyAlternateMarkPrompts.add(prompt);
+            continue;
+          }
+          if (!raw) continue;
           const extra = await this.confirmFindQuery(id, query, extraAttributes, withinPart, textMasks, activeSignal,
             writeScope, { prompt, nearBox });
           if (extra?.status === 'resolved') return extra;
