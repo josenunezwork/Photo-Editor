@@ -39,7 +39,6 @@ import {
   describeConcreteFixForDoubt,
   describeLayerSourceKind,
   isSessionGlobalRefusal,
-  isSyntheticProtectRing,
   nextRepair as defaultNextRepair,
   nextRepairWithContext,
   recordLayerProgramAttempt,
@@ -72,8 +71,8 @@ import {
   silhouetteProtection,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
-import { admitsSoftWithin, layerWriteScope } from '@/lib/automation/generalImage/matteWriteScope';
-import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
+import { admitsSoftWithin, layerWriteScope, limitWriteAlpha, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
@@ -412,6 +411,7 @@ function resolveVerificationMattes(
   atlas: PartAtlas,
   resolveVerificationMatte: ResolveMatteFn,
   userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
+  writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'],
 ): readonly ProgramMeasuredLayerInput[] {
   const personPartIds = new Set<string>(
     scene.parts.filter(part => part.kind === 'person').map(part => part.id),
@@ -425,7 +425,17 @@ function resolveVerificationMattes(
   const entries: ProgramMeasuredLayerInput[] = [];
   for (const layer of layers) {
     // Evaluate fresh from the immutable atlas and clone alpha so verification is independent of runner clamp buffers.
-    const rawMatte = resolveLayerMatte(layer, resolveVerificationMatte, atlas, 'working');
+    let rawMatte = resolveLayerMatte(layer, resolveVerificationMatte, atlas, 'working');
+    if (hasMeasuredMarkCollar(layer)) {
+      const size = atlas.workingSize;
+      const roi = rawMatte.alpha.length === size.width * size.height ? { x: 0, y: 0, ...size } : rawMatte.roi;
+      const scope = layerWriteScope(program, layer, rawMatte, atlas, writePermissionMask ?? userPermissionMask);
+      let alpha = scope ? limitWriteAlpha(rawMatte.alpha, scope('working', roi)) : rawMatte.alpha;
+      if (userPermissionMask) {
+        alpha = limitWriteAlpha(alpha, projectWriteScope(userPermissionMask.alpha, userPermissionMask.size, size, roi));
+      }
+      rawMatte = { ...rawMatte, alpha };
+    }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
     const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped) : clamped;
     const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
@@ -443,13 +453,14 @@ export function measureLayerProgramExecution(input: Readonly<{
   atlas: PartAtlas;
   resolveMatte: ResolveMatteFn;
   userPermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
+  writePermissionMask?: LayerProgramRunnerDeps['writePermissionMask'];
   personMask?: Uint8Array | null;
   resolvePersonMask?: () => Uint8Array | null;
   requireCenteredFrame?: boolean;
 }>) {
-  const { program, execution, workingSource, scene, atlas, resolveMatte, userPermissionMask } = input;
+  const { program, execution, workingSource, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask } = input;
   const preLayers = program.reframe ? program.pre : [...program.pre, ...program.post];
-  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask);
+  const mattes = resolveVerificationMattes(program, preLayers, scene, atlas, resolveMatte, userPermissionMask, writePermissionMask);
   const postFrame = execution.reframeFrame;
   const postRaster = execution.postReframeRaster ?? null;
   const postSize = postRaster ? { width: postRaster.width, height: postRaster.height } : null;
@@ -476,10 +487,12 @@ export function measureLayerProgramExecution(input: Readonly<{
     subjectBoxAfter = { x, y, width: right - x, height: bottom - y };
   }
   const postPermission = postFrame && postSize ? reframeLayerProgramPermission(userPermissionMask, postFrame, postSize) : null;
+  const postWritePermission = postFrame && postSize && writePermissionMask && program.post.some(hasMeasuredMarkCollar)
+    ? reframeLayerProgramPermission(writePermissionMask, postFrame, postSize, true) : null;
   const postAtlas = postFrame && postSize && program.post.length > 0
     ? reframeLayerProgramAtlas(atlas, postFrame, 'working', postSize) : null;
   const postMattes = postAtlas
-    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission)
+    ? resolveVerificationMattes(program, program.post, scene, postAtlas, resolveMatte, postPermission, postWritePermission)
     : Object.freeze([]);
   const personMask = resolveEffectivePersonMask(program, scene, atlas, input.personMask, input.resolvePersonMask);
   const measured = evaluateProgramMeasuredChecks({
@@ -1677,6 +1690,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           atlas,
           resolveMatte: baseResolveMatte,
           userPermissionMask,
+          writePermissionMask: input.writePermissionMask,
           personMask,
           resolvePersonMask: input.resolvePersonMask,
           requireCenteredFrame: replayingRecipe,
@@ -2086,22 +2100,26 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (!core?.some(Boolean)) return fallback;
       if (repairDoubt!.primitive === 'composition' || repairDoubt!.about === 'intent') return 'none';
 
-      const original = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
+      const { protect } = layer;
+      const original = baseResolveMatte(layer.where, protect, atlas, 'working');
+      const resolved = resolvedMatteWriteAlpha(original, sourceSize, roi);
+      if (!resolved) return 'none';
       const scope = layerWriteScope(program!, layer, original, atlas, input.writePermissionMask ?? userPermissionMask);
-      const admitted = scope?.('working', roi, sourceSize) ?? new Uint8Array(changed.length).fill(255);
+      let admitted = scope ? limitWriteAlpha(resolved, scope('working', roi, sourceSize)) : resolved.slice();
       if (userPermissionMask) {
         const user = projectWriteScope(userPermissionMask.alpha, userPermissionMask.size, sourceSize, roi);
-        for (let i = 0; i < admitted.length; i++) admitted[i] = Math.min(admitted[i]!, user[i]!);
+        admitted = limitWriteAlpha(admitted, user);
       }
-      const protect = isSyntheticProtectRing(layer.protect) ? undefined : layer.protect;
       if (protect) {
         const matte = baseResolveMatte(protect, undefined, atlas, 'working');
-        if (!matte.reliable) return 'none';
-        const protectedPixels = extractMatteCrop(matte, sourceSize, roi).alpha;
+        const protectedPixels = resolvedMatteWriteAlpha(matte, sourceSize, roi);
+        if (!protectedPixels) return 'none';
         for (let i = 0; i < admitted.length; i++) if (protectedPixels[i]) admitted[i] = 0;
       }
-      const collar = measureMarkCollar({ source: { ...source, roi }, size: sourceSize, changed }, core, admitted, protect);
-      if (!collar) return 'none';
+      const protectedParts = markCollarProtectedParts(atlas, 'working', roi);
+      const collar = measureMarkCollar({ source: { ...source, roi }, size: sourceSize, changed }, core, admitted,
+        protectedParts);
+      if (!collar) return repairDoubt!.about === 'what' ? fallback : 'none';
       collars.set(layerId, collar);
       return 'measured';
     };

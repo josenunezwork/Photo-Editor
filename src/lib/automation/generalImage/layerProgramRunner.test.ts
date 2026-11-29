@@ -1,5 +1,5 @@
 import { downsampleWholePhotoRgba } from './wholePhotoScale';
-import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
+import { adaptResolveMatteForRunner, measureLayerProgramExecution } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { describe, expect, it, vi } from 'vitest';
 import { measureOutsideMatteMaxDelta } from './detailTransfer';
 import { parseLayerProgram } from './layerProgramContract';
@@ -34,7 +34,7 @@ import type {
   RunSourceFn,
 } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
-import { extractMatteCrop, resolveMatte } from './matteExpr';
+import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
 import { runSource } from './sources';
 import { registerMarkCollar } from './markCollarRepair';
 
@@ -75,26 +75,36 @@ describe('measured collar publication limits', () => {
     programId: 'mark', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
     pre: [layer], post: [], reframe: null, intent: [], queries: [], attempts: [],
   };
-  const render = async (working: Raster, atlas: PartAtlas, resolve: ResolveMatteFn) => {
-    registerMarkCollar(layer, { size, mask: admitted, prior, pigment: 0x04f00d });
+  const render = async (working: Raster, atlas: PartAtlas, resolve: ResolveMatteFn, where = program.pre[0]!.where) => {
+    const registered = { ...layer, where };
+    const active = { ...program, pre: [registered] };
+    registerMarkCollar(registered, { size, mask: admitted, prior, pigment: 0x04f00d });
     return executeLayerProgram({
-      program, atlas, workingSource: working, target: 'preview', resolveMatte: resolve, cache: createLayerRenderCache(),
+      program: active, atlas, workingSource: working, target: 'preview', resolveMatte: resolve, cache: createLayerRenderCache(),
       runSource: (_source, crop) => ({
         ...crop, data: Uint8Array.from(crop.data, (_value, index) => index % 4 === 3 ? 255 : 220),
       }),
-    });
+    }).then(execution => ({ execution, active }));
   };
 
   it('clips an overreaching preview matte to the registered collar', async () => {
     const working = makePhoto(16, 16);
     working.data.set(pigment, (7 * 16 + 8) * 4);
     const atlas = makeTestAtlas(size, { mark: roi });
-    const execution = await render(working, atlas, () => ({
+    const { execution } = await render(working, atlas, () => ({
       roi, alpha: new Uint8Array(256).fill(255), band: new Uint8Array(256), reliable: true,
     }));
     const expected = working.data.slice();
     expected.set([220, 220, 220, 255, 220, 220, 220, 255], (7 * 16 + 7) * 4);
     expect(execution.raster.data).toEqual(expected);
+  });
+
+  it('skips the source when the original working mask cannot be resolved', async () => {
+    const working = makePhoto(16, 16);
+    const atlas = makeTestAtlas(size, {});
+    const { execution } = await render(working, atlas, adaptResolveMatteForRunner());
+    expect(execution.raster.data).toEqual(working.data);
+    expect(execution.retainedPatches).toEqual([]);
   });
 
   it('clips native Keep to matching pigment on the actual native photo', async () => {
@@ -104,8 +114,14 @@ describe('measured collar publication limits', () => {
     const coloured = (28 * 64 + 32) * 4, clean = (28 * 64 + 33) * 4, detached = (28 * 64 + 35) * 4;
     native.data.set(pigment, coloured);
     native.data.set(pigment, detached);
-    const atlas = { ...makeTestAtlas(size, { mark: roi }), nativeSize: native };
-    const execution = await render(working, atlas, adaptResolveMatteForRunner());
+    const atlas: PartAtlas = {
+      ...makeTestAtlas(size, { mark: roi }), nativeSize: native,
+      getMask(_ref, grid, crop) {
+        const output = grid === 'working' ? size : native;
+        return new Uint8Array((crop ?? output).width * (crop ?? output).height).fill(255);
+      },
+    };
+    const { execution } = await render(working, atlas, adaptResolveMatteForRunner());
     const steps = buildLayerProgramOperationRaster(execution).programSteps ?? [];
     const kept = renderLayerProgramPublication(native, steps).after;
     expect(kept.data.slice(coloured, coloured + 4)).toEqual(Uint8Array.of(220, 220, 220, 255));
@@ -117,6 +133,56 @@ describe('measured collar publication limits', () => {
     expect(scoped.data.slice(coloured, coloured + 4)).toEqual(Uint8Array.from(pigment));
     for (let i = 3; i < kept.data.length; i += 4) expect(kept.data[i]).toBe(native.data[i]);
   });
+
+  it.each(['minus', 'pick', 'protected part', 'missing mask'] as const)(
+    'rechecks a %s exclusion on the native grid before publication', async exclusion => {
+      const working = makePhoto(16, 16);
+      working.data.set(pigment, (7 * 16 + 8) * 4);
+      const native = makePhoto(32, 32);
+      for (const y of [14, 15]) for (const x of [16, 17]) native.data.set(pigment, (y * 32 + x) * 4);
+      const atlas: PartAtlas = {
+        ...makeTestAtlas(size, { mark: roi, logo: roi }), nativeSize: native, listEdgeProtectedParts: () => exclusion === 'protected part' ? ['logo'] : [],
+        getMask(ref, grid, crop) {
+          const output = grid === 'working' ? size : native;
+          const area = crop ?? { x: 0, y: 0, width: output.width, height: output.height };
+          if (grid === 'native-roi' && exclusion === 'missing mask') return null;
+          if ('part' in ref && ref.part === 'mark') return new Uint8Array(area.width * area.height).fill(255);
+          const block = grid === 'native-roi' ? rectMask(32, 32, { x: 16, y: 14, width: 2, height: 2 }) : new Uint8Array(256);
+          return projectWriteScope('part' in ref ? block : block.map(value => 255 - value), output, output, area);
+        },
+      };
+      const where: MatteExpr = exclusion === 'minus' ? { minus: [layer.where, { part: 'logo' }] }
+        : exclusion === 'pick' ? { intersect: [layer.where, { pick: 1 }] } : layer.where;
+      const { execution } = await render(working, atlas, adaptResolveMatteForRunner(), where);
+      expect(execution.raster.data[(7 * 16 + 8) * 4]).toBe(220);
+      const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(execution).programSteps!).after;
+      for (const y of [14, 15]) for (const x of [16, 17]) {
+        const offset = (y * 32 + x) * 4;
+        expect(kept.data.subarray(offset, offset + 4)).toEqual(native.data.subarray(offset, offset + 4));
+      }
+      expect(kept.data[(14 * 32 + 14) * 4]).toBe(exclusion === 'missing mask' ? native.data[(14 * 32 + 14) * 4] : 220);
+    },
+  );
+
+  it.each(['minus', 'pick', 'user scope'] as const)(
+    'verifies outside the original %s even when the registered collar is wider', async exclusion => {
+      const working = makePhoto(16, 16);
+      working.data.set(pigment, (7 * 16 + 8) * 4);
+      const atlas = makeTestAtlas(size, { mark: roi, logo: { x: 8, y: 0, width: 8, height: 16 }, left: { x: 0, y: 0, width: 8, height: 16 } });
+      const where: MatteExpr = exclusion === 'minus' ? { minus: [layer.where, { part: 'logo' }] }
+        : exclusion === 'pick' ? { intersect: [layer.where, { pick: 3 }] } : layer.where;
+      const resolve = adaptResolveMatteForRunner();
+      const { active, execution } = await render(working, atlas, resolve, where);
+      const escaped = { ...working, data: execution.raster.data.slice() };
+      escaped.data.set([220, 220, 220, 255], (7 * 16 + 8) * 4);
+      const { measured } = measureLayerProgramExecution({
+        program: active, goal: 'Remove the sticker.', execution: { ...execution, raster: escaped }, workingSource: working, atlas, resolveMatte,
+        scene: { native: size, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [], logoReference: false, upscale: false, parts: [] },
+        ...(exclusion === 'user scope' ? { writePermissionMask: { alpha: rectMask(16, 16, { x: 0, y: 0, width: 8, height: 16 }), size } } : {}),
+      });
+      expect(measured.measurements.outsideMatte?.violatedPixels).toBe(1);
+    },
+  );
 });
 
 function makeTestAtlas(size: { width: number; height: number }, parts: Readonly<Record<string, PixelRect>>): PartAtlas {

@@ -11,7 +11,7 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
-import { extractMatteCrop, matteWriteScope, resolveGroundedMark } from './matteExpr';
+import { extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
 import { admitsSoftWithin, constrainMatteWrites, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
@@ -902,15 +902,19 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const layerName = intentEntry?.say ?? layer.id;
       const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
+      const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
-      const writeLimit = measuredCollar && scoped
-        ? limitMarkCollar(layer, scoped, permittedMatte.roi, current, sectionAtlas, resolveMatte, matteGrid) : scoped;
+      const userScoped = scoped && collarUserScope
+        ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;
+      const writeLimit = measuredCollar && userScoped
+        ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
       const effectiveMatte = (generative || measuredCollar || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
+      const nativeFrameFor = (output: Size) => frame?.nativeExpansion
+        ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
       const nativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
-        if (!frame) return scope('native-roi', roi, output, softEdges);
-        const nativeFrame = frame.nativeExpansion
-          ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
+        const nativeFrame = nativeFrameFor(output);
+        if (!nativeFrame) return scope('native-roi', roi, output, softEdges);
         const nativeAtlas = reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output);
         const nativePermission = reframeLayerProgramPermission(sourcePermission, nativeFrame, output, true);
         const nativeMatte = measuredCollar
@@ -920,9 +924,14 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           ?? new Uint8Array(roi.width * roi.height);
       });
       const patchWriteLimit = measuredCollar && nativeWriteLimit
-        ? (roi: PixelRect, raster: Raster) => limitMarkCollar(
-          layer, nativeWriteLimit(roi, raster), roi, raster, sectionAtlas, resolveMatte, 'native-roi',
-        ) : nativeWriteLimit;
+        ? (roi: PixelRect, raster: Raster) => {
+          const nativeFrame = nativeFrameFor(raster);
+          const nativeUser = nativeFrame
+            ? reframeLayerProgramPermission(input.userPermissionMask, nativeFrame, raster, true) : input.userPermissionMask;
+          let allowed = nativeWriteLimit(roi, raster);
+          if (nativeUser) allowed = limitWriteAlpha(allowed, projectWriteScope(nativeUser.alpha, nativeUser.size, raster, roi));
+          return limitMarkCollar(layer, allowed, roi, raster);
+        } : nativeWriteLimit;
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
       const layerHash = computeLayerHash(layer, matteDigest, target);
@@ -990,7 +999,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let retainedAlpha: Uint8Array | undefined;
       let nativeReplay: LayerEdgeReplay | undefined;
       if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0
-        || (generative && writeLimit && !effectiveMatte.alpha.some(Boolean))) {
+        || ((generative || measuredCollar) && writeLimit && !effectiveMatte.alpha.some(Boolean))) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
         next = current;
         changedPixels = 0;
