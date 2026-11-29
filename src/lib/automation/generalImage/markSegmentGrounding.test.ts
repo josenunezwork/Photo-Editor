@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { parseExtraMarkAttributes } from './groundingConfirmation';
 import { markDetectorPrompts } from './markSegmentGrounding';
 import { encodeGeneralImagePixels } from './pixels';
-import { buildTier0SceneModel, type SceneModelTools } from './sceneModel';
+import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModelTools } from './sceneModel';
 
 const width = 200;
 const height = 200;
@@ -92,6 +92,25 @@ describe('mark segmentation grounding', () => {
   ] as const)('requires a mask whose measured colour %s the requested ink', async (_evidence, ink, status) => {
     const model = scene({ segmentText: async prompt => prompt === 'words' ? [detection(target, 0.93)] : [] }, ink);
     expect((await findMark(model, 'white watermark')).status).toBe(status);
+  });
+
+  it('measures colour on the pixels the alternate mark can write', async () => {
+    const data = new Uint8Array(width * height * 4);
+    const outsideInk = rectangle(30, 40, 70, 80);
+    for (let i = 0; i < outsideInk.length; i++) {
+      data.set(outsideInk[i] ? [245, 245, 245, 255] : [20, 60, 215, 255], i * 4);
+    }
+    const size = { width, height };
+    const model = buildTier0SceneModel({
+      pixels: encodeGeneralImagePixels(width, height, data)!, nativeSize: size,
+      documentRevision: 'scoped-mark-evidence',
+      tools: { segmentText: async prompt => prompt === 'words' ? [detection(rectangle(40, 55, 80, 40), 0.93)] : [] },
+    })!;
+    const before = model.toCompactDescription();
+    const box = pixelBoxToNormalizedBox({ x: 105, y: 60, width: 20, height: 20 }, size);
+    expect((await model.groundPartQuery('stamp', { kind: 'find', noun: 'white watermark', count: 'one', near: box },
+      undefined, { goal: 'Remove the white watermark.' })).status).toBe('missing');
+    expect(model.toCompactDescription()).toEqual(before);
   });
 
   it('keeps an alternate mark off a protected face', async () => {

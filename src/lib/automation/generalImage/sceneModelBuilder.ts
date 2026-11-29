@@ -1590,9 +1590,15 @@ class SceneModelImpl implements SceneModel {
     const sourceAliases = new Map<ScenePartName, ScenePartName>();
     const positionRequested = attributes.row || attributes.col || attributes.item
       || attributes.horizontal || attributes.vertical || attributes.center;
+    const { width, height } = this.workingSize;
+    const extraWriteLimit = extra && writeScope?.('working', { x: 0, y: 0, width, height });
     const add = (name: string, alpha: Uint8Array, options: Omit<Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0], 'name' | 'alpha'>) => {
       if (withinMask) alpha = Uint8Array.from(alpha, (v, i) => Math.min(v, withinMask[i]!));
       if (extra) {
+        if (extra.nearBox && this.boxOverlapFraction(alpha, extra.nearBox) < 0.05
+          && this.maskBoxIoU(alpha, extra.nearBox) < 0.05) return;
+        // Evidence outside the write scope cannot establish the attributes of the part that will be edited.
+        if (extraWriteLimit) alpha = limitWriteAlpha(alpha, extraWriteLimit);
         let pixels = 0;
         for (const value of alpha) {
           if (value >= 128 && ++pixels === 4) break;
@@ -1618,8 +1624,6 @@ class SceneModelImpl implements SceneModel {
       if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
       const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
         ? raw.alpha : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
-      if (extra?.nearBox && this.boxOverlapFraction(alpha, extra.nearBox) < 0.05
-        && this.maskBoxIoU(alpha, extra.nearBox) < 0.05) continue;
       add(`${id}:cand:${index}`, alpha, {
         kind: withinPart ? 'product-subpart' : 'custom', label: raw.label ?? noun,
         tier: 1, confidence: raw.score, scoreKind: raw.scoreKind, provenance: 'tier1-sam',
