@@ -45,6 +45,7 @@ import { resolveMatte } from '@/lib/automation/generalImage/matteExpr';
 import { buildTier0SceneModel, type SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
+import { decodeSceneSamMasks } from '@/lib/automation/generalImage/sceneSamProtocol';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
   type LayerProgramReviewContext,
@@ -461,15 +462,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                     },
                     toolSignal,
                   ).catch(() => null);
-                  if (!res || res.kind !== 'masks' || res.unavailable) return null;
-                  const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
-                  for (const m of res.masks) {
-                    const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
-                    if (!alpha) continue;
-                    const { alpha8Base64: _encoded, ...metadata } = m;
-                    out.push(Object.freeze({ ...metadata, alpha }));
-                  }
-                  return out.length > 0 || res.masks.length === 0 ? Object.freeze(out) : null;
+                  return decodeSceneSamMasks(res);
                 },
                 segmentBox: async (
                   box: import('@/lib/automation/generalImage/sceneModelTypes').SceneNormalizedBox,
@@ -487,15 +480,7 @@ export function createGeneralImageProgramTask<RequestToken>(
                     },
                     toolSignal,
                   ).catch(() => null);
-                  if (!res || res.kind !== 'masks' || res.unavailable) return null;
-                  const out: import('@/lib/automation/generalImage/sceneModelTypes').SceneRawSegmentMask[] = [];
-                  for (const m of res.masks) {
-                    const alpha = decodeGeneralImageBytes(m.alpha8Base64, m.width * m.height);
-                    if (!alpha) continue;
-                    const { alpha8Base64: _encoded, ...metadata } = m;
-                    out.push(Object.freeze({ ...metadata, alpha }));
-                  }
-                  return out.length > 0 || res.masks.length === 0 ? Object.freeze(out) : null;
+                  return decodeSceneSamMasks(res);
                 },
                 countGlassPanes: async (toolSignal: AbortSignal) => {
                   const res = await worker.sceneSamQuery!(

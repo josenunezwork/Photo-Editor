@@ -130,9 +130,7 @@ export function createWorkerSceneModelTools(
         scoreKind: raw.scoreKind,
       }));
     }
-    const belowDetectorFloor = !response.hasMore && response.masks.every(raw =>
-      raw.scoreKind === expectedScoreKind && raw.score < minScore);
-    return out.length > 0 || belowDetectorFloor ? Object.freeze(out) : null;
+    return out.length > 0 ? Object.freeze(out) : null;
   };
 
   const segmentText = async (text: string, signal: AbortSignal) => {

@@ -42,8 +42,19 @@ export interface GeneralImageSceneSamWireGlassPanes {
 }
 
 export type GeneralImageSceneSamResult =
-  | Readonly<{ kind: 'masks'; masks: readonly GeneralImageSceneSamWireMask[]; unavailable?: true }>
+  | Readonly<{ kind: 'masks'; masks: readonly GeneralImageSceneSamWireMask[]; unavailable?: true; confirmedEmpty?: true }>
   | Readonly<{ kind: 'glass-panes'; panes: GeneralImageSceneSamWireGlassPanes | null }>;
+
+export function decodeSceneSamMasks(result: GeneralImageSceneSamResult | null): readonly SceneRawSegmentMask[] | null {
+  if (!result || result.kind !== 'masks' || result.unavailable) return null;
+  const masks: SceneRawSegmentMask[] = [];
+  for (const { alpha8Base64, ...metadata } of result.masks) {
+    const alpha = decodeGeneralImageBytes(alpha8Base64, metadata.width * metadata.height);
+    if (alpha) masks.push(Object.freeze({ ...metadata, alpha }));
+  }
+  // Older workers also send bare empty replies when detection is unavailable.
+  return masks.length > 0 || result.confirmedEmpty ? Object.freeze(masks) : null;
+}
 
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
@@ -127,9 +138,10 @@ export function parseGeneralImageSceneSamResult(value: unknown): GeneralImageSce
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const kind = (value as { readonly kind?: unknown }).kind;
   if (kind === 'masks') {
-    const v = readExactDataRecord(value, { required: ['kind', 'masks'], optional: ['unavailable'] });
+    const v = readExactDataRecord(value, { required: ['kind', 'masks'], optional: ['unavailable', 'confirmedEmpty'] });
     if (!v || !Array.isArray(v.masks) || v.masks.length > 32) return null;
     if (v.unavailable !== undefined && (v.unavailable !== true || v.masks.length > 0)) return null;
+    if (v.confirmedEmpty !== undefined && (v.confirmedEmpty !== true || v.masks.length > 0 || v.unavailable)) return null;
     const masks: GeneralImageSceneSamWireMask[] = [];
     for (const raw of v.masks) {
       const m = readExactDataRecord(raw, { required: ['alpha8Base64', 'width', 'height', 'score', 'scoreKind'], optional: ['label', 'regionId', 'unreliable', 'cleanupGuarded', 'alreadyGrown', 'detectedCount', 'inferredCount'] });
@@ -161,6 +173,7 @@ export function parseGeneralImageSceneSamResult(value: unknown): GeneralImageSce
       kind: 'masks' as const,
       masks: Object.freeze(masks),
       ...(v.unavailable === true ? { unavailable: true as const } : {}),
+      ...(v.confirmedEmpty === true ? { confirmedEmpty: true as const } : {}),
     });
   }
   if (kind === 'glass-panes') {

@@ -1667,6 +1667,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           result = Object.freeze({
             kind: 'masks' as const,
             ...(rawMasks === null ? { unavailable: true as const } : {}),
+            ...(rawMasks?.length === 0 ? { confirmedEmpty: true as const } : {}),
             masks: Object.freeze(
               (rawMasks ?? []).map(({ alpha, ...metadata }) => Object.freeze({
                 ...metadata,
