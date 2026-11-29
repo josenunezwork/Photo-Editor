@@ -1,4 +1,6 @@
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { dilateSquare } from './criticCoverageKernel';
+import type { ScenePixelBox } from './sceneModelTypes';
 
 export type TextBadgeColour = 'red' | 'green' | 'blue' | 'yellow' | 'orange' | 'purple';
 
@@ -251,6 +253,7 @@ const SHADOW_RAY_DIRECTIONS: readonly (readonly [number, number])[] = [
   [1, 0], [1, 1], [0, 1], [-1, 1],
   [-1, 0], [-1, -1], [0, -1], [1, -1],
 ];
+const STROKE_AXES = SHADOW_RAY_DIRECTIONS.slice(0, 4);
 
 function pixelLuma(rgba: Uint8Array, pixelIndex: number): number {
   const off = pixelIndex * 4;
@@ -427,6 +430,109 @@ export interface OverlayStrokeFootprint {
   readonly radiusPx: number;
 }
 
+function colourOpponent(r: number, g: number, b: number, colour: TextBadgeColour): number {
+  switch (colour) {
+    case 'red': return r - Math.max(g, b);
+    case 'green': return g - Math.max(r, b);
+    case 'blue': return b - Math.min(r, g);
+    case 'yellow': return Math.min(r, g) - b;
+    case 'orange': return Math.min(r - g, g - b);
+    case 'purple': return Math.min(r, b) - g;
+  }
+}
+
+/** Corroborates a weak stroke with a chroma rise between two samples from the same surface. */
+function localStrokeEvidence(
+  rgba: Uint8Array, width: number, height: number, colour: TextBadgeColour,
+  near: ScenePixelBox, contrast: Uint8Array, permission: Uint8Array, covered?: Uint8Array,
+): Uint8Array {
+  const evidence = new Uint8Array(width * height);
+  const span = Math.max(4, Math.round(Math.max(width, height) * 0.025));
+  const opponent = new Int16Array(evidence.length);
+  for (let i = 0, p = 0; i < opponent.length; i++, p += 4) {
+    opponent[i] = colourOpponent(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!, colour);
+  }
+  for (let y = near.y; y < near.y + near.height; y++) {
+    for (let x = near.x; x < near.x + near.width; x++) {
+      const i = y * width + x;
+      const chroma = opponent[i]!;
+      if (!permission[i] || !contrast[i] || covered?.[i] || rgba[i * 4 + 3]! < 128 || chroma < 8) continue;
+      for (const [dx, dy] of STROKE_AXES) {
+        const step = dy * width + dx;
+        for (let distance = 2; distance <= span; distance *= 2) {
+          const xx = dx * distance, yy = dy * distance;
+          if (x - Math.abs(xx) < 0 || x + Math.abs(xx) >= width || y - yy < 0 || y + yy >= height) break;
+          const first = i - step * distance, second = i + step * distance;
+          if (chroma - Math.max(opponent[first]!, opponent[second]!) < 8) continue;
+          const a = first * 4, b = second * 4;
+          if (rgba[a + 3]! < 128 || rgba[b + 3]! < 128) continue;
+          if (Math.max(Math.abs(rgba[a]! - rgba[b]!), Math.abs(rgba[a + 1]! - rgba[b + 1]!),
+            Math.abs(rgba[a + 2]! - rgba[b + 2]!)) > 20) continue;
+          evidence[i] = 255;
+          break;
+        }
+        if (evidence[i]) break;
+      }
+    }
+  }
+  return evidence;
+}
+
+/** Keeps the established footprint unless source evidence identifies an uncovered stroke or a solid colour block. */
+export function scopedOverlayStrokeFootprint(
+  rgba: Uint8Array, width: number, height: number, colour: TextBadgeColour,
+  near: ScenePixelBox, permission: Uint8Array, contrast?: Uint8Array,
+): { readonly footprint: OverlayStrokeFootprint | null; readonly blockedSolid: boolean } {
+  const chroma = extractChromaStrokeMask(rgba, width, height, colour)?.alpha;
+  const ordinary = chroma ? footprintFromCore(rgba, width, height, chroma, permission) : null;
+  const local = contrast && localStrokeEvidence(rgba, width, height, colour, near, contrast, permission, ordinary?.alpha);
+  // Use the whole component to distinguish a block from a stroke when the seed clips its edge.
+  const candidates = permission.map((_allowed, i) => chroma?.[i] || local?.[i] ? 255 : 0);
+  const { labels, components } = labelComponents(candidates, width, height);
+  const rejected = new Set<number>();
+  const supported = new Set<number>();
+  const minBlockSide = Math.max(12, Math.round(Math.max(width, height) * 0.035));
+  const minStrokeArea = Math.max(8, Math.round(Math.max(width, height) * 0.045));
+  const lostPixels = new Uint32Array(components.length + 1);
+  const inScope = new Uint8Array(components.length + 1);
+  for (let i = 0; i < labels.length; i++) {
+    if (!labels[i] || !permission[i]) continue;
+    inScope[labels[i]!] = 1;
+    if (local?.[i]) lostPixels[labels[i]!]!++;
+  }
+  for (const { id, box, pixels } of components) {
+    if (!inScope[id]) continue;
+    const shortSide = Math.min(box.width, box.height);
+    const longSide = Math.max(box.width, box.height);
+    if (shortSide >= minBlockSide && longSide <= 3 * shortSide && pixels >= 0.85 * box.width * box.height) {
+      rejected.add(id);
+    } else if (lostPixels[id]! >= minStrokeArea) {
+      supported.add(id);
+    }
+  }
+  if (!rejected.size && !supported.size) return { footprint: ordinary, blockedSolid: false };
+  const base = rejected.size && chroma
+    ? footprintFromCore(rgba, width, height, chroma.map((value, i) => rejected.has(labels[i]!) ? 0 : value), permission)
+    : ordinary;
+  const core = base?.core.slice() ?? new Uint8Array(candidates.length);
+  const alpha = base?.alpha.slice() ?? new Uint8Array(candidates.length);
+  let corePixels = 0, footprintPixels = 0;
+  for (let i = 0; i < core.length; i++) {
+    const id = labels[i]!;
+    if (rejected.has(id)) alpha[i] = 0;
+    // Recovered evidence earns those pixels only. A wider collar could include adjacent hardware.
+    if (local?.[i] && supported.has(id)) {
+      core[i] = 255;
+      alpha[i] = permission[i]!;
+    }
+    if (core[i]) corePixels++;
+    if (alpha[i]) footprintPixels++;
+  }
+  const footprint = corePixels > 0 && corePixels <= core.length * 0.2 && footprintPixels <= core.length * 0.35
+    ? { core, alpha, radiusPx: base?.radiusPx ?? 0 } : null;
+  return { footprint, blockedSolid: rejected.size > 0 };
+}
+
 /** Start from source chroma or a detector's stroke mask. An approval or repair rectangle only clips that evidence. */
 export function overlayStrokeFootprint(
   rgba: Uint8Array,
@@ -440,7 +546,13 @@ export function overlayStrokeFootprint(
   if (rgba.length !== count * 4 || (detectedStrokes && detectedStrokes.length !== count)
     || (permission && permission.length !== count)) return null;
   const detected = colour === null ? detectedStrokes : extractChromaStrokeMask(rgba, width, height, colour)?.alpha;
-  if (!detected) return null;
+  return detected ? footprintFromCore(rgba, width, height, detected, permission) : null;
+}
+
+function footprintFromCore(
+  rgba: Uint8Array, width: number, height: number, detected: Uint8Array, permission?: Uint8Array,
+): OverlayStrokeFootprint | null {
+  const count = width * height;
   const core = new Uint8Array(count);
   let coreSize = 0;
   for (let i = 0; i < count; i++) {

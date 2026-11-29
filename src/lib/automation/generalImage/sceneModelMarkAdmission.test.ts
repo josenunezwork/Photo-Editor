@@ -47,6 +47,15 @@ const detect = (matches: Record<string, SceneRawSegmentMask>): SceneModelTools =
 const find = (noun: string, scope: Partial<Find> = {}): Find => ({ kind: 'find', noun, count: 'all', ...scope });
 
 describe('mark and person protection', () => {
+  it.each([rect(102, 90, 94, 90), rect(164, 90, 32, 90)])('keeps a solid red product block out of a scoped text fallback (%j)', async box => {
+    const image = fixture();
+    image.region(rect(126, 112, 48, 42), [190, 22, 25, 255], 0.95);
+    const near = image.near(box);
+    const scene = image.scene(detect({}));
+    expect((await scene.groundPartQuery('target', find('red overlay text', { near }))).status).toBe('missing');
+    expect(scene.toPartAtlas().getMask({ part: 'target' }, 'working')).toBeNull();
+  });
+
   it('records a person below the ordinary object cutoff and excludes that evidence from mark grounding', async () => {
     const image = fixture();
     const face = image.region(rect(110, 115, 40, 50), [190, 115, 85, 255], 0.75);
