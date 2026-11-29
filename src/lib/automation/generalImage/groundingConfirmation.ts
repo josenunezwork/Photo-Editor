@@ -26,13 +26,19 @@ const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seven
 const ORDINAL = `(?:${ORDINALS.join('|')}|[1-9]\\d?(?:st|nd|rd|th)|last)`;
 const TARGET = '(?:(?:door|drawer|cabinet) handles?|mailbox doors?|locker doors?|doors?|lockers?|mailboxes?|compartments?|panes?|drawers?|panels?|bench(?:es)?|cubb(?:y|ies)|bins?|stickers?|badges?|logos?|labels?|handles?|locks?|knobs?|marks?|signs?|products?|people|persons?)';
 const MODIFIER = `(?:${ORDINAL}|${COLOUR_TERMS}|leftmost|rightmost|topmost|bottommost|left|right|top|bottom|upper|lower|middle|cent(?:er|re)|largest|biggest|smallest|large|small|dark|light|bright|both|one|two|three|four|five|[1-9]\\d?)`;
-const TARGET_PHRASE = new RegExp(`\\b((?:${MODIFIER}[- ]+)*)(${TARGET})\\b([^.!?;,]*)`, 'i');
+const MARK_TARGET = 'overlay texts?|watermarks?|captions?|texts?|lettering|words?|letters?|overlays?|tags?|numbers?|digits?|decals?|stamps?|emblems?|engravings?|blemish(?:es)?|smudges?|specks?';
+function targetPhrase(target: string): RegExp {
+  return new RegExp(`\\b((?:${MODIFIER}[- ]+)*)(${target})\\b([^.!?;,]*)`, 'i');
+}
+const TARGET_PHRASE = targetPhrase(TARGET);
+const MARK_TARGET_PHRASE = targetPhrase(`(?:${MARK_TARGET}|${TARGET})`);
 
-export function groundingNoun(label: string): string | null {
-  const noun = TARGET_PHRASE.exec(label)?.[2]?.toLowerCase();
+export function groundingNoun(label: string, target = TARGET_PHRASE): string | null {
+  const noun = target.exec(label)?.[2]?.toLowerCase();
   if (!noun) return null;
   if (noun.endsWith(' handles') || noun.endsWith(' handle')) return 'handle';
   if (noun.endsWith(' doors') || noun.endsWith(' door')) return 'door';
+  if (/^overlay texts?$/.test(noun)) return 'text';
   if (noun === 'people' || noun === 'persons') return 'person';
   if (noun === 'cubbies') return 'cubby';
   if (noun === 'mailboxes') return 'mailbox';
@@ -56,11 +62,11 @@ function axisIndex(text: string, axis: string, start: string, end: string): numb
   return ordinal(named[1])! * (named[2] ? -1 : 1);
 }
 
-function measureRequest(text: string, noun: string | null) {
+function measureRequest(text: string, noun: string | null, target: RegExp) {
   // A request may name several parts. Only use one unambiguous mention of this noun.
   const clauses = text.toLowerCase().split(/\b(?:and|while|but|except|keeping|preserving|without|leaving)\b|[.!?;,]/);
-  const mentions = clauses.map(clause => TARGET_PHRASE.exec(clause))
-    .filter(match => match && groundingNoun(match[2]!) === noun);
+  const mentions = clauses.map(clause => target.exec(clause))
+    .filter(match => match && groundingNoun(match[2]!, target) === noun);
   if (mentions.length !== 1) return null;
   const match = mentions[0]!;
   const prefix = match[1]!.trim();
@@ -83,10 +89,11 @@ function measureRequest(text: string, noun: string | null) {
     count, horizontal, vertical, size, center: /\b(?:middle|cent(?:er|re))\b/.test(prefix) };
 }
 
-export function parseGroundingAttributes(input: { noun: string; intent?: string; goal?: string }) {
-  const noun = groundingNoun(input.noun);
+export function parseGroundingAttributes(input: { noun: string; intent?: string; goal?: string; includeMarkNouns?: true }) {
+  const target = input.includeMarkNouns ? MARK_TARGET_PHRASE : TARGET_PHRASE;
+  const noun = groundingNoun(input.noun, target);
   const sources = [input.noun, input.intent, input.goal].flatMap(text => {
-    const request = text && noun ? measureRequest(text, noun) : null;
+    const request = text && noun ? measureRequest(text, noun, target) : null;
     return request ? [request] : [];
   });
   return {

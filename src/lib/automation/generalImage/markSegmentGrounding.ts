@@ -62,3 +62,16 @@ export function joinDetectedStrokes(
   }
   return detected.map((value, i) => joined[labels[i]!] ? Math.max(value, measured[i]!) : value);
 }
+
+export function namesPrintedMark(noun: string): boolean {
+  const head = noun.split(/\s+(?:on|of|from|in|over|near|at|with)\s+/i, 1)[0]!;
+  return /\b(?:logos?|brands?|labels?|numbers?|digits?|serials?|engravings?|nameplates?)\b/i.test(head);
+}
+
+export function namesHardwareOrPerson(label: string): boolean {
+  return /\b(?:persons?|people|faces?|hardware|locks?|keyholes?|handles?|hinges?|seals?|product parts?)\b/i.test(label);
+}
+
+export function namesProductPrint(label: string): boolean {
+  return /\bnameplates?\b|\b(?:product|brand|manufacturer|printed|engraved|embossed)\s+(?:logos?|labels?|numbers?|marks?)\b/i.test(label);
+}

@@ -24,7 +24,7 @@ export const SCENE_MODEL_LIMITS = /*#__PURE__*/ Object.freeze({
   maxCacheEntries: 8,
   minSamObjectScore: 0.8,
   minSamScopedMarkScore: 0.5,
-  minSamUnscopedMarkScore: 0.6,
+  minSamPersonProtectionScore: 0.65,
   minSamMarkBoxScore: 0.6,
 });
 

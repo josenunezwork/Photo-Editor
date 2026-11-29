@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import type { PartQuery, PixelRect } from './layerProgramTypes';
+import { encodeGeneralImagePixels } from './pixels';
+import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from './sceneModel';
+import type { SceneModelTools, SceneRawSegmentMask } from './sceneModelTypes';
+
+type Find = Extract<PartQuery, { kind: 'find' }>;
+const rect = (x: number, y: number, width: number, height: number): PixelRect => ({ x, y, width, height });
+
+function fixture(width = 300, height = width, grey = 150) {
+  const size = { width, height };
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < data.length; i += 4) data.set([grey, grey, grey, 255], i);
+  const region = (box: PixelRect, rgb: readonly number[], score: number): SceneRawSegmentMask => {
+    const alpha = new Uint8Array(width * height);
+    for (let y = box.y; y < box.y + box.height; y++) {
+      for (let x = box.x; x < box.x + box.width; x++) {
+        const i = y * width + x;
+        alpha[i] = 255;
+        data.set(rgb, i * 4);
+      }
+    }
+    return { ...size, alpha, score, scoreKind: 'detector-confidence' };
+  };
+  const scene = (tools: SceneModelTools = {}) => {
+    const model = buildTier0SceneModel({
+      pixels: encodeGeneralImagePixels(width, height, data)!, nativeSize: size, documentRevision: 'grounding', tools,
+    })!;
+    const product = model.getPart('product')!;
+    model.registerPart({
+      ...product,
+      mask: createScenePartMaskHandle({ workingAlpha: new Uint8Array(width * height).fill(255), working: size, native: size }),
+    });
+    return model;
+  };
+  return { scene, region, near: (box: PixelRect) => pixelBoxToNormalizedBox(box, size) };
+}
+
+const detect = (matches: Record<string, SceneRawSegmentMask>): SceneModelTools => ({
+  segmentText: async (noun) => matches[noun] ? [matches[noun]] : [],
+});
+const find = (noun: string, scope: Partial<Find> = {}): Find => ({ kind: 'find', noun, count: 'all', ...scope });
+
+describe('mark admission', () => {
+  it.each([
+    ['red sticker', 'red sticker', rect(102, 110, 12, 12), [220, 25, 25, 255]],
+    ['price tag', 'sticker', rect(102, 110, 16, 16), [18, 18, 18, 255]],
+  ] as const)('does not admit a lock dot or keyhole as a %s inside the whole product', async (noun, prompt, box, rgb) => {
+    const image = fixture();
+    const hardware = image.region(box, rgb, 0.52);
+    const scene = image.scene(detect({ [prompt]: hardware }));
+    expect((await scene.groundPartQuery('target', find(noun, { within: { part: 'product' } }))).status).toBe('missing');
+  });
+
+  it('leaves a printed brand wordmark alone when an unscoped overlay search finds words', async () => {
+    const image = fixture();
+    const mark = image.region(rect(110, 122, 30, 14), [15, 15, 15, 255], 0.62);
+    const scene = image.scene(detect({ words: mark }));
+    expect((await scene.groundPartQuery('target', find('watermark'))).status).toBe('missing');
+    expect(await scene.ensurePart({ kind: 'overlay-text', texts: ['Remove the watermark.'] })).toEqual([]);
+  });
+
+  it.each([
+    ['bottom watermark', 'watermark', 48, 0.65, {}],
+    ['top sticker', 'label', 230, 0.55, { within: { part: 'product' } }],
+  ] as const)('does not infer %s from a lone detection on the other side', async (noun, prompt, y, score, scope) => {
+    const image = fixture();
+    const mark = image.region(rect(100, y, 40, 14), [25, 25, 25, 255], score);
+    const scene = image.scene(detect({ [prompt]: mark }));
+    expect((await scene.groundPartQuery('target', find(noun, scope))).status).toBe('missing');
+  });
+
+  it('records a person below the ordinary object cutoff and excludes that evidence from mark grounding', async () => {
+    const image = fixture();
+    const face = image.region(rect(110, 115, 40, 50), [190, 115, 85, 255], 0.75);
+    const scene = image.scene(detect({ person: face, blemish: { ...face, score: 0.62 } }));
+    const protection = await scene.groundPartQuery('people', { kind: 'auto-people' });
+    expect(protection.status).toBe('resolved');
+    expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toEqual(face.alpha);
+    expect((await scene.groundPartQuery('target', find('blemish'))).status).toBe('missing');
+  });
+
+  it.each([
+    ['red text', 'words', 0.65],
+    ['red badge', 'logo', 0.55],
+    ['two stickers', 'label', 0.55],
+  ] as const)('keeps the original attributes when searching for %s via %s', async (noun, prompt, score) => {
+    const image = fixture();
+    const mark = image.region(rect(114, 120, 40, 16), [20, 65, 220, 255], score);
+    const scene = image.scene(detect({ [prompt]: mark }));
+    const within = noun === 'red text' ? {} : { within: { part: 'product' } };
+    expect((await scene.groundPartQuery('target', find(noun, within))).status).toBe('missing');
+    // A tight seed permits a new detector search but does not supply the missing colour or count.
+    const seeded = image.scene(detect({ [prompt]: mark }));
+    const result = await seeded.groundPartQuery('target', find(noun, { ...within, near: image.near(rect(105, 110, 60, 36)) }));
+    if (result.status === 'resolved') expect(result.parts[0]?.confidence).not.toBe(score);
+  });
+
+  it('retains the main box fallback for faint ink at a seam', async () => {
+    const image = fixture(300, 300, 115);
+    image.region(rect(150, 0, 150, 300), [185, 185, 185, 255], 0);
+    const ink = image.region(rect(125, 139, 25, 10), [93, 93, 93, 255], 0.94);
+    const scene = image.scene({ segmentBox: async () => [ink] });
+    const result = await scene.groundPartQuery('target', find('watermark', { near: image.near(rect(120, 130, 60, 30)) }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.confidence).toBe(0.94);
+    expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(ink.alpha);
+  });
+
+  it('retains the main box fallback for a mask that fills the tight seed', async () => {
+    const image = fixture(200);
+    const box = rect(80, 90, 40, 20);
+    const ink = image.region(box, [35, 35, 35, 255], 0.95);
+    const scene = image.scene({ segmentBox: async () => [ink] });
+    const result = await scene.groundPartQuery('target', find('watermark', { near: image.near(box) }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.confidence).toBe(0.95);
+    expect(scene.getPart('target')?.mask.resolveWorkingMask()).toEqual(ink.alpha);
+  });
+
+  it.each(['dust spot', 'scratch', 'barcode'])('retains the main foreground fallback for %s after a SAM miss', async (noun) => {
+    const image = fixture();
+    image.region(rect(114, 120, 20, 12), [50, 50, 50, 255], 0);
+    const scene = image.scene(detect({}));
+    const result = await scene.groundPartQuery('target', find(noun, { near: image.near(rect(105, 110, 42, 34)) }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.provenance).toBe('tier1-mark-stroke');
+  });
+
+  it('retains the unscoped red-sticker fallback with the segmenter offline', async () => {
+    const image = fixture();
+    image.region(rect(115, 130, 30, 20), [225, 25, 25, 255], 0);
+    const scene = image.scene();
+    const result = await scene.groundPartQuery('target', find('red sticker'));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.provenance).toBe('tier1-mark-stroke');
+  });
+
+  it('keeps a dark nameplate two pixels from red text out of the kept footprint', async () => {
+    const image = fixture(1000);
+    const ink = image.region(rect(420, 450, 80, 16), [225, 20, 30, 255], 0.92);
+    const plate = image.region(rect(420, 468, 80, 16), [25, 25, 25, 255], 0);
+    const scene = image.scene(detect({ watermark: ink, 'red overlay text': ink }));
+    const result = await scene.groundPartQuery('target', find('red overlay text', { near: image.near(rect(400, 425, 120, 80)) }));
+    expect(result.status).toBe('resolved');
+    const alpha = scene.toPartAtlas().getMask({ part: 'target' }, 'working')!;
+    expect(alpha.filter((value, i) => value && plate.alpha[i])).toHaveLength(0);
+    expect(ink.alpha.every((value, i) => !value || alpha[i])).toBe(true);
+  });
+});

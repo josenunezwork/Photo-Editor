@@ -32,7 +32,7 @@ function scene(tools: SceneModelTools = {}) {
 
 describe('mark segmentation grounding', () => {
   it.each([{}, { segmentText: async () => [] }])('leaves an unscoped printed logo alone after a detector miss (%j)', async tools => {
-    const result = await scene(tools).groundPartQuery('logo', { kind: 'find', noun: 'red logos', count: 'all' });
+    const result = await scene(tools).groundPartQuery('logo', { kind: 'find', noun: 'watermark', count: 'all' });
     expect(result.status).toBe('missing');
   });
 
@@ -44,9 +44,11 @@ describe('mark segmentation grounding', () => {
     expect(result.status).toBe('missing');
   });
 
-  it('does not turn contrast on a product part into a mark', async () => {
-    const result = await scene().groundPartQuery('seals', { kind: 'find', noun: 'door seals', count: 'all', near });
-    expect(result.status).toBe('missing');
+  it('does not substitute mark nouns for an explicitly requested product part', async () => {
+    const segmentText = vi.fn(async () => []);
+    const result = await scene({ segmentText }).groundPartQuery('seals', { kind: 'find', noun: 'door seals', count: 'all', near });
+    expect(result.status).toBe('resolved');
+    expect(segmentText.mock.calls).toEqual([['door seals', expect.any(AbortSignal)]]);
   });
   it('keeps object numbering distinct from an engraved mark', () => {
     expect(markDetectorPrompts('door number 3', true)).toEqual(['door number 3']);
@@ -87,7 +89,7 @@ describe('mark segmentation grounding', () => {
     if (result.status !== 'resolved') return;
     expect(result.parts[0]?.confidence).toBe(0.74);
     expect(result.parts[0]?.markCore).toEqual(target);
-    expect(result.parts[0]?.mask.resolveWorkingMask()[100 * width + 87]).toBe(255);
+    expect(result.parts[0]?.mask.resolveWorkingMask()[100 * width + 87]).toBe(0);
   });
 
   it('tries one crop only after whole-frame detection and box seeding miss a tiny mark', async () => {

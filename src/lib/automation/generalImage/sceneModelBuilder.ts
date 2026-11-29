@@ -1,5 +1,5 @@
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
-import { buildRegularGridIndex, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, measureGroundingColour, parseGroundingAttributes } from './groundingConfirmation';
+import { buildRegularGridIndex, confirmGroundingCandidates, groundingNoun, hasGroundingAttributes, measureGroundingColour, parseGroundingAttributes, type GroundingCandidateInput } from './groundingConfirmation';
 import { proposeDetachedCornerMarks } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -7,7 +7,7 @@ import { dilate, erode } from '@/lib/marketplace/morphology';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { upsampleAlpha8Bilinear, wholeProductBounds } from '@/lib/selection/subjectBackgroundFill';
 import { sliceRgbaRect } from './areaEdit';
-import { isMarkOrOverlayNoun, isOverlayNoun, joinDetectedStrokes, markDetectorPrompts, overlapsMarkEvidence } from './markSegmentGrounding';
+import { isMarkOrOverlayNoun, isOverlayNoun, joinDetectedStrokes, markDetectorPrompts, namesPrintedMark, namesHardwareOrPerson, namesProductPrint, overlapsMarkEvidence } from './markSegmentGrounding';
 import { limitWriteAlpha } from './matteWriteScope';
 import { sameFrameSize } from './framing';
 import type {
@@ -826,7 +826,7 @@ class SceneModelImpl implements SceneModel {
   private queryKey(query: ScenePartQuery): string {
     switch (query.kind) {
       case 'glass-panes': return 'glass-panes';
-      case 'people-and-products': return `people-and-products:${(query.productPrompts ?? []).slice().sort().join(',')}`;
+      case 'people-and-products': return `people-and-products:${(query.productPrompts ?? ['product']).slice().sort().join(',')}`;
       case 'overlay-text': return `overlay-text:${query.texts.join('|').slice(0, 120)}`;
       case 'mark-component': return `mark-component:${query.name}:${query.box.left},${query.box.top},${query.box.right},${query.box.bottom}`;
       case 'sam-text': return `sam-text:${query.name}:${JSON.stringify(query)}`;
@@ -891,19 +891,27 @@ class SceneModelImpl implements SceneModel {
           this.source.data, width, height, colour, undefined, permission ?? undefined,
         );
         const writeScope = this.makeWriteScope(undefined, null, permission?.slice());
-        const candidates = await this.findMarkText('text caption overlay', undefined, permission, measured?.core,
-          (text) => this.tools.segmentText?.(text, activeSignal).catch(() => null) ?? Promise.resolve(null), activeSignal);
-        const best = candidates[0];
-        const segmented = best?.alpha ?? null;
+        const textMasks = (text: string) => this.tools.segmentText?.(text, activeSignal).catch(() => null) ?? Promise.resolve(null);
+        const noun = 'text caption overlay';
+        const scope = permission ? maskBoundingBox(permission, width, height, 128) ?? undefined : undefined;
+        const attributes = parseGroundingAttributes({ noun, goal: query.texts.join(' '), includeMarkNouns: true });
+        const original = textMasks(noun);
+        const candidates = scope ? await this.findMarkText(noun, scope, permission, textMasks, activeSignal, attributes, 'all') : [];
+        const raw = candidates.length ? null : await original;
+        const best = candidates[0] ?? raw?.find(mask => !mask.unreliable && !mask.cleanupGuarded
+          && mask.score >= SCENE_MODEL_LIMITS.minSamObjectScore && mask.width === width && mask.height === height
+          && (!permission || mask.alpha.some((value, i) => value >= 128 && permission[i]! > 0)));
+        const candidate = best && !this.hasProtectedMarkLabel(best, noun)
+          ? (permission ? limitWriteAlpha(best.alpha, permission) : best.alpha) : null;
+        const segmented = candidate && !this.overlapsProtectedMarkDetail(candidate, noun) ? candidate : null;
         // Chroma can miss part of translucent ink when the background colour changes.
         // Keep the confirmed stroke where it joins the detected ink without changing the detector's collar.
-        const joinsInk = measured && segmented && !best?.alreadyGrown
-          && segmented.some((value, i) => value >= 128 && measured.core[i]! >= 128);
-        const mergeInk = (alpha: Uint8Array) => joinsInk
-          ? alpha.map((value, i) => Math.max(value, segmented[i]!)) : alpha;
-        let part = measured && this.makePartFromWorkingAlpha({
+        const joined = measured && segmented && !best?.alreadyGrown && overlapsMarkEvidence(measured.core, segmented)
+          ? joinDetectedStrokes(measured.core, segmented, width, height) : undefined;
+        const core = joined ?? measured?.core;
+        let part = measured && core && !this.overlapsProtectedMarkDetail(core, noun) && this.makePartFromWorkingAlpha({
           name: 'text:overlay', kind: 'text', label: `${colour} overlay text strokes`, tier: 1,
-          alpha: mergeInk(measured.alpha), markCore: mergeInk(measured.core), confidence: 0.92, scoreKind: 'classical',
+          alpha: joined ?? measured.alpha, markCore: core, confidence: 0.92, scoreKind: 'classical',
           provenance: 'tier1-mark-stroke', alreadyGrown: true, writeScope,
           ...(colour ? { metadata: { colour } } : {}),
         });
@@ -979,11 +987,18 @@ class SceneModelImpl implements SceneModel {
       case 'people-and-products': {
         if (!this.tools.segmentText) return [];
         const created: ScenePart[] = [];
+        const forProtection = query.productPrompts?.length === 0;
+        const minScore = forProtection ? SCENE_MODEL_LIMITS.minSamPersonProtectionScore : SCENE_MODEL_LIMITS.minSamObjectScore;
+        const admit = (masks: readonly SceneRawSegmentMask[] | null) => masks?.filter(raw => !raw.unreliable && !raw.cleanupGuarded
+          && raw.score >= minScore && raw.alpha.some(value => value >= 128)) ?? [];
         const people = await this.tools.segmentText('person', activeSignal).catch(() => null);
-        const admittedPeople = people?.filter(raw => !raw.unreliable && !raw.cleanupGuarded
-          && raw.score >= SCENE_MODEL_LIMITS.minSamObjectScore);
-        // Rejected candidates leave the people check inconclusive even though mark grounding receives their scores.
-        if (people?.length === 0 || admittedPeople?.length) this._peopleChecked = true;
+        const admittedPeople = admit(people);
+        const faces = forProtection && !admittedPeople.length
+          ? await this.tools.segmentText('face', activeSignal).catch(() => null) : undefined;
+        admittedPeople.push(...admit(faces ?? null));
+        if (admittedPeople.length || (people?.length === 0 && (faces === undefined || faces?.length === 0))) {
+          this._peopleChecked = true;
+        }
         if (admittedPeople?.length) {
           let idx = 0;
           for (const raw of admittedPeople) {
@@ -1259,81 +1274,154 @@ class SceneModelImpl implements SceneModel {
       ? raw.alpha : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, width, height);
   }
 
+  private isTightMarkScope(box: ScenePixelBox): boolean {
+    return box.width * box.height <= 0.15 * this.workingSize.width * this.workingSize.height;
+  }
+
+  private hasProtectedMarkLabel(raw: SceneRawSegmentMask, noun: string): boolean {
+    return Boolean(raw.label && (namesHardwareOrPerson(raw.label)
+      || (namesProductPrint(raw.label) && !namesPrintedMark(noun))));
+  }
+
+  private overlapsProtectedMarkDetail(alpha: Uint8Array, noun: string): boolean {
+    for (const part of this.parts.values()) {
+      const protectedPerson = part.kind === 'person';
+      const protectedHardware = part.kind === 'hardware' || part.kind === 'interior-hole' || part.kind === 'glass-pane';
+      const printedDetail = (part.kind === 'logo' || part.kind === 'label')
+        && part.provenance !== 'tier0-margin-mark' && part.provenance !== 'tier0-corner' && !namesPrintedMark(noun);
+      const productDetail = part.kind === 'product-subpart' && !isMarkOrOverlayNoun(part.label);
+      if (!protectedPerson && !protectedHardware && !printedDetail && !productDetail) continue;
+      const mask = part.mask.resolveWorkingMask();
+      if (productDetail) {
+        if (this.maskPairIoU(alpha, mask) >= 0.45) return true;
+      } else if (alpha.some((value, i) => value >= 128 && mask[i]! >= 128)) return true;
+    }
+    return false;
+  }
+
+  private matchingMarkMasks(
+    masks: readonly SceneRawSegmentMask[],
+    attributes: ReturnType<typeof parseGroundingAttributes>,
+    count: 'one' | 'all',
+  ): SceneRawSegmentMask[] {
+    if (!hasGroundingAttributes(attributes)) return [...masks];
+    const candidates: GroundingCandidateInput[] = [];
+    const distinct: SceneRawSegmentMask[] = [];
+    for (const mask of masks) {
+      const bounds = maskBoundingBox(mask.alpha, mask.width, mask.height, 128);
+      if (!bounds || distinct.some(other => this.maskPairIoU(other.alpha, mask.alpha) >= 0.75)) continue;
+      const surface = analyzePartSurface(this.source, mask.alpha, bounds);
+      candidates.push({
+        id: String(distinct.length),
+        kind: 'mark',
+        box: pixelBoxToNormalizedBox(bounds, this.workingSize),
+        coverage: maskCoverage(mask.alpha),
+        dominantRgb: surface.dominantRgb,
+        reliable: true,
+        colourEvidence: attributes.colour
+          ? measureGroundingColour(this.source, mask.alpha, bounds, attributes.colour, attributes.brightness, surface.dominantRgb)
+          : undefined,
+      });
+      distinct.push(mask);
+    }
+    const grid = buildRegularGridIndex(candidates.map(candidate => ({
+      partId: candidate.id, kind: candidate.kind, box: candidate.box,
+    })));
+    const decision = confirmGroundingCandidates(candidates, attributes, count, grid);
+    return decision.status === 'resolved' ? decision.selected.map(candidate => distinct[Number(candidate.id)]!) : [];
+  }
+
+  private admitScopedMark(
+    raw: SceneRawSegmentMask,
+    noun: string,
+    scope: ScenePixelBox,
+    permission: Uint8Array | null,
+    contrast: Uint8Array,
+    minScore: number,
+  ): SceneRawSegmentMask | null {
+    if (raw.unreliable || raw.cleanupGuarded || raw.score < minScore) return null;
+    if (this.hasProtectedMarkLabel(raw, noun)) return null;
+    const base = this.onWorkingGrid(raw);
+    if (this.boxOverlapFraction(base, scope) < 0.7) return null;
+    const scoped = limitWriteAlpha(base, boxToWorkingMask(scope, this.workingSize));
+    const alpha = permission ? limitWriteAlpha(scoped, permission) : scoped;
+    if (!overlapsMarkEvidence(base, alpha) || !overlapsMarkEvidence(alpha, contrast)
+      || this.overlapsProtectedMarkDetail(alpha, noun)) return null;
+    return { ...raw, ...this.workingSize, alpha };
+  }
+
   private async findMarkText(
     noun: string,
     near: ScenePixelBox | undefined,
     permission: Uint8Array | null,
-    stroke: Uint8Array | undefined,
     textMasks: (text: string) => Promise<readonly SceneRawSegmentMask[] | null>,
     signal: AbortSignal,
+    attributes: ReturnType<typeof parseGroundingAttributes>,
+    count: 'one' | 'all',
     zoom = false,
   ): Promise<SceneRawSegmentMask[]> {
-    const scoped = Boolean(near || permission);
-    const minScore = scoped ? SCENE_MODEL_LIMITS.minSamScopedMarkScore : SCENE_MODEL_LIMITS.minSamUnscopedMarkScore;
-    const prompts = markDetectorPrompts(noun, scoped);
-    let scopedContrast: Uint8Array | null | undefined;
-    // Only one crop retry keeps the full-photo candidate search and its cached embedding first.
+    if (!near || !this.isTightMarkScope(near)) return [];
+    // Use the request's surround to establish contrast independently of the detector's bounds.
+    const evidence = extractSurroundContrastMarkMask(this.source, near)?.core;
+    if (!evidence) return [];
+    const prompts = markDetectorPrompts(noun, true);
     for (const prompt of zoom ? prompts.slice(0, 1) : prompts) {
       const rawMasks = await textMasks(prompt);
       signal.throwIfAborted();
-      const admitted: SceneRawSegmentMask[] = [];
-      for (const raw of rawMasks ?? []) {
-        if (raw.unreliable || raw.score < minScore) continue;
-        const base = this.onWorkingGrid(raw);
-        if (near && this.boxOverlapFraction(base, near) < 0.7) continue;
-        const alpha = permission ? limitWriteAlpha(base, permission) : base;
-        if (permission && !overlapsMarkEvidence(base, alpha)) continue;
-        const bounds = maskBoundingBox(alpha, this.workingSize.width, this.workingSize.height, 128);
-        if (!bounds) continue;
-        const trustedScopedDetection = !raw.cleanupGuarded && raw.score >= SCENE_MODEL_LIMITS.minSamObjectScore
-          && (permission || (prompt === noun && !zoom));
-        if (!trustedScopedDetection && !(stroke && overlapsMarkEvidence(alpha, stroke))) {
-          if (near && scopedContrast === undefined) {
-            scopedContrast = extractSurroundContrastMarkMask(this.source, near)?.core ?? null;
-          }
-          const contrast = near ? scopedContrast : extractSurroundContrastMarkMask(this.source, bounds)?.core;
-          if (!contrast || !overlapsMarkEvidence(alpha, contrast)) continue;
-        }
-        admitted.push({ ...raw, ...this.workingSize, alpha });
-      }
-      if (admitted.length) return admitted.sort((a, b) => b.score - a.score);
+      const admitted = (rawMasks ?? []).flatMap(raw => {
+        const mask = this.admitScopedMark(raw, noun, near, permission, evidence, SCENE_MODEL_LIMITS.minSamScopedMarkScore);
+        return mask ? [mask] : [];
+      }).sort((a, b) => b.score - a.score);
+      const matching = this.matchingMarkMasks(admitted, attributes, count);
+      if (matching.length) return matching;
     }
     return [];
   }
 
-  /** Ranks box masks after checking the mark's shape against its seed and visible foreground. */
+  private countMaskPixels(alpha: Uint8Array): number {
+    let count = 0;
+    for (const value of alpha) if (value >= 128) count++;
+    return count;
+  }
+
   private async resolveSamBoxMask(
     near: SceneNormalizedBox,
     noun: string,
     withinMask: Uint8Array | null,
     signal: AbortSignal,
-    markEvidence?: Uint8Array,
+    attributes: ReturnType<typeof parseGroundingAttributes>,
+    count: 'one' | 'all',
+    allowOriginal = true,
   ): Promise<SceneRawSegmentMask | null> {
     if (!this.tools.segmentBox) return null;
     const boxMasks = await this.tools.segmentBox(near, noun, signal).catch(() => null);
     signal.throwIfAborted();
-    const mark = isMarkOrOverlayNoun(noun);
     const box = normalizedBoxToPixelBox(near, this.workingSize);
-    const evidence = mark ? markEvidence ?? extractSurroundContrastMarkMask(this.source, box)?.core : undefined;
-    if (mark && !evidence) return null;
-    const minScore = mark ? SCENE_MODEL_LIMITS.minSamMarkBoxScore : SCENE_MODEL_LIMITS.minSamObjectScore;
-    const candidates = mark ? [...(boxMasks ?? [])].sort((a, b) => b.score - a.score) : boxMasks ?? [];
-    for (const raw of candidates) {
-      if (raw.unreliable || raw.score < minScore || (!mark && raw.cleanupGuarded)) continue;
-      const base = this.onWorkingGrid(raw);
-      const alpha = withinMask ? limitWriteAlpha(base, withinMask) : base;
-      let pixels = 0;
-      for (const value of alpha) if (value >= 128) pixels++;
-      if (pixels < 4) continue;
-      if (mark && (pixels > 0.95 * box.width * box.height || this.boxOverlapFraction(base, box) < 0.7
-        || (evidence && !overlapsMarkEvidence(alpha, evidence)))) continue;
-      return { ...raw, ...this.workingSize, alpha };
+    if (isMarkOrOverlayNoun(noun) && this.isTightMarkScope(box)) {
+      const evidence = extractSurroundContrastMarkMask(this.source, box)?.core;
+      if (evidence) {
+        const candidates = (boxMasks ?? []).flatMap(raw => {
+          const mask = this.admitScopedMark(raw, noun, box, withinMask, evidence, SCENE_MODEL_LIMITS.minSamMarkBoxScore);
+          return mask && this.countMaskPixels(mask.alpha) < 0.95 * box.width * box.height ? [mask] : [];
+        }).sort((a, b) => b.score - a.score);
+        const matching = this.matchingMarkMasks(candidates, attributes, count);
+        if (matching.length && !(attributes.count && attributes.count > 1)) return matching[0]!;
+      }
     }
-    return null;
+    // The original box seed still works for faint marks, seams and a seed drawn as tightly as the mark.
+    if (!allowOriginal) return null;
+    const best = boxMasks?.find(raw => !raw.unreliable && !raw.cleanupGuarded && raw.score >= SCENE_MODEL_LIMITS.minSamObjectScore
+      && (!isMarkOrOverlayNoun(noun) || !this.hasProtectedMarkLabel(raw, noun)));
+    if (!best) return null;
+    const base = this.onWorkingGrid(best);
+    const alpha = withinMask ? limitWriteAlpha(base, withinMask) : base;
+    if (this.countMaskPixels(alpha) < 4) return null;
+    return { ...best, ...this.workingSize, alpha };
   }
 
   private async resolveSparseMarkBox(
     near: ScenePixelBox, noun: string, withinMask: Uint8Array | null, signal: AbortSignal, evidence: Uint8Array,
+    attributes: ReturnType<typeof parseGroundingAttributes>,
   ): Promise<SceneRawSegmentMask | null> {
     let pixels = 0;
     for (let y = near.y; y < near.y + near.height; y++) {
@@ -1359,7 +1447,7 @@ class SceneModelImpl implements SceneModel {
       const right = Math.min(near.x + near.width, bounds.x + bounds.width + 4);
       const bottom = Math.min(near.y + near.height, bounds.y + bounds.height + 4);
       const seed = pixelBoxToNormalizedBox({ x: left, y: top, width: right - left, height: bottom - top }, this.workingSize);
-      const mask = await this.resolveSamBoxMask(seed, noun, withinMask, signal, evidence);
+      const mask = await this.resolveSamBoxMask(seed, noun, withinMask, signal, attributes, 'all', false);
       if (mask) masks.push(mask);
     }
     // A partly recovered mark can lose more ink than the classical fallback.
@@ -1441,6 +1529,7 @@ class SceneModelImpl implements SceneModel {
         const people = await this.ensurePart({ kind: 'people-and-products', productPrompts: [] }, activeSignal);
         const onlyPeople = people.filter(p => p.kind === 'person');
         if (onlyPeople.length === 0) {
+          if (!this._peopleChecked) return { status: 'missing', reason: 'Person protection could not be confirmed.' };
           // Record the detector-confirmed absence of people so `protect: { part: id }` evaluates
           // to an empty mask rather than tripping fail-closed missing-mask refusal.
           this.confirmedEmptyParts.add(id);
@@ -1620,18 +1709,15 @@ class SceneModelImpl implements SceneModel {
           return pending;
         };
         const isMark = isMarkOrOverlayNoun(query.noun);
+        const markAttributes = isMark ? parseGroundingAttributes({ noun: query.noun, ...context, includeMarkNouns: true }) : attributes;
         const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
         const stroke = isMark ? this.findMarkStroke(query.noun, nearBox, withinMask) : null;
-        let markCandidates: Promise<SceneRawSegmentMask[]> | undefined;
-        const markMasks = isMark && this.tools.segmentText
-          ? () => markCandidates ??= this.findMarkText(query.noun, nearBox ?? undefined, withinMask, stroke?.core, textMasks, activeSignal)
-          : undefined;
         if (hasGroundingAttributes(attributes) && attributes.noun) {
-          const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope, markMasks);
+          const evidence = await this.confirmFindQuery(id, query, attributes, withinPart, textMasks, activeSignal, writeScope);
           if (evidence) return evidence;
         }
         // Use the ordinary resolver unchanged when attribute evidence is inconclusive.
-        return this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes, writeScope, markMasks, stroke);
+        return this.resolveFindQuery(id, query, withinPart, nearBox, textMasks, activeSignal, attributes, markAttributes, writeScope, stroke);
       }
     }
   }
@@ -1659,7 +1745,6 @@ class SceneModelImpl implements SceneModel {
     textMasks: (noun: string) => Promise<readonly SceneRawSegmentMask[] | null>,
     signal: AbortSignal,
     writeScope?: MatteWriteScope,
-    markMasks?: () => Promise<SceneRawSegmentMask[]>,
   ): Promise<PartGroundingResult | null> {
     const noun = attributes.noun!;
     const withinMask = withinPart?.mask.resolveWorkingMask();
@@ -1669,6 +1754,7 @@ class SceneModelImpl implements SceneModel {
       || attributes.horizontal || attributes.vertical || attributes.center;
     const add = (name: string, alpha: Uint8Array, options: Omit<Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0], 'name' | 'alpha'>) => {
       if (withinMask) alpha = Uint8Array.from(alpha, (v, i) => Math.min(v, withinMask[i]!));
+      if (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(alpha, query.noun)) return;
       if (parts.some(part => this.maskPairIoU(alpha, part.mask.resolveWorkingMask()) >= 0.75)) return;
       const part = this.makePartFromWorkingAlpha({
         ...options, name, alpha, alreadyGrown: true,
@@ -1682,11 +1768,12 @@ class SceneModelImpl implements SceneModel {
         add(`${id}:scope:${pane.name}`, pane.mask.resolveWorkingMask(), pane);
       }
     }
-    const rawMasks = parts.length ? null : await (markMasks?.() ?? textMasks(noun));
+    const rawMasks = parts.length ? null : await textMasks(noun);
     signal.throwIfAborted();
     for (const [index, raw] of [...(rawMasks ?? [])].sort((a, b) => b.score - a.score).entries()) {
-      if (!markMasks && (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamObjectScore)) continue;
+      if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamObjectScore) continue;
       const alpha = this.onWorkingGrid(raw);
+      if (isMarkOrOverlayNoun(query.noun) && this.hasProtectedMarkLabel(raw, query.noun)) continue;
       add(`${id}:cand:${index}`, alpha, {
         kind: withinPart ? 'product-subpart' : 'custom', label: raw.label ?? noun,
         tier: 1, confidence: raw.score, scoreKind: raw.scoreKind, provenance: 'tier1-sam',
@@ -1754,7 +1841,7 @@ class SceneModelImpl implements SceneModel {
 
   private findMarkStroke(noun: string, near: ScenePixelBox | null, within: Uint8Array | null) {
     const colour = inferRequestedTextBadgeColour([noun], { isText: true, isBadge: true });
-    if (!colour || (!near && !within && !isOverlayNoun(noun))) return null;
+    if (!colour) return null;
     const boxMask = near ? boxToWorkingMask(near, this.workingSize) : undefined;
     const permission = boxMask && within ? limitWriteAlpha(boxMask, within) : boxMask ?? within ?? undefined;
     const { width, height } = this.workingSize;
@@ -1770,21 +1857,23 @@ class SceneModelImpl implements SceneModel {
     textMasks: (noun: string) => Promise<readonly SceneRawSegmentMask[] | null>,
     activeSignal: AbortSignal,
     attributes: ReturnType<typeof parseGroundingAttributes>,
+    markAttributes: ReturnType<typeof parseGroundingAttributes>,
     writeScope?: MatteWriteScope,
-    markMasks?: () => Promise<SceneRawSegmentMask[]>,
     stroke?: ReturnType<SceneModelImpl['findMarkStroke']>,
   ): Promise<PartGroundingResult> {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => {
       const scope = options.writeScope ?? writeScope;
+      if (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(options.markCore ?? options.alpha, query.noun)) return null;
       if (options.name === id && !options.alreadyGrown && options.markCore && nearBox
-        && options.provenance === 'tier1-sam' && isOverlayNoun(query.noun)) {
+        && options.provenance === 'tier1-sam' && isOverlayNoun(query.noun) && stroke) {
         const { width, height } = this.workingSize;
         const permission = scope?.('working', { x: 0, y: 0, width, height });
-        const core = stroke ? joinDetectedStrokes(options.markCore, stroke.core, width, height) : options.markCore;
-        const footprint = overlayStrokeFootprint(this.source.data, width, height, null, core, permission);
-        if (footprint) return this.makePartFromWorkingAlpha({
-          ...options, writeScope: scope, alpha: footprint.alpha, markCore: footprint.core, alreadyGrown: true,
+        // Only source strokes joined to the SAM core add to a detector footprint.
+        const joined = joinDetectedStrokes(options.markCore, stroke.core, width, height);
+        const core = permission ? limitWriteAlpha(joined, permission) : joined;
+        if (!this.overlapsProtectedMarkDetail(core, query.noun)) return this.makePartFromWorkingAlpha({
+          ...options, writeScope: scope, alpha: core, markCore: core, alreadyGrown: true,
         });
       }
       return this.makePartFromWorkingAlpha({ ...options, writeScope: scope });
@@ -1859,7 +1948,10 @@ class SceneModelImpl implements SceneModel {
 
     // 1. Prefer SAM text segmentation when a paired segmenter is attached.
     if (this.tools.segmentText) {
-      const rawMasks = await (markMasks?.() ?? textMasks(query.noun));
+      const enhanced = nearBox && isMarkOrOverlayNoun(query.noun)
+        ? await this.findMarkText(query.noun, nearBox, withinMask, textMasks, activeSignal, markAttributes, query.count)
+        : [];
+      const rawMasks = enhanced.length ? enhanced : await textMasks(query.noun);
       activeSignal.throwIfAborted();
       if (rawMasks && rawMasks.length > 0) {
         const scored: {
@@ -1870,7 +1962,8 @@ class SceneModelImpl implements SceneModel {
           readonly nearIoU: number;
         }[] = [];
         for (const raw of rawMasks) {
-          if (!markMasks && (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamObjectScore)) continue;
+          if (raw.unreliable || raw.cleanupGuarded || (!enhanced.length && raw.score < SCENE_MODEL_LIMITS.minSamObjectScore)) continue;
+          if (isMarkOrOverlayNoun(query.noun) && this.hasProtectedMarkLabel(raw, query.noun)) continue;
           const base = raw.width === this.workingSize.width && raw.height === this.workingSize.height
             ? raw.alpha.slice()
             : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
@@ -1884,7 +1977,7 @@ class SceneModelImpl implements SceneModel {
           } else {
             for (let i = 0; i < base.length; i++) if (base[i]! >= 128) pixels++;
           }
-          if (pixels < 4) continue;
+          if (pixels < 4 || (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(base, query.noun))) continue;
           const nearOverlap = nearBox ? this.boxOverlapFraction(base, nearBox) : 0;
           const nearIoU = nearBox ? this.maskBoxIoU(base, nearBox) : 0;
           if (nearBox && nearOverlap < 0.05 && nearIoU < 0.05) continue;
@@ -1906,7 +1999,7 @@ class SceneModelImpl implements SceneModel {
               && !(top.nearIoU > second.nearIoU + 0.2 || top.nearOverlap > second.nearOverlap + 0.25)
               && !(top.score > second.score + 0.08);
             if ((multiAmbiguous || topSpillsBeyondNear) && this.tools.segmentBox) {
-              const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, stroke?.core);
+              const boxResolved = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, markAttributes, query.count);
               if (boxResolved) {
                 const matchedByBox = scored
                   .map(entry => ({ entry, iou: this.maskPairIoU(entry.alpha, boxResolved.alpha) }))
@@ -2036,17 +2129,17 @@ class SceneModelImpl implements SceneModel {
 
     // A tight crop adds a detector candidate only after the full-frame prompts and box have missed.
     if (query.near && nearBox) {
-      let found = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, stroke?.core);
+      let found = await this.resolveSamBoxMask(query.near, query.noun, withinMask, activeSignal, markAttributes, query.count);
       if (!found && isMarkOrOverlayNoun(query.noun)) {
         const fraction = nearBox.width * nearBox.height / (this.workingSize.width * this.workingSize.height);
         const cropText = this.tools.segmentTextNear;
         if (cropText && fraction < 0.02) {
-          [found = null] = await this.findMarkText(query.noun, nearBox, withinMask, stroke?.core,
-            (prompt) => cropText(prompt, nearBox, activeSignal), activeSignal, true);
+          [found = null] = await this.findMarkText(query.noun, nearBox, withinMask,
+            (prompt) => cropText(prompt, nearBox, activeSignal), activeSignal, markAttributes, query.count, true);
         }
-        if (!found && fraction > 0.15 && this.tools.segmentBox) {
+        if (!found && fraction > 0.15 && this.tools.segmentBox && !markAttributes.count) {
           const evidence = stroke?.core ?? extractSurroundContrastMarkMask(this.source, nearBox)?.core;
-          if (evidence) found = await this.resolveSparseMarkBox(nearBox, query.noun, withinMask, activeSignal, evidence);
+          if (evidence) found = await this.resolveSparseMarkBox(nearBox, query.noun, withinMask, activeSignal, evidence, markAttributes);
         }
       }
       if (found) {
@@ -2085,7 +2178,7 @@ class SceneModelImpl implements SceneModel {
     }
 
     // 3. Detector-seeded foreground contrast extraction when `near` is supplied (never rasterises the box).
-    if (nearBox && isMarkOrOverlayNoun(query.noun)) {
+    if (nearBox) {
       const extracted = extractSurroundContrastMarkMask(this.source, nearBox);
       if (extracted) {
         const alpha = extracted.mask.slice();
