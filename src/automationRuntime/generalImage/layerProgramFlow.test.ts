@@ -120,12 +120,12 @@ describe('runLayerProgramFlow', () => {
         box: { left: 5400, right: 6400, top: 4500, bottom: 5600 },
         from: 'review', gating: true, note: 'Check the detail at the edge of the edit.',
       };
-      const protect: LayerProgram['pre'][number]['protect'] = { ring: layer.where, px: 2 };
-      const protectStep = nextRepairWithContext(program, doubt, { imageServicesAllowed: false });
+      const protect: LayerProgram['pre'][number]['protect'] = { ring: layer.where, px: -1 };
+      const beforeProtection = kind === 'explicit protection' ? { ...program, pre: [{ ...layer, protect }] } : program;
+      const protectStep = nextRepairWithContext(beforeProtection, doubt, { imageServicesAllowed: false });
       if (protectStep.kind !== 'host-step') throw new Error('Expected a protect-ring step.');
-      const existingProgram = kind === 'fringe'
-        ? applyHostRepairStep(program, protectStep, doubt, 'att-1')
-        : kind === 'explicit protection' ? { ...program, pre: [{ ...layer, protect }] } : program;
+      const existingProgram = kind === 'fringe' || kind === 'explicit protection'
+        ? applyHostRepairStep(beforeProtection, protectStep, doubt, 'att-1') : program;
       const runPatch: RunSourceFn = (_source, crop) => ({
         ...crop, data: makeSolidRaster(crop.width, crop.height, 130, 101, 90).data,
       });
