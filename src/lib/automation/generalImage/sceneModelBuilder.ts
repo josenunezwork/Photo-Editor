@@ -825,7 +825,7 @@ class SceneModelImpl implements SceneModel {
   private queryKey(query: ScenePartQuery): string {
     switch (query.kind) {
       case 'glass-panes': return 'glass-panes';
-      case 'people-and-products': return `people-and-products:${(query.productPrompts ?? []).slice().sort().join(',')}`;
+      case 'people-and-products': return `people-and-products:${(query.productPrompts ?? ['product']).slice().sort().join(',')}`;
       case 'overlay-text': return `overlay-text:${query.texts.join('|').slice(0, 120)}`;
       case 'mark-component': return `mark-component:${query.name}:${query.box.left},${query.box.top},${query.box.right},${query.box.bottom}`;
       case 'sam-text': return `sam-text:${query.name}:${JSON.stringify(query)}`;
@@ -1354,10 +1354,13 @@ class SceneModelImpl implements SceneModel {
         if (!this.tools.segmentText) {
           return Object.freeze({ status: 'missing', reason: 'Person detector is unavailable on this device.' });
         }
-        const people = await this.ensurePart({ kind: 'people-and-products', productPrompts: [] }, activeSignal);
+        const protection = { kind: 'people-and-products', productPrompts: [] } as const;
+        const people = await this.ensurePart(protection, activeSignal);
         const onlyPeople = people.filter(p => p.kind === 'person');
         if (onlyPeople.length === 0) {
-          if (!this._peopleChecked) return { status: 'missing', reason: 'Person protection could not be confirmed.' };
+          if (!this.resolvedQueries.has(this.queryKey(protection))) {
+            return { status: 'missing', reason: 'Person protection could not be confirmed.' };
+          }
           // Record the detector-confirmed absence of people so `protect: { part: id }` evaluates
           // to an empty mask rather than tripping fail-closed missing-mask refusal.
           this.confirmedEmptyParts.add(id);
@@ -1660,7 +1663,11 @@ class SceneModelImpl implements SceneModel {
     }
 
     const selected = decision.selected.map(candidate => distinct.find(part => part.name === candidate.id)!);
-    if (extra && selected.some(part => this.overlapsProtectedPerson(part))) return null;
+    if (extra) {
+      if (selected.some(part => this.overlapsProtectedPerson(part))) return null;
+      if (!await this.extraMarkClearsPeople(selected, textMasks)) return null;
+      signal.throwIfAborted();
+    }
     const first = selected[0]!;
     const alpha = first.mask.resolveWorkingMask().slice();
     for (const part of selected.slice(1)) {
@@ -1692,6 +1699,25 @@ class SceneModelImpl implements SceneModel {
       const protection = person.mask.resolveWorkingMask();
       return alpha.some((value, i) => value >= 128 && protection[i]! >= 128);
     });
+  }
+
+  private async extraMarkClearsPeople(
+    parts: readonly ScenePart[],
+    textMasks: (noun: string) => Promise<readonly SceneRawSegmentMask[] | null>,
+  ): Promise<boolean> {
+    // The planner can ground the mark before its protection query. Probe without changing the scene on decline.
+    const targets = parts.map(part => part.mask.resolveWorkingMask());
+    for (const noun of ['person', 'face']) {
+      const detections = await textMasks(noun);
+      if (!detections) return false;
+      for (const raw of detections) {
+        if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamPersonProtectionScore) return false;
+        const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
+          ? raw.alpha : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+        if (targets.some(mask => alpha.some((value, index) => value >= 128 && mask[index]! >= 128))) return false;
+      }
+    }
+    return true;
   }
 
   private measurePartColour(part: ScenePart, colour: GroundingColourName, brightness?: GroundingBrightnessModifier) {

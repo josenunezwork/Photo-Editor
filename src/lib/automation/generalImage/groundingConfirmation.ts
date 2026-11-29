@@ -109,16 +109,19 @@ type Attributes = ReturnType<typeof parseGroundingAttributes>;
 
 const SIMPLE_MARK_PHRASE = new RegExp(`^(?:(?:please\\s+)?(?:remove|erase|delete|find)\\s+)?(?:the\\s+)?((?:${MODIFIER}[- ]+)*)(${MARK_TARGET}|${TARGET})[.!?]?$`, 'i');
 
-/** Alternate prompts require attributes that the ordinary measure can confirm in full. */
+/** Alternate prompts require attributes from the user's goal that the ordinary measure can confirm in full. */
 export function parseExtraMarkAttributes(input: { noun: string; intent?: string; goal?: string }): Attributes | null {
   const noun = groundingNoun(input.noun, MARK_TARGET_PHRASE);
-  if (!noun || !SIMPLE_MARK_PHRASE.test(input.noun.trim())) return null;
+  if (!noun || !input.goal?.trim()) return null;
   let attributes: Attributes | null = null;
-  for (const text of [input.noun, input.intent, input.goal]) {
+  for (const text of [input.goal, input.noun, input.intent]) {
     if (!text?.trim()) continue;
     const phrase = SIMPLE_MARK_PHRASE.exec(text.trim());
     if (!phrase || groundingNoun(phrase[2]!, MARK_TARGET_PHRASE) !== noun) return null;
-    if (!phrase[1]!.trim()) continue;
+    if (!phrase[1]!.trim()) {
+      if (text === input.goal) return null;
+      continue;
+    }
     const measured = parseGroundingAttributes({ noun: text, includeMarkNouns: true });
     if (!hasGroundingAttributes(measured) || (measured.brightness && !measured.colour)) return null;
     const positions = [measured.horizontal, measured.vertical, measured.center, measured.item].filter(Boolean);
