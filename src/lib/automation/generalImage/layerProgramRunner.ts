@@ -905,7 +905,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
       const writeLimit = measuredCollar && scoped
         ? limitMarkCollar(layer, scoped, permittedMatte.roi, current, sectionAtlas, resolveMatte, matteGrid) : scoped;
-      const effectiveMatte = (generative || layer.kind === 'adjust') && writeLimit
+      const effectiveMatte = (generative || measuredCollar || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
         if (!frame) return scope('native-roi', roi, output, softEdges);

@@ -36,6 +36,7 @@ import type {
 import { encodeGeneralImagePixels } from './pixels';
 import { extractMatteCrop, resolveMatte } from './matteExpr';
 import { runSource } from './sources';
+import { registerMarkCollar } from './markCollarRepair';
 
 function makePhoto(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -60,6 +61,57 @@ function rectMask(width: number, height: number, rect: PixelRect): Uint8Array {
   }
   return mask;
 }
+
+describe('measured collar publication limits', () => {
+  const size = { width: 16, height: 16 };
+  const roi = { x: 0, y: 0, ...size };
+  const prior = rectMask(16, 16, { x: 7, y: 7, width: 1, height: 1 });
+  const admitted = rectMask(16, 16, { x: 7, y: 7, width: 2, height: 1 });
+  const pigment = [4, 240, 13, 255] as const;
+  const layer = {
+    id: 'mark', kind: 'patch', detail: 'none', where: { part: 'mark' }, source: { inpaint: 'donor' },
+  } as const;
+  const program: LayerProgram = {
+    programId: 'mark', sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+    pre: [layer], post: [], reframe: null, intent: [], queries: [], attempts: [],
+  };
+  const render = async (working: Raster, atlas: PartAtlas, resolve: ResolveMatteFn) => {
+    registerMarkCollar(layer, { size, mask: admitted, prior, pigment: 0x04f00d });
+    return executeLayerProgram({
+      program, atlas, workingSource: working, target: 'preview', resolveMatte: resolve, cache: createLayerRenderCache(),
+      runSource: (_source, crop) => ({
+        ...crop, data: Uint8Array.from(crop.data, (_value, index) => index % 4 === 3 ? 255 : 220),
+      }),
+    });
+  };
+
+  it('clips an overreaching preview matte to the registered collar', async () => {
+    const working = makePhoto(16, 16);
+    working.data.set(pigment, (7 * 16 + 8) * 4);
+    const atlas = makeTestAtlas(size, { mark: roi });
+    const execution = await render(working, atlas, () => ({
+      roi, alpha: new Uint8Array(256).fill(255), band: new Uint8Array(256), reliable: true,
+    }));
+    const expected = working.data.slice();
+    expected.set([220, 220, 220, 255, 220, 220, 220, 255], (7 * 16 + 7) * 4);
+    expect(execution.raster.data).toEqual(expected);
+  });
+
+  it('clips native Keep to matching pigment on the actual native photo', async () => {
+    const working = makePhoto(16, 16);
+    working.data.set(pigment, (7 * 16 + 8) * 4);
+    const native = makePhoto(32, 32);
+    const coloured = (14 * 32 + 16) * 4, clean = (14 * 32 + 17) * 4;
+    native.data.set(pigment, coloured);
+    const atlas = { ...makeTestAtlas(size, { mark: roi }), nativeSize: native };
+    const execution = await render(working, atlas, adaptResolveMatteForRunner());
+    const steps = buildLayerProgramOperationRaster(execution).programSteps ?? [];
+    const kept = renderLayerProgramPublication(native, steps).after;
+    expect(kept.data.slice(coloured, coloured + 4)).toEqual(Uint8Array.of(220, 220, 220, 255));
+    expect(kept.data.slice(clean, clean + 4)).toEqual(native.data.slice(clean, clean + 4));
+    for (let i = 3; i < kept.data.length; i += 4) expect(kept.data[i]).toBe(native.data[i]);
+  });
+});
 
 function makeTestAtlas(size: { width: number; height: number }, parts: Readonly<Record<string, PixelRect>>): PartAtlas {
   const pickList = Object.keys(parts);

@@ -124,7 +124,7 @@ export function resolveLayerMatte(
   };
   const matte = resolve({ part: COLLAR_PART }, collar.protect, measuredAtlas, grid);
   const originalScope = matteWriteScope(layer.where, atlas);
-  return { ...matte, writeScope: (grid, roi, size, softEdges) => {
+  return { ...matte, edge: 'bounded', writeScope: (grid, roi, size, softEdges) => {
     const coverage = scope(size ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize), roi);
     return originalScope ? limitWriteAlpha(coverage, originalScope(grid, roi, size, softEdges)) : coverage;
   } };

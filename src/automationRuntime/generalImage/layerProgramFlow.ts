@@ -2070,16 +2070,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const collars = new Map<string, MarkCollar>();
     const measureCollarForTarget = (layerId: string) => {
       const layer = program!.pre.find(layer => layer.id === layerId) ?? program!.post.find(layer => layer.id === layerId);
-      if (layer?.kind !== 'patch' || !('inpaint' in layer.source
-        || 'op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))) return false;
+      if (layer?.kind !== 'patch') return false;
+      const typedRemoval = 'op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op);
       const intent = program!.intent.find(entry => entry.layerId === layerId)?.say ?? goal;
-      if (!('op' in layer.source) && !isRemovalRequest(intent)) return false;
+      if (!typedRemoval && (!('inpaint' in layer.source) || !isRemovalRequest(intent))) return false;
       if (hasMeasuredMarkCollar(layer)) return 'none';
+      const queryBoundMark = collectMatteRefs(layer.where).some(ref => 'part' in ref
+        && program!.queries.some(query => query.id === ref.part && query.query.kind === 'mark-stroke'));
+      const fallback = typedRemoval || queryBoundMark ? 'none' : false;
       const patch = (execution ?? bestExecution)?.retainedPatches.find(item => item.layerId === layerId);
-      if (!patch?.workingSource || !patch.markWrites || program!.reframe && patch.section === 'post') return false;
+      if (!patch?.workingSource || !patch.markWrites || program!.reframe && patch.section === 'post') return fallback;
       const { roi, sourceSize, workingSource: source, markWrites: changed } = patch;
       const core = resolveGroundedMark(layer.where, atlas, 'working', roi);
-      if (!core?.some(Boolean)) return false;
+      if (!core?.some(Boolean)) return fallback;
       if (repairDoubt!.primitive === 'composition' || repairDoubt!.about === 'intent') return 'none';
 
       const original = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
