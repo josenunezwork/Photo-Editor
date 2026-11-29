@@ -1,4 +1,3 @@
-import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { dilateSquare } from './criticCoverageKernel';
 
 export type TextBadgeColour = 'red' | 'green' | 'blue' | 'yellow' | 'orange' | 'purple';
@@ -426,21 +425,6 @@ export interface OverlayStrokeFootprint {
   readonly core: Uint8Array;
   readonly alpha: Uint8Array;
   readonly radiusPx: number;
-}
-
-/** A contrast object separated from the ink by clean pixels is outside its grown footprint. */
-export function excludeDisjointContrastObjects(
-  alpha: Uint8Array, core: Uint8Array, contrast: Uint8Array, width: number, height: number,
-): Uint8Array {
-  const { labels, components } = labelComponents(contrast, width, height);
-  if (!components.length) return alpha;
-  const touch = dilateSquare(core, width, height, 1);
-  const attached = new Uint8Array(components.length + 1);
-  for (let i = 0; i < labels.length; i++) {
-    if (touch[i]) attached[labels[i]!] = 1;
-  }
-  if (!alpha.some((value, i) => value && labels[i] && !attached[labels[i]!])) return alpha;
-  return alpha.map((value, i) => labels[i] && !attached[labels[i]!] ? 0 : value);
 }
 
 /** Start from source chroma or a detector's stroke mask. An approval or repair rectangle only clips that evidence. */

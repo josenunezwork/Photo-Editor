@@ -108,6 +108,7 @@ export function createWorkerSceneModelTools(
     frame: Sam31Request['source'],
     expectedMode: 'text' | 'interactive',
     expectedScoreKind: 'predicted-iou' | 'detector-confidence',
+    minScore: number = SCENE_MODEL_LIMITS.minSamScore,
   ): readonly SceneRawSegmentMask[] | null => {
     if (response.version !== SAM31_VERSION || response.mode !== expectedMode
       || response.sourceSha256 !== frame.sha256 || response.width !== frame.width || response.height !== frame.height
@@ -115,7 +116,7 @@ export function createWorkerSceneModelTools(
     if (response.detectedCount === 0) return Object.freeze([]);
     const out: SceneRawSegmentMask[] = [];
     for (const raw of response.masks) {
-      if (raw.scoreKind !== expectedScoreKind || raw.score < SCENE_MODEL_LIMITS.minSamScopedMarkScore) continue;
+      if (raw.scoreKind !== expectedScoreKind || raw.score < minScore) continue;
       const decoded = decodeGeneralImageBytes(raw.alpha8Base64, frame.width * frame.height);
       if (!decoded) continue;
       const cleaned = cleanSamMask(decoded, frame.width, frame.height);
@@ -132,7 +133,7 @@ export function createWorkerSceneModelTools(
       }));
     }
     const belowDetectorFloor = !response.hasMore && response.masks.every(raw =>
-      raw.scoreKind === expectedScoreKind && raw.score < SCENE_MODEL_LIMITS.minSamScopedMarkScore);
+      raw.scoreKind === expectedScoreKind && raw.score < minScore);
     return out.length > 0 || belowDetectorFloor ? Object.freeze(out) : null;
   };
 
@@ -141,7 +142,9 @@ export function createWorkerSceneModelTools(
     const response = await segmenter.segment({
       version: SAM31_VERSION, requestId, source: frame, mode: 'text', text,
     }, signal).catch(() => null);
-    return response?.requestId === requestId ? parseMasks(response, frame, 'text', 'detector-confidence') : null;
+    // Protection needs to distinguish a weak person detection from a completed empty search.
+    const floor = /^(?:person|face)$/.test(text) ? 0 : SCENE_MODEL_LIMITS.minSamScore;
+    return response?.requestId === requestId ? parseMasks(response, frame, 'text', 'detector-confidence', floor) : null;
   };
 
   return Object.freeze({

@@ -22,10 +22,8 @@ export const SCENE_MODEL_LIMITS = /*#__PURE__*/ Object.freeze({
   maxDescriptionRelations: 32,
   maxPartCropEdge: 512,
   maxCacheEntries: 8,
-  minSamObjectScore: 0.8,
-  minSamScopedMarkScore: 0.5,
+  minSamScore: 0.8,
   minSamPersonProtectionScore: 0.65,
-  minSamMarkBoxScore: 0.6,
 });
 
 export const SCENE_PART_KINDS = /*#__PURE__*/ Object.freeze([

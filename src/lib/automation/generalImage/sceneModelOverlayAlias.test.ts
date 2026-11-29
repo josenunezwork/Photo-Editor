@@ -77,10 +77,7 @@ describe('overlay alias rebinding', () => {
     let calls = 0;
     const model = scene({ segmentText: async (_text, signal) => {
       if (signal.aborted) throw new Error('aborted');
-      calls++;
-      if (calls === 1) return [raw(top)];
-      if (calls === 2) return new Promise(resolve => { resolvePending = resolve; });
-      return [];
+      return ++calls === 1 ? [raw(top)] : new Promise(resolve => { resolvePending = resolve; });
     } });
     await model.ensurePart({ ...query, permissionMask: top });
     const pending = model.ensurePart({ kind: 'overlay-text', texts: ['caption'] });

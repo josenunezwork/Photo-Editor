@@ -130,14 +130,14 @@ describe('sceneModelWorkerAdapter', () => {
           version: SAM31_VERSION, requestId: req.requestId, sourceSha256: sha256, width, height, mode: 'text',
           modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND,
           detectedCount: 1, hasMore: false, elapsedMs: { encode: 1, decode: 1 },
-          masks: [{ alpha8Base64: bytesToBase64(mask), score: 0.57, scoreKind: 'detector-confidence' }],
+          masks: [{ alpha8Base64: bytesToBase64(mask), score: 0.87, scoreKind: 'detector-confidence' }],
         };
       },
     };
     const tools = createWorkerSceneModelTools(photo.pixels, photo.sha, segmenter);
     const [result] = await tools.segmentTextNear!('watermark',
       { x: 37, y: 50, width: 12, height: 10 }, new AbortController().signal) ?? [];
-    expect(result).toMatchObject({ width: photo.width, height: photo.height, score: 0.57, cleanupGuarded: true });
+    expect(result).toMatchObject({ width: photo.width, height: photo.height, score: 0.87, cleanupGuarded: true });
     expect(result?.unreliable).toBeUndefined();
     expect(result?.alpha[48 * photo.width + 33]).toBe(255);
     expect(result?.alpha.filter(value => value >= 128)).toHaveLength(48);

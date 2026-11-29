@@ -18,6 +18,6 @@ describe('mark colour evidence', () => {
     for (let i = 0; i < data.length; i += 4) data.set([20, 65, 220, 255], i);
     const source = { width: 8, height: 8, data };
     const alpha = new Uint8Array(8 * 8).fill(255);
-    expect(measureGroundingColour(source, alpha, bounds, 'red', undefined, [20, 65, 220], true)).toBe('contradicts');
+    expect(measureGroundingColour(source, alpha, bounds, 'red', undefined, [20, 65, 220])).toBe('contradicts');
   });
 });

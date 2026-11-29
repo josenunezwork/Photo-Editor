@@ -1,5 +1,3 @@
-import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-
 const OVERLAY_NOUN = /\b(?:texts?|lettering|promos?|words?|letters?|watermarks?|overlays?|captions?)\b/i;
 const OBJECT_MARK_NOUN = /\b(?:badges?|stickers?|logos?|emblems?|labels?|tags?|stamps?|marks?|blemish(?:es)?|decals?|smudges?|engravings?|specks?|numbers?|digits?|seals?)\b/i;
 const OBJECT_NUMBER = /\b(?:doors?|lockers?|panels?|panes?|drawers?|cabinets?|grilles?|vents?|handles?|locks?|hinges?|frames?|compartments?|slots?|mailboxes?|bins?|shelves)\s+number\s+\d+\b/i;
@@ -37,63 +35,4 @@ export function markDetectorPrompts(noun: string, scoped: boolean): readonly str
   const coloured = colour && !isOverlayNoun(head) && !/\b(?:numbers?|digits?)\b/.test(head)
     ? [`${colour} ${aliases[0]}`] : [];
   return [...new Set([...coloured, ...aliases, noun])];
-}
-
-export function overlapsMarkEvidence(alpha: Uint8Array, evidence: Uint8Array): boolean {
-  let area = 0;
-  let intersection = 0;
-  for (let i = 0; i < alpha.length; i++) {
-    if (alpha[i]! < 128) continue;
-    area++;
-    if (evidence[i]! >= 128) intersection++;
-  }
-  return intersection >= 4 && intersection >= area * 0.2;
-}
-
-
-// Lettering leaves gaps inside its bounds and has more edge per pixel than compact hardware.
-export function isTextLikeContrastCore(core: Uint8Array, width: number, height: number): boolean {
-  let left = width, top = height, right = -1, bottom = -1;
-  let area = 0, edges = 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      const on = core[i]! >= 128;
-      if (x + 1 < width && on !== (core[i + 1]! >= 128)) edges++;
-      if (y + 1 < height && on !== (core[i + width]! >= 128)) edges++;
-      if (!on) continue;
-      area++;
-      left = Math.min(left, x);
-      top = Math.min(top, y);
-      right = Math.max(right, x);
-      bottom = y;
-    }
-  }
-  return area > 0 && area <= 0.75 * (right - left + 1) * (bottom - top + 1)
-    && edges >= 10 * Math.sqrt(area);
-}
-
-/** Retain stroke components that the detector touches so a second red mark stays outside the edit. */
-export function joinDetectedStrokes(
-  detected: Uint8Array, measured: Uint8Array, width: number, height: number,
-): Uint8Array {
-  const { labels, components } = labelComponents(measured, width, height);
-  const joined = new Uint8Array(components.length + 1);
-  for (let i = 0; i < detected.length; i++) {
-    if (detected[i]! >= 128 && labels[i]!) joined[labels[i]!] = 1;
-  }
-  return detected.map((value, i) => joined[labels[i]!] ? Math.max(value, measured[i]!) : value);
-}
-
-export function namesPrintedMark(noun: string): boolean {
-  const head = noun.split(/\s+(?:on|of|from|in|over|near|at|with)\s+/i, 1)[0]!;
-  return /\b(?:logos?|brands?|labels?|numbers?|digits?|serials?|engravings?|nameplates?)\b/i.test(head);
-}
-
-export function namesHardwareOrPerson(label: string): boolean {
-  return /\b(?:persons?|people|faces?|hardware|locks?|keyholes?|handles?|hinges?|seals?|product parts?)\b/i.test(label);
-}
-
-export function namesProductPrint(label: string): boolean {
-  return /\bnameplates?\b|\b(?:product|brand|manufacturer|printed|engraved|embossed)\s+(?:logos?|labels?|numbers?|marks?)\b/i.test(label);
 }
