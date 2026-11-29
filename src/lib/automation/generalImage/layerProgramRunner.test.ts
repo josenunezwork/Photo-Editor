@@ -100,15 +100,21 @@ describe('measured collar publication limits', () => {
   it('clips native Keep to matching pigment on the actual native photo', async () => {
     const working = makePhoto(16, 16);
     working.data.set(pigment, (7 * 16 + 8) * 4);
-    const native = makePhoto(32, 32);
-    const coloured = (14 * 32 + 16) * 4, clean = (14 * 32 + 17) * 4;
+    const native = makePhoto(64, 64);
+    const coloured = (28 * 64 + 32) * 4, clean = (28 * 64 + 33) * 4, detached = (28 * 64 + 35) * 4;
     native.data.set(pigment, coloured);
+    native.data.set(pigment, detached);
     const atlas = { ...makeTestAtlas(size, { mark: roi }), nativeSize: native };
     const execution = await render(working, atlas, adaptResolveMatteForRunner());
     const steps = buildLayerProgramOperationRaster(execution).programSteps ?? [];
     const kept = renderLayerProgramPublication(native, steps).after;
     expect(kept.data.slice(coloured, coloured + 4)).toEqual(Uint8Array.of(220, 220, 220, 255));
     expect(kept.data.slice(clean, clean + 4)).toEqual(native.data.slice(clean, clean + 4));
+    expect(kept.data.slice(detached, detached + 4)).toEqual(Uint8Array.from(pigment));
+    const permission = new Uint8Array(64 * 64).fill(255);
+    permission[coloured / 4] = 0;
+    const scoped = renderLayerProgramPublication(native, steps, permission).after;
+    expect(scoped.data.slice(coloured, coloured + 4)).toEqual(Uint8Array.from(pigment));
     for (let i = 3; i < kept.data.length; i += 4) expect(kept.data[i]).toBe(native.data[i]);
   });
 });
