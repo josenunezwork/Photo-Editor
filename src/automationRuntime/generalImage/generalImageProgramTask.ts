@@ -1280,9 +1280,11 @@ export function createGeneralImageProgramTask<RequestToken>(
         : null;
 
     const canonical = captured.canonicalRegion;
-    const writePermissionMask = captured.areaEdit && captured.binding
-      ? await canvas.readAreaWriteScope?.(captured.binding, signal)
-      : canonical ? { alpha: canonical.alpha8, size: canonical } : null;
+    const areaWriteScope = captured.areaEdit && captured.binding
+      ? await canvas.readAreaWriteScope?.(captured.binding, signal) : null;
+    const writePermissionMask = areaWriteScope ?? (canonical
+      && canonical.width === nativeSize.width && canonical.height === nativeSize.height
+      ? { alpha: canonical.alpha8, size: canonical } : null);
 
     if (!current()) return;
 
