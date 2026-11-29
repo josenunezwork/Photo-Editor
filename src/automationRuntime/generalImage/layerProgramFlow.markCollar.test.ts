@@ -141,6 +141,7 @@ interface RepairControl {
   readonly matteAnchors?: readonly PixelRect[];
   readonly measuredMiss?: PixelRect;
   readonly backdrop?: (x: number, y: number) => Rgb;
+  readonly fill?: Rgb;
   readonly constraint?: 'minus' | 'intersect' | 'minus hull' | 'intersect hull' | 'named fence' | 'picked logo';
   readonly part?: readonly [ScenePartKind, PixelRect];
   readonly about?: Doubt['about'];
@@ -197,7 +198,8 @@ controls.push(
   { name: 'trim with one-level shading', pixels: [[markBox, red], [redRim, red], [shaded, [219, 30, 30]]],
     protected: [trim], expectedRepair: 'model:repair-layer' },
   { name: 'diagonal pinstripe across a one-pixel gap', pixels: [[rect(20, 40, 19, 20), red], [rect(39, 40, 1, 1), red],
-    [rect(40, 41, 1, 19), red]], protected: [rect(40, 41, 1, 19)], expectedRepair: 'model:repair-layer' },
+    [rect(40, 41, 1, 19), red]], protected: [rect(40, 41, 1, 19)], fill: [161, 161, 161],
+    expectedRepair: 'model:repair-layer' },
   { name: 'protected detail with an antialiased halo opposite ungrounded trim',
     pixels: [[rect(19, 40, 1, 20), [194, 116, 116]], [markBox, red], [redRim, red], [shaded, [219, 30, 30]]],
     protected: [trim], primitive: 'protected-detail', finding: rect(36, 38, 8, 24), expectedRepair: 'host:adjust-matte:protect-ring' },
@@ -237,7 +239,7 @@ controls.push({
   name: 'mostly clean panel between thin strokes', matte: hull,
   pixels: [[hull, [180, 180, 180]], ...strokes.map(box => [box, red] as const)],
   protected: [rect(30, 40, 2, 16), rect(34, 40, 4, 16), rect(40, 40, 4, 16), rect(46, 40, 4, 16)],
-  backdrop: () => [179, 179, 179], expectedRepair: 'model:repair-layer',
+  backdrop: () => [179, 179, 179], fill: [181, 181, 181], expectedRepair: 'model:repair-layer',
 });
 for (const odd of [false, true]) {
   for (const selection of ['working', 'native'] as const) {
@@ -309,7 +311,7 @@ describe('local removal write bounds', () => {
     let reviews = 0;
     const realAtlas = scene.toPartAtlas(native);
     const atlas = control.constraint?.endsWith('hull') ? { ...realAtlas, getMarkCore: undefined } : realAtlas;
-    const fill: Rgb = control.matte === hull ? [181, 181, 181] : grey;
+    const fill = control.fill ?? grey;
     const result = await runLayerProgramFlow({
       programId: program.programId, sourceSha256: program.sourceSha256, workingSource: working, existingProgram: program,
       scene: { native: nativeSize, working: size, backdrop: 'plain', subject: null, tilt: null, corners: [],
