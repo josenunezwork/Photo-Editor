@@ -238,7 +238,11 @@ for (const odd of [false, true]) {
 }
 
 describe('local removal write bounds', () => {
-  it.each(controls)('preserves $name on every preview and native Keep', async control => {
+  const grids = controls.flatMap(control => control.selection ? [control] : [
+    { ...control, name: `${control.name} at 2×`, odd: false },
+    { ...control, name: `${control.name} on the 201 × 203 native grid`, odd: true },
+  ]);
+  it.each(grids)('preserves $name on every preview and native Keep', async control => {
     const size = { width: 100, height: 100 };
     const nativeSize = control.odd ? { width: 201, height: 203 } : { width: 200, height: 200 };
     const working = photo(size, control);
