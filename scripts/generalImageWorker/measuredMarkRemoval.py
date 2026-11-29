@@ -260,9 +260,8 @@ def edit(images, context):
         unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
                                      report_opacity_evidence=True)
         fit = unmixed["measurements"]
-        fit_limit = 3.5 if fit.get("boundaryFit") else 3.0
         if (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
-                and fit["fitMae"] <= fit_limit and fit["changedPixels"] > 0):
+                and fit["fitMae"] <= 3 and fit["changedPixels"] > 0):
             # Always run residue refinement after unmixing so residual edge ghosts, drop shadows,
             # and panel mottling are cleaned even when source detail recovery succeeded.
             recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
