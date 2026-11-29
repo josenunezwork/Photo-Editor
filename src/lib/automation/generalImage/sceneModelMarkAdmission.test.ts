@@ -96,6 +96,38 @@ describe('mark admission', () => {
     if (result.status === 'resolved') expect(result.parts[0]?.confidence).not.toBe(score);
   });
 
+  it('keeps the lower detector cutoff inside a tight explicit scope', async () => {
+    const image = fixture();
+    const ink = image.region(rect(110, 122, 30, 14), [215, 20, 20, 255], 0.65);
+    const scene = image.scene(detect({ watermark: ink }));
+    const near = image.near(rect(30, 30, 240, 240));
+    const result = await scene.groundPartQuery('target', find('red overlay text', { near }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.provenance).not.toBe('tier1-sam');
+  });
+
+  it('requires contrast evidence at the candidate even when another feature contrasts inside the scope', async () => {
+    const image = fixture();
+    image.region(rect(140, 122, 20, 12), [30, 30, 30, 255], 0);
+    const cleanArea = image.region(rect(104, 122, 20, 12), [150, 150, 150, 255], 0.68);
+    const scene = image.scene(detect({ watermark: cleanArea }));
+    const near = image.near(rect(95, 110, 74, 35));
+    const result = await scene.groundPartQuery('target', find('watermark', { near }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.mask.resolveWorkingMask()[127 * 300 + 111]).toBe(0);
+    expect(scene.getPart('target')?.provenance).not.toBe('tier1-sam');
+  });
+
+  it('does not confirm a relative position from a single mark candidate in a tight scope', async () => {
+    const image = fixture();
+    const ink = image.region(rect(110, 52, 30, 14), [30, 30, 30, 255], 0.68);
+    const scene = image.scene(detect({ watermark: ink }));
+    const near = image.near(rect(95, 45, 60, 30));
+    const result = await scene.groundPartQuery('target', find('bottom watermark', { near }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.provenance).not.toBe('tier1-sam');
+  });
+
   it.each([2, 12, 28])('protects a known %i-pixel-wide piece of hardware inside a tight seed', async width => {
     const image = fixture();
     const hardware = image.region(rect(100, 120, width, width), [32, 32, 32, 255], 0.95);
@@ -103,7 +135,7 @@ describe('mark admission', () => {
     const product = scene.getPart('product')!;
     scene.registerPart({
       ...product, name: 'known-lock', kind: 'hardware', label: 'lock',
-      mask: createScenePartMaskHandle({ workingAlpha: hardware.alpha, working: scene.workingSize, native: scene.nativeSize }),
+      mask: createScenePartMaskHandle({ workingAlpha: hardware.alpha, working: scene.toPartAtlas().workingSize, native: scene.toPartAtlas().nativeSize }),
     });
     const result = await scene.groundPartQuery('target', find('sticker', { near: image.near(rect(90, 110, 54, 50)) }));
     expect(result.status).toBe('missing');
@@ -121,7 +153,7 @@ describe('mark admission', () => {
     const product = scene.getPart('product')!;
     scene.registerPart({
       ...product, name: 'known-label', kind: 'label', label: 'printed product label',
-      mask: createScenePartMaskHandle({ workingAlpha: print.alpha, working: scene.workingSize, native: scene.nativeSize }),
+      mask: createScenePartMaskHandle({ workingAlpha: print.alpha, working: scene.toPartAtlas().workingSize, native: scene.toPartAtlas().nativeSize }),
     });
     expect((await scene.groundPartQuery('watermark', find('watermark', { near }))).status).toBe('missing');
     expect((await scene.groundPartQuery('label', find('label', { near }))).status).toBe('resolved');
