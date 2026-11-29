@@ -26,13 +26,21 @@ const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seven
 const ORDINAL = `(?:${ORDINALS.join('|')}|[1-9]\\d?(?:st|nd|rd|th)|last)`;
 const TARGET = '(?:(?:door|drawer|cabinet) handles?|mailbox doors?|locker doors?|doors?|lockers?|mailboxes?|compartments?|panes?|drawers?|panels?|bench(?:es)?|cubb(?:y|ies)|bins?|stickers?|badges?|logos?|labels?|handles?|locks?|knobs?|marks?|signs?|products?|people|persons?)';
 const MODIFIER = `(?:${ORDINAL}|${COLOUR_TERMS}|leftmost|rightmost|topmost|bottommost|left|right|top|bottom|upper|lower|middle|cent(?:er|re)|largest|biggest|smallest|large|small|dark|light|bright|both|one|two|three|four|five|[1-9]\\d?)`;
-const TARGET_PHRASE = new RegExp(`\\b((?:${MODIFIER}[- ]+)*)(${TARGET})\\b([^.!?;,]*)`, 'i');
+const MARK_TARGET = '(?:overlay|promo(?:tional)?) texts?|price tags?|(?:engraved|etched|embossed|printed|serial) (?:numbers?|digits?)|watermarks?|captions?|texts?|lettering|words?|letters?|overlays?|tags?|numbers?|digits?|decals?|stamps?|emblems?|engravings?|blemish(?:es)?|smudges?|specks?';
+function targetPhrase(target: string): RegExp {
+  return new RegExp(`\\b((?:${MODIFIER}[- ]+)*)(${target})\\b([^.!?;,]*)`, 'i');
+}
+const TARGET_PHRASE = targetPhrase(TARGET);
+const MARK_TARGET_PHRASE = targetPhrase(`(?:${MARK_TARGET}|${TARGET})`);
 
-export function groundingNoun(label: string): string | null {
-  const noun = TARGET_PHRASE.exec(label)?.[2]?.toLowerCase();
+export function groundingNoun(label: string, target = TARGET_PHRASE): string | null {
+  const noun = target.exec(label)?.[2]?.toLowerCase();
   if (!noun) return null;
   if (noun.endsWith(' handles') || noun.endsWith(' handle')) return 'handle';
   if (noun.endsWith(' doors') || noun.endsWith(' door')) return 'door';
+  if (/^(?:overlay|promo(?:tional)?) texts?$/.test(noun)) return 'text';
+  if (/^price tags?$/.test(noun)) return 'tag';
+  if (/^(?:engraved|etched|embossed|printed|serial) (?:numbers?|digits?)$/.test(noun)) return noun.split(' ')[1]!.replace(/s$/, '');
   if (noun === 'people' || noun === 'persons') return 'person';
   if (noun === 'cubbies') return 'cubby';
   if (noun === 'mailboxes') return 'mailbox';
@@ -56,11 +64,11 @@ function axisIndex(text: string, axis: string, start: string, end: string): numb
   return ordinal(named[1])! * (named[2] ? -1 : 1);
 }
 
-function measureRequest(text: string, noun: string | null) {
+function measureRequest(text: string, noun: string | null, target: RegExp) {
   // A request may name several parts. Only use one unambiguous mention of this noun.
   const clauses = text.toLowerCase().split(/\b(?:and|while|but|except|keeping|preserving|without|leaving)\b|[.!?;,]/);
-  const mentions = clauses.map(clause => TARGET_PHRASE.exec(clause))
-    .filter(match => match && groundingNoun(match[2]!) === noun);
+  const mentions = clauses.map(clause => target.exec(clause))
+    .filter(match => match && groundingNoun(match[2]!, target) === noun);
   if (mentions.length !== 1) return null;
   const match = mentions[0]!;
   const prefix = match[1]!.trim();
@@ -83,10 +91,11 @@ function measureRequest(text: string, noun: string | null) {
     count, horizontal, vertical, size, center: /\b(?:middle|cent(?:er|re))\b/.test(prefix) };
 }
 
-export function parseGroundingAttributes(input: { noun: string; intent?: string; goal?: string }) {
-  const noun = groundingNoun(input.noun);
+export function parseGroundingAttributes(input: { noun: string; intent?: string; goal?: string; includeMarkNouns?: true }) {
+  const target = input.includeMarkNouns ? MARK_TARGET_PHRASE : TARGET_PHRASE;
+  const noun = groundingNoun(input.noun, target);
   const sources = [input.noun, input.intent, input.goal].flatMap(text => {
-    const request = text && noun ? measureRequest(text, noun) : null;
+    const request = text && noun ? measureRequest(text, noun, target) : null;
     return request ? [request] : [];
   });
   return {
@@ -97,6 +106,38 @@ export function parseGroundingAttributes(input: { noun: string; intent?: string;
 }
 
 type Attributes = ReturnType<typeof parseGroundingAttributes>;
+
+const SIMPLE_MARK_PHRASE = new RegExp(`^(?:(?:please\\s+)?(?:remove|erase|delete|find)\\s+)?(?:the\\s+)?((?:${MODIFIER}[- ]+)*)(${MARK_TARGET}|${TARGET})[.!?]?$`, 'i');
+const SINGULAR_MARK = /\b(?:watermark|caption|badge|sticker|decal|logo|label|tag|emblem|stamp|seal|mark|blemish|smudge|speck|number|digit|engraving|letter|word)$/i;
+
+/** Alternate prompts require attributes from the user's goal that the ordinary measure can confirm in full. */
+export function parseExtraMarkAttributes(input: { noun: string; intent?: string; goal?: string }): Attributes | null {
+  const goalTarget = input.goal?.trim().match(SIMPLE_MARK_PHRASE)?.[2];
+  if (!goalTarget) return null;
+  const sameTarget = (target: string) => target.toLowerCase().replace(/s$/, '') === goalTarget.toLowerCase().replace(/s$/, '');
+  let attributes: Attributes | null = null;
+  for (const text of [input.goal, input.noun, input.intent]) {
+    if (!text?.trim()) continue;
+    const phrase = SIMPLE_MARK_PHRASE.exec(text.trim());
+    if (!phrase || !sameTarget(phrase[2]!)) return null;
+    if (!phrase[1]!.trim()) {
+      if (text === input.goal) return null;
+      continue;
+    }
+    const measured = parseGroundingAttributes({ noun: text, includeMarkNouns: true });
+    if (!hasGroundingAttributes(measured) || (measured.brightness && !measured.colour)) return null;
+    const positions = [measured.horizontal, measured.vertical, measured.center, measured.item].filter(Boolean);
+    if (positions.length > 1) return null;
+    // The measure reads one value per attribute. Repeated modifiers can hide a conflicting value.
+    const expected = [measured.colour, measured.brightness, measured.count, measured.size, ...positions].filter(Boolean);
+    if (phrase[1]!.trim().split(/[-\s]+/).length !== expected.length) return null;
+    if (attributes && JSON.stringify(attributes) !== JSON.stringify(measured)) return null;
+    attributes = measured;
+  }
+  if (attributes && !attributes.count && SINGULAR_MARK.test(goalTarget)) return { ...attributes, count: 1 };
+  return attributes;
+}
+
 export function hasGroundingAttributes(attributes: Attributes): boolean {
   return Boolean(attributes.row || attributes.col || attributes.item || attributes.pick || attributes.colour
     || attributes.count || attributes.horizontal || attributes.vertical || attributes.size || attributes.center);

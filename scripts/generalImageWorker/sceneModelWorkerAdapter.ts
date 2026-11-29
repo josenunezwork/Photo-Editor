@@ -23,6 +23,7 @@ import {
 } from '@/lib/segmentation/sam31Protocol';
 import { filterRepeatedPaneBank, SAM_BANK_MIN_INSTANCES } from './samBankRegularity';
 import { cleanSamMask } from './samMaskCleanup';
+import { isUnreliableSamMask } from './samRegionCheck';
 
 export interface WorkerSceneModelSegmenter {
   segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>;
@@ -105,26 +106,41 @@ export function createWorkerSceneModelTools(
     response: Sam31Response,
     expectedMode: 'text' | 'interactive',
     expectedScoreKind: 'predicted-iou' | 'detector-confidence',
+    minScore: number = SCENE_MODEL_LIMITS.minSamScore,
   ): readonly SceneRawSegmentMask[] | null => {
     if (response.version !== SAM31_VERSION || response.mode !== expectedMode
       || response.sourceSha256 !== sourceSha256 || response.width !== source.width || response.height !== source.height
       || response.modelId !== SAM31_MODEL_ID || response.checkpointSha256 !== SAM31_CHECKPOINT_SHA256) return null;
+    if (response.detectedCount === 0) return Object.freeze([]);
     const out: SceneRawSegmentMask[] = [];
     for (const raw of response.masks) {
-      if (raw.scoreKind !== expectedScoreKind || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
+      if (raw.scoreKind !== expectedScoreKind || raw.score < minScore) continue;
       const decoded = decodeGeneralImageBytes(raw.alpha8Base64, source.width * source.height);
       if (!decoded) continue;
       const cleaned = cleanSamMask(decoded, source.width, source.height);
-      if (cleaned.guarded || !cleaned.alpha.some(v => v > 0)) continue;
+      if (!cleaned.alpha.some(v => v >= 128)) continue;
+      const unreliable = cleaned.guarded && isUnreliableSamMask(cleaned.alpha, source.width, source.height, 2);
       out.push(Object.freeze({
         alpha: Uint8Array.from(cleaned.alpha),
         width: source.width,
         height: source.height,
+        ...(cleaned.guarded ? { cleanupGuarded: true as const } : {}),
+        ...(unreliable ? { unreliable: true as const } : {}),
         score: raw.score,
         scoreKind: raw.scoreKind,
       }));
     }
     return out.length > 0 ? Object.freeze(out) : null;
+  };
+
+  const segmentText = async (text: string, signal: AbortSignal) => {
+    const requestId = `scene-text-${++seq}`;
+    const response = await segmenter.segment({
+      version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text,
+    }, signal).catch(() => null);
+    // Protection needs to distinguish a weak person detection from a completed empty search.
+    const floor = /^(?:person|face)$/.test(text) ? 0 : SCENE_MODEL_LIMITS.minSamScore;
+    return response?.requestId === requestId ? parseMasks(response, 'text', 'detector-confidence', floor) : null;
   };
 
   return Object.freeze({
@@ -133,17 +149,7 @@ export function createWorkerSceneModelTools(
         await segmenter.prewarmPhoto!(samSource, signal).catch(() => undefined);
       },
     } : {}),
-    segmentText: async (text: string, signal: AbortSignal) => {
-      const requestId = `scene-text-${++seq}`;
-      const response = await segmenter.segment({
-        version: SAM31_VERSION,
-        requestId,
-        source: samSource,
-        mode: 'text',
-        text,
-      }, signal).catch(() => null);
-      return response && response.requestId === requestId ? parseMasks(response, 'text', 'detector-confidence') : null;
-    },
+    segmentText,
     segmentBox: async (box: SceneNormalizedBox, _label: string | undefined, signal: AbortSignal) => {
       const requestId = `scene-box-${++seq}`;
       const response = await segmenter.segment({

@@ -286,7 +286,7 @@ describe('worker HTTP LayerProgram contract', () => {
           sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 800_000 });
         const snap = controller.getSnapshot();
         expect(snap.summary, JSON.stringify({ phase: snap.phase, error: snap.error, terminalReason: snap.terminalReason, modes: received.map(turn => turn.layerProgram?.mode), attempts: snap.layerProgram?.attempts })).toBe(ending === 'Stop' ? GENERAL_IMAGE_LAYER_PROGRAM_COPY.stoppedDraftRetained
-          : ending === 'deadline' ? GENERAL_IMAGE_LAYER_PROGRAM_COPY.deadlineDraftRetained : GENERAL_IMAGE_LAYER_PROGRAM_COPY.repairDraftRetained);
+          : ending === 'deadline' ? GENERAL_IMAGE_LAYER_PROGRAM_COPY.deadlineDraftRetained : GENERAL_IMAGE_LAYER_PROGRAM_COPY.partialDraftDetail);
         expect(snap.phase).toBe(ending === 'Stop' ? 'stopped' : 'partial');
         expect(snap.layerProgramVerdict).toMatchObject({
           state: advisory ? 'look' : 'partial',
@@ -322,6 +322,7 @@ describe('worker HTTP LayerProgram contract', () => {
         expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
         useEditorStore.getState().undo();
         expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+        expect(useEditorStore.getState().document).toEqual(host.originalDoc);
       } finally {
         controller.dispose();
         vi.unstubAllGlobals();

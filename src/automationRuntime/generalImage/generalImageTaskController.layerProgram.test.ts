@@ -110,7 +110,7 @@ describe('generalImageTaskController LayerProgram integration', () => {
     }
   });
 
-  it('retains the reviewed draft when Stop interrupts the next draft’s critic', async () => {
+  it.each(['stop', 'cannot-meet'] as const)('retains the reviewed draft after %s', async ending => {
     const source = makeSourceAsset(64, 64);
     const size = { width: 64, height: 64 };
     const box = { left: 7187, top: 7187, right: 9375, bottom: 9375 };
@@ -125,16 +125,22 @@ describe('generalImageTaskController LayerProgram integration', () => {
     };
     const doubt: Doubt = { layerId: 'edit', primitive: 'protected-detail', about: 'what', box, from: 'review', gating: true, note: 'Hardware detail was lost.' };
     const patch = { id: 'edit', kind: 'patch', where: { pick: 2 }, source: { fill: [120, 120, 120] }, detail: 'none' } as const;
+    const reason = 'The patch can’t recover a piece of hardware.';
     const propose = vi.fn<GeneralImageWorkerPort['propose']>(async request => generalImageTestTurn(request,
       request.layerProgram?.mode === 'repair'
-        ? { kind: 'layer-program-repair', targetLayerId: 'edit', queries: [], reframe: null, summary: 'Repair the finish.',
+        ? ending === 'cannot-meet'
+          ? { kind: 'layer-program-cannot-meet', layerId: 'edit', reason, deliverBestDraft: true, summary: reason }
+          : { kind: 'layer-program-repair', targetLayerId: 'edit', queries: [], reframe: null, summary: 'Repair the finish.',
             replacementLayers: [{ ...patch, source: { fill: [180, 180, 180] } }] }
         : { kind: 'layer-program-plan', intent: [{ id: 'i-edit', layerId: 'edit', say: 'Change the badge finish.' }],
             queries: [], reframe: null, summary: 'Change the finish.', pre: [patch], post: [] }));
     let releaseReview!: (verdict: Verdict) => void;
     const nextReview = new Promise<Verdict>(resolve => { releaseReview = resolve; });
     const review = vi.fn().mockResolvedValueOnce({ state: 'look', doubts: [doubt] }).mockReturnValueOnce(nextReview);
-    const publish = vi.fn();
+    const binding = { documentId: 'doc', revision: 1, generation: 1 };
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+      status: 'published', historyEntryId: 'partial-keep', layerId: 'layer-1', form: 'replacement', binding, sourceKey: 'photo-key',
+    }));
     const controller = createGeneralImageTaskController({
       status: async () => ({ ...candidateFixtureStatus, layerProgram: true }), propose,
       experiment: vi.fn(), imageEdit: vi.fn(), cancel: vi.fn(async () => {}),
@@ -145,9 +151,22 @@ describe('generalImageTaskController LayerProgram integration', () => {
     onTestFinished(() => controller.dispose());
     controller.setPace('until-complete');
     const task = controller.start({
-      goal: 'Change the badge finish.', assets: [source], binding: { documentId: 'doc', revision: 1, generation: 1 },
+      goal: 'Change the badge finish.', assets: [source], binding,
       sourceKey: null, sharePreviews: true, maxImageCostMicros: 0, maxModelCostMicros: 400_000,
     });
+    if (ending === 'cannot-meet') {
+      await task;
+      const { candidates: [draft] } = controller.getSnapshot();
+      expect(draft).toBeDefined();
+      expect(controller.getSnapshot()).toMatchObject({
+        phase: 'partial', summary: COPY.partialDraftDetail, selectedCandidateId: draft?.id,
+        delivery: { stopReason: 'repair-failed', candidateId: draft?.id },
+      });
+      expect(publish).not.toHaveBeenCalled();
+      await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published', historyEntryId: 'partial-keep' });
+      expect(publish).toHaveBeenCalledTimes(1);
+      return;
+    }
     await vi.waitFor(() => expect(review).toHaveBeenCalledTimes(2));
     const [first, pending] = controller.getSnapshot().candidates;
     expect(pending?.review).toBe('pending');

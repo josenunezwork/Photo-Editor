@@ -10,7 +10,7 @@ import {
   type Sam31Request,
   type Sam31Response,
 } from '@/lib/segmentation/sam31Protocol';
-import { resolveWorkerSceneModel, type WorkerSceneModelSegmenter } from './sceneModelWorkerAdapter';
+import { createWorkerSceneModelTools, resolveWorkerSceneModel, type WorkerSceneModelSegmenter } from './sceneModelWorkerAdapter';
 
 function makePhoto(width = 160, height = 140) {
   const data = new Uint8Array(width * height * 4);
@@ -113,6 +113,25 @@ describe('sceneModelWorkerAdapter', () => {
       cache,
     });
     expect(cached).toBe(scene);
+  });
+
+  it('returns a completed empty text search separately from a failed search', async () => {
+    const photo = makePhoto();
+    const segmenter: WorkerSceneModelSegmenter = {
+      async segment(req) {
+        if (req.mode === 'text' && req.text === 'face') throw new Error('Detector unavailable');
+        return {
+          version: SAM31_VERSION, requestId: req.requestId, sourceSha256: photo.sha,
+          width: photo.width, height: photo.height, mode: 'text', modelId: SAM31_MODEL_ID,
+          checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: SAM31_BACKEND,
+          detectedCount: 0, hasMore: false, elapsedMs: { encode: 1, decode: 1 }, masks: [],
+        };
+      },
+    };
+    const tools = createWorkerSceneModelTools(photo.pixels, photo.sha, segmenter);
+    const signal = new AbortController().signal;
+    expect(await tools.segmentText!('person', signal)).toEqual([]);
+    expect(await tools.segmentText!('face', signal)).toBeNull();
   });
 
   it('degrades cleanly to Tier-0 when segmenter is failed or absent', () => {
