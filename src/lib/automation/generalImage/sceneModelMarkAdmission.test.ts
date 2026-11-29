@@ -175,6 +175,25 @@ describe('mark admission', () => {
     expect(scene.toPartAtlas().getMask({ part: 'target' }, 'working')).toBeNull();
   });
 
+  it('admits overlay text crossing an opening in the product contour', async () => {
+    const image = fixture();
+    const ink = image.region(rect(110, 120, 40, 10), [220, 25, 25, 255], 0.7);
+    const hole = image.region(rect(125, 108, 8, 38), [150, 150, 150, 255], 0);
+    image.region(rect(125, 120, 8, 10), [220, 25, 25, 255], 0);
+    const scene = image.scene(detect({ watermark: ink }));
+    const product = scene.getPart('product')!;
+    const { workingSize, nativeSize } = scene.toPartAtlas();
+    scene.registerPart({
+      ...product, name: 'holes:product', kind: 'interior-hole', label: 'opening in the product',
+      mask: createScenePartMaskHandle({ workingAlpha: hole.alpha, working: workingSize, native: nativeSize }),
+    });
+    const result = await scene.groundPartQuery('target', find('red overlay text', {
+      near: image.near(rect(100, 102, 60, 52)),
+    }));
+    expect(result.status).toBe('resolved');
+    expect(scene.getPart('target')?.provenance).toBe('tier1-sam');
+  });
+
   it('protects an identified printed label unless that text is requested', async () => {
     const image = fixture();
     const print = image.region(rect(100, 120, 30, 14), [30, 30, 30, 255], 0.92);

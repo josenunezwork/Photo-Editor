@@ -1288,7 +1288,7 @@ class SceneModelImpl implements SceneModel {
   private overlapsProtectedMarkDetail(alpha: Uint8Array, noun: string): boolean {
     for (const part of this.parts.values()) {
       const protectedPerson = part.kind === 'person';
-      const protectedHardware = part.kind === 'hardware' || part.kind === 'interior-hole' || part.kind === 'glass-pane';
+      const protectedHardware = part.kind === 'hardware' || part.kind === 'glass-pane';
       const printedDetail = (part.kind === 'logo' || part.kind === 'label')
         && part.provenance !== 'tier0-margin-mark' && part.provenance !== 'tier0-corner' && !namesPrintedMark(noun);
       const productDetail = part.kind === 'product-subpart' && !isMarkOrOverlayNoun(part.label);
