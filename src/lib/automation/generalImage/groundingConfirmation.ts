@@ -108,16 +108,18 @@ export function parseGroundingAttributes(input: { noun: string; intent?: string;
 type Attributes = ReturnType<typeof parseGroundingAttributes>;
 
 const SIMPLE_MARK_PHRASE = new RegExp(`^(?:(?:please\\s+)?(?:remove|erase|delete|find)\\s+)?(?:the\\s+)?((?:${MODIFIER}[- ]+)*)(${MARK_TARGET}|${TARGET})[.!?]?$`, 'i');
+const SINGULAR_MARK = /\b(?:watermark|caption|badge|sticker|decal|logo|label|tag|emblem|stamp|seal|mark|blemish|smudge|speck|number|digit|engraving|letter|word)$/i;
 
 /** Alternate prompts require attributes from the user's goal that the ordinary measure can confirm in full. */
 export function parseExtraMarkAttributes(input: { noun: string; intent?: string; goal?: string }): Attributes | null {
-  const noun = groundingNoun(input.noun, MARK_TARGET_PHRASE);
-  if (!noun || !input.goal?.trim()) return null;
+  const goalTarget = input.goal?.trim().match(SIMPLE_MARK_PHRASE)?.[2];
+  if (!goalTarget) return null;
+  const sameTarget = (target: string) => target.toLowerCase().replace(/s$/, '') === goalTarget.toLowerCase().replace(/s$/, '');
   let attributes: Attributes | null = null;
   for (const text of [input.goal, input.noun, input.intent]) {
     if (!text?.trim()) continue;
     const phrase = SIMPLE_MARK_PHRASE.exec(text.trim());
-    if (!phrase || groundingNoun(phrase[2]!, MARK_TARGET_PHRASE) !== noun) return null;
+    if (!phrase || !sameTarget(phrase[2]!)) return null;
     if (!phrase[1]!.trim()) {
       if (text === input.goal) return null;
       continue;
@@ -132,6 +134,7 @@ export function parseExtraMarkAttributes(input: { noun: string; intent?: string;
     if (attributes && JSON.stringify(attributes) !== JSON.stringify(measured)) return null;
     attributes = measured;
   }
+  if (attributes && !attributes.count && SINGULAR_MARK.test(goalTarget)) return { ...attributes, count: 1 };
   return attributes;
 }
 

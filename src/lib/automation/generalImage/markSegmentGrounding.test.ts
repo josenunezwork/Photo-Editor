@@ -85,6 +85,13 @@ describe('mark segmentation grounding', () => {
     }
   });
 
+  it('declines a tie between two marks for a singular goal even when the query asks for all', async () => {
+    const equallyHigh = rectangle(30, 87, 24, 26);
+    const model = scene({ segmentText: async prompt => prompt === 'words'
+      ? [detection(lower, 0.97), detection(target, 0.95), detection(equallyHigh, 0.92)] : [] });
+    expect((await findMark(model, 'top watermark', 'all')).status).toBe('missing');
+  });
+
   it.each([
     ['matches', [245, 245, 245, 255], 'resolved'],
     ['opposes', [20, 65, 220, 255], 'missing'],
@@ -142,6 +149,11 @@ describe('mark segmentation grounding', () => {
   it('declines alternate prompts when the goal adds an unconfirmed modifier', () => {
     expect(parseExtraMarkAttributes({ noun: 'top watermark', goal: 'Remove the top red watermark.' })).toBeNull();
     expect(parseExtraMarkAttributes({ noun: 'watermark', goal: 'Remove the top watermark.' })).toMatchObject({ vertical: -1 });
+  });
+
+  it('keeps the requested mark subtype when checking an alternate prompt', () => {
+    expect(parseExtraMarkAttributes({ noun: 'two printed numbers', goal: 'Remove the two engraved numbers.' })).toBeNull();
+    expect(parseExtraMarkAttributes({ noun: 'white promotional text', goal: 'Remove the white overlay text.' })).toBeNull();
   });
 
   it.each([undefined, 'Remove the watermark.'])('declines model-authored modifiers without a matching user goal (%s)', async goal => {
