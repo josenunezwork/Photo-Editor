@@ -308,6 +308,22 @@ describe('mark admission', () => {
     expect(scene.getPart('target')?.provenance).toBe('tier1-mark-stroke');
   });
 
+  it.each(['classic', 'overlay alias'])('keeps the attached drop shadow in the %s footprint', async route => {
+    const image = fixture(1000);
+    const shadow = image.region(rect(420, 464, 80, 8), [48, 48, 48, 255], 0);
+    image.region(rect(420, 450, 80, 16), [225, 20, 30, 255], 0);
+    const scene = image.scene(detect({}));
+    const near = image.near(rect(400, 425, 120, 80));
+    if (route === 'overlay alias') {
+      await scene.ensurePart({ kind: 'overlay-text', texts: ['Remove the red overlay text.'] });
+    } else {
+      await scene.groundPartQuery('target', find('red overlay text', { near }));
+    }
+    const id = route === 'overlay alias' ? 'text:overlay' : 'target';
+    const alpha = scene.getPart(id)!.mask.resolveWorkingMask();
+    expect(shadow.alpha.every((value, i) => !value || alpha[i])).toBe(true);
+  });
+
   it.each(['SAM', 'classic', 'overlay alias'])('keeps a dark nameplate two pixels from red text out of the %s footprint', async route => {
     const image = fixture(1000);
     const ink = image.region(rect(420, 450, 80, 16), [225, 20, 30, 255], 0.92);

@@ -31,7 +31,7 @@ import { deriveClassicalSubject, estimateStudioSweepField, STUDIO_GLASS_SUBJECT_
 import { repairGeneralImageCorner, type GeneralImageCornerRepair } from './operationRaster';
 import type { GeneralImageOperationScene, OperationCorner } from './operationRegistry';
 import type { GeneralImageOperationFacts } from './operationSceneFacts';
-import { inferRequestedTextBadgeColour, overlayStrokeFootprint } from './overlayStrokeFootprint';
+import { excludeDisjointContrastObjects, inferRequestedTextBadgeColour, overlayStrokeFootprint, type OverlayStrokeFootprint } from './overlayStrokeFootprint';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels, renderGeneralImagePreviewFromBytes } from './pixels';
 import {
   SCENE_MODEL_GRID,
@@ -910,10 +910,12 @@ class SceneModelImpl implements SceneModel {
         // Keep the confirmed stroke where it joins the detected ink without changing the detector's collar.
         const joined = measured && segmented && !best?.alreadyGrown && overlapsMarkEvidence(measured.core, segmented)
           ? joinDetectedStrokes(measured.core, segmented, width, height) : undefined;
-        const core = joined ?? measured?.core;
-        let part = measured && core && !this.overlapsProtectedMarkDetail(core, noun) && this.makePartFromWorkingAlpha({
+        const footprint = measured && this.protectOverlayFootprint(joined
+          ? { ...measured, core: joined, alpha: measured.alpha.map((value, i) => Math.max(value, joined[i]!)) }
+          : measured, scope);
+        let part = footprint && !this.overlapsProtectedMarkDetail(footprint.alpha, noun) && this.makePartFromWorkingAlpha({
           name: 'text:overlay', kind: 'text', label: `${colour} overlay text strokes`, tier: 1,
-          alpha: core, markCore: core, confidence: 0.92, scoreKind: 'classical',
+          alpha: footprint.alpha, markCore: footprint.core, confidence: 0.92, scoreKind: 'classical',
           provenance: 'tier1-mark-stroke', alreadyGrown: true, writeScope,
           ...(colour ? { metadata: { colour } } : {}),
         });
@@ -1884,14 +1886,24 @@ class SceneModelImpl implements SceneModel {
       /\b(?:logo|badge|sticker|mark|text|label)\b/i.test(part.label) || /^(?:logo|mark|label|text)$/.test(part.kind));
   }
 
+  private protectOverlayFootprint(footprint: OverlayStrokeFootprint, scope?: ScenePixelBox): OverlayStrokeFootprint {
+    const { width, height } = this.workingSize;
+    const bounds = scope ?? maskBoundingBox(footprint.alpha, width, height);
+    const contrast = bounds && extractSurroundContrastMarkMask(this.source, bounds)?.core;
+    if (!contrast) return footprint;
+    const alpha = excludeDisjointContrastObjects(footprint.alpha, footprint.core, contrast, width, height);
+    return alpha === footprint.alpha ? footprint : { ...footprint, alpha };
+  }
+
   private findMarkStroke(noun: string, near: ScenePixelBox | null, within: Uint8Array | null) {
     const colour = inferRequestedTextBadgeColour([noun], { isText: true, isBadge: true });
     if (!colour) return null;
     const boxMask = near ? boxToWorkingMask(near, this.workingSize) : undefined;
-    const permission = boxMask && within ? limitWriteAlpha(boxMask, within) : boxMask ?? within ?? undefined;
+    const permission = boxMask && within
+      ? boxMask.map((value, i) => within[i]! >= 128 ? value : 0) : boxMask ?? within ?? undefined;
     const { width, height } = this.workingSize;
     const measured = overlayStrokeFootprint(this.source.data, width, height, colour, undefined, permission);
-    return measured && near ? { ...measured, alpha: measured.core } : measured;
+    return measured && this.protectOverlayFootprint(measured, near ?? undefined);
   }
 
   private async resolveFindQuery(
@@ -1909,16 +1921,18 @@ class SceneModelImpl implements SceneModel {
     const withinMask = withinPart?.mask.resolveWorkingMask() ?? null;
     const makePart = (options: Parameters<SceneModelImpl['makePartFromWorkingAlpha']>[0]) => {
       const scope = options.writeScope ?? writeScope;
-      if (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(options.markCore ?? options.alpha, query.noun)) return null;
+      if (isMarkOrOverlayNoun(query.noun) && this.overlapsProtectedMarkDetail(options.alpha, query.noun)) return null;
       if (options.name === id && !options.alreadyGrown && options.markCore && nearBox
         && options.provenance === 'tier1-sam' && isOverlayNoun(query.noun) && stroke) {
         const { width, height } = this.workingSize;
         const permission = scope?.('working', { x: 0, y: 0, width, height });
         // Only source strokes joined to the SAM core add to a detector footprint.
         const joined = joinDetectedStrokes(options.markCore, stroke.core, width, height);
-        const core = permission ? limitWriteAlpha(joined, permission) : joined;
-        if (!this.overlapsProtectedMarkDetail(core, query.noun)) return this.makePartFromWorkingAlpha({
-          ...options, writeScope: scope, alpha: core, markCore: core, alreadyGrown: true,
+        const footprint = joined.some((value, i) => value > options.markCore![i]!)
+          ? overlayStrokeFootprint(this.source.data, width, height, null, joined, permission) : null;
+        const grown = footprint && this.protectOverlayFootprint(footprint, nearBox);
+        if (grown && !this.overlapsProtectedMarkDetail(grown.alpha, query.noun)) return this.makePartFromWorkingAlpha({
+          ...options, writeScope: scope, alpha: grown.alpha, markCore: grown.core, alreadyGrown: true,
         });
       }
       return this.makePartFromWorkingAlpha({ ...options, writeScope: scope });
