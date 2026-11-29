@@ -57,6 +57,8 @@ export type RepairRungCategory =
 
 export const COMPETITION_ALT_RUNG_PREFIX = 'host:competition-alternative:';
 const PROTECT_RING_RUNG = 'host:adjust-matte:protect-ring';
+// Exact pigment continuation cannot disambiguate a missed mark fringe from attached product detail.
+const ENABLE_MARK_COLLAR_REPAIR = false;
 
 const isReframeLayerId = (layerId: string): boolean => layerId === 'reframe' || layerId === REFRAME_LAYER_ID;
 
@@ -416,7 +418,7 @@ export function nextRepairWithContext(
   const layer = location.layer!;
   const hasProtectedDetailDoubt = doubt.primitive === 'protected-detail'
     || context?.activeDoubtsForLayer?.some(other => other.gating && other.primitive === 'protected-detail');
-  const collar = context?.markCollar?.(layer.id) ?? false;
+  const collar = ENABLE_MARK_COLLAR_REPAIR ? context?.markCollar?.(layer.id) ?? false : false;
   // A collar that restores prior exterior writes already addresses the purpose of a new outer ring.
   const markCollar = !hasProtectedDetailDoubt || tried.has(PROTECT_RING_RUNG) || collar === 'restores-exterior' ? collar : false;
   if ((markCollar === 'measured' || markCollar === 'restores-exterior') && !tried.has(MARK_COLLAR_RUNG)) {
