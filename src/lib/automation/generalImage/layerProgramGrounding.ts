@@ -121,7 +121,8 @@ export async function groundLayerProgramQueries(
     const targetId = targets.length === 1 ? targets[0]!.id : framed ? 'reframe' : null;
     const intent = targetId ? program.intent.find(item => item.layerId === targetId)?.say : undefined;
     const soleTarget = affected.length === 1 && targets[0];
-    const hasExternalWriteScope = Boolean(framed || !soleTarget || !('part' in soleTarget.where) || soleTarget.protect);
+    const hasExternalWriteScope = Boolean(program.reframe || !soleTarget || !('part' in soleTarget.where) || soleTarget.protect
+      || (soleTarget.kind === 'patch' && soleTarget.over));
     const scope = 'within' in entry.query ? entry.query.within : 'inside' in entry.query ? entry.query.inside : undefined;
     const outcome = scope && 'part' in scope && ungrounded.has(scope.part)
       ? { kind: 'missing' as const, id: entry.id, noun: queryNoun(entry.query), reason: COPY.groundingUnresolved(queryNoun(entry.query)) }

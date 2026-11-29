@@ -30,11 +30,14 @@ const program: LayerProgram = {
 };
 
 describe('layerProgramGrounding', () => {
-  it('marks protected edits as having a scope beyond the find query', async () => {
+  it.each([
+    { protect: { part: 'cabinet' } },
+    { over: 'l-door' },
+  ])('marks edits with an additional scope %j', async scope => {
     const [door, tag] = program.pre;
-    const protectedProgram: LayerProgram = { ...program, pre: [door!, { ...tag!, protect: { part: 'cabinet' } }] };
+    const scopedProgram: LayerProgram = { ...program, pre: [door!, { ...tag!, ...scope }] };
     const contexts = new Map<string, boolean | undefined>();
-    await groundLayerProgramQueries(protectedProgram, (entry, _signal, context) => {
+    await groundLayerProgramQueries(scopedProgram, (entry, _signal, context) => {
       contexts.set(entry.id, context?.hasExternalWriteScope);
       return { kind: 'resolved', id: entry.id, reliable: true, box: { left: 0, top: 0, right: 1, bottom: 1 } };
     }, new AbortController().signal, 'Remove the price tag.');
