@@ -477,6 +477,99 @@ def _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, off_x, off_y):
     return plate_mask, ext_bg, light_surface, boxes
 
 
+def _uot_measure_shadow_companion(luma_src, luma_u, stroke_seed, stroke_fringe, full_min_dim):
+    # Check 8 directions within 16 px of stroke boundaries for a dark drop shadow or light halo companion
+    # relative to a matching underlying surface (deep-interior luma_u ~ bg_l) so object edges do not false-trigger.
+    h, w = luma_src.shape
+    search_max = min(16, max(4, full_min_dim // 4))
+    bg_probe = 5
+    boundary = stroke_seed & ~ndimage.binary_erosion(stroke_seed, iterations=1)
+    ys, xs = np.where(boundary)
+    if len(ys) < 12:
+        return 0
+    step = max(1, len(ys) // 2400)
+    ys_s = ys[::step]
+    xs_s = xs[::step]
+    dirs = ((1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1))
+    luma_01 = luma_src * np.float32(1.0 / 255.0)
+    u_01 = luma_u * np.float32(1.0 / 255.0)
+    in_off = 3 if full_min_dim >= 400 else 2
+    for dx, dy in dirs:
+        valid = 0
+        dark_count = 0
+        light_count = 0
+        for y, x in zip(ys_s, xs_s):
+            yi = int(y)
+            xi = int(x)
+            nx = xi + dx
+            ny = yi + dy
+            if nx < 0 or nx >= w or ny < 0 or ny >= h or stroke_fringe[ny, nx]:
+                continue
+            end_x = xi + dx * (search_max + bg_probe)
+            end_y = yi + dy * (search_max + bg_probe)
+            if end_x < 0 or end_x >= w or end_y < 0 or end_y >= h:
+                continue
+            blocked = False
+            for d in range(1, search_max + bg_probe + 1):
+                if stroke_fringe[yi + dy * d, xi + dx * d]:
+                    blocked = True
+                    break
+            if blocked:
+                continue
+            bg_vals = [float(luma_01[yi + dy * d, xi + dx * d]) for d in range(search_max + 1, search_max + bg_probe + 1)]
+            if max(bg_vals) - min(bg_vals) > 0.15:
+                continue
+            bg_vals.sort()
+            bg_l = bg_vals[len(bg_vals) // 2]
+            ix = max(0, min(w - 1, xi - dx * in_off))
+            iy = max(0, min(h - 1, yi - dy * in_off))
+            u_l = float(u_01[iy, ix]) if stroke_seed[iy, ix] else float(u_01[yi, xi])
+            if abs(u_l - bg_l) > 0.18:
+                continue
+            valid += 1
+            de = 0
+            gap = 0
+            for d in range(1, search_max + 1):
+                v = float(luma_01[yi + dy * d, xi + dx * d])
+                if bg_l - v >= 0.08 and u_l - v >= 0.05:
+                    if de > 0 or d <= 3:
+                        de = d
+                        gap = 0
+                    else:
+                        break
+                else:
+                    gap += 1
+                    if gap >= 2 and de > 0:
+                        break
+                    if d > 3 and de == 0:
+                        break
+            if de >= 3:
+                dark_count += 1
+            le = 0
+            gap = 0
+            for d in range(1, search_max + 1):
+                v = float(luma_01[yi + dy * d, xi + dx * d])
+                if v - bg_l >= 0.08 and v - u_l >= 0.05:
+                    if le > 0 or d <= 3:
+                        le = d
+                        gap = 0
+                    else:
+                        break
+                else:
+                    gap += 1
+                    if gap >= 2 and le > 0:
+                        break
+                    if d > 3 and le == 0:
+                        break
+            if le >= 3:
+                light_count += 1
+        if valid >= 10:
+            min_support = max(8, int(valid * 0.35))
+            if dark_count >= min_support or light_count >= min_support:
+                return 1
+    return 0
+
+
 def _uot_has_studio_white_border(src_c, ov_c):
     # Confirm clean pixels along the crop perimeter sit on pure studio white so non-white backdrops are never whitened.
     borders_rgb = np.concatenate([src_c[0, :, :], src_c[-1, :, :], src_c[:, 0, :], src_c[:, -1, :]], axis=0)
@@ -1471,6 +1564,7 @@ def unmix_overlay_text(
     overlay_color="auto",
     clean_white_backdrop=True,
     report_opacity_evidence=False,
+    established_fit=False,
 ):
     """Recovers small white/light nameplates and translucent coloured text overlays on device by alpha-unmixing.
 
@@ -1546,13 +1640,16 @@ def unmix_overlay_text(
     stroke_px = int(stroke_fringe.sum())
     rgb = src_c.astype(np.float32)
     source_luma = _uot_luma(rgb)
-    shadow_fit = _uot_fit_drop_shadow(source_luma, stroke_fringe, directional=True) if mode != "plates" and stroke_px >= 16 else None
+    shadow_fit = None
+    if mode != "plates" and stroke_px >= 16:
+        shadow_fit = _uot_fit_drop_shadow(source_luma, stroke_fringe, directional=not established_fit)
     shadow = shadow_fit[0] if shadow_fit is not None else None
     est = _uot_fit_overlay_across_strokes(rgb, stroke_seed, stroke_fringe) if report_opacity_evidence and shadow is None else None
     if est is None and int(stroke_seed.sum()) >= 16:
         est = _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, min(h, w), shadow)
-        if report_opacity_evidence and (est is None or est["pairs"] < 32 or est["fitMae"] > 3.5
-                                        or est["pairedSurfaceSpan"] < 25 or not est["isTranslucent"]):
+        if (report_opacity_evidence and not established_fit
+                and (est is None or est["pairs"] < 32 or est["fitMae"] > 3.5
+                     or est["pairedSurfaceSpan"] < 25 or not est["isTranslucent"])):
             visible_shadow = None
             if shadow_fit is not None:
                 supported, _ = _uot_shadow_recovery(source_luma, stroke_fringe, shadow_fit)
@@ -1609,10 +1706,15 @@ def unmix_overlay_text(
         del act_u, act_mean, proj
 
     luma_u = _uot_luma(u_neutral)
-    # Bright halos can also interrupt direct inversion. Fit their displacement
-    # in inverted luminance, without treating them as dark shadows to lift.
-    has_drop_shadow = int(shadow_fit is not None
-                          or _uot_fit_drop_shadow(255 - source_luma, stroke_fringe, directional=True) is not None)
+    if established_fit:
+        # Keep the original shadow test available with the established opacity estimator.
+        has_drop_shadow = int(shadow_fit is not None) or _uot_measure_shadow_companion(
+            source_luma, luma_u, stroke_seed, stroke_fringe, min(h, w),
+        )
+    else:
+        # A displaced bright halo can prevent direct inversion without needing a dark-shadow lift.
+        has_drop_shadow = int(shadow_fit is not None
+                              or _uot_fit_drop_shadow(255 - source_luma, stroke_fringe, directional=True) is not None)
     del source_luma, shadow, shadow_fit
     unmix_first_allowed = 1 if (int(est["isTranslucent"]) == 1 and has_drop_shadow == 0) else 0
     det_plates, ext_bg, light_surface, plate_boxes = _uot_detect_plates(luma_u, stroke_seed, stroke_fringe, cx0, cy0)
@@ -1679,7 +1781,7 @@ def unmix_overlay_text(
     elif source_detail is not None:
         recovered, supported, white = source_detail
         write = supported & ov_perm
-        if report_opacity_evidence and not has_drop_shadow:
+        if report_opacity_evidence and not established_fit and not has_drop_shadow:
             write &= ~_uot_flat_clear_collar(src_c, stroke_fringe, write & ~white)
         _uot_clean_recovered_traces(recovered, src_c, write & ~white, det_plates)
         out_c[write] = recovered[write]
@@ -2394,6 +2496,36 @@ def _ror_shadow_fit_in_crop(src, overlay_mask, crop, luma, strokes, overlay_colo
     return local, tuple(field[fit_overlap] for field in fit)
 
 
+def _ror_reduce_residual_ink(out, source, strokes, permitted, ink, writes):
+    # Chroma evidence in the original glyph can survive on seams and plates. Use
+    # nearby clean chroma while retaining the recovered luminance of the structure.
+    high = ink > (ink.min() + ink.max()) / 2
+    if high.all() or not high.any():
+        return None
+
+    def opponent(rgb):
+        return rgb[..., high].min(axis=-1) - rgb[..., ~high].max(axis=-1)
+
+    y, x = np.nonzero(strokes & permitted)
+    source_chroma = opponent(source[y, x].astype(np.int16))
+    current = opponent(out[y, x])
+    residual = (source_chroma >= 40) & (current >= 40)
+    if not residual.any():
+        return None
+    y, x, current = y[residual], x[residual], current[residual]
+    clean = (~strokes | permitted) & (opponent(out) < 28)
+    if not clean.any():
+        return None
+    distance, nearest = ndimage.distance_transform_edt(~clean, return_indices=True)
+    supported = distance[y, x] <= 16
+    y, x, current = y[supported], x[supported], current[supported]
+    nearby = out[tuple(nearest[:, y, x])]
+    values = out[y, x]
+    out[y, x] = np.clip(nearby + (_uot_luma(values) - _uot_luma(nearby))[:, None], 0, 255)
+    writes[y, x] = True
+    return current, opponent(out[y, x])
+
+
 def refine_overlay_residue(
     base_rgba,
     source_rgba,
@@ -2406,6 +2538,7 @@ def refine_overlay_residue(
     protect_mask=None,
     clean_white_backdrop=True,
     from_measured_unmix=False,
+    fitted_ink=None,
 ):
     """Refines residual ghost outlines, edge ticks, and panel mottling on a candidate using the original photo as the map.
 
@@ -2826,6 +2959,16 @@ def refine_overlay_residue(
         edge_ghosts_fixed += sil_fixed
         deltas_before_list.extend(sil_db)
         deltas_after_list.extend(sil_da)
+    if from_measured_unmix and fitted_ink is not None:
+        # These pixels already have colour and permission evidence. Structural
+        # guards still protect their luminance and all explicitly protected pixels.
+        correction = _ror_reduce_residual_ink(out_c, src_c, stroke_raw, ov_c & perm_c, fitted_ink, write_mask)
+        if correction is not None:
+            before, after = correction
+            edge_ghosts_found += before.size
+            edge_ghosts_fixed += int(np.count_nonzero(after < 40))
+            deltas_before_list.append(before)
+            deltas_after_list.append(np.abs(after))
     del src_f, plate_guard, clean_prod
     out_u8 = np.round(np.clip(out_c, np.float32(0.0), np.float32(255.0))).astype(np.uint8)
     del out_c

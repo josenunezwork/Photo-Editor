@@ -209,6 +209,31 @@ def _removal_has_periodic_vent_pattern(rgb, mask):
     return False
 
 
+def _removal_strong_ink(pixels, mask, ink):
+    # Split channels at the midpoint of the fitted ink's range to count strong chroma
+    # in its direction. Using the same split for both results keeps the comparison fair.
+    high = ink > (ink.min() + ink.max()) / 2
+    if high.all() or not high.any():
+        return 0
+    rgb = pixels[mask, :3].astype(np.int16)
+    return int(np.count_nonzero(rgb[:, high].min(axis=-1) - rgb[:, ~high].max(axis=-1) >= 40))
+
+
+def _removal_recover_overlay(source, mask, *, established_fit=False):
+    unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask,
+                                 report_opacity_evidence=True, established_fit=established_fit)
+    fit = unmixed["measurements"]
+    fit_limit = 3.5 if fit.get("boundaryFit") else 3.0
+    if not (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
+            and fit["fitMae"] <= fit_limit and fit["changedPixels"] > 0):
+        return None
+    ink = np.array([fit["overlayR"], fit["overlayG"], fit["overlayB"]], dtype=np.float32)
+    recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
+                                       clean_white_backdrop=True, from_measured_unmix=not established_fit,
+                                       fitted_ink=ink)["pixels"]
+    return recovered, fit, ink
+
+
 def edit(images, context):
     source = images[context["sourceAssetId"]]
     mask = images["mask"][..., 3] != 0
@@ -257,16 +282,17 @@ def edit(images, context):
 
     opaque = _removal_has_occluder(rgb, mask, samples)
     if not opaque:
-        unmixed = unmix_overlay_text(source, mask, mode="auto", edit_mask=mask, clean_white_backdrop=True,
-                                     report_opacity_evidence=True)
-        fit = unmixed["measurements"]
-        fit_limit = 3.5 if fit.get("boundaryFit") else 3.0
-        if (fit["isTranslucent"] and fit["samplePairs"] >= 12 and fit.get("pairedSurfaceSpan", 0) >= 25
-                and fit["fitMae"] <= fit_limit and fit["changedPixels"] > 0):
-            # Always run residue refinement after unmixing so residual edge ghosts, drop shadows,
-            # and panel mottling are cleaned even when source detail recovery succeeded.
-            recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
-                                               clean_white_backdrop=True, from_measured_unmix=True)["pixels"]
+        candidate = _removal_recover_overlay(source, mask)
+        residual = _removal_strong_ink(candidate[0], mask, candidate[2]) if candidate is not None else None
+        # A clean candidate cannot lose on residue, so skip the second reconstruction.
+        if residual != 0:
+            established = _removal_recover_overlay(source, mask, established_fit=True)
+            if established is not None and (
+                candidate is None or _removal_strong_ink(established[0], mask, candidate[2]) < residual
+            ):
+                candidate = established
+        if candidate is not None:
+            recovered, fit, _ = candidate
             output[mask, :3] = recovered[mask, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")

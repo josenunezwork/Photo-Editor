@@ -153,6 +153,24 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         diff = np.abs(result["pixels"][self.mask, :3].astype(float) - self.source[self.mask, :3])
         self.assertLess(float(diff.mean()), 8.0)
 
+    def test_cleaner_established_overlay_result_is_selected_as_a_whole(self):
+        self.source[:, :114, :3] = 175
+        self.source[:, 114:, :3] = 215
+        marked = self.source.copy()
+        marked[78:105, 60:165, :3] = (200, 110, 100)
+        candidate = self.source.copy()
+        candidate[91, 112, :3] = marked[91, 112, :3]
+        fit = {"overlayAlpha": 0.6, "fitMae": 1.0}
+        ink = np.array([210, 60, 45])
+        with patch.object(removal, "_removal_recover_overlay", side_effect=[
+            (candidate, fit, ink), (self.source, fit, ink),
+        ]) as recover:
+            result = self.run_edit(marked)
+        self.assertEqual(recover.call_count, 2)
+        self.assertTrue(recover.call_args.kwargs["established_fit"])
+        self.assertEqual(result["measurements"]["removalMethod"], 2)
+        np.testing.assert_array_equal(result["pixels"], self.source)
+
     def test_unmeasurable_region_returns_no_draft_pixels(self):
         self.source[..., :3] = np.random.default_rng(1).integers(60, 180, size=(184, 220, 1))
         result = self.run_edit(self.source, lama=lambda *_: self.fail("The texture has no covering mark"))
