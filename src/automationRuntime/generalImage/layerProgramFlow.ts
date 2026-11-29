@@ -2125,7 +2125,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
       const protectedParts = markCollarProtectedParts(layer, atlas, 'working', roi);
       const collar = measureMarkCollar({ source: { ...source, roi }, size: sourceSize, changed }, core, admitted,
-        protectedParts, fringeTarget && contour ? { target: fringeTarget, original: resolved } : undefined);
+        protectedParts, fringeTarget && contour ? { target: fringeTarget, original: resolved, contour } : undefined);
       if (!collar) return repairDoubt!.about === 'what' ? fallback : 'none';
       collars.set(layerId, collar);
       return 'measured';

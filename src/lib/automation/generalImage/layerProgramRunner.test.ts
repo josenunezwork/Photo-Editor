@@ -161,6 +161,10 @@ describe('measured collar publication limits', () => {
         const offset = (y * 32 + x) * 4;
         expect(kept.data.subarray(offset, offset + 4)).toEqual(native.data.subarray(offset, offset + 4));
       }
+      if (exclusion === 'protected part') {
+        const neighbour = (14 * 32 + 15) * 4;
+        expect(kept.data.subarray(neighbour, neighbour + 4)).toEqual(native.data.subarray(neighbour, neighbour + 4));
+      }
       expect(kept.data[(14 * 32 + 14) * 4]).toBe(exclusion === 'missing mask' ? native.data[(14 * 32 + 14) * 4] : 220);
     },
   );

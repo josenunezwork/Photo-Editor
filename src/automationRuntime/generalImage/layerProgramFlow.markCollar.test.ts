@@ -24,10 +24,10 @@ function fixtureMask(image: Raster): Uint8Array {
 
 describe('retained price-tag repair ladder', () => {
   it.each([
-    { folder: 'grey-grille-price-tag', residualCount: 24, primitive: 'seam', repair: true },
-    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'seam', repair: true },
-    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'protected-detail', repair: false },
-  ] as const)('replays $folder after a $primitive finding', async ({ folder, residualCount, primitive, repair }) => {
+    { folder: 'grey-grille-price-tag', residualCount: 24, primitive: 'seam' },
+    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'seam' },
+    { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'protected-detail' },
+  ] as const)('replays $folder after a $primitive finding', async ({ folder, residualCount, primitive }) => {
     const source = loadFixture(folder, 'source');
     const donor = loadFixture(folder, 'donor');
     const archive = loadFixture(folder, 'archive');
@@ -68,7 +68,7 @@ describe('retained price-tag repair ladder', () => {
       queries: [], post: [], reframe: null, attempts: [],
     };
     const doubt: Doubt = {
-      layerId, primitive, about: repair ? 'what' : 'where', from: 'review', gating: true,
+      layerId, primitive, about: primitive === 'seam' ? 'what' : 'where', from: 'review', gating: true,
       box: { left: 2100, right: 8000, top: 2900, bottom: 7100 },
       note: 'Pigment remains at the edge of the mark.',
     };
@@ -104,21 +104,20 @@ describe('retained price-tag repair ladder', () => {
         return left === 0 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] };
       },
     });
-    expect(applied.slice(0, 2)).toEqual(['host:retry-source:inpaint:donor', repair
+    expect(applied.slice(0, 2)).toEqual(['host:retry-source:inpaint:donor', primitive === 'seam'
       ? MARK_COLLAR_RUNG : 'host:adjust-matte:protect-ring']);
     expect(reviewResidue[0]).toBe(residualCount);
-    expect(reviewResidue.at(-1)).toBe(repair ? 0 : residualCount);
+    expect(reviewResidue.at(-1)).toBe(0);
     if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a retained draft.');
-    expect(outcome.verdict?.state).toBe(repair ? 'clean' : 'partial');
+    expect(outcome.verdict?.state).toBe('clean');
     const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
     const kept = renderLayerProgramPublication(source, steps, permission).after;
     expect(kept.data).toEqual(outcome.execution.raster.data);
     expect(residual.filter(i => source.data.subarray(i * 4, i * 4 + 4)
-      .every((value, c) => value === kept.data[i * 4 + c]))).toHaveLength(repair ? 0 : residualCount);
-    const newCleanChanges = truth.reduce((count, covered, i) => count + Number(!covered
-      && source.data.subarray(i * 4, i * 4 + 4).every((value, c) => value === donor.data[i * 4 + c])
+      .every((value, c) => value === kept.data[i * 4 + c]))).toHaveLength(0);
+    const cleanChanges = truth.reduce((count, covered, i) => count + Number(!covered
       && source.data.subarray(i * 4, i * 4 + 4).some((value, c) => value !== kept.data[i * 4 + c])), 0);
-    expect(newCleanChanges).toBe(0);
+    expect(cleanChanges).toBe(0);
   });
 });
 
@@ -139,6 +138,8 @@ interface RepairControl {
   readonly pixels: readonly (readonly [PixelRect, Rgb])[];
   readonly protected: readonly PixelRect[];
   readonly matte?: PixelRect;
+  readonly matteAnchors?: readonly PixelRect[];
+  readonly measuredMiss?: PixelRect;
   readonly backdrop?: (x: number, y: number) => Rgb;
   readonly constraint?: 'minus' | 'intersect' | 'minus hull' | 'intersect hull' | 'named fence' | 'picked logo';
   readonly part?: readonly [ScenePartKind, PixelRect];
@@ -213,6 +214,17 @@ for (const kind of ['logo', 'hardware', 'person'] as const) {
 }
 controls.push({ name: 'abutting grounded logo', part: ['logo', trim], pixels: [[markBox, red], [trim, red]],
   protected: [trim], expectedRepair: 'model:repair-layer' });
+const recess = rect(27, 39, 4, 1);
+const recessAnchors = [rect(26, 39, 1, 1), rect(31, 39, 1, 1)] as const;
+controls.push(
+  { name: 'a bounded same-colour recess opposite straight product trim',
+    pixels: [[markBox, red], [trim, red], [recess, red], ...recessAnchors.map(box => [box, red] as const)],
+    matteAnchors: recessAnchors, measuredMiss: recess, protected: [trim], expectedRepair: MARK_COLLAR_RUNG },
+  { name: 'a bounded recess sharing an edge with grounded hardware',
+    pixels: [[markBox, red], [recess, red], ...recessAnchors.map(box => [box, red] as const)],
+    matteAnchors: recessAnchors, part: ['hardware', rect(27, 38, 4, 1)], protected: [recess],
+    expectedRepair: 'model:repair-layer' },
+);
 controls.push(
   { name: 'a directly picked mark classified as a logo', constraint: 'picked logo', pixels: [[markBox, red]], protected: [] },
   { name: 'a named fence intersected with a picked mark', constraint: 'named fence', matte: rect(20, 40, 25, 20),
@@ -251,9 +263,10 @@ describe('local removal write bounds', () => {
       nativeSize, documentRevision: 'repair-scope',
     })!;
     const template = scene.getPart('backdrop') ?? scene.listParts()[0]!;
-    const register = (name: string, kind: ScenePartKind, area: PixelRect) => {
+    const register = (name: string, kind: ScenePartKind, area: PixelRect, anchors: readonly PixelRect[] = []) => {
+      const footprint = [area, ...anchors];
       const alpha = Uint8Array.from({ length: 10_000 }, (_, i) =>
-        contains(area, i % 100, Math.floor(i / 100)) ? 255 : 0);
+        footprint.some(box => contains(box, i % 100, Math.floor(i / 100))) ? 255 : 0);
       const { unreliable: _unreliable, ...reliable } = template;
       scene.registerPart({
         ...reliable, name, kind, label: name, tier: 1, provenance: 'derived', markCore: kind === 'mark' ? alpha : undefined,
@@ -262,7 +275,7 @@ describe('local removal write bounds', () => {
         mask: createScenePartMaskHandle({ workingAlpha: alpha, working: size, native: nativeSize }),
       });
     };
-    register('mark', control.constraint === 'picked logo' ? 'logo' : 'mark', control.matte ?? markBox);
+    register('mark', control.constraint === 'picked logo' ? 'logo' : 'mark', control.matte ?? markBox, control.matteAnchors);
     if (control.part) register('trim', ...control.part);
     if (control.constraint?.startsWith('minus')) register('excluded', 'custom', trim);
     if (control.constraint?.startsWith('intersect') || control.constraint === 'named fence') {
@@ -319,8 +332,9 @@ describe('local removal write bounds', () => {
     if (!('execution' in result) || !result.execution) throw new Error('Expected a keepable removal draft.');
     expect(previews.length).toBeGreaterThan(0);
     const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(result.execution).programSteps ?? []).after;
+    let finalPreviewMissWrites = 0, nativeMissWrites = 0;
     for (const [source, after] of [
-      ...previews.map(preview => [working, preview] as const), [working, result.execution.raster], [native, kept],
+      ...[...new Set([...previews, result.execution.raster])].map(preview => [working, preview] as const), [native, kept],
     ] as const) {
       let protectedWrites = 0, editWrites = 0;
       for (let y = 0; y < source.height; y++) {
@@ -330,6 +344,10 @@ describe('local removal write bounds', () => {
           const offset = (y * source.width + x) * 4;
           const changed = source.data.subarray(offset, offset + 4).some((value, c) => value !== after.data[offset + c]);
           if (!changed) continue;
+          if (control.measuredMiss && contains(control.measuredMiss, wx, wy)) {
+            if (after === result.execution.raster) finalPreviewMissWrites++;
+            if (after === kept) nativeMissWrites++;
+          }
           const outOfPick = control.constraint?.startsWith('intersect') && wx >= 40;
           const outOfSelection = control.selection && (source === native ? x >= 81 : wx > 40);
           if (outOfPick || outOfSelection || control.protected.some(area => contains(area, wx, wy))) protectedWrites++;
@@ -340,6 +358,11 @@ describe('local removal write bounds', () => {
       expect(editWrites).toBeGreaterThan(0);
     }
     if (control.expectedRepair) expect(attempts[0]).toBe(control.expectedRepair);
-    expect(attempts).not.toContain(MARK_COLLAR_RUNG);
+    if (control.measuredMiss) {
+      expect(finalPreviewMissWrites).toBe(4);
+      expect(nativeMissWrites).toBe(control.odd ? 8 : 16);
+    } else {
+      expect(attempts).not.toContain(MARK_COLLAR_RUNG);
+    }
   });
 });

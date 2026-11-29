@@ -64,10 +64,19 @@ const CARDINAL_DIRECTIONS = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
 
 /** Use the original outline as support. A candidate cannot provide evidence for its own extension. */
 function outlineEvidence(original: Uint8Array, colours: Int32Array, pigment: number, width: number, height: number) {
-  const rowStart = new Int32Array(height).fill(width);
-  const rowEnd = new Int32Array(height).fill(-1);
-  const columnStart = new Int32Array(width).fill(height);
-  const columnEnd = new Int32Array(width).fill(-1);
+  const bracketed = new Uint8Array(original.length);
+  const scan = (start: number, end: number, stride: number) => {
+    let anchor = -1;
+    for (let i = start; i < end; i += stride) {
+      if (colours[i] !== pigment) anchor = -1;
+      else if (original[i]! >= 128) {
+        if (anchor >= 0) for (let j = anchor + stride; j < i; j += stride) bracketed[j] = 1;
+        anchor = i;
+      }
+    }
+  };
+  for (let row = 0; row < original.length; row += width) scan(row, row + width, 1);
+  for (let col = 0; col < width; col++) scan(col, original.length, width);
   const index = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
   const inside = (x: number, y: number) => (original[index(x, y)] ?? 0) >= 128;
   const solid = (x: number, y: number) => inside(x, y) && colours[index(x, y)] === pigment;
@@ -76,11 +85,6 @@ function outlineEvidence(original: Uint8Array, colours: Int32Array, pigment: num
     for (let x = 0; x < width; x++) {
       if (!inside(x, y)) continue;
       for (const [dx, dy] of CARDINAL_DIRECTIONS) if (!inside(x + dx, y + dy)) perimeter++;
-      if (!solid(x, y)) continue;
-      rowStart[y] = Math.min(rowStart[y]!, x);
-      rowEnd[y] = x;
-      columnStart[x] = Math.min(columnStart[x]!, y);
-      columnEnd[x] = y;
     }
   }
   const supports = (i: number): boolean => {
@@ -88,7 +92,7 @@ function outlineEvidence(original: Uint8Array, colours: Int32Array, pigment: num
     const backed = CARDINAL_DIRECTIONS.filter(([dx, dy]) => solid(x + dx, y + dy));
     if (!backed.length) return false;
     // A scanline with pigment on both sides can close a recess, including a shallow run.
-    if ((rowStart[y]! < x && x < rowEnd[y]!) || (columnStart[x]! < y && y < columnEnd[x]!)) return true;
+    if (bracketed[i]) return true;
     return backed.some(([dx, dy]) => {
       const tx = dy, ty = dx;
       // A clipped corner must be supported on both axes within one missed sample of the outline.
@@ -96,17 +100,24 @@ function outlineEvidence(original: Uint8Array, colours: Int32Array, pigment: num
         || solid(x + 2 * tx, y + 2 * ty) || solid(x - 2 * tx, y - 2 * ty)) return true;
       // At an extremum, both inward shoulders must support an isolated tip.
       return solid(x + dx + tx, y + dy + ty) && solid(x + dx - tx, y + dy - ty)
-        && [-1, 1].every(side => colours[index(x + side * tx, y + side * ty)] !== pigment);
+        && !samePigment(colours[index(x + tx, y + ty)], pigment)
+        && !samePigment(colours[index(x - tx, y - ty)], pigment);
     });
   };
   return { supports, perimeter };
+}
+
+function samePigment(colour: number | undefined, pigment: number): boolean {
+  if (colour === undefined || colour < 0) return false;
+  // Include a one-level shading step when vetoing a continuation into the product.
+  return [0, 8, 16].every(shift => Math.abs(((colour >> shift) & 255) - ((pigment >> shift) & 255)) <= 1);
 }
 
 /** Recover solid pigment immediately next to actual writes seeded by grounded mark evidence. */
 export function measureMarkCollar(
   footprint: MarkWriteFootprint, core: Uint8Array, admitted: Uint8Array,
   protectedParts: Uint8Array | null,
-  fringe?: Readonly<{ target: MatteExpr; original: Uint8Array }>,
+  fringe?: Readonly<{ target: MatteExpr; original: Uint8Array; contour: Uint8Array }>,
 ): MarkCollar | null {
   const { source, changed, size } = footprint;
   const { width, height, roi, data } = source;
@@ -140,7 +151,14 @@ export function measureMarkCollar(
   const queue: number[] = [];
   for (let i = 0; i < nearby.length; i++) {
     if (!nearby[i] || !admitted[i] || protectedParts?.[i] || sourceColours[i] !== pigment) continue;
-    if (fringe && !fringe.original[i] && !outline?.supports(i)) continue;
+    if (fringe && !fringe.original[i]) {
+      if (!outline?.supports(i)) continue;
+      let continues = false;
+      visitNeighbours(i, width, height, neighbour => {
+        if (!fringe.contour[neighbour] && samePigment(sourceColours[neighbour], pigment)) continues = true;
+      });
+      if (continues) continue;
+    }
     matching[i] = 1;
     if (changed[i] && core[i]! >= 128 && (!fringe || fringe.original[i])) {
       matching[i] = 255;
@@ -244,7 +262,7 @@ export function limitMarkCollar(
 }
 
 export function markCollarProtectedParts(layer: Layer, atlas: PartAtlas, grid: MatteGrid, roi: PixelRect): Uint8Array | null {
-  const scope = protectedMarkWriteScope(layer.where, atlas);
+  const scope = protectedMarkWriteScope(layer.where, atlas, true);
   if (!scope) return null;
   const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
   const x = Math.max(0, roi.x - 1), y = Math.max(0, roi.y - 1);

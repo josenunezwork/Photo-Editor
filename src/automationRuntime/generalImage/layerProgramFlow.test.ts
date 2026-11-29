@@ -157,8 +157,13 @@ describe('runLayerProgramFlow', () => {
         },
         onProgram: program => attempted.push(...program.attempts.map(attempt => attempt.rung)),
       });
-      expect(attempted).not.toContain(MARK_COLLAR_RUNG);
-      if (kind === 'connected trim') expect(attempted[0]).toBe('host:adjust-matte:ring-expand');
+      if (kind === 'fringe' || kind === 'target label') {
+        expect(attempted[0]).toBe('host:adjust-matte:protect-ring');
+        expect(attempted).toContain(MARK_COLLAR_RUNG);
+      } else {
+        expect(attempted).not.toContain(MARK_COLLAR_RUNG);
+      }
+      if (kind === 'connected trim') expect(attempted[0]).toBe('model:repair-layer');
       else if (kind === 'explicit protection') expect(attempted[0]).toBe('host:touch-up-over');
       else expect(attempted).toContain('host:adjust-matte:protect-ring');
       expect(reviewedFringe.length).toBeGreaterThan(0);

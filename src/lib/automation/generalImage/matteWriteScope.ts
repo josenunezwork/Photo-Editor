@@ -46,6 +46,12 @@ export function exactMatteScope(expr: MatteExpr, atlas: PartAtlas, exclude = fal
       return projectWriteScope(toAllowance(matte.alpha), working, local, roi);
     };
     if (differentGrid) return projected();
+    if (exclude && grid === 'native-roi' && ('part' in expr || 'pick' in expr)) {
+      // A part can be empty at working size while its native mask still identifies protected detail.
+      const coverage = atlas.isReliable(expr) ? atlas.getMask(expr, grid, roi) : null;
+      if (coverage?.length !== roi.width * roi.height) return fallback();
+      return limitWriteAlpha(toAllowance(coverage), projected());
+    }
     const matte = resolveMatte(expr, undefined, atlas, grid);
     const coverage = resolvedMatteWriteAlpha(matte, size, roi);
     if (!coverage) return fallback();
@@ -117,7 +123,7 @@ export function groundedMarkWriteScope(
 }
 
 /** A product can be the mark's surface. An adjacent product or overlapping detail cannot. */
-export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas): MatteWriteScope | undefined {
+export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas, requireProtectedMasks = false): MatteWriteScope | undefined {
   const target = resolveMatte(where, undefined, atlas, 'working');
   if (!target.reliable || !target.roi.width || !target.roi.height) return undefined;
   const { workingSize: size } = atlas;
@@ -130,7 +136,10 @@ export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas): Mat
     if (targetIds.has(id)) continue;
     const ref = { part: id };
     const part = atlas.getMask(ref, 'working');
-    if (!part || part.length !== size.width * size.height || !atlas.isReliable(ref)) continue;
+    if (!part || part.length !== size.width * size.height || !atlas.isReliable(ref)) {
+      if (requireProtectedMasks && protectedIds.has(id)) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
+      continue;
+    }
     const kind = atlas.getPartMeta?.(ref)?.kind;
     const sameFootprint = (kind === 'label' || kind === 'text')
       && part.every((value, i) => Boolean(value) === Boolean(target.alpha[i]));

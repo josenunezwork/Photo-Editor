@@ -39,13 +39,15 @@ const baseProgram: LayerProgram = {
 };
 
 describe('layerProgramRepair', () => {
-  it('restores protect-ring without measuring a collar on a protected-detail finding', () => {
+  it.each(['protected-detail', 'seam'] as const)('protects an active gating detail before measuring a collar for %s', primitive => {
     const doubt: Doubt = {
       layerId: 'l-sticker', primitive: 'protected-detail', about: 'where', from: 'review', gating: true,
       box: null, note: 'Check the adjacent hardware.',
     };
     const markCollar = vi.fn(() => 'measured' as const);
-    const step = nextRepairWithContext(baseProgram, doubt, { imageServicesAllowed: false, markCollar });
+    const step = nextRepairWithContext(baseProgram, { ...doubt, primitive }, {
+      imageServicesAllowed: false, markCollar, activeDoubtsForLayer: [doubt],
+    });
     expect(step).toMatchObject({ rung: 'host:adjust-matte:protect-ring' });
     expect(markCollar).not.toHaveBeenCalled();
   });
