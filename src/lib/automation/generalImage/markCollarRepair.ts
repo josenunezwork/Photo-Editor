@@ -80,6 +80,36 @@ function outlineEvidence(original: Uint8Array, colours: Int32Array, pigment: num
   const index = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
   const inside = (x: number, y: number) => (original[index(x, y)] ?? 0) >= 128;
   const solid = (x: number, y: number) => inside(x, y) && colours[index(x, y)] === pigment;
+  const matches = (x: number, y: number) => samePigment(colours[index(x, y)], pigment);
+  const tapered = new Uint8Array(original.length);
+  for (const [dx, dy] of CARDINAL_DIRECTIONS) {
+    const tx = dy, ty = dx;
+    const backedFringe = (x: number, y: number) =>
+      colours[index(x, y)] === pigment && !inside(x, y)
+      && solid(x + dx, y + dy) && !matches(x - dx, y - dy);
+    // A missed edge can taper into two inward steps of the measured outline.
+    // At the other end the strip must merge back into that outline.
+    const recedes = (x: number, y: number, step: number) =>
+      !matches(x, y) && solid(x + dx, y + dy)
+      && !inside(x + dx + step * tx, y + dy + step * ty)
+      && solid(x + 2 * dx + step * tx, y + 2 * dy + step * ty);
+    for (let i = 0; i < original.length; i++) {
+      if (original[i] || colours[i] !== pigment) continue;
+      const x = i % width, y = Math.floor(i / width);
+      const startX = x - tx, startY = y - ty;
+      if (!backedFringe(x, y) || backedFringe(startX, startY)) continue;
+      let endX = x + tx, endY = y + ty;
+      while (backedFringe(endX, endY)) {
+        endX += tx;
+        endY += ty;
+      }
+      if (!(solid(startX, startY) && recedes(endX, endY, 1))
+        && !(solid(endX, endY) && recedes(startX, startY, -1))) continue;
+      for (let px = x, py = y; px !== endX || py !== endY; px += tx, py += ty) {
+        tapered[index(px, py)] = 1;
+      }
+    }
+  }
   let perimeter = 0;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -91,8 +121,8 @@ function outlineEvidence(original: Uint8Array, colours: Int32Array, pigment: num
     const x = i % width, y = Math.floor(i / width);
     const backed = CARDINAL_DIRECTIONS.filter(([dx, dy]) => solid(x + dx, y + dy));
     if (!backed.length) return false;
-    // A scanline with pigment on both sides can close a recess, including a shallow run.
-    if (bracketed[i]) return true;
+    // A shallow run can close a recess or complete a taper in the original outline.
+    if (bracketed[i] || tapered[i]) return true;
     return backed.some(([dx, dy]) => {
       const tx = dy, ty = dx;
       // A clipped corner must be supported on both axes within one missed sample of the outline.

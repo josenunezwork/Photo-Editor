@@ -25,6 +25,7 @@ function fixtureMask(image: Raster): Uint8Array {
 describe('retained price-tag repair ladder', () => {
   it.each([
     { folder: 'grey-grille-price-tag', residualCount: 24, primitive: 'seam' },
+    { folder: 'blue-door-stock-label', residualCount: 10, primitive: 'seam' },
     { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'seam' },
     { folder: 'wood-door-seam-price-tag', residualCount: 12, primitive: 'protected-detail' },
   ] as const)('replays $folder after a $primitive finding', async ({ folder, residualCount, primitive }) => {
