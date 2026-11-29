@@ -89,8 +89,9 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
-  it.each(['fringe', 'collateral', 'outside scope', 'explicit protection', 'protected part', 'connected trim'] as const)(
+  it.each(['fringe', 'target label', 'collateral', 'outside scope', 'explicit protection', 'protected part', 'connected trim'] as const)(
     'uses the target layer’s actual mark footprint for %s', async kind => {
+      const removesFringe = kind === 'fringe' || kind === 'target label';
       const size = { width: 64, height: 64 };
       const { width, height } = size;
       const clean = makeSolidRaster(width, height, 130, 101, 90);
@@ -109,7 +110,7 @@ describe('runLayerProgramFlow', () => {
           return roi ? projectWriteScope(mask, size, size, roi) : mask;
         },
         getMarkCore: (_ref, _grid, roi) => roi ? projectWriteScope(core, size, size, roi) : core,
-        listEdgeProtectedParts: () => kind === 'protected part' ? ['logo'] : [],
+        listEdgeProtectedParts: () => kind === 'protected part' ? ['logo'] : kind === 'target label' ? ['badge'] : [],
       };
       const layer = {
         id: 'badge-edit', kind: 'patch', source: { inpaint: 'donor' }, detail: 'none',
@@ -130,7 +131,7 @@ describe('runLayerProgramFlow', () => {
       const protectStep = nextRepairWithContext(beforeProtection, { ...doubt, primitive: 'protected-detail' },
         { imageServicesAllowed: false });
       if (protectStep.kind !== 'host-step') throw new Error('Expected a protect-ring step.');
-      const existingProgram = kind === 'fringe' || kind === 'explicit protection'
+      const existingProgram = removesFringe || kind === 'explicit protection'
         ? applyHostRepairStep(beforeProtection, protectStep, doubt, 'att-1') : program;
       const attempted: string[] = [];
       const reviewedFringe: number[] = [];
@@ -156,7 +157,7 @@ describe('runLayerProgramFlow', () => {
         },
         onProgram: program => attempted.push(...program.attempts.map(attempt => attempt.rung)),
       });
-      if (kind !== 'fringe') {
+      if (!removesFringe) {
         if (kind !== 'explicit protection' && kind !== 'connected trim') expect(attempted).toContain('host:adjust-matte:protect-ring');
         expect(attempted).not.toContain(MARK_COLLAR_RUNG);
         expect(attempted).not.toContain('host:adjust-matte:ring-expand');
