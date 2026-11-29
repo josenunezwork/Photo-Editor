@@ -110,7 +110,7 @@ class RefineOverlayResidueTests(unittest.TestCase):
         candidate = base.copy()
         candidate[overlay & (x >= 58) & (x < 95), :3] += 12
         permission = ndimage.binary_dilation(overlay, iterations=9)
-        result = refine(candidate, source, permission, edit_mask=permission, overlay_color="red")
+        result = refine(candidate, source, permission, edit_mask=permission, overlay_color="red", from_measured_unmix=True)
         actual = result["pixels"]
         np.testing.assert_array_equal(actual[bevel], base[bevel])
         np.testing.assert_array_equal(actual[(base[..., :3] == 255).all(axis=-1)], base[(base[..., :3] == 255).all(axis=-1)])

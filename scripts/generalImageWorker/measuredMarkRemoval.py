@@ -266,7 +266,7 @@ def edit(images, context):
             # Always run residue refinement after unmixing so residual edge ghosts, drop shadows,
             # and panel mottling are cleaned even when source detail recovery succeeded.
             recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
-                                               clean_white_backdrop=True, limit_unmixed_collar=True)["pixels"]
+                                               clean_white_backdrop=True, from_measured_unmix=True)["pixels"]
             output[mask, :3] = recovered[mask, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
