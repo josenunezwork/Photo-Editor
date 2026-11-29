@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
 import type {
   CandidateRankInput,
   Doubt,
@@ -1114,10 +1115,16 @@ describe('runLayerProgramFlow', () => {
     const result = await run;
     expect(propose).toHaveBeenCalledTimes(1);
     expect(review).toHaveBeenCalledTimes(1);
-    expect(result).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, verdict: { state: 'partial' } });
+    expect(result).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, verdict: { state: 'partial' },
+      partialDraftNote: expect.stringContaining(COPY.partialDraftUnconfirmedArea) });
   });
 
-  it('skips model Review when sharePreviews is false and stops with cannot-meet when repair ladder exhausts', async () => {
+  it.each([
+    ['protected-detail', COPY.partialDraftDetail],
+    ['surface', COPY.partialDraftResidue],
+    ['seam', COPY.partialDraftResidue],
+    ['edit-effect', COPY.partialDraftResidue],
+  ] as const)('keeps a draft with a specific note when a %s finding can’t be repaired', async (primitive, note) => {
     const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
     const atlas = makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60) }, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
     const reviewSpy = vi.fn(async (): Promise<Verdict> => ({ state: 'clean', doubts: [] }));
@@ -1155,7 +1162,7 @@ describe('runLayerProgramFlow', () => {
     // Exhausted repair ladder returns cannot-meet (deliverBestDraft: true) with zero repeats.
     const persistentDoubt: Doubt = {
       layerId: 'l-badge',
-      primitive: 'surface',
+      primitive,
       about: 'what',
       box: null,
       from: 'review',
@@ -1204,6 +1211,10 @@ describe('runLayerProgramFlow', () => {
       expect(exhausted.deliverBestDraft).toBe(true);
       expect(exhausted.execution).not.toBeNull();
       expect(exhausted.verdict).toMatchObject({ state: 'partial', doubts: [persistentDoubt] });
+      expect(exhausted.partialDraftNote).toBe(note);
+      expect(exhausted.program?.attempts).toContainEqual(expect.objectContaining({
+        outcome: 'cannot-meet', reason: 'No remaining source can reconstruct the fine texture.',
+      }));
     }
   });
 

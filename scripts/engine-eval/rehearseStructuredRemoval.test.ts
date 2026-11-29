@@ -52,3 +52,29 @@ it('measures native replay support without admitting the entire edge band or pro
     expect(result.data.some((value, i) => value !== native.data[i] && !measured.envelope![i >>> 2])).toBe(false);
   }
 });
+
+it('passes the resolved write scope to the native solver replay', () => {
+  const raster = (width: number, height: number, value: number): Raster => ({
+    width, height, data: Uint8Array.from({ length: width * height * 4 }, (_, i) => i % 4 === 3 ? 255 : value),
+  });
+  const working = raster(6, 6, 80);
+  const native = raster(12, 12, 80);
+  const patch = raster(6, 6, 160);
+  const roi = { x: 0, y: 0, width: 6, height: 6 };
+  const alpha = new Uint8Array(36).fill(255);
+  const matte: ResolvedMatte = {
+    roi, alpha, band: new Uint8Array(36), reliable: true,
+    writeScope: (grid, area) => Uint8Array.from({ length: area.width * area.height }, (_, i) =>
+      area.x + i % area.width >= (grid === 'working' ? 3 : 6) ? 255 : 0),
+  };
+  const { result, admitted, envelope } = replayRehearsalCandidate({
+    alpha, crop: { ...patch, roi },
+    proposal: { id: 'remove', label: 'A', source: { fill: 'match-ring' }, detail: 'none',
+      sourceKind: 'fill:match-ring', rationale: 'Surround match.' },
+  }, matte, working, native);
+  expect(result.data[5 * 4]).toBe(80);
+  expect(result.data[6 * 4]).toBe(160);
+  const writable = admitted ?? envelope;
+  expect(writable?.[5]).toBe(0);
+  expect(writable?.[6]).toBe(255);
+});

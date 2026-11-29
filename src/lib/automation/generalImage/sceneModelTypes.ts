@@ -23,6 +23,7 @@ export const SCENE_MODEL_LIMITS = /*#__PURE__*/ Object.freeze({
   maxPartCropEdge: 512,
   maxCacheEntries: 8,
   minSamScore: 0.8,
+  minSamPersonProtectionScore: 0.65,
 });
 
 export const SCENE_PART_KINDS = /*#__PURE__*/ Object.freeze([
@@ -234,6 +235,7 @@ export interface SceneRawSegmentMask {
   readonly scoreKind: 'predicted-iou' | 'detector-confidence';
   readonly regionId?: string;
   readonly unreliable?: true;
+  readonly cleanupGuarded?: true;
   readonly alreadyGrown?: true;
   readonly label?: string;
   readonly detectedCount?: number;
@@ -273,6 +275,7 @@ export type ScenePartQuery =
 export interface PartGroundingContext {
   readonly intent?: string;
   readonly goal?: string;
+  readonly hasExternalWriteScope?: true;
 }
 
 /** Outcome of grounding one `LayerProgram` `PartQuery` on the device or paired local worker. */
