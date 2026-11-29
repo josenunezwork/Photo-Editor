@@ -913,7 +913,7 @@ class SceneModelImpl implements SceneModel {
         const core = joined ?? measured?.core;
         let part = measured && core && !this.overlapsProtectedMarkDetail(core, noun) && this.makePartFromWorkingAlpha({
           name: 'text:overlay', kind: 'text', label: `${colour} overlay text strokes`, tier: 1,
-          alpha: joined ?? measured.alpha, markCore: core, confidence: 0.92, scoreKind: 'classical',
+          alpha: core, markCore: core, confidence: 0.92, scoreKind: 'classical',
           provenance: 'tier1-mark-stroke', alreadyGrown: true, writeScope,
           ...(colour ? { metadata: { colour } } : {}),
         });
@@ -998,9 +998,9 @@ class SceneModelImpl implements SceneModel {
         const faces = forProtection && !admittedPeople.length
           ? await this.tools.segmentText('face', activeSignal).catch(() => null) : undefined;
         admittedPeople.push(...admit(faces ?? null));
-        if (admittedPeople.length || (people?.length === 0 && (faces === undefined || faces?.length === 0))) {
-          this._peopleChecked = true;
-        }
+        const checkedPeople = admittedPeople.length > 0
+          || (people?.length === 0 && (faces === undefined || faces?.length === 0));
+        if (checkedPeople) this._peopleChecked = true;
         if (admittedPeople?.length) {
           let idx = 0;
           for (const raw of admittedPeople) {
@@ -1046,7 +1046,7 @@ class SceneModelImpl implements SceneModel {
             if (part) { created.push(this.registerPart(part)); prodIdx++; }
           }
         }
-        this.resolvedQueries.add(key);
+        if (!forProtection || checkedPeople) this.resolvedQueries.add(key);
         return created;
       }
 
@@ -1341,6 +1341,8 @@ class SceneModelImpl implements SceneModel {
     permission: Uint8Array | null,
     contrast: Uint8Array,
     minScore: number,
+    requestedColour: GroundingColourName | undefined,
+    substituted: boolean,
   ): SceneRawSegmentMask | null {
     if (raw.unreliable || raw.cleanupGuarded || raw.score < minScore) return null;
     if (this.hasProtectedMarkLabel(raw, noun)) return null;
@@ -1350,6 +1352,16 @@ class SceneModelImpl implements SceneModel {
     const alpha = permission ? limitWriteAlpha(scoped, permission) : scoped;
     if (!overlapsMarkEvidence(base, alpha) || !overlapsMarkEvidence(alpha, contrast)
       || this.overlapsProtectedMarkDetail(alpha, noun)) return null;
+    const widened = substituted || raw.score < SCENE_MODEL_LIMITS.minSamObjectScore;
+    const product = widened ? this.parts.get('product')?.mask.resolveWorkingMask() : undefined;
+    if (widened && (!product || overlapsMarkEvidence(alpha, product))) {
+      const bounds = maskBoundingBox(alpha, this.workingSize.width, this.workingSize.height, 128);
+      if (!bounds) return null;
+      // On the product, a solid shape can be a fitting, and neutral letters can be its own printing.
+      const unresolvedIdentity = isOverlayNoun(noun) ? !requestedColour
+        : this.countMaskPixels(alpha) >= 0.85 * bounds.width * bounds.height;
+      if (unresolvedIdentity) return null;
+    }
     return { ...raw, ...this.workingSize, alpha };
   }
 
@@ -1372,7 +1384,9 @@ class SceneModelImpl implements SceneModel {
       const rawMasks = await textMasks(prompt);
       signal.throwIfAborted();
       const admitted = (rawMasks ?? []).flatMap(raw => {
-        const mask = this.admitScopedMark(raw, noun, near, permission, evidence, SCENE_MODEL_LIMITS.minSamScopedMarkScore);
+        const mask = this.admitScopedMark(
+          raw, noun, near, permission, evidence, SCENE_MODEL_LIMITS.minSamScopedMarkScore, attributes.colour, zoom || prompt !== noun,
+        );
         return mask ? [mask] : [];
       }).sort((a, b) => b.score - a.score);
       const matching = this.matchingMarkMasks(admitted, attributes, count);
@@ -1404,7 +1418,9 @@ class SceneModelImpl implements SceneModel {
       const evidence = extractSurroundContrastMarkMask(this.source, box)?.core;
       if (evidence) {
         const candidates = (boxMasks ?? []).flatMap(raw => {
-          const mask = this.admitScopedMark(raw, noun, box, withinMask, evidence, SCENE_MODEL_LIMITS.minSamMarkBoxScore);
+          const mask = this.admitScopedMark(
+            raw, noun, box, withinMask, evidence, SCENE_MODEL_LIMITS.minSamMarkBoxScore, attributes.colour, false,
+          );
           return mask && this.countMaskPixels(mask.alpha) < 0.95 * box.width * box.height ? [mask] : [];
         }).sort((a, b) => b.score - a.score);
         const matching = this.matchingMarkMasks(candidates, attributes, count);
@@ -1849,7 +1865,7 @@ class SceneModelImpl implements SceneModel {
     const permission = boxMask && within ? limitWriteAlpha(boxMask, within) : boxMask ?? within ?? undefined;
     const { width, height } = this.workingSize;
     const measured = overlayStrokeFootprint(this.source.data, width, height, colour, undefined, permission);
-    return measured;
+    return measured && near ? { ...measured, alpha: measured.core } : measured;
   }
 
   private async resolveFindQuery(

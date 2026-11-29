@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { parseGroundingAttributes } from './groundingConfirmation';
 import type { PartQuery, PixelRect } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from './sceneModel';
+import { analyzePartSurface, buildScenePartBounds } from './sceneModelAnalysis';
 import type { SceneModelTools, SceneRawSegmentMask } from './sceneModelTypes';
 
 type Find = Extract<PartQuery, { kind: 'find' }>;
@@ -26,10 +28,14 @@ function fixture(width = 300, height = width, grey = 150) {
     const model = buildTier0SceneModel({
       pixels: encodeGeneralImagePixels(width, height, data)!, nativeSize: size, documentRevision: 'grounding', tools,
     })!;
-    const product = model.getPart('product')!;
+    const frame = rect(0, 0, width, height);
+    const workingAlpha = new Uint8Array(width * height).fill(255);
     model.registerPart({
-      ...product,
-      mask: createScenePartMaskHandle({ workingAlpha: new Uint8Array(width * height).fill(255), working: size, native: size }),
+      name: 'product', kind: 'product', label: 'product', tier: 0, coverage: 1,
+      bounds: buildScenePartBounds(frame, size, size),
+      surface: analyzePartSurface({ ...size, data }, workingAlpha, frame),
+      confidence: 1, scoreKind: 'classical', provenance: 'tier0-classical',
+      mask: createScenePartMaskHandle({ workingAlpha, working: size, native: size }),
     });
     return model;
   };
@@ -50,6 +56,22 @@ describe('mark admission', () => {
     const hardware = image.region(box, rgb, 0.52);
     const scene = image.scene(detect({ [prompt]: hardware }));
     expect((await scene.groundPartQuery('target', find(noun, { within: { part: 'product' } }))).status).toBe('missing');
+  });
+
+  it('rejects an unlabelled solid lock dot even inside a tight sticker seed', async () => {
+    const image = fixture();
+    const dot = image.region(rect(105, 124, 12, 12), [220, 25, 25, 255], 0.52);
+    const scene = image.scene(detect({ 'red sticker': dot }));
+    const result = await scene.groundPartQuery('target', find('red sticker', { near: image.near(rect(98, 116, 27, 28)) }));
+    expect(result.status === 'resolved' && result.parts[0]?.provenance === 'tier1-sam').toBe(false);
+  });
+
+  it.each([
+    ['red price tag', { colour: 'red' }],
+    ['two price tags', { count: 2 }],
+    ['top engraved number', { vertical: -1 }],
+  ] as const)('retains attributes of the compound noun %s before aliasing', (noun, expected) => {
+    expect(parseGroundingAttributes({ noun, includeMarkNouns: true })).toMatchObject(expected);
   });
 
   it('leaves a printed brand wordmark alone when an unscoped overlay search finds words', async () => {
@@ -167,11 +189,17 @@ describe('mark admission', () => {
     expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toEqual(face.alpha);
   });
 
-  it('refuses to put an empty guard in the atlas when the detector failed', async () => {
-    const scene = fixture().scene({ segmentText: async () => null });
+  it('leaves failed protection unresolved and retries when detection recovers', async () => {
+    const image = fixture();
+    const face = image.region(rect(110, 115, 40, 50), [190, 115, 85, 255], 0.75);
+    let recovered = false;
+    const scene = image.scene({ segmentText: async noun => recovered && noun === 'person' ? [face] : null });
     const result = await scene.groundPartQuery('people', { kind: 'auto-people' });
     expect(result.status).toBe('missing');
     expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toBeNull();
+    recovered = true;
+    expect((await scene.groundPartQuery('people', { kind: 'auto-people' })).status).toBe('resolved');
+    expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toEqual(face.alpha);
   });
 
   it('retains the main box fallback for faint ink at a seam', async () => {
@@ -214,14 +242,20 @@ describe('mark admission', () => {
     expect(scene.getPart('target')?.provenance).toBe('tier1-mark-stroke');
   });
 
-  it('keeps a dark nameplate two pixels from red text out of the kept footprint', async () => {
+  it.each(['SAM', 'classic', 'overlay alias'])('keeps a dark nameplate two pixels from red text out of the %s footprint', async route => {
     const image = fixture(1000);
     const ink = image.region(rect(420, 450, 80, 16), [225, 20, 30, 255], 0.92);
     const plate = image.region(rect(420, 468, 80, 16), [25, 25, 25, 255], 0);
-    const scene = image.scene(detect({ watermark: ink, 'red overlay text': ink }));
-    const result = await scene.groundPartQuery('target', find('red overlay text', { near: image.near(rect(400, 425, 120, 80)) }));
-    expect(result.status).toBe('resolved');
-    const alpha = scene.toPartAtlas().getMask({ part: 'target' }, 'working')!;
+    const scene = image.scene(detect(route === 'SAM' ? { watermark: ink, 'red overlay text': ink } : {}));
+    const near = image.near(rect(400, 425, 120, 80));
+    if (route === 'overlay alias') {
+      await scene.ensurePart({ kind: 'overlay-text', texts: ['Remove the red overlay text.'] });
+    } else {
+      const result = await scene.groundPartQuery('target', find('red overlay text', { near }));
+      expect(result.status).toBe('resolved');
+    }
+    const id = route === 'overlay alias' ? 'text:overlay' : 'target';
+    const alpha = scene.toPartAtlas().getMask({ part: id }, 'working')!;
     expect(alpha.filter((value, i) => value && plate.alpha[i])).toHaveLength(0);
     expect(ink.alpha.every((value, i) => !value || alpha[i])).toBe(true);
   });
