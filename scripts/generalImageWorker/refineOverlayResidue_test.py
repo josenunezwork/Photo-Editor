@@ -97,6 +97,25 @@ def _make_drop_shadow_scene(offset=(7, -5), softness=4.0, strength=0.58):
 
 
 class RefineOverlayResidueTests(unittest.TestCase):
+    def test_preserves_a_low_contrast_bevel_alongside_a_clean_white_margin(self):
+        _, refine = load_helpers()
+        y, x = np.indices((170, 210))
+        base = np.full((170, 210, 4), 255, dtype=np.uint8)
+        base[:, 50:160, :3] = 162
+        bevel = (x == 106)
+        base[bevel, :3] = 142
+        overlay = (y >= 76) & (y < 90) & (x >= 35) & (x < 176)
+        source = base.copy()
+        source[overlay, :3] = np.rint(0.4 * base[overlay, :3] + 0.6 * np.array([205, 64, 42]))
+        candidate = base.copy()
+        candidate[overlay & (x >= 58) & (x < 95), :3] += 12
+        permission = ndimage.binary_dilation(overlay, iterations=9)
+        result = refine(candidate, source, permission, edit_mask=permission, overlay_color="red", from_measured_unmix=True)
+        actual = result["pixels"]
+        np.testing.assert_array_equal(actual[bevel], base[bevel])
+        np.testing.assert_array_equal(actual[(base[..., :3] == 255).all(axis=-1)], base[(base[..., :3] == 255).all(axis=-1)])
+        self.assertLess(np.abs(actual[82, 64:84, :3].astype(float) - 162).mean(), 5)
+
     def test_unmix_removes_displaced_soft_shadows_beyond_the_letter_rim(self):
         unmix, _ = load_helpers()
         for mode, offset, softness in (("auto", (7, -5), 4.0), ("unmix", (-5, 8), 2.5)):

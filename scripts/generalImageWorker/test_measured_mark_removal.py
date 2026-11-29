@@ -3,9 +3,10 @@ from unittest.mock import patch
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage
 
 import measuredMarkRemoval as removal
-from unmixOverlayText import refine_overlay_residue, unmix_overlay_text
+from unmixOverlayText import _uot_fit_overlay_at_boundary, refine_overlay_residue, unmix_overlay_text
 
 
 class MeasuredMarkRemovalTest(unittest.TestCase):
@@ -66,6 +67,38 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertAlmostEqual(result["measurements"]["overlayAlpha"], 145 / 255, delta=0.04)
         diff = result["pixels"][support, :3].astype(float) - self.source[support, :3]
         self.assertLess(np.abs(diff).mean(), 10)
+
+    def test_thin_ink_over_a_multitone_panel_recovers_the_source(self):
+        self.source[..., :3] = (191, 195, 197)
+        self.source[:, 83:130, :3] = (134, 135, 139)
+        self.source[:, 130:163, :3] = (192, 83, 64)
+        self.source[97:109, :, :3] //= 2
+        ink = np.zeros_like(self.mask)
+        ink[86:93, 51:171] = True
+        marked = self.source.copy()
+        marked[ink, :3] = np.rint(0.41 * self.source[ink, :3] + 0.59 * np.array([25, 64, 223]))
+        self.mask = ndimage.binary_dilation(ink, iterations=6)
+        fit = _uot_fit_overlay_at_boundary(marked[..., :3].astype(np.float32), ink, ink, None)
+        self.assertIsNotNone(fit)
+        self.assertAlmostEqual(fit["alpha"], 0.59, delta=0.06)
+        self.assertLessEqual(fit["fitMae"], 3.5)
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["removalMethod"], 2)
+        self.assertAlmostEqual(result["measurements"]["overlayAlpha"], 0.59, delta=0.06)
+        self.assertLessEqual(result["measurements"]["overlayFitMae"], 3.5)
+        error = np.abs(result["pixels"][ink, :3].astype(float) - self.source[ink, :3])
+        self.assertLessEqual(error.mean(), 6)
+        np.testing.assert_array_equal(result["pixels"][~ink], marked[~ink])
+
+    def test_opaque_green_ink_cannot_establish_transmittance(self):
+        self.source[..., :3] = (191, 168, 110)
+        self.source[:, 104:132, :3] = (44, 46, 49)
+        marked = self.source.copy()
+        ink = np.zeros_like(self.mask)
+        ink[84:91, 52:170] = True
+        marked[ink, :3] = (41, 141, 75)
+        self.assertIsNone(_uot_fit_overlay_at_boundary(marked[..., :3].astype(np.float32), ink, ink, None))
+        self.assertNotEqual(self.run_edit(marked)["measurements"]["removalMethod"], 2)
 
     def test_shaded_grained_uniform_surface_preserves_gradient_and_grain(self):
         rng = np.random.default_rng(7)
