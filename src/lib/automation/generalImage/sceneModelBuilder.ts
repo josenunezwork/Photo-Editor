@@ -92,6 +92,10 @@ const MARK_HALO_CLEAN_TOLERANCE = 3;
 const MARK_HALO_GAP_BRIDGE = 3;
 const MARK_BACKDROP_EDGE_TOLERANCE = 18;
 const MARK_OUTER_EDGE_SWEEP = 16;
+const ALIAS_MARK_PROTECTED_KINDS: ReadonlySet<ScenePartKind> = new Set([
+  'logo', 'label', 'hardware', 'glass-pane', 'product-subpart', 'person',
+]);
+const PRINTED_PRODUCT_LABEL = /\b(?:printed\s+(?:product\s+)?(?:brand(?:ing)?|labels?|logos?)|product\s+(?:branding|labels?|logos?)|brand\s+print)\b/i;
 const CORNER_SPECK_MIN_DIFF = 4;
 const CORNER_SPECK_MAX_DIFF = 28;
 const CORNER_SPECK_MIN_PEAK = 10;
@@ -1624,6 +1628,8 @@ class SceneModelImpl implements SceneModel {
       if (raw.unreliable || raw.cleanupGuarded || raw.score < SCENE_MODEL_LIMITS.minSamScore) continue;
       const alpha = raw.width === this.workingSize.width && raw.height === this.workingSize.height
         ? raw.alpha : upsampleAlpha8Bilinear(raw.alpha, raw.width, raw.height, this.workingSize.width, this.workingSize.height);
+      // Protected parts cannot serve as alternate targets or as peers that confirm a target's attributes.
+      if (extra && this.isProtectedAliasMark(alpha, raw.label)) continue;
       add(`${id}:cand:${index}`, alpha, {
         kind: withinPart ? 'product-subpart' : 'custom', label: raw.label ?? noun,
         tier: 1, confidence: raw.score, scoreKind: raw.scoreKind, provenance: 'tier1-sam',
@@ -1668,7 +1674,6 @@ class SceneModelImpl implements SceneModel {
 
     const selected = decision.selected.map(candidate => distinct.find(part => part.name === candidate.id)!);
     if (extra) {
-      if (selected.some(part => this.overlapsProtectedPerson(part))) return null;
       if (!await this.extraMarkClearsPeople(selected, textMasks)) return null;
       signal.throwIfAborted();
     }
@@ -1695,13 +1700,12 @@ class SceneModelImpl implements SceneModel {
     return { status: 'resolved', parts: [resolved] };
   }
 
-  private overlapsProtectedPerson(part: ScenePart): boolean {
-    if (/\b(?:person|people|faces?)\b/i.test(part.label)) return true;
-    const alpha = part.mask.resolveWorkingMask();
-    return Array.from(this.parts.values()).some(person => {
-      if (person.kind !== 'person') return false;
-      const protection = person.mask.resolveWorkingMask();
-      return alpha.some((value, i) => value >= 128 && protection[i]! >= 128);
+  private isProtectedAliasMark(alpha: Uint8Array, label = ''): boolean {
+    if (PRINTED_PRODUCT_LABEL.test(label) || /\b(?:person|people|faces?)\b/i.test(label)) return true;
+    return Array.from(this.parts.values()).some(part => {
+      if (!ALIAS_MARK_PROTECTED_KINDS.has(part.kind)) return false;
+      const protection = part.mask.resolveWorkingMask();
+      return alpha.some((value, i) => value > 0 && protection[i]! > 0);
     });
   }
 

@@ -7,7 +7,7 @@ import type { LayerProgram, PartQuery, PixelRect, Raster, Rgb } from './layerPro
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel, createScenePartMaskHandle, pixelBoxToNormalizedBox } from './sceneModel';
 import { analyzePartSurface, buildScenePartBounds } from './sceneModelAnalysis';
-import type { SceneModel, SceneModelTools, ScenePartQuery, SceneRawSegmentMask } from './sceneModelTypes';
+import type { SceneModel, SceneModelTools, ScenePartKind, ScenePartQuery, SceneRawSegmentMask } from './sceneModelTypes';
 
 type Find = Extract<PartQuery, { kind: 'find' }>;
 const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -86,7 +86,12 @@ function writtenMask(before: Raster, after: Raster) {
   return { pixels, sha256: digest(alpha) };
 }
 
-async function observe(image: Image, query: Find | Extract<ScenePartQuery, { kind: 'overlay-text' }>, tools: SceneModelTools = {}) {
+async function observe(
+  image: Image,
+  query: Find | Extract<ScenePartQuery, { kind: 'overlay-text' }>,
+  tools: SceneModelTools = {},
+  options?: { readonly goal: string; readonly protectedPart?: { readonly kind: ScenePartKind; readonly box: PixelRect } },
+) {
   const { width, height, data } = image;
   const working = { width, height, data };
   const native = native2x(working);
@@ -103,10 +108,20 @@ async function observe(image: Image, query: Find | Extract<ScenePartQuery, { kin
       mask: createScenePartMaskHandle({ workingAlpha, working, native }),
     });
   }
+  if (options?.protectedPart) {
+    const { kind, box } = options.protectedPart;
+    const workingAlpha = image.mask(box);
+    scene.registerPart({
+      name: 'branding', kind, label: 'printed product label', tier: 0, coverage: box.width * box.height / (width * height),
+      bounds: buildScenePartBounds(box, working, native), surface: analyzePartSurface(working, workingAlpha, box),
+      confidence: 1, scoreKind: 'classical', provenance: 'tier0-classical',
+      mask: createScenePartMaskHandle({ workingAlpha, working, native }),
+    });
+  }
   const part = query.kind === 'overlay-text' ? 'text:overlay' : 'target';
   const status = query.kind === 'overlay-text'
     ? (await scene.ensurePart(query)).length ? 'resolved' : 'missing'
-    : (await scene.groundPartQuery(part, query)).status;
+    : (await scene.groundPartQuery(part, query, undefined, options && { goal: options.goal })).status;
   const say = query.kind === 'overlay-text' ? query.texts[0]! : `Remove the ${query.noun}.`;
   const program: LayerProgram = {
     programId: 'review-geometry', sourceSha256: 'a'.repeat(64), steerEpoch: 0, attempts: [], queries: [], reframe: null, post: [],
@@ -146,6 +161,33 @@ it.each(['find', 'ensure'] as const)('preserves printed black branding on an uns
   const mask = hit(image, image.paint(gray(15), rect(110, 122, 30, 14)), 0.62);
   const query = route === 'find' ? find('watermark') : { kind: 'overlay-text', texts: ['Remove the watermark.'] } as const;
   expect(await observe(image, query, texts({ words: mask }))).toMatchSnapshot();
+});
+
+it.each([
+  ['logo and detector label', 'logo', true],
+  ['detector label alone', null, true],
+  ['logo', 'logo', false],
+  ['label', 'label', false],
+  ['hardware', 'hardware', false],
+  ['glass pane', 'glass-pane', false],
+  ['product subpart', 'product-subpart', false],
+  ['person', 'person', false],
+] as const)('keeps permanent print out of an alias fallback with %s evidence', async (_case, kind, label) => {
+  const image = fixture(300, 155);
+  const top = rect(90, 48, 60, 14);
+  const asText = (box: PixelRect, score: number): SceneRawSegmentMask => ({
+    ...hit(image, image.paint(gray(20), box), score),
+    ...(label ? { label: 'printed product label' } : {}),
+  });
+  const printed = [asText(top, 0.91), asText(rect(90, 220, 60, 14), 0.89)];
+  const tools: SceneModelTools = { segmentText: async noun => noun === 'words' || noun === 'letters' ? printed : [] };
+  const result = await observe(image, find('top watermark', { count: 'one' }), tools, {
+    goal: 'Remove the top watermark.',
+    ...(kind ? { protectedPart: { kind, box: top } } : {}),
+  });
+  expect(result.status).toBe('missing');
+  expect(result.preview.pixels).toBe(0);
+  expect(result.keep.pixels).toBe(0);
 });
 
 it.each([
