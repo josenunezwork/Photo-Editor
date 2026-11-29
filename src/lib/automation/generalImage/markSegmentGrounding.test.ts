@@ -31,6 +31,10 @@ function scene(tools: SceneModelTools = {}, ink: readonly number[] = [225, 12, 1
   })!;
 }
 
+function findMark(model: ReturnType<typeof scene>, noun: string, count: 'one' | 'all' = 'one') {
+  return model.groundPartQuery('stamp', { kind: 'find', noun, count }, undefined, { goal: `Remove the ${noun}.` });
+}
+
 describe('mark segmentation grounding', () => {
   it.each([{}, { segmentText: async () => [] }])('leaves an unscoped printed logo alone after a detector miss (%j)', async tools => {
     const result = await scene(tools).groundPartQuery('logo', { kind: 'find', noun: 'watermark', count: 'all' });
@@ -51,7 +55,7 @@ describe('mark segmentation grounding', () => {
   it('grounds an alternate prompt only after measuring the requested position against a peer', async () => {
     const model = scene({ segmentText: async prompt => prompt === 'words'
       ? [detection(lower, 0.97), detection(target, 0.8)] : [] });
-    const result = await model.groundPartQuery('stamp', { kind: 'find', noun: 'top watermark', count: 'one' });
+    const result = await findMark(model, 'top watermark');
     expect(result.status).toBe('resolved');
     expect(model.getPart('stamp')?.mask.resolveWorkingMask()).toEqual(target);
     expect(model.getPart('stamp')?.confidence).toBe(0.8);
@@ -65,8 +69,7 @@ describe('mark segmentation grounding', () => {
   ])('leaves the ordinary scene unchanged with %s', async (_label, masks) => {
     const model = scene({ segmentText: async prompt => prompt === 'words' ? masks : [] });
     const before = model.toCompactDescription();
-    expect((await model.groundPartQuery('stamp', { kind: 'find', noun: 'top watermark', count: 'one' })).status)
-      .toBe('missing');
+    expect((await findMark(model, 'top watermark')).status).toBe('missing');
     expect(model.toCompactDescription()).toEqual(before);
   });
 
@@ -74,7 +77,7 @@ describe('mark segmentation grounding', () => {
     for (const score of [0.79, 0.8]) {
       const model = scene({ segmentText: async prompt => prompt === 'words'
         ? [detection(lower, 0.97), detection(target, score)] : [] });
-      const result = await model.groundPartQuery('stamp', { kind: 'find', noun: 'two watermarks', count: 'all' });
+      const result = await findMark(model, 'two watermarks', 'all');
       expect(result.status).toBe(score < 0.8 ? 'missing' : 'resolved');
       if (result.status === 'resolved') {
         expect(model.getPart('stamp')?.mask.resolveWorkingMask()).toEqual(target.map((value, i) => value || lower[i]!));
@@ -88,8 +91,7 @@ describe('mark segmentation grounding', () => {
     ['is inconclusive about', [155, 155, 155, 255], 'missing'],
   ] as const)('requires a mask whose measured colour %s the requested ink', async (_evidence, ink, status) => {
     const model = scene({ segmentText: async prompt => prompt === 'words' ? [detection(target, 0.93)] : [] }, ink);
-    expect((await model.groundPartQuery('stamp', { kind: 'find', noun: 'white watermark', count: 'one' })).status)
-      .toBe(status);
+    expect((await findMark(model, 'white watermark')).status).toBe(status);
   });
 
   it('keeps an alternate mark off a protected face', async () => {
@@ -98,20 +100,37 @@ describe('mark segmentation grounding', () => {
       return prompt === 'words' ? [detection(lower, 0.97), detection(target, 0.93)] : [];
     } });
     expect((await model.groundPartQuery('people', { kind: 'auto-people' })).status).toBe('resolved');
-    expect((await model.groundPartQuery('stamp', { kind: 'find', noun: 'top watermark', count: 'one' })).status)
-      .toBe('missing');
+    expect((await findMark(model, 'top watermark')).status).toBe('missing');
+  });
+
+  it.each([null, [detection(target, 0.75)]] as const)('declines when protection has not established a clear target', async face => {
+    const model = scene({ segmentText: async prompt => {
+      if (prompt === 'face') return face;
+      return prompt === 'words' ? [detection(lower, 0.97), detection(target, 0.93)] : [];
+    } });
+    const before = model.toCompactDescription();
+    expect((await findMark(model, 'top watermark')).status).toBe('missing');
+    expect(model.toCompactDescription()).toEqual(before);
   });
 
   it.each([
     'red diagonal watermark', 'red promotional watermark', 'red promo', 'red corner sticker', 'red round badge',
     'red seal', 'red red watermark', 'top left watermark', 'dark watermark',
   ])('defers %s to the ordinary path when every modifier cannot be confirmed', noun => {
-    expect(parseExtraMarkAttributes({ noun })).toBeNull();
+    expect(parseExtraMarkAttributes({ noun, goal: `Remove the ${noun}.` })).toBeNull();
   });
 
   it('declines alternate prompts when the goal adds an unconfirmed modifier', () => {
     expect(parseExtraMarkAttributes({ noun: 'top watermark', goal: 'Remove the top red watermark.' })).toBeNull();
     expect(parseExtraMarkAttributes({ noun: 'watermark', goal: 'Remove the top watermark.' })).toMatchObject({ vertical: -1 });
+  });
+
+  it.each([undefined, 'Remove the watermark.'])('declines model-authored modifiers without a matching user goal (%s)', async goal => {
+    const segmentText = vi.fn(async prompt => prompt === 'words' ? [detection(lower, 0.97), detection(target, 0.93)] : []);
+    const model = scene({ segmentText });
+    expect((await model.groundPartQuery('stamp', { kind: 'find', noun: 'top watermark', count: 'one' }, undefined,
+      { intent: 'Remove the top watermark.', goal })).status).toBe('missing');
+    expect(segmentText.mock.calls).toEqual([['top watermark', expect.any(AbortSignal)]]);
   });
 
   it('keeps sub-threshold people and products out of the delivery-gate parts', async () => {

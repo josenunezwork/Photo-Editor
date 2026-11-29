@@ -78,4 +78,14 @@ describe('mark and person protection', () => {
     expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toEqual(face.alpha);
   });
 
+  it('requires its own completed protection check after an empty scene description search', async () => {
+    const image = fixture();
+    let working = true;
+    const scene = image.scene({ segmentText: async () => working ? [] : null });
+    await scene.ensurePart({ kind: 'people-and-products' });
+    working = false;
+    const protection = await scene.groundPartQuery('people', { kind: 'auto-people' });
+    expect(protection.status).toBe('missing');
+    expect(scene.toPartAtlas().getMask({ part: 'people' }, 'working')).toBeNull();
+  });
 });
