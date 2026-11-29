@@ -77,6 +77,7 @@ import {
   writePngRgba,
   type RgbaImage,
 } from './imageIo';
+import { isRemovalSource, RemovalMaskReceipts } from './removalMaskReceipts';
 import { dispatchCataloguePhotos, runEvalCatalogueSet } from './catalogue';
 import { summarizeBoundedVerifierScore } from './boundedVerifierScore';
 import { assertDevPath } from './calibrationData';
@@ -525,6 +526,7 @@ export interface CliOptions {
   readonly budgetMicros: number;
   readonly settledStopMicros: number | null;
   readonly recordRoundDrafts: boolean;
+  readonly recordRemovalMasks: boolean;
   readonly budgetLedgerPath: string | null;
   readonly budgetScope: string | null;
   readonly imageCostMicros: number;
@@ -553,7 +555,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
   const outRoot = val('--out');
   if (!outRoot) {
     throw new Error(
-      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score [--dev-only] | --screen | --qualify-heldout | --set canary] [--shared-baseline [--register-main a|b] | --baseline <score.json> [--baseline-noise <score.json>]] [--single-main] [--scope-families fam1,fam2 | --scope-from-diff] [--baseline-docker-image-id <sha256:id>] [--comparison-main <sha>] [--extended-cohorts --removal-dev <directory>] [--evaluate-local-skills] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--bounded-verifier] [--docker-image <tag-or-id>] [--require-ready-workers]',
+      'Missing --out <dir>. Usage: VITE_AGENTIC_BUILD=true npx vite-node scripts/engine-eval/run.ts -- --out <dir> [--split dev|heldout|all] [--score [--dev-only] | --screen | --qualify-heldout | --set canary] [--shared-baseline [--register-main a|b] | --baseline <score.json> [--baseline-noise <score.json>]] [--single-main] [--scope-families fam1,fam2 | --scope-from-diff] [--baseline-docker-image-id <sha256:id>] [--comparison-main <sha>] [--extended-cohorts --removal-dev <directory>] [--evaluate-local-skills] [--removal-dev <directory> --register-removal-main | --removal-baseline <score.json> --removal-baseline-noise <score.json>] [--register-framing-main | --framing-baseline <score.json> --framing-baseline-noise <score.json>] [--heldout-gemini-replay <private directory>] [--tasks <tasks.json> | --set hard|everyday|ladder|followup|all] [--near-miss-root <prior report directory>] [--only id1,id2] [--run-tag r2 | --run-tags r1,r2,r3 | --repeats 3] [--repeat-only id1,id2] [--repeat-tag r2] [--concurrency 1 | --in-flight 20] [--compute-slots 12] [--dry-run] [--force] [--skip-judge] [--judge-provider gemini|codex-cli] [--agy-judge [--judge-cache <directory>]] [--attach <pairUri>] [--port 48742] [--budget-micros 8000000] [--settled-stop-micros <micros>] [--record-round-drafts] [--record-removal-masks] [--budget-ledger <path>] [--budget-scope <id>] [--image-cost-micros 1500000] [--image-provider gemini|openai] [--task-timeout-sec 300] [--planner-turn-timeout-sec 300] [--planner-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--planner-model <model>] [--planner-executable <abs-path>] [--critic-provider openai|gemini|claude-cli|codex-cli|agy-cli] [--critic-model <model>] [--critic-executable <abs-path>] [--model-service-tier default|fast] [--operation-plan-effort low|medium] [--legacy-planner --only id1,id2] [--bounded-verifier] [--docker-image <tag-or-id>] [--require-ready-workers]',
     );
   }
   const resolvedOutRoot = resolve(outRoot);
@@ -932,6 +934,7 @@ export function parseCliArgs(args: readonly string[]): CliOptions {
     budgetMicros,
     settledStopMicros,
     recordRoundDrafts,
+    recordRemovalMasks: args.includes('--record-removal-masks'),
     budgetLedgerPath,
     budgetScope,
     imageCostMicros,
@@ -1517,6 +1520,7 @@ interface EvalPhotoRunInput {
   readonly baseWorker: GeneralImageWorkerPort;
   readonly status: GeneralImageWorkerStatus;
   readonly recordRoundDrafts?: boolean;
+  readonly recordRemovalMasks?: boolean;
   readonly deliveryGateReady: boolean;
   readonly boundedVerifier?: boolean;
   readonly upFrontGlassStop?: boolean;
@@ -1678,6 +1682,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   const runDir = join(outRoot, 'runs', runKey);
   const masksDir = join(runDir, 'masks');
   const candidatesDir = join(runDir, 'candidates');
+  const removalMasks = input.recordRemovalMasks ? new RemovalMaskReceipts() : null;
   await mkdir(masksDir, { recursive: true });
   await mkdir(candidatesDir, { recursive: true });
 
@@ -1815,6 +1820,12 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     get(target, prop, receiver) {
       if (prop === 'status') return async () => status;
       if (prop === 'cancel' && retireTask) return retireTask;
+      if (prop === 'runLayerSource' && removalMasks && typeof target.runLayerSource === 'function') {
+        const execute = target.runLayerSource.bind(target);
+        const observe: NonNullable<GeneralImageWorkerPort['runLayerSource']> = (request, signal) =>
+          isRemovalSource(request) ? removalMasks.observe(request, () => execute(request, signal)) : execute(request, signal);
+        return observe;
+      }
       if (prop === 'propose') {
         const proposeOnce = async (...callArgs: Parameters<GeneralImageWorkerPort['propose']>) => {
           const [request] = callArgs;
@@ -2403,7 +2414,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
           if (!verified || publication.form !== 'replacement' || publication.pixels !== candidate.pixels) {
             return { status: 'invalid', reason: 'The native LayerProgram operation could not be verified.' };
           }
-          keptLayerProgramImage = await renderNativeCandidate(candidate, keep);
+          keptLayerProgramImage = await renderNativeCandidate(candidate, keep, removalMasks);
           if (!keptLayerProgramImage) return { status: 'invalid', reason: 'The native LayerProgram could not be rendered.' };
         }
         return {
@@ -2433,6 +2444,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   async function renderNativeCandidate(
     candidate: GeneralImageCandidate,
     frame = framed.get(candidate.pixels),
+    maskReceipts: RemovalMaskReceipts | null = null,
   ): Promise<RgbaImage | null> {
     const decoded = decodeGeneralImagePixels(candidate.pixels);
     if (!decoded) return null;
@@ -2442,7 +2454,8 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
       const { width, height } = frame.requestedSize ?? nativeSource;
       if (frame.operationRaster) {
         const { renderRetainedOperationPreviewTone, renderRetainedOperationRaster } = await import('@/lib/automation/generalImage/operationPlanRunner');
-        let result = renderRetainedOperationPreviewTone(renderRetainedOperationRaster(nativeSource, frame.operationRaster), frame.operationRaster.tone);
+        const operation = maskReceipts?.observePublication(nativeSource, frame.operationRaster) ?? frame.operationRaster;
+        let result = renderRetainedOperationPreviewTone(renderRetainedOperationRaster(nativeSource, operation), operation.tone);
         const maskedTone = frame.operationRaster.maskedTone;
         if (maskedTone) {
           const { renderLocalMaskedTone } = await import('@/lib/automation/generalImage/operationDeviceSkill');
@@ -2654,6 +2667,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
   }
 
   const totalMs = relMs();
+  if (removalMasks) await removalMasks.save(join(masksDir, 'removal'));
 
   // Save all candidates and reconstruct full-size result if whole-photo scaling applied.
   const recordedCandidates: RecordedCandidate[] = [];
@@ -4430,6 +4444,7 @@ async function executeEval(
               ? (({ operationPlan: _plan, markRemoval: _removal, ...status }) => status)(worker.status)
               : worker.status,
             recordRoundDrafts: options.recordRoundDrafts,
+            recordRemovalMasks: options.recordRemovalMasks,
             deliveryGateReady: worker.deliveryGateReady,
             boundedVerifier: options.boundedVerifier,
             upFrontGlassStop: options.upFrontGlassStop,
