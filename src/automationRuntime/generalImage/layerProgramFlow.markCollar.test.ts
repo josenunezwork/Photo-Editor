@@ -312,6 +312,7 @@ describe('local removal write bounds', () => {
       onDraftArrived: ({ execution }) => { previews.push(execution.raster); },
       review: async () => !control.expectedRepair || reviews++ > 0 ? { state: 'clean', doubts: [] } : { state: 'look', doubts: [doubt] },
     });
+    if (control.constraint === 'picked logo') expect(result.status).toBe('completed');
     if (!('execution' in result) || !result.execution) throw new Error('Expected a keepable removal draft.');
     expect(previews.length).toBeGreaterThan(0);
     const kept = renderLayerProgramPublication(native, buildLayerProgramOperationRaster(result.execution).programSteps ?? []).after;

@@ -873,6 +873,21 @@ it('keeps a subpixel parent exclusion through preview and native reframing', () 
   }
 });
 
+it('retains the named allowed area when a touch-up parent intersects it with a picked mark', () => {
+  const size = { width: 4, height: 2 };
+  const roi = { x: 0, y: 0, ...size };
+  const fence = Uint8Array.of(255, 255, 0, 0, 255, 255, 0, 0);
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(size, { 'allowed-area': { x: 0, y: 0, width: 2, height: 2 } }),
+    getMask(ref) { return 'pick' in ref ? new Uint8Array(8).fill(255) : fence; },
+    isReliable: () => true,
+  };
+  const where = { intersect: [{ pick: 1 }, { part: 'allowed-area' }] } as const;
+  const scope = groundedMarkWriteScope(where, undefined, atlas, false);
+  expect(scope?.('working', roi)).toEqual(fence);
+  expect(scope?.('native-roi', roi)).toEqual(fence);
+});
+
 describe('native detail on a grounded removal footprint', () => {
   const width = 1000, height = 800;
   const workWidth = 250, workHeight = 200;
