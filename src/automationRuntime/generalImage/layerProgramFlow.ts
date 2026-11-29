@@ -65,11 +65,15 @@ import {
   collectMatteRefs,
   DEFAULT_MATTE_BAND_PX,
   extractMatteCrop,
+  projectWriteScope,
   protectMatteEdgeBand,
+  resolveGroundedMark,
   silhouetteProtection,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
 import { admitsSoftWithin, layerWriteScope } from '@/lib/automation/generalImage/matteWriteScope';
+import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
+import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
 import {
   classifyCompetitionKind,
@@ -420,7 +424,7 @@ function resolveVerificationMattes(
   const entries: ProgramMeasuredLayerInput[] = [];
   for (const layer of layers) {
     // Evaluate fresh from the immutable atlas and clone alpha so verification is independent of runner clamp buffers.
-    const rawMatte: ResolvedMatte = resolveVerificationMatte(layer.where, layer.protect, atlas, 'working');
+    const rawMatte = resolveLayerMatte(layer, resolveVerificationMatte, atlas, 'working');
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
     const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped) : clamped;
     const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
@@ -1256,7 +1260,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       // ── Per-layer on-device competition (2–4 candidates -> $0 score -> 1 contact-sheet rank -> winner) ──
       // Runs for calibrated-enabled on-device patch layers (or layers with plan-proposed variants) in both `pre` and `post`.
       const isCompeteEligibleLayer = (layer: import('@/lib/automation/generalImage/layerProgramTypes').Layer): boolean => {
-        if (replayingRecipe || evaluatingRepair || bestExecution !== null || layer.kind !== 'patch' || layer.over || competedLayerIds.has(layer.id)) return false;
+        if (replayingRecipe || evaluatingRepair || bestExecution !== null || layer.kind !== 'patch' || layer.over
+          || hasMeasuredMarkCollar(layer) || competedLayerIds.has(layer.id)) return false;
         const kind = classifyCompetitionKind(layer.source);
         if (!kind) return false;
         const planVariants = input.competitionConfig?.planCandidatesByLayerId?.[layer.id];
@@ -2062,6 +2067,45 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       && input.hasImageServiceCapacity?.() !== false;
     const named = namedRepairFor(repairDoubt);
     const namedRepair = named?.reply;
+    const collars = new Map<string, MarkCollar>();
+    const measureCollarForTarget = (layerId: string) => {
+      const layer = program!.pre.find(layer => layer.id === layerId) ?? program!.post.find(layer => layer.id === layerId);
+      if (layer?.kind !== 'patch' || !('inpaint' in layer.source
+        || 'op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op))) return false;
+      const intent = program!.intent.find(entry => entry.layerId === layerId)?.say ?? goal;
+      if (!('op' in layer.source) && !isRemovalRequest(intent)) return false;
+      if (hasMeasuredMarkCollar(layer)) return 'none';
+      const patch = (execution ?? bestExecution)?.retainedPatches.find(item => item.layerId === layerId);
+      if (!patch?.workingSource || !patch.markWrites || program!.reframe && patch.section === 'post') return false;
+      const { roi, sourceSize, workingSource: source, markWrites: changed } = patch;
+      const core = resolveGroundedMark(layer.where, atlas, 'working', roi);
+      if (!core?.some(Boolean)) return false;
+      if (repairDoubt!.primitive === 'composition' || repairDoubt!.about === 'intent') return 'none';
+
+      const original = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
+      const scope = layerWriteScope(program!, layer, original, atlas, input.writePermissionMask ?? userPermissionMask);
+      const admitted = scope?.('working', roi, sourceSize) ?? new Uint8Array(changed.length).fill(255);
+      if (userPermissionMask) {
+        const user = projectWriteScope(userPermissionMask.alpha, userPermissionMask.size, sourceSize, roi);
+        for (let i = 0; i < admitted.length; i++) admitted[i] = Math.min(admitted[i]!, user[i]!);
+      }
+      const protection = layer.protect;
+      const syntheticRing = protection && 'ring' in protection && protection.px === 2
+        && JSON.stringify(protection.ring) === JSON.stringify(layer.where)
+        && program!.attempts.some(attempt => attempt.layerId === layerId
+          && attempt.rung === 'host:adjust-matte:protect-ring' && attempt.outcome === 'applied');
+      const protect = syntheticRing ? undefined : protection;
+      if (protect) {
+        const matte = baseResolveMatte(protect, undefined, atlas, 'working');
+        if (!matte.reliable) return 'none';
+        const protectedPixels = extractMatteCrop(matte, sourceSize, roi).alpha;
+        for (let i = 0; i < admitted.length; i++) if (protectedPixels[i]) admitted[i] = 0;
+      }
+      const collar = measureMarkCollar({ source: { ...source, roi }, size: sourceSize, changed }, core, admitted, protect);
+      if (!collar) return 'none';
+      collars.set(layerId, collar);
+      return 'measured';
+    };
     const proposedStep = namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,
           doubt: repairDoubt, rung: 'model:repair-layer' }
@@ -2074,6 +2118,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           failedSourcesByLayer: findings.failedSources,
           activeDoubtsForLayer: verdict.doubts.filter(doubt => doubt.layerId === repairDoubt!.layerId),
           triedForFinding: findings.tried(repairDoubt),
+          markCollar: measureCollarForTarget,
         });
     const step = !namedRepair && proposedStep.kind !== 'cannot-meet' && findings.tried(repairDoubt).has(proposedStep.rung)
       ? { kind: 'cannot-meet' as const, layerId: proposedStep.layerId, reason: 'The proposed repair has already been tried for this finding.' }
@@ -2139,7 +2184,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       }
       const attemptId = nextAttemptId();
       const repaired = applyHostRepairStep(program, step, repairDoubt, attemptId);
-      if (repaired === program || !parseLayerProgram(repaired)) {
+      const collar = step.rung === MARK_COLLAR_RUNG ? collars.get(step.layerId) : undefined;
+      if (repaired === program || !parseLayerProgram(repaired) || (step.rung === MARK_COLLAR_RUNG && !collar)) {
         const reason = repaired === program ? 'The local repair could not be built.' : describeLayerProgramRejection(repaired);
         program = recordLayerProgramAttempt(program, {
           attemptId, layerId: step.layerId, rung: step.rung, sourceKind: 'host:repair', outcome: 'refused', reason, costMicros: 0,
@@ -2149,6 +2195,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (retained) return retained;
         pendingForcedDoubt = repairDoubt;
         continue;
+      }
+      if (collar) {
+        const layer = repaired.pre.find(layer => layer.id === step.layerId) ?? repaired.post.find(layer => layer.id === step.layerId);
+        if (layer) registerMarkCollar(layer, collar);
       }
       program = repaired;
       evaluatingRepair = bestExecution !== null;

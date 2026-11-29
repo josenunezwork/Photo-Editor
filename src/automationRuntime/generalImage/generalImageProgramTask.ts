@@ -4,6 +4,7 @@ import {
   type PartQueryResolver,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
 import { issueLayerProgramFrameKeep, layerProgramKeepRegion } from '@/lib/automation/generalImage/layerProgramKeep';
+import { hasMeasuredMarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import {
   createLayerRenderCache,
   executeLayerProgram,
@@ -1400,7 +1401,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.paidImageCandidateIds.add(candidate.id);
       } else {
         ports.candidatePrograms.set(candidate.id, JSON.stringify(prog));
-        if (!replayedProgram && programMemory && !ports.userDirections().length && measuredChecksPassed
+        if (!replayedProgram && programMemory && ![...prog.pre, ...prog.post].some(hasMeasuredMarkCollar)
+          && !ports.userDirections().length && measuredChecksPassed
           && (captured.sharePreviews || captured.programMemoryProjectId && replayChecks) && !hasAreaScope && !reference
           && !ports.view().imageReceipts?.length) {
           ports.memoryDrafts.set(pixels, {

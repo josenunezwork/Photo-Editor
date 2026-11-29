@@ -14,6 +14,7 @@ import { copyLayerEdgeReplay } from './matteEdge';
 import { extractMatteCrop, matteWriteScope, resolveGroundedMark } from './matteExpr';
 import { admitsSoftWithin, constrainMatteWrites, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
+import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
@@ -86,10 +87,12 @@ export interface RetainedProgramPatchLayer {
   readonly patch: Raster;
   readonly workingSource: Raster | null;
   readonly alpha: Uint8Array;
+  readonly markWrites?: Uint8Array;
+  readonly preserveAlpha?: true;
   readonly band: Uint8Array;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
-  readonly nativeWriteLimit?: (roi: PixelRect, size: Size) => Uint8Array;
+  readonly nativeWriteLimit?: (roi: PixelRect, raster: Raster) => Uint8Array;
   readonly excludeDetailMask?: Uint8Array;
   readonly nativeProtection?: (roi: PixelRect, size: Size) => Uint8Array | null;
 }
@@ -102,7 +105,7 @@ export interface RetainedProgramAdjustmentLayer {
   readonly roi: PixelRect;
   readonly mask: Uint8Array;
   readonly maskSize: Size;
-  readonly nativeWriteLimit?: RetainedProgramPatchLayer['nativeWriteLimit'];
+  readonly nativeWriteLimit?: (roi: PixelRect, size: Size) => Uint8Array;
 }
 
 export interface LayerProgramExecutionResult {
@@ -792,6 +795,22 @@ function countChangedPixels(before: Raster, after: Raster, roi: PixelRect): numb
   return changed;
 }
 
+function markWriteFootprint(before: RgbCrop, after: Raster): Uint8Array {
+  const { roi, width, height, data } = before;
+  const changed = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const src = i * 4;
+      const dst = ((roi.y + y) * after.width + roi.x + x) * 4;
+      if (data[src] !== after.data[dst] || data[src + 1] !== after.data[dst + 1] || data[src + 2] !== after.data[dst + 2]) {
+        changed[i] = 255;
+      }
+    }
+  }
+  return changed;
+}
+
 /**
  * Executes a `LayerProgram` (`pre` -> optional `reframe` -> `post`) with `(parentDigest, layerHash)` caching,
  * strict device-owned matte clamping, user-mask preservation, detail transfer, and `steerEpoch` fencing.
@@ -853,7 +872,12 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));
       const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
-      let matte = resolveMatte(layer.where, generative ? undefined : layer.protect, sectionAtlas, matteGrid);
+      const measuredCollar = hasMeasuredMarkCollar(layer);
+      const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
+        && ('inpaint' in layer.source || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op)));
+      let matte = generative
+        ? resolveMatte(layer.where, undefined, sectionAtlas, matteGrid)
+        : resolveLayerMatte(layer, resolveMatte, sectionAtlas, matteGrid);
       if (generative) {
         const requireProtection = !extension && (composite || input.requireGenerativeProtection === true);
         const protectedMatte = protection
@@ -878,7 +902,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const layerName = intentEntry?.say ?? layer.id;
       const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
-      const writeLimit = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
+      const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
+      const writeLimit = measuredCollar && scoped
+        ? limitMarkCollar(layer, scoped, permittedMatte.roi, current, sectionAtlas, resolveMatte, matteGrid) : scoped;
       const effectiveMatte = (generative || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
@@ -887,10 +913,16 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
         const nativeAtlas = reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output);
         const nativePermission = reframeLayerProgramPermission(sourcePermission, nativeFrame, output, true);
-        const nativeMatte = { writeScope: matteWriteScope(layer.where, nativeAtlas) };
+        const nativeMatte = measuredCollar
+          ? resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi')
+          : { writeScope: matteWriteScope(layer.where, nativeAtlas) };
         return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission)?.('native-roi', roi, output, softEdges)
           ?? new Uint8Array(roi.width * roi.height);
       });
+      const patchWriteLimit = measuredCollar && nativeWriteLimit
+        ? (roi: PixelRect, raster: Raster) => limitMarkCollar(
+          layer, nativeWriteLimit(roi, raster), roi, raster, sectionAtlas, resolveMatte, 'native-roi',
+        ) : nativeWriteLimit;
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
       const layerHash = computeLayerHash(layer, matteDigest, target);
@@ -923,7 +955,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             alpha: (cached.patchAlpha ?? effectiveMatte.alpha).slice(),
             nativeReplay: cached.nativeReplay,
             ...(nativeProtection ? { nativeProtection } : {}),
-            ...(nativeWriteLimit ? { nativeWriteLimit } : {}),
+            ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
+            ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+            ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
             ...(excludeDetailMask ? { excludeDetailMask } : {}),
             band: effectiveMatte.band.slice(),
             detail: layer.detail,
@@ -978,7 +1012,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         if (isStale()) return false;
 
-        next = writeLimit ? constrainMatteWrites(current, composited.raster, effectiveMatte.roi, writeLimit) : composited.raster;
+        next = writeLimit
+          ? constrainMatteWrites(current, composited.raster, effectiveMatte.roi, writeLimit, measuredCollar)
+          : composited.raster;
         changedPixels = writeLimit ? countChangedPixels(current, next, effectiveMatte.roi) : composited.changedPixels;
         const produced = composited.patch;
         retainedPatch = { width: produced.width, height: produced.height, data: produced.data.slice() };
@@ -994,7 +1030,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           alpha: retainedAlpha,
           nativeReplay,
           ...(nativeProtection ? { nativeProtection } : {}),
-          ...(nativeWriteLimit ? { nativeWriteLimit } : {}),
+          ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
+          ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+          ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
           ...(excludeDetailMask ? { excludeDetailMask } : {}),
           band: effectiveMatte.band.slice(),
           detail: layer.detail,
