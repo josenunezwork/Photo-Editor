@@ -263,6 +263,25 @@ class UnmixOverlayTextTests(unittest.TestCase):
         self.assertEqual(res_light["measurements"]["hasDropShadow"], 1)
         self.assertEqual(res_light["measurements"]["unmixFirstAllowed"], 0)
 
+    def test_a_crossing_panel_seam_is_not_a_displaced_glyph(self):
+        unmix = load_helper()
+        y, x = np.indices((140, 210))
+        stroke = ((y >= 64) & (y < 73) & (x >= 35) & (x < 155)) | (
+            (x >= 120) & (x < 131) & (y >= 39) & (y < 100)
+        )
+        clean = np.full((140, 210, 4), 255, dtype=np.uint8)
+        clean[:, :88, :3] = 176
+        clean[:, 88:, :3] = 224
+        clean[74:82, :, :3] -= 60
+        source = clean.copy()
+        source[stroke, :3] = np.rint(0.39 * clean[stroke, :3] + 0.61 * np.array([26, 65, 222]))
+        permission = ndimage.binary_dilation(stroke, iterations=7)
+        result = unmix(source, permission, overlay_color="blue", report_opacity_evidence=True)
+        self.assertEqual(result["measurements"]["hasDropShadow"], 0)
+        self.assertEqual(result["measurements"]["unmixFirstAllowed"], 1)
+        np.testing.assert_array_equal(result["pixels"][~permission], source[~permission])
+        np.testing.assert_array_equal(result["pixels"][..., 3], source[..., 3])
+
     def test_respects_edit_mask_and_preserves_alpha(self):
         unmix = load_helper()
         _, composited, stroke = make_scene_with_translucent_red()
