@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { Doubt } from './layerProgramTypes';
 
 /** User-facing plain-language copy for the LayerProgram flow and Ask intent/doubt panel. */
 export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
@@ -37,7 +38,11 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   renderingStatus: 'Rendering the draft…',
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',
-  repairDraftRetained: 'The repair didn’t finish. The previous draft is ready to keep.',
+  partialDraftDetail: 'Some of the original detail may look different in this draft.',
+  partialDraftResidue: 'You may still see a faint outline or an uneven patch where I made the edit.',
+  partialDraftUnconfirmedArea: 'I couldn’t confirm where to make part of the edit.',
+  partialDraftUnfinished: 'I couldn’t complete every part of the edit.',
+  partialDraftRetained: 'This is the best draft I could make.',
   deadlineDraftRetained: 'The task time limit was reached. The selected draft is ready to keep.',
   stoppedDraftRetained: 'The task stopped. The previous draft is ready to keep.',
   cannotMeetSummary: (reason: string) => `Couldn’t complete part of the request: ${reason}`,
@@ -49,3 +54,21 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   steerHeading: 'Fine-tune',
   steerClearDoubtFocus: 'Hide area highlight',
 });
+
+export function layerProgramPartialDraftNote(
+  doubts: readonly Doubt[],
+  stop?: 'cannot-meet' | 'unconfirmed-area',
+): string {
+  const copy = GENERAL_IMAGE_LAYER_PROGRAM_COPY;
+  const detail = doubts.some(doubt => doubt.primitive === 'protected-detail');
+  const residue = doubts.some(doubt =>
+    doubt.primitive === 'surface' || doubt.primitive === 'seam' || doubt.primitive === 'edit-effect',
+  );
+  const findings = [
+    stop === 'unconfirmed-area' ? copy.partialDraftUnconfirmedArea : null,
+    detail ? copy.partialDraftDetail : null,
+    residue ? copy.partialDraftResidue : null,
+  ].filter(Boolean);
+  if (findings.length) return findings.join(' ');
+  return stop === 'cannot-meet' || doubts.length ? copy.partialDraftUnfinished : copy.partialDraftRetained;
+}

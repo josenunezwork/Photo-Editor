@@ -169,16 +169,26 @@ describe('GeneralImageTaskPanel', () => {
     expect(task.answer).toHaveBeenCalledWith(view.goal);
   });
 
-  it('shows the repair stop note beside a retained draft instead of showing a check in progress', async () => {
-    const retained = { ...candidate, layerProgram: true as const };
-    await pairTask(controller({
+  it.each([
+    ['repair-failed', LAYER_PROGRAM_COPY.partialDraftDetail],
+    ['cannot-meet', LAYER_PROGRAM_COPY.partialDraftResidue],
+  ] as const)('shows the %s note once and leaves Keep enabled for the partial draft', async (stopReason, note) => {
+    const retained = { ...candidate, layerProgram: true as const, review: 'revise' as const, reviewSummary: 'Original finding' };
+    const task = controller({
       ...idle, taskId: 'task', phase: 'partial', source, candidates: [retained], selectedCandidateId: retained.id,
-      summary: LAYER_PROGRAM_COPY.repairDraftRetained,
-      delivery: { candidateId: retained.id, basis: 'best-effort', source: 'controller', stopReason: 'repair-failed',
+      summary: note,
+      delivery: { candidateId: retained.id, basis: 'best-effort', source: 'controller', stopReason,
         gate: { pass: true, failures: [], measured: [] }, rank: [] },
-    }));
-    expect(screen.getAllByRole('status').some(status => status.textContent === LAYER_PROGRAM_COPY.repairDraftRetained)).toBe(true);
+    });
+    await pairTask(task);
+    expect(screen.getAllByRole('status').filter(status => status.textContent === note)).toHaveLength(1);
     expect(screen.queryByText(RESULT_COPY.checkingDraft)).toBeNull();
+    expect(screen.queryByText(RESULT_COPY.criticNotSatisfied(retained.reviewSummary))).toBeNull();
+    const keep = screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep });
+    expect(keep.disabled).toBe(false);
+    expect(task.keep).not.toHaveBeenCalled();
+    fireEvent.click(keep);
+    await waitFor(() => expect(task.keep).toHaveBeenCalledTimes(1));
   });
 
   it('separates task blockers and critiques and selects only a current retained working result', async () => {

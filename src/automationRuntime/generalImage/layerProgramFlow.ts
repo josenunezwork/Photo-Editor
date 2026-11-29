@@ -23,7 +23,7 @@ import {
   type LayerProgramStartingProgramInfo,
   type LayerProgramWireScene,
 } from '@/lib/automation/generalImage/layerProgramContract';
-import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   applyPointDisambiguation,
   confirmLayerProgramMattes,
@@ -175,6 +175,7 @@ export type LayerProgramFlowOutcome =
       verdict: Verdict;
       reason: string;
       deliverBestDraft: boolean;
+      partialDraftNote?: string;
       repairRetained?: true;
       groundingUnresolved?: true;
       modelCalls: number;
@@ -882,20 +883,25 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (program) bestProgram = program;
     return outcome;
   };
-  const retainDraft = (reason: string): LayerProgramFlowOutcome | null => bestExecution && bestVerdict
-    ? Object.freeze({
-        status: 'cannot-meet',
-        program: Object.freeze({ ...bestProgram, attempts: program?.attempts ?? bestProgram.attempts }),
-        execution: bestExecution,
-        verdict: bestVerdict,
-        reason,
-        deliverBestDraft: true,
-        repairRetained: true,
-        modelCalls,
-        reviewCalls,
-        repairSteps,
-      })
-    : null;
+  const retainDraft = (reason: string, unconfirmedArea = false): LayerProgramFlowOutcome | null => {
+    if (!bestExecution || !bestVerdict) return null;
+    const attempts = program?.attempts ?? bestProgram.attempts;
+    // Read the stop from the attempt record and the visible findings from the draft we are retaining.
+    const cannotMeet = attempts.some(attempt => attempt.outcome === 'cannot-meet' && attempt.reason === reason);
+    return Object.freeze({
+      status: 'cannot-meet',
+      program: Object.freeze({ ...bestProgram, attempts }),
+      execution: bestExecution,
+      verdict: bestVerdict,
+      reason,
+      deliverBestDraft: true,
+      partialDraftNote: layerProgramPartialDraftNote(bestVerdict.doubts, unconfirmedArea ? 'unconfirmed-area' : cannotMeet ? 'cannot-meet' : undefined),
+      repairRetained: true,
+      modelCalls,
+      reviewCalls,
+      repairSteps,
+    });
+  };
   let askedGrounding = false;
   let groundingDraftReview: Verdict | null = null;
   const confirmedPicks = new Map<string, PartRef>();
@@ -1041,7 +1047,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
 
       if (queryGrounding.ambiguous && !replayingRecipe && !sharePreviews && pace !== 'until-complete') {
         const formatted = formatGroundingQuestion(queryGrounding.ambiguous);
-        const retained = retainDraft(formatted.text);
+        const retained = retainDraft(formatted.text, true);
         if (retained) return retained;
         return Object.freeze({
           status: 'needs-input' as const,
@@ -1225,7 +1231,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           bestProgram = program;
           continue;
         }
-        const retained = retainDraft(grounding.doubts[0]?.note ?? COPY.repairDraftRetained);
+        const retained = retainDraft(grounding.doubts[0]?.note ?? COPY.partialDraftUnconfirmedArea, true);
         if (retained) return retained;
         const skipVerdict: Verdict = { state: 'partial', doubts: grounding.doubts };
         onVerdict?.(skipVerdict);
@@ -1947,12 +1953,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         verdict = withProductReviewConcerns(verdict, measured.productFacts);
         if (!measured.fastFailed && grounding.doubts.length && (grounding.skippedLayerIds.length || queryGrounding.skipReframe)) {
-          const retained = retainDraft(grounding.doubts[0]!.note);
+          const retained = retainDraft(grounding.doubts[0]!.note, true);
           if (retained) return retained;
           return {
             status: 'cannot-meet', program: activeProgram, execution,
             verdict: { state: 'partial', doubts: verdict.doubts },
             reason: grounding.doubts[0]!.note, deliverBestDraft: true,
+            partialDraftNote: layerProgramPartialDraftNote(verdict.doubts, 'unconfirmed-area'),
             modelCalls, reviewCalls, repairSteps,
           };
         }
