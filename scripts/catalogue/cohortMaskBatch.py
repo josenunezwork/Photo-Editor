@@ -210,15 +210,15 @@ def main():
     args = parser.parse_args()
     for key, value in vars(args).items():
         if isinstance(value, Path):
-            setattr(args, key, safe(value, exists=key != "out" or getattr(args, "phase", None) in ("validate", "publish")))
-    root, out = safe(args.input), safe(args.out, exists=args.phase != "prepare")
+            setattr(args, key, safe(value, exists=key != "out" or args.phase != "prepare"))
+    root, out = args.input, args.out
     if args.phase == "prepare":
         artworks = args.artworks.split(",") if args.artworks else []
         if not args.census or not artworks or len(set(artworks)) != len(artworks) or not all(
             re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", name) and not FORBIDDEN.search(name) for name in artworks
         ):
             parser.error("Supply a census and distinct lower-case artwork labels")
-        prepare(root, out, safe(args.census), artworks)
+        prepare(root, out, args.census, artworks)
     elif args.phase == "validate":
         if not args.arm:
             parser.error("Choose an engine arm")

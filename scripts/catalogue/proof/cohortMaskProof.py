@@ -153,6 +153,7 @@ def prepare_plants(root, census, batch, old_bank, out):
 def prepare_saved(root, census, batch, archive, out):
     receipt = load(batch / "shared-overlay.json")
     sources = {row.path: row for row in catalog_rows(root, census, list(PRIMARY))}
+    census_rows = load(census)
     groups = {c["id"]: [r for r in receipt["rows"] if r["cohort"] == c["id"]] for c in receipt["cohorts"]}
     cases = []
     for task, (prefix, artwork, source_digest) in TASKS.items():
@@ -161,11 +162,13 @@ def prepare_saved(root, census, batch, archive, out):
         draft = rgba(child(folder, "result.png"))
         if rgba_digest(photo) != source_digest or photo.shape != draft.shape:
             raise ValueError(f"Saved raster identity mismatch: {task}")
-        originals = [row for row in sources.values() if row.path.startswith(prefix) and artwork in row.labels]
+        originals = [item for item in census_rows
+                     if item["sourceName"].startswith(prefix) and artwork in item["marks"]]
         if len(originals) != 1:
             raise ValueError(f"Expected the registered catalogue source for {task}")
-        source, = originals
-        row = Row(source.path, source.sha, photo.shape[1], photo.shape[0], source.labels, source.products)
+        original, = originals
+        row = Row(original["sourceName"], original["sha256"], photo.shape[1], photo.shape[0],
+                  {artwork: original["marks"][artwork]["box"]}, tuple(original["productHandles"]))
         cohort = next(item for item in receipt["cohorts"] if item["artwork"] == artwork)
         model = model_from_record(batch, cohort)
         study = [(other, p) for other, p in study_rows(sources, groups, cohort)
@@ -188,7 +191,7 @@ def main():
     args = parser.parse_args()
     for key, value in vars(args).items():
         if isinstance(value, Path):
-            setattr(args, key, safe(value, exists=key != "out" or getattr(args, "phase", None) in ("validate", "publish")))
+            setattr(args, key, safe(value, exists=key != "out"))
     out = safe(args.out, exists=False)
     out.mkdir()
     if args.phase == "plants":
