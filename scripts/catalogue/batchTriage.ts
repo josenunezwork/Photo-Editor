@@ -15,6 +15,7 @@ export interface TriagePhoto {
   reasons: readonly string[];
   severity: readonly number[];
   durationMs?: number;
+  timingsMs?: Readonly<Record<string, number>>;
 }
 
 const STATUS: { status: Status; name: string }[] = [
@@ -85,7 +86,7 @@ export function marketplaceTriage(image: MarketplaceReportImage, root: string, d
   ];
   return { photo: basename(image.source.path), before: image.source.sha256 ? image.source.path : undefined, after: worst && join(root, worst.path), status,
     stage: 'marketplace', action: image.outputs.length ? (image.segmentation?.route ?? 'Rendered') + ' · ' + image.outputs.map(output => output.profileId).join(', ') : 'No candidate',
-    reasons, severity: profileSeverity(image), durationMs };
+    reasons, severity: profileSeverity(image), durationMs, timingsMs: image.timingsMs };
 }
 
 async function card(root: string, photo: TriagePhoto): Promise<string> {
@@ -104,9 +105,18 @@ async function card(root: string, photo: TriagePhoto): Promise<string> {
 }
 
 function stageTimes(rows: readonly TriagePhoto[]) {
-  return Object.fromEntries([...new Set(rows.map(row => row.stage))].map(stage => {
-    const times = rows.flatMap(row => row.stage === stage && row.durationMs !== undefined ? [row.durationMs] : []).sort((a, b) => a - b);
-    const at = (percentile: number) => times[Math.max(0, Math.ceil(times.length * percentile) - 1)] ?? null;
+  const samples = new Map<string, number[]>();
+  for (const row of rows) {
+    const times = { ...row.timingsMs, ...(row.durationMs === undefined ? {} : { [row.stage]: row.durationMs }) };
+    for (const [stage, duration] of Object.entries(times)) {
+      const durations = samples.get(stage);
+      if (durations) durations.push(duration);
+      else samples.set(stage, [duration]);
+    }
+  }
+  return Object.fromEntries([...samples].sort(([a], [b]) => a.localeCompare(b)).map(([stage, times]) => {
+    times.sort((a, b) => a - b);
+    const at = (percentile: number) => times[Math.ceil(times.length * percentile) - 1]!;
     return [stage, { count: times.length, p50Ms: at(0.5), p95Ms: at(0.95), maxMs: at(1) }];
   }));
 }
@@ -134,6 +144,7 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
     schema: 'catalogue-batch-triage-v1', localOnly: true, providerRequests: 0, providerSpend: 0,
     thumbnail: { width: WIDTH, height: HEIGHT, crop: 'center' },
     counts: Object.fromEntries(groups.map(group => [group.status, group.rows.length])),
+    hostPeakRssMiB: process.resourceUsage().maxRSS / 1024,
     stageTimes: stageTimes(rows), reasonCounts,
     rows: groups.flatMap(group => group.rows.map(row => ({ ...row, before: row.before && localLink(root, row.before), after: row.after && localLink(root, row.after) }))),
   };

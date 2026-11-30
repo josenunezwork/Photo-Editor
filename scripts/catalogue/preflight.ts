@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { decodeSource } from '../graphicsPack/decode';
 import { CutoutChild } from '../marketplaceBatch/pythonChild';
 import { verifyHeadlessEditorAvailable } from './editorSession';
+import { batchInput } from './batchJournal';
 import { CatalogueUsageError, type PresentationSpec } from './spec';
 import { builtinStages, type StageRegistry } from './stages';
 

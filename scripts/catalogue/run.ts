@@ -729,7 +729,7 @@ export async function runCatalogue(
       action: row.outputs.length ? 'Prepared ' + row.outputs.map(output => output.size).join(', ') : 'No candidate',
       reasons: row.exceptions.map(entry => entry.reason),
       severity: [row.exceptions.filter(entry => entry.blocking).length, row.marketplace?.metrics.drift.p99 ?? 0, row.exceptions.length],
-      durationMs: row.timingsMs.total,
+      durationMs: row.timingsMs.total, timingsMs: row.timingsMs,
     })));
     log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions.${options.onError === 'fail' ? '' : ' Exit 0 under report-and-continue.'}`);
     return result;
