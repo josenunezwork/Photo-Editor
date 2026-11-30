@@ -18,7 +18,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/reviewContract';
 import { GENERAL_IMAGE_PROTOCOL } from '@/lib/automation/generalImage/types';
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
-import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
+import { GeneralImageRuntimeUnavailableError, IMAGE_SANDBOX_MEMORY_MESSAGE } from './dockerRunner';
 import {
   type GeneralImageAsset,
   type GeneralImageCanvasPort,
@@ -408,6 +408,22 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
 });
 
 describe('worker /v1/layer-source real loopback execution & refusal routing', () => {
+  it('carries the sandbox memory remedy through the layer-source response', async () => {
+    const runner = createRealPythonRunner({ qualified: true, includeLama: true });
+    const experiment = vi.fn<GeneralImageComputeRunner['experiment']>(async () => ({
+      kind: 'refused', diagnostic: { stage: 'runtime', code: 'resource-limit', exceptionClass: 'MemoryError', programLine: null },
+    }));
+    const { worker } = await startLoopbackWorker({ runner: { ...runner, experiment }, propose: vi.fn() });
+    const photo = makeStudioProductPhoto(64, 64);
+    const alpha = Buffer.alloc(64 * 64);
+    alpha[24 * 64 + 24] = 255;
+    await expect(worker.runLayerSource!({
+      version: GENERAL_IMAGE_PROTOCOL, taskId: 'memory-limited-fill', kind: 'lama',
+      crop: { width: photo.width, height: photo.height, rgbaBase64: photo.rgbaBase64 }, alpha8Base64: alpha.toString('base64'),
+    }, new AbortController().signal)).resolves.toMatchObject({ kind: 'refused', reason: IMAGE_SANDBOX_MEMORY_MESSAGE });
+    expect(experiment).toHaveBeenCalledOnce();
+  });
+
   it('can return a fill after the old 90-second HTTP deadline', async () => {
     const runner = createRealPythonRunner({ qualified: true, includeLama: true });
     const { worker } = await startLoopbackWorker({
