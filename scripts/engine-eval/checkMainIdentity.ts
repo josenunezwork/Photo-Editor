@@ -4,7 +4,7 @@
  *   scripts/engine-eval/checkMainIdentity.ts --photo-root <tests/fixtures/photos> --docker-image <local image> --out <new receipt.json>
  * Defaults to main versus HEAD. Use --base <ref>, --candidate <ref>, or --allow-changed <comma-separated exact case IDs>.
  * --prepared and --prepared-v2 reuse separately prepared banks. Both arms use the same input bytes.
- * --v1-only keeps the historical case set for receipt comparison.
+ * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
  */
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
@@ -82,21 +82,21 @@ async function main() {
     'allow-changed': { type: 'string' }, 'photo-root': { type: 'string' }, 'docker-image': { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     out: { type: 'string' }, prepared: { type: 'string' }, 'prepared-v2': { type: 'string' },
-    'v1-only': { type: 'boolean' }, 'sam-fixtures-v2': { type: 'string' },
+    'v1-only': { type: 'boolean' }, 'v2-only': { type: 'boolean' }, 'sam-fixtures-v2': { type: 'string' },
   } });
   if (!values['photo-root'] || !values['docker-image'] || !values.out) {
     throw new Error('Supply --photo-root, --docker-image and --out. See the usage note in checkMainIdentity.ts.');
   }
-  if (values['v1-only'] && (values['prepared-v2'] || values['sam-fixtures-v2'])) {
-    throw new Error('V2 paths require the physics bank.');
-  }
+  const v1Only = values['v1-only'] === true, v2Only = values['v2-only'] === true;
+  if ((v1Only && (v2Only || values['prepared-v2'] || values['sam-fixtures-v2']))
+    || (v2Only && values.prepared)) throw new Error('The prepared paths and selected case banks must agree.');
   const allowed = new Set(values['allow-changed']?.split(',') ?? []);
   const repo = resolve(here, '../..');
   const photos = await developmentPath(values['photo-root']);
   const output = await developmentPath(values.out, true);
   const preparedV1 = values.prepared && await developmentPath(values.prepared);
   const preparedV2 = values['prepared-v2'] && await developmentPath(values['prepared-v2']);
-  const samV2 = values['v1-only'] ? ''
+  const samV2 = v1Only ? ''
     : await developmentPath(values['sam-fixtures-v2'] ?? join(here, 'physics-v2-sam-fixtures'));
   const { stdout: imageId } = await exec('docker', ['--context', values['docker-context']!,
     'image', 'inspect', '--format', '{{.Id}}', values['docker-image']]);
@@ -109,18 +109,20 @@ async function main() {
   await mkdir(join(repo, '.tmp'), { recursive: true });
   const scratch = await mkdtemp(join(repo, '.tmp', 'main-identity-'));
   try {
-    const prepared = preparedV1 ?? join(scratch, 'rehearsal-inputs');
-    if (!preparedV1) {
+    const prepared = v2Only ? '' : preparedV1 ?? join(scratch, 'rehearsal-inputs');
+    if (prepared && !preparedV1) {
       await mkdir(prepared);
       await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--out', prepared, '--photo-root', photos], repo);
     }
-    const physics = values['v1-only'] ? '' : preparedV2 ?? join(scratch, 'physics-inputs');
+    const physics = v1Only ? '' : preparedV2 ?? join(scratch, 'physics-inputs');
     if (physics && !preparedV2) {
       await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--physics-v2',
         '--out', physics, '--photo-root', photos], repo);
     }
-    const registered = join(scratch, 'registered-inputs');
-    await run('python3', [join(here, 'replayMarkRemoval.py'), 'prepare', '--out', registered, '--photo-root', join(photos, 'smb')], repo);
+    const registered = prepared ? join(scratch, 'registered-inputs') : '';
+    if (registered) {
+      await run('python3', [join(here, 'replayMarkRemoval.py'), 'prepare', '--out', registered, '--photo-root', join(photos, 'smb')], repo);
+    }
     const replay = async (name: string, sha: string) => {
       const root = await exportArm(repo, scratch, name, sha, drivers);
       const dir = join(scratch, `${name}-output`);
@@ -138,8 +140,10 @@ async function main() {
     const result = compareMainIdentity(before, after, allowed);
     await mkdir(dirname(output), { recursive: true });
     const physicsBank = physics ? JSON.parse(await readFile(await developmentPath(join(physics, 'bank.json')), 'utf8')) : undefined;
-    await writeFile(output, JSON.stringify({ base, candidate, image, physicsBank, allowChanged: [...allowed], ...result, before, after }, null, 2) + '\n', { flag: 'wx' });
-    console.log(`${Object.keys(before.removals).length} removal cases, 30 saved-look digests, 30 role-program digests. ${result.unexpected.length} unexpected differences.`);
+    const banks = [...(prepared ? ['retained', 'v1', 'catalogue'] : []), ...(physics ? ['physics-v2'] : [])];
+    await writeFile(output, JSON.stringify({ base, candidate, image, banks, physicsBank, allowChanged: [...allowed], ...result, before, after }, null, 2) + '\n', { flag: 'wx' });
+    const catalogue = prepared ? ', 30 saved-look digests, 30 role-program digests' : '';
+    console.log(`${Object.keys(before.removals).length} removal cases${catalogue}. ${result.unexpected.length} unexpected differences.`);
     for (const change of result.unexpected) console.error(change);
     if (result.unexpected.length) process.exitCode = 1;
   } finally {
