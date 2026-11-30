@@ -130,8 +130,9 @@ export function requestedRecolorTarget(goal: string | undefined): RecolorTarget 
   if (!goal || /\b(?:each|respectively|either|alternating|gradient|two[- ]tone)\b/iu.test(goal)) return null;
   const starts = [...goal.matchAll(/\b(?:recolou?r|paint|repaint|make|turn|change|tint)\s+(?:the |this |these |that |those |it\b|them\b|my |our |both )/giu)];
   if (starts.length !== 1) return null;
+  if (/\b(?:do not|don['’]t|avoid|never|instead of|rather than|without|no need to)\b/iu.test(goal.slice(0, starts[0]!.index))) return null;
   const instruction = goal.slice(starts[0]!.index).trim();
-  const clause = instruction.split(/\s*[,;!]\s*(?=(?:and |but |while |leav|keep|preserv|without ))|\s+(?:while|but|leaving|keeping|without|and (?:keep|leave|preserve))\s+/iu)[0]!
+  const clause = instruction.split(/[.!?]\s+|\s*[,;]\s*(?=(?:and |but |while |leav|keep|preserv|without ))|\s+(?:while|but|leaving|keeping|without|and (?:keep|leave|preserve))\s+/iu)[0]!
     .replace(/[.!?]+$/u, '').trim();
   const direct = /\b(?:to|in)\s+(.+)$/iu.exec(clause);
   if (direct) {
@@ -140,10 +141,6 @@ export function requestedRecolorTarget(goal: string | undefined): RecolorTarget 
     // An unknown destination must not bind a short colour suffix from within its name.
     if (/\bto\s/iu.test(clause)) return null;
   }
-  const tail = clause.match(/\S+/gu) ?? [];
-  for (let i = Math.max(2, tail.length - 4); i < tail.length; i++) {
-    const value = resolveTargetColor(tail.slice(i).join(' '));
-    if (value) return value;
-  }
-  return null;
+  const complement = /^\S+\s+(?:(?:it|them)|(?:the|this|these|that|those|my|our|both)\s+[\p{L}\p{N}-]+)\s+(.+)$/iu.exec(clause);
+  return complement ? resolveTargetColor(complement[1]!) : null;
 }
