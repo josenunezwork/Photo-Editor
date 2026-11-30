@@ -459,15 +459,12 @@ function planLayerSubjectFrame(
   reframe: Extract<ReframeSpec, { kind: 'frame' }>,
   subjectMatte: ResolvedMatte | null,
   target: RenderTarget,
+  native: Size,
 ) {
   const sourceSize: Size = { width: source.width, height: source.height };
-  const requestedSize: Size = reframe.width > 0 && reframe.height > 0
-    ? { width: reframe.width, height: reframe.height }
-    : reframe.square
-      ? { width: Math.max(sourceSize.width, sourceSize.height), height: Math.max(sourceSize.width, sourceSize.height) }
-      : sourceSize;
+  const requestedSize = subjectFrameSize(reframe, native);
   const outputSize = target === 'preview'
-    ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
+    ? subjectFrameSize(reframe, sourceSize, true)
     : requestedSize;
 
   const fullSubject = subjectMatte ? expandRoiMatteToFull(subjectMatte, sourceSize) : null;
@@ -543,6 +540,28 @@ function planLayerSubjectFrame(
   };
 }
 
+function subjectFrameSize(reframe: Extract<ReframeSpec, { kind: 'frame' }>, basis: Size, preview = false): Size {
+  const short = Math.min(basis.width, basis.height);
+  const size = reframe.width > 0 && reframe.height > 0 ? { width: reframe.width, height: reframe.height }
+    : reframe.square ? { width: short, height: short } : { width: basis.width, height: basis.height };
+  return preview ? generalImageFramePreviewSize(size) ?? size : size;
+}
+
+function planLayerStraightenFrame(
+  source: Size, reframe: Extract<ReframeSpec, { kind: 'straighten' }>, target: RenderTarget, native: Size,
+): GeneralImageRetainedFrame | null {
+  const requestedSize = {
+    width: reframe.width || native.width,
+    height: reframe.height || native.height,
+  };
+  const previewSize = { width: reframe.width || source.width, height: reframe.height || source.height };
+  const output = target === 'preview' ? generalImageFramePreviewSize(previewSize) ?? previewSize : requestedSize;
+  const transform = planGeneralImageFrame(source, output,
+    { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
+    null, target === 'native-keep');
+  return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
+}
+
 export function planLayerFrameExpansion(
   source: Size,
   native: Size,
@@ -596,24 +615,10 @@ function planLayerReframeFrame(
     return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
   }
   if (reframe.kind === 'straighten') {
-    const requestedSize: Size = {
-      width: reframe.width > 0 ? reframe.width : sourceSize.width,
-      height: reframe.height > 0 ? reframe.height : sourceSize.height,
-    };
-    const outputSize = target === 'preview'
-      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-      : requestedSize;
-    const transform = planGeneralImageFrame(
-      sourceSize,
-      outputSize,
-      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation: reframe.rotationDegrees ?? 0 },
-      null,
-      target === 'native-keep',
-    );
-    return transform ? Object.freeze({ transform, requestedSize, subjectMask: null }) : null;
+    return planLayerStraightenFrame(sourceSize, reframe, target, native);
   }
   return reframe.expand ? planLayerFrameExpansion(sourceSize, native, reframe, target)
-    : planLayerSubjectFrame(source, reframe, subjectMatte, target).frame;
+    : planLayerSubjectFrame(source, reframe, subjectMatte, target, native).frame;
 }
 
 function isGenerativePatch(layer: Layer): layer is Extract<Layer, { kind: 'patch' }> & { source: Extract<Source, { generative: unknown }> } {
@@ -745,28 +750,13 @@ export function applyLayerReframe(
   }
 
   if (reframe.kind === 'straighten') {
-    const requestedSize: Size = {
-      width: reframe.width > 0 ? reframe.width : sourceSize.width,
-      height: reframe.height > 0 ? reframe.height : sourceSize.height,
-    };
-    const outputSize = target === 'preview'
-      ? (generalImageFramePreviewSize(requestedSize) ?? requestedSize)
-      : requestedSize;
-    const rotation = reframe.rotationDegrees ?? 0;
-    const transform = planGeneralImageFrame(
-      sourceSize,
-      outputSize,
-      { kind: 'crop', centerX: 0.5, centerY: 0.5, zoom: 1, rotation },
-      null,
-      target === 'native-keep',
-    );
-    if (!transform) {
-      throw new Error('Could not plan straighten transform for requested dimensions.');
-    }
-    const data = renderGeneralImageFrame(source, outputSize, transform, null);
+    const frame = planLayerStraightenFrame(sourceSize, reframe, target, native);
+    if (!frame) throw new Error('Could not plan straighten transform for requested dimensions.');
+    const { output } = frame.transform;
+    const data = renderGeneralImageFrame(source, output, frame.transform, null);
     return {
-      raster: { width: outputSize.width, height: outputSize.height, data },
-      frame: Object.freeze({ transform, requestedSize, subjectMask: null }),
+      raster: { ...output, data },
+      frame,
     };
   }
 
@@ -777,7 +767,7 @@ export function applyLayerReframe(
     const data = renderGeneralImageFrameExtension(source, output, frame.transform, frame.localRaster?.padding ?? null);
     return { raster: { ...output, data }, frame };
   }
-  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target);
+  const { layout, frame, paddingRgb } = planLayerSubjectFrame(source, reframe, subjectMatte, target, native);
   const data = resampleFramingRgba(source, layout, paddingRgb);
   return { raster: { ...layout.canvas, data }, frame };
 }

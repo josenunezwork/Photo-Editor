@@ -258,6 +258,20 @@ const resolveTestMatte: ResolveMatteFn = (where, protect, atlas) => {
 
 describe('LayerProgram runner, cache, and slider steering', () => {
   it.each([
+    [{ kind: 'frame', width: 0, height: 0, square: false, margin: null, marginPixels: null, padding: 'auto' }, { width: 4000, height: 3000 }],
+    [{ kind: 'frame', width: 0, height: 0, square: true, margin: null, marginPixels: null, padding: 'auto' }, { width: 3000, height: 3000 }],
+    [{ kind: 'straighten', width: 0, height: 0, rotationDegrees: 1 }, { width: 4000, height: 3000 }],
+  ] as const)('retains the native requested size when $kind output size is implicit', (reframe, expected) => {
+    const source = makePhoto(200, 150);
+    const native = { width: 4000, height: 3000 };
+    const preview = applyLayerReframe(source, reframe, null, 'preview', native);
+    expect(preview.frame?.requestedSize).toEqual(expected);
+    const nativeRaster = { ...native, data: new Uint8Array(native.width * native.height * 4).fill(255) };
+    const publication = renderLayerProgramPublication(nativeRaster, [{ kind: 'frame', frame: preview.frame! }]);
+    expect({ width: publication.after.width, height: publication.after.height }).toEqual(expected);
+  });
+
+  it.each([
     { width: 400, height: 200, margin: 0.1, marginPixels: null, expected: 20 },
     { width: 400, height: 200, margin: null, marginPixels: 20, expected: 20 },
     { width: 400, height: 200, margin: 0.1, marginPixels: 12, expected: 12 },
