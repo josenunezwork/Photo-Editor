@@ -5,6 +5,7 @@ import { isRecord } from '@/lib/guards';
 import { qualifyEncodedProductImage } from '@/lib/marketplace/qualification';
 import type { Rect } from '@/lib/marketplace/types';
 import { parseHexBackgroundColor } from '@/lib/selection/subjectBackgroundFill';
+import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import type { Options, RoleCatalogueOptions } from './args';
@@ -16,7 +17,8 @@ import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, lock, message, outputPath } from './storage';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
-import { planSetToneMatch, productToneGroup, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
+import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
+import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 
 const REVISION = 'catalogue-prepare-v1';
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
@@ -67,6 +69,7 @@ async function sourceFor(
       exposureEv: toneAdjustment.exposureEv,
       wbGains: toneAdjustment.wbGains,
       ...(toneAdjustment.regional ? { regional: true, backdrop: toneAdjustment.backdrop ?? null } : {}),
+      ...(isHardwareAdjustment(toneAdjustment) ? { hardwareAnchors: 1, toneEvidence: toneAdjustment } : {}),
     };
   }
   const fingerprint = hash(canonical(fingerprintPayload));
@@ -178,6 +181,10 @@ async function processRow(
   editorSession: CatalogueEditorSession | null,
   toneAdjustment: ImageToneAdjustment | null,
 ): Promise<void> {
+  if (isHardwareAdjustment(toneAdjustment)) {
+    const { abstainReason, conflictFlags } = toneAdjustment;
+    if (abstainReason || conflictFlags.length) exception(row, 'tone-anchors', abstainReason ?? conflictFlags.join(', '), toneAdjustment, false);
+  }
   if (!source || sourceError) {
     exception(row, 'source', sourceError ?? 'source-unavailable', null);
     row.complete = true;
@@ -437,13 +444,15 @@ export async function runCatalogue(
     return result;
   }
   const input = await readJson(options.listings), spec = parseSpec(await readJson(options.spec));
+  if (options.hardwareTone && spec.stages.tone !== 'match') throw new CatalogueUsageError('--tone-anchors=hardware requires stages.tone set to match');
+  if (options.hardwareTone && options.toneScope === 'whole-set') throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
   const assets = await realpath(options.assets), root = await outputPath(options.out);
   const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
   if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)) {
     throw new CatalogueUsageError('--out must be separate from assets, listings and spec');
   }
-  const ready = await preflight(spec, specFile, log);
+  const ready = await preflight(spec, specFile, log, builtinStages, options.hardwareTone);
   if (ready.markFile && inside(root, ready.markFile)) throw new CatalogueUsageError('--out must be separate from the supplied mark');
   const markBytes = ready.markFile ? await readFile(ready.markFile) : null;
   const specSha256 = hash(canonical({ spec, markSha256: markBytes ? hash(markBytes) : null }));
@@ -469,6 +478,7 @@ export async function runCatalogue(
   if (options.dryRun) {
     const saved = existing ? (await previousRows(root)).rows : [];
     log('Dry run: no outputs written. Sources are hashed, not decoded; image quality and codec admission are unchecked.');
+    if (options.hardwareTone) log('Hardware anchor targets and reuse are determined after source analysis.');
     log('Presentation: ' + json({
       background: spec.background,
       ...(spec.shadow ? { shadow: spec.shadow } : {}),
@@ -480,7 +490,7 @@ export async function runCatalogue(
     }).trim());
     for (const item of selected) {
       const source = await sourceFor(assets, item, spec, specSha256), previous = saved.find(row => row.imageId === item.id);
-      const reuse = shouldResume(options.resume, options.only, item.listing.id, source.fingerprint, previous) && previous && await intact(root, previous);
+      const reuse = !options.hardwareTone && shouldResume(options.resume, options.only, item.listing.id, source.fingerprint, previous) && previous && await intact(root, previous);
       log(JSON.stringify({
         listingId: item.listing.id,
         imageId: item.id,
@@ -510,7 +520,7 @@ export async function runCatalogue(
     const rows = new Map(saved.rows.filter(row => planned.some(item => item.id === row.imageId)).map(row => [row.imageId, row]));
     let skipped = 0;
 
-    const needsEditor = spec.stages.separation === 'editor' || spec.stages.tone === 'match';
+    const needsEditor = spec.stages.separation === 'editor' || (spec.stages.tone === 'match' && !options.hardwareTone);
     if (needsEditor) {
       editorSession = await startCatalogueEditorSession();
     }
@@ -518,7 +528,41 @@ export async function runCatalogue(
     const toneAdjustments = new Map<string, ImageToneAdjustment>();
     const tonePassMs = new Map<string, number>();
 
-    if (spec.stages.tone === 'match' && editorSession) {
+    const anchorSourceHashes = new Map<string, string | null>();
+    if (options.hardwareTone) {
+      const samples: AnchorToneSample[] = [];
+      for (const item of planned) {
+        const start = performance.now();
+        const loaded = await sourceFor(assets, item, spec, specSha256);
+        anchorSourceHashes.set(item.id, loaded.sourceSha256);
+        let evidence = NO_HARDWARE_EVIDENCE;
+        if (loaded.source && /\.(png|jpe?g)$/iu.test(item.image.path)) {
+          if (editorSession) {
+            try {
+              const analyzed = await editorSession.analyzeSource({ bytes: loaded.source, fileName: basename(item.image.path),
+                cacheKey: loaded.sourceSha256!, hardwareTone: true });
+              evidence = analyzed.anchorEvidence ?? NO_HARDWARE_EVIDENCE;
+            } catch {
+              // Row processing reports undecodable images and failed cutouts.
+            }
+          } else {
+            const decoded = decodeSource(loaded.source);
+            if (decoded.ok) evidence = measureHardwareTone(decoded.source);
+          }
+        }
+        samples.push({ ...evidence, id: item.id, productGroup: productToneGroup(item.image.path) });
+        tonePassMs.set(item.id, performance.now() - start);
+      }
+      const plan = planAnchorToneMatch(samples);
+      for (const [id, adj] of plan.adjustments) toneAdjustments.set(id, adj);
+      await atomic(root, 'tone-plan.json', {
+        schema: 'catalogue-tone-plan-v1',
+        scope: 'product-groups',
+        toneAnchors: hardwareToneReceipt(plan),
+        anchorEvidence: Object.fromEntries(samples.map(sample => [sample.id, sample])),
+        adjustments: Object.fromEntries(plan.adjustments),
+      });
+    } else if (spec.stages.tone === 'match' && editorSession) {
       const samples: ProductToneSample[] = [];
       for (const item of planned) {
         const ext = extname(item.image.path).toLowerCase();
@@ -584,6 +628,9 @@ export async function runCatalogue(
       const start = performance.now();
       const itemToneAdj = toneAdjustments.get(item.id) ?? null;
       const { source, sourceError, sourceSha256, fingerprint } = await sourceFor(assets, item, spec, specSha256, itemToneAdj);
+      if (options.hardwareTone && sourceSha256 !== anchorSourceHashes.get(item.id)) {
+        throw new CatalogueUsageError('Source changed during hardware tone planning: ' + item.image.path + '. Rerun with --resume.');
+      }
       const previous = rows.get(item.id);
       if (shouldResume(options.resume, options.only, item.listing.id, fingerprint, previous) && previous && await intact(root, previous)) {
         skipped++;

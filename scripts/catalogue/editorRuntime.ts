@@ -7,6 +7,7 @@ import type { ColorProfileSummary } from '@/lib/image/documentColorSettings';
 import { checkMarketplaceImage } from '@/lib/marketplace/checker';
 import { applyCutoutDetailMask, type CutoutDetailMask } from '@/lib/marketplace/cutoutDetails';
 import { estimateStudioSweepField, type StudioSweepField } from '@/lib/marketplace/plainBackgroundCutout';
+import { productBackground } from '@/lib/marketplace/productSeparation';
 import { MARKETPLACE_PROFILES } from '@/lib/marketplace/profiles';
 import { measureMaxSourceEdgeContact, measureSourceObjectEnvelope, type SourceObjectEnvelope } from '@/lib/marketplace/qualification';
 import type { MarketplaceReportOutput } from '@/lib/marketplace/report';
@@ -28,10 +29,15 @@ import {
   type SubjectCutoutRefusalReason,
 } from '@/ui/projects/marketplace-batch-lazy/subjectCutout';
 import {
+  applyAnchorTone,
   blendToneRegion,
   buildToneChannelLuts,
+  countNewClipping,
+  extractToneAnchors,
+  isHardwareAdjustment,
   measureProductToneSample,
   toneRegionMasks,
+  type ToneAnchorEvidence,
   type ImageToneAdjustment,
   type ProductToneSample,
 } from './toneMatch';
@@ -41,6 +47,7 @@ export interface AnalyzeSourceRequest {
   readonly blobUrl: string;
   readonly fileName: string;
   readonly cacheKey: string;
+  readonly hardwareTone?: true;
 }
 
 export interface AnalyzeSourceResponse {
@@ -55,6 +62,7 @@ export interface AnalyzeSourceResponse {
   readonly sourceBorderContact: number;
   readonly sourceEnvelope: SourceObjectEnvelope | null;
   readonly toneSample: ProductToneSample;
+  readonly anchorEvidence?: ToneAnchorEvidence;
   readonly timingsMs: {
     readonly decodeMs: number;
     readonly cutoutMs: number;
@@ -131,6 +139,7 @@ interface CachedWorkingAnalysis {
   readonly sourceBorderContact: number;
   readonly subjectContrast: SourceSubjectEvidence['contrast'];
   readonly toneSample: ProductToneSample;
+  readonly anchorEvidence?: ToneAnchorEvidence;
 }
 
 const MAX_CACHED_ANALYSES = 32;
@@ -251,6 +260,7 @@ async function computeWorkingAnalysisForDocument(
   colorProfile: ColorProfileSummary,
   cacheKey: string,
   signal: AbortSignal,
+  hardwareTone = false,
 ): Promise<{ analysis: CachedWorkingAnalysis; cutoutMs: number }> {
   const tCutout0 = performance.now();
 
@@ -304,6 +314,7 @@ async function computeWorkingAnalysisForDocument(
       sourceBorderContact: 0,
       subjectContrast: subjectEv.contrast ?? null,
       toneSample,
+      ...(hardwareTone ? { anchorEvidence: extractToneAnchors({ width: w, height: h, rgba: flatWorking, subjectAlpha: workingAlpha }) } : {}),
     };
     return { analysis, cutoutMs: performance.now() - tCutout0 };
   }
@@ -448,6 +459,11 @@ async function computeWorkingAnalysisForDocument(
     sourceBorderContact,
     subjectContrast: subjectEv.contrast ?? null,
     toneSample,
+    ...(hardwareTone && segmentationStatus === 'ok' ? { anchorEvidence: extractToneAnchors({
+      width: workingW, height: workingH, rgba: workingRgba, subjectAlpha: workingAlpha,
+      backdrop: { uniformFraction: productBackground({ width: workingW, height: workingH, rgba: workingRgba }).uniformFraction,
+        cleanSweep: sweep?.cleanSweep },
+    }) } : {}),
   };
   return { analysis, cutoutMs: performance.now() - tCutout0 };
 }
@@ -478,6 +494,7 @@ export async function analyzeSourceInBrowser(request: AnalyzeSourceRequest): Pro
       loaded.colorProfile,
       request.cacheKey,
       controller.signal,
+      request.hardwareTone,
     );
     storeCachedAnalysis(request.cacheKey, analysis);
     return {
@@ -492,6 +509,7 @@ export async function analyzeSourceInBrowser(request: AnalyzeSourceRequest): Pro
       sourceBorderContact: analysis.sourceBorderContact,
       sourceEnvelope: analysis.sourceEnvelope,
       toneSample: analysis.toneSample,
+      ...(analysis.anchorEvidence ? { anchorEvidence: analysis.anchorEvidence } : {}),
       timingsMs: { decodeMs, cutoutMs },
     };
   } finally {
@@ -591,7 +609,14 @@ export async function renderCandidateInBrowser(request: RenderCandidateRequest):
         blendToneRegion(fullRgba, mask, buildToneChannelLuts(backdrop));
       }
     }
-    const toneLuts = request.toneAdjustment && !request.toneAdjustment.identity
+    const hardwareTone = isHardwareAdjustment(request.toneAdjustment) ? request.toneAdjustment : null;
+    if (hardwareTone && !hardwareTone.identity) {
+      if (cached.cutoutMethod === 'none' || cached.segmentationStatus !== 'ok') throw new Error('Hardware tone requires a verified product matte');
+      const corrected = applyAnchorTone(fullRgba, width, fullAlpha, hardwareTone);
+      if (countNewClipping(fullRgba, corrected)) throw new Error('Hardware tone introduced clipping');
+      fullRgba = corrected;
+    }
+    const toneLuts = request.toneAdjustment && !request.toneAdjustment.identity && !hardwareTone
       ? buildToneChannelLuts(request.toneAdjustment)
       : null;
     toneMs = performance.now() - tTone0;

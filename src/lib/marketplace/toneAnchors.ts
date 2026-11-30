@@ -11,7 +11,7 @@ export interface AnchorToneSample extends ToneAnchorEvidence {
 }
 
 type ExposureSource = 'backdrop' | 'hardware' | 'colourway-peer';
-type Conflict = 'wb-anchor-disagreement' | 'hardware-albedo-mismatch-skipped' | 'exposure-anchor-conflict';
+type Conflict = 'wb-anchor-disagreement' | 'hardware-albedo-mismatch-skipped' | 'exposure-anchor-conflict' | 'paint-hue-guard';
 
 export interface AnchorToneAdjustment extends ImageToneAdjustment {
   readonly regional: true;
@@ -59,6 +59,33 @@ function multiply(rgb: ToneRgb, gains: ToneRgb): ToneRgb {
 function appearance(rgb: ToneRgb) {
   const lab = srgb8ToLab(...rgbMap(c => encodeLinear(rgb[c])));
   return { chroma: Math.hypot(lab.a, lab.b), hue: Math.atan2(lab.b, lab.a) };
+}
+
+function limitPaintHue(body: ToneRgb | null, gains: ToneRgb, exposureEv: number, maxDegrees: number): ToneRgb {
+  if (!body || gains.every(gain => gain === 1)) return gains;
+  const codes = rgbMap(c => encodeLinear(body[c]));
+  const hue = (wbGains: ToneRgb) => {
+    const luts = buildToneChannelLuts({ exposureEv, wbGains });
+    const lab = srgb8ToLab(...rgbMap(c => luts[c][codes[c]]!));
+    return { chroma: Math.hypot(lab.a, lab.b), angle: Math.atan2(lab.b, lab.a) };
+  };
+  const base = hue(IDENTITY);
+  if (base.chroma < 12) return gains;
+  const limit = maxDegrees * Math.PI / 180;
+  const within = (candidate: ToneRgb) => Math.acos(Math.cos(hue(candidate).angle - base.angle)) <= limit;
+  if (within(gains)) return gains;
+  let low = 0, high = 1, answer = IDENTITY;
+  for (let step = 0; step < 8; step++) {
+    const mix = (low + high) / 2;
+    const candidate = rgbMap(c => 1 + mix * (gains[c] - 1));
+    if (within(candidate)) {
+      low = mix;
+      answer = candidate;
+    } else {
+      high = mix;
+    }
+  }
+  return answer;
 }
 
 function samePaint(a: ToneRgb, b: ToneRgb): boolean {
@@ -155,8 +182,13 @@ export function planAnchorToneMatch(samples: readonly AnchorToneSample[]) {
       weight += EXP_WEIGHT[source];
     }
     const exposureEv = weight ? clamp(weighted / weight, 0.6) : 0;
-    const wbGains = row?.gains ?? IDENTITY;
     const wbSource = row?.wb?.sources ?? [];
+    const gains = row?.gains ?? IDENTITY;
+    // With only a material chromaticity as evidence, leave part of the perceptual hue
+    // tolerance for uncertainty about the material's original tint.
+    const maxHueShift = wbSource.includes('backdrop') || votes.has('hardware') ? 4 : 2;
+    const wbGains = limitPaintHue(sample.bodyRgb, gains, exposureEv, maxHueShift);
+    if (wbGains !== gains) conflicts.push('paint-hue-guard');
     const abstained = !weight && !wbSource.length;
     const adjustment: AnchorToneAdjustment = {
       id: sample.id, regional: true, hardwareAnchors: true, exposureEv, wbGains,

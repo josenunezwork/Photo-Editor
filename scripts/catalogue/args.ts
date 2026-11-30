@@ -3,18 +3,25 @@ import { CatalogueUsageError } from './spec';
 import type { Selection } from './identity';
 import type { ToneScope } from './toneMatch';
 
-export interface Options extends Selection { listings: string; assets: string; spec: string; out: string; resume: boolean; dryRun: boolean; toneScope?: ToneScope }
+export interface Options extends Selection { listings: string; assets: string; spec: string; out: string; resume: boolean; dryRun: boolean; toneScope?: ToneScope; hardwareTone?: true }
 export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR --spec FILE --out DIR
   --local-only --on-error report-and-continue [--shard i/n] [--resume] [--only ID …] [--dry-run]
-  [--tone-scope=whole-set]
+  [--tone-scope=whole-set | --tone-anchors=hardware]
 npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-only
   [--photo FILENAME …] [--dry-run]
 Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
 export function parseArgs(argv: string[]): Options {
   const values = new Map<string, string>(), flags = new Set<string>(), only: string[] = [];
+  let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
     if (key === '--') continue;
+    if (key.startsWith('--tone-anchors=')) {
+      const mode = key.slice('--tone-anchors='.length);
+      if (toneAnchors || (mode !== 'off' && mode !== 'hardware')) throw new CatalogueUsageError('Invalid or repeated --tone-anchors');
+      toneAnchors = mode;
+      continue;
+    }
     if (key === '--tone-scope=whole-set') {
       if (flags.has(key)) throw new CatalogueUsageError(key + ': repeated');
       flags.add(key);
@@ -33,6 +40,7 @@ export function parseArgs(argv: string[]): Options {
     if (!['--listings', '--assets', '--spec', '--out', '--on-error', '--shard'].includes(key) || values.has(key) || !argv[i + 1] || argv[i + 1]!.startsWith('--')) throw new CatalogueUsageError('Unknown, repeated or missing argument: ' + key);
     values.set(key, argv[++i]!);
   }
+  if (toneAnchors === 'hardware' && flags.has('--tone-scope=whole-set')) throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
   for (const flag of ['--listings', '--assets', '--spec', '--out']) if (!values.has(flag)) throw new CatalogueUsageError(flag + ': required');
   if (!flags.has('--local-only')) throw new CatalogueUsageError('--local-only is required; this command has no provider route');
   if (values.get('--on-error') !== 'report-and-continue') throw new CatalogueUsageError('--on-error report-and-continue is required');
@@ -40,6 +48,7 @@ export function parseArgs(argv: string[]): Options {
   if (values.has('--shard') && (!match || Number(match[1]) > Number(match[2]) || Number(match[2]) > 10000)) throw new CatalogueUsageError('--shard: expected i/n with 1 <= i <= n <= 10000');
   return { listings: resolve(values.get('--listings')!), assets: resolve(values.get('--assets')!), spec: resolve(values.get('--spec')!), out: resolve(values.get('--out')!),
     resume: flags.has('--resume'), dryRun: flags.has('--dry-run'), toneScope: flags.has('--tone-scope=whole-set') ? 'whole-set' : 'product-groups',
+    ...(toneAnchors === 'hardware' ? { hardwareTone: true } : {}),
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
 }
 

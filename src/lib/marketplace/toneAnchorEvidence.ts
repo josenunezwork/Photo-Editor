@@ -159,10 +159,12 @@ export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
   if (body.count < 64 || area > 0.92 * subject.length) return { anchors: [], bodyRgb: null, frameKind: 'unverified' };
   const bodySat = saturation(body.linear), bodyY = luma(body.linear);
   const anchors: ToneAnchor[] = [];
+  let clippedSweep = false;
 
   if (input.backdrop && input.backdrop.uniformFraction >= 0.85) {
     const backdrop = rgbMedian(rgba, erode(sweep, width, height, 2));
     const lo = Math.min(...backdrop.rgb), hi = Math.max(...backdrop.rgb);
+    clippedSweep = backdrop.count >= 64 && lo >= 252;
     if (backdrop.count >= 64 && lo >= 140 && hi <= 250 && hi - lo <= 38) {
       anchors.push({ kind: 'backdrop', pixels: backdrop.count, luminance: luma(backdrop.linear),
         neutralRgb: meanOne(backdrop.linear), canExp: true, canWb: true });
@@ -170,11 +172,18 @@ export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
   }
 
   const deepRadius = Math.max(8, Math.min(12, short / 70));
-  const interior = erode(subject, width, height, deepRadius);
+  // Vendor cutouts sometimes include a pale fringe in the supplied subject matte. Use the
+  // visible clipped exterior as a second inset source before accepting metallic contrast.
+  const opaqueInterior = clippedSweep ? Uint8Array.from(subject, (coverage, i) => {
+    const p = i * 4;
+    return Number(coverage && Math.min(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!) < 250);
+  }) : subject;
+  const interior = erode(opaqueInterior, width, height, deepRadius);
   const localMin = localExtrema(luma8, width, height, 5, false);
   const localMax = localExtrema(luma8, width, height, 5, true);
   const glintMin = localExtrema(luma8, width, height, 7, false);
   const metal = new Uint8Array(subject.length);
+  const neutralMaterial = new Uint8Array(subject.length);
   const glints = new Uint8Array(subject.length);
   const lum = new Float32Array(subject.length);
   const satLimit = bodySat >= 0.22 ? Math.min(0.26, 0.58 * bodySat) : 0.18;
@@ -189,7 +198,8 @@ export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
     const sat = 1 - Math.min(r, g, b) / Math.max(r, g, b);
     const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     lum[i] = y;
-    metal[i] = Number(sat <= satLimit && max8 <= 246 && y >= 0.09 && y <= 0.86 && localMax[i]! - localMin[i]! >= 65);
+    neutralMaterial[i] = Number(sat <= satLimit && max8 <= 246 && y >= 0.09 && y <= 0.86);
+    metal[i] = Number(neutralMaterial[i] && localMax[i]! - localMin[i]! >= 65);
     if (sat <= 0.24 && y >= 0.22 && luma8[i]! - glintMin[i]! >= 26 && glintPeak(luma8, width, height, i, 7)) glints[i] = 1;
   }
 
@@ -200,9 +210,9 @@ export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
   const accepted = new Set(blobs.components.filter(part => part.pixels >= Math.max(12, 30 * areaScale) && part.pixels <= cap).map(part => part.id));
   const hardwareY: number[] = [];
   for (let i = 0; i < metal.length; i++) {
-    if (!metal[i]) continue;
-    if (!accepted.has(blobs.labels[i]!)) metal[i] = 0;
-    else hardwareY.push(lum[i]!);
+    // Contrast seeds locate a component. Sample its neutral interior as well as its edges.
+    metal[i] = Number(neutralMaterial[i] && accepted.has(blobs.labels[i]!));
+    if (metal[i]) hardwareY.push(lum[i]!);
   }
   if (hardwareY.length >= Math.max(24, 300 * areaScale) && hardwareY.length <= 0.22 * area) {
     hardwareY.sort((a, b) => a - b);
