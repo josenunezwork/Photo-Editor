@@ -61,15 +61,26 @@ for line in input_stream:
     print(json.dumps(result), flush=True)
 `;
 
-export function startOfflineRunner(image: string, dockerContext: string) {
+export function startOfflineRunner(image: string, dockerContext: string, memory = '512m') {
   const process = spawn('docker', [
     '--context', dockerContext, 'run', '--pull', 'never', '--rm', '-i', '--network', 'none',
     '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
-    '--pids-limit', '32', '--memory', '512m', '--cpus', '1', '--user', '65534:65534',
+    '--pids-limit', '32', '--memory', memory, '--cpus', '1', '--user', '65534:65534',
+    '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1',
+    '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1',
     '--tmpfs', '/tmp:rw,noexec,nosuid,size=67108864', '--workdir', '/opt/gimpshop',
     '--entrypoint', 'python', image, '-u', '-c', DRIVER,
   ], { stdio: ['pipe', 'pipe', 'inherit'] });
   const completed = once(process, 'close');
+  // An early container death can reject before the caller reaches close().
+  void completed.catch(() => {});
+  let stdinFailure: Error | null = null;
+  process.stdin.on('error', error => { stdinFailure = error; });
+  const assertHealthy = () => {
+    if (stdinFailure || process.exitCode !== null || process.signalCode) {
+      throw new Error('Offline sandbox exited during the replay.', { cause: stdinFailure });
+    }
+  };
   const replies = createInterface({ input: process.stdout })[Symbol.asyncIterator]();
   const runner: GeneralImageComputeRunner = {
     qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
@@ -82,19 +93,23 @@ export function startOfflineRunner(image: string, dockerContext: string) {
     async experiment(request) {
       const prepared = prepareGeneralImageProgram(request.program);
       if (!prepared) throw new Error('Worker program exceeds the character limit.');
-      const line = replies.next();
-      process.stdin.write(JSON.stringify({ ...request, program: prepared.program }) + '\n');
-      const reply = await line;
+      assertHealthy();
+      await new Promise<void>((resolveWrite, reject) => {
+        process.stdin.write(JSON.stringify({ ...request, program: prepared.program }) + '\n',
+          error => error ? reject(error) : resolveWrite());
+      });
+      const reply = await replies.next();
       if (reply.done) throw new Error('The offline sandbox exited during an experiment.');
       return JSON.parse(reply.value) as GeneralImageExperimentOutcome;
     },
   };
   return {
     runner,
+    assertHealthy,
     async close() {
       process.stdin.end();
-      const [code] = await completed;
-      if (code !== 0) throw new Error(`Offline sandbox exited with code ${code}.`);
+      const [code, signal] = await completed;
+      if (code !== 0 || stdinFailure) throw new Error(`Offline sandbox exited with ${code ?? signal}.`, { cause: stdinFailure });
     },
   };
 }

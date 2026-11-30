@@ -110,8 +110,10 @@ async function main() {
         prepared, registered, photos, join(here, 'rehearsal-sam-fixtures'), image, values['docker-context']!, receipt], root);
       return JSON.parse(await readFile(receipt, 'utf8')) as IdentityArm;
     };
-    const before = await replay('base', base);
-    const after = await replay('candidate', candidate);
+    const [baseRun, candidateRun] = await Promise.allSettled([replay('base', base), replay('candidate', candidate)]);
+    if (baseRun.status === 'rejected') throw baseRun.reason;
+    if (candidateRun.status === 'rejected') throw candidateRun.reason;
+    const before = baseRun.value, after = candidateRun.value;
     const result = compareMainIdentity(before, after, allowed);
     await mkdir(dirname(output), { recursive: true });
     await writeFile(output, JSON.stringify({ base, candidate, image, allowChanged: [...allowed], ...result, before, after }, null, 2) + '\n', { flag: 'wx' });

@@ -54,15 +54,11 @@ function retainedPath(id: string, path: string) {
 const cases = JSON.parse(await readFile(join(prepared, 'cases.json'), 'utf8')) as RehearsalCase[];
 if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52) throw new Error('Expected all 52 distinct real-SAM cases.');
 const removals: Record<string, RemovalIdentity> = {};
-const backend = startOfflineRunner(image, context);
-const worker = offlineWorker(backend.runner);
+// Retained photos include full-resolution donor requests. Give them a fresh sandbox
+// with room for the entire input, independent of the fixed working-grid rehearsal.
+const retained = startOfflineRunner(image, context, '1024m');
 try {
-  for (const item of cases) {
-    const capture: { result?: RemovalIdentity } = {};
-    await rehearseCase(item, join(prepared, item.id), worker, { kind: 'fixture', directory: fixtures }, capture);
-    removals[item.id] = capture.result!;
-    console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
-  }
+  const worker = offlineWorker(retained.runner);
   for (const task of liveTasks) {
     const { id } = task;
     const box = task.evaluationTargetBoxes?.[0] ?? (typeof task.approvedArea === 'object' ? task.approvedArea.boxes[0] : null);
@@ -76,8 +72,23 @@ try {
     const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath };
     await rehearseCase(item, prepared, worker, { kind: 'classical' }, capture);
     if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
+    retained.assertHealthy();
     removals[id] = capture.result!;
     console.log(id, capture.result!.removalMethod ?? capture.result!.outcome);
+  }
+} finally {
+  await retained.close();
+}
+
+const backend = startOfflineRunner(image, context);
+try {
+  const worker = offlineWorker(backend.runner);
+  for (const item of cases) {
+    const capture: { result?: RemovalIdentity } = {};
+    await rehearseCase(item, join(prepared, item.id), worker, { kind: 'fixture', directory: fixtures }, capture);
+    backend.assertHealthy();
+    removals[item.id] = capture.result!;
+    console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
   }
 } finally {
   await backend.close();
