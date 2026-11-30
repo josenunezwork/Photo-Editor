@@ -157,6 +157,7 @@ export interface GeneralImageProgramSession {
   scene: LayerProgramWireScene;
   atlas: PartAtlas;
   sceneModel: SceneModel | null;
+  prewarm?: (signal: AbortSignal) => Promise<void>;
   steerEpoch: number;
   pendingSteerDirection: string | null;
   groundedDraftLayerIds?: ReadonlySet<string>;
@@ -407,6 +408,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       let scene: LayerProgramWireScene;
       let atlas: PartAtlas;
       let sceneModel: SceneModel | null = null;
+      let prewarm: GeneralImageProgramSession['prewarm'];
       const hasWorkerSam = Boolean(worker.sceneSamQuery && status.regionCapabilities && status.regionCapabilities.length > 0);
       const selectedMethodsList = captured.selectedMethods ?? [];
       const selectedEvidenceList = captured.selectedMethodEvidence ?? [];
@@ -525,6 +527,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               }
             : {}),
         });
+        prewarm = sceneTools.prewarm;
         sceneModel = buildTier0SceneModel({
           pixels: source,
           nativeSize,
@@ -760,6 +763,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         scene,
         atlas,
         sceneModel,
+        prewarm,
         steerEpoch: 0,
         pendingSteerDirection: null,
       };
@@ -1742,6 +1746,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         cache: activeSession.cache,
         pace: ports.view().pace,
         sharePreviews: captured.sharePreviews,
+        prewarm: activeSession.prewarm,
         imageServicesAllowed: canUseImageService(),
         userPermissionMask,
         writePermissionMask,

@@ -89,6 +89,31 @@ const baseScene: LayerProgramWireScene = {
 };
 
 describe('runLayerProgramFlow', () => {
+  it.each([true, false])('overlaps warmup with planning only with preview sharing (%s)', async sharePreviews => {
+    const planning = Promise.withResolvers<null>();
+    const warm = Promise.withResolvers<void>();
+    const propose = vi.fn(() => planning.promise);
+    const prewarm = vi.fn(() => warm.promise);
+    const signal = new AbortController().signal;
+    const result = runLayerProgramFlow({
+      programId: 'warmup', sourceSha256: 'a'.repeat(64), workingSource: makeSolidRaster(64, 64, 1, 2, 3),
+      scene: baseScene, atlas: makeAtlas(64, 64, {}, {}), pace: 'until-accepted',
+      sharePreviews, imageServicesAllowed: false, prewarm, signal,
+      steerEpoch: 0, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
+      review: async () => ({ state: 'clean', doubts: [] }), propose,
+    });
+    await vi.waitFor(() => expect(propose).toHaveBeenCalledOnce());
+    if (sharePreviews) {
+      expect(prewarm).toHaveBeenCalledExactlyOnceWith(signal);
+      expect(propose.mock.invocationCallOrder[0]).toBeLessThan(prewarm.mock.invocationCallOrder[0]!);
+    } else {
+      expect(prewarm).not.toHaveBeenCalled();
+    }
+    planning.resolve(null);
+    expect((await result).status).toBe('cannot-meet');
+    if (sharePreviews) warm.reject(new Error('Unavailable'));
+  });
+
   it.each(['fringe', 'target label', 'collateral', 'outside scope', 'explicit protection', 'protected part', 'connected trim'] as const)(
     'preserves the donor boundary during ordinary repairs for %s', async kind => {
       const preprotected = kind === 'fringe' || kind === 'target label' || kind === 'explicit protection';

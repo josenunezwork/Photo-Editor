@@ -207,6 +207,7 @@ export interface LayerProgramFlowInput {
   readonly cache?: LayerRenderCache;
   readonly pace: GeneralImagePace;
   readonly sharePreviews: boolean;
+  readonly prewarm?: (signal: AbortSignal) => Promise<void>;
   readonly imageServicesAllowed: boolean;
   readonly narrowAdjustSubset?: true;
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
@@ -677,6 +678,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     input.onStartingProgramFailed?.(reason);
   };
 
+  let warmupStarted = false;
   const runInitialPlanCall = async (allowStartingProgram = true): Promise<LayerProgramFlowOutcome | null> => {
     onPhase?.('planning', COPY.planningStatus);
     const startingProgram = allowStartingProgram ? input.startingProgram ?? undefined : undefined;
@@ -691,7 +693,14 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     modelCalls += 1;
     let reply;
     try {
-      reply = await propose(planCtx, null, signal);
+      const planning = propose(planCtx, null, signal);
+      if (sharePreviews && input.prewarm && !warmupStarted && isLive()) {
+        warmupStarted = true;
+        void Promise.resolve().then(() => {
+          if (isLive()) return input.prewarm?.(signal);
+        }).catch(() => undefined);
+      }
+      reply = await planning;
     } catch (error) {
       if (!startingProgram || !(error instanceof GeneralImageModelTurnError)
         || (error.reason !== 'invalid-proposal' && error.reason !== 'invalid-json')) {
