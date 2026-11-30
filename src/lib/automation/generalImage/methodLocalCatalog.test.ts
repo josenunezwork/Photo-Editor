@@ -56,7 +56,28 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
   // The saved-look parity in methodRun.test.ts covers the existing raster, receipt and editable output.
   ['src/lib/automation/generalImage/methodLocalRunner.ts', {
     qualified: 'cd32c29f739ad6705e4a45acdd77cedc1b107d478814a5d69b9256d39528cc6b',
-    equivalent: '3db2d97ca1af7d53a119e49b9172810f05536cdf66b77255f97f121f16bab34f',
+    equivalent: '5afc2107230fedcff34e47b275a5d65a198f90e7475672d7bd895be7040d52c0',
+  }],
+  // Placement is opt-in in the saved Look. The absent field uses the qualified algorithms.
+  ['src/lib/automation/generalImage/methodBrandMarks.ts', {
+    qualified: 'b26066bc243c7b03ca921aa89abf8e655f4a9487dba300fbfcf5af9ec1831355',
+    equivalent: '1637836188b5d779068740846c7a37f232bc904da5bc8c2baaace7174f5dff4c',
+  }],
+  ['src/lib/automation/generalImage/methodLocalSubject.ts', {
+    qualified: 'f4979710f4b32b2056d490c7cfc94d91a4985d78d41f17b92421b349991d7465',
+    equivalent: 'c07a629ffa5684933110487960d469c08c343b64520102a90e09e714e7a11eec',
+  }],
+  ['src/lib/automation/generalImage/methodRecipeProtocol.ts', {
+    qualified: '441e195ca77b33dc89501900354c242876fcfb4b0eefe6c0dc3da441de0cc0e0',
+    equivalent: 'f43290e025af71b0208b08ef4b05a0e6f8aaf32d6dd5f5ff7ff0ec4f60c0d840',
+  }],
+  ['src/lib/automation/generalImage/methodRecipeSchema.ts', {
+    qualified: '7102e466327b5c183b6a9d20c17269680bc414be19f86cc5f6ec44ed852018d7',
+    equivalent: '6b3bf9299b8e36665881398d473ede8079f8235d94362da1b0e7797ca52e3217',
+  }],
+  ['src/lib/automation/generalImage/methodRecipeTypes.ts', {
+    qualified: '77197ad8998855d7b7c0e2d4d4607b5023c8aa1b6992b016ff23f7363ca33cbe',
+    equivalent: 'cdfa5c0fee4f259f2d71c3b975ed8f04e1d4b5e271da1d8f671f1e9031d8f4c2',
   }],
   ['scripts/catalogue/localMethod.ts', {
     qualified: '9302d7e6977854779cb2634e0fccddb8f76a93c63e7f6b1751829c399530af06',
@@ -83,6 +104,9 @@ const equivalentSourceRevisions = new Map<string, { qualified: string; equivalen
 ]);
 
 const additionalPinnedSources = [
+  ['src/lib/automation/generalImage/logoPlacement.ts', 'd7acae1ac9154276af64f65fd591072a8bffbc5664b8aa091578491d9e65353f'],
+  ['src/lib/automation/generalImage/detailTransfer.ts', 'da7dcafc0f1fa79179ad51f02f91f1f6341a56ff79089d875bef3450ef859611'],
+  ['src/lib/homography.ts', 'a5d73c1643853803193c2b2ae85bb6614268da92fdc2b1e815fe2305e6278954'],
   ['src/lib/automation/generalImage/methodHandBuiltLimits.ts', '5e8fa4f86ee24c2db756cc303cf0f7bbeee19867ad041283636b7a70acc86e98'],
   ['src/lib/library/projectSnapshotLimits.ts', '61bb8a89cf270c28e7dacd66eeb0ebafd493fdb6e7af7d250865e39fd0ebc4d8'],
   ['scripts/catalogue/methodBatch.ts', '9dea274a0b916ca6ffc3e67a3abbaa8d7e78b2d7ad8ec0964440f470bf465e86'],

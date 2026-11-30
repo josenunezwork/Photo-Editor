@@ -13,7 +13,6 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/methodLocalRunner.ts',
   'src/lib/automation/generalImage/methodLocalSubject.ts',
   'src/lib/automation/generalImage/methodBrandMarks.ts',
-  'src/lib/automation/generalImage/logoPlacement.ts',
   'src/lib/automation/generalImage/methodLocalSam.ts',
   'src/lib/automation/generalImage/methodSamProtocol.ts',
   'src/lib/segmentation/localSamIdentity.ts',
