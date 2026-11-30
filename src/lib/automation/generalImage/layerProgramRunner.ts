@@ -938,8 +938,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
       const measuredCollar = hasMeasuredMarkCollar(layer);
-      const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
-        && ('inpaint' in layer.source || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op)));
+      const inpaintRemoval = layer.kind === 'patch' && ('inpaint' in layer.source
+        || ('op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op)));
+      const captureMarkWrites = target === 'preview' && !!sectionAtlas.getMarkCore && inpaintRemoval;
       let matte = generative
         ? resolveMatte(layer.where, undefined, sectionAtlas, matteGrid)
         : resolveLayerMatte(layer, resolveMatte, sectionAtlas, matteGrid);
@@ -966,6 +967,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
       const markTarget = measuredCollar ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
+      const replayCoverage = {
+        ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+        ...(measuredCollar || inpaintRemoval || markTarget ? { preserveCoverage: true as const } : {}),
+      };
       const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
@@ -1040,7 +1045,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             nativeReplay: cached.nativeReplay,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
-            ...(measuredCollar ? { preserveAlpha: true as const, preserveCoverage: true as const } : {}),
+            ...replayCoverage,
             ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
             ...(excludeDetailMask ? { excludeDetailMask } : {}),
             band: effectiveMatte.band.slice(),
@@ -1115,7 +1120,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeReplay,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
-          ...(measuredCollar ? { preserveAlpha: true as const, preserveCoverage: true as const } : {}),
+          ...replayCoverage,
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
           ...(excludeDetailMask ? { excludeDetailMask } : {}),
           band: effectiveMatte.band.slice(),

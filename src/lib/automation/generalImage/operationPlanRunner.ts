@@ -220,7 +220,7 @@ export function applyRetainedMaskedPatch(
     return (mapping ? mapping.toPreviewY(center) : center * scaleY) - workingRoi.y - 0.5;
   };
   const openEdge = replay?.kind === 'edge' && replay.matte.edge === 'open' && !permission;
-  // A measured collar admits only matching pigment. Dimming its coverage leaves that pigment visible.
+  // Removal patches already carry the intended coverage. Softening it brings the removed pigment back.
   const smoothInside = !sameGrid && !mapping && !step.preserveCoverage
     && current.width >= step.sourceSize.width && current.height >= step.sourceSize.height
     && replay?.kind !== 'background' && !openEdge;
