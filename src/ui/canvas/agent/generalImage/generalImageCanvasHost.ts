@@ -1,3 +1,4 @@
+import { compositeProductPreviewCrop, restoreCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { observeHistoryCommandUndo } from '@/state/history';
 import { mapCreativeAssignmentTreatmentV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { isIdentityGeneralImageFrameTransform, sameFrameSize, verifyGeneralImageFrameKeep, type GeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
@@ -294,7 +295,13 @@ export function renderGeneralImageAreaPreviewPatch(
     pixels.height,
   );
   if (composite.outsideFeatherMaxDelta !== 0) return null;
-  const rgba = composite.compositedCropRgba;
+  const size = area.plan.cropRect;
+  const product = compositeProductPreviewCrop(pixels, size, { x: 0, y: 0, width: size.width, height: size.height });
+  const rgba = product ? restoreCompositeProduct(
+    { width: size.width, height: size.height, data: area.cropOriginalRgba },
+    { width: size.width, height: size.height, data: composite.compositedCropRgba },
+    product,
+  ).data : composite.compositedCropRgba;
   if (overlay) {
     let eligible = true;
     for (let index = 0; index < rgba.length; index += 4) {
@@ -388,7 +395,10 @@ export async function renderGeneralImageNativePreviewPngAsync(
   const original = await scaled.readOriginal(rect);
   if (!original) return null;
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
-  return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels, documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
+  const size = { width: scaled.plan.documentWidth, height: scaled.plan.documentHeight };
+  const product = compositeProductPreviewCrop(pixels, size, rect);
+  return preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
+    documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
 }
 
 /** The pair reads one native source region and applies the same reconstruction as Keep, with no History command. */
@@ -405,8 +415,10 @@ export async function renderGeneralImageInspectionPair(
   if (!original) return null;
   const { preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
   const before = await preparePixelsInWorker({ kind: 'png', width: rect.width, height: rect.height, rgba: original.slice() });
+  const size = { width: scaled.plan.documentWidth, height: scaled.plan.documentHeight };
+  const product = compositeProductPreviewCrop(pixels, size, rect);
   const after = await preparePixelsInWorker({ kind: 'nativeScaled', original, source: scaled.requestSourceRgba, candidate: pixels,
-    documentWidth: scaled.plan.documentWidth, documentHeight: scaled.plan.documentHeight, rect });
+    documentWidth: size.width, documentHeight: size.height, rect, ...(product ? { product } : {}) });
   return before && after && scaled.isCurrent() ? { before, after } : null;
 }
 
@@ -1874,7 +1886,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                 }
                 permission = cropped;
               }
-              programPublication = renderLayerProgramPublication(programSource, programSteps, permission);
+              programPublication = renderLayerProgramPublication(programSource, programSteps, permission, frameKeep.operationRaster?.productInterior);
               if (activeCanonicalRegion) {
                 pixelLockVerdict = verifyDocumentPixelsAgainstCanonicalRegion({
                   canonicalRegion: activeCanonicalRegion, rect,

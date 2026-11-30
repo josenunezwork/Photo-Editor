@@ -948,8 +948,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       ? Promise.resolve(nativeSource ?? workingSource) : input.readNativeSource?.().catch(() => null);
     const source = await nativeReviewSource;
     if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
-    const render = (draft: LayerProgramExecutionResult) =>
-      renderLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? []).after;
+    const render = (draft: LayerProgramExecutionResult) => {
+      const operation = buildLayerProgramOperationRaster(draft);
+      return renderLayerProgramPublication(source, operation.programSteps ?? [], undefined, operation.productInterior).after;
+    };
     try {
       const oldRaster = render(before), newRaster = render(after);
       return oldRaster.width === newRaster.width && oldRaster.height === newRaster.height

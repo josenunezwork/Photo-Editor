@@ -1,3 +1,4 @@
+import { isCompositeIntegrationRequestV1 } from '@/lib/automation/agent/creativePartner/compositeRequest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
@@ -7,6 +8,7 @@ import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
 import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
+import { isGroundCompositeLayer, resolveCompositeProduct, assertCompositeProductBytes, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -125,6 +127,7 @@ export interface LayerProgramExecutionResult {
   readonly postReframeRaster?: Raster | null;
   readonly retainedPatches: readonly RetainedProgramPatchLayer[];
   readonly retainedAdjustments: readonly RetainedProgramAdjustmentLayer[];
+  readonly productInterior?: CompositeProductInterior;
   readonly aborted: boolean;
 }
 
@@ -630,8 +633,7 @@ function generativeDetailExclusion(
 }
 
 function hasCompositeGrounding(program: LayerProgram): boolean {
-  return [...program.pre, ...program.post].some(layer =>
-    layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'ground-composite');
+  return [...program.pre, ...program.post].some(isGroundCompositeLayer);
 }
 
 function generativeProtection(layer: Layer, atlas: PartAtlas, composite: boolean): MatteExpr | undefined {
@@ -880,7 +882,17 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
 export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
-  const composite = hasCompositeGrounding(program);
+  const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
+  const composite = Boolean(grounding) || isCompositeIntegrationRequestV1(input.goal ?? '');
+  const product = composite ? resolveCompositeProduct(atlas, grounding) : null;
+  if (grounding && (!product || program.reframe)) {
+    throw new LayerSourceRefusedError(grounding.id, 'op:ground-composite', COPY.protectedContentUnresolved);
+  }
+  const protectedProduct = program.reframe ? null : product;
+  const productInterior = protectedProduct?.interior;
+  const sourceRoi = { x: 0, y: 0, width: source.width, height: source.height };
+  const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
+    ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source, true).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
   const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
@@ -898,6 +910,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const emitStepPartial = (layerId: string, raster: Raster) => {
     const stepIndex = completedSteps;
     completedSteps += 1;
+    if (previewInterior) assertCompositeProductBytes(source.data, raster.data, previewInterior);
     if (target !== 'preview' || !input.onPartialPreview || isStale()) return;
     const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
     if (!encoded) return;
@@ -932,7 +945,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
 
       const generative = isGenerativePatch(layer);
       const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));
-      const protection = generative ? generativeProtection(layer, sectionAtlas, composite) : undefined;
+      const protection = generative ? generativeProtection(layer, sectionAtlas, Boolean(grounding)) : undefined;
       const size = matteGrid === 'working' ? sectionAtlas.workingSize : sectionAtlas.nativeSize;
       const measuredCollar = hasMeasuredMarkCollar(layer);
       const captureMarkWrites = target === 'preview' && layer.kind === 'patch' && !!sectionAtlas.getMarkCore
@@ -941,7 +954,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ? resolveMatte(layer.where, undefined, sectionAtlas, matteGrid)
         : resolveLayerMatte(layer, resolveMatte, sectionAtlas, matteGrid);
       if (generative) {
-        const requireProtection = !extension && (composite || input.requireGenerativeProtection === true);
+        const requireProtection = !extension && (grounding || input.requireGenerativeProtection === true);
         const protectedMatte = protection
           ? clampGenerativeMatte(matte, resolveMatte(protection, undefined, sectionAtlas, matteGrid), size, requireProtection)
           : null;
@@ -971,14 +984,18 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;
       const surface = markTarget && userScoped && layer.kind === 'patch' && 'inpaint' in layer.source
         ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped)) : null;
-      const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
+      const scopedWriteLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
+      const edgePass = isGroundCompositeLayer(layer);
+      const productLimit = protectedProduct?.writeLimit(permittedMatte.roi, current, edgePass);
+      const writeLimit = productLimit && scopedWriteLimit ? limitWriteAlpha(scopedWriteLimit, productLimit)
+        : productLimit ?? scopedWriteLimit;
       const effectiveMatte = (generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
-      const nativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
+      const scopedNativeWriteLimit = scope && ((roi: PixelRect, output: Size) => {
         const nativeFrame = nativeFrameFor(output);
         if (!nativeFrame) return scope('native-roi', roi, output, softEdges);
         const nativeAtlas = reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output);
@@ -989,6 +1006,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission, markTarget)?.('native-roi', roi, output, softEdges)
           ?? new Uint8Array(roi.width * roi.height);
       });
+      const nativeWriteLimit = protectedProduct ? (roi: PixelRect, output: Size) => {
+        const allowed = protectedProduct.writeLimit(roi, output, edgePass);
+        return scopedNativeWriteLimit ? limitWriteAlpha(scopedNativeWriteLimit(roi, output), allowed) : allowed;
+      } : scopedNativeWriteLimit;
       const patchWriteLimit = measuredCollar && nativeWriteLimit
         ? (roi: PixelRect, raster: Raster) => {
           const nativeFrame = nativeFrameFor(raster);
@@ -1260,6 +1281,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     postReframeRaster,
     retainedPatches: Object.freeze(retainedPatches),
     retainedAdjustments: Object.freeze(retainedAdjustments),
+    ...(productInterior ? { productInterior } : {}),
     aborted: false,
   });
 }

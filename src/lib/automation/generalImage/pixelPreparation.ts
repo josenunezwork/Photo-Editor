@@ -1,3 +1,4 @@
+import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import {
   measureGeneralImagePartialApplication,
   measurePartialApplicationDiagnostics,
@@ -147,7 +148,7 @@ function encodeQuickPreviewPngBytes(raster: DecodedPacketRaster, entry: RecentWo
 export type PixelPreparation =
   | { readonly kind: 'partial'; readonly source: GeneralImagePixels; readonly candidate: GeneralImagePixels; readonly effectiveMask: GeneralImagePixels | null; readonly protectionMask: GeneralImagePixels | null }
   | { readonly kind: 'scaled'; readonly base: Uint8Array | null; readonly width: number; readonly height: number; readonly source: Uint8Array; readonly candidate: Uint8Array | GeneralImagePixels; readonly requestWidth: number; readonly requestHeight: number; readonly encodePng?: boolean; readonly overlay?: boolean }
-  | { readonly kind: 'nativeScaled'; readonly original: Uint8Array; readonly source: Uint8Array; readonly candidate: GeneralImagePixels; readonly documentWidth: number; readonly documentHeight: number; readonly rect: Readonly<{ x: number; y: number; width: number; height: number }> }
+  | { readonly kind: 'nativeScaled'; readonly product?: CompositeProductInterior; readonly original: Uint8Array; readonly source: Uint8Array; readonly candidate: GeneralImagePixels; readonly documentWidth: number; readonly documentHeight: number; readonly rect: Readonly<{ x: number; y: number; width: number; height: number }> }
   | { readonly kind: 'packet'; readonly body: unknown; readonly known: readonly string[] }
   | { readonly kind: 'decodePacket'; readonly bytes: Uint8Array }
   | { readonly kind: 'collectionEncodePng'; readonly width: number; readonly height: number; readonly rgba: Uint8Array }
@@ -208,7 +209,9 @@ export async function preparePixels(input: PixelPreparation) {
         const plan = buildWholePhotoChangePlan(input.source, candidate, input.candidate.width, input.candidate.height, input.documentWidth, input.documentHeight);
         const compositor = createWholePhotoStripCompositor(plan, input.source, candidate, input.rect);
         const strip = compositor.compositeStrip(input.original, 0, input.rect.height);
-        return encodeRgba8PngFastBytes({ width: input.rect.width, height: input.rect.height, data: strip.compositedStripRgba });
+        const size = { width: input.rect.width, height: input.rect.height };
+        const result = { ...size, data: strip.compositedStripRgba };
+        return encodeRgba8PngFastBytes(input.product ? restoreCompositeProduct({ ...size, data: input.original }, result, input.product) : result);
       }
       case 'packet': {
         const cached = new Map<string, PreparedPacketRaster>();

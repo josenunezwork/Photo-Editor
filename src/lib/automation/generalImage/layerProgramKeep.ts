@@ -1,3 +1,4 @@
+import { restoreCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import {
   issueGeneralImageFrameKeep,
@@ -109,6 +110,7 @@ export function buildLayerProgramOperationRaster(
   return Object.freeze({
     steps: Object.freeze(programSteps.filter(step => step.kind !== 'adjust')),
     programSteps: Object.freeze(programSteps),
+    ...(execution.productInterior ? { productInterior: execution.productInterior } : {}),
     tone: Object.freeze([]),
     ...(adjustments.length > 0 ? { adjustments: Object.freeze(adjustments) } : {}),
   });
@@ -225,6 +227,7 @@ export function renderLayerProgramPublication(
   source: RgbaImage,
   steps: readonly GeneralImageRetainedLayerStep[],
   permission?: Uint8Array,
+  productInterior?: CompositeProductInterior,
 ) {
   const frame = steps.find(step => step.kind === 'frame')?.frame;
   const framedSize = frame?.requestedSize ?? frame?.transform.output;
@@ -275,6 +278,12 @@ export function renderLayerProgramPublication(
       else if (postReframe) layers.push(...patchLayers(before, current));
       else layers.push(...patchLayers(frameRaster(before), frameRaster(current)));
     }
+  }
+  if (productInterior) {
+    const restored = restoreCompositeProduct(source, current, productInterior);
+    if (hasAdjustment) layers.push(...patchLayers(current, restored));
+    else base = restored;
+    current = restored;
   }
   return {
     base, layers,

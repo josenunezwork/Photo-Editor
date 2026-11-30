@@ -1,3 +1,4 @@
+import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { coverReviewChanges, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramPartialDraftNote } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
@@ -1305,6 +1306,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
       if (!encoded) return null;
       const pixels = Object.freeze(encoded);
+      if (execution.productInterior) bindCompositeProductPreview(pixels, execution.productInterior);
       const measurement =
         execution.raster.width === source.width && execution.raster.height === source.height
           ? measureGeneralImageCandidate(source, pixels, userMask)
