@@ -67,6 +67,7 @@ export function buildLayerProgramOperationRaster(
       ...(patch.nativeReplay ? { nativeReplay: copyLayerEdgeReplay(patch.nativeReplay) } : {}),
       ...(patch.nativeWriteLimit ? { nativeWriteLimit: patch.nativeWriteLimit } : {}),
       ...(patch.preserveAlpha ? { preserveAlpha: patch.preserveAlpha } : {}),
+      ...(patch.preserveCoverage ? { preserveCoverage: patch.preserveCoverage } : {}),
       ...(patch.excludeDetailMask ? { excludeDetailMask: patch.excludeDetailMask.slice() } : {}),
       ...(patch.nativeProtection ? { nativeProtection: patch.nativeProtection } : {}),
     }),

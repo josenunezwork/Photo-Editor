@@ -91,6 +91,7 @@ export interface RetainedProgramPatchLayer {
   readonly alpha: Uint8Array;
   readonly markWrites?: Uint8Array;
   readonly preserveAlpha?: true;
+  readonly preserveCoverage?: true;
   readonly band: Uint8Array;
   readonly detail: DetailTransferMode;
   readonly nativeReplay?: LayerEdgeReplay;
@@ -1029,7 +1030,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
             nativeReplay: cached.nativeReplay,
             ...(nativeProtection ? { nativeProtection } : {}),
             ...(captureMarkWrites ? { markWrites: markWriteFootprint(workingCrop, cached.raster) } : {}),
-            ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+            ...(measuredCollar ? { preserveAlpha: true as const, preserveCoverage: true as const } : {}),
             ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
             ...(excludeDetailMask ? { excludeDetailMask } : {}),
             band: effectiveMatte.band.slice(),
@@ -1104,7 +1105,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           nativeReplay,
           ...(nativeProtection ? { nativeProtection } : {}),
           ...(captureMarkWrites ? { markWrites: markWriteFootprint(rgbCrop, next) } : {}),
-          ...(measuredCollar ? { preserveAlpha: true as const } : {}),
+          ...(measuredCollar ? { preserveAlpha: true as const, preserveCoverage: true as const } : {}),
           ...(patchWriteLimit ? { nativeWriteLimit: patchWriteLimit } : {}),
           ...(excludeDetailMask ? { excludeDetailMask } : {}),
           band: effectiveMatte.band.slice(),

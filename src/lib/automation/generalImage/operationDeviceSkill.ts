@@ -4,6 +4,7 @@ import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { executeLocalPhotoFrame } from './localFrameRunner';
 import { localMethodWorkingSource } from './methodLocalSubject';
 import { parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
+import { resampleRetainedMask } from './nativeMaskReplay';
 import type { GeneralImageLocalSkillOperation, GeneralImageLocalSkillVariant } from './operationRegistry';
 import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 
@@ -28,17 +29,14 @@ export function renderLocalMaskedTone(source: RgbaImage, mask: Uint8Array, maskS
   const gain = 2 ** (exposureMilliEv / 1000);
   // The exposure shader retains HDR until after the compositor blends the native layer mask.
   const exposed = Float32Array.from(SRGB8_TO_LINEAR, value => value * gain);
-  for (let y = 0; y < height; y++) {
-    const sy = Math.min(maskSize.height - 1, Math.floor((y + 0.5) * maskSize.height / height));
-    for (let x = 0; x < width; x++) {
-      const sx = Math.min(maskSize.width - 1, Math.floor((x + 0.5) * maskSize.width / width));
-      const amount = mask[sy * maskSize.width + sx]! / 255;
-      const p = (y * width + x) * 4;
-      if (amount === 0 || data[p + 3] === 0) continue;
-      for (let channel = 0; channel < 3; channel++) {
-        const code = source.data[p + channel]!;
-        data[p + channel] = encodeLinear(SRGB8_TO_LINEAR[code]! * (1 - amount) + exposed[code]! * amount);
-      }
+  const nativeMask = resampleRetainedMask(mask, maskSize.width, maskSize.height, width, height, 'inward-bilinear');
+  for (let i = 0; i < nativeMask.length; i++) {
+    const amount = nativeMask[i]! / 255;
+    const p = i * 4;
+    if (amount === 0 || data[p + 3] === 0) continue;
+    for (let channel = 0; channel < 3; channel++) {
+      const code = source.data[p + channel]!;
+      data[p + channel] = encodeLinear(SRGB8_TO_LINEAR[code]! * (1 - amount) + exposed[code]! * amount);
     }
   }
   return { width, height, data };
