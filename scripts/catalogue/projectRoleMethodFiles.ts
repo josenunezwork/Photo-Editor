@@ -140,7 +140,7 @@ export async function runProjectRoleMethodFiles(options: {
     rejectHeldout(options.proofSheet);
     if (extname(options.proofSheet).toLowerCase() !== '.html') throw new Error('A role method proof sheet uses an .html file.');
     const sheetParent = await roleMethodDevelopmentPath(dirname(resolve(options.proofSheet))).catch(error => {
-      if (absent(error) && dirname(resolve(options.proofSheet!)) === out) return out;
+      if (absent(error) && dirname(resolve(options.proofSheet!)) === resolve(options.out)) return out;
       throw error;
     });
     assertMethodDestination(root, join(sheetParent, basename(options.proofSheet)));
