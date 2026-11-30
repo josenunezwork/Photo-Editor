@@ -852,5 +852,83 @@
         "mean": 0
       }
     }
-  ]
+  ],
+  "supplementalWorkerAblation": {
+    "fixture": "scripts/generalImageWorker/__fixtures__/t2-merge-crop",
+    "matte": "Registered engine matte for this crop. The full warehouse photo lacks an independent product matte.",
+    "mainComparison": "Restores the source lines for harmonization and floor transfer from 40bf5141d with both controls fixed at 0.65.",
+    "arms": [
+      {
+        "arm": "main",
+        "subject": {
+          "count": 30755,
+          "changed": 30755,
+          "max": 62,
+          "mean": 13.924622012680866
+        },
+        "floor": {
+          "count": 6996,
+          "changed": 3486,
+          "max": 46,
+          "mean": 4.01861778158948
+        },
+        "length": 10854,
+        "seconds": 0.6238203329849057,
+        "measurements": {
+          "groundApplied": 1,
+          "floorPixels": 6996,
+          "shadowPixels": 3486
+        }
+      },
+      {
+        "arm": "no-shadow",
+        "subject": {
+          "count": 30755,
+          "changed": 30755,
+          "max": 62,
+          "mean": 13.924622012680866
+        },
+        "floor": {
+          "count": 6996,
+          "changed": 0,
+          "max": 0,
+          "mean": 0
+        },
+        "length": 9466,
+        "seconds": 0.5721423749928363,
+        "measurements": {
+          "groundApplied": 1,
+          "floorPixels": 0,
+          "shadowPixels": 0
+        }
+      },
+      {
+        "arm": "no-harmonize",
+        "subject": {
+          "count": 30755,
+          "changed": 0,
+          "max": 0,
+          "mean": 0
+        },
+        "floor": {
+          "count": 6996,
+          "changed": 3486,
+          "max": 46,
+          "mean": 4.01861778158948
+        },
+        "length": 17239,
+        "seconds": 0.49340212502283975,
+        "measurements": {
+          "groundApplied": 1,
+          "floorPixels": 6996,
+          "shadowPixels": 3486
+        }
+      }
+    ],
+    "maxCharacterProbe": {
+      "packed": 17254,
+      "maximum": 32768,
+      "remaining": 15514
+    }
+  }
 }
