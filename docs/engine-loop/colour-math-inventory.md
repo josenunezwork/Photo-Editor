@@ -148,3 +148,25 @@ BT.709 and BT.601 identify coefficients. The input may be encoded bytes, normali
 ## Cutout replay
 
 The isolated marketplace helper produced identical alpha, RGB foreground and measurement digests on 12 of 12 paired inputs against `40bf5141d`. The inputs were ten named E15 development photos and two procedural cases. Every candidate case called `srgb8_to_lab`, `linear_rgb_to_lab`, `lab_curve`, `delta_e2000_lab` and `linear_to_srgb`. [Per-case digests and call counts](colour-math-cutout-proof.json).
+
+## Verification receipt
+
+The tests ran on `1d67b30b1` using the shared test limiter. TypeScript application and script checks passed. The non-browser Vitest run ended with:
+
+```text
+Test Files  463 passed (463)
+     Tests  7297 passed (7297)
+```
+
+| Folder or test | Files | Tests |
+| --- | ---: | ---: |
+| `scripts/generalImageWorker` | 147 | 1,866 |
+| `src/automationRuntime/generalImage` | 39 | 539 |
+| `src/lib/automation/agent` | 251 | 4,629 |
+| `src/lib/marketplace` | 18 | 197 |
+| `src/lib/color` | 7 | 62 |
+| `scripts/catalogue/roleProgramParity.test.ts` | 1 | 4 |
+
+The E15 test verified 30/30 saved-look and 30/30 role-program output digests. The isolated NumPy process parity test compared 1,000 RGB colours across 12 outputs at a maximum allowed error of `1e-5`. Comparing the original TypeScript agent functions to the moved functions on the 4,096-colour lattice gave exact Lab and CIEDE2000 values. The isolated marketplace source-list test ran 8/8 tests across one file.
+
+The worker packing check exercised 54 payloads and measured a minimum of 1,938 UTF-16 units of headroom on `remove-mark` against the 1,500-unit floor. Its selected Vitest run ended with `Test Files  2 passed (2)` and `Tests  11 passed | 10 skipped (21)`. The Python module loads in the marketplace child, outside the worker packer.
