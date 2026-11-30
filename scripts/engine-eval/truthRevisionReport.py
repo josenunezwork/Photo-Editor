@@ -5,10 +5,15 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from math import isfinite
+import os
 from pathlib import Path
 import re
 from statistics import mean
 import subprocess
+from time import perf_counter
+
+# A slot holds this process for the whole bank. Small crop solves need no BLAS pool.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import numpy as np
 from PIL import Image, ImageChops, __version__ as pillow_version, features
@@ -113,6 +118,7 @@ def summarize(rows):
 
 
 def compare(revision, base, photos, seed):
+    started = perf_counter()
     main_sources = worker_sources(base)
     candidate_sources = worker_sources(revision)
     main_edit = worker(main_sources)
@@ -143,7 +149,8 @@ def compare(revision, base, photos, seed):
     return {
         "main": base, "revision": revision, "seed": seed,
         "codec": {"pillow": pillow_version, "jpeg": features.version_codec("jpg"), "webp": features.version("webp")},
-        "photos": len(unique_photos), "measureEditCalls": { "main": len(case_inputs),
+        "photos": len(unique_photos), "wallSeconds": round(perf_counter() - started, 3),
+        "measureEditCalls": {"main": len(case_inputs),
             "candidate": len(case_inputs) if main_edit is not candidate_edit else 0 },
         "candidateSharesIdenticalWorkerSources": main_edit is candidate_edit,
         "coverage": dict(counts), "truth": summarize(rows),
@@ -203,7 +210,8 @@ def print_summary(report, live):
         print("Guard receipts unavailable.")
     else:
         for name, values in guards.items():
-            print(f"{name}: {values}")
+            if name != "failures":
+                print(f"{name} {values}")
     if live is None:
         print("Live score unavailable.")
     else:
