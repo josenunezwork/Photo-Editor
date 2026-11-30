@@ -2,6 +2,7 @@ import type { RgbaImage, Size } from '@/lib/marketplace/types';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { proposeStraighten } from '@/tools/autoStraighten';
 import { computeHolesOf } from './matteExpr';
+import { detectRecolorHardware } from './recolorMaterial';
 
 type SceneTiltAxis = 'vertical' | 'horizontal';
 import { GENERAL_IMAGE_STRAIGHTEN_MAX_DEGREES } from './operationRegistry';
@@ -840,7 +841,8 @@ export function refineMaskToNativeRoi(
  * chrome trims, dark recesses, and bright specular hardware fittings while leaving chromatic painted
  * surfaces untouched.
  */
-export function extractAutoHardwareMask(source: RgbaImage, insideMask: Uint8Array): Uint8Array | null {
+export function extractAutoHardwareMask(source: RgbaImage, insideMask: Uint8Array, method: 'legacy' | 'material' = 'legacy'): Uint8Array | null {
+  if (method === 'material') return detectRecolorHardware(source, insideMask);
   const { width, height, data } = source;
   const n = width * height;
   if (insideMask.length !== n) return null;
