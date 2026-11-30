@@ -529,9 +529,9 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     await keepAndCheck(afterFirstKeep, 2, 'human');
     useEditorStore.getState().undo();
-    expect(await digestGeneralImagePixelBytes(readNative())).toBe(await digestGeneralImagePixelBytes(afterFirstKeep));
+    expect(Buffer.compare(readNative(), afterFirstKeep)).toBe(0);
     useEditorStore.getState().undo();
-    expect(await digestGeneralImagePixelBytes(readNative())).toBe(await digestGeneralImagePixelBytes(base));
+    expect(Buffer.compare(readNative(), base)).toBe(0);
     followupController.dispose();
   }, 30000);
 
