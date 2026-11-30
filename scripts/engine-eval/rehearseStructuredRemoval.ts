@@ -355,6 +355,7 @@ export interface RemovalIdentity {
   nativeWriteAlphaSha256?: string;
   removalMethod?: string;
   workerRemovalMethod?: number;
+  candidateDraftsSha256?: string;
   outcome: string;
 }
 
@@ -375,6 +376,7 @@ export function rehearsalRasterDigest(raster: Raster) {
 
 interface IdentityCapture {
   readonly sourcePath?: string;
+  readonly competition?: { concurrency: number; calls: number; peak: number };
   result?: RemovalIdentity;
 }
 
@@ -410,12 +412,22 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
   }
   let workerRemovalMethod: number | undefined;
+  let active = 0;
+  const trace = identity?.competition;
   const measuredWorker: GeneralImageWorkerPort = identity ? {
     ...worker,
     async runLayerSource(request, signal) {
-      const result = await worker.runLayerSource!(request, signal);
-      if (request.kind === 'remove-mark' && result.kind === 'pixels') workerRemovalMethod = result.measurements.removalMethod;
-      return result;
+      if (trace) {
+        trace.calls++;
+        trace.peak = Math.max(trace.peak, ++active);
+      }
+      try {
+        const result = await worker.runLayerSource!(request, signal);
+        if (request.kind === 'remove-mark' && result.kind === 'pixels') workerRemovalMethod = result.measurements.removalMethod;
+        return result;
+      } finally {
+        if (trace) active--;
+      }
     },
   } : worker;
   const runSource = createGeneralImageProgramWorkerSources(measuredWorker, {
@@ -431,7 +443,9 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const workingLimit = scope?.('working', matte.roi, working);
+  const dispatch = trace ? { sandboxConcurrency: trace.concurrency } : {};
   const competition = await runLayerCompetition({
+    ...dispatch,
     layer, intent, baseRaster: working, matte, runSource,
     ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
     stage: { atlas, grid: 'working', frame: null },
@@ -448,6 +462,17 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
       routedRgbaSha256: rehearsalRasterDigest(winner.raster),
       nativeKeepSha256: rehearsalRasterDigest(replay?.result ?? winner.raster),
       nativeWriteAlphaSha256: rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, native)),
+      ...(trace ? {
+        candidateDraftsSha256: rehearsalSourceSha(Buffer.from(JSON.stringify({
+          candidates: competition.candidates.map(candidate => ({
+            proposal: candidate.proposal,
+            raster: rehearsalRasterDigest(candidate.raster),
+            patch: rehearsalRasterDigest(candidate.crop),
+            alpha: rehearsalSourceSha(candidate.alpha),
+          })),
+          refused: competition.refused,
+        }))),
+      } : {}),
       removalMethod: winner.proposal.sourceKind,
       workerRemovalMethod,
     });

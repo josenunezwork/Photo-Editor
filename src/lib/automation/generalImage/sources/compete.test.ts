@@ -51,6 +51,89 @@ function makePeriodicStripedRaster(width: number, height: number): {
 }
 
 describe('per-layer on-device candidate competition (sources/compete)', () => {
+  it('renders up to three candidates at once and preserves proposal order when they finish out of order', async () => {
+    const { marked, truth, matte } = makePeriodicStripedRaster(120, 96);
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { op: 'remove-mark', params: {} }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true,
+    });
+    expect(proposals).toHaveLength(4);
+    const gates = proposals.map(() => Promise.withResolvers<void>());
+    const completed: number[] = [];
+    const source = vi.fn<RunSourceFn>(async (_source, crop) => {
+      const index = source.mock.calls.length - 1;
+      await gates[index]!.promise;
+      completed.push(index);
+      return { ...crop, data: truth.data.slice() };
+    });
+    const input = {
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, runSource: source,
+      proposals, sharePreviews: false, sandboxConcurrency: 3,
+    };
+    const competition = runLayerCompetition(input);
+    const initiallyStarted = source.mock.calls.length;
+    gates[2]!.resolve();
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    const startedAfterOneFinished = source.mock.calls.length;
+    gates[3]!.resolve();
+    gates[1]!.resolve();
+    gates[0]!.resolve();
+    const result = await competition;
+    expect(initiallyStarted).toBe(3);
+    expect(startedAfterOneFinished).toBe(4);
+    expect(completed[0]).toBe(2);
+    expect(result?.candidates.map(candidate => candidate.proposal.id)).toEqual(proposals.map(proposal => proposal.id));
+    expect(result?.winner.proposal.id).toBe(proposals[0]!.id);
+  });
+
+  it('cancels all dispatched candidates and leaves queued work and review untouched', async () => {
+    const { marked, matte } = makePeriodicStripedRaster(120, 96);
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, {
+      inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true,
+    });
+    expect(proposals).toHaveLength(4);
+    const controller = new AbortController();
+    const stopped = vi.fn();
+    const runSource = vi.fn<RunSourceFn>((_source, _crop, _alpha, _ring, _stage, signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => { stopped(); reject(signal.reason); }, { once: true });
+      }));
+    const rankCandidates = vi.fn();
+    const pending = runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster: marked, matte, runSource, proposals,
+      sharePreviews: true, rankCandidates, signal: controller.signal, sandboxConcurrency: 3,
+    });
+    expect(runSource).toHaveBeenCalledTimes(3);
+    controller.abort();
+    await expect(pending).resolves.toBeNull();
+    expect(stopped).toHaveBeenCalledTimes(3);
+    expect(runSource).toHaveBeenCalledTimes(3);
+    expect(rankCandidates).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { title: 'a worker without advertised capacity', width: 120, height: 96, capacity: undefined },
+    { title: 'a 16 MP render grid', width: 4000, height: 4000, capacity: 3 },
+  ])('keeps one candidate in flight for $title', async ({ width, height, capacity }) => {
+    const { matte } = makePeriodicStripedRaster(120, 96);
+    const baseRaster = { width, height, data: new Uint8Array(width * height * 4) };
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: { fill: 'match-ring' }, detail: 'none' } as const;
+    const proposals = proposeLayerCandidates(layer, { inpaintDonorAvailable: true, markRemovalAvailable: true });
+    const controller = new AbortController();
+    const runSource = vi.fn<RunSourceFn>(async (_source, crop) => {
+      await Promise.resolve();
+      controller.abort();
+      return crop;
+    });
+    const pending = runLayerCompetition({
+      layer, intent: 'Remove the mark.', baseRaster, matte, runSource, proposals,
+      sharePreviews: false, signal: controller.signal, sandboxConcurrency: capacity,
+    });
+    await expect(pending).resolves.toBeNull();
+    expect(runSource).toHaveBeenCalledTimes(1);
+  });
+
   it('compares only facts measured for every candidate, including independent seam and protected-detail facts', () => {
     const { marked } = makePeriodicStripedRaster(120, 96);
     const fact = (measurement: 'rim' | 'base' | 'hardware' | 'landmarks' | 'paint', primitive: 'seam' | 'protected-detail' | 'edit-effect', note: string, concern: boolean) => ({

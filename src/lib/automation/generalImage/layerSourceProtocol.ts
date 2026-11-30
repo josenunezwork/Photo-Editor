@@ -6,6 +6,8 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePixels } from './types';
 
 /** Response header advertising the worker-backed LayerProgram pixel Sources runnable in this session. */
 export const GENERAL_IMAGE_LAYER_SOURCES_HEADER = 'X-Gimpshop-Layer-Sources' as const;
+export const GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER = 'X-Gimpshop-Layer-Source-Concurrency' as const;
+export const GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY = 3;
 
 export const GENERAL_IMAGE_WORKER_LAYER_SOURCES = /*#__PURE__*/ Object.freeze([
   'recolor-surface',

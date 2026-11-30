@@ -13,6 +13,8 @@ import {
 } from '@/lib/automation/generalImage/layerProgramContract';
 import {
   GENERAL_IMAGE_LAYER_SOURCES_HEADER,
+  GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY,
+  GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
   parseGeneralImageLayerSourceRequest,
 } from '@/lib/automation/generalImage/layerSourceProtocol';
 import {
@@ -158,6 +160,7 @@ export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectio
   close?(): Promise<void>;
 }
 export interface GeneralImageComputeRunner {
+  readonly maxConcurrentJobs?: number;
   qualifiedPythonTools?(): GeneralImageQualifiedPythonTools | null;
   available(): Promise<boolean>;
   experiment(request: GeneralImageExperimentRequest, signal: AbortSignal): Promise<GeneralImageExperimentOutcome>;
@@ -211,6 +214,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
     GENERAL_IMAGE_LAYER_RANK_HEADER,
     GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
     GENERAL_IMAGE_LAYER_SOURCES_HEADER,
+    GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
     GENERAL_IMAGE_NAMED_CONTINUATION_HEADER,
   ].filter(header => response.hasHeader(header))];
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', [IMAGE_PACKET_HEADER]: IMAGE_PACKET_VERSION, 'Access-Control-Expose-Headers': exposed.join(', '), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(origin ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {}) });
@@ -665,8 +669,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     throw new RangeError('Invalid --max-active-tasks value.');
   }
   const maxPending = Math.max(MAX_PENDING, (rawOptions.maxActiveTasks ?? 0) * 2);
-  const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency: 3, maxLocalResourceWaiters: Math.max(8, rawOptions.maxActiveTasks ?? 0) });
   const pool = rawOptions.computePool ?? localWorkerComputePool();
+  const sandboxConcurrency = Math.min(
+    GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY, pool.slots,
+    rawOptions.runner.maxConcurrentJobs ?? GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY,
+  );
+  const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency, maxLocalResourceWaiters: Math.max(8, rawOptions.maxActiveTasks ?? 0) });
   const prewarmShutdown = new AbortController();
   const rawSam = rawOptions.sam31;
   async function runSam<T>(signal: AbortSignal, execute: () => Promise<T>): Promise<T> {
@@ -1601,6 +1609,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const runnableLayerSources = ready ? availableWorkerLayerSources(options.runner) : [];
           if (runnableLayerSources.length > 0) {
             response.setHeader(GENERAL_IMAGE_LAYER_SOURCES_HEADER, runnableLayerSources.join(','));
+            response.setHeader(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER, rawRunner.maxConcurrentJobs === undefined ? '1' : String(sandboxConcurrency));
           }
           response.setHeader(GENERAL_IMAGE_HOST_PYTHON_HEADER, JSON.stringify(GENERAL_IMAGE_HOST_PYTHON_SHA256));
           const requestsComputeStatus = validFeatures && requestedFeatures.includes(WORKER_COMPUTE_STATUS);

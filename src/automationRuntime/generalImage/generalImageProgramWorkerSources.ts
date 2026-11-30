@@ -27,15 +27,17 @@ interface ProgramWorkerSources {
 }
 
 export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorkerPort, input: ProgramWorkerSources): RunSourceFn {
-  return (src, crop, matte, ring, stage) => workerSourcesForStage(worker, input, stage)(src, crop, matte, ring);
+  return (src, crop, matte, ring, stage, renderSignal = input.signal) =>
+    workerSourcesForStage(worker, input, stage, renderSignal)(src, crop, matte, ring);
 }
 
 function workerSourcesForStage(
   worker: GeneralImageWorkerPort,
   input: ProgramWorkerSources,
   stage: Parameters<RunSourceFn>[4],
+  signal: AbortSignal,
 ): RunSourceFn {
-  const { source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, signal, upscale, dispatchGenerativeSource } = input;
+  const { source, workingBytes, nativeSize, assets, layerSources, sceneModel, taskId, upscale, dispatchGenerativeSource } = input;
   const resolveAssetForSource = (assetId: string) => {
     const match = assets.find(asset => asset.id === assetId || (assetId === 'logo' && asset.role === 'reference'));
     if (!match) return null;

@@ -1812,6 +1812,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         review: reviewFn,
         deriveChecks: options.layerProgramHooks?.deriveChecks,
         rankCrops: options.layerProgramHooks?.rankCrops,
+        layerSourceConcurrency: options.layerProgramHooks?.runSource ? undefined : status.layerSourceConcurrency,
         rankLayerCandidates: captured.sharePreviews && status.layerCandidateRanking ? rankLayerCandidates : undefined,
         nextRepair: options.layerProgramHooks?.nextRepair,
         repairFindingFeasibility: status.layerRepairFindings === true,

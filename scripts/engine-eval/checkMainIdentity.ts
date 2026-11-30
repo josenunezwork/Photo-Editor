@@ -5,6 +5,7 @@
  * Defaults to main versus HEAD. Use --base <ref>, --candidate <ref>, or --allow-changed <comma-separated exact case IDs>.
  * --prepared and --prepared-v2 reuse separately prepared banks. Both arms use the same input bytes.
  * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
+ * --competition compares every candidate with serial main and records worker overlap by case.
  */
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
@@ -82,6 +83,7 @@ async function main() {
     'allow-changed': { type: 'string' }, 'photo-root': { type: 'string' }, 'docker-image': { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     out: { type: 'string' }, prepared: { type: 'string' }, 'prepared-v2': { type: 'string' },
+    competition: { type: 'boolean' },
     'v1-only': { type: 'boolean' }, 'v2-only': { type: 'boolean' }, 'sam-fixtures-v2': { type: 'string' },
   } });
   if (!values['photo-root'] || !values['docker-image'] || !values.out) {
@@ -90,7 +92,7 @@ async function main() {
   const v1Only = values['v1-only'] === true, v2Only = values['v2-only'] === true;
   if ((v1Only && (v2Only || values['prepared-v2'] || values['sam-fixtures-v2']))
     || (v2Only && values.prepared)) throw new Error('The prepared paths and selected case banks must agree.');
-  const allowed = new Set(values['allow-changed']?.split(',') ?? []);
+  const allowed = new Set(values['allow-changed'] ? values['allow-changed'].split(',') : []);
   const repo = resolve(here, '../..');
   const photos = await developmentPath(values['photo-root']);
   const output = await developmentPath(values.out, true);
@@ -130,14 +132,28 @@ async function main() {
       const receipt = join(dir, 'arm.json');
       console.log(`Replaying ${name} ${sha}`);
       await run(join(root, 'node_modules/.bin/vite-node'), ['--script', 'scripts/engine-eval/mainIdentityArm.ts',
-        prepared, registered, photos, join(here, 'rehearsal-sam-fixtures'), image, values['docker-context']!, receipt, physics, samV2], root);
+        prepared, registered, photos, join(here, 'rehearsal-sam-fixtures'), image, values['docker-context']!, receipt, physics, samV2,
+        ...(values.competition ? [name === 'candidate' ? '3' : '1'] : [])], root);
       return JSON.parse(await readFile(receipt, 'utf8')) as IdentityArm;
     };
-    const [baseRun, candidateRun] = await Promise.allSettled([replay('base', base), replay('candidate', candidate)]);
+    // Competition already uses three sandboxes. Running both arms together can exhaust
+    // the Docker VM and make a timing-related refusal look like a pixel difference.
+    const baseReplay = replay('base', base);
+    if (values.competition) await baseReplay;
+    const [baseRun, candidateRun] = await Promise.allSettled([baseReplay, replay('candidate', candidate)]);
     if (baseRun.status === 'rejected') throw baseRun.reason;
     if (candidateRun.status === 'rejected') throw candidateRun.reason;
     const before = baseRun.value, after = candidateRun.value;
     const result = compareMainIdentity(before, after, allowed);
+    if (values.competition) {
+      let overlapped = 0;
+      for (const [id, trace] of Object.entries(after.competition ?? {})) {
+        if (trace.calls !== before.competition?.[id]?.calls) result.unexpected.push(`${id}: mismatched candidate worker call count`);
+        if (trace.peak > 1) overlapped++;
+      }
+      console.log(`runLayerCompetition: ${overlapped} cases with overlapping candidate worker calls.`);
+      if (overlapped === 0) result.unexpected.push('No candidate worker calls overlapped.');
+    }
     await mkdir(dirname(output), { recursive: true });
     const physicsBank = physics ? JSON.parse(await readFile(await developmentPath(join(physics, 'bank.json')), 'utf8')) : undefined;
     const banks = [...(prepared ? ['retained', 'v1', 'catalogue'] : []), ...(physics ? ['physics-v2'] : [])];

@@ -534,6 +534,7 @@ export type RunSourceFn = (
     grid: MatteGrid;
     frame: import('./framing').GeneralImageRetainedFrame | null;
   }>,
+  signal?: AbortSignal,
 ) => RgbCrop | Promise<RgbCrop>;
 
 export type RenderProgramFn = (

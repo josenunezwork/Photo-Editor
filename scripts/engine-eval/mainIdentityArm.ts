@@ -16,10 +16,11 @@ import { readPhysicsCases } from './removalPhysicsBank';
 export interface IdentityArm {
   readonly removals: Record<string, RemovalIdentity>;
   readonly catalogue: Record<string, string>;
+  readonly competition?: Readonly<Record<string, { calls: number; peak: number }>>;
 }
 
-const [prepared, registered, photos, fixtures, image, context, output, physics, samV2] = process.argv.slice(2) as
-  [string, string, string, string, string, string, string, string?, string?];
+const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, concurrencyArg] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string, string?, string?, string?];
 const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
 // These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
 // seed classical grounding here because the live planner and its SAM calls cannot run in this check.
@@ -47,6 +48,43 @@ function retainedPath(id: string, path: string) {
 }
 
 const removals: Record<string, RemovalIdentity> = {};
+const competition: Record<string, { calls: number; peak: number }> = {};
+const concurrency = concurrencyArg === '3' ? 3 : 1;
+
+function captureCompetition(id: string) {
+  if (!concurrencyArg) return {};
+  const trace = { concurrency, calls: 0, peak: 0 };
+  competition[id] = trace;
+  return { competition: trace };
+}
+
+function startRehearsalWorker(memory?: string) {
+  const start = () => startOfflineRunner(image, context, memory);
+  const first = start();
+  const slots = [{ backend: first, busy: false }];
+  return {
+    worker: offlineWorker({
+      ...first.runner,
+      async experiment(request, signal) {
+        let slot = slots.find(entry => !entry.busy);
+        if (!slot) {
+          if (slots.length >= concurrency) throw new Error('Replay exceeded its sandbox capacity.');
+          slot = { backend: start(), busy: false };
+          slots.push(slot);
+        }
+        slot.busy = true;
+        try { return await slot.backend.runner.experiment(request, signal); }
+        finally { slot.busy = false; }
+      },
+    }),
+    assertHealthy() { for (const { backend } of slots) backend.assertHealthy(); },
+    async close() {
+      const results = await Promise.allSettled(slots.map(({ backend }) => backend.close()));
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    },
+  };
+}
 
 async function replayHistoricalBanks() {
   const registeredTasks = [...hardTasks.tasks.filter(task => /^T[3-8]-/.test(task.id)),
@@ -59,9 +97,8 @@ async function replayHistoricalBanks() {
   if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52) throw new Error('Expected all 52 distinct real-SAM cases.');
   // Retained photos include full-resolution donor requests. Give them a fresh sandbox
   // with room for the entire input, independent of the fixed working-grid rehearsal.
-  const retained = startOfflineRunner(image, context, '1024m');
+  const retained = startRehearsalWorker('1024m');
   try {
-    const worker = offlineWorker(retained.runner);
     for (const task of liveTasks) {
       const { id } = task;
       const box = task.evaluationTargetBoxes?.[0] ?? (typeof task.approvedArea === 'object' ? task.approvedArea.boxes[0] : null);
@@ -72,8 +109,8 @@ async function replayHistoricalBanks() {
         id, group: 'retained', erodedSam: false, grounding: noun ? 'find' : 'mark-stroke', noun,
         seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
       };
-      const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath };
-      await rehearseCase(item, prepared, worker, { kind: 'classical' }, capture);
+      const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath, ...captureCompetition(id) };
+      await rehearseCase(item, prepared, retained.worker, { kind: 'classical' }, capture);
       if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
       retained.assertHealthy();
       removals[id] = capture.result!;
@@ -87,12 +124,11 @@ async function replayHistoricalBanks() {
 }
 
 async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[], memory?: string) {
-  const backend = startOfflineRunner(image, context, memory);
+  const backend = startRehearsalWorker(memory);
   try {
-    const worker = offlineWorker(backend.runner);
     for (const item of bank) {
-      const capture: { result?: RemovalIdentity } = {};
-      await rehearseCase(item, join(directory, item.id), worker, rehearsalMaskMode(item, sam), capture);
+      const capture: { result?: RemovalIdentity } = { ...captureCompetition(item.id) };
+      await rehearseCase(item, join(directory, item.id), backend.worker, rehearsalMaskMode(item, sam), capture);
       backend.assertHealthy();
       removals[item.id] = capture.result!;
       console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
@@ -143,4 +179,4 @@ async function replayCatalogue() {
 }
 
 const catalogue = prepared ? await replayCatalogue() : {};
-await writeFile(output, JSON.stringify({ removals, catalogue } satisfies IdentityArm, null, 2) + '\n');
+await writeFile(output, JSON.stringify({ removals, catalogue, ...(concurrencyArg ? { competition } : {}) } satisfies IdentityArm, null, 2) + '\n');
