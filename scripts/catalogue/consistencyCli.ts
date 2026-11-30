@@ -2,9 +2,12 @@ import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
 export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR
+npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
 Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG, no symlinks.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
+Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
+writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
 Destinations must be new and separate from originals; rerun into a fresh directory.
 No network or model calls. Exit 0 complete, 2 partial/withheld, 1 usage/fatal.`;
@@ -18,9 +21,11 @@ async function main() {
   }
   const options = new Map<string, string>();
   let wholeSet = false;
+  let removeSharedOverlay = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
+    if (key === '--remove-shared-overlay' && !removeSharedOverlay) { removeSharedOverlay = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
     if (key.startsWith('--tone-anchors=')) {
       const mode = key.slice('--tone-anchors='.length);
@@ -35,6 +40,14 @@ async function main() {
   if (wholeSet && toneAnchors === 'hardware') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   const out = options.get('--out');
   if (!out) throw new Error('--out required');
+  if (removeSharedOverlay) {
+    const input = options.get('--input');
+    if (!input || options.size !== 2 || wholeSet || toneAnchors) throw new Error('Shared overlay removal accepts only --input and --out');
+    const { removeSharedCatalogueOverlays } = await import('./sharedOverlayIO');
+    const result = await removeSharedCatalogueOverlays(input, out);
+    process.stdout.write(JSON.stringify(result) + '\n');
+    return;
+  }
   if (options.has('--report')) {
     if (options.size !== 2 || wholeSet || toneAnchors) throw new Error('Fix accepts only --report and --out; target policy comes from report');
     const result = await fixCatalogue(options.get('--report')!, out);
