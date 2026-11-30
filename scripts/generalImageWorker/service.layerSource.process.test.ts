@@ -408,6 +408,32 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
 });
 
 describe('worker /v1/layer-source real loopback execution & refusal routing', () => {
+  it('can return a fill after the old 90-second HTTP deadline', async () => {
+    const runner = createRealPythonRunner({ qualified: true, includeLama: true });
+    const { worker } = await startLoopbackWorker({
+      propose: vi.fn(),
+      runner: {
+        ...runner,
+        async experiment() {
+          const elapsed = Date.now() + 91_000;
+          vi.spyOn(Date, 'now').mockReturnValue(elapsed);
+          return { kind: 'observation', report: { summary: 'Need a wider view of the surrounding area.', measurements: {} } };
+        },
+      },
+    });
+    const photo = makeStudioProductPhoto(64, 64);
+    const alpha = Buffer.alloc(64 * 64);
+    alpha[24 * 64 + 24] = 255;
+    try {
+      await expect(worker.runLayerSource!({
+        version: GENERAL_IMAGE_PROTOCOL, taskId: 'long-fill', kind: 'lama',
+        crop: { width: photo.width, height: photo.height, rgbaBase64: photo.rgbaBase64 }, alpha8Base64: alpha.toString('base64'),
+      }, new AbortController().signal)).resolves.toMatchObject({ kind: 'refused', reason: 'Need a wider view of the surrounding area.' });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it.each(['socket drop', 'explicit Stop'] as const)('isolates and drains a running fill after %s', async fault => {
     const source = makeStudioProductPhoto(64, 64);
     const mask = Buffer.alloc(64 * 64);
