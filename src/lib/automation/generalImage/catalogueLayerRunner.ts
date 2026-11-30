@@ -166,7 +166,7 @@ async function runCatalogueSource(
   if ('generative' in source) {
     throw new Error('Device-local catalogue runner refuses generative sources.');
   }
-  return await runSourceWithContext(source, rgbCrop, alpha, ring, resolveAsset ? { resolveAsset } : {});
+  return await runSourceWithContext(source, rgbCrop, alpha, ring, { resolveAsset, catalogueRevision: ROLE_PROGRAM_SCHEMA });
 }
 
 function sliceMask(mask: Uint8Array, width: number, roi: PixelRect): Uint8Array {

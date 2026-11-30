@@ -1005,7 +1005,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
       const hash = computeLayerHash(layer, matteDigest, target);
-      const layerHash = input.catalogueRevision && layer.kind === 'adjust' && layer.node.type === 'black-white'
+      const revisionSensitive = layer.kind === 'adjust' ? layer.node.type === 'black-white'
+        : 'op' in layer.source && layer.source.op === 'cutout-background';
+      const layerHash = input.catalogueRevision && revisionSensitive
         ? `${hash}:${input.catalogueRevision}` : hash;
 
       if (layer.kind === 'adjust') {

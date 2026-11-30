@@ -5,6 +5,7 @@ import { executeLocalPhotoFrame } from './localFrameRunner';
 import { localMethodWorkingSource } from './methodLocalSubject';
 import { parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import type { GeneralImageLocalSkillOperation, GeneralImageLocalSkillVariant } from './operationRegistry';
+import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 
 export type ExposureSkill = Extract<GeneralImageLocalSkillOperation, { kind: 'masked-tone' }>;
 export type CutoutSkill = Extract<GeneralImageLocalSkillOperation, { kind: 'cutout-background' }>;
@@ -44,11 +45,16 @@ export function renderLocalMaskedTone(source: RgbaImage, mask: Uint8Array, maskS
 }
 
 export function renderLocalCutout(source: RgbaImage, alpha: Uint8Array, native: Size, operation: CutoutSkill,
-  variant: GeneralImageLocalSkillVariant<'cutout-background'>, options?: Readonly<{ sourceGrid?: boolean }>): { image: RgbaImage; frame: GeneralImageRetainedFrame; loss: number } | null {
+  variant: GeneralImageLocalSkillVariant<'cutout-background'>,
+  options?: Readonly<{ sourceGrid?: boolean; catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA }>): { image: RgbaImage; frame: GeneralImageRetainedFrame; loss: number } | null {
   const { width, height } = source;
   const { mode, red, green, blue } = operation.parameters;
-  const matte = Uint8Array.from(alpha, value => value === 0 || value === 255 ? value :
-    Math.round(Math.min(255, Math.max(0, 128 + (value - 128) / variant.edgeSoftness))));
+  const { edgeSoftness } = variant;
+  const hardThreshold = options?.catalogueRevision === ROLE_PROGRAM_SCHEMA ? 129 : 128;
+  const matte = edgeSoftness === 0
+    ? Uint8Array.from(alpha, value => value >= hardThreshold ? 255 : 0)
+    : Uint8Array.from(alpha, value => value === 0 || value === 255 ? value :
+      Math.round(Math.min(255, Math.max(0, 128 + (value - 128) / edgeSoftness))));
   const sourceAlphaCutout = source.data.some((value, index) => index % 4 === 3 && value < 255);
   const result = executeLocalPhotoFrame({
     frame: false, square: false, ratio: null, size: null, margin: null, marginPixels: null,
