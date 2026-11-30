@@ -58,3 +58,14 @@ diagonal pixels and 10,561 stacked pixels outside the oracle union. These
 are potentially writable pixels. The clean-exterior score measures actual
 draft writes only where the marked and clean JPEGs agree and the planted
 ink and shadow are both zero.
+
+On the first completed plant, the ordinary toolkit draft and the LaMa-enabled
+ordinary draft had the same PNG digest. The toolkit ordinary, fitted-cohort
+and exact arms scored 11.7708, 2.1779 and 2.1829 ink MAE respectively.
+The cohort arm changed 7 of the 879,320 known clean-exterior pixels, versus
+25,005 for ordinary grounding and 0 for the oracle. The seven were one pixel
+outside the true support and were admitted only by the fitted expansion.
+Some changes were large. One pixel changed from RGB (203, 173, 77) to
+(255, 255, 255) despite a fitted matte value of 5/255. The engine consumes the
+binary support and keeps its own exterior exact. This case shows why that
+audit cannot establish exact exterior preservation against independent truth.
