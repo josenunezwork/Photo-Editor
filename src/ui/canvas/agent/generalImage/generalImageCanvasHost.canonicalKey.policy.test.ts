@@ -907,10 +907,18 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     expect(expectedFollowupTaskId).toBeTruthy();
     expect(followupController.getSnapshot().intentRevision).toBe(1);
     expect(fu.snapshot().count).toBe(2);
-    fu.strength(0.5);
+    const strengthDraft = fu.strength(0.5);
+    expect(await followupController.keep('human')).toEqual({ status: 'invalid' });
+    expect(publishCalls).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    await strengthDraft;
+    expect(fu.snapshot().strength).toBe(0.5);
     const followupKeep = await followupController.keep('human');
     expect(followupKeep.status).toBe('published');
     expect(createScopeSpy).toHaveBeenCalledTimes(2);
+    expect(publishCalls[1]?.frameKeep?.operationRaster?.adjustments).toEqual([
+      expect.objectContaining({ node: expect.objectContaining({ type: 'exposure', params: expect.objectContaining({ exposure: 0.4 }) }) }),
+    ]);
     expect(publishCalls[1]?.wholePhotoScope).toEqual({
       taskId: expectedFollowupTaskId,
       turnId: 1,
