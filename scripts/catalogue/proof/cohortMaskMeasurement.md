@@ -93,8 +93,9 @@ exact clean-exterior preservation.
 
 ## Per-photo timeout recovery
 
-The original timeout escaped the catalogue loop and ended the run without a
-receipt for the row. A timed-out local competition now declines that arm
+The original timeout ended the shared replay without a receipt for the row.
+The catalogue loop called the same function without handling that exception.
+A timed-out local competition now declines that arm
 so the batch can continue. The one-second control reproduced the timeout on
 each of the four arms of the same plant. Catching the timeout alone allowed
 3, 5, 5 and 5 worker requests before those arms declined. With deadline
