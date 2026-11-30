@@ -12,6 +12,15 @@ def _removal_rgb_span(samples):
     return float(np.max(hi - lo))
 
 
+def _removal_has_mark(target, backdrop):
+    # The full ring range accounts for shading and noise. Require several pixels
+    # beyond it to avoid treating isolated colour outliers as a mark.
+    lo, hi = backdrop.min(axis=0), backdrop.max(axis=0)
+    target = target.astype(np.int16)
+    contrast = np.maximum(target - hi, lo - target)
+    return np.count_nonzero(np.any(contrast >= 4, axis=1)) >= 4
+
+
 def _removal_surface_faithful_fill(rgb, mask, far, med):
     # Preserve pure flat studio backdrops exactly while matching spatial shading and natural
     # paint or brushed-metal grain on uniform-looking product panels.
@@ -239,11 +248,14 @@ def edit(images, context):
                 uniform_ring = ring
                 break
     if uniform_ring is not None:
-        fill_med = np.median(rgb[uniform_ring], axis=0)
+        uniform_samples = rgb[uniform_ring]
+        fill_med = np.median(uniform_samples, axis=0)
         fill = np.rint(fill_med).astype(np.uint8)
         # A rectangle that includes a seam or product edge is unsafe even when the larger ring looks plain.
         exterior_edge = rgb[distance == 1].astype(np.int16)
         if np.max(np.abs(exterior_edge - fill)) <= 18:
+            if not _removal_has_mark(rgb[mask], uniform_samples):
+                return finish("No mark found to remove.")
             # Never flat-fill an opaque sticker sitting beside/over a repeating louver or grille bank when the guard is enabled.
             if _MEASURED_REMOVAL_VENT_GUARD and _removal_has_occluder(rgb, mask, samples) and _removal_has_periodic_vent_pattern(rgb, mask):
                 measurements["ventGuardTriggered"] = 1

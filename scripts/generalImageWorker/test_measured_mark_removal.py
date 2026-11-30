@@ -38,6 +38,28 @@ class MeasuredMarkRemovalTest(unittest.TestCase):
         self.assertEqual(result["measurements"]["removalMethod"], 1)
         np.testing.assert_array_equal(result["pixels"], self.source)
 
+    def test_shaded_surface_without_a_mark_is_left_untouched(self):
+        for height, width in ((100, 100), (200, 200), (203, 201)):
+            with self.subTest(height=height, width=width):
+                y, x = np.indices((height, width))
+                source = np.full((height, width, 4), 255, dtype=np.uint8)
+                source[..., :3] = (100 + 9 * y // height + 3 * (x >= width // 2))[..., None]
+                self.mask = ((x >= width // 3) & (x < width * 2 // 3)
+                             & (y >= height // 3) & (y < height * 2 // 3))
+                before = source.copy()
+                result = self.run_edit(source)
+                self.assertEqual(result["measurements"]["removalMethod"], 0)
+                self.assertEqual(result["summary"], "No mark found to remove.")
+                np.testing.assert_array_equal(result["pixels"], before)
+
+    def test_thin_low_contrast_mark_still_admits_uniform_fill(self):
+        self.source[..., :3] = 180
+        marked = self.source.copy()
+        marked[86, 71:83, :3] = (180, 171, 180)
+        result = self.run_edit(marked)
+        self.assertEqual(result["measurements"]["removalMethod"], 1)
+        np.testing.assert_array_equal(result["pixels"], self.source)
+
     def test_distinct_printed_sticker_over_texture_uses_the_qualified_inpainter(self):
         self.source[:, ::4, :3] = (25, 32, 41)
         marked = self.source.copy()
