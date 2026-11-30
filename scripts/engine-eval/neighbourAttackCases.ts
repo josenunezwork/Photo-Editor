@@ -58,6 +58,7 @@ export interface MatrixRecipe {
   readonly protectedDetail?: boolean;
   readonly unrefinedHull?: boolean;
   readonly workingPermissionOnly?: boolean;
+  readonly semitransparentSource?: boolean;
   readonly fill?: Rgb;
 }
 
@@ -84,7 +85,7 @@ export function fixtureFor(recipe: MatrixRecipe): NeighbourCase {
           let rgb = grey;
           for (const [box, colour] of paint) if (contains(box, wx, wy)) rgb = colour;
           data.set(rgb, i * 4);
-          data[i * 4 + 3] = scope === 'permission' && wx === 40 ? 128 : 255;
+          data[i * 4 + 3] = recipe.semitransparentSource && wx === 40 ? 128 : 255;
           target[i] = targetBoxes.some(box => contains(box, wx, wy)) ? 255 : 0;
           protectedMask[i] = geometry.protected.some(box => contains(box, wx, wy)) ? 255 : 0;
           const scoped = scope !== 'plain';
@@ -100,6 +101,7 @@ export function fixtureFor(recipe: MatrixRecipe): NeighbourCase {
 export const matrixRecipes: readonly MatrixRecipe[] = geometries.flatMap(geometry => scopes.map(scope => ({
   id: `matrix/${geometry.id}/${scope}`,
   scope, geometry,
+  semitransparentSource: scope === 'permission',
   hull: scope === 'plain' ? mark : rect(20, 40, 25, 20),
   doubt: scope === 'minus' || scope === 'intersect' ? rightDoubt : leftDoubt,
   about: scope === 'minus' || scope === 'intersect' ? 'what' : 'where',

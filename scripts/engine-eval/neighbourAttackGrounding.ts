@@ -25,6 +25,7 @@ export interface GroundingRecipe {
   readonly noun: string;
   readonly edge?: number;
   readonly backdrop?: Rgb;
+  readonly donor?: readonly Paint[];
   readonly paint: readonly Paint[];
   readonly target: readonly PixelRect[];
   readonly protected: readonly PixelRect[];
@@ -102,7 +103,19 @@ export async function runGrounding(recipe: GroundingRecipe, grid: Grid): Promise
   const execution = await executeLayerProgram({
     program, atlas: scene.toPartAtlas(native), cache: createLayerRenderCache(), target: 'preview', workingSource: working, goal,
     resolveMatte: adaptResolveMatteForRunner(),
-    runSource: (_method, crop) => ({ ...crop, data: crop.data.map((value, i) => i % 4 === 3 ? value : 245) }),
+    runSource: (_method, crop) => {
+      const data = crop.data.slice();
+      for (let y = 0; y < crop.height; y++) {
+        for (let x = 0; x < crop.width; x++) {
+          let rgb = recipe.backdrop ?? gray(150);
+          for (const [area, colour] of recipe.donor ?? []) {
+            if (contains(area, crop.roi.x + x, crop.roi.y + y)) rgb = colour;
+          }
+          data.set(rgb, (y * crop.width + x) * 4);
+        }
+      }
+      return { ...crop, data };
+    },
   });
   const steps = buildLayerProgramOperationRaster(execution).programSteps ?? [];
   return { route, after: grid === 'preview' ? execution.raster : renderLayerProgramPublication(native, steps).after };
@@ -165,7 +178,7 @@ export const groundingRecipes: readonly GroundingRecipe[] = [
   }),
   ...([['watermark', 'p8rev'], ['bottom watermark', 'p9rev']] as const).map(([noun, lane]) =>
     control(`${lane}/faint-seam`, noun, [seamMark], [[seam, gray(185)], [seamMark, gray(93)]],
-      [['box', 0.94, [seamMark]]], { near: fineBox, backdrop: gray(115) })),
+      [['box', 0.94, [seamMark]]], { near: fineBox, backdrop: gray(115), donor: [[seam, gray(185)]] })),
   control('p8rev/tight-box', 'watermark', [rect(80, 90, 40, 20)], [[rect(80, 90, 40, 20), gray(35)]],
     [['box', 0.95, [rect(80, 90, 40, 20)]]], { edge: 200, near: rect(80, 90, 40, 20) }),
   control('p8rev/offline-red-sticker', 'red sticker', [rect(115, 130, 30, 20)], [[rect(115, 130, 30, 20), red]], []),
@@ -196,12 +209,12 @@ export const groundingRecipes: readonly GroundingRecipe[] = [
     control(`p9rev/unscoped-${noun}`, noun, [aboveKeyhole], [[aboveKeyhole, gray(35)]], [[noun, 0.94, [aboveKeyhole]]])),
   control('p9rev/anodized-plate', 'red promotional text', anodizedInk,
     [[rect(152, 80, 260, 340), gray(150)], ...draw(anodizedInk, [225, 20, 30]), [plate, gray(100)]],
-    [['watermark', 0.92, [...anodizedInk, plate]]], { edge: 500, backdrop: gray(245), protected: [plate] }),
+    [['watermark', 0.92, [...anodizedInk, plate]]], { edge: 500, backdrop: gray(245), donor: [[rect(152, 80, 260, 340), gray(150)]], protected: [plate] }),
   ...[true, false].map(detector => control(detector ? 'p9rev/abutting-wordmark' : 'p15rev/abutting-wordmark', 'red promotional text',
     p9Lettering, [...draw(p9Lettering, red), [p9Brand, blue]], detector ? [['words', 0.85, [...p9Lettering, p9Brand]]] : [],
     { edge: 400, protected: [p9Brand] })),
   control('p9rev/two-box-masks', 'sticker', [faintSticker], [[seam, gray(185)], [faintSticker, gray(93)], ...draw(keyholeT, gray(25))],
-    [['box', 0.94, [faintSticker]], ['box', 0.81, keyholeT]], { backdrop: gray(115), near: rect(115, 120, 33, 50), protected: keyholeT }),
+    [['box', 0.94, [faintSticker]], ['box', 0.81, keyholeT]], { backdrop: gray(115), donor: [[seam, gray(185)]], near: rect(115, 120, 33, 50), protected: keyholeT }),
   refuse('p11rev/printed-alias', 'top watermark', draw([topBrand, bottomBrand], gray(20)),
     ['words', 'letters'].flatMap(alias => [
       [alias, 0.91, [topBrand], { label: 'printed product label' }],
