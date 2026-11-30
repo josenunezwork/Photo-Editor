@@ -669,12 +669,9 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     throw new RangeError('Invalid --max-active-tasks value.');
   }
   const maxPending = Math.max(MAX_PENDING, (rawOptions.maxActiveTasks ?? 0) * 2);
-  const pool = rawOptions.computePool ?? localWorkerComputePool();
-  const sandboxConcurrency = Math.min(
-    GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY, pool.slots,
-    rawOptions.runner.maxConcurrentJobs ?? GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY,
-  );
+  const sandboxConcurrency = GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY;
   const scheduler = new GeneralImageServiceScheduler({ sandboxConcurrency, maxLocalResourceWaiters: Math.max(8, rawOptions.maxActiveTasks ?? 0) });
+  const pool = rawOptions.computePool ?? localWorkerComputePool();
   const prewarmShutdown = new AbortController();
   const rawSam = rawOptions.sam31;
   async function runSam<T>(signal: AbortSignal, execute: () => Promise<T>): Promise<T> {
@@ -1609,7 +1606,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const runnableLayerSources = ready ? availableWorkerLayerSources(options.runner) : [];
           if (runnableLayerSources.length > 0) {
             response.setHeader(GENERAL_IMAGE_LAYER_SOURCES_HEADER, runnableLayerSources.join(','));
-            response.setHeader(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER, rawRunner.maxConcurrentJobs === undefined ? '1' : String(sandboxConcurrency));
+            response.setHeader(GENERAL_IMAGE_LAYER_SOURCE_CONCURRENCY_HEADER,
+              String(Math.min(sandboxConcurrency, pool.slots, rawRunner.maxConcurrentJobs ?? 1)));
           }
           response.setHeader(GENERAL_IMAGE_HOST_PYTHON_HEADER, JSON.stringify(GENERAL_IMAGE_HOST_PYTHON_SHA256));
           const requestsComputeStatus = validFeatures && requestedFeatures.includes(WORKER_COMPUTE_STATUS);
