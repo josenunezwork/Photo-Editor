@@ -2141,7 +2141,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         keepBlockedReason={keepCheckMessage ?? (canKeepGeneralImageSelection({ selected, view }) ? null : selected.hardChecks === 'failed' ? selected.reviewSummary : RESULT_COPY.checkFailed)}
         busy={loadingAsset || pairing || starting || view.transitionPending}
         onKeep={() => void keepCandidate(selected.review === 'accepted' && selected.reviewRevision === view.intentRevision ? undefined : 'human')}
-        onRequestRetry={() => setRetryOpen(true)}
         onTryAgain={reason => sendDirection(reason)}
         correctionHoldSummary={canvasCorrectionHoldSummary ?? imageHoldCopy}
         correctionBlockedReason={continuationDisabledReason}
