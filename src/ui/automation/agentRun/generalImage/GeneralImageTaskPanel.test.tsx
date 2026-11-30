@@ -39,6 +39,7 @@ vi.mock('./generalImageOriginalReferenceIntake', () => ({ generalImageOriginalRe
 import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { generalImageConnection } from './generalImageConnection';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -949,6 +950,21 @@ describe('GeneralImageTaskPanel', () => {
     expect(action.closest('details')).toBeNull();
     expect(document.body.textContent).not.toContain('RAW_ENGINE_NOTICE');
     expect(task.start).not.toHaveBeenCalled();
+  });
+
+  it('offers pairing instead of retry for a lost worker transport', async () => {
+    const connection = vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'interrupted', worker: null, needsReconnect: true });
+    const task = controller({ ...idle, taskId: 'task-1', phase: 'failed', source, terminalReason: 'provider-unavailable', error: 'RAW_TRANSPORT_ERROR' });
+    try {
+      const pairWorker = await pairTask(task);
+      const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
+      expect(within(recovery).getByRole('status').textContent).toBe(RECOVERY_COPY.guidance.workerDisconnected);
+      expect(within(recovery).queryByRole('button', { name: ACTION_COPY.tryAgain })).toBeNull();
+      fireEvent.click(within(recovery).getByRole('button', { name: COPY.pairAgain }));
+      await waitFor(() => expect(pairWorker).toHaveBeenCalledTimes(2));
+      expect(task.start).not.toHaveBeenCalled();
+      expect(document.body.textContent).not.toContain('RAW_TRANSPORT_ERROR');
+    } finally { connection.mockRestore(); }
   });
 
   it('downloads a local receipt with usage and closed failure codes when the model rejects a request', async () => {

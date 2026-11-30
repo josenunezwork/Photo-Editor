@@ -32,6 +32,7 @@ export const GENERAL_IMAGE_RECOVERY_COPY = {
     expired: 'The time limit was reached. Look over any result it kept, then narrow the request and choose New Request.',
     publicationUncertain: 'Publication is uncertain. Inspect the document and History before making another change; repeating the action could apply it twice.',
     workerChanged: 'The engine or its model changed during the request. Pair again before starting a new request.',
+    workerDisconnected: 'The editor lost its connection to the engine. Check that it’s running, then pair again.',
     workerUnavailable: 'The paired engine is unavailable. Check that it’s running, then pair again.',
     retirementFailed: 'Pair the engine again before starting another request; the previous one could not be closed.',
     freshTask: 'This request cannot take more directions. Choose New Request to review the photo, sharing and spending limit, then choose Start; opening it starts nothing.',

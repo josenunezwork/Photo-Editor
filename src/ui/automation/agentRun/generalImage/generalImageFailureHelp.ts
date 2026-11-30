@@ -26,6 +26,7 @@ export interface GeneralImageFailureHelpOptions {
   readonly canRetry: boolean;
   readonly canRetryExpired: boolean;
   readonly canTryOnDevice: boolean;
+  readonly lostWorkerConnection?: boolean;
 }
 
 export function generalImageSpendingStopped(view: GeneralImageTaskView): boolean {
@@ -81,6 +82,9 @@ export function generalImageFailureHelp(
       action: needsPairing ? 'pair-again' : 'new-request',
       actionLabel: needsPairing ? GENERAL_IMAGE_COPY.pairAgain : GENERAL_IMAGE_COPY.newTask,
     };
+  }
+  if (options.lostWorkerConnection) {
+    return { sentence: RECOVERY_COPY.guidance.workerDisconnected, action: 'pair-again', actionLabel: GENERAL_IMAGE_COPY.pairAgain };
   }
   const hasKeepable = options.selected !== null && options.selected.hardChecks === 'passed';
   if (hasKeepable) return null;

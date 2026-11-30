@@ -1542,9 +1542,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
     }
   }
-  const canRetry = generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
+  const lostWorkerConnection = !!state.worker && connection.needsReconnect === true
+    && (view?.phase === 'failed' || view?.phase === 'partial')
+    && view.terminalReason === 'provider-unavailable' && !view.modelRefusalCause;
+  const canRetry = !lostWorkerConnection && generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
-  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff }) : null;
+  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff }) : null;
   const canKeepAndFinish = !!editorDocument && !revisionHandoff && !activeCollectionHandoff
     && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   const retryRecipient = state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
@@ -1912,7 +1915,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {needsAttention(view, taskError) ? <GeneralImageFailureCard
                 view={view} help={failureHelp}
                 sentence={view.phase === 'failed' && view.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : failureHelp?.sentence
-                  ?? (view.phase === 'partial' && selected && view.notice === null
+                  ?? (view.phase === 'partial' && selected?.hardChecks === 'passed' && view.notice === null
                     ? generalImageFailureCause(view) ?? partialDraftNote ?? retainedDraftNote ?? FAILURE_COPY.partial
                     : generalImageAttentionSentence(view, selected))}
                 disabled={loadingAsset || pairing || starting || launching || !!view.transitionPending || !!view.imageVariantsPending}
