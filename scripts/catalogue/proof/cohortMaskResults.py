@@ -67,6 +67,8 @@ def paired(bank, results):
             measures = [row["arms"][arm] for row in group]
             score = [row["score"] for row in measures]
             stats = [row["stats"] for row in measures]
+            preview_audits = sum(item.get("previewAudits", 0) for item in stats)
+            native_audits = sum(item.get("nativeAudits", 0) for item in stats)
             arms[arm] = {
                 "n": len(group), "drafts": sum(bool(s.get("route")) for s in stats),
                 "inkMae": mean(item["ink"] for item in score),
@@ -74,11 +76,14 @@ def paired(bank, results):
                 "ghost": mean(item["ghost"] for item in score), "loss": mean(item["loss"] for item in score),
                 "cleanOutsideChanges": sum(item["outsideChanged"] for item in score),
                 "cleanOutsidePixels": sum(item["outsidePixels"] for item in score),
-                "previewOutsideChanges": sum(item.get("previewOutsideWrites", 0) for item in stats),
-                "nativeOutsideChanges": sum(item.get("nativeOutsideWrites", 0) for item in stats),
+                "previewOutsideChanges": sum(item["previewOutsideWrites"] for item in stats if item.get("previewAudits"))
+                if preview_audits else None,
+                "nativeOutsideChanges": sum(item["nativeOutsideWrites"] for item in stats if item.get("nativeAudits"))
+                if native_audits else None,
                 "alphaChanges": sum(item["alphaChanged"] for item in score),
                 "substitutions": sum(item.get("substitutions", 0) for item in stats),
-                "candidateAudits": sum(item.get("nativeAudits", 0) for item in stats),
+                "previewAudits": preview_audits,
+                "nativeAudits": native_audits,
                 "workerCalls": dict(Counter(kind for item in stats for kind in item.get("workerCalls", []))),
                 "elapsedSeconds": sum(item.get("wallSeconds", 0) for item in stats),
             }

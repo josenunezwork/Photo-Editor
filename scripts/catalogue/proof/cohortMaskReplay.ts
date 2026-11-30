@@ -14,7 +14,7 @@ import { resolveLocalRemovalWorker, startCatalogueWorker } from '../cohortMaskIO
 
 const { values } = parseArgs({ options: {
   bank: { type: 'string' }, image: { type: 'string' }, out: { type: 'string' },
-  neighbours: { type: 'boolean' }, saved: { type: 'boolean' }, only: { type: 'string' },
+  neighbours: { type: 'boolean' }, saved: { type: 'boolean' }, only: { type: 'string' }, artwork: { type: 'string' },
   'timeout-seconds': { type: 'string', default: '300' },
 } });
 if (!values.bank || !values.image || !values.out) throw new Error('Supply a development bank, local image and new output directory.');
@@ -26,13 +26,15 @@ const bank = await developmentPath(values.bank);
 const out = await developmentPath(values.out, true);
 const manifest = JSON.parse(await readFile(await developmentPath(join(bank, 'cases.json')), 'utf8')) as {
   readonly case: RehearsalCase; readonly mask: { readonly reason: string | null }; readonly protectedPixels: number;
+  readonly artwork?: string;
 }[];
 if (values.neighbours && values.saved) throw new Error('Choose one replay bank.');
 if (manifest.length !== (values.neighbours || values.saved ? 3 : 24) || manifest.some(row => !/^v2-[a-z0-9-]+$/.test(row.case.id))) {
   throw new Error('Expected all unique registered cases in the development bank.');
 }
 if (new Set(manifest.map(row => row.case.id)).size !== manifest.length) throw new Error('Duplicate case ID.');
-const selected = manifest.filter(row => !values.only || row.case.id === values.only);
+const selected = manifest.filter(row => (!values.only || row.case.id === values.only)
+  && (!values.artwork || row.artwork === values.artwork));
 if (!selected.length) throw new Error('No matching replay case.');
 const image = await resolveLocalRemovalWorker(values.image);
 await mkdir(out);
