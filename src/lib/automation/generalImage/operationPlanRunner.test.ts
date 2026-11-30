@@ -77,7 +77,25 @@ describe('measured image operations', () => {
     expect(output.slice(center, center + 4)).toEqual(kind === 'replace-logo' ? Uint8Array.of(200, 0, 50, 255) : Uint8Array.of(255, 255, 255, 255));
     const contaminated = { ...facts.source, data: facts.source.data.slice() };
     contaminated.data.set([0, 0, 0, 255], ((y - 1) * source.width + x) * 4);
-    expect(() => renderRetainedOperationRaster(contaminated, result.frame.operationRaster!)).toThrow();
+    if (kind === 'remove-corner-mark') {
+      expect(() => renderRetainedOperationRaster(contaminated, result.frame.operationRaster!)).toThrow();
+    } else {
+      const neighbour = ((y - 1) * source.width + x) * 4;
+      expect(renderRetainedOperationRaster(contaminated, result.frame.operationRaster!).data.slice(neighbour, neighbour + 4))
+        .toEqual(contaminated.data.slice(neighbour, neighbour + 4));
+    }
+  });
+
+  it('admits a logo on a solid opaque matte and replaces the measured mark', () => {
+    const source = operationTestPhoto(true);
+    const data = new Uint8Array(16 * 8 * 4).fill(255);
+    for (let y = 2; y < 6; y++) for (let x = 2; x < 14; x++) {
+      data.set([180, 14, 28, 255], (y * 16 + x) * 4);
+    }
+    const logo = encodeGeneralImagePixels(16, 8, data)!;
+    const facts = measureGeneralImageOperationScene(source, source, logo)!;
+    expect(facts.scene.logoReference).toBe(true);
+    expect(executeGeneralImageOperationPlan(plan({ kind: 'replace-logo', parameters: { corner: 'bottom-right' } }), facts)).not.toBeNull();
   });
 
   it('admits a straightening result only when the residual tilt corrects the measured roll', () => {

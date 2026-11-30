@@ -2,7 +2,8 @@ import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/
 import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
 import { renderLocalCutout, renderLocalMaskedTone, type CutoutSkill } from '@/lib/automation/generalImage/operationDeviceSkill';
-import { repairGeneralImageCorner, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
+import { repairGeneralImageCorner, replaceCornerInCrop, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
+import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { OperationCorner } from '@/lib/automation/generalImage/operationRegistry';
 import { executeLocalPhotoFrame } from '@/lib/automation/generalImage/localFrameRunner';
 import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
@@ -71,13 +72,20 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
     const { width, height, roi } = rgbCrop;
 
     switch (source.op) {
-      case 'remove-corner-mark':
       case 'replace-logo': {
+        const scene = ctx.sceneModel;
+        const mark = isCorner(params.corner) && scene?.getCornerRepair(params.corner)?.mark;
+        const asset = scene?.getReplacementLogo();
+        const data = asset && decodeGeneralImagePixels(asset);
+        const photo = ctx.fullPhoto ?? scene?.source;
+        const replaced = photo && asset && data && mark && replaceCornerInCrop(photo, rgbCrop, alpha, { ...asset, data }, mark);
+        if (replaced) return replaced;
+        throw new SourceUnavailableError('op:replace-logo', 'Replacement logo or corner repair facts are unavailable.');
+      }
+
+      case 'remove-corner-mark': {
         const corner = isCorner(params.corner) ? params.corner : null;
         const sceneRepair = corner ? ctx.sceneModel?.getCornerRepair(corner) ?? null : null;
-        const replacement = source.op === 'replace-logo'
-          ? (ctx.sceneModel?.getReplacementLogo() ?? null)
-          : null;
         if (sceneRepair) {
           // Translate full-frame repair box into rgbCrop coordinates so repairGeneralImageCorner
           // runs on the exact same pixels and produces byte-identical output.
@@ -96,15 +104,12 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
               height: Math.min(height - Math.max(0, boxY), boxH),
             },
             background: sceneRepair.background,
-            replacement,
+            replacement: null,
           };
           const repaired = repairGeneralImageCorner({ width, height, data: rgbCrop.data }, localRepair);
           if (repaired) return { width, height, roi: { ...roi }, data: repaired.data };
         }
-        if (source.op === 'remove-corner-mark') {
-          return fillMatchRing(rgbCrop, alpha, ring);
-        }
-        throw new SourceUnavailableError('op:replace-logo', 'Replacement logo or corner repair facts are unavailable.');
+        return fillMatchRing(rgbCrop, alpha, ring);
       }
 
       case 'masked-tone': {
