@@ -1,7 +1,7 @@
 {
   "reviewBase": "ff38032e0",
   "identityBase": "40bf5141d",
-  "sourceRevision": "568cc9587",
+  "sourceRevision": "eaf357274",
   "releaseReady": false,
   "liveImageProviderCalls": 0,
   "chargedMicros": 0,
@@ -9,14 +9,27 @@
     {
       "testFiles": "3 failed (3)",
       "tests": "5 failed | 92 skipped (97)",
-      "reproduced": ["natural phrasing admission", "dead scoring band", "clean seam escalation", "receipt metadata loss"]
+      "reproduced": [
+        "natural phrasing admission",
+        "dead scoring band",
+        "clean seam escalation",
+        "receipt metadata loss"
+      ]
     },
     {
       "testFiles": "5 failed | 1 passed (6)",
       "tests": "11 failed | 3 passed | 125 skipped (139)",
-      "reproduced": ["Gemini low cap", "five unsupported edge attacks", "strong colour cast", "letterbox", "letter counter"],
-      "notes": ["The original rescue fixture kept the pinhole. The simplified periodic and dark-spill fixtures did not reproduce the reviewed failure through carrier composition.",
-        "The initial OpenAI settlement regression fixture did not reserve against an assignment. The corrected case supplies the assignment."]
+      "reproduced": [
+        "Gemini low cap",
+        "five unsupported edge attacks",
+        "strong colour cast",
+        "letterbox",
+        "letter counter"
+      ],
+      "notes": [
+        "The original rescue fixture kept the pinhole. The simplified periodic and dark-spill fixtures did not reproduce the reviewed failure through carrier composition.",
+        "The initial OpenAI settlement regression fixture did not reserve against an assignment. The corrected case supplies the assignment."
+      ]
     }
   ],
   "paidNeighbours": {
@@ -24,14 +37,23 @@
     "layerRunnerSourceCalls": 4,
     "previewCells": 4,
     "nativeKeepCells": 8,
-    "oddNativeGrid": { "width": 1181, "height": 1183 },
+    "oddNativeGrid": {
+      "width": 1181,
+      "height": 1183
+    },
     "failingCells": 0,
     "unchangedTargets": 0
   },
   "browser": {
-    "viewport": { "width": 1440, "height": 900 },
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
     "developmentPhoto": "stores/www.studioneat.com/adapter-d1-1.jpg",
-    "nativeGrid": { "width": 4000, "height": 4000 },
+    "nativeGrid": {
+      "width": 4000,
+      "height": 4000
+    },
     "stubbedReply": "clean source crop",
     "layerRunnerSourceCalls": 1,
     "recoveredPinholeCells": 1,
@@ -41,5 +63,38 @@
     "trimMask": 0,
     "counterMask": 0
   },
-  "typecheck": { "appAndTests": "pass", "scripts": "pass" }
+  "typecheck": {
+    "appAndTests": "pass",
+    "scripts": "pass"
+  },
+  "identity": {
+    "candidate": "4b764462523677dff3f636df1b970d7742c4826e",
+    "allowChanged": [],
+    "status": "both-arms-timed-out",
+    "receiptWritten": false,
+    "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924"
+  },
+  "cleanTruth": {
+    "earlierGuard": {
+      "v1Cases": 52,
+      "v1Flagged": 13,
+      "v2Cases": 28,
+      "v2Flagged": 10
+    },
+    "narrowedGuard": {
+      "status": "queued"
+    },
+    "savedCompositedReturns": [
+      {
+        "id": "T3-mailbox-text-02__r1",
+        "landmarksChecked": 1,
+        "landmarksCorrupted": 1
+      },
+      {
+        "id": "T3-mailbox-text-02__r2",
+        "landmarksChecked": 1,
+        "landmarksCorrupted": 1
+      }
+    ]
+  }
 }
