@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "cd23afd37df6135be520722de8d2466b952e1bd7",
-  "editorRevision": "cd23afd37df6135be520722de8d2466b952e1bd7",
+  "qualifiedBase": "0bf2cdce934e1f1195f0f8b3fb0d44e84db06148",
+  "editorRevision": "0bf2cdce934e1f1195f0f8b3fb0d44e84db06148",
   "files": [
     {
       "path": "index.html",
@@ -1996,13 +1996,13 @@
     },
     {
       "path": "scripts/marketplaceBatch/args.ts",
-      "sha256": "638d0a092d854e614be7f3317d2ffd4a7ef540614f9b08cdf1adf44dfdf2ed4f",
-      "bytes": 6686
+      "sha256": "12553ce6d6846cab4a7ce2cf41471cb6160c2295b55c1093dc3d19980f48d241",
+      "bytes": 7551
     },
     {
       "path": "scripts/marketplaceBatch/cli.ts",
-      "sha256": "c7bffd33ec75a6f4a668b23fb7e1b0e96b846b863ff4ea42130d21713fefac24",
-      "bytes": 873
+      "sha256": "9094be22f3e51d0189d3d7f36f2d1d366c237b0b57dbe1a10997a8cfa6c4f521",
+      "bytes": 969
     },
     {
       "path": "scripts/marketplaceBatch/contactSheet.ts",
@@ -2031,13 +2031,13 @@
     },
     {
       "path": "scripts/marketplaceBatch/pipeline.ts",
-      "sha256": "0c52823089ebb1c303ad94ac13882060e9fa1578fcd7146ecc43936b24cd9a2c",
-      "bytes": 33881
+      "sha256": "109dc997f86eca214114b521273a341bb4917200536fcdfadd253a3316d426a5",
+      "bytes": 39660
     },
     {
       "path": "scripts/marketplaceBatch/pythonChild.ts",
-      "sha256": "f4bff2e36880f434acbcee146ff265dad1d8315435cf6e45b8c350060aab3684",
-      "bytes": 5472
+      "sha256": "f848ada86a822fa49c898b3bc0d6cb1aa44317d3ae8b6ab71e130206da319930",
+      "bytes": 5991
     },
     {
       "path": "scripts/marketplaceBatch/segmentation.ts",
@@ -4891,8 +4891,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/catalogueLayerRunner.ts",
-      "sha256": "25d96a7b55776e7e7047653b2f689ecfc4f7d30107df49848196382b64c62e9f",
-      "bytes": 29211
+      "sha256": "35479091187803285ef0d905abd4327f9d4c5576706949d3d63b8e4f7cc5a93f",
+      "bytes": 30328
     },
     {
       "path": "src/lib/automation/generalImage/catalogueSetSummary.ts",
