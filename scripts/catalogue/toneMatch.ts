@@ -18,3 +18,4 @@ export {
   type ToneScope,
   type ToneTarget,
 } from '@/lib/marketplace/toneMatch';
+export { applyAnchorTone, countNewClipping, extractToneAnchors, isHardwareAdjustment, planAnchorToneMatch, type AnchorToneAdjustment, type AnchorToneEvidence, type AnchorToneSample } from '@/lib/marketplace/toneAnchors';
