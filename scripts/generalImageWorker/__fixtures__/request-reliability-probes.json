@@ -26,5 +26,16 @@
     "jsonFreshPerExperiment": { "dockerProcesses": 10, "wallMs": 1980, "peakMemoryBytes": 37707776, "failures": 0 },
     "binaryOneRequestSession": { "dockerProcesses": 5, "wallMs": 831, "peakMemoryBytes": 35631104, "failures": 0 },
     "containersRemainingInProbeNamespace": 0
+  },
+  "dockerCreateRecovery": {
+    "fixture": "The first Docker create subprocess rejects an injected invalid argument. The next request uses the same runner and valid arguments.",
+    "main": { "outcomes": ["refused", "refused"], "createInvocations": 1 },
+    "candidate": { "outcomes": ["refused", "candidate"], "createInvocations": 2 }
+  },
+  "dockerMemoryLimit": {
+    "fixture": "Real Docker daemon, 48 MiB zero-swap container limit, 64 MiB Python allocation.",
+    "attachExitCode": 137,
+    "containerExitCode": 137,
+    "oomKilled": true
   }
 }
