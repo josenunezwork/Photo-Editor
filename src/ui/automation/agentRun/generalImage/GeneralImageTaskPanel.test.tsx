@@ -1007,6 +1007,74 @@ describe('GeneralImageTaskPanel', () => {
     expect(screen.getByRole('button', { name: ACTION_COPY.tryAgain }).closest('details')).toBeNull();
   });
 
+  it.each([
+    ['heal', FAILURE_COPY.keepAndHeal],
+    ['clone', FAILURE_COPY.keepAndClone],
+  ] as const)('keeps a partial draft once, activates %s and undoes the same command', async (tool, label) => {
+    const before = useEditorStore.getState();
+    const photo = createBlankDocument(32, 24, 'Photo');
+    act(() => {
+      useEditorStore.setState({ document: photo, activeTool: 'move' });
+      useEditorStore.getState().clearHistory();
+    });
+    const view: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id };
+    const task = liveController(view);
+    vi.mocked(task.controller.keep).mockImplementation(async () => {
+      useEditorStore.getState().addLayer({ name: 'Kept result' });
+      const editor = useEditorStore.getState();
+      task.setView({ ...view, phase: 'published' });
+      return { status: 'published', layerId: editor.activeLayerId!, sourceKey: null, form: 'overlay',
+        binding: { documentId: photo.id, revision: editor.document!.revision, generation: 1 }, historyEntryId: 'kept' };
+    });
+    try {
+      await pairTask(task.controller);
+      const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
+      const action = within(recovery).getByRole('button', { name: label });
+      expect(action.closest('details')).toBeNull();
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().activeTool).toBe('move');
+      expect(task.controller.keep).not.toHaveBeenCalled();
+      fireEvent.click(action);
+      await waitFor(() => expect(useEditorStore.getState().activeTool).toBe(tool));
+      expect(task.controller.keep).toHaveBeenCalledExactlyOnceWith('human');
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: COPY.undoKeep }));
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+      expect(useEditorStore.getState().document).toEqual(photo);
+    } finally {
+      act(() => useEditorStore.setState({ document: before.document, history: before.history, activeTool: before.activeTool, activeLayerId: before.activeLayerId }));
+    }
+  });
+
+  it('leaves the current tool selected if a partial Keep fails', async () => {
+    const before = useEditorStore.getState();
+    act(() => useEditorStore.setState({ document: createBlankDocument(32, 24, 'Photo'), activeTool: 'move' }));
+    const task = controller({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id });
+    try {
+      await pairTask(task);
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: FAILURE_COPY.keepAndHeal })));
+      expect(task.keep).toHaveBeenCalledTimes(1);
+      expect(useEditorStore.getState().activeTool).toBe('move');
+      expect(useEditorStore.getState().history).toBe(before.history);
+    } finally { act(() => useEditorStore.setState({ document: before.document, activeTool: before.activeTool })); }
+  });
+
+  it('keeps recovery off healthy requests and withholds tool handoffs when a partial draft fails its checks', async () => {
+    const before = useEditorStore.getState();
+    act(() => useEditorStore.setState({ document: createBlankDocument(32, 24, 'Photo') }));
+    const draft: GeneralImageTaskView = { ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id };
+    const task = liveController(draft);
+    try {
+      await pairTask(task.controller);
+      expect(screen.queryByRole('region', { name: FAILURE_COPY.title })).toBeNull();
+      act(() => task.setView({ ...draft, phase: 'partial', selectedKeepCheck: 'failed' }));
+      expect(screen.getByRole('region', { name: FAILURE_COPY.title })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: FAILURE_COPY.keepAndHeal })).toBeNull();
+      expect(screen.queryByRole('button', { name: FAILURE_COPY.keepAndClone })).toBeNull();
+      expect(task.controller.keep).not.toHaveBeenCalled();
+    } finally { act(() => useEditorStore.setState({ document: before.document })); }
+  });
+
   it('renders recovery notice guidance and routes recovery through the confirmation dialog', async () => {
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'failed', notice: { kind: 'publication-uncertain', text: 'Publication incomplete.' } });
     await pairTask(task.controller);

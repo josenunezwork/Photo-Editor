@@ -87,7 +87,8 @@ import {
 } from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
-import { GeneralImageFailureCard } from './GeneralImageFailureCard';
+import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
@@ -969,11 +970,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
     }
   }
-  async function keepCandidate(review?: 'human') {
+  async function keepCandidate(review?: 'human', finishWith?: GeneralImageFinishTool) {
     if (!state.controller || !selected || resultSwapPending) return;
     // The controller can advance before React presents its new selection. Keep must apply the result the person saw.
     const live = state.controller.getSnapshot();
     if (live.taskId !== state.view?.taskId || live.selectedCandidateId !== selected.id) return;
+    const beforeDocumentId = useEditorStore.getState().document?.id;
+    if (finishWith && (!beforeDocumentId || revisionHandoff || activeCollectionHandoff
+      || live.intentRevision !== state.view?.intentRevision || !canFinishPartial(live, selectedCandidate(live)))) return;
     if (revisionHandoff) {
       await revisionHandoff.session.keep(state.controller, review);
       if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
@@ -986,6 +990,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         if (admitted && (selected.upscale || selected.frame)) {
           const editor = useEditorStore.getState();
           if (editor.viewportFollowsCanvas) editor.fitToWindow();
+        }
+        if (finishWith && admitted && useEditorStore.getState().document?.id === beforeDocumentId) {
+          useEditorStore.getState().setActiveTool(finishWith);
         }
         if (onComplete && !activeCollectionHandoff) onComplete({
           outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(selected.upscale ? { upscale: true } : {}),
@@ -1538,6 +1545,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const canRetry = generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
   const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff }) : null;
+  const canKeepAndFinish = !!editorDocument && !revisionHandoff && !activeCollectionHandoff
+    && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   const retryRecipient = state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
   const retryDisclosure = canRetry || canRetryExpired ? [SETUP_COPY.sharingSummary(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
@@ -1850,11 +1859,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p
-                role={partialDraftNote ? 'status' : undefined}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected && !partialDraftNote ? <p
                 data-general-image-result-headline={view.delivery?.basis ?? 'review'}
                 className="text-[13px] font-medium leading-5 text-primary"
-              >{partialDraftNote ?? (view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline)}</p> : null}
+              >{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline}</p> : null}
               {view.layerProgram ? <GeneralImageLayerProgramPanel
                 program={view.layerProgram}
                 verdict={view.layerProgramVerdict}
@@ -1885,7 +1893,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected && deliveryGateNotes.length > 0 ? deliveryGateNotes.map(note => <p key={note} data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected?.reviewRevision === view.intentRevision
                 ? selected.verificationNotes?.map(note => <p key={note} data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
-              {retainedDraftNote && view.phase !== 'published' ? <p role="status" className="text-[12px] leading-4 text-secondary">{retainedDraftNote}</p> : null}
+              {retainedDraftNote && view.phase !== 'published' && view.phase !== 'partial' ? <p role="status" className="text-[12px] leading-4 text-secondary">{retainedDraftNote}</p> : null}
               {!retainedDraftNote && (!partialDraftNote || keepCheckMessage) && resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -1903,7 +1911,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 : stageInDetails ? null : stageSection}
               {needsAttention(view, taskError) ? <GeneralImageFailureCard
                 view={view} help={failureHelp}
-                sentence={view.phase === 'failed' && view.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : failureHelp?.sentence ?? generalImageAttentionSentence(view, selected)}
+                sentence={view.phase === 'failed' && view.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : failureHelp?.sentence
+                  ?? (view.phase === 'partial' && selected && view.notice === null
+                    ? generalImageFailureCause(view) ?? partialDraftNote ?? retainedDraftNote ?? FAILURE_COPY.partial
+                    : generalImageAttentionSentence(view, selected))}
                 disabled={loadingAsset || pairing || starting || launching || !!view.transitionPending || !!view.imageVariantsPending}
                 retryDisabled={startDisabledReason !== null} retryBlockedReason={startDisabledReason}
                 retryDisclosure={retryDisclosure}
@@ -1911,6 +1922,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 onRetry={() => { if (canRetryExpired) void start(); else retry(); }}
                 onTryOnDevice={() => { const draftGoal = view.goal.trim() || goal.trim(); revokeCapture(); state.controller?.stop(); onTryOnDevice?.(draftGoal); }}
                 onNewRequest={requestNewAssignment}
+                onKeepAndFinish={canKeepAndFinish && selected ? tool => void keepCandidate(isCurrentGeneralImageReview(selected, view) ? undefined : 'human', tool) : undefined}
                 checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined} /> : null}
               {view.phase === 'stopped' || generalImagePresentedPhase(view) === 'failed' ? (() => {
                 const presented = generalImagePresentedPhase(view);
@@ -2133,7 +2145,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
  * without a result. Everything else in the status is detail.
  */
 function needsAttention(view: GeneralImageTaskView, error: string | null): boolean {
-  return generalImageSpendingStopped(view) || error !== null || view.notice !== null || !!view.modelRefusalCause || selectedCandidate(view)?.hardChecks === 'failed' || ['failed', 'unsupported', 'expired'].includes(view.phase);
+  return generalImageSpendingStopped(view) || error !== null || view.notice !== null || !!view.modelRefusalCause || selectedCandidate(view)?.hardChecks === 'failed' || ['failed', 'unsupported', 'expired', 'partial'].includes(view.phase);
+}
+
+function canFinishPartial(view: GeneralImageTaskView, selected: GeneralImageCandidate | null): boolean {
+  return view.phase === 'partial' && !view.transitionPending && !view.imageVariantsPending
+    && canKeepGeneralImageSelection({ selected, view });
 }
 
 /** The task status; the working result it offers is selected only while it is still the current incumbent. */
