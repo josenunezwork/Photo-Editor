@@ -101,7 +101,11 @@ export function GeneralImageActionBar(props: GeneralImageActionBarProps & Review
         }
       } else {
         if (!current.props.onSelectOption) return;
-        if (!current.fenced) current.props.onSelectOption(action === 'next' ? 1 : -1);
+        if (!current.fenced) {
+          // The photo controls can unmount as the next draft renders. Keep the next key in review.
+          if (surface === canvas?.element) section.focus({ preventScroll: true });
+          current.props.onSelectOption(action === 'next' ? 1 : -1);
+        }
       }
       event.preventDefault();
       event.stopPropagation();
