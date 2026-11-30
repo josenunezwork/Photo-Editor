@@ -48,6 +48,8 @@ export interface OverlayCohort {
   fits: Map<string, OverlayFit>;
 }
 
+type CohortAbstention = 'too-few-same-size-scenes' | 'no-matching-artwork' | 'unreliable-cohort';
+
 export function sharedOverlayRegion(width: number, height: number) {
   const w = Math.min(1024, Math.ceil(width * .27)), h = Math.min(384, Math.ceil(height * .10));
   return { x: width - w, y: height - h, width: w, height: h };
@@ -328,7 +330,7 @@ function fitPhoto(estimate: OverlayEstimate, member: Member): OverlayFit {
   return { ...fit, status, opacityScale, residual };
 }
 
-export function planSharedOverlays(samples: readonly OverlaySample[]): OverlayCohort[] {
+export function planSharedOverlays(samples: readonly OverlaySample[]) {
   const groups = new Map<string, OverlaySample[]>();
   for (const sample of samples) {
     const { roi } = sample.crop, key = `${roi.x + roi.width}x${roi.y + roi.height}`;
@@ -337,8 +339,13 @@ export function planSharedOverlays(samples: readonly OverlaySample[]): OverlayCo
     groups.set(key, group);
   }
   const cohorts: OverlayCohort[] = [];
+  const abstentions = new Map<string, CohortAbstention>();
   for (const group of groups.values()) {
-    if (new Set(group.map(sample => sample.scene)).size < MIN_SHARED_OVERLAY_PHOTOS) continue;
+    if (new Set(group.map(sample => sample.scene)).size < MIN_SHARED_OVERLAY_PHOTOS) {
+      for (const { id } of group) abstentions.set(id, 'too-few-same-size-scenes');
+      continue;
+    }
+    for (const { id } of group) abstentions.set(id, 'no-matching-artwork');
     const remaining = new Set(group);
     const candidates = group.map(anchor => ({
       anchor,
@@ -352,17 +359,21 @@ export function planSharedOverlays(samples: readonly OverlaySample[]): OverlayCo
       const available = members.filter(({ sample }) => remaining.has(sample));
       const distinct = [...new Map(available.map(member => [member.sample.scene, member])).values()];
       if (distinct.length < MIN_SHARED_OVERLAY_PHOTOS) continue;
+      for (const { sample } of available) abstentions.set(sample.id, 'unreliable-cohort');
       const estimate = estimateSharedOverlay(distinct);
       if (!estimate) continue;
       const fits = new Map(available.map(member => [member.sample.id, fitPhoto(estimate, member)]));
       const ready = new Set(available.filter(m => fits.get(m.sample.id)!.status === 'ready').map(m => m.sample.scene));
       if (ready.size < MIN_SHARED_OVERLAY_PHOTOS) continue;
       cohorts.push({ estimate, fits });
-      for (const { sample } of available) remaining.delete(sample);
+      for (const { sample } of available) {
+        remaining.delete(sample);
+        abstentions.delete(sample.id);
+      }
       if (remaining.size < MIN_SHARED_OVERLAY_PHOTOS) break;
     }
   }
-  return cohorts;
+  return { cohorts, abstentions };
 }
 
 export function renderSharedOverlay(source: Source, sample: OverlaySample, estimate: OverlayEstimate, fit: OverlayFit): Uint8Array {

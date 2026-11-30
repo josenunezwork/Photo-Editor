@@ -49,9 +49,15 @@ function estimateHash(estimate: OverlayEstimate): string {
   return createHash('sha256').update(JSON.stringify([width, height, mode])).update(mask).update(values).digest('hex');
 }
 
-function maskPng(estimate: OverlayEstimate): Uint8Array {
+function estimatePng(estimate: OverlayEstimate): Uint8Array {
   const data = new Uint8Array(estimate.mask.length * 4);
-  estimate.mask.forEach((v, i) => data.set([v, v, v, 255], i * 4));
+  for (let i = 0; i < estimate.mask.length; i++) {
+    if (!estimate.mask[i]) continue;
+    data[i * 4] = Math.round(estimate.ink[i * 3]!);
+    data[i * 4 + 1] = Math.round(estimate.ink[i * 3 + 1]!);
+    data[i * 4 + 2] = Math.round(estimate.ink[i * 3 + 2]!);
+    data[i * 4 + 3] = Math.round(estimate.alpha[i]! * 255);
+  }
   return encodeRgba8Png({ width: estimate.width, height: estimate.height, data });
 }
 
@@ -88,8 +94,8 @@ export async function removeSharedCatalogueOverlays(inputPath: string, outPath: 
     const reason = !decoded.ok ? decoded.reason : !sample ? 'unsupported-corner' : !sample.edges.length ? 'no-corner-edges' : 'no-supported-cohort';
     inputs.push({ path, sourceSha256, sample, reason });
   }
-  const samples = inputs.flatMap(row => row.sample ? [row.sample] : []);
-  const plan = planSharedOverlays(samples);
+  const samples = inputs.flatMap(row => row.sample?.edges.length ? [row.sample] : []);
+  const { cohorts: plan, abstentions } = planSharedOverlays(samples);
   const fitByPhoto = new Map<string, { sha256: string; estimate: OverlayEstimate; fit: OverlayFit }>();
   const cohorts = plan.map(({ estimate, fits }) => {
     const sha256 = estimateHash(estimate);
@@ -99,17 +105,17 @@ export async function removeSharedCatalogueOverlays(inputPath: string, outPath: 
       estimateSha256: sha256, mode, width, height,
       candidates: [...fits.keys()], distinctAcceptedScenes: new Set(samples.filter(({ id }) => fits.get(id)?.status === 'ready').map(s => s.scene)).size,
       maskPixels: mask.reduce((count, v) => count + Number(v !== 0), 0),
-      mask: 'masks/' + sha256 + '.png',
+      template: 'estimates/' + sha256 + '.png',
     };
   });
 
   await mkdir(join(out, 'images'));
-  if (cohorts.length) await mkdir(join(out, 'masks'));
-  const writtenMasks = new Set<string>();
-  for (const [index, { mask }] of cohorts.entries()) {
-    if (writtenMasks.has(mask)) continue;
-    await writeFile(join(out, mask), maskPng(plan[index]!.estimate), { flag: 'wx' });
-    writtenMasks.add(mask);
+  if (cohorts.length) await mkdir(join(out, 'estimates'));
+  const written = new Set<string>();
+  for (const [index, { template }] of cohorts.entries()) {
+    if (written.has(template)) continue;
+    await writeFile(join(out, template), estimatePng(plan[index]!.estimate), { flag: 'wx' });
+    written.add(template);
   }
 
   const targetNames = inputs.map(row => fitByPhoto.get(row.path)?.fit.status === 'ready' ? basename(row.path, extname(row.path)) + '.png' : row.path);
@@ -136,7 +142,7 @@ export async function removeSharedCatalogueOverlays(inputPath: string, outPath: 
     rows.push({
       path, sourceSha256, output, outputSha256: hash(outputBytes),
       status: assignment?.fit.status === 'ready' ? 'removed' : 'abstained',
-      reason: assignment?.fit.status === 'ready' ? null : assignment?.fit.status ?? row.reason,
+      reason: assignment?.fit.status === 'ready' ? null : assignment?.fit.status ?? abstentions.get(path) ?? row.reason,
       region: sample?.crop.roi ?? null,
       estimateSha256: assignment?.sha256 ?? null,
       fit: assignment?.fit ?? null,
