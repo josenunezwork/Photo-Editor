@@ -263,14 +263,15 @@ type SegmentTools = SceneModelTools & {
   }, signal: AbortSignal): Promise<readonly SceneRawSegmentMask[] | null>;
 };
 
-export async function groundCase(item: RehearsalCase, path: string, mode: MaskMode, sourcePath = join(path, 'marked.png')) {
+export async function groundCase(item: RehearsalCase, path: string, mode: MaskMode, sourcePath = join(path, 'marked.png'),
+  limitRetainedGrid = false) {
   const physicsV2 = item.id.startsWith('v2-');
   const native = await readImageRgba(physicsV2 ? await developmentPath(sourcePath) : sourcePath);
   if (physicsV2 && mode.kind === 'fixture') {
     await developmentPath(join(mode.directory, `${item.id}.json.gz`), !!mode.native);
     if (mode.native) await developmentPath(join(mode.directory, `${item.id}.json.gz.tmp`), true);
   }
-  const working = rehearsalWorkingRaster(native, item.group === 'native');
+  const working = rehearsalWorkingRaster(native, item.group === 'native' || (limitRetainedGrid && item.group === 'retained'));
   const pixels = encodeGeneralImagePixels(working.width, working.height, working.data);
   if (!pixels) throw new Error(`Invalid working raster for ${item.id}.`);
   const near = editSeed(item, native, working);
@@ -353,6 +354,7 @@ export interface RemovalIdentity {
   routedRgbaSha256?: string;
   nativeKeepSha256?: string;
   nativeWriteAlphaSha256?: string;
+  workingWriteAlphaSha256?: string;
   removalMethod?: string;
   workerRemovalMethod?: number;
   outcome: string;
@@ -379,11 +381,15 @@ interface IdentityCapture {
 }
 
 export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode,
-  identity?: IdentityCapture, competitionTimeoutMs = 300_000) {
+  identity?: IdentityCapture, competitionTimeoutMs = 300_000, landing?: { readonly nativeKeep: boolean }) {
   const start = performance.now();
   const physicsV2 = item.id.startsWith('v2-');
   if (physicsV2) await developmentPath(path);
-  const { native, working, pixels, scene, near, grounded } = await groundCase(item, path, mode, identity?.sourcePath);
+  const { native, working, pixels, scene, near, grounded } = await groundCase(item, path, mode, identity?.sourcePath, !!landing);
+  if (landing?.nativeKeep && (native.width * native.height !== 16_000_000 || native === working)) {
+    throw new Error(`Landing case ${item.id} requires a 16 MP source and a separate working grid.`);
+  }
+  const keepGrid = landing && !landing.nativeKeep ? working : native;
   if (identity) identity.result = { inputRgbaSha256: rehearsalRasterDigest(native), sceneDigest: sceneDigest(scene), outcome: 'no-winner' };
   const failed = (reason: string): Record<string, Attempt> => {
     if (identity?.result) identity.result.outcome = reason;
@@ -395,8 +401,8 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     id: 'remove-planted-mark',
     kind: 'patch',
     where: { part: 'planted-mark' },
-    source: { op: 'remove-mark', params: { ...near, inpaintQualified: true, ventGuard: false } },
-    detail: item.group === 'native' ? 'preserve-hf' : 'none',
+    source: { op: 'remove-mark', params: { ...near, inpaintQualified: !landing, ventGuard: false } },
+    detail: item.group === 'native' && (!landing || landing.nativeKeep) ? 'preserve-hf' : 'none',
   };
   const resolved = resolveRunnerMatte(layer.where, layer.protect, atlas, 'working');
   const intent = 'Remove the mark.';
@@ -406,7 +412,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   if (!matte.reliable || !matte.roi.width || !matte.roi.height) return failed('Grounding returned no reliable matte.');
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
   if (identity?.result) {
-    identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, native));
+    identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, keepGrid));
   } else if (!physicsV2) {
     await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
   }
@@ -424,7 +430,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     workingBytes: working.data,
     nativeSize: native,
     assets: [],
-    layerSources: ['remove-mark', 'donor', 'lama'],
+    layerSources: landing ? ['remove-mark'] : ['remove-mark', 'donor', 'lama'],
     sceneModel: scene,
     taskId: item.id,
     // The shared local sandbox can take longer on large, fragmented mattes under load.
@@ -436,19 +442,21 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     layer, intent, baseRaster: working, matte, runSource,
     ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
     stage: { atlas, grid: 'working', frame: null },
-    proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true }),
+    proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: !landing, inpaintLamaAvailable: !landing, markRemovalAvailable: true }),
     sharePreviews: false,
   });
   if (!competition) return failed('The local removal sources returned no draft.');
   if (identity?.result) {
     const winner = competition.winner;
-    const replay = native === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
+    const replay = keepGrid === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
     const alpha = workingLimit ? winner.alpha.map((value, i) => Math.min(value, workingLimit[i]!)) : winner.alpha;
+    const writeDigest = rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, keepGrid));
     Object.assign(identity.result, {
       outcome: 'delivered',
       routedRgbaSha256: rehearsalRasterDigest(winner.raster),
-      nativeKeepSha256: rehearsalRasterDigest(replay?.result ?? winner.raster),
-      nativeWriteAlphaSha256: rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, native)),
+      ...(landing && !landing.nativeKeep ? { workingWriteAlphaSha256: writeDigest } : {
+        nativeKeepSha256: rehearsalRasterDigest(replay?.result ?? winner.raster), nativeWriteAlphaSha256: writeDigest,
+      }),
       removalMethod: winner.proposal.sourceKind,
       workerRemovalMethod,
     });
