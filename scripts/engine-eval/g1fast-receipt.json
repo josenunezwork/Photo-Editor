@@ -1,0 +1,331 @@
+{
+  "base": "40bf5141d",
+  "sourceRevision": "51ada4e5b",
+  "paidCalls": 0,
+  "livePlannerCalls": 0,
+  "heldOutInputsOpened": 0,
+  "solver": {
+    "sha256": "cc3ea298df3b3a0839e2004cc71749947f5f3bac35aad02a3bc942d3bdef59ca",
+    "planted": {
+      "cases": 80,
+      "unmixExecutedCases": 49,
+      "pixelDifferences": 0,
+      "exteriorWrites": 0,
+      "measurementDifferences": 0,
+      "medianMs": {
+        "main": 1031.42,
+        "candidate": 351.51,
+        "pairedSaving": 405.28
+      },
+      "calls": {
+        "_uot_detect_plates": {
+          "baseCalls": 70,
+          "candidateCalls": 24
+        },
+        "_uot_detect_strokes": {
+          "baseCalls": 107,
+          "candidateCalls": 61
+        },
+        "_uot_estimate_overlay": {
+          "baseCalls": 95,
+          "candidateCalls": 55
+        },
+        "_uot_fit_drop_shadow": {
+          "baseCalls": 112,
+          "candidateCalls": 104
+        },
+        "_uot_fit_overlay_across_strokes": {
+          "baseCalls": 65,
+          "candidateCalls": 34
+        },
+        "_uot_fit_shadow_geometry": {
+          "baseCalls": 0,
+          "candidateCalls": 49
+        },
+        "_uot_rgb_to_lab_u8": {
+          "baseCalls": 165,
+          "candidateCalls": 73
+        },
+        "_uot_shadow_samples": {
+          "baseCalls": 0,
+          "candidateCalls": 51
+        },
+        "recover_refused_overlay": {
+          "baseCalls": 46,
+          "candidateCalls": 46
+        },
+        "refine_overlay_residue": {
+          "baseCalls": 12,
+          "candidateCalls": 12
+        },
+        "unmix_overlay_text": {
+          "baseCalls": 95,
+          "candidateCalls": 95
+        }
+      }
+    },
+    "frequencyDraw": {
+      "cases": 24,
+      "unmixExecutedCases": 9,
+      "pixelDifferences": 0,
+      "exteriorWrites": 0,
+      "measurementDifferences": 0,
+      "medianMs": {
+        "main": 4745.68,
+        "candidate": 4578.04,
+        "pairedSaving": 309.8
+      },
+      "calls": {
+        "_uot_detect_plates": {
+          "baseCalls": 16,
+          "candidateCalls": 14
+        },
+        "_uot_detect_strokes": {
+          "baseCalls": 18,
+          "candidateCalls": 16
+        },
+        "_uot_estimate_overlay": {
+          "baseCalls": 15,
+          "candidateCalls": 13
+        },
+        "_uot_fit_drop_shadow": {
+          "baseCalls": 18,
+          "candidateCalls": 18
+        },
+        "_uot_fit_overlay_across_strokes": {
+          "baseCalls": 5,
+          "candidateCalls": 4
+        },
+        "_uot_fit_shadow_geometry": {
+          "baseCalls": 0,
+          "candidateCalls": 9
+        },
+        "_uot_rgb_to_lab_u8": {
+          "baseCalls": 27,
+          "candidateCalls": 23
+        },
+        "_uot_shadow_samples": {
+          "baseCalls": 0,
+          "candidateCalls": 9
+        },
+        "recover_refused_overlay": {
+          "baseCalls": 2,
+          "candidateCalls": 2
+        },
+        "refine_overlay_residue": {
+          "baseCalls": 7,
+          "candidateCalls": 7
+        },
+        "unmix_overlay_text": {
+          "baseCalls": 11,
+          "candidateCalls": 11
+        }
+      }
+    }
+  },
+  "census": {
+    "cases": 149,
+    "failures": {
+      "unexpected": 14,
+      "targetPositiveHits": 3,
+      "missingTargetHits": []
+    },
+    "plantedResolved": 80,
+    "newDeliveryControls": [
+      {
+        "id": "delivery/layer-program-clean",
+        "bank": "oracle",
+        "allowed": true,
+        "expected": true,
+        "detail": {
+          "allowed": true,
+          "failures": [],
+          "measured": [
+            "person-identity"
+          ],
+          "batches": 1,
+          "prompts": [
+            "text",
+            "person",
+            "face",
+            "hand"
+          ]
+        }
+      },
+      {
+        "id": "delivery/layer-program-person",
+        "bank": "adversarial",
+        "allowed": false,
+        "expected": false,
+        "detail": {
+          "allowed": false,
+          "failures": [
+            "person-identity",
+            "person colour tone shifted"
+          ],
+          "measured": [
+            "person-identity"
+          ],
+          "batches": 1,
+          "prompts": [
+            "text",
+            "person",
+            "face",
+            "hand"
+          ]
+        }
+      },
+      {
+        "id": "delivery/layer-program-face",
+        "bank": "adversarial",
+        "allowed": false,
+        "expected": false,
+        "detail": {
+          "allowed": false,
+          "failures": [
+            "person-identity",
+            "person colour tone shifted"
+          ],
+          "measured": [
+            "person-identity"
+          ],
+          "batches": 1,
+          "prompts": [
+            "text",
+            "person",
+            "face",
+            "hand"
+          ]
+        }
+      },
+      {
+        "id": "delivery/layer-program-hand",
+        "bank": "adversarial",
+        "allowed": false,
+        "expected": false,
+        "detail": {
+          "allowed": false,
+          "failures": [
+            "person-identity",
+            "person colour tone shifted"
+          ],
+          "measured": [
+            "person-identity"
+          ],
+          "batches": 1,
+          "prompts": [
+            "text",
+            "person",
+            "face",
+            "hand"
+          ]
+        }
+      }
+    ],
+    "sha256": "0bc7868a36242dbe5df100583c1146c46fa91116065fe0c7cdd35ee49514657a"
+  },
+  "neighbours": {
+    "sha256": "6826e28de4f60447bc85b2243cbe7ddeae2cac788f020e3c1fa11f5878a4c4bc",
+    "cells": 429,
+    "failures": 29,
+    "failureObservations": 39,
+    "matchesHistoricalMainReceipt": true
+  },
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "nativePhoto": [
+      4000,
+      4000
+    ],
+    "loopbackWorkerStubbed": true,
+    "history": {
+      "before": 0,
+      "draft": 0,
+      "afterUndo": 0,
+      "kept": 1
+    },
+    "events": [
+      {
+        "name": "stub unhandled discover",
+        "ms": 14933
+      },
+      {
+        "name": "stub unhandled discover",
+        "ms": 16212
+      },
+      {
+        "name": "stub unhandled spend/ledger",
+        "ms": 16649
+      },
+      {
+        "name": "stub unhandled spend/ledger",
+        "ms": 16689
+      },
+      {
+        "name": "stub unhandled spend/ledger",
+        "ms": 17179
+      },
+      {
+        "name": "stub unhandled discover",
+        "ms": 17206
+      },
+      {
+        "name": "turn start plan",
+        "ms": 18787
+      },
+      {
+        "name": "prewarm",
+        "ms": 18949
+      },
+      {
+        "name": "turn end plan",
+        "ms": 19209
+      },
+      {
+        "name": "gate prepare layerProgram=true prompts=text",
+        "ms": 21621
+      },
+      {
+        "name": "turn start review",
+        "ms": 21715
+      },
+      {
+        "name": "turn end review",
+        "ms": 22160
+      },
+      {
+        "name": "gate evaluate",
+        "ms": 22161
+      },
+      {
+        "name": "stub unhandled cancel",
+        "ms": 22786
+      }
+    ],
+    "screenshotSha256": "e38bb3278d02637b3739b4d74f4382fb29966ce17c82e50f2b721bbb793e0495"
+  },
+  "fullFolderTests": {
+    "scripts/generalImageWorker": {
+      "files": 146,
+      "tests": 1870,
+      "failures": 1
+    },
+    "src/automationRuntime/generalImage": {
+      "files": 39,
+      "tests": 541,
+      "failures": 0
+    },
+    "other": {
+      "files": 2,
+      "tests": 28,
+      "failures": 0
+    }
+  },
+  "workerAudit": null,
+  "mainIdentity": null,
+  "nativeSamLatencyReplay": null,
+  "gateMutation": null
+}
