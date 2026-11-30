@@ -2263,3 +2263,46 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     }
   });
 });
+
+it.each([false, true])('keeps paid disclosure in the task receipt after ledger sync (failure=%s)', async failure => {
+  const f = makeTaskFixture({ criticVerdict: 'accept' });
+  const assignmentId = 'disclosure-assignment', taskId = 'disclosure-task';
+  const maxCostMicros = 250_000, chargedMicros = failure ? 0 : 47_000;
+  const disclosure = { scope: 'crop' as const, cropRect: { x: 3, y: 7, width: 72, height: 90 }, referenceCount: 0, outboundBytes: 21_345 };
+  const receipt = { chargedMicros, costStatus: 'reported' as const, reservedMicros: maxCostMicros, disclosure };
+  const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async () => {
+    if (failure) throw new GeneralImageImageServiceError('invalid', 'sent', undefined, undefined, receipt);
+    return { pixels: editedPixels(15), measurements: {}, summary: 'Edited.', ...receipt };
+  });
+  let view = { ...f.controller.getSnapshot(), assignmentId, taskId };
+  const spend = createGeneralImageSpendLedger({ ...f.worker, imageEdit }, {
+    view: () => view,
+    set: partial => { view = { ...view, ...partial, assignmentId, taskId }; },
+    disposed: () => false,
+    hasSharedAllowance: () => false,
+    now: Date.now,
+    journal: vi.fn(),
+  });
+  try {
+    spend.startAssignment(maxCostMicros, false, 1);
+    const dispatched = spend.dispatchImageEdit({
+      version: GENERAL_IMAGE_PROTOCOL, taskId, intentEpoch: 0, prompt: 'Remove the mark.',
+      source: sourceAsset, mask: personMask, maxCostMicros, cropOnly: true, quality: 'low',
+    }, {
+      signal: new AbortController().signal, live: () => true, begin: vi.fn(), end: vi.fn(), onDelivered: result => result.pixels,
+    });
+    if (failure) await expect(dispatched).rejects.toMatchObject({ dispatch: 'sent' });
+    else await expect(dispatched).resolves.toEqual(editedPixels(15));
+    expect(imageEdit).toHaveBeenCalledOnce();
+    expect(view.imageReceipts).toEqual([receipt]);
+    spend.applyWorkerLedger({
+      assignmentId, allowanceMicros: maxCostMicros, settledMicros: chargedMicros, heldMicros: 0,
+      unconfirmedMicros: 0, remainingMicros: maxCostMicros - chargedMicros, unmatched: [],
+      calls: [{ reservationId: 'disclosed', assignmentId, taskId, status: 'settled', heldAt: 100, estimated: false, ...receipt }],
+    });
+    expect(view.imageReceipts).toEqual([receipt]);
+  } finally {
+    spend.dispose();
+    f.controller.dispose();
+  }
+});
