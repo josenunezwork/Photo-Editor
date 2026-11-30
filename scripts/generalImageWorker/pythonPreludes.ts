@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -39,7 +40,7 @@ export type GeneralImagePythonHelperName = typeof GENERAL_IMAGE_DEFRINGE_HELPER_
   | typeof GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME | typeof GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME | typeof GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME;
 
 /** Injection order is registry order, so the prepared program is deterministic for a given set of named helpers. */
-const HELPER_SOURCES: Readonly<Record<GeneralImagePythonHelperName, string>> = {
+const HELPER_SOURCES = {
   [GENERAL_IMAGE_DEFRINGE_HELPER_NAME]: 'defringeSubjectEdges.py',
   [GENERAL_IMAGE_HARMONIZE_HELPER_NAME]: 'harmonizeSubject.py',
   [GENERAL_IMAGE_CONTACT_SHADOW_HELPER_NAME]: 'contactShadow.py',
@@ -52,7 +53,19 @@ const HELPER_SOURCES: Readonly<Record<GeneralImagePythonHelperName, string>> = {
   [GENERAL_IMAGE_GLASS_RECESS_HELPER_NAME]: 'glassRecess.py',
   [GENERAL_IMAGE_FLOOR_SHADOW_COMPOSITE_HELPER_NAME]: 'floorShadowComposite.py',
   [GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME]: 'mergeCandidateRegions.py',
-};
+} as const satisfies Record<GeneralImagePythonHelperName, string>;
+
+const ENTRYPOINT_SOURCES = ['donorInpaint.py', 'measuredMarkRemoval.py', 'operationLocalSkillProgram.py'] as const;
+type ShippedPythonFile = typeof HELPER_SOURCES[GeneralImagePythonHelperName] | typeof ENTRYPOINT_SOURCES[number];
+const hostSources = new Map([...new Set([...Object.values(HELPER_SOURCES), ...ENTRYPOINT_SOURCES])].map(file =>
+  [file, readFileSync(resolve(import.meta.dirname, file))] as const));
+
+// Hash the same source bytes that the packer uses, even if files change after the worker starts.
+export const GENERAL_IMAGE_HOST_PYTHON_SHA256 = Object.freeze(Object.fromEntries(
+  [...hostSources].map(([file, bytes]) => [file, createHash('sha256').update(bytes).digest('hex')]),
+));
+export const GENERAL_IMAGE_HOST_PYTHON_HEADER = 'X-GIMPshop-Host-Python-SHA256';
+
 export const GENERAL_IMAGE_PYTHON_HELPER_NAMES = Object.keys(HELPER_SOURCES) as readonly GeneralImagePythonHelperName[];
 /** A helper whose source calls another shipped helper names it here, so a program that names only the first still gets both. */
 const HELPER_DEPENDENCIES: Readonly<Partial<Record<GeneralImagePythonHelperName, readonly GeneralImagePythonHelperName[]>>> = {
@@ -61,7 +74,7 @@ const HELPER_DEPENDENCIES: Readonly<Partial<Record<GeneralImagePythonHelperName,
 };
 const USES = new Map(GENERAL_IMAGE_PYTHON_HELPER_NAMES.map(name => [name, new RegExp(`\\b${name}\\b`)]));
 /** Packed sources keyed by file so repeated preparations skip re-reading disk. */
-const shippedSources = new Map<string, string>();
+const shippedSources = new Map<ShippedPythonFile, string>();
 /** Cached joint prelude lines keyed by sorted-registry file list. */
 const jointPreludes = new Map<string, string>();
 
@@ -99,7 +112,7 @@ function encodePythonPackedWords(bytes: Uint8Array): string {
 }
 
 export function generalImagePythonHelperSource(name: GeneralImagePythonHelperName): string {
-  return readFileSync(resolve(import.meta.dirname, HELPER_SOURCES[name]), 'utf8');
+  return hostSources.get(HELPER_SOURCES[name])!.toString('utf8');
 }
 
 export function generalImageDefringeHelperSource(): string {
@@ -142,13 +155,21 @@ export function generalImageShippedHelperSource(source: string): string {
   }).join('\n');
 }
 
-function shippedHelperSourceForFile(file: string, name: GeneralImagePythonHelperName): string {
+export function packedWorkerPythonSource(file: ShippedPythonFile): string {
   let source = shippedSources.get(file);
   if (source === undefined) {
-    source = generalImageShippedHelperSource(generalImagePythonHelperSource(name));
+    source = generalImageShippedHelperSource(hostSources.get(file)!.toString('utf8'));
     shippedSources.set(file, source);
   }
   return source;
+}
+
+export function measuredMarkRemovalProgram(inpaintQualified: boolean, ventGuard: boolean): string {
+  return [
+    packedWorkerPythonSource('measuredMarkRemoval.py'),
+    `_MEASURED_REMOVAL_INPAINT_QUALIFIED = ${inpaintQualified ? 'True' : 'False'}`,
+    `_MEASURED_REMOVAL_VENT_GUARD = ${ventGuard ? 'True' : 'False'}`,
+  ].join('\n');
 }
 
 /**
@@ -157,7 +178,7 @@ function shippedHelperSourceForFile(file: string, name: GeneralImagePythonHelper
  * words to preserve room for the caller within the worker's character limit.
  */
 function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): string {
-  const files: Array<readonly [string, GeneralImagePythonHelperName]> = [];
+  const files: Array<readonly [ShippedPythonFile, GeneralImagePythonHelperName]> = [];
   const seen = new Set<string>();
   for (const name of used) {
     const file = HELPER_SOURCES[name];
@@ -170,7 +191,7 @@ function jointHelperPrelude(used: readonly GeneralImagePythonHelperName[]): stri
   const cacheKey = files.map(([file]) => file).join('|');
   let prelude = jointPreludes.get(cacheKey);
   if (prelude === undefined) {
-    const payload = files.flatMap(([file, label]) => [label, shippedHelperSourceForFile(file, label)]).join('\0');
+    const payload = files.flatMap(([file, label]) => [label, packedWorkerPythonSource(file)]).join('\0');
     const compressed = deflateSync(Buffer.from(payload, 'utf8'), { level: 9 });
     const execute = `.decode('utf-8').split('\\x00');[exec(compile(_gp_p[i+1],f'<{_gp_p[i]}>','exec'),globals())for i in range(0,len(_gp_p),2)];`;
     const ascii = `import zlib as _gp_z,base64 as _gp_b;_gp_p=_gp_z.decompress(_gp_b.b85decode('${encodePythonBase85(compressed)}'))${execute}del _gp_z,_gp_b,_gp_p\n`;
