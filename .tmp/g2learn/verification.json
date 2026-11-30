@@ -117,5 +117,13 @@
       "Test Files  1 failed (1)",
       "Tests  1 failed | 9 skipped (10)"
     ]
+  },
+  "catalogueIdentity": {
+    "base": "40bf5141d",
+    "candidate": "285cc3cd8fdec900bbcf2b1b5ad2b92aff64d9dc",
+    "savedLooks": 30,
+    "roleProgramPhotos": 30,
+    "unexpected": [],
+    "allowChanged": []
   }
 }
