@@ -6,7 +6,8 @@
  * Optional --prepared <directory> reuses the 52 prepared rehearsal inputs. Both arms use the same input bytes.
  */
 import { execFile, spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
@@ -63,7 +64,12 @@ async function exportArm(repo: string, scratch: string, name: string, revision: 
   await run('git', ['archive', '--format=tar', '--output', tar, revision], repo);
   await run('tar', ['-xf', tar, '-C', snapshot], repo);
   await rm(tar);
-  await symlink(join(repo, 'node_modules'), join(snapshot, 'node_modules'), 'dir');
+  const dependencies = join(repo, 'node_modules');
+  const sharedCaches = new Set(['.vite', '.vite-temp', '.cache'].map(dir => join(dependencies, dir)));
+  await cp(dependencies, join(snapshot, 'node_modules'), {
+    recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE,
+    filter: file => !sharedCaches.has(file),
+  });
   for (const [file, bytes] of drivers) await writeFile(join(snapshot, 'scripts/engine-eval', file), bytes);
   return snapshot;
 }
