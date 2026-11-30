@@ -402,6 +402,13 @@ interface IdentityCapture {
   result?: RemovalIdentity;
 }
 
+// Bound working-grid solver work while keeping coverage of broad masks through the local fallback.
+const LANDING_WORKER_MATTE_PIXELS = 128 * 128;
+
+export function landingUsesRemovalWorker(size: Pick<PixelRect, 'width' | 'height'>, nativeKeep: boolean) {
+  return nativeKeep || size.width * size.height <= LANDING_WORKER_MATTE_PIXELS;
+}
+
 export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode,
   identity?: IdentityCapture, competitionTimeoutMs = 300_000, landing?: { readonly nativeKeep: boolean }) {
   const start = performance.now();
@@ -433,6 +440,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   const scope = matte.writeScope ?? legacyScope;
   if (!matte.reliable || !matte.roi.width || !matte.roi.height) return failed('Grounding returned no reliable matte.');
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
+  const landingWorker = landing && landingUsesRemovalWorker(matte.roi, landing.nativeKeep);
   if (identity?.result) {
     identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, keepGrid));
   } else if (!physicsV2) {
@@ -452,7 +460,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     workingBytes: working.data,
     nativeSize: native,
     assets: [],
-    layerSources: landing ? ['remove-mark'] : ['remove-mark', 'donor', 'lama'],
+    layerSources: !landing ? ['remove-mark', 'donor', 'lama'] : landingWorker ? ['remove-mark'] : [],
     sceneModel: scene,
     taskId: item.id,
     // The shared local sandbox can take longer on large, fragmented mattes under load.

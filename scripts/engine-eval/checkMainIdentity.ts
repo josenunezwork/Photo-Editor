@@ -5,8 +5,9 @@
  * Defaults to main versus HEAD. Use --base <ref>, --candidate <ref>, or --allow-changed <comma-separated exact case IDs>.
  * --prepared and --prepared-v2 reuse separately prepared banks. Both arms use the same input bytes.
  * --landing also requires --prepared-retained. It compares working pixels for all 94 removals
- * and checks native Keep on one 16 MP removal. Successful byte-identical sandbox requests share
- * a cache confined to that comparison. Catalogue and the full contender set run in nightly mode.
+ * and checks native Keep on one 16 MP removal. Broad working mattes use the local ring-fill
+ * fallback. Successful byte-identical sandbox requests share a cache confined to that
+ * comparison. Catalogue and the full contender set run in nightly mode.
  * With no mode flag, the full comparison remains available for nightly runs.
  * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
  */
