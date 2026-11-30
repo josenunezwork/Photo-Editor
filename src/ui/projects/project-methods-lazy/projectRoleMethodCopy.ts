@@ -1,6 +1,6 @@
 const REASONS: Readonly<Record<string, string>> = {
   'people-unchecked': 'This device could not check for people.',
-  'person-detected': 'A person was detected.',
+  'person-detected': 'This photo may contain a person.',
   'outside-matte-delta': 'The edit changed pixels outside its area.',
   'required-role-missing': 'A required area could not be located reliably.',
   'subject-unreliable': 'The foreground could not be located reliably.',

@@ -161,9 +161,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
           setSamples(previous => [...previous, card]);
         }
       }, COPY.loadFailed)}>{COPY.reviewSamples}</button>
-      {samples.length ? <ul className="grid gap-2 sm:grid-cols-3">{samples.map(({ before, after, photo }) => <li key={photo.photoId} className="grid content-start gap-2 rounded border border-border p-2 text-xs">
-        <p className="font-medium">{title(photo.photoId)}</p>
-        <div className="grid grid-cols-2 gap-1">
+      {samples.length ? <ul className="grid gap-2 sm:grid-cols-3">{samples.map(({ before, after, photo }) => <li key={photo.photoId} className="grid min-w-0 content-start gap-2 rounded border border-border p-2 text-xs">
+        <p className="truncate font-medium" title={title(photo.photoId)}>{title(photo.photoId)}</p>
+        <div className="grid min-w-0 grid-cols-2 gap-1">
           {before ? <img alt={COPY.before} className="h-28 w-full object-contain" src={before} /> : null}
           {after ? <img alt={COPY.after} className="h-28 w-full object-contain" src={after} /> : null}
         </div>
