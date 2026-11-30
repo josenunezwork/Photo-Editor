@@ -18,6 +18,9 @@ const METRICS: Readonly<Record<string, string>> = {
 
 export const PROJECT_ROLE_METHOD_COPY = {
   heading: 'Repeat a Saved Edit',
+  open: 'Repeat a Saved Edit…',
+  description: 'Approve an edit on up to three photos, then check the rest on this device. Ready results can be exported as copies.',
+  empty: 'Keep an edit in this project to try it on other photos.',
   noMatch: 'This result did not produce a reusable on-device edit for this project.',
   remembered: 'Edits you kept',
   samples: 'Choose up to three sample photos.',

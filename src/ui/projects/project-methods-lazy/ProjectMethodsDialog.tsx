@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ProjectRoleMethods } from './ProjectRoleMethods';
+import { PROJECT_ROLE_METHOD_COPY as ROLE_COPY } from './projectRoleMethodCopy';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { gridArrowIndex } from '@/ui/projects/projectGridViewState';
 import { BRAND_MARK_RULES, type BrandMarkSet } from '@/lib/automation/generalImage/methodBrandMarks';
@@ -102,7 +103,7 @@ export interface ProjectMethodsDialogProps {
   readonly onReviewJob?: (jobId: string | null, nextTargetPhotoIds?: readonly string[] | null) => void;
   readonly onClose: () => void;
 }
-type View = 'list' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review' | 'teach-step';
+type View = 'list' | 'role' | 'other-projects' | 'samples' | 'request' | 'proof' | 'run' | 'review' | 'teach-step';
 type RunScope = 'new' | 'waiting' | 'size-choice' | 'group' | 'selection' | 'project';
 type SizeScopeChoice = { readonly kind: 'group'; readonly group: ProjectMethodSizeGroup; readonly fromSavedList?: true }
   | { readonly kind: 'all'; readonly photoIds: readonly string[]; readonly otherPhotoIds: readonly string[] }
@@ -280,7 +281,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return hasMixedSizes ? [] : baseScopeIds;
   }, [fixedScope, sizeChoice, hasMixedSizes, baseScopeIds, eligibleIds]);
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
-  const [view, setView] = useState<View>(() => start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
+  const [view, setView] = useState<View>(() => repeatGoal ? 'role' : start?.state === 'reading' ? 'run' : reviewJobId ? 'review' : newPhotos?.methodId ? 'run' : 'list');
   const stepContent = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const proofAcceptedCount = useRef<HTMLParagraphElement>(null);
@@ -288,6 +289,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [unavailableCount, setUnavailableCount] = useState(0);
+  const [roleReturnView, setRoleReturnView] = useState<'list' | 'samples' | null>(null);
   const coverage = useProjectMethodCoverage(project, saved, view === 'list' || view === 'run');
   const allJobs = useAutomationJobsStore(state => state.jobs);
   const methodJobs = useMemo(() => projectMethodJobs(allJobs, project), [allJobs, project]);
@@ -1570,6 +1572,15 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         onClick={continueFromSamples} type="button">{COPY.continue}</button> : null}
   </div> : undefined;
 
+  if (view === 'role') return <Dialog open title={ROLE_COPY.heading} description={ROLE_COPY.description}
+    initialFocusRef={stepContent} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]" onOpenChange={open => { if (!open) onClose(); }}>
+    <div className="focus-ring grid max-h-[calc(100vh-160px)] gap-3 overflow-y-auto py-3" ref={stepContent} tabIndex={-1}>
+      {roleReturnView ? <button className={`${BUTTON} w-fit`} type="button" onClick={() => setView(roleReturnView)}>{COPY.back}</button> : null}
+      <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`} project={project}
+        selectedIds={selectedIds} repeatGoal={repeatGoal} readSource={readSource} />
+    </div>
+  </Dialog>;
+
   return <Dialog open title={COPY.title} description={scoped ? undefined : COPY.description} initialFocusRef={stepContent} surfaceWidthClass="w-[min(1120px,calc(100vw-32px))]"
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { sampleTrial.current?.abort(); otherReadController.current?.abort(); onClose(); } }}>
@@ -1577,8 +1588,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
-      {(view === 'list' || view === 'samples') && !scoped ? <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`}
-        project={project} selectedIds={selectedIds} repeatGoal={repeatGoal} readSource={readSource} /> : null}
+      {(view === 'list' || view === 'samples') && !scoped ? <button className={`${BUTTON} w-fit`} type="button"
+        onClick={() => { setRoleReturnView(view); setView('role'); }}>{ROLE_COPY.open}</button> : null}
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
       {back ? <button className={`${BUTTON} w-fit`} disabled={engineBusy || proofBusy || trialProgress !== null || runProgress !== null} ref={backButton} onClick={() => {

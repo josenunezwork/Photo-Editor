@@ -121,8 +121,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const held = rows.filter(row => row.output === null);
 
   return <section className="grid gap-2 rounded-md border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
-    <h3 className="text-sm font-medium text-primary">{COPY.heading}</h3>
-    {repeatGoal && !remembered.length && !savedMethods.length ? <p className="text-xs text-secondary">{COPY.noMatch}</p> : null}
+    {!remembered.length && !savedMethods.length
+      ? <p className="text-xs text-secondary">{repeatGoal ? COPY.noMatch : COPY.empty}</p> : null}
     {remembered.length ? <div className="grid gap-1">
       <p className="text-xs text-secondary">{COPY.remembered}</p>
       <ul className="flex flex-wrap gap-2">{remembered.map(entry => <li key={entry.entryId}>
@@ -146,7 +146,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
                 setSampleIds(event.target.checked ? [...sampleIds, photo.id] : sampleIds.filter(id => id !== photo.id));
                 setSamples([]); setApproved([]);
               }} />
-            {photo.title}
+            <span className="truncate" title={photo.title}>{photo.title}</span>
           </label>)}
         </div>
       </fieldset>
