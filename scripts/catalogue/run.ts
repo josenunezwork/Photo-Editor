@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join, relative } from 'node:path';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
@@ -15,7 +15,8 @@ import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest } from './report';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
-import { assetPath, atomic, candidate, directory, environmentError, inside, json, lock, message, outputPath } from './storage';
+import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
+import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath } from './batchJournal';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
@@ -25,6 +26,7 @@ const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
 const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
 
 async function readJson(path: string, maxBytes = 32 * 1024 ** 2): Promise<unknown> {
+  await batchInput(path);
   if ((await stat(path)).size > maxBytes) throw new CatalogueUsageError('JSON input exceeds ' + maxBytes + ' bytes: ' + path);
   try {
     return JSON.parse(await readFile(path, 'utf8')) as unknown;
@@ -45,7 +47,7 @@ async function sourceFor(
 ) {
   let source: Buffer | null = null, sourceError: string | null = null;
   try {
-    const path = await assetPath(assets, item.image.path);
+    const path = refuseHeldOutPath(await assetPath(assets, refuseHeldOutPath(item.image.path)));
     if ((await stat(path)).size > MAX_SOURCE_BYTES) throw new Error('source-exceeds-128-MiB');
     source = await readFile(path);
   } catch (error) {
@@ -114,13 +116,53 @@ async function previousRows(root: string): Promise<{ rows: ImageRow[]; listingSn
 async function intact(root: string, row: ImageRow): Promise<boolean> {
   for (const output of row.outputs) {
     try {
-      const path = await realpath(join(root, output.path));
+      const path = await batchInput(join(root, output.path));
       if (!inside(root, path) || hash(await readFile(path)) !== output.sha256) return false;
     } catch {
       return false;
     }
   }
   return true;
+}
+
+async function retainedRows(root: string, repair = true) {
+  const saved = await previousRows(root), journal = await BatchJournal.read<ImageRow>(root, repair);
+  const rows = new Map(saved.rows.map(row => [row.imageId, row]));
+  for (const { result } of journal.rows()) {
+    if (!result) continue;
+    const { listingSnapshotSha256: digest } = result;
+    if (!/^[a-f0-9]{64}$/u.test(digest)) throw new CatalogueUsageError('Invalid listing snapshot digest');
+    if (!Object.hasOwn(saved.listingSnapshots, digest)) {
+      const listing = await readJson(join(root, 'listing-' + digest + '.json')) as Listing;
+      if (hash(canonical(listing)) !== digest) throw new CatalogueUsageError('Listing snapshot hash mismatch');
+      saved.listingSnapshots[digest] = listing;
+    }
+    rows.set(result.imageId, result);
+  }
+  return { rows: [...rows.values()], listingSnapshots: saved.listingSnapshots, journal };
+}
+
+async function recoverAttempt(root: string, imageId: string, fingerprint: string, resume: boolean): Promise<ImageRow | undefined> {
+  const rowRoot = join(root, 'stages', imageId);
+  const names = await readdir(rowRoot).catch(error => { if (missing(error)) return []; throw error; });
+  const attempt = names.filter(name => /^attempt-\d{6}$/u.test(name)).sort().at(-1);
+  if (!attempt) return;
+  const work = join(rowRoot, attempt);
+  if (await batchInput(work) !== work) throw new CatalogueUsageError('Unsafe stage attempt');
+  const intent = await readJson(join(work, 'attempt.json')).catch(error => { if (!missing(error)) throw error; });
+  if (!isRecord(intent) || typeof intent.fingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(intent.fingerprint)) return;
+  const completed = await readJson(join(work, 'row.json')).catch(error => { if (!missing(error)) throw error; }) as ImageRow | undefined;
+  if (completed) {
+    if (resume && completed.imageId === imageId && completed.fingerprint === fingerprint
+      && completed.complete && completed.status !== 'error' && await intact(root, completed)) return completed;
+    return;
+  }
+  // These two directories are scratch allocated by this runner before publishing row.json.
+  const candidates = join(root, 'candidates', intent.fingerprint, attempt);
+  const actual = await batchInput(candidates).catch(error => { if (!missing(error)) throw error; });
+  if (actual && actual !== candidates) throw new CatalogueUsageError('Unsafe candidate attempt');
+  await rm(candidates, { recursive: true, force: true });
+  await rm(work, { recursive: true });
 }
 
 function rowFor(item: PlannedImage, fingerprint: string, sourceSha256: string | null, spec: PresentationSpec): ImageRow {
@@ -200,6 +242,7 @@ async function processRow(
   const candidateRoot = join(root, 'candidates', row.fingerprint);
   await directory(candidateRoot);
   const candidateAttempt = join(candidateRoot, attempt);
+  await batchJson(work, 'attempt.json', { fingerprint: row.fingerprint });
   await mkdir(candidateAttempt);
   const sourceFile = join(work, 'source' + extname(item.image.path).toLowerCase());
   await writeFile(sourceFile, source, { flag: 'wx' });
@@ -421,8 +464,8 @@ export async function runCatalogue(
   log: (line: string) => void = console.log,
 ): Promise<Manifest | RunRoleProgramFilesResult | null> {
   if ('program' in options) {
-    const programPath = await realpath(options.program);
-    const destination = await outputPath(options.out);
+    const programPath = await batchInput(options.program);
+    const destination = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
     if (inside(destination, programPath)) throw new CatalogueUsageError('--out must be separate from the program');
     const { runRoleProgramCatalogueDirectory } = await import('./roleProgramCatalogue');
     const result = await runRoleProgramCatalogueDirectory({
@@ -447,14 +490,14 @@ export async function runCatalogue(
   if (options.hardwareTone && spec.stages.tone !== 'match') throw new CatalogueUsageError('--tone-anchors=hardware requires stages.tone set to match');
   if (options.hardwareTone && options.toneScope === 'whole-set') throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
-  const assets = await realpath(options.assets), root = await outputPath(options.out);
+  const assets = await batchInput(options.assets), root = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
   const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
   if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)) {
     throw new CatalogueUsageError('--out must be separate from assets, listings and spec');
   }
   const ready = await preflight(spec, specFile, log, builtinStages, options.hardwareTone);
   if (ready.markFile && inside(root, ready.markFile)) throw new CatalogueUsageError('--out must be separate from the supplied mark');
-  const markBytes = ready.markFile ? await readFile(ready.markFile) : null;
+  const markBytes = ready.markFile ? await readFile(await batchInput(ready.markFile)) : null;
   const specSha256 = hash(canonical({ spec, markSha256: markBytes ? hash(markBytes) : null }));
   log(`${listings.length} listings; ${planned.length} images; ${selected.length} selected; ${spec.sizes.length} sizes. Provider requests/spend: 0/0.`);
 
@@ -468,15 +511,22 @@ export async function runCatalogue(
   if (existing && !options.resume && !options.only.length) {
     throw new CatalogueUsageError('--out exists; use --resume, --only, or a fresh directory');
   }
-  if (existing) {
-    const marker = await readJson(join(root, 'catalogue.json'));
+  async function checkMarker() {
+    const marker = await readJson(join(root, 'catalogue.json')).catch(error => { if (!missing(error)) throw error; });
+    if (!marker) {
+      if ((await readdir(root)).some(name => name !== '.batch-locks' && name !== 'catalogue.lock' && name !== '.batch-pending')) {
+        throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
+      }
+      return false;
+    }
     if (!isRecord(marker) || marker.schema !== REVISION || marker.assets !== assets) {
       throw new CatalogueUsageError('Output is not a catalogue for this assets root; use a fresh --out');
     }
+    return true;
   }
 
   if (options.dryRun) {
-    const saved = existing ? (await previousRows(root)).rows : [];
+    const saved = existing && await checkMarker() ? (await retainedRows(root, false)).rows : [];
     log('Dry run: no outputs written. Sources are hashed, not decoded; image quality and codec admission are unchecked.');
     if (options.hardwareTone) log('Hardware anchor targets and reuse are determined after source analysis.');
     log('Presentation: ' + json({
@@ -504,21 +554,21 @@ export async function runCatalogue(
     return null;
   }
 
-  if (!existing) {
-    await mkdir(root, { recursive: true });
-    await writeFile(join(root, 'catalogue.json'), json({ schema: REVISION, assets }), { flag: 'wx' });
-  }
-
-  const release = await lock(root);
+  await mkdir(root, { recursive: true });
+  const release = await batchLock(root);
   let editorSession: CatalogueEditorSession | null = null;
   try {
+    if (!await checkMarker()) await batchJson(root, 'catalogue.json', { schema: REVISION, assets });
+    await clearPendingBatchWrites(root);
     await directory(join(root, 'stages'));
     await directory(join(root, 'candidates'));
-    const saved = existing ? await previousRows(root) : { rows: [], listingSnapshots: {} };
+    const { rows: savedRows, listingSnapshots, journal } = await retainedRows(root);
+    const saved = { rows: savedRows, listingSnapshots };
     const snapshots: Record<string, Listing> = { ...saved.listingSnapshots };
     for (const listing of listings) snapshots[hash(canonical(listing))] = listing;
     const rows = new Map(saved.rows.filter(row => planned.some(item => item.id === row.imageId)).map(row => [row.imageId, row]));
     let skipped = 0;
+    const durableSnapshots = new Set<string>();
 
     const needsEditor = spec.stages.separation === 'editor' || (spec.stages.tone === 'match' && !options.hardwareTone);
     if (needsEditor) {
@@ -622,7 +672,6 @@ export async function runCatalogue(
       await atomic(root, 'manifest.json', text);
       await atomic(root, 'summary.json', imageSummary(currentRows(), selected.length, skipped));
     };
-    await checkpoint();
 
     for (const item of selected) {
       const start = performance.now();
@@ -632,22 +681,36 @@ export async function runCatalogue(
         throw new CatalogueUsageError('Source changed during hardware tone planning: ' + item.image.path + '. Rerun with --resume.');
       }
       const previous = rows.get(item.id);
-      if (shouldResume(options.resume, options.only, item.listing.id, fingerprint, previous) && previous && await intact(root, previous)) {
+      let row = await recoverAttempt(root, item.id, fingerprint, options.resume && !options.only.length);
+      if ((!row || row.evidenceDirectory === previous?.evidenceDirectory) && shouldResume(options.resume, options.only, item.listing.id, fingerprint, previous) && previous && await intact(root, previous)) {
         skipped++;
         continue;
       }
-      const row = rowFor(item, fingerprint, sourceSha256, spec);
-      const preToneMs = tonePassMs.get(item.id) ?? 0;
-      if (preToneMs > 0) row.timingsMs.tone = preToneMs;
-      await processRow(item, row, source, sourceError, root, markBytes, ready.markSize, editorSession, itemToneAdj);
-      row.timingsMs.total = performance.now() - start + preToneMs;
-      if (row.evidenceDirectory) await writeFile(join(root, row.evidenceDirectory, 'row.json'), json(row), { flag: 'wx' });
+      if (row) skipped++;
+      else {
+        row = rowFor(item, fingerprint, sourceSha256, spec);
+        const preToneMs = tonePassMs.get(item.id) ?? 0;
+        if (preToneMs > 0) row.timingsMs.tone = preToneMs;
+        await processRow(item, row, source, sourceError, root, markBytes, ready.markSize, editorSession, itemToneAdj);
+        row.timingsMs.total = performance.now() - start + preToneMs;
+        if (row.evidenceDirectory) await batchJson(root, join(row.evidenceDirectory, 'row.json'), row);
+      }
+      if (!durableSnapshots.has(row.listingSnapshotSha256)) {
+        await batchJson(root, 'listing-' + row.listingSnapshotSha256 + '.json', item.listing);
+        durableSnapshots.add(row.listingSnapshotSha256);
+      }
+      await journal.append({
+        key: row.imageId, inputSha256: sourceSha256, configSha256: fingerprint,
+        stage: row.exceptions[0]?.stage ?? 'prepare', durationMs: row.timingsMs.total ?? 0,
+        status: row.status === 'error' ? 'failed' : row.status === 'held' ? 'abstained' : 'completed',
+        reason: row.exceptions.map(item => item.reason).join('; ') || null, outputs: row.outputs, result: row,
+      });
       rows.set(item.id, row);
-      await checkpoint();
       const verdictTag = row.approvedForRelease ? ' (PASS)' : row.status === 'held' ? ' (HELD)' : '';
       log(`${item.listing.id} image ${item.index + 1}: ${row.status}${verdictTag}; ${row.outputs.length} outputs; ${row.exceptions.length} exceptions`);
     }
 
+    await checkpoint();
     const result = manifest(), exceptions: ExceptionRow[] = result.rows.flatMap(row => row.exceptions);
     await atomic(root, 'summary.json', imageSummary(result.rows, selected.length, skipped));
     await atomic(root, 'exceptions.json', {

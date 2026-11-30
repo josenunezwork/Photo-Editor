@@ -3,8 +3,9 @@
 // (lane A); then set summaries, report.json, report.csv and failures-first contact sheets.
 // Every metric and verdict comes from `@/lib/marketplace`; this module only orchestrates and writes.
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { basename, extname, join, resolve } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
+import { basename, extname, join } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
 
 import {
   alphaExtent, canonicalPresetHash, chooseExportCanvas, canonicalPresetJson, checkMarketplaceImage, isShadowPresetId, MARKETPLACE_REPORT_SCHEMA,
@@ -24,6 +25,8 @@ import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } 
 import { encodeOutput, redecode } from './exportImage';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
+import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
+import { directory } from '../catalogue/storage';
 import type { runPresentationFrame } from '../catalogue/presentationFrameProgram';
 
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
@@ -36,6 +39,7 @@ export interface BatchDependencies {
   /** Test seam for SAM; the CLI builds a Sam31Runner from the arguments. */
   readonly samPorts?: SegmenterPorts;
   readonly frameProgram?: typeof runPresentationFrame;
+  readonly nested?: true;
 }
 
 export interface BatchResult {
@@ -135,6 +139,7 @@ function worstRuleText(verdict: ProfileVerdict): string {
 async function listInputs(inDir: string, limit: number | null): Promise<string[]> {
   let names: string[];
   try { names = await readdir(inDir); } catch (error) { throw new Error('cannot read --in ' + inDir + ': ' + (error instanceof Error ? error.message : String(error))); }
+  for (const name of names) refuseHeldOutPath(name);
   const files = names.filter(name => !name.startsWith('.') && INPUT_EXTENSIONS.has(extname(name).toLowerCase())).sort();
   return limit === null ? files : files.slice(0, limit);
 }
@@ -204,7 +209,22 @@ function serialLock(): <T>(work: () => Promise<T>) => Promise<T> {
   };
 }
 
+interface CachedWork { cellPath: string }
+
 export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependencies = {}): Promise<BatchResult> {
+  const input = await batchInput(args.inDir), outDir = await batchOutputRoot(args.outDir, input);
+  if (args.maskDir) await batchInput(args.maskDir);
+  for (const profile of args.profiles) if (profile.endsWith('.json')) await batchInput(profile);
+  if (args.promptMap) await batchInput(args.promptMap);
+  if (deps.nested) {
+    await directory(outDir);
+    return runBatch(args, deps, outDir);
+  }
+  return withBatchJournal<CachedWork, BatchResult>(outDir, { stage: 'marketplace-v1', input }, args.resume ?? false,
+    journal => runBatch(args, deps, outDir, journal));
+}
+
+async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string, journal?: BatchJournal<CachedWork>): Promise<BatchResult> {
   const log = deps.log ?? (() => undefined);
   if (!isShadowPresetId(args.shadow)) throw new UsageError('--shadow must be one of ' + Object.keys(SHADOW_PRESETS).join(', ') + '.');
   const preset: ShadowPreset = SHADOW_PRESETS[args.shadow];
@@ -214,11 +234,11 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   for (const profile of profiles) resolveShadowArgs(preset, profile.exportCanvas);
   const layoutMode: LayoutMode = 'centre';
   const promptMap = await loadPromptMap(args.promptMap);
-  const outDir = resolve(args.outDir);
   const files = await listInputs(args.inDir, args.limit);
   const stems = uniqueStems(files);
-  await mkdir(join(outDir, 'images'), { recursive: true });
-  for (const profile of profiles) await mkdir(join(outDir, 'images', profile.id), { recursive: true });
+  await directory(join(outDir, 'images'));
+  for (const profile of profiles) await directory(join(outDir, 'images', profile.id));
+  if (journal) await directory(join(outDir, '.cells'));
   const cacheDir = join(outDir, 'masks');
 
   const presetJson = canonicalPresetJson(preset);
@@ -244,15 +264,44 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
       if (sam31.snapshot().state === 'ready') samPorts = { sam31 };
     }
     const preflight = { local: 'full-resolution-typescript', model: samPorts.sam31 ? 'qualified-sam31' : args.sam === 'none' ? 'disabled' : 'unavailable: requires pinned SAM 3.1 runtime and Apple MPS', providerRequests: 0, providerSpend: 0, subjectPolicy: args.subjectPolicy ?? 'auto', holePolicy: args.holePolicy ?? 'background' };
-    await mkdir(cacheDir, { recursive: true });
-    await writeFile(join(outDir, 'preflight.json'), JSON.stringify(preflight, null, 2) + '\n');
+    await directory(cacheDir);
+    await batchJson(outDir, 'preflight.json', preflight);
     log('separation preflight: ' + preflight.local + '; model ' + preflight.model + '; provider requests 0');
     if (samPorts.sam31) toolRevisions.sam31 = 'sam3.1-multiplex';
 
     await pool(files, args.concurrency, async (file, index) => {
       const stem = stems.get(file)!;
       const started = performance.now();
-      works[index] = await processImage({ args, deps, file, stem, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock, promptMap, getBrowserDecoder });
+      const sourcePath = join(args.inDir, file);
+      const bytes = await batchRead(sourcePath).catch(() => null);
+      const digest = bytes && sha256Hex(bytes);
+      const run = () => processImage({ args, deps, file, stem, bytes, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock, promptMap, getBrowserDecoder });
+      if (journal) {
+        const maskPaths = args.maskDir ? [digest + '.png', stem + '.png'].map(name => join(args.maskDir!, name)) : [];
+        const mask = await Promise.all(maskPaths.map(path => batchRead(path).then(sha256Hex, error => {
+          if (!missing(error)) throw error;
+          return null;
+        })));
+        const configuration = batchDigest({ toolRevisions, profiles, presetHash, stem, mask, sam: args.sam, sam31: args.sam31, textPrompt: args.textPrompt,
+          extraPrompts: promptMap.get(stem) ?? [], subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy });
+        let imageWork: ImageWork | undefined;
+        const receipt = await journal.run(file, digest, configuration, 'marketplace', async () => {
+          imageWork = await run();
+          const cellPath = '.cells/' + sha256Hex(file) + '.bin';
+          const encoded = serialize(imageWork);
+          await batchWrite(outDir, cellPath, encoded);
+          const artifacts = [imageWork.image.segmentation?.mattePath, imageWork.image.segmentation?.foregroundPath, ...imageWork.image.outputs.map(output => output.path)];
+          const outputs = [{ path: cellPath, sha256: sha256Hex(encoded) }];
+          for (const artifact of artifacts) if (artifact) outputs.push(await batchArtifact(outDir, artifact));
+          const reason = imageWork.image.error ?? imageWork.image.segmentation?.reason ?? null;
+          return { result: { cellPath }, outputs, status: imageWork.image.error ? 'failed' : reason ? 'abstained' : 'completed', reason };
+        });
+        works[index] = imageWork ?? (receipt.result
+          ? deserialize(await batchRead(join(outDir, receipt.result.cellPath))) as ImageWork
+          : failedWork(stem, sourcePath, digest, receipt.reason ?? 'image failed'));
+      } else {
+        works[index] = await run();
+      }
       log('[' + (index + 1).toString() + '/' + files.length.toString() + '] ' + stem + ' ' + (works[index]!.image.error ? 'error: ' + works[index]!.image.error : works[index]!.outputs.map(entry => entry.output.profileId + '=' + entry.output.verdict.overall).join(' ')) + ' (' + Math.round(performance.now() - started).toString() + ' ms)');
     });
   } finally {
@@ -281,19 +330,19 @@ export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependenci
   // Validate before writing: an invalid report must not be left on disk by a run that exits 2.
   const validation = validateMarketplaceReport(report);
   if (!validation.ok) throw new Error('report.json failed the marketplace-batch-report-v1 validator: ' + validation.errors.slice(0, 5).join('; '));
-  await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n');
-  await writeFile(join(outDir, 'report.csv'), buildCsv(report, profiles.map(profile => profile.id)));
+  await batchJson(outDir, 'report.json', report);
+  await batchWrite(outDir, 'report.csv', buildCsv(report, profiles.map(profile => profile.id)));
   const exceptions = images.filter(image => image.error || image.segmentation?.status === 'uncertain' || image.outputs.some(output => output.verdict.overall !== 'pass'));
-  await writeFile(join(outDir, 'exceptions.jsonl'), exceptions.map(image => JSON.stringify({ stem: image.stem, source: image.source, error: image.error, segmentation: image.segmentation, outputs: image.outputs.map(output => ({ path: output.path, verdict: output.verdict })) })).join('\n') + (exceptions.length ? '\n' : ''));
+  await batchWrite(outDir, 'exceptions.jsonl', exceptions.map(image => JSON.stringify({ stem: image.stem, source: image.source, error: image.error, segmentation: image.segmentation, outputs: image.outputs.map(output => ({ path: output.path, verdict: output.verdict })) })).join('\n') + (exceptions.length ? '\n' : ''));
 
   const cells: SheetCell[] = works.map(work => sheetCell(work!));
   const sheets = renderContactSheets(cells);
   const sheetOrder = orderCells(cells).map(cell => ({ stem: cell.stem, verdict: cell.verdict }));
   const contactSheets: string[] = [];
   for (let page = 0; page < sheets.length; page++) {
-    const path = join(outDir, 'contact-sheet-' + String(page + 1).padStart(2, '0') + '.png');
-    await writeFile(path, sheets[page]!);
-    contactSheets.push(path);
+    const name = 'contact-sheet-' + String(page + 1).padStart(2, '0') + '.png';
+    await batchWrite(outDir, name, sheets[page]!);
+    contactSheets.push(join(outDir, name));
   }
   const s = report.summary;
   return { reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
@@ -311,6 +360,7 @@ function sheetCell(work: ImageWork): SheetCell {
 interface ProcessInput {
   readonly args: BatchArgs; readonly deps: BatchDependencies; readonly file: string; readonly stem: string; readonly outDir: string; readonly cacheDir: string;
   readonly profiles: readonly MarketplaceProfile[]; readonly preset: ShadowPreset; readonly presetHash: string; readonly layoutMode: LayoutMode;
+  readonly bytes: Uint8Array | null;
   readonly child: CutoutChild; readonly samPorts: SegmenterPorts; readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
   /** Per-stem SAM 3.1 nouns from --prompt-map. */
   readonly promptMap: ReadonlyMap<string, readonly string[]>;
@@ -327,16 +377,17 @@ const A_ROUTE: Record<CoarseMask['route'], BatchSegmentation['route']> = {
   'mask-cache': 'mask-dir',
 };
 
+function failedWork(stem: string, path: string, digest: string | null, error: string): ImageWork {
+  return { image: { stem, source: { path, sha256: digest ?? '', width: 0, height: 0, orientation: 1 }, segmentation: null, outputs: [], error, timingsMs: {} }, outputs: [] };
+}
+
 async function processImage(input: ProcessInput): Promise<ImageWork> {
   const { args, file, stem, child } = input;
   const timings: Record<string, number> = {};
   const time = async <T>(step: string, work: () => Promise<T> | T): Promise<T> => { const t0 = performance.now(); try { return await work(); } finally { timings[step] = Math.round((performance.now() - t0) * 10) / 10; } };
   const path = join(args.inDir, file);
-  let bytes: Uint8Array;
-  try { bytes = new Uint8Array(await readFile(path)); }
-  catch {
-    return { image: { stem, source: { path, sha256: '', width: 0, height: 0, orientation: 1 }, segmentation: null, outputs: [], error: 'source-unreadable: source bytes could not be read; digest unavailable', timingsMs: timings }, outputs: [] };
-  }
+  const bytes = input.bytes;
+  if (!bytes) return failedWork(stem, path, null, 'source-unreadable: source bytes could not be read; digest unavailable');
   const digest = sha256Hex(bytes);
   const decoded = await time('decode', () => decodeSourceSrgb(bytes, input.getBrowserDecoder));
   const sourceRecord = (width: number, height: number, orientation: number) => ({ path, sha256: digest, width, height, orientation });
@@ -379,14 +430,14 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     if (!cut.ok) throw new Error('cutout failed: ' + String(cut.error));
     const alpha = float32(cut.alphaF32Base64, pixels, 'alphaF32Base64');
     const mattePath = join('masks', digest + '.matte.png');
-    await writeFile(join(input.outDir, mattePath), encodeMaskPng(Uint8Array.from(alpha, value => Math.round(value * 255)), source.width, source.height));
+    await batchWrite(input.outDir, mattePath, encodeMaskPng(Uint8Array.from(alpha, value => Math.round(value * 255)), source.width, source.height));
     segmentation = { ...segmentation, mattePath, ...(coarse.local ? { evidence: { ...coarse.local.evidence } } : {}) };
     const foregroundRgb = fromB64(cut.foregroundRgbBase64, 'foregroundRgbBase64');
     if (foregroundRgb.byteLength !== pixels * 3) throw new Error('foregroundRgbBase64 has the wrong length');
     const foreground = new Uint8Array(pixels * 4);
     for (let i = 0; i < pixels; i++) { foreground[i * 4] = foregroundRgb[i * 3]!; foreground[i * 4 + 1] = foregroundRgb[i * 3 + 1]!; foreground[i * 4 + 2] = foregroundRgb[i * 3 + 2]!; foreground[i * 4 + 3] = 255; }
     const foregroundPath = join('masks', digest + '.foreground.png');
-    await writeFile(join(input.outDir, foregroundPath), encodeRgba8Png({ width: source.width, height: source.height, data: foreground }));
+    await batchWrite(input.outDir, foregroundPath, encodeRgba8Png({ width: source.width, height: source.height, data: foreground }));
     segmentation = { ...segmentation, foregroundPath };
     // Lane A plans the layout from the sub-pixel 0.5 crossing (alphaExtent), not the integer bbox.
     const bbox = alphaExtent(alpha, source);
@@ -471,7 +522,7 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   t0 = performance.now();
   const exported = encodeOutput(pixels, canvas.width, canvas.height, profile.exportFormat.kind, profile.exportFormat.quality);
   const relativePath = join('images', profile.id, input.stem + (exported.format === 'png' ? '.png' : '.jpg'));
-  await writeFile(join(input.outDir, relativePath), exported.bytes);
+  await batchWrite(input.outDir, relativePath, exported.bytes);
   step('export', t0);
 
   t0 = performance.now();

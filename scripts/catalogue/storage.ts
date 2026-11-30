@@ -1,4 +1,4 @@
-import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { CatalogueUsageError } from './spec';
@@ -38,11 +38,17 @@ export async function atomic(root: string, name: string, value: unknown): Promis
 }
 export async function candidate(root: string, path: string, bytes: Buffer): Promise<void> {
   if (!inside(root, path)) throw new CatalogueUsageError('Unsafe candidate path');
-  try { await writeFile(path, bytes, { flag: 'wx' }); }
-  catch (error) {
+  const pending = path + '.pending-' + randomUUID();
+  await writeFile(pending, bytes, { flag: 'wx', flush: true });
+  try {
+    // A link publishes complete bytes without replacing an earlier immutable candidate.
+    await link(pending, path);
+  } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
     const info = await lstat(path);
     if (!info.isFile() || info.isSymbolicLink() || !(await readFile(path)).equals(bytes)) throw new CatalogueUsageError('Existing candidate differs; retain it and use a fresh --out: ' + path);
+  } finally {
+    await unlink(pending);
   }
 }
 export async function lock(root: string): Promise<() => Promise<void>> {

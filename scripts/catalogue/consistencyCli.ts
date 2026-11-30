@@ -9,7 +9,7 @@ Fix: bounded local corrections, new PNG files, exact manifest, before/after shee
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
-Destinations must be new and separate from originals; rerun into a fresh directory.
+Destinations must be separate from originals. Use --resume to verify and continue a run.
 No network or model calls. Exit 0 complete, 2 partial/withheld, 1 usage/fatal.`;
 async function main() {
   const argv = process.argv.slice(2);
@@ -20,11 +20,13 @@ async function main() {
     process.stdout.write(JSON.stringify(result)); return;
   }
   const options = new Map<string, string>();
+  let resume = false;
   let wholeSet = false;
   let removeSharedOverlay = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
+    if (key === '--resume' && !resume) { resume = true; continue; }
     if (key === '--remove-shared-overlay' && !removeSharedOverlay) { removeSharedOverlay = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
     if (key.startsWith('--tone-anchors=')) {
@@ -44,18 +46,18 @@ async function main() {
     const input = options.get('--input');
     if (!input || options.size !== 2 || wholeSet || toneAnchors) throw new Error('Shared overlay removal accepts only --input and --out');
     const { removeSharedCatalogueOverlays } = await import('./sharedOverlayIO');
-    const result = await removeSharedCatalogueOverlays(input, out);
+    const result = await removeSharedCatalogueOverlays(input, out, resume);
     process.stdout.write(JSON.stringify(result) + '\n');
     return;
   }
   if (options.has('--report')) {
     if (options.size !== 2 || wholeSet || toneAnchors) throw new Error('Fix accepts only --report and --out; target policy comes from report');
-    const result = await fixCatalogue(options.get('--report')!, out);
+    const result = await fixCatalogue(options.get('--report')!, out, resume);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (result.withheld || result.partial) process.exitCode = 2;
   } else {
     if (!options.has('--input')) throw new Error('--input required');
-    const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) }, wholeSet ? 'whole-set' : 'product-groups', toneAnchors === 'hardware');
+    const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) }, wholeSet ? 'whole-set' : 'product-groups', toneAnchors === 'hardware', resume);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (result.errors) process.exitCode = 2;
   }

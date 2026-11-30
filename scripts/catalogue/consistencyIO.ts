@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -9,6 +9,8 @@ import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarge
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
 import { canonical } from './identity';
+import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
+import { directory } from './storage';
 
 const SCHEMA = 'catalogue-consistency-v1';
 export const COVERAGE = [
@@ -27,14 +29,14 @@ interface Work { source: string; expectedHash?: string; out: string; id: string;
 type Correction = ReturnType<typeof correct>;
 interface WorkResult { sha256: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 export async function worker(work: Work): Promise<WorkResult> {
-  const start = performance.now(), bytes = await readFile(work.source), sha256 = hash(bytes);
+  const start = performance.now(), bytes = await batchRead(work.source), sha256 = hash(bytes);
   if (work.expectedHash && sha256 !== work.expectedHash) throw new Error('Source hash changed since report');
   const decoded = decodeSource(bytes);
   if (!decoded.ok) throw new Error(decoded.reason);
   const source = decoded.source, matte = cutout(source), measurement = measure(source, matte);
   const preview = 'previews/' + work.id + '-before.png';
   const scale = Math.min(240 / source.width, 180 / source.height, 1);
-  await writeFile(join(work.out, preview), encodeRgba8Png({ width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)), data: thumbnail(source) }), { flag: 'wx' });
+  await batchWrite(work.out, preview, encodeRgba8Png({ width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)), data: thumbnail(source) }));
   let output: string | null = null, outputSha256: string | null = null, after: Measurement | null = null;
   let operations: Correction['operations'] | null = null, withheld: string[] = [];
   let status: Correction['status'] = 'skipped', grades: Correction['grades'] | null = null;
@@ -50,7 +52,7 @@ export async function worker(work: Work): Promise<WorkResult> {
     output = 'images/' + work.id + '.png';
     const encoded = encodeRgba8Png({ width: source.width, height: source.height, data: rgba });
     outputSha256 = hash(encoded);
-    await writeFile(join(work.out, output), encoded, { flag: 'wx' });
+    await batchWrite(work.out, output, encoded);
     after = rgba === source.rgba ? measurement : measure({ ...source, rgba }, matte);
     status = adjustment.abstainReason ? 'corrected-partly' : 'corrected-fully';
     if (adjustment.abstainReason) withheld.push(adjustment.abstainReason);
@@ -61,7 +63,7 @@ export async function worker(work: Work): Promise<WorkResult> {
       output = 'images/' + work.id + '.png';
       const encoded = encodeRgba8Png({ ...result.image.size, data: result.image.rgba });
       outputSha256 = hash(encoded);
-      await writeFile(join(work.out, output), encoded, { flag: 'wx' });
+      await batchWrite(work.out, output, encoded);
       const back = decodeSource(encoded);
       if (!back.ok) throw new Error(back.reason);
       after = result.operations.mode === 'cutout'
@@ -95,7 +97,7 @@ async function sources(root: string, scope?: ToneScope): Promise<{ path: string;
     const entries = (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
     for (const entry of entries) {
       if (entry.isSymbolicLink()) throw new Error('Input symlinks are refused: ' + entry.name);
-      const path = join(directory, entry.name);
+      const path = refuseHeldOutPath(join(directory, entry.name));
       if (entry.isDirectory()) await walk(path);
       else if (entry.isFile() && /\.(png|jpe?g)$/iu.test(extname(path))) {
         const rel = relative(root, path), parent = relative(root, dirname(path));
@@ -110,22 +112,33 @@ async function sources(root: string, scope?: ToneScope): Promise<{ path: string;
   if (!result.length) throw new Error('No PNG/JPEG files found; group images in one directory per product');
   return result;
 }
-async function freshOutput(input: string, out: string) {
-  const absolute = resolve(out);
-  let ancestor = dirname(absolute);
-  const tail: string[] = [relative(ancestor, absolute)];
-  for (;;) {
-    try { ancestor = await realpath(ancestor); break; }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; tail.unshift(relative(dirname(ancestor), ancestor)); ancestor = dirname(ancestor); }
-  }
-  const canonical = join(ancestor, ...tail);
-  if (inside(input, canonical) || inside(canonical, input)) throw new Error('Output must be separate from input');
-  await mkdir(dirname(canonical), { recursive: true });
-  await mkdir(canonical);
-  await mkdir(join(canonical, 'previews'));
-  await mkdir(join(canonical, 'images'));
-  return canonical;
+async function journalWork(journal: BatchJournal<WorkResult>, key: string, stage: string, work: Work) {
+  const config = batchDigest({ ...work, source: undefined, out: undefined, expectedHash: undefined });
+  return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
+    const result = await workInProcess(work);
+    const outputs = [await batchArtifact(work.out, result.preview)];
+    if (result.output) outputs.push({ path: result.output, sha256: result.outputSha256! });
+    return { result, outputs, status: !work.target || result.status === 'corrected-fully' ? 'completed' : 'abstained', reason: result.withheld.join('; ') || null };
+  });
 }
+
+function photoNumbers(journal: BatchJournal<WorkResult>, paths: string[]): Map<string, string> {
+  const numbers = new Map([...journal.rows()].flatMap(row => {
+    const number = row.result && /^previews\/(\d+)-before\.png$/u.exec(row.result.preview)?.[1];
+    return number ? [[row.key, number] as const] : [];
+  }));
+  const used = new Set(numbers.values());
+  let next = 0;
+  for (const path of paths) {
+    if (numbers.has(path)) continue;
+    let id: string;
+    do { id = String(next++).padStart(6, '0'); } while (used.has(id));
+    numbers.set(path, id);
+    used.add(id);
+  }
+  return numbers;
+}
+
 function contactSheet(report: Report, results?: Map<string, WorkResult>, manifestRows?: unknown[], failures = new Map<string, string>()): string {
   const figures = (row: Report['rows'][number], result?: WorkResult) => {
     const before = result?.preview ?? (results ? null : row.preview);
@@ -176,39 +189,47 @@ function anchorPlan(rows: readonly SourceRow[]) {
   })));
 }
 
-export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false) {
+export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false) {
   validatePolicy(policy);
   if (hardware && toneScope === 'whole-set') throw new Error('Hardware anchors cannot be combined with whole-set tone');
-  const input = await realpath(inputPath), files = await sources(input, toneScope), out = await freshOutput(input, outPath);
-  const rows: SourceRow[] = [], costs: Cost[] = [];
-  for (const [index, file] of files.entries()) {
-    const source = join(input, file.path), start = performance.now();
-    try {
-      const result = await workInProcess({ source, out, id: String(index).padStart(6, '0'), policy, ...(hardware ? { measureAnchors: true } : {}) });
-      rows.push({ ...file, sha256: result.sha256, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
-      costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB,
-        ...(result.anchorAnalysisMs === undefined ? {} : { anchorAnalysisMs: result.anchorAnalysisMs }) });
-    } catch (error) { if (error instanceof Error && error.name === 'AbortError') throw error; rows.push({ ...file, sha256: hash(await readFile(source)), measurement: null, error: String(error), preview: null }); }
-  }
-  const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []), toneScope)]));
-  const backdropTarget = !hardware && toneScope === 'product-groups' ? consistencyBackdropTarget(rows.flatMap(row => row.measurement ? [row.measurement] : [])) : null;
-  const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget, localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement && !hardware ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
-  if (hardware) {
-    const plan = anchorPlan(rows);
-    report.toneAnchors = hardwareToneReceipt(plan);
-    for (const row of report.rows) {
-      row.anchorEvidence ??= NO_HARDWARE_EVIDENCE;
-      row.anchorAdjustment = plan.adjustments.get(row.path);
+  const input = await batchInput(inputPath), files = await sources(input, toneScope), out = await batchOutputRoot(outPath, input);
+  return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; out: string }>(
+    out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
+    await directory(join(out, 'previews'));
+    await directory(join(out, 'images'));
+    const numbers = photoNumbers(journal, files.map(file => file.path));
+    const rows: SourceRow[] = [], costs: Cost[] = [];
+    for (const file of files) {
+      const source = join(input, file.path), start = performance.now();
+      const digest = await batchRead(source).then(hash, () => null);
+      const row = await journalWork(journal, file.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(file.path)!, policy, ...(hardware ? { measureAnchors: true } : {}) });
+      const result = row.result;
+      if (result) {
+        rows.push({ ...file, sha256: result.sha256, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
+        costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB,
+          ...(result.anchorAnalysisMs === undefined ? {} : { anchorAnalysisMs: result.anchorAnalysisMs }) });
+      } else rows.push({ ...file, sha256: digest ?? '', measurement: null, error: row.reason, preview: null });
     }
-  }
-  report.setMeasurements = Object.fromEntries(Object.keys(sets).map(product => {
-    const group = report.rows.filter(row => row.product === product);
-    return [product, { ...summarizeMeasurements(group.flatMap(row => row.measurement ? [row.measurement] : [])), flaggedImages: group.filter(row => row.flags.length > 0).length, flags: group.reduce((n, row) => n + row.flags.length, 0), outlierPaths: group.filter(row => row.flags.length > 0).map(row => row.path) }];
-  }));
-  await writeFile(join(out, 'report.json'), json(report), { flag: 'wx' });
-  await writeFile(join(out, 'contact-sheet.html'), contactSheet(report), { flag: 'wx' });
-  await writeFile(join(out, 'performance.json'), json({ scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB is the worker process high-water RSS including runtime, decode, analysis and encoding', images: costs }), { flag: 'wx' });
-  return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out };
+    const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []), toneScope)]));
+    const backdropTarget = !hardware && toneScope === 'product-groups' ? consistencyBackdropTarget(rows.flatMap(row => row.measurement ? [row.measurement] : [])) : null;
+    const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget, localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement && !hardware ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
+    if (hardware) {
+      const plan = anchorPlan(rows);
+      report.toneAnchors = hardwareToneReceipt(plan);
+      for (const row of report.rows) {
+        row.anchorEvidence ??= NO_HARDWARE_EVIDENCE;
+        row.anchorAdjustment = plan.adjustments.get(row.path);
+      }
+    }
+    report.setMeasurements = Object.fromEntries(Object.keys(sets).map(product => {
+      const group = report.rows.filter(row => row.product === product);
+      return [product, { ...summarizeMeasurements(group.flatMap(row => row.measurement ? [row.measurement] : [])), flaggedImages: group.filter(row => row.flags.length > 0).length, flags: group.reduce((n, row) => n + row.flags.length, 0), outlierPaths: group.filter(row => row.flags.length > 0).map(row => row.path) }];
+    }));
+    await batchJson(out, 'report.json', report);
+    await batchWrite(out, 'contact-sheet.html', contactSheet(report));
+    await batchJson(out, 'performance.json', { scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB is the worker process high-water RSS including runtime, decode, analysis and encoding', images: costs });
+    return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out };
+  });
 }
 function parseReport(value: unknown): Report {
   if (!isRecord(value) || value.schema !== SCHEMA || typeof value.input !== 'string' || !isRecord(value.policy) || !Array.isArray(value.rows) || !isRecord(value.sets)) throw new Error('Invalid consistency report');
@@ -241,42 +262,55 @@ function parseReport(value: unknown): Report {
   }
   return report;
 }
-export async function fixCatalogue(reportPath: string, outPath: string) {
-  const report = parseReport(JSON.parse(await readFile(reportPath, 'utf8'))), input = await realpath(report.input);
+export async function fixCatalogue(reportPath: string, outPath: string, resume = false) {
+  const reportBytes = await batchRead(reportPath);
+  const report = parseReport(JSON.parse(reportBytes.toString('utf8'))), input = await batchInput(report.input);
   const available = new Map((await sources(input, report.toneScope)).map(file => [file.path, file.product]));
   if (new Set(report.rows.map(row => row.path)).size !== report.rows.length) throw new Error('Duplicate report source');
   // Verify every source before creating candidates; a stale report cannot mix revisions.
   for (const row of report.rows) {
-    if (available.get(row.path) !== row.product || !inside(input, await realpath(join(input, row.path))) || hash(await readFile(join(input, row.path))) !== row.sha256) throw new Error('Source changed or escaped input: ' + row.path);
+    if (available.get(row.path) !== row.product || !inside(input, await batchInput(join(input, row.path))) || hash(await batchRead(join(input, row.path))) !== row.sha256) throw new Error('Source changed or escaped input: ' + row.path);
   }
   const plan = report.toneAnchors ? anchorPlan(report.rows) : null;
   let newClippedPixels = 0;
-  const out = await freshOutput(input, outPath), results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
-  for (const [index, row] of report.rows.entries()) {
-    const start = performance.now();
-    try {
-      const result = await workInProcess({ source: join(input, row.path), expectedHash: row.sha256, out, id: String(index).padStart(6, '0'), policy: report.policy, target: report.sets[row.product]!, backdropTarget: report.backdropTarget, ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
-      results.set(row.path, result);
-      newClippedPixels += result.newClippedPixels ?? 0;
-      const afterTarget = result.grades?.background.applied ? { ...report.sets[row.product]!, whiteBalance: [0, 0] } : report.sets[row.product]!;
-      rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy)) : null,
-        ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
-      costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
-    } catch (error) { if (error instanceof Error && error.name === 'AbortError') throw error; failures.set(row.path, String(error)); rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [String(error)], error: String(error) }); }
-  }
-  if (plan) {
-    await writeFile(join(out, 'exceptions.json'), json({
-      schema: 'catalogue-exceptions-v1',
-      rows: report.rows.flatMap(row => {
-        const adjustment = row.anchorAdjustment;
-        if (!adjustment || (!adjustment.abstainReason && !adjustment.conflictFlags.length)) return [];
-        return [{ sourceImage: row.path, stage: 'tone-anchors', blocking: false, reason: adjustment.abstainReason,
-          conflicts: adjustment.conflictFlags, recommendedNextStep: 'manual-target-override' }];
-      }),
-    }), { flag: 'wx' });
-  }
-  await writeFile(join(out, 'manifest.json'), json({ schema: 'catalogue-consistency-fix-v1', reportSha256: hash(await readFile(reportPath)), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) }), { flag: 'wx' });
-  await writeFile(join(out, 'contact-sheet.html'), contactSheet(report, results, rows, failures), { flag: 'wx' });
-  await writeFile(join(out, 'performance.json'), json({ scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB includes runtime, decode, correction, encode and output analysis', images: costs }), { flag: 'wx' });
-  return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, backgroundConsistent: [...results.values()].filter(r => r.grades?.background.applied).length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
+  const out = await batchOutputRoot(outPath, input);
+  if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
+  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; out: string }>(
+    out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
+    await directory(join(out, 'previews'));
+    await directory(join(out, 'images'));
+    const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
+    const numbers = photoNumbers(journal, report.rows.map(row => row.path));
+    for (const row of report.rows) {
+      const start = performance.now();
+      const receipt = await journalWork(journal, row.path, 'correct', { source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target: report.sets[row.product]!, backdropTarget: report.backdropTarget, ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
+      const result = receipt.result;
+      if (result) {
+        results.set(row.path, result);
+        newClippedPixels += result.newClippedPixels ?? 0;
+        const afterTarget = result.grades?.background.applied ? { ...report.sets[row.product]!, whiteBalance: [0, 0] } : report.sets[row.product]!;
+        rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy)) : null,
+          ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
+        costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
+      } else {
+        failures.set(row.path, receipt.reason!);
+        rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [receipt.reason], error: receipt.reason });
+      }
+    }
+    if (plan) {
+      await batchJson(out, 'exceptions.json', {
+        schema: 'catalogue-exceptions-v1',
+        rows: report.rows.flatMap(row => {
+          const adjustment = row.anchorAdjustment;
+          if (!adjustment || (!adjustment.abstainReason && !adjustment.conflictFlags.length)) return [];
+          return [{ sourceImage: row.path, stage: 'tone-anchors', blocking: false, reason: adjustment.abstainReason,
+            conflicts: adjustment.conflictFlags, recommendedNextStep: 'manual-target-override' }];
+        }),
+      });
+    }
+    await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) });
+    await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
+    await batchJson(out, 'performance.json', { scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB includes runtime, decode, correction, encode and output analysis', images: costs });
+    return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, backgroundConsistent: [...results.values()].filter(r => r.grades?.background.applied).length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
+  });
 }
