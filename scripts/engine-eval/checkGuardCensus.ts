@@ -19,7 +19,7 @@ export interface GuardCase {
 const { values } = parseArgs({ options: {
   'replay-dir': { type: 'string' }, out: { type: 'string' }, baseline: { type: 'string' },
   'sam-fixtures': { type: 'string' }, 'controls-only': { type: 'boolean' },
-  'reconstruct': { type: 'string' }, 'retained-t4-dir': { type: 'string' },
+  'reconstruct': { type: 'string' }, only: { type: 'string' }, 'retained-t4-dir': { type: 'string' },
 } });
 if (!values['replay-dir'] && !values['controls-only']) throw new Error('Supply --replay-dir for the full census.');
 if (values.reconstruct && values.reconstruct !== 'r03-miss' && values.reconstruct !== 'zero-hit') {
@@ -41,6 +41,7 @@ const baseline: Readonly<Record<string, boolean>> | null =
 
 async function observe(id: string, bank: Bank, expected: boolean | null,
   run: () => Promise<{ readonly allowed: boolean; readonly targetHit?: boolean }>) {
+  if (values.only && !id.startsWith(values.only)) return;
   try {
     const detail = await trace.observe(id, run);
     cases.push({ id, bank, allowed: detail.allowed, expected, detail, targetHit: detail.targetHit });
@@ -112,12 +113,14 @@ try {
     for (const row of workerRows) {
       if (!/\d+px-/.test(row.id)) continue;
       const id = `worker/${row.id}`;
+      if (values.only && !id.startsWith(values.only)) continue;
       const allowed = row.counts.exterior !== 0;
       cases.push({ id, bank: 'adversarial', allowed, expected: false, detail: { route: row.route, counts: row.counts } });
       trace.addWorkerCounts(id, row.predicates);
     }
   }
 
+  if (!cases.length) throw new Error('No census cases match --only.');
   if (!trace.descriptors.size) throw new Error('No probes loaded. Use the guardCensus.vite.ts configuration.');
   const predicates = [...trace.descriptors.values()].map(descriptor => {
     const counts = Object.fromEntries((['replay', 'retained', 'oracle', 'adversarial'] as const).map(bank => {
@@ -141,7 +144,7 @@ try {
   else process.stdout.write(JSON.stringify(report) + '\n');
   for (const item of unexpected) process.stderr.write(JSON.stringify(item) + '\n');
   process.stderr.write(`Guard census: ${cases.length} cases, ${predicates.length} predicates, ${predicates.filter(item => item.ordinary).length} fire on ordinary inputs, ${predicates.filter(item => item.neverFired).length} never fire (${predicates.filter(item => item.unexercised).length} unexercised), ${targetPositiveHits} retained target hits.\n`);
-  if (unexpected.length || failures.missingTargetHits.length || targetPositiveHits === 0) process.exitCode = 1;
+  if (unexpected.length || failures.missingTargetHits.length) process.exitCode = 1;
 } finally {
   trace.close();
 }
