@@ -1,3 +1,4 @@
+import type { PixelRect, Source } from './layerProgramTypes';
 import { dilateSquare } from './criticCoverageKernel';
 import { computeHolesOf } from './matteExpr';
 
@@ -82,4 +83,20 @@ export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMa
     else if (collar[i] && !fittedMark[i]) collarPixels++;
   }
   return { alpha, clippedMarkPixels, filledHolePixels, collarPixels };
+}
+
+interface ScopedPaidMark {
+  readonly roi: PixelRect;
+  readonly alpha: Uint8Array;
+}
+
+const admittedPaidMarks = new WeakMap<Source, ScopedPaidMark>();
+
+/** Binds a host-selected repair footprint to an in-memory Source. The model wire cannot supply it. */
+export function registerPaidMarkSource(source: Source, scope: ScopedPaidMark): void {
+  admittedPaidMarks.set(source, scope);
+}
+
+export function paidMarkSourceScope(source: Source): ScopedPaidMark | undefined {
+  return admittedPaidMarks.get(source);
 }

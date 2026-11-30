@@ -1,3 +1,4 @@
+import { paidMarkSourceScope } from '@/lib/automation/generalImage/paidMarkFootprint';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
 import { SourceUnavailableError, type SourceExecutionContext, type SourcePlugin } from './types';
 
@@ -19,6 +20,7 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
       );
     }
     return ctx.runGenerative({
+      ...(paidMarkSourceScope(source) ? { cropOnly: true as const } : {}),
       prompt: source.generative.prompt,
       refs: source.generative.refs,
       rgbCrop,

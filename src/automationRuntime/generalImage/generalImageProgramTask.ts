@@ -209,6 +209,8 @@ export interface GeneralImageFrameHandoff {
   readonly direction: string;
 }
 
+const REGIONAL_PAID_HEADROOM_MS = 90_000 + 250_000;
+
 interface ProgramTaskPorts<RequestToken> {
   readonly lifecycle: GeneralImageTaskLifecycle;
   readonly spend: ReturnType<typeof createGeneralImageSpendLedger>;
@@ -231,6 +233,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly session: () => GeneralImageProgramSession | null;
   readonly saveSession: (session: GeneralImageProgramSession) => void;
   readonly now: () => number;
+  readonly remainingTaskMs: () => number;
   readonly disposed: () => boolean;
   readonly stopping: () => boolean;
   readonly hasPendingDirection: () => boolean;
@@ -815,13 +818,17 @@ export function createGeneralImageProgramTask<RequestToken>(
       req: Readonly<{
         prompt: string;
         refs: readonly string[];
+        cropOnly?: true;
         rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop;
         alpha: Uint8Array;
         ring: Uint8Array;
       }>,
       frame: GeneralImageRetainedFrame | null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
-      const { prompt, rgbCrop: crop, alpha: matte } = req;
+      const { prompt, rgbCrop: crop, alpha: matte, cropOnly } = req;
+      if (cropOnly && ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
+        throw new SourceUnavailableError('source:generative', 'There is too little time left to check this paid patch.');
+      }
       const activeImageService = status?.imageService;
       const serviceCeiling = activeImageService?.maxCostMicrosPerCall ?? 0;
       if (!activeImageService || !ports.imageServiceCapacity() || serviceCeiling <= 0) {
@@ -846,7 +853,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         generativeRegionRequiresGrant(originalAlpha)
         || isWholePhotoEngineRegionCoverage(measureMaskEditableFraction(stageAlpha, stageAlpha.length))
       );
-      if (wholePhotoRequested && ports.clickScope.currentWholePhotoScope() === null) {
+      if (wholePhotoRequested && (cropOnly || ports.clickScope.currentWholePhotoScope() === null)) {
         throw new WholePhotoScopeRequiredError();
       }
       const scopeTransform = frame?.transform ?? (userMask ? {
@@ -869,7 +876,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         : { id: userMask?.id ?? 'mask', name: userMask?.name ?? 'Mask', role: 'mask', ...maskPixels };
       const approvedReferences = ports.approvedReferences();
       const approvedRefsToSend =
-        approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
+        !cropOnly && approvedReferences.length > 0 && imageServiceSupportsApprovedReferences(activeImageService)
           ? approvedReferences
           : [];
       const approvedReferenceDigests = approvedRefsToSend.map(ref => ref.pixelSha256);
@@ -882,6 +889,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           prompt,
           source,
           mask: serviceMask,
+          ...(cropOnly ? { cropOnly, quality: 'high' as const } : {}),
           ...(framedInput ? { framedInput } : {}),
           maskOrigin: effectiveAreaOrigin,
           maxCostMicros: serviceCeiling,
@@ -923,7 +931,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               const stagePixels = frame ? encodeGeneralImagePixels(stageSize.width, stageSize.height, stageSource.data) : source;
               if (!stagePixels) throw new Error('Could not encode the framed image.');
               const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, serviceMask, {
-                ...(frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
+                ...(frame?.nativeExpansion || cropOnly ? { inwardFeatherPx: 0 } : {}),
                 mutate: true,
               });
               if (!locked.ok) throw new Error(locked.message);
@@ -1071,12 +1079,17 @@ export function createGeneralImageProgramTask<RequestToken>(
       // Preserve native 1:1 contact-sheet resolution (up to 1184×792) instead of downscaling to 1024 px.
       const nativeContactEdge = Math.min(CANDIDATE_CONTACT_SHEET_MAX_EDGE, Math.max(width, height));
       const reply = await proposeReview({
-        instructions: payload.instructions,
+        instructions: input.amplifiedDifference
+          ? payload.instructions + ' The second image shows the absolute difference at four times intensity. Use it to locate differences and rank the original tiles for the requested finish and preservation.'
+          : payload.instructions,
         allowedLayerIds: [input.layerId],
         candidateLabels: input.candidates.map(candidate => candidate.label),
         ...(status.layerRepairFindings ? { candidateRejections: true as const } : {}),
       }, [
         renderGeneralImagePreviewFromBytes(width, height, data, CANDIDATE_CONTACT_SHEET_ID, 'candidate', nativeContactEdge),
+        ...(input.amplifiedDifference ? [renderGeneralImagePreviewFromBytes(
+          input.amplifiedDifference.width, input.amplifiedDifference.height, input.amplifiedDifference.data, 'candidate-difference', 'candidate', nativeContactEdge,
+        )] : []),
       ]);
       return reply?.kind === 'layer-program-rank' ? reply.decision : null;
     };
@@ -1753,6 +1766,11 @@ export function createGeneralImageProgramTask<RequestToken>(
           if (region && generativeRegionRequiresGrant(region)) throw new WholePhotoScopeRequiredError();
         },
         hasImageServiceCapacity: canUseImageService,
+        hasPaidComparisonCapacity: () => {
+          const budget = ports.modelTurns.budgetFields(false);
+          return ports.remainingTaskMs() >= REGIONAL_PAID_HEADROOM_MS
+            && (budget.modelCallCapacity?.remainingGlobalCalls ?? budget.remainingModelCalls) >= 4;
+        },
         waitBeforeReview: () => ports.waitBeforeReview(runEpoch, current),
         personMask: resolveSessionPersonMask(),
         resolvePersonMask: resolveSessionPersonMask,

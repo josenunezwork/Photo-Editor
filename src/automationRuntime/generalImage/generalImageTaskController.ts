@@ -979,6 +979,7 @@ export function createGeneralImageTaskController(
     session: () => layerProgramSession,
     saveSession: session => { layerProgramSession = session; },
     now,
+    remainingTaskMs: () => Math.max(0, deadline - now()),
     disposed: () => disposed,
     stopping: () => stopTeardown,
     hasPendingDirection: () => pendingDirection !== null,

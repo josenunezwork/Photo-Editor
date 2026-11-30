@@ -52,6 +52,7 @@ export interface WorkerGroundCompositeRequest {
 }
 
 export interface GenerativeSourceRequest {
+  readonly cropOnly?: true;
   readonly prompt: string;
   readonly refs: readonly string[];
   readonly rgbCrop: RgbCrop;
