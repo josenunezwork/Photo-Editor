@@ -301,8 +301,9 @@ export function paintBrandMark(
     for (let sy = -1; sy <= 1; sy += 2) for (let sx = -1; sx <= 1; sx += 2) {
       const dx = px + d * sx, dy = py + d * sy;
       const sw = inverse[6] * dx + inverse[7] * dy + inverse[8];
-      const su = clamp((inverse[0] * dx + inverse[1] * dy + inverse[2]) / sw);
-      const sv = clamp((inverse[3] * dx + inverse[4] * dy + inverse[5]) / sw);
+      const su = (inverse[0] * dx + inverse[1] * dy + inverse[2]) / sw;
+      const sv = (inverse[3] * dx + inverse[4] * dy + inverse[5]) / sw;
+      if (sw <= 0 || su < 0 || su > 1 || sv < 0 || sv > 1) continue;
       sampleMark(asset, su * asset.width - 0.5, sv * asset.height - 0.5, sum, sample);
     }
     const alpha = sum[3]! / 4 * allowed * opacity;
@@ -395,6 +396,24 @@ function cleanEdge(source: RgbaImage, x: number, y: number, horizontal: boolean)
   return channels[0]!.length ? channels.map(median) : null;
 }
 
+function linearPixelLuma(source: RgbaImage, x: number, y: number): number {
+  const p = (y * source.width + x) * 4;
+  return luma(SRGB8_TO_LINEAR[source.data[p]!]!, SRGB8_TO_LINEAR[source.data[p + 1]!]!, SRGB8_TO_LINEAR[source.data[p + 2]!]!);
+}
+
+function horizontalGrain(source: RgbaImage, x: number, y: number, surfaceLuma: number): number {
+  if (x < 2 || x >= source.width - 2 || source.data[(y * source.width + x) * 4 + 3]! < 240) return 0;
+  const center = linearPixelLuma(source, x, y);
+  const smooth = (linearPixelLuma(source, x - 2, y) + linearPixelLuma(source, x - 1, y) + center
+    + linearPixelLuma(source, x + 1, y) + linearPixelLuma(source, x + 2, y)) / 5;
+  if (Math.abs(smooth - surfaceLuma) > 0.025 + 0.2 * surfaceLuma) return 0;
+  return clamp(center - smooth, -0.07, 0.07);
+}
+
+function measuredEdgeLuma(rgb: readonly number[]): number {
+  return luma(rgb[0]!, rgb[1]!, rgb[2]!);
+}
+
 function rebuildBrandMarkSurface(
   source: RgbaImage, detected: DetectedBrandMark, allowed?: Uint8Array,
 ): RgbaImage | null {
@@ -412,6 +431,7 @@ function rebuildBrandMarkSurface(
   const left = yGrid.map((_, y) => cleanEdge(source, x0 - 1, y + y0, false));
   const right = yGrid.map((_, y) => cleanEdge(source, x1, y + y0, false));
   const cleaned = new Uint8Array(source.data);
+  const fill = new Float64Array(3);
   let erased = false;
   for (let y = 0; y < yGrid.length; y++) {
     const gy = yGrid[y]!;
@@ -422,14 +442,33 @@ function rebuildBrandMarkSurface(
       const index = (y + y0) * source.width + x + x0;
       if ((allowed && allowed[index] !== 255) || cleaned[index * 4 + 3]! < 240) return null;
       const t = top[x]!, b = bottom[x]!, l = left[y]!, r = right[y]!;
-      const wt = t ? 1 / (y + 1) : 0, wb = b ? 1 / (yGrid.length - y) : 0;
-      const wl = l ? 1 / (x + 1) : 0, wr = r ? 1 / (xGrid.length - x) : 0;
+      let wt = t ? 1 / (y + 1) : 0, wb = b ? 1 / (yGrid.length - y) : 0;
+      let wl = l ? 1 / (x + 1) : 0, wr = r ? 1 / (xGrid.length - x) : 0;
+      if (t && b && l && r) {
+        const alongX = Math.abs(measuredEdgeLuma(l) - measuredEdgeLuma(r));
+        const alongY = Math.abs(measuredEdgeLuma(t) - measuredEdgeLuma(b));
+        // Follow the pair of borders on the same lighting contour when the
+        // opposite direction crosses a shadow or highlight.
+        const powerX = 0.015 + alongX, powerY = 0.015 + alongY;
+        wt *= powerX / powerY + 0.05;
+        wb *= powerX / powerY + 0.05;
+        wl *= powerY / powerX + 0.05;
+        wr *= powerY / powerX + 0.05;
+      }
       const weights = wt + wb + wl + wr;
       if (!weights) return null;
       for (let c = 0; c < 3; c++) {
-        cleaned[index * 4 + c] = encodeLinear((wt * (t?.[c] ?? 0) + wb * (b?.[c] ?? 0)
-          + wl * (l?.[c] ?? 0) + wr * (r?.[c] ?? 0)) / weights);
+        fill[c] = (wt * (t?.[c] ?? 0) + wb * (b?.[c] ?? 0) + wl * (l?.[c] ?? 0) + wr * (r?.[c] ?? 0)) / weights;
       }
+      const surfaceLuma = luma(fill[0]!, fill[1]!, fill[2]!);
+      // Reuse only the high frequencies from a clean, similarly lit strip.
+      // The donor contributes no edges or change to the estimated base colour.
+      const donorSeed = (Math.imul(x + x0, 0x45d9f3b) ^ Math.imul(y + y0, 0x119de1f3)) >>> 0;
+      const donorDistance = 3 + donorSeed % 21;
+      const leftDonor = x0 - donorDistance, rightDonor = x1 + donorDistance;
+      const donor = leftDonor >= 2 && ((donorSeed & 1) !== 0 || rightDonor >= source.width - 2) ? leftDonor : rightDonor;
+      const grain = horizontalGrain(source, donor, y + y0, surfaceLuma);
+      for (let c = 0; c < 3; c++) cleaned[index * 4 + c] = encodeLinear(fill[c]! + grain);
       erased = true;
     }
   }

@@ -102,6 +102,33 @@ describe('brand mark placement', () => {
     expect(changed).toBeGreaterThan(0.9 * footprint);
   });
 
+  it('rebuilds a lighting contour and texture through an old solid label without widening the edit', () => {
+    const width = 160, height = 100;
+    const source = flat(width, height, [0, 0, 0, 255]);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const value = 100 + Math.round(45 * Math.sin(y / 8)) + ((x * 19 + y * 11) % 15 - 7);
+      source.data.fill(value, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+    const marked = { ...source, data: source.data.slice() };
+    const box = { x: 40, y: 29, width: 74, height: 39 };
+    const ink = new Uint8Array(box.width * box.height).fill(255);
+    for (let y = box.y; y < box.y + box.height; y++) for (let x = box.x; x < box.x + box.width; x++) {
+      marked.data.fill(232, (y * width + x) * 4, (y * width + x) * 4 + 3);
+    }
+    const asset = flat(20, 10, [1, 20, 190, 0]);
+    asset.data[(4 * asset.width + 10) * 4 + 3] = 255;
+    const corners: QuadCorners = [{ x: 40, y: 29 }, { x: 114, y: 29 }, { x: 114, y: 68 }, { x: 40, y: 68 }];
+    const result = replaceDetectedBrandMark(marked, asset, { grid: { width, height }, box, corners, ink })!;
+    const row = (image: RgbaImage, y: number) => Array.from({ length: 32 }, (_, x) => image.data[(y * width + x + 56) * 4]!);
+    const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
+    for (const y of [37, 58]) {
+      const rebuilt = row(result, y);
+      expect(Math.abs(mean(rebuilt) - mean(row(source, y)))).toBeLessThan(7);
+      expect(Math.max(...rebuilt) - Math.min(...rebuilt)).toBeGreaterThan(6);
+    }
+    expect(result.data.subarray(0, width * box.y * 4)).toEqual(source.data.subarray(0, width * box.y * 4));
+  });
+
   it('keys a solid matte in linear light while refusing a mixed border', () => {
     const opaque = flat(20, 10, [255, 255, 255, 255]);
     for (let y = 2; y < 8; y++) for (let x = 5; x < 15; x++) {
