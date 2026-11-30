@@ -58,11 +58,12 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
       inpaintDonorAvailable: true, inpaintLamaAvailable: true, markRemovalAvailable: true,
     });
     expect(proposals).toHaveLength(4);
-    const gates = proposals.map(() => Promise.withResolvers<void>());
+    const releases: Array<() => void> = [];
+    const gates = proposals.map(() => new Promise<void>(resolve => { releases.push(resolve); }));
     const completed: number[] = [];
     const source = vi.fn<RunSourceFn>(async (_source, crop) => {
       const index = source.mock.calls.length - 1;
-      await gates[index]!.promise;
+      await gates[index];
       completed.push(index);
       return { ...crop, data: truth.data.slice() };
     });
@@ -72,12 +73,12 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     };
     const competition = runLayerCompetition(input);
     const initiallyStarted = source.mock.calls.length;
-    gates[2]!.resolve();
+    releases[2]!();
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     const startedAfterOneFinished = source.mock.calls.length;
-    gates[3]!.resolve();
-    gates[1]!.resolve();
-    gates[0]!.resolve();
+    releases[3]!();
+    releases[1]!();
+    releases[0]!();
     const result = await competition;
     expect(initiallyStarted).toBe(3);
     expect(startedAfterOneFinished).toBe(4);
