@@ -119,6 +119,7 @@ def paired_evidence(chip, prior, placement):
         sx = np.sign(dx).astype(int) * across
         pair = np.stack((np.stack((y - sy, x - sx)), np.stack((y + sy, x + sx))), axis=-1)
         valid = ((pair >= 0) & (pair < np.array(chip.shape[:2])[:, None, None])).all(axis=(0, 2))
+        valid &= (pair[..., 0] // 20 == pair[..., 1] // 20).all(axis=0)
         if kind != 1:
             valid &= np.maximum(abs(dx), abs(dy)) > (.08 if kind == 0 else .012)
         coords.append(pair[:, valid])
