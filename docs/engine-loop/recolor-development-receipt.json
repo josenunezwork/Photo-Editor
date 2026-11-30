@@ -48,7 +48,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 1,
-      "previewMs": 459
+      "previewMs": 459,
+      "mainPaintMedianDE00": 2.263,
+      "mainPaintP95DE00": 3.206,
+      "mainNoiseRmsRatio": 1.175,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "locker",
@@ -68,7 +72,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.425,
-      "previewMs": 436
+      "previewMs": 436,
+      "mainPaintMedianDE00": 0.983,
+      "mainPaintP95DE00": 1.648,
+      "mainNoiseRmsRatio": 0.846,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "locker",
@@ -88,7 +96,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.897,
-      "previewMs": 393
+      "previewMs": 393,
+      "mainPaintMedianDE00": 2.475,
+      "mainPaintP95DE00": 3.167,
+      "mainNoiseRmsRatio": 0.962,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "locker",
@@ -108,7 +120,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0,
-      "previewMs": 414
+      "previewMs": 414,
+      "mainPaintMedianDE00": 0.0,
+      "mainPaintP95DE00": 0.0,
+      "mainNoiseRmsRatio": 0.0,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "locker",
@@ -128,7 +144,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0,
-      "previewMs": 388
+      "previewMs": 388,
+      "mainPaintMedianDE00": 4.828,
+      "mainPaintP95DE00": 6.869,
+      "mainNoiseRmsRatio": 0.618,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "locker",
@@ -148,7 +168,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.466,
-      "previewMs": 410
+      "previewMs": 410,
+      "mainPaintMedianDE00": 0.98,
+      "mainPaintP95DE00": 1.682,
+      "mainNoiseRmsRatio": 0.905,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "locker",
@@ -168,7 +192,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.845,
-      "previewMs": 284
+      "previewMs": 284,
+      "mainPaintMedianDE00": 2.245,
+      "mainPaintP95DE00": 3.318,
+      "mainNoiseRmsRatio": 0.865,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "locker",
@@ -188,7 +216,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0,
-      "previewMs": 273
+      "previewMs": 273,
+      "mainPaintMedianDE00": 2.134,
+      "mainPaintP95DE00": 2.809,
+      "mainNoiseRmsRatio": 1.032,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "mailbox",
@@ -208,7 +240,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.207,
-      "previewMs": 270
+      "previewMs": 270,
+      "mainPaintMedianDE00": 0.268,
+      "mainPaintP95DE00": 0.821,
+      "mainNoiseRmsRatio": 1.315,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "mailbox",
@@ -228,7 +264,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 1,
-      "previewMs": 246
+      "previewMs": 246,
+      "mainPaintMedianDE00": 0.0,
+      "mainPaintP95DE00": 0.42,
+      "mainNoiseRmsRatio": 1.0,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "mailbox",
@@ -248,7 +288,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.257,
-      "previewMs": 275
+      "previewMs": 275,
+      "mainPaintMedianDE00": 0.36,
+      "mainPaintP95DE00": 1.079,
+      "mainNoiseRmsRatio": 1.805,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "mailbox",
@@ -268,7 +312,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0,
-      "previewMs": 243
+      "previewMs": 243,
+      "mainPaintMedianDE00": 0.0,
+      "mainPaintP95DE00": 0.0,
+      "mainNoiseRmsRatio": 0.0,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "mailbox",
@@ -288,7 +336,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.278,
-      "previewMs": 264
+      "previewMs": 264,
+      "mainPaintMedianDE00": 0.199,
+      "mainPaintP95DE00": 0.873,
+      "mainNoiseRmsRatio": 1.876,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "mailbox",
@@ -308,7 +360,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 1,
-      "previewMs": 239
+      "previewMs": 239,
+      "mainPaintMedianDE00": 0.0,
+      "mainPaintP95DE00": 0.325,
+      "mainNoiseRmsRatio": 1.0,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "mailbox",
@@ -328,7 +384,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.207,
-      "previewMs": 254
+      "previewMs": 254,
+      "mainPaintMedianDE00": 0.212,
+      "mainPaintP95DE00": 0.778,
+      "mainNoiseRmsRatio": 1.192,
+      "mainHardwareChanged": 0
     },
     {
       "photo": "mailbox",
@@ -348,7 +408,11 @@
       "hardwareChanged": 0,
       "outsideChanged": 0,
       "noiseRmsRatio": 0.196,
-      "previewMs": 261
+      "previewMs": 261,
+      "mainPaintMedianDE00": 0.262,
+      "mainPaintP95DE00": 0.895,
+      "mainNoiseRmsRatio": 1.673,
+      "mainHardwareChanged": 0
     }
   ],
   "physicalPreviews": 16,
@@ -361,5 +425,6 @@
     "outside": 0,
     "person": 0,
     "nativeMs": 3080
-  }
+  },
+  "comparisonBase": "40bf5141d"
 }
