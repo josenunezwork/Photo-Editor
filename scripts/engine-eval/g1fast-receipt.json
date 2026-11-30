@@ -1,21 +1,23 @@
 {
   "base": "40bf5141d",
-  "sourceRevision": "19b86475e",
+  "sourceRevision": "764c9869b",
   "paidCalls": 0,
   "livePlannerCalls": 0,
   "heldOutInputsOpened": 0,
   "solver": {
-    "sha256": "cc3ea298df3b3a0839e2004cc71749947f5f3bac35aad02a3bc942d3bdef59ca",
+    "afterMemoryChange": true,
+    "sha256": "594c2dd21306ea68f32a8686d22578c4235942db1cd991fceb034ad5542d4dd8",
     "planted": {
       "cases": 80,
       "unmixExecutedCases": 49,
       "pixelDifferences": 0,
       "exteriorWrites": 0,
       "measurementDifferences": 0,
+      "singlePairedFasterCases": 49,
       "medianMs": {
-        "main": 1031.42,
-        "candidate": 351.51,
-        "pairedSaving": 405.28
+        "main": 918.43,
+        "candidate": 394.0,
+        "pairedSaving": 409.25
       },
       "calls": {
         "_uot_detect_plates": {
@@ -44,7 +46,7 @@
         },
         "_uot_rgb_to_lab_u8": {
           "baseCalls": 165,
-          "candidateCalls": 73
+          "candidateCalls": 85
         },
         "_uot_shadow_samples": {
           "baseCalls": 0,
@@ -70,10 +72,11 @@
       "pixelDifferences": 0,
       "exteriorWrites": 0,
       "measurementDifferences": 0,
+      "singlePairedFasterCases": 6,
       "medianMs": {
-        "main": 4745.68,
-        "candidate": 4578.04,
-        "pairedSaving": 309.8
+        "main": 4534.55,
+        "candidate": 4346.93,
+        "pairedSaving": 196.38
       },
       "calls": {
         "_uot_detect_plates": {
@@ -102,7 +105,7 @@
         },
         "_uot_rgb_to_lab_u8": {
           "baseCalls": 27,
-          "candidateCalls": 23
+          "candidateCalls": 30
         },
         "_uot_shadow_samples": {
           "baseCalls": 0,
@@ -128,10 +131,11 @@
       "pixelDifferences": 0,
       "exteriorWrites": 0,
       "measurementDifferences": 0,
+      "singlePairedFasterCases": 6,
       "medianMs": {
-        "main": 3239.53,
-        "candidate": 2389.65,
-        "pairedSaving": 296.42
+        "main": 2469.73,
+        "candidate": 1888.91,
+        "pairedSaving": 358.14
       },
       "calls": {
         "_uot_detect_plates": {
@@ -160,7 +164,7 @@
         },
         "_uot_rgb_to_lab_u8": {
           "baseCalls": 26,
-          "candidateCalls": 21
+          "candidateCalls": 28
         },
         "_uot_shadow_samples": {
           "baseCalls": 0,
@@ -179,6 +183,47 @@
           "candidateCalls": 10
         }
       }
+    },
+    "orderBalancedTailCheck": {
+      "order": [
+        "AB",
+        "BA",
+        "BA",
+        "AB"
+      ],
+      "samples": {
+        "01ce020c1039dd48": [
+          671.454,
+          915.335,
+          -557.286,
+          490.857
+        ],
+        "7057d29c76aa2d5d": [
+          -972.918,
+          -1463.815,
+          730.68,
+          -4986.177
+        ],
+        "89f51c393f25cc6d": [
+          8072.901,
+          6.936,
+          213.184,
+          1638.928
+        ],
+        "T3-custom": [
+          -30.58,
+          -40.455,
+          -192.109,
+          607.29
+        ]
+      },
+      "medianPairedSavingMs": {
+        "01ce020c1039dd48": 581.16,
+        "7057d29c76aa2d5d": -1218.37,
+        "89f51c393f25cc6d": 926.06,
+        "T3-custom": -35.52
+      },
+      "sha256": "7b7d1d73a5011ad930ab96696e49c2bec4dca65fc1205af68a8f131736b9f30c"
     }
   },
   "census": {
@@ -187,6 +232,15 @@
       "unexpected": 14,
       "targetPositiveHits": 3,
       "missingTargetHits": []
+    },
+    "predicates": 743,
+    "replayWorkerReachedCells": {
+      "unmix_overlay_text": 54,
+      "refine_overlay_residue": 9,
+      "_uot_shadow_samples": 49,
+      "_uot_fit_shadow_geometry": 47,
+      "_uot_detect_plates": 9,
+      "recover_refused_overlay": 52
     },
     "plantedResolved": 80,
     "newDeliveryControls": [
@@ -280,7 +334,7 @@
         }
       }
     ],
-    "sha256": "0bc7868a36242dbe5df100583c1146c46fa91116065fe0c7cdd35ee49514657a"
+    "sha256": "b459e20d7d9cebea1623958c18fa11dea9c4195ba508b758e2c8833b1f993483"
   },
   "neighbours": {
     "sha256": "6826e28de4f60447bc85b2243cbe7ddeae2cac788f020e3c1fa11f5878a4c4bc",
@@ -396,10 +450,11 @@
       "_uot_detect_plates": 14,
       "recover_refused_overlay": 52
     },
+    "afterMemoryChange": true,
     "sha256": "f6215104a1cdd794ed0be92cd23afdf6699ba0affa954869cfd834e30d4bbf67"
   },
   "packing": {
-    "minimumHeadroom": 1517,
+    "minimumHeadroom": 1502,
     "programsMeasured": 28,
     "guardPassed": true
   },
@@ -416,9 +471,75 @@
   },
   "mainIdentity": {
     "initialPairedRun": "Both arms hit the 300-second offline case timeout after T3 and T4.",
+    "serialRetry": "The persistent candidate sandbox was killed on the unchanged donor path for v2-r06.",
+    "diagnostic": "The two changed measured-removal calls completed before the donor killed the reused container.",
+    "focusedRetry": "Both cases matched with fresh sandboxes and exact pinned-response reuse for byte-identical requests.",
+    "v1CombinedRetry": "Main completed 11 retained cases before the fresh 1024 MiB R03 donor sandbox was killed.",
+    "v1SplitRetry": "Original planted and retained runs are independent. The retained baseline resumes its 11 recorded cases with verified source hashes. Large donor misses get fresh 2048 MiB offline sandboxes.",
     "retryOfflineCaseDeadlineMs": 1200000,
     "retryNode": "24.20.0",
-    "completed": {}
+    "retrySandboxBankWindow": 6,
+    "retryFreshSandboxForLargeDonor": true,
+    "retryReuseExactPinnedWorkerResponses": true,
+    "completed": {
+      "main-identity-v1-final.json": {
+        "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+        "candidate": "764c9869bdb07ba9bfe382e9b01c98b8dca3bf39",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "cases": 52,
+        "catalogueDigests": 60,
+        "banks": [
+          "v1",
+          "catalogue"
+        ],
+        "largeDonorMemory": "2048m",
+        "allowChanged": [],
+        "unexpected": [],
+        "sha256": "780a5d95658b039a91d00a7a94ceca2a074fb34de8b58b158698bf92f232fe98"
+      },
+      "main-identity-v2-final.json": {
+        "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+        "candidate": "764c9869bdb07ba9bfe382e9b01c98b8dca3bf39",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "cases": 28,
+        "catalogueDigests": 0,
+        "banks": [
+          "physics-v2"
+        ],
+        "largeDonorMemory": null,
+        "allowChanged": [],
+        "unexpected": [],
+        "sha256": "5cb9cfec4db731dffeead174381a034c4ad71e42468d1f74f48a64b8801a2a24"
+      },
+      "main-identity-retained-final.json": {
+        "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+        "candidate": "764c9869bdb07ba9bfe382e9b01c98b8dca3bf39",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "cases": 14,
+        "catalogueDigests": 0,
+        "banks": [
+          "retained"
+        ],
+        "largeDonorMemory": "2048m",
+        "allowChanged": [],
+        "unexpected": [],
+        "sha256": "304e1c33a8109fc1d93975829258e512e69cae9a1f80cfb831cce8bfb906e32f"
+      },
+      "main-identity-fresh-focus.json": {
+        "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+        "candidate": "764c9869bdb07ba9bfe382e9b01c98b8dca3bf39",
+        "image": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+        "cases": 2,
+        "catalogueDigests": 0,
+        "banks": [
+          "physics-v2"
+        ],
+        "largeDonorMemory": null,
+        "allowChanged": [],
+        "unexpected": [],
+        "sha256": "186afac42f7385ff3b62c70da6f7f180f4fd4048d1b1c95e799ed6cc47f05ce7"
+      }
+    }
   },
   "nativeSamLatencyReplay": [
     {
@@ -841,5 +962,14 @@
         ]
       }
     }
-  ]
+  ],
+  "plantedDeliveryControls": {
+    "nativeSam": true,
+    "scopedTruthCandidates": true,
+    "cases": 52,
+    "batches": 52,
+    "instancesDetectedCases": 4,
+    "vetoes": [],
+    "sha256": "1aec5da8cc4c292fe598703b4ed65714e2d03f43b32d61991dee6344658e2dee"
+  }
 }
