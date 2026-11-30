@@ -55,6 +55,7 @@ import {
   createLayerRenderCache,
   executeLayerProgram,
   LayerSourceRefusedError,
+  localRemovalTarget,
   reframeLayerProgramAtlas,
   reframeLayerProgramPermission,
   type LayerProgramExecutionResult,
@@ -71,7 +72,7 @@ import {
   silhouetteProtection,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
-import { admitsSoftWithin, layerWriteScope, limitWriteAlpha, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
@@ -1314,7 +1315,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         ): Promise<{ halted: LayerProgramFlowOutcome | null; finalBase: Raster }> => {
           const sectionLayers = section === 'pre' ? activeProgram.pre : activeProgram.post;
           const stage = { atlas: sectionAtlas, grid: 'working' as const, frame };
-          const sourcePermission = input.writePermissionMask ?? userPermissionMask;
+          const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? userPermissionMask);
           const writePermissionMask = frame
             ? reframeLayerProgramPermission(sourcePermission, frame, initialBase, true) : sourcePermission;
           let runningBase: Raster = initialBase;
@@ -1346,17 +1347,19 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                   && rawMatte.roi.y + rawMatte.roi.height <= runningBase.height;
                 if (matteMatchesBase) {
                   const effectiveMatte = clampResolvedMatteToUserMask(rawMatte, { width: runningBase.width, height: runningBase.height }, sectionPermissionMask);
-                  const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask);
                   const limits = new Map<boolean, Uint8Array>();
-                  const writeLimit = scope && ((source: typeof layer.source) => {
+                  const writeLimit = (source: typeof layer.source) => {
                     const softEdges = admitsSoftWithin(source);
-                    let limit = limits.get(softEdges);
+                    const markTarget = localRemovalTarget(activeProgram, { ...layer, source }, sectionAtlas, input.goal);
+                    const scope = layerWriteScope(activeProgram, layer, effectiveMatte, sectionAtlas, writePermissionMask, markTarget);
+                    if (!scope) return undefined;
+                    let limit = markTarget ? undefined : limits.get(softEdges);
                     if (!limit) {
                       limit = scope(stage.grid, effectiveMatte.roi, undefined, softEdges);
-                      limits.set(softEdges, limit);
+                      if (!markTarget) limits.set(softEdges, limit);
                     }
                     return limit;
-                  });
+                  };
                   const layerIntent = activeProgram.intent.find(item => item.layerId === layer.id)?.say ?? layer.id;
                   const competed = await runLayerCompetition({
                     layer,
@@ -2125,7 +2128,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         protectedParts, fringeTarget && contour ? { target: fringeTarget, original: resolved, contour } : undefined);
       if (!collar) return repairDoubt!.about === 'what' ? fallback : 'none';
       collars.set(layerId, collar);
-      return collar.restoresExterior ? 'restores-exterior' : 'measured';
+      return 'measured';
     };
     const proposedStep = namedRepair
       ? { kind: 'model-prompt' as const, layerId: namedRepair.targetLayerId, mode: 'repair-layer' as const,

@@ -327,6 +327,8 @@ export interface PartAtlas {
   readonly nativeSize: Size;
   getMask(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
   getWriteScope?(ref: PartRef): MatteWriteScope | undefined;
+  /** A reframed atlas carries hard authorizations from the source grid through geometry. */
+  getExactMatteWriteScope?(where: MatteExpr, exclude: boolean): MatteWriteScope;
   getMarkCore?(ref: PartRef, grid: MatteGrid, roi?: PixelRect): Uint8Array | null;
   isReliable(ref: PartRef): boolean;
   listPicks(): readonly number[];

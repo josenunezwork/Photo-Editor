@@ -1,6 +1,6 @@
 import type { Size } from '@/lib/marketplace/types';
-import type { Layer, LayerProgram, MatteWriteScope, PartAtlas, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
-import { extractMatteCrop, matteWriteScope, projectWriteScope } from './matteExpr';
+import type { Layer, LayerProgram, MatteExpr, MatteWriteScope, PartAtlas, PartRef, PixelRect, Raster, ResolvedMatte, Source } from './layerProgramTypes';
+import { collectMatteRefs, extractMatteCrop, matteWriteScope, projectWriteScope, resolveMatte } from './matteExpr';
 
 /** A write can use at most the coverage admitted by every applicable scope. */
 export function limitWriteAlpha(alpha: Uint8Array, allowed: Uint8Array): Uint8Array {
@@ -21,6 +21,134 @@ export function admitsSoftWithin(source: Source): boolean {
   );
 }
 
+/** A resampled selection cannot identify which native pixels contributed to a partial sample. */
+export function conservativeWritePermission(
+  native: Size,
+  working?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
+): Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined {
+  if (!working || (working.size.width === native.width && working.size.height === native.height)) return working;
+  return { ...working, alpha: working.alpha.map(value => value === 255 ? 255 : 0) };
+}
+
+export function exactMatteScope(expr: MatteExpr, atlas: PartAtlas, exclude = false): MatteWriteScope {
+  const retainedScope = atlas.getExactMatteWriteScope?.(expr, exclude);
+  if (retainedScope) return retainedScope;
+  return (grid, roi, output) => {
+    const size = grid === 'working' ? atlas.workingSize : atlas.nativeSize;
+    const working = atlas.workingSize;
+    const local = output ?? size;
+    const differentGrid = local.width !== size.width || local.height !== size.height;
+    const toAllowance = (alpha: Uint8Array) => alpha.map(value => Boolean(value) === exclude ? 0 : 255);
+    const fallback = () => new Uint8Array(roi.width * roi.height);
+    const projected = () => {
+      const matte = resolveMatte(expr, undefined, atlas, 'working');
+      if (!matte.reliable) return fallback();
+      return projectWriteScope(toAllowance(matte.alpha), working, local, roi);
+    };
+    if (differentGrid) return projected();
+    if (exclude && grid === 'native-roi' && ('part' in expr || 'pick' in expr)) {
+      // A part can be empty at working size while its native mask still identifies protected detail.
+      const coverage = atlas.isReliable(expr) ? atlas.getMask(expr, grid, roi) : null;
+      if (coverage?.length !== roi.width * roi.height) return fallback();
+      return limitWriteAlpha(toAllowance(coverage), projected());
+    }
+    const matte = resolveMatte(expr, undefined, atlas, grid);
+    const coverage = resolvedMatteWriteAlpha(matte, size, roi);
+    if (!coverage) return fallback();
+    const allowed = toAllowance(coverage);
+    return grid === 'native-roi' && (size.width !== working.width || size.height !== working.height)
+      ? limitWriteAlpha(allowed, projected()) : allowed;
+  };
+}
+
+function combineScopes(scopes: readonly MatteWriteScope[], union = false): MatteWriteScope {
+  return (...args) => {
+    const allowed = new Uint8Array(args[1].width * args[1].height).fill(union ? 0 : 255);
+    for (const scope of scopes) {
+      const alpha = scope(...args);
+      for (let i = 0; i < allowed.length; i++) {
+        const coverage = alpha[i] ?? 0;
+        allowed[i] = union ? Math.max(allowed[i]!, coverage) : Math.min(allowed[i]!, coverage);
+      }
+    }
+    return allowed;
+  };
+}
+
+function groundedMarkRef(ref: PartRef, atlas: PartAtlas): boolean {
+  const part = atlas.getPartMeta?.(ref);
+  return part ? ['mark', 'label', 'logo', 'text'].includes(part.kind)
+    : atlas.getMarkCore?.(ref, 'working')?.some(Boolean) === true;
+}
+
+/** Explicit Boolean bounds survive a larger repair matte or a newly grounded overlay. */
+function compoundWriteScope(expr: MatteExpr, atlas: PartAtlas, overlay: boolean): MatteWriteScope | undefined {
+  if ('minus' in expr) {
+    const excluded = exactMatteScope(expr.minus[1], atlas, true);
+    const interior = compoundWriteScope(expr.minus[0], atlas, overlay);
+    return interior ? combineScopes([interior, excluded]) : excluded;
+  }
+  if ('intersect' in expr) {
+    // A fresh mark-stroke overlay can repair a missed border, while explicit picks still fence it in.
+    const picks = expr.intersect.filter(child => 'pick' in child);
+    const target = expr.intersect.find(child => 'part' in child);
+    const canRepairMarkBorder = overlay && target && picks.length > 0 && picks.length === expr.intersect.length - 1
+      && groundedMarkRef(target, atlas) && !picks.some(pick => groundedMarkRef(pick, atlas));
+    const bounds = canRepairMarkBorder ? picks : expr.intersect;
+    return combineScopes(bounds.flatMap(child => {
+      const nested = compoundWriteScope(child, atlas, overlay);
+      const exact = exactMatteScope(child, atlas);
+      return nested ? [exact, nested] : [exact];
+    }));
+  }
+  if ('union' in expr) {
+    const branches = expr.union.map(child => compoundWriteScope(child, atlas, overlay));
+    if (branches.some(Boolean)) return combineScopes(expr.union.map((child, i) =>
+      combineScopes([exactMatteScope(child, atlas), ...(branches[i] ? [branches[i]!] : [])])), true);
+  }
+  if ('ring' in expr) return compoundWriteScope(expr.ring, atlas, overlay);
+  if ('holesOf' in expr) return compoundWriteScope(expr.holesOf, atlas, overlay);
+  return undefined;
+}
+
+export function groundedMarkWriteScope(
+  where: MatteExpr, protect: MatteExpr | undefined, atlas: PartAtlas, includeMark: boolean,
+): MatteWriteScope | undefined {
+  const scopes = [];
+  if (includeMark) scopes.push(exactMatteScope(where, atlas));
+  const compound = compoundWriteScope(where, atlas, !includeMark);
+  if (compound) scopes.push(compound);
+  if (protect) scopes.push(exactMatteScope(protect, atlas, true));
+  return scopes.length ? combineScopes(scopes) : undefined;
+}
+
+/** A product can be the mark's surface. An adjacent product or overlapping detail cannot. */
+export function protectedMarkWriteScope(where: MatteExpr, atlas: PartAtlas, requireProtectedMasks = false): MatteWriteScope | undefined {
+  const target = resolveMatte(where, undefined, atlas, 'working');
+  if (!target.reliable || !target.roi.width || !target.roi.height) return undefined;
+  const { workingSize: size } = atlas;
+  const targetIds = new Set(collectMatteRefs(where).map(ref => atlas.getPartMeta?.(ref)?.id ?? ('part' in ref ? ref.part : undefined)));
+  const protectedIds = new Set(atlas.listEdgeProtectedParts?.());
+  const products = new Set(atlas.listPartMeta?.().filter(part => part.kind === 'product' || part.kind === 'product-subpart')
+    .map(part => part.id));
+  const scopes: MatteWriteScope[] = [];
+  for (const id of new Set([...protectedIds, ...products])) {
+    if (targetIds.has(id)) continue;
+    const ref = { part: id };
+    const part = atlas.getMask(ref, 'working');
+    if (!part || part.length !== size.width * size.height || !atlas.isReliable(ref)) {
+      if (requireProtectedMasks && protectedIds.has(id)) return (_grid, roi) => new Uint8Array(roi.width * roi.height);
+      continue;
+    }
+    const kind = atlas.getPartMeta?.(ref)?.kind;
+    const sameFootprint = (kind === 'label' || kind === 'text')
+      && part.every((value, i) => Boolean(value) === Boolean(target.alpha[i]));
+    const containsMark = products.has(id) && target.alpha.every((value, i) => !value || part[i]);
+    if (!sameFootprint && !containsMark) scopes.push(exactMatteScope(ref, atlas, true));
+  }
+  return scopes.length ? combineScopes(scopes) : undefined;
+}
+
 /** A touch-up stays inside every retained parent bound, even when its own target is wider. */
 export function layerWriteScope(
   program: LayerProgram,
@@ -28,8 +156,15 @@ export function layerWriteScope(
   matte: Pick<ResolvedMatte, 'writeScope'>,
   atlas: PartAtlas,
   permission?: Readonly<{ alpha: Uint8Array; size: Size }> | null,
+  markTarget?: MatteExpr,
 ): MatteWriteScope | undefined {
   const scopes = matte.writeScope ? [matte.writeScope] : [];
+  if (markTarget) {
+    const target = groundedMarkWriteScope(markTarget, layer.protect, atlas, true);
+    const protectedParts = protectedMarkWriteScope(markTarget, atlas);
+    if (target) scopes.push(target);
+    if (protectedParts) scopes.push(protectedParts);
+  }
   let parent = layer.kind === 'patch' ? layer.over : undefined;
   const visited = new Set([layer.id]);
   while (parent && !visited.has(parent)) {
@@ -38,6 +173,12 @@ export function layerWriteScope(
     if (!ancestor) break;
     const scope = matteWriteScope(ancestor.where, atlas);
     if (scope) scopes.push(scope);
+    const bounds = groundedMarkWriteScope(ancestor.where, ancestor.protect, atlas, false);
+    if (bounds) scopes.push(bounds);
+    if (markTarget && (ancestor.kind !== 'patch' || !ancestor.over)) {
+      const protectedParts = protectedMarkWriteScope(ancestor.where, atlas);
+      if (protectedParts) scopes.push(protectedParts);
+    }
     parent = ancestor.kind === 'patch' ? ancestor.over : undefined;
   }
   if (!scopes.length && !permission) return undefined;

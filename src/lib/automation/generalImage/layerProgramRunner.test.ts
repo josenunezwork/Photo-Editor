@@ -35,6 +35,7 @@ import type {
 } from './layerProgramTypes';
 import { encodeGeneralImagePixels } from './pixels';
 import { extractMatteCrop, projectWriteScope, resolveMatte } from './matteExpr';
+import { groundedMarkWriteScope } from './matteWriteScope';
 import { runSource } from './sources';
 import { registerMarkCollar } from './markCollarRepair';
 
@@ -159,6 +160,10 @@ describe('measured collar publication limits', () => {
       for (const y of [14, 15]) for (const x of [16, 17]) {
         const offset = (y * 32 + x) * 4;
         expect(kept.data.subarray(offset, offset + 4)).toEqual(native.data.subarray(offset, offset + 4));
+      }
+      if (exclusion === 'protected part') {
+        const neighbour = (14 * 32 + 15) * 4;
+        expect(kept.data.subarray(neighbour, neighbour + 4)).toEqual(native.data.subarray(neighbour, neighbour + 4));
       }
       expect(kept.data[(14 * 32 + 14) * 4]).toBe(exclusion === 'missing mask' ? native.data[(14 * 32 + 14) * 4] : 220);
     },
@@ -854,6 +859,37 @@ it('keeps reframed soft-edge and hard-edge bounds separate for named parts', () 
   }, requestedSize: null, subjectMask: null }, 'working');
   expect(reframed.getWriteScope?.({ part: 'door' })?.('working', roi, source, true)).toEqual(new Uint8Array(8).fill(255));
   expect(reframed.getWriteScope?.({ part: 'door:soft' })?.('working', roi)).toEqual(new Uint8Array(8));
+});
+
+it('keeps a subpixel parent exclusion through preview and native reframing', () => {
+  const source = { width: 4, height: 2 };
+  const output = { width: 2, height: 1 };
+  const roi = { x: 0, y: 0, ...output };
+  const atlas = makeTestAtlas(source, { mark: { x: 0, y: 0, ...source }, trim: { x: 0, y: 0, width: 1, height: 2 } });
+  const frame = { transform: { source, output, centerX: 2, centerY: 1, scale: 0.5, rotation: 0 },
+    requestedSize: null, subjectMask: null };
+  const where = { minus: [{ part: 'mark' }, { part: 'trim' }] } as const;
+  for (const grid of ['working', 'native-roi'] as const) {
+    const framed = reframeLayerProgramAtlas(atlas, frame, grid);
+    expect(framed.getMask({ part: 'trim' }, grid, roi)).toEqual(Uint8Array.of(0, 0));
+    const scope = groundedMarkWriteScope(where, undefined, framed, false);
+    expect(scope?.(grid, roi)).toEqual(Uint8Array.of(0, 255));
+  }
+});
+
+it('retains the named allowed area when a touch-up parent intersects it with a picked mark', () => {
+  const size = { width: 4, height: 2 };
+  const roi = { x: 0, y: 0, ...size };
+  const fence = Uint8Array.of(255, 255, 0, 0, 255, 255, 0, 0);
+  const atlas: PartAtlas = {
+    ...makeTestAtlas(size, { 'allowed-area': { x: 0, y: 0, width: 2, height: 2 } }),
+    getMask(ref) { return 'pick' in ref ? new Uint8Array(8).fill(255) : fence; },
+    isReliable: () => true,
+  };
+  const where = { intersect: [{ pick: 1 }, { part: 'allowed-area' }] } as const;
+  const scope = groundedMarkWriteScope(where, undefined, atlas, false);
+  expect(scope?.('working', roi)).toEqual(fence);
+  expect(scope?.('native-roi', roi)).toEqual(fence);
 });
 
 describe('native detail on a grounded removal footprint', () => {

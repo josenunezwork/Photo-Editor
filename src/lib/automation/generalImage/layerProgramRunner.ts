@@ -11,8 +11,8 @@ import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
-import { extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitsSoftWithin, constrainMatteWrites, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
+import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
+import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
@@ -27,6 +27,7 @@ import type {
   LayerRenderCacheEntry,
   MatteExpr,
   MatteGrid,
+  MatteWriteScope,
   PartAtlas,
   PartAtlasPartMeta,
   PartRef,
@@ -180,6 +181,15 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
     return crop;
   };
   const projectedScopes = new Map<string, Uint8Array>();
+  const warpScope = (key: string, scope: MatteWriteScope, roi: PixelRect, softEdges?: boolean) => {
+    let mask = projectedScopes.get(key);
+    if (!mask) {
+      const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
+      mask = warpGeneralImageFrameMaskOnto(input, frame.transform, inputSize, size, true);
+      projectedScopes.set(key, mask);
+    }
+    return projectWriteScope(mask, size, size, roi);
+  };
   const projectedMeta = new Map<string, PartAtlasPartMeta | null>();
   const projectMeta = (part: PartAtlasPartMeta): PartAtlasPartMeta | null => {
     if (projectedMeta.has(part.id)) return projectedMeta.get(part.id) ?? null;
@@ -213,19 +223,13 @@ export function reframeLayerProgramAtlas(atlas: PartAtlas, frame: GeneralImageRe
       if (!scope) return undefined;
       return (_grid, roi, _size, softEdges) => {
         const refKey = 'part' in ref ? `part:${ref.part}` : `pick:${ref.pick}`;
-        const key = `${softEdges ? 'soft' : 'hard'}:${refKey}`;
-        if (!projectedScopes.has(key)) {
-          const input = scope(inputGrid, { x: 0, y: 0, ...inputSize }, inputSize, softEdges);
-          projectedScopes.set(key, warpGeneralImageFrameMaskOnto(input, frame.transform, inputSize, size, true));
-        }
-        const mask = projectedScopes.get(key)!;
-        const crop = new Uint8Array(roi.width * roi.height);
-        for (let row = 0; row < roi.height; row++) {
-          const offset = (roi.y + row) * size.width + roi.x;
-          crop.set(mask.subarray(offset, offset + roi.width), row * roi.width);
-        }
-        return crop;
+        return warpScope(`${softEdges ? 'soft' : 'hard'}:${refKey}`, scope, roi, softEdges);
       };
+    },
+    getExactMatteWriteScope(where, exclude) {
+      const allowance = exactMatteScope(where, atlas, exclude);
+      const key = `matte:${exclude}:${JSON.stringify(where)}`;
+      return (_grid, roi) => warpScope(key, allowance, roi);
     },
     ...(atlas.getMarkCore ? {
       getMarkCore: (ref: PartRef, _grid: MatteGrid, roi?: PixelRect) => projectMask(ref, 'mark', roi),
@@ -811,6 +815,64 @@ function markWriteFootprint(before: RgbCrop, after: Raster): Uint8Array {
   return changed;
 }
 
+export function localRemovalTarget(program: LayerProgram, layer: Layer, atlas: PartAtlas, goal?: string): MatteExpr | undefined {
+  if (layer.kind !== 'patch') return undefined;
+  const intent = program.intent.find(entry => entry.layerId === layer.id)?.say ?? goal ?? '';
+  const typed = 'op' in layer.source && ['remove-mark', 'remove-corner-mark'].includes(layer.source.op);
+  const grounded = ('inpaint' in layer.source || layer.over && 'fill' in layer.source)
+    && (isRemovalRequest(intent) || collectMatteRefs(layer.where).some(ref => 'part' in ref
+      && program.queries.some(query => query.id === ref.part && query.query.kind === 'mark-stroke')));
+  if (!typed && !grounded) return undefined;
+  const expanded = program.attempts.some(attempt => attempt.layerId === layer.id && attempt.outcome === 'applied'
+    && (attempt.rung === 'host:adjust-matte:ring-expand' || attempt.rung === 'host:adjust-matte:over-ring-expand'));
+  const edge = 'union' in layer.where ? layer.where.union.at(-1) : expanded ? layer.where : undefined;
+  const original = expanded && edge && 'ring' in edge ? edge.ring : layer.where;
+  if (typed || atlas.getMarkCore || layer.over || !('part' in original || 'pick' in original)) return original;
+  return undefined;
+}
+
+type SurfaceRange = Readonly<{ low: readonly number[]; high: readonly number[] }>;
+
+function matchesSurface(data: Uint8Array, offset: number, { low, high }: SurfaceRange): boolean {
+  return data[offset + 3] === 255 && low.every((value, channel) => {
+    const sample = data[offset + channel]!;
+    return sample >= value - 1 && sample <= high[channel]! + 1;
+  });
+}
+
+/** A nearly uniform surround identifies clean surface pixels inside a loose mark hull. */
+function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array): SurfaceRange | null {
+  const boundary = computeRing(alpha, crop.width, crop.height, 1);
+  const low = [255, 255, 255], high = [0, 0, 0];
+  for (let i = 0; i < boundary.length; i++) {
+    if (!boundary[i]) continue;
+    const offset = i * 4;
+    if (crop.data[offset + 3] !== 255) return null;
+    for (let c = 0; c < 3; c++) {
+      const value = crop.data[offset + c]!;
+      low[c] = Math.min(low[c]!, value);
+      high[c] = Math.max(high[c]!, value);
+      if (high[c]! - low[c]! > 2) return null;
+    }
+  }
+  const surface = { low, high };
+  let interior = 0, continuous = 0;
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i]) continue;
+    interior++;
+    if (matchesSurface(crop.data, i * 4, surface)) continuous++;
+  }
+  return continuous * 2 > interior ? surface : null;
+}
+
+function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: Raster, surface: SurfaceRange): Uint8Array {
+  return allowed.map((value, i) => {
+    if (!value) return 0;
+    const pixel = (roi.y + Math.floor(i / roi.width)) * raster.width + roi.x + i % roi.width;
+    return matchesSurface(raster.data, pixel * 4, surface) ? 0 : value;
+  });
+}
+
 /**
  * Executes a `LayerProgram` (`pre` -> optional `reframe` -> `post`) with `(parentDigest, layerHash)` caching,
  * strict device-owned matte clamping, user-mask preservation, detail transfer, and `steerEpoch` fencing.
@@ -820,6 +882,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
+  const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
   let parentDigest = await computeRasterDigest(current);
@@ -862,7 +925,6 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     permission: LayerProgramRunnerDeps['userPermissionMask'],
     frame: GeneralImageRetainedFrame | null = null,
   ): Promise<boolean> => {
-    const sourcePermission = input.writePermissionMask ?? input.userPermissionMask;
     const writePermission = frame
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
     for (const layer of layers) {
@@ -900,15 +962,19 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       const permittedMatte = clampMatteToUserMask(matte, { width: current.width, height: current.height }, permission);
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
-      const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission);
+      const markTarget = measuredCollar ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
+      const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
       const userScoped = scoped && collarUserScope
         ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;
-      const writeLimit = measuredCollar && userScoped
+      const surface = markTarget && userScoped && layer.kind === 'patch' && 'inpaint' in layer.source
+        ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped)) : null;
+      const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
+        : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
-      const effectiveMatte = (generative || measuredCollar || layer.kind === 'adjust') && writeLimit
+      const effectiveMatte = (generative || measuredCollar || markTarget || layer.kind === 'adjust') && writeLimit
         ? { ...permittedMatte, alpha: limitWriteAlpha(permittedMatte.alpha, writeLimit) } : permittedMatte;
       const nativeFrameFor = (output: Size) => frame?.nativeExpansion
         ? { ...frame, transform: retainedExpansionTransform(frame, atlas.nativeSize, output) } : frame;
@@ -920,7 +986,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const nativeMatte = measuredCollar
           ? resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi')
           : { writeScope: matteWriteScope(layer.where, nativeAtlas) };
-        return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission)?.('native-roi', roi, output, softEdges)
+        return layerWriteScope(program, layer, nativeMatte, nativeAtlas, nativePermission, markTarget)?.('native-roi', roi, output, softEdges)
           ?? new Uint8Array(roi.width * roi.height);
       });
       const patchWriteLimit = measuredCollar && nativeWriteLimit
@@ -931,7 +997,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           let allowed = nativeWriteLimit(roi, raster);
           if (nativeUser) allowed = limitWriteAlpha(allowed, projectWriteScope(nativeUser.alpha, nativeUser.size, raster, roi));
           return limitMarkCollar(layer, allowed, roi, raster);
-        } : nativeWriteLimit;
+        } : nativeWriteLimit && surface
+          ? (roi: PixelRect, raster: Raster) => excludeContinuousSurface(nativeWriteLimit(roi, raster), roi, raster, surface)
+          : nativeWriteLimit;
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
       const layerHash = computeLayerHash(layer, matteDigest, target);
@@ -999,7 +1067,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       let retainedAlpha: Uint8Array | undefined;
       let nativeReplay: LayerEdgeReplay | undefined;
       if (effectiveMatte.roi.width === 0 || effectiveMatte.roi.height === 0
-        || ((generative || measuredCollar) && writeLimit && !effectiveMatte.alpha.some(Boolean))) {
+        || ((generative || measuredCollar || markTarget) && writeLimit && !effectiveMatte.alpha.some(Boolean))) {
         // Empty matte (e.g. fully masked out by `protect` or `userPermissionMask`): no-op without throwing on 0x0 crops.
         next = current;
         changedPixels = 0;

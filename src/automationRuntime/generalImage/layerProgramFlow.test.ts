@@ -90,8 +90,8 @@ const baseScene: LayerProgramWireScene = {
 
 describe('runLayerProgramFlow', () => {
   it.each(['fringe', 'target label', 'collateral', 'outside scope', 'explicit protection', 'protected part', 'connected trim'] as const)(
-    'uses the target layer’s actual mark footprint for %s', async kind => {
-      const removesFringe = kind === 'fringe' || kind === 'target label';
+    'preserves the donor boundary during ordinary repairs for %s', async kind => {
+      const preprotected = kind === 'fringe' || kind === 'target label' || kind === 'explicit protection';
       const size = { width: 64, height: 64 };
       const { width, height } = size;
       const clean = makeSolidRaster(width, height, 130, 101, 90);
@@ -131,13 +131,13 @@ describe('runLayerProgramFlow', () => {
       const protectStep = nextRepairWithContext(beforeProtection, { ...doubt, primitive: 'protected-detail' },
         { imageServicesAllowed: false });
       if (protectStep.kind !== 'host-step') throw new Error('Expected a protect-ring step.');
-      const existingProgram = removesFringe || kind === 'explicit protection'
+      const existingProgram = preprotected
         ? applyHostRepairStep(beforeProtection, protectStep, doubt, 'att-1') : program;
       const attempted: string[] = [];
       const reviewedFringe: number[] = [];
       const runPatch: RunSourceFn = (_source, crop) => {
         const data = makeSolidRaster(crop.width, crop.height, 130, 101, 90).data;
-        if (!attempted.includes(MARK_COLLAR_RUNG) && kind !== 'collateral') {
+        if (kind !== 'collateral') {
           data.set([27, 206, 75, 255], ((32 - crop.roi.y) * crop.width + 36 - crop.roi.x) * 4);
         }
         return { ...crop, data };
@@ -157,23 +157,20 @@ describe('runLayerProgramFlow', () => {
         },
         onProgram: program => attempted.push(...program.attempts.map(attempt => attempt.rung)),
       });
-      if (!removesFringe) {
-        if (kind !== 'explicit protection' && kind !== 'connected trim') expect(attempted).toContain('host:adjust-matte:protect-ring');
+      if (kind === 'fringe' || kind === 'target label') {
+        expect(attempted[0]).toBe('host:adjust-matte:protect-ring');
+        expect(attempted).toContain(MARK_COLLAR_RUNG);
+      } else {
         expect(attempted).not.toContain(MARK_COLLAR_RUNG);
-        expect(attempted).not.toContain('host:adjust-matte:ring-expand');
-        if (kind === 'protected part' || kind === 'connected trim') {
-          expect(reviewedFringe.length).toBeGreaterThan(0);
-          expect([...new Set(reviewedFringe)]).toEqual([27]);
-        }
-        return;
       }
-      expect(outcome.status).toBe('completed');
-      if (outcome.status !== 'completed') throw new Error('Expected a repaired draft.');
-      expect(outcome.program.attempts.some(attempt => attempt.rung === MARK_COLLAR_RUNG && attempt.outcome === 'applied')).toBe(true);
-      const expected = paintBox(clean, 38, 32, 39, 33, 27, 206, 75);
-      expect(outcome.execution.raster.data).toEqual(expected.data);
+      if (kind === 'connected trim') expect(attempted[0]).toBe('model:repair-layer');
+      else if (kind === 'explicit protection') expect(attempted[0]).toBe('host:touch-up-over');
+      else expect(attempted).toContain('host:adjust-matte:protect-ring');
+      expect(reviewedFringe.length).toBeGreaterThan(0);
+      expect([...new Set(reviewedFringe)]).toEqual([kind === 'collateral' ? 130 : 27]);
+      if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a retained draft.');
       const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
-      expect(renderLayerProgramPublication(source, steps).after.data).toEqual(expected.data);
+      expect(renderLayerProgramPublication(source, steps).after.data).toEqual(outcome.execution.raster.data);
     },
   );
 
