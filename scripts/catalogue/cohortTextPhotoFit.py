@@ -78,21 +78,17 @@ def raster(planes, placement, shape, offset):
     scale = placement.scale
     y, x = offset
     return np.stack([ndimage.affine_transform(
-        plane, (1 / scale, 1 / scale), ((y - placement.y) / scale, (x - placement.x) / scale),
+        plane, np.eye(2) / scale, ((y - placement.y) / scale, (x - placement.x) / scale),
         output_shape=shape, order=1, prefilter=False,
     ) for plane in planes])
 
 
 def work_chip(image, initial, shape):
     x0, y0, x1, y1 = region(image.shape, initial, shape)
-    unit = max(1., initial.scale)
-    view = image[y0:y1, x0:x1, :3]
-    if unit > 1:
-        view = np.stack([ndimage.affine_transform(
-            channel, (unit, unit), output_shape=(int((y1 - y0 - 1) / unit) + 1,
-                                                int((x1 - x0 - 1) / unit) + 1),
-            order=1, prefilter=False,
-        ) for channel in np.moveaxis(view, -1, 0)], axis=-1)
+    # An interpolated chip adds blur the native inverse then incorrectly removes.
+    # Stride over native samples at larger scales to retain the camera's own spread.
+    unit = max(1, int(initial.scale))
+    view = image[y0:y1:unit, x0:x1:unit, :3]
     return view, Placement((initial.x - x0) / unit, (initial.y - y0) / unit,
                            initial.scale / unit)
 
