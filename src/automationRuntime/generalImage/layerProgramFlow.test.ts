@@ -2512,7 +2512,7 @@ describe('measured late paid removal', () => {
         },
       });
       const wins = mode === 'rescue' || mode === 'redrawn plaque' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || competed;
-      const triesPaid = wins || mode === 'review split' || mode === 'invented detail' || mode === 'redrawn plaque';
+      const triesPaid = wins || mode === 'review split' || mode === 'invented detail';
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
         attempts: outcome.program?.attempts,
