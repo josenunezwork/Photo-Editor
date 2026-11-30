@@ -5,7 +5,7 @@ export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir>
   [--shadow none|contact-soft|contact-firm|drop-soft] [--format png|jpeg] [--walmart-min N] [--mask-dir <dir>]
   [--sam none|sam31] [--sam31-python P --sam31-checkpoint C --sam31-code-root R] [--text-prompt "product"] [--prompt-map stems.json]
   [--subject-policy auto|opaque|thin|transparent|reflective] [--hole-policy background|preserve]
-  [--concurrency 2] [--limit N]`;
+  [--concurrency 2] [--limit N] [--include-webp] [--resume] [--on-error report-and-continue|fail]`;
 
 export class UsageError extends Error {
   constructor(message: string) { super(message); this.name = 'UsageError'; }
@@ -32,9 +32,12 @@ export interface BatchArgs {
   readonly promptMap: string | null;
   readonly concurrency: number;
   readonly limit: number | null;
+  readonly includeWebp?: boolean;
+  readonly resume?: boolean;
+  readonly onError?: 'report-and-continue' | 'fail';
 }
 
-const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit', '--subject-policy', '--hole-policy']);
+const VALUE_FLAGS = new Set(['--in', '--out', '--profile', '--shadow', '--format', '--walmart-min', '--mask-dir', '--sam', '--sam31-python', '--sam31-checkpoint', '--sam31-code-root', '--text-prompt', '--prompt-map', '--concurrency', '--limit', '--subject-policy', '--hole-policy', '--on-error']);
 
 function positiveInteger(flag: string, value: string, maximum: number): number {
   const number = Number(value);
@@ -54,9 +57,20 @@ function samGroup(values: Map<string, string>, prefix: '--sam31', label: string)
 
 export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   const values = new Map<string, string>();
+  let resume = false, includeWebp = false;
   for (let index = 0; index < argv.length; index++) {
     const flag = argv[index]!;
     if (flag === '--') continue;
+    if (flag === '--include-webp') {
+      if (includeWebp) throw new UsageError('--include-webp was given twice.');
+      includeWebp = true;
+      continue;
+    }
+    if (flag === '--resume') {
+      if (resume) throw new UsageError('--resume was given twice.');
+      resume = true;
+      continue;
+    }
     if (REMOVED_SAM2_FLAGS.has(flag)) throw new UsageError('SAM 2.1 was removed; use --sam sam31 with --sam31-python, --sam31-checkpoint and --sam31-code-root.');
     if (!VALUE_FLAGS.has(flag)) throw new UsageError('Unknown argument ' + JSON.stringify(flag) + '.');
     const value = argv[index + 1];
@@ -88,7 +102,12 @@ export function parseBatchArgs(argv: readonly string[]): BatchArgs {
   if (subjectPolicy !== 'auto' && subjectPolicy !== 'opaque' && subjectPolicy !== 'thin' && subjectPolicy !== 'transparent' && subjectPolicy !== 'reflective') throw new UsageError('--subject-policy must be auto, opaque, thin, transparent or reflective.');
   const holePolicy = values.get('--hole-policy') ?? 'background';
   if (holePolicy !== 'background' && holePolicy !== 'preserve') throw new UsageError('--hole-policy must be background or preserve.');
+  const onError = values.get('--on-error') ?? 'report-and-continue';
+  if (onError !== 'report-and-continue' && onError !== 'fail') throw new UsageError('Unknown --on-error policy.');
   return {
+    ...(resume ? { resume } : {}),
+    ...(includeWebp ? { includeWebp } : {}),
+    ...(values.has('--on-error') ? { onError } : {}),
     subjectPolicy, holePolicy,
     inDir, outDir, profiles,
     shadow: values.get('--shadow') ?? 'none',

@@ -1,4 +1,10 @@
-import type { GeneralImageTaskView } from './types';
+import type { GeneralImageImageReceipt, GeneralImageTaskView } from './types';
+
+export function canAutoRetryPaidImageFailure(
+  receipt: Pick<GeneralImageImageReceipt, 'usageStatus' | 'chargedMicros'> | null | undefined,
+): boolean {
+  return receipt?.usageStatus === 'not-billed-provider-docs' && receipt.chargedMicros === 0;
+}
 
 /**
  * Single source-of-truth table declaring every UI entry point that can dispatch paid image work.
