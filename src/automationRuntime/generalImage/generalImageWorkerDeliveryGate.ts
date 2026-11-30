@@ -2,7 +2,8 @@ import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/e
 import { bytesToBase64, decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { parseGeneralImageDeliveryGatePrepareResult, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2, GENERAL_IMAGE_LAYER_PROGRAM_PRODUCT_PROMPT_LIMIT, type GeneralImageDeliveryGateEvaluateVersion, type GeneralImageDeliveryGatePrepareResult } from '@/lib/automation/generalImage/deliveryGateTypes';
-import type { LayerProgram, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
+import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageDeliveryGateResult, GeneralImagePixels, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { generalImageDeliveryGateError } from './generalImageBestEffortDelivery';
 
