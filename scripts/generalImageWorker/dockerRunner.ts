@@ -114,6 +114,7 @@ interface RunningJob {
   readonly name: string; containerId: string | null; cancelled: boolean; created: boolean;
   cleanup: Promise<void> | null; readonly settled: Promise<void>; settle(): void;
   cleanupError: Error | null;
+  cleanupProcesses: number;
 }
 interface CommandResult {
   readonly stdout: string;
@@ -201,6 +202,7 @@ export class GeneralImageDockerRunner {
   async withLayerSourceSession<T>(taskId: string, signal: AbortSignal, work: (run: RunExperiment) => Promise<T>): Promise<T> {
     if (this.legacyImage) return await work(this.experiment.bind(this));
     let job: RunningJob | undefined;
+    let measuredJob: RunningJob | undefined;
     let channel: ReturnType<typeof openFramedChannel> | undefined;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
@@ -230,6 +232,7 @@ export class GeneralImageDockerRunner {
         signal.throwIfAborted();
         const trial = this.addJob(taskId);
         job = trial;
+        measuredJob = trial;
         const image = this.resolvedImage!;
         const pixels = request.assets.reduce((sum, asset) => sum + asset.width * asset.height, 0);
         const limit = pixels >= 2_097_152 || request.program.includes('inpaint_local_region')
@@ -264,7 +267,13 @@ export class GeneralImageDockerRunner {
           job = undefined;
           return await this.experiment(request, signal);
         }
-        if (greeting !== 'gimpshop-binary-v1') throw new GeneralImageRuntimeUnavailableError();
+        if (greeting !== 'gimpshop-binary-v1') {
+          if (timedOut) {
+            cause = 'deadline';
+            return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'deadline', exceptionClass: null, programLine: null } };
+          }
+          throw new GeneralImageRuntimeUnavailableError();
+        }
       }
       arm(GENERAL_IMAGE_LIMITS.experimentTimeoutMs);
       try {
@@ -320,6 +329,7 @@ export class GeneralImageDockerRunner {
       if (signal.aborted) cause = 'cancelled';
       const attached = channel as ReturnType<typeof openFramedChannel> | undefined;
       const finished = job as RunningJob | undefined;
+      const measured = measuredJob as RunningJob | undefined;
       try {
         if (finished) await timeImageWorkerPhase('docker-cleanup', async () => {
           if (attached && !finished.cancelled) {
@@ -333,7 +343,7 @@ export class GeneralImageDockerRunner {
       } finally {
         if (attached && !finished?.cleanupError) await attached.close();
         if (dockerProcesses > 0) recordWorkerSandbox({ cause: finished?.cleanupError ? 'cleanup-uncertain' : cause,
-          exitCode, peakMemoryBytes, stderrBytes: attached?.stderrBytes() ?? 0, dockerProcesses: dockerProcesses + 2 });
+          exitCode, peakMemoryBytes, stderrBytes: attached?.stderrBytes() ?? 0, dockerProcesses: dockerProcesses + (measured?.cleanupProcesses ?? 0) });
         if (finished) finishJob(finished);
       }
     }
@@ -343,7 +353,7 @@ export class GeneralImageDockerRunner {
     let settle!: () => void;
     const settled = new Promise<void>(resolve => { settle = resolve; });
     const job: RunningJob = { taskId, name: `gimpshop-general-image-${randomBytes(16).toString('hex')}`,
-      containerId: null, cancelled: false, created: false, cleanup: null, cleanupError: null, settled, settle };
+      containerId: null, cancelled: false, created: false, cleanup: null, cleanupError: null, cleanupProcesses: 0, settled, settle };
     this.jobs.set(job.name, job);
     return job;
   }
@@ -446,8 +456,8 @@ export class GeneralImageDockerRunner {
       clearTimeout(deadline); signal.removeEventListener('abort', revoke);
       try { await timeImageWorkerPhase('docker-cleanup', () => this.cleanup(job)); }
       finally {
-        if (job.created) dockerProcesses += 2;
-        recordWorkerSandbox({ cause: job.cleanupError ? 'cleanup-uncertain' : cause, exitCode, peakMemoryBytes, stderrBytes, dockerProcesses });
+        recordWorkerSandbox({ cause: job.cleanupError ? 'cleanup-uncertain' : cause, exitCode, peakMemoryBytes, stderrBytes,
+          dockerProcesses: dockerProcesses + job.cleanupProcesses });
         if (!job.cleanupError && !this.quarantined) this.jobs.delete(job.name);
         job.settle();
       }
@@ -472,17 +482,19 @@ export class GeneralImageDockerRunner {
     if (job.cleanup) return job.cleanup;
     if (!job.created) return Promise.resolve();
     const identity = job.containerId && /^[a-f0-9]{64}$/.test(job.containerId) ? job.containerId : job.name;
-    job.cleanup = this.remove(identity).catch((error: unknown) => {
+    job.cleanup = this.remove(identity, job).catch((error: unknown) => {
       this.quarantined = true;
       job.cleanupError = new WorkerComputeCleanupUncertainError(error instanceof Error ? error.message : 'Container cleanup failed.');
       throw job.cleanupError;
     });
     return job.cleanup;
   }
-  private async remove(identity: string): Promise<void> {
+  private async remove(identity: string, job?: RunningJob): Promise<void> {
+    if (job) job.cleanupProcesses++;
     await this.command(['rm', '--force', identity], { allowFailure: true });
     // A successful list distinguishes absence from an unreachable daemon or an inspect permission failure.
     const filter = /^[a-f0-9]{64}$/.test(identity) ? `id=${identity}` : `name=^/${identity}$`;
+    if (job) job.cleanupProcesses++;
     const remaining = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', filter]);
     if (remaining.stdout.trim()) throw new Error('The container remained after removal.');
   }

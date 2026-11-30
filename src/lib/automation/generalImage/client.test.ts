@@ -20,6 +20,38 @@ const token = 'a'.repeat(64);
 const uri = `http://127.0.0.1:48732#${token}`;
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('paired image worker transport', () => {
+  it.each(['fetch', 'body'] as const)('retries one local fill %s disconnect without retiring the engine', async boundary => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    const status = {
+      version: GENERAL_IMAGE_PROTOCOL, workerId: 'worker', runtime: 'ready', provider: 'gemini',
+      model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: null,
+      localCritic: { version: GENERAL_IMAGE_LOCAL_CRITIC_FEATURE, ready: true },
+      modelCallCapacity: { version: GENERAL_IMAGE_MODEL_CALL_CAPACITY_SCHEMA, ready: true },
+    };
+    const path = 'http://127.0.0.1:48732/v1/layer-source';
+    const header = 'X-Gimpshop-Request-Id';
+    const attempts: Array<string | null> = [];
+    const onFailure = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url !== path) return Response.json(status, { headers: { [header]: 'supported' } });
+      attempts.push(new Headers(init.headers).get(header));
+      if (attempts.length === 1) {
+        const fault = new TypeError('The connection closed.');
+        if (boundary === 'fetch') throw fault;
+        return new Response(new ReadableStream({ start: controller => controller.error(fault) }));
+      }
+      return Response.json({ kind: 'refused', sourceKind: 'lama', reason: 'No visible context.' });
+    }));
+    const client = createGeneralImageWorkerClient(uri, onFailure);
+    const { signal } = new AbortController();
+    await client.status(signal);
+    await expect(client.runLayerSource!({
+      version: GENERAL_IMAGE_PROTOCOL, kind: 'lama', taskId: 'local-fill',
+      crop: { width: 1, height: 1, rgbaBase64: 'AQID/w==' }, alpha8Base64: '/w==',
+    }, signal)).resolves.toEqual({ kind: 'refused', sourceKind: 'lama', reason: 'No visible context.' });
+    expect(attempts).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), attempts[0]]);
+    expect(onFailure).not.toHaveBeenCalled();
+  });
   it('requires an update from the previous V12 peer', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: 'general-image-v12' }))));
