@@ -1,4 +1,4 @@
-/** Run with npm run engine:guards before changing host-shipped worker Python. */
+/** Run with npm run engine:guards -- packing before changing host-shipped worker Python. */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
