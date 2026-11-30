@@ -23,6 +23,7 @@ export async function runCatalogueRemoval(
   let result: Raster | undefined;
   let substitutions = 0;
   let previewOutsideWrites = 0, nativeOutsideWrites = 0;
+  let previewAudits = 0, nativeAudits = 0, nativeReplays = 0;
   const workerCalls: string[] = [];
   const measuredWorker: GeneralImageWorkerPort = {
     ...worker,
@@ -45,20 +46,27 @@ export async function runCatalogueRemoval(
       candidates = competition.candidates.length;
       hardChecks = winner.score.passedHardChecks;
       route = winner.proposal.sourceKind;
-      result = sameGrid(native, working) ? winner.raster : replayRehearsalCandidate(winner, matte, working, native, scope).result;
+      const fullSize = sameGrid(native, working);
+      const replay = (candidate: typeof winner) => {
+        if (fullSize) return candidate.raster;
+        nativeReplays++;
+        return replayRehearsalCandidate(candidate, matte, working, native, scope).result;
+      };
+      result = replay(winner);
       if (atlases) {
         for (const candidate of competition.candidates) {
-          const full = sameGrid(native, working) ? candidate.raster
-            : candidate === winner ? result : replayRehearsalCandidate(candidate, matte, working, native, scope).result;
+          const full = candidate === winner ? result : replay(candidate);
           previewOutsideWrites += outsideWrites(working, candidate.raster, atlases.work);
           nativeOutsideWrites += outsideWrites(native, full, atlases.limit);
+          previewAudits++;
+          nativeAudits++;
         }
         if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
       }
     },
   });
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
-    route, previewOutsideWrites, nativeOutsideWrites, refusal: attempts.routed?.reason };
+    route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites, refusal: attempts.routed?.reason };
   return { result, stats };
 }
 

@@ -63,7 +63,9 @@ async function replayRow(row: typeof manifest[number]) {
     }
     const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support);
     const { stats, result } = attempt;
-    if (!result || stats.substitutions !== 1 || !stats.workerCalls.includes('remove-mark') || stats.candidates < 2) {
+    if (!result || stats.substitutions !== 1 || !stats.workerCalls.includes('remove-mark') || stats.candidates < 2
+        || stats.previewAudits !== stats.candidates || stats.nativeAudits !== stats.candidates
+        || (item.group === 'native' && stats.nativeReplays !== stats.candidates)) {
       throw new Error(`Red-print case did not exercise removal competition: ${JSON.stringify(stats)}`);
     }
     let changed = 0;
