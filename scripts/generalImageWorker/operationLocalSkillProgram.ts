@@ -18,7 +18,10 @@ export interface WorkerLocalSkillOptions {
   readonly repairMode?: GeneralImageRecolorRepairMode;
 }
 
-const program = packedWorkerPythonSource('operationLocalSkillProgram.py');
+const programs = {
+  'recolor-surface': packedWorkerPythonSource('operationLocalSkillProgram.py'),
+  'ground-composite': packedWorkerPythonSource('groundLocalSkillProgram.py'),
+};
 
 /** The task grant binds the masks and variant to the admitted plan before this function is called. */
 export function prepareGeneralImageWorkerSkillVariant(
@@ -64,5 +67,5 @@ export function prepareGeneralImageWorkerSkillVariant(
       ...(options.scope ? { scope: options.scope, edgeMarginPx } : {}),
       ...(options.repairMode ? { repairMode: options.repairMode } : {}) }
     : { kind: skill.kind, ...variant };
-  return { version, taskId, intentEpoch, program: `${program}\n_LOCAL_SKILL = ${JSON.stringify(config)}`, assets };
+  return { version, taskId, intentEpoch, program: `${programs[skill.kind]}\n_LOCAL_SKILL = ${JSON.stringify(config)}`, assets };
 }

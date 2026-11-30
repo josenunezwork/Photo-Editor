@@ -55,7 +55,7 @@ const HELPER_SOURCES = {
   [GENERAL_IMAGE_MERGE_CANDIDATE_REGIONS_HELPER_NAME]: 'mergeCandidateRegions.py',
 } as const satisfies Record<GeneralImagePythonHelperName, string>;
 
-const ENTRYPOINT_SOURCES = ['donorInpaint.py', 'measuredMarkRemoval.py', 'operationLocalSkillProgram.py'] as const;
+const ENTRYPOINT_SOURCES = ['donorInpaint.py', 'measuredMarkRemoval.py', 'operationLocalSkillProgram.py', 'groundLocalSkillProgram.py'] as const;
 type ShippedPythonFile = typeof HELPER_SOURCES[GeneralImagePythonHelperName] | typeof ENTRYPOINT_SOURCES[number];
 const hostSources = new Map([...new Set([...Object.values(HELPER_SOURCES), ...ENTRYPOINT_SOURCES])].map(file =>
   [file, readFileSync(resolve(import.meta.dirname, file))] as const));
