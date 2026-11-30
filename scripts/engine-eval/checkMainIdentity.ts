@@ -6,6 +6,7 @@
  * --prepared and --prepared-v2 reuse separately prepared banks. Both arms use the same input bytes.
  * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
  * --competition compares every candidate with serial main and records worker overlap by case.
+ * --catalogue-only and --skip-catalogue let the independent catalogue comparison run separately.
  */
 import { execFile, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
@@ -85,21 +86,26 @@ async function main() {
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     out: { type: 'string' }, prepared: { type: 'string' }, 'prepared-v2': { type: 'string' },
     competition: { type: 'boolean' },
+    'catalogue-only': { type: 'boolean' }, 'skip-catalogue': { type: 'boolean' },
     'v1-only': { type: 'boolean' }, 'v2-only': { type: 'boolean' }, 'sam-fixtures-v2': { type: 'string' },
   } });
   if (!values['photo-root'] || !values['docker-image'] || !values.out) {
     throw new Error('Supply --photo-root, --docker-image and --out. See the usage note in checkMainIdentity.ts.');
   }
   const v1Only = values['v1-only'] === true, v2Only = values['v2-only'] === true;
+  const catalogueOnly = values['catalogue-only'] === true, skipCatalogue = values['skip-catalogue'] === true;
   if ((v1Only && (v2Only || values['prepared-v2'] || values['sam-fixtures-v2']))
     || (v2Only && values.prepared)) throw new Error('The prepared paths and selected case banks must agree.');
+  if (catalogueOnly && (skipCatalogue || v1Only || v2Only || values.prepared || values['prepared-v2'] || values.competition)) {
+    throw new Error('Catalogue-only replay does not use the removal case banks.');
+  }
   const allowed = new Set(values['allow-changed'] ? values['allow-changed'].split(',') : []);
   const repo = resolve(here, '../..');
   const photos = await developmentPath(values['photo-root']);
   const output = await developmentPath(values.out, true);
   const preparedV1 = values.prepared && await developmentPath(values.prepared);
   const preparedV2 = values['prepared-v2'] && await developmentPath(values['prepared-v2']);
-  const samV2 = v1Only ? ''
+  const samV2 = v1Only || catalogueOnly ? ''
     : await developmentPath(values['sam-fixtures-v2'] ?? join(here, 'physics-v2-sam-fixtures'));
   const { stdout: imageId } = await exec('docker', ['--context', values['docker-context']!,
     'image', 'inspect', '--format', '{{.Id}}', values['docker-image']]);
@@ -112,12 +118,12 @@ async function main() {
   await mkdir(join(repo, '.tmp'), { recursive: true });
   const scratch = await mkdtemp(join(repo, '.tmp', 'main-identity-'));
   try {
-    const prepared = v2Only ? '' : preparedV1 ?? join(scratch, 'rehearsal-inputs');
+    const prepared = v2Only || catalogueOnly ? '' : preparedV1 ?? join(scratch, 'rehearsal-inputs');
     if (prepared && !preparedV1) {
       await mkdir(prepared);
       await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--out', prepared, '--photo-root', photos], repo);
     }
-    const physics = v1Only ? '' : preparedV2 ?? join(scratch, 'physics-inputs');
+    const physics = v1Only || catalogueOnly ? '' : preparedV2 ?? join(scratch, 'physics-inputs');
     if (physics && !preparedV2) {
       await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--physics-v2',
         '--out', physics, '--photo-root', photos], repo);
@@ -134,7 +140,8 @@ async function main() {
       console.log(`Replaying ${name} ${sha}`);
       await run(join(root, 'node_modules/.bin/vite-node'), ['--script', 'scripts/engine-eval/mainIdentityArm.ts',
         prepared, registered, photos, join(here, 'rehearsal-sam-fixtures'), image, values['docker-context']!, receipt, physics, samV2,
-        ...(values.competition ? [name === 'candidate' ? '3' : '1'] : [])], root);
+        values.competition ? (name === 'candidate' ? '3' : '1') : '',
+        catalogueOnly ? 'only' : skipCatalogue ? 'skip' : ''], root);
       return JSON.parse(await readFile(receipt, 'utf8')) as IdentityArm;
     };
     // Competition already uses three sandboxes. Running both arms together can exhaust
@@ -163,9 +170,10 @@ async function main() {
     }
     await mkdir(dirname(output), { recursive: true });
     const physicsBank = physics ? JSON.parse(await readFile(await developmentPath(join(physics, 'bank.json')), 'utf8')) : undefined;
-    const banks = [...(prepared ? ['retained', 'v1', 'catalogue'] : []), ...(physics ? ['physics-v2'] : [])];
+    const hasCatalogue = catalogueOnly || (prepared !== '' && !skipCatalogue);
+    const banks = [...(prepared ? ['retained', 'v1'] : []), ...(hasCatalogue ? ['catalogue'] : []), ...(physics ? ['physics-v2'] : [])];
     await writeFile(output, JSON.stringify({ base, candidate, image, banks, physicsBank, allowChanged: [...allowed], ...result, before, after }, null, 2) + '\n', { flag: 'wx' });
-    const catalogue = prepared ? ', 30 saved-look digests, 30 role-program digests' : '';
+    const catalogue = hasCatalogue ? ', 30 saved-look digests, 30 role-program digests' : '';
     console.log(`${Object.keys(before.removals).length} removal cases${catalogue}. ${result.unexpected.length} unexpected differences.`);
     for (const change of result.unexpected) console.error(change);
     if (result.unexpected.length) process.exitCode = 1;

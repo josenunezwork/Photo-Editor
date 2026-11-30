@@ -19,8 +19,8 @@ export interface IdentityArm {
   readonly competition?: Readonly<Record<string, CompetitionIdentityTrace>>;
 }
 
-const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, concurrencyArg] = process.argv.slice(2) as
-  [string, string, string, string, string, string, string, string?, string?, string?];
+const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, concurrencyArg, catalogueArg] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string, string?, string?, string?, string?];
 const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
 // These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
 // seed classical grounding here because the live planner and its SAM calls cannot run in this check.
@@ -110,6 +110,7 @@ async function replayHistoricalBanks() {
         seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
       };
       const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath, ...captureCompetition(id) };
+      if (concurrencyArg) console.log(`Rendering retained input ${id}`);
       await rehearseCase(item, prepared, retained.worker, { kind: 'classical' }, capture);
       if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
       retained.assertHealthy();
@@ -178,5 +179,5 @@ async function replayCatalogue() {
   return catalogue;
 }
 
-const catalogue = prepared ? await replayCatalogue() : {};
+const catalogue = (catalogueArg === 'only' || (prepared && catalogueArg !== 'skip')) ? await replayCatalogue() : {};
 await writeFile(output, JSON.stringify({ removals, catalogue, ...(concurrencyArg ? { competition } : {}) } satisfies IdentityArm, null, 2) + '\n');

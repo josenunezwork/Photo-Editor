@@ -445,8 +445,8 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     layerSources: ['remove-mark', 'donor', 'lama'],
     sceneModel: scene,
     taskId: item.id,
-    // The shared local sandbox can take longer on large, fragmented mattes under load.
-    signal: AbortSignal.timeout(300_000),
+    // Parity runs drain shared local sandboxes even when a fragmented matte takes longer under load.
+    signal: AbortSignal.timeout(trace ? 900_000 : 300_000),
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const workingLimit = scope?.('working', matte.roi, working);
