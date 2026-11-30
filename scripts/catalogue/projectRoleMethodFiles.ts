@@ -8,7 +8,7 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
-import { openLocalPersonModel } from '../marketplaceBatch/localObjectModel';
+import { openLocalPersonModel } from './localPersonEvidence';
 import { readRegularMethodFile } from './methodFileIO';
 import { assertMethodDestination, writeVerified } from './methodRun';
 

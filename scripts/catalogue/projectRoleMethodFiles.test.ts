@@ -8,7 +8,7 @@ import { readMethodReviewQueue } from '@/lib/automation/generalImage/methodEscal
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import { roleMethodDevelopmentPath, runProjectRoleMethodFiles } from './projectRoleMethodFiles';
 
-vi.mock('../marketplaceBatch/localObjectModel', () => ({
+vi.mock('./localPersonEvidence', () => ({
   openLocalPersonModel: () => ({ segmentPeople: async () => null, close: async () => undefined }),
 }));
 

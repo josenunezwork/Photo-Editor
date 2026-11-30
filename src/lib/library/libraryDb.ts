@@ -936,13 +936,26 @@ export async function runCreativeExampleTransactionV1<T>(
   );
 }
 
-/** Method rows use a project-bound primary key so deletion does not trust mutable row fields. */
-export function imageMethodProjectId(key: IDBValidKey): string | null {
+type ImageMethodRowFamily = 'recipe' | 'role';
+
+function imageMethodKeyOwner(key: IDBValidKey): { projectId: string; family: ImageMethodRowFamily } | null {
   if (typeof key !== 'string') return null;
   try {
     const parts: unknown = JSON.parse(key);
-    return Array.isArray(parts) && ((parts.length === 4 && (parts[0] === 'image-method' || parts[0] === 'image-role-method' || parts[0] === 'image-role-queue')) || (parts.length === 2 && parts[0] === 'image-method-fence')) && typeof parts[1] === 'string' ? parts[1] : null;
+    if (!Array.isArray(parts) || typeof parts[1] !== 'string') return null;
+    if ((parts.length === 4 && parts[0] === 'image-method') || (parts.length === 2 && parts[0] === 'image-method-fence')) {
+      return { projectId: parts[1], family: 'recipe' };
+    }
+    if (parts.length === 4 && (parts[0] === 'image-role-method' || parts[0] === 'image-role-queue')) {
+      return { projectId: parts[1], family: 'role' };
+    }
+    return null;
   } catch { return null; }
+}
+
+/** Method rows use a project-bound primary key so deletion does not trust mutable row fields. */
+export function imageMethodProjectId(key: IDBValidKey): string | null {
+  return imageMethodKeyOwner(key)?.projectId ?? null;
 }
 
 const METHOD_SETTLEMENT_KEY = 'project-method-journal-v1';
@@ -1008,7 +1021,9 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
 }
 
 /** Project identity, forget fence and method writes share a transaction with project deletion. */
-export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode, work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore, project: Readonly<LibraryProject> | null) => T): Promise<T> {
+export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode,
+  work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore, project: Readonly<LibraryProject> | null) => T,
+  family: ImageMethodRowFamily = 'recipe'): Promise<T> {
   requireIdb('access project image methods');
   return libraryDb.transact([PROJECTS_STORE, PROJECT_FILE_HANDLES_STORE, IMAGE_METHODS_STORE], mode, async tx => {
     const store = tx.objectStore(IMAGE_METHODS_STORE);
@@ -1021,8 +1036,10 @@ export async function runImageMethodTransaction<T>(projectId: string, mode: IDBT
     // Ownership comes from the key parser so even a malformed method belonging to this project is checked.
     const [durableProject, rows] = await Promise.all([
       isStoredLibraryProject(project) ? restoreProjectFileHandles(tx, withoutProjectStorageRevision(project)) : null,
-      Promise.all(keys.filter(key => imageMethodProjectId(key) === projectId)
-        .map(key => idbRequestResult<unknown>(store.get(key), 'Failed to read a project image method.'))),
+      Promise.all(keys.filter(key => {
+        const owner = imageMethodKeyOwner(key);
+        return owner?.projectId === projectId && owner.family === family;
+      }).map(key => idbRequestResult<unknown>(store.get(key), 'Failed to read a project image method.'))),
     ]);
     const incarnation = durableProject && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;
     return work(incarnation, rows.filter(isRecord), store, durableProject);

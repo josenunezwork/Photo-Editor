@@ -21,7 +21,7 @@ export async function listProjectRoleMethods(scope: Scope): Promise<Readonly<{
   const expectedIncarnation = await readProjectIncarnationV1(scope.id, scope.createdAt);
   if (!expectedIncarnation) return null;
   const snapshot = await runImageMethodTransaction(scope.id, 'readonly', (incarnation, rows, _store, project) =>
-    incarnation === expectedIncarnation && project?.createdAt === scope.createdAt ? { incarnation, rows } : null);
+    incarnation === expectedIncarnation && project?.createdAt === scope.createdAt ? { incarnation, rows } : null, 'role');
   if (!snapshot) return null;
   const methods = new Map<string, ProjectRoleMethod>();
   for (const row of scopedRows(snapshot.rows, methodPrefix(scope.id))) {
@@ -56,7 +56,7 @@ export async function saveProjectRoleMethod(scope: Scope, expectedIncarnation: s
     if (versions.length !== method.version - 1 || (method.version > 1 && !parent)) return false;
     store.add({ id, incarnation, method });
     return true;
-  });
+  }, 'role');
 }
 
 export async function saveProjectRoleQueue(scope: Scope, expectedIncarnation: string, method: ProjectRoleMethod,
@@ -69,5 +69,5 @@ export async function saveProjectRoleQueue(scope: Scope, expectedIncarnation: st
       || queue.requests.some(request => project.documents.filter(doc => doc.id === request.photo).length !== 1)) return false;
     store.put({ id: queueKey(scope.id, method), incarnation, queue });
     return true;
-  });
+  }, 'role');
 }
