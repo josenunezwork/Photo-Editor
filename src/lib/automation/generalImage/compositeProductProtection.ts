@@ -119,8 +119,8 @@ export function bindCompositeProductPreview(pixels: GeneralImagePixels, interior
   previewInteriors.set(pixels, interior);
 }
 
-export function hasCompositeProductPreview(pixels: GeneralImagePixels): boolean {
-  return previewInteriors.has(pixels);
+export function hasCompositeProductPreview(pixels: GeneralImagePixels | undefined): boolean {
+  return pixels !== undefined && previewInteriors.has(pixels);
 }
 
 export function compositeProductPreviewCrop(pixels: GeneralImagePixels, size: Size, roi: PixelRect): CompositeProductInterior | undefined {

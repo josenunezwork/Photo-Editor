@@ -392,7 +392,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     finally { if (!disposed && ticket === generation) { pending = false; emit(); } }
   }
   function isNative(step: Step | null | undefined): boolean { return !!(step?.candidate.upscale || step?.candidate.frame || step?.candidate.composition || step?.candidate.nativeAdjustmentStep
-    || (step && hasCompositeProductPreview(step.pixels))); }
+    || hasCompositeProductPreview(step?.pixels)); }
   function fullPixels(step: Step): GeneralImagePixels {
     if (hasCompositeProductPreview(step.pixels)) return step.pixels;
     if (step.full) return step.full;
@@ -407,7 +407,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
   function applyStrength(value: number) {
     const step = chosen();
     if (!step || uncertain || invalidReceipt || kept || pending || publishing || !original || !Number.isFinite(value) || value < 0 || value > 1) return;
-    if (isNative(step)) { notice = COPY.native; emit(); return; }
+    if (step.candidate.composition || step.candidate.nativeAdjustmentStep || hasCompositeProductPreview(step.pixels)) { notice = COPY.native; emit(); return; }
     const pixels = blendGeneralImageResult(generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!), generalImageFollowupPreview(step.candidate.pixels), value);
     if (!pixels) return;
     notice = value === 1 && step.strength === 1 ? COPY.full : null;
@@ -555,7 +555,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     exportMethod: (id, digest) => active.exportMethod?.(id, digest) ?? Promise.resolve(null),
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
-  sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: chosen()?.strength ?? 1, strengthLocked: isNative(chosen()), busy: pending || publishing || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
+  sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: chosen()?.strength ?? 1, strengthLocked: hasCompositeProductPreview(chosen()?.pixels), busy: pending || publishing || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros) }), preview: () => chosen()?.pixels ?? (original ? generalImageFollowupPreview(original.assets.find(asset => asset.role === 'source')!) : null), pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
       if (kept && isNative(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });
