@@ -65,3 +65,52 @@ it('flags sparsely drawn glyphs on a common baseline and tolerates scattered fea
   expect(measureGenerativeHallucination(source, { width, height, data: scattered }, mask))
     .toMatchObject({ isolatedEdgeComponents: 3, hallucinationFlagged: false });
 });
+
+it.each(['lock', 'touching plaque', 'turned seam', 'number', 'inside collar'] as const)('detects %s within a removal mask', attack => {
+  const height = 90;
+  const mask = new Uint8Array(width * height);
+  const clean = new Uint8Array(width * height * 4);
+  paint(clean, rect(0, 0, width, height), 140);
+  paint(clean, rect(0, 44, width, 2), 35);
+  for (let y = 18; y < 72; y++) mask.fill(255, y * width + 25, y * width + 95);
+  const source = clean.slice();
+  paint(source, rect(35, 37, 50, 25), 210);
+  const after = clean.slice();
+  switch (attack) {
+    case 'lock': paint(after, rect(58, 29, 7, 7), 20); break;
+    case 'touching plaque': paint(after, rect(55, 31, 24, 14), 20); break;
+    case 'turned seam':
+      paint(after, rect(60, 44, 35, 2), 140);
+      paint(after, rect(59, 18, 2, 28), 35);
+      break;
+    case 'number':
+      paint(after, rect(51, 48, 2, 10), 20);
+      paint(after, rect(51, 53, 8, 2), 20);
+      paint(after, rect(57, 48, 2, 14), 20);
+      paint(after, rect(63, 48, 8, 2), 20);
+      paint(after, rect(69, 48, 2, 14), 20);
+      break;
+    case 'inside collar':
+      paint(after, rect(25, 18, 70, 2), 20);
+      paint(after, rect(25, 70, 70, 2), 20);
+      paint(after, rect(25, 20, 2, 50), 20);
+      paint(after, rect(93, 20, 2, 50), 20);
+      break;
+  }
+  const measure = (data: Uint8Array) => measureGenerativeHallucination({ width, height, data: source }, { width, height, data }, mask);
+  expect(measure(clean).hallucinationFlagged).toBe(false);
+  expect(measure(after).hallucinationFlagged).toBe(true);
+});
+
+it('checks the visible detail of a label under a translucent mark', () => {
+  const box = rect(38, 29, 39, 19);
+  const core = new Uint8Array(width * height);
+  const marked = clean.slice();
+  paint(marked, rect(42, 30, 29, 12), 201);
+  paint(marked, rect(45, 32, 20, 8), 157);
+  for (let y = 30; y < 42; y++) core.fill(255, y * width + 42, y * width + 71);
+  const erased = marked.slice();
+  paint(erased, box, 133);
+  expect(measureGenerativeHallucination({ width, height, data: marked }, { width, height, data: erased }, mask, [box], core))
+    .toMatchObject({ landmarksChecked: 1, landmarksCorrupted: 1 });
+});

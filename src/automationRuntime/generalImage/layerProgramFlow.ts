@@ -1078,11 +1078,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       const box = normalizedBoxToPixelBox(part.box, sourceSize);
       const x = box.x - roi.x, y = box.y - roi.y;
       if (x < 1 || y < 1 || x + box.width >= roi.width || y + box.height >= roi.height) continue;
-      let occluded = false;
-      for (let row = y; row < y + box.height && !occluded; row++) {
-        for (let col = x; col < x + box.width && !occluded; col++) occluded = Boolean(core[row * roi.width + col]);
-      }
-      if (!occluded) landmarks.push({ x, y, width: box.width, height: box.height });
+      landmarks.push({ x, y, width: box.width, height: box.height });
     }
     return { layer, section, roi, before, incumbent, core, landmarks, matte: { ...matte, alpha: region.alpha } };
   };

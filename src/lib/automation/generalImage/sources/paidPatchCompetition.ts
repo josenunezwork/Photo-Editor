@@ -85,7 +85,7 @@ export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<
   if (signal.aborted || textureOrColorRegressed || paidScore.compositeScore + 0.08 < localScore.compositeScore || !paidScore.passedHardChecks || (paidContour !== null && paidContour > MARK_CONTOUR_LIMIT)
     || measureMarkRemovalRegression(before, incumbent, paid, matte.roi, core)?.regressed
     || rastersIdenticalInRoi(incumbent, paid, matte.roi)) return { winner: 'local', rankCalls: 0 };
-  const report = measureGenerativeHallucination(before, paid, matte.alpha, landmarks);
+  const report = measureGenerativeHallucination(before, paid, matte.alpha, landmarks, core);
   if (report.hallucinationFlagged || report.landmarksCorrupted) return { winner: 'local', rankCalls: 0 };
 
   const candidates = [{ raster: incumbent, score: localScore }, { raster: paid, score: paidScore }];

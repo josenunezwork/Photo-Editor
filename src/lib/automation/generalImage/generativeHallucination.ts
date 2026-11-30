@@ -4,7 +4,6 @@ import type { PixelRect, Raster } from './layerProgramTypes';
 const RING_RADIUS = 6;
 const MIN_EDGE_STRENGTH = 24;
 const MIN_ISLAND_PIXELS = 10;
-const MIN_INTERIOR_DISTANCE = 3;
 
 export interface GenerativeHallucinationReport {
   readonly interiorPixels: number;
@@ -33,11 +32,19 @@ function gradientY(luma: Float32Array, i: number, width: number): number {
   return (luma[b - 1]! - luma[a - 1]! + 2 * (luma[b]! - luma[a]!) + luma[b + 1]! - luma[a + 1]!) / 4;
 }
 
-function landmarkCorrelation(before: Float32Array, after: Float32Array, width: number, height: number, box: PixelRect): number | null {
+function landmarkCorrelation(before: Float32Array, after: Float32Array, width: number, height: number, box: PixelRect, markCore?: Uint8Array): number | null {
   let dot = 0, originalEnergy = 0, newEnergy = 0, samples = 0;
   for (let y = Math.max(1, box.y); y < Math.min(height - 1, box.y + box.height); y++) {
     for (let x = Math.max(1, box.x); x < Math.min(width - 1, box.x + box.width); x++) {
       const at = y * width + x;
+      if (markCore) {
+        const coverage = Boolean(markCore[at]);
+        let crossesMarkEdge = false;
+        for (let row = -1; row <= 1; row++) for (let col = -1; col <= 1; col++) {
+          if (Boolean(markCore[at + row * width + col]) !== coverage) crossesMarkEdge = true;
+        }
+        if (crossesMarkEdge) continue;
+      }
       const ax = gradientX(before, at, width), ay = gradientY(before, at, width);
       const bx = gradientX(after, at, width), by = gradientY(after, at, width);
       dot += ax * bx + ay * by;
@@ -58,7 +65,7 @@ function hasAlignedStrokeBurst(components: readonly PixelRect[]): boolean {
   const chain = new Uint8Array(glyphs.length).fill(1);
   for (let right = 1; right < glyphs.length; right++) {
     const b = glyphs[right]!;
-    for (let left = right - 1; left >= 0 && chain[right]! < 3; left--) {
+    for (let left = right - 1; left >= 0 && chain[right]! < 2; left--) {
       const a = glyphs[left]!;
       if (b.x - a.x > searchWidth) break;
       const taller = Math.max(a.height, b.height);
@@ -68,24 +75,23 @@ function hasAlignedStrokeBurst(components: readonly PixelRect[]): boolean {
         || Math.abs(a.y + a.height - b.y - b.height) > taller * 0.25) continue;
       chain[right] = Math.max(chain[right]!, chain[left]! + 1);
     }
-    if (chain[right]! >= 3) return true;
+    if (chain[right]! >= 2) return true;
   }
   return false;
 }
 
 /** Looks for new strong edge components with no continuation through the unmasked surround. */
 export function measureGenerativeHallucination(
-  before: Raster, after: Raster, mask: Uint8Array, landmarks: readonly PixelRect[] = [],
+  before: Raster, after: Raster, mask: Uint8Array, landmarks: readonly PixelRect[] = [], markCore?: Uint8Array,
 ): GenerativeHallucinationReport {
   const { width, height } = before;
   const count = width * height;
   if (width !== after.width || height !== after.height || mask.length !== count && mask.length !== count * 4
+    || markCore !== undefined && markCore.length !== count
     || before.data.length !== count * 4 || after.data.length !== count * 4) {
     throw new RangeError('Hallucination check inputs must share the same image grid.');
   }
   const inside = mask.length === count ? mask : Uint8Array.from({ length: count }, (_, i) => mask[i * 4 + 3]!);
-  const outside = Uint8Array.from(inside, alpha => alpha ? 0 : 1);
-  const nearOutside = dilateSquare(outside, width, height, MIN_INTERIOR_DISTANCE - 1);
   const nearInside = dilateSquare(inside, width, height, RING_RADIUS);
   const a = luminance(before), b = luminance(after);
   const ring = new Uint32Array(362);
@@ -101,7 +107,7 @@ export function measureGenerativeHallucination(
       const bin = Math.floor(Math.hypot(sx, sy));
       ring[bin] = ring[bin]! + 1;
       ringPixels++;
-    } else if (!nearOutside[at]) interiorPixels++;
+    } else interiorPixels++;
   }
 
   let ringP90 = 0, below = 0;
@@ -110,50 +116,72 @@ export function measureGenerativeHallucination(
   let ringEdges = 0;
   for (let bin = Math.ceil(threshold); bin < ring.length; bin++) ringEdges += ring[bin]!;
   const edges = Uint8Array.from(strength, value => value >= threshold ? 1 : 0);
+  const supported = new Uint8Array(count);
+  const directionMatches = (i: number, sx: number, sy: number, originalStrength: number) =>
+    sx * gradientX(b, i, width) + sy * gradientY(b, i, width) >= 0.8 * originalStrength * strength[i]!;
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = y * width + x;
+    if (!edges[i]) continue;
+    const sx = gradientX(a, i, width), sy = gradientY(a, i, width);
+    const originalStrength = Math.hypot(sx, sy);
+    if (originalStrength < threshold * 0.6 || !directionMatches(i, sx, sy, originalStrength)) continue;
+    supported[i] = 1;
+    if (inside[i]) continue;
+    // A clean exterior edge can explain a straight continuation through obscuring ink. Its support does not follow branches.
+    const tangent = Math.max(Math.abs(sx), Math.abs(sy));
+    for (const direction of [-1, 1]) {
+      const dx = -direction * sy / tangent, dy = direction * sx / tangent;
+      const entry = Math.round(y + dy) * width + Math.round(x + dx);
+      if (!inside[entry]) continue;
+      for (let step = 1; step < Math.max(width, height); step++) {
+        const px = Math.round(x + dx * step), py = Math.round(y + dy * step);
+        if (px < 1 || px >= width - 1 || py < 1 || py >= height - 1) break;
+        const at = py * width + px;
+        if (!inside[at]) break;
+        if (edges[at] && directionMatches(at, sx, sy, originalStrength)) supported[at] = 1;
+      }
+    }
+  }
 
   let isolatedEdgeComponents = 0, isolatedEdgePixels = 0;
+  let unsupportedStructure = false;
   const pending: number[] = [];
   const compactStrokes: PixelRect[] = [];
   for (let start = 0; start < count; start++) {
-    if (!edges[start] || !inside[start] || nearOutside[start]) continue;
+    if (!edges[start] || !inside[start] || supported[start]) continue;
     pending.length = 0;
     pending.push(start);
     edges[start] = 0;
-    let supported = false, newInterior = 0;
+    let touchesSupported = false;
     let x0 = width, y0 = height, x1 = 0, y1 = 0;
     for (let head = 0; head < pending.length; head++) {
       const at = pending[head]!;
       const x = at % width, y = Math.floor(at / width);
-      const sx = gradientX(a, at, width), sy = gradientY(a, at, width);
-      const dx = gradientX(b, at, width), dy = gradientY(b, at, width);
-      const originalStrength = Math.hypot(sx, sy);
-      const followsSource = originalStrength >= threshold * 0.6
-        && sx * dx + sy * dy >= 0.8 * originalStrength * strength[at]!;
-      if (!inside[at] && followsSource) supported = true;
-      else if (inside[at] && !nearOutside[at] && !followsSource) {
-        newInterior++;
-        x0 = Math.min(x0, x); y0 = Math.min(y0, y);
-        x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-      }
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x); y1 = Math.max(y1, y);
       for (let ny = y - 1; ny <= y + 1; ny++) for (let nx = x - 1; nx <= x + 1; nx++) {
         const next = ny * width + nx;
-        if (edges[next]) {
+        if (supported[next]) touchesSupported = true;
+        else if (inside[next] && edges[next]) {
           edges[next] = 0;
           pending.push(next);
         }
       }
     }
-    if (!supported && newInterior >= MIN_ISLAND_PIXELS) {
-      isolatedEdgeComponents++;
-      isolatedEdgePixels += newInterior;
-      const w = x1 - x0 + 1, h = y1 - y0 + 1;
-      if (w >= 2 && h >= 4 && w <= h * 1.5 && h <= w * 4) compactStrokes.push({ x: x0, y: y0, width: w, height: h });
+    if (pending.length < MIN_ISLAND_PIXELS) continue;
+    isolatedEdgeComponents++;
+    isolatedEdgePixels += pending.length;
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (touchesSupported && pending.length >= 2 * MIN_ISLAND_PIXELS
+      || Math.min(w, h) >= 6 && Math.max(w, h) <= Math.min(w, h) * 2 && pending.length >= 2 * MIN_ISLAND_PIXELS) {
+      unsupportedStructure = true;
     }
+    if (w >= 2 && h >= 4 && w <= h * 1.5 && h <= w * 4) compactStrokes.push({ x: x0, y: y0, width: w, height: h });
   }
 
   let landmarksChecked = 0, landmarksCorrupted = 0;
   for (const landmark of landmarks) {
-    const correlation = landmarkCorrelation(a, b, width, height, landmark);
+    const correlation = landmarkCorrelation(a, b, width, height, landmark, markCore);
     if (correlation === null) continue;
     landmarksChecked++;
     if (correlation < 0.65) landmarksCorrupted++;
@@ -163,7 +191,7 @@ export function measureGenerativeHallucination(
   return {
     interiorPixels, isolatedEdgePixels, isolatedEdgeComponents,
     // Scattered print texture can supply several islands on a large photo. A text burst is aligned.
-    hallucinationFlagged: density > Math.max(0.015, 1.8 * ringDensity) || hasAlignedStrokeBurst(compactStrokes),
+    hallucinationFlagged: unsupportedStructure || density > Math.max(0.015, 1.8 * ringDensity) || hasAlignedStrokeBurst(compactStrokes),
     landmarksChecked, landmarksCorrupted,
   };
 }
