@@ -36,6 +36,7 @@ import {
   qualifiedGeneralImagePythonTools,
 } from './pythonToolContext';
 import { forge, resolveSafeDevPhotoPath } from '../engine-eval/forge';
+import { executeWorkerLayerSource } from './layerSourceExecutor';
 import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type GeneralImageWorkerBackend } from './service';
 
 const execFileAsync = promisify(execFile);
@@ -750,6 +751,32 @@ describe('worker /v1/layer-source real loopback execution & refusal routing', ()
       || repairSeenRefusedRungs.includes('source:inpaint:lama'),
     ).toBe(true);
     controller.dispose();
+  });
+
+  it('returns the measured absence of a mark as a refusal without a source draft', async () => {
+    const width = 128, height = 128;
+    const rgba = new Uint8Array(width * height * 4).fill(255);
+    const mask = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const shade = 110 + Math.floor(y / 12);
+        rgba.set([shade, shade, shade, 255], i * 4);
+        if (x >= 40 && x < 88 && y >= 40 && y < 88) mask[i] = 255;
+      }
+    }
+    const result = await executeWorkerLayerSource({
+      version: GENERAL_IMAGE_PROTOCOL,
+      taskId: 'unmarked-surface',
+      kind: 'remove-mark',
+      crop: encodeGeneralImagePixels(width, height, rgba)!,
+      alpha8Base64: Buffer.from(mask).toString('base64'),
+      inpaintQualified: true,
+      ventGuard: false,
+    }, createRealPythonRunner(), AbortSignal.timeout(10_000));
+    expect(result).toEqual({
+      kind: 'refused', sourceKind: 'op:remove-mark', reason: 'No mark found to remove.',
+    });
   });
 
   it('executes real measuredMarkRemoval.py (op:remove-mark) and ground-composite (op:ground-composite) via /v1/layer-source', async () => {
