@@ -18,6 +18,7 @@ import { catalogueFramingRoleProgramFromPrompt } from './roleProgramCatalogue';
 import { parseRoleCatalogueArgs } from './args';
 import { runCatalogue } from './run';
 import { runMethodFiles, runRoleProgramMethodFiles } from './methodRun';
+import baselineDigests from './fixtures/marketplace-baseline-digests.json';
 import { measureCataloguePhoto } from '@/lib/automation/generalImage/catalogueSetSummary';
 
 const DEV_PHOTO_ROOT = '/Users/josenunez/Projects/Photo Editor/tests/fixtures/photos/smb';
@@ -114,6 +115,7 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
         }
         hashes.push(repeatHashes);
       }
+      expect(hashes[0]).toEqual(baselineDigests.savedLook);
       expect(holds).toEqual([]);
       expect(hashes[0]).toHaveLength(10);
       expect(hashes[1]).toEqual(hashes[0]);
@@ -197,6 +199,7 @@ describe('E15 30/30 catalogue parity and seeded outlier escalation (0 tokens/pho
         await rm(work, { recursive: true, force: true });
       }
 
+      expect(repeatDigests[0]).toEqual(baselineDigests.roleProgram);
       expect(totalTrials).toBe(30);
       expect(totalClean).toBe(30);
       // Determinism: all 3 repeats produce byte-identical outputs on every photo.
