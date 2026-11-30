@@ -27,7 +27,7 @@ def n(value, digits=2):
 
 
 def pct(gain, gap):
-    return f"{100 * gain / gap:+.0f}%" if gap > 0 else f"{gain:+.2f} levels"
+    return f"{round(100 * gain / gap):+d}%" if gap > 0 else f"{gain:+.2f} levels"
 
 
 def table(columns, rows):
