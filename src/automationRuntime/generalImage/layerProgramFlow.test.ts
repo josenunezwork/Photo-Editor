@@ -729,7 +729,7 @@ describe('runLayerProgramFlow', () => {
       program: { pre: [expect.objectContaining({ detail: 'preserve-hf' })] } });
   });
 
-  it.each([true, false])('continues past a local repair refusal when generation is available (%s)', async imageServicesAllowed => {
+  it.each([true, false])('keeps a draft after a local refusal without measured escalation evidence (%s)', async imageServicesAllowed => {
     const workingSource = makeSolidRaster(64, 64, 220, 220, 220);
     const mask = makeBoxMask(64, 64, 40, 40, 54, 54);
     const atlas = makeAtlas(64, 64, {}, { 2: mask });
@@ -743,13 +743,9 @@ describe('runLayerProgramFlow', () => {
       box: { left: 6250, top: 6250, right: 8438, bottom: 8438 }, from: 'review',
       gating: false, repairable: true, note: 'The material looks wrong.' };
     const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async context => {
-      const tried = context.repair?.triedRungs ?? [];
-      if (!tried.includes('model:repair-layer')) return { kind: 'layer-program-cannot-meet', layerId: 'patch',
+      expect(context.refusedRungs).toContain('source:generative');
+      return { kind: 'layer-program-cannot-meet', layerId: 'patch',
         reason: 'Local reconstruction is unavailable.', summary: 'Material remains.', deliverBestDraft: false };
-      expect(context.refusedRungs).not.toContain('source:generative');
-      return { kind: 'layer-program-repair', targetLayerId: 'patch', queries: [], reframe: null,
-        replacementLayers: [{ ...patch, source: { generative: { prompt: 'Restore the surface.', refs: [] } } }],
-        summary: 'Restore the surface.' };
     });
     const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>()
       .mockResolvedValueOnce({ state: 'look', doubts: [finding] })
@@ -762,17 +758,15 @@ describe('runLayerProgramFlow', () => {
       imageServicesAllowed, steerEpoch: 0, isSteerEpochCurrent: () => true, repairFindingFeasibility: false,
       signal: new AbortController().signal, groundQuery: okGroundQuery, review, propose, runSource: run,
     });
-    expect(propose).toHaveBeenCalledTimes(imageServicesAllowed ? 2 : 1);
+    expect(propose).toHaveBeenCalledOnce();
     for (const [context] of propose.mock.calls) {
       expect(context.repair?.openFindingId).toBeUndefined();
       expect(context.repair?.failedSources).toBeUndefined();
       expect(context.repair?.openFindings).toBeUndefined();
     }
     expect(review.mock.calls.every(args => !args[5])).toBe(true);
-    expect(run.mock.calls.filter(([source]) => 'generative' in source)).toHaveLength(imageServicesAllowed ? 1 : 0);
-    expect(outcome).toMatchObject(imageServicesAllowed
-      ? { status: 'completed', externalPhase: 'ready' }
-      : { status: 'cannot-meet', deliverBestDraft: true });
+    expect(run.mock.calls.filter(([source]) => 'generative' in source)).toHaveLength(0);
+    expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true });
   });
 
   it.each(['deterministic replacement', 'reviewed patch replacement'])(
@@ -1560,7 +1554,7 @@ describe('runLayerProgramFlow', () => {
     }));
   });
 
-  it.each(['paid', 'provider off', 'paid repair declined'] as const)(
+  it.each(['provider available', 'provider off', 'local repair declined'] as const)(
     'repairs a failed visual finding without making it a delivery gate (%s)', async mode => {
       const source = paintBox(makeSolidRaster(64, 64, 240, 240, 240), 46, 46, 60, 60, 200, 40, 40);
       const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 46, 46, 60, 60) });
@@ -1584,15 +1578,14 @@ describe('runLayerProgramFlow', () => {
       const propose = vi.fn<Parameters<typeof runLayerProgramFlow>[0]['propose']>(async context => {
         expect(context.mode).toBe('repair');
         expect(context.repair?.doubt.gating).toBe(false);
-        const offered = !context.refusedRungs.includes('source:generative');
-        expect(offered).toBe(mode === 'paid' || mode === 'paid repair declined' && !context.repair?.triedRungs.includes('model:generative-source'));
-        if (mode === 'paid repair declined') {
+        expect(context.refusedRungs).toContain('source:generative');
+        if (mode === 'local repair declined') {
           return { kind: 'layer-program-cannot-meet', layerId: 'remove', reason: 'No better fill.', deliverBestDraft: false, summary: 'Texture remains.' };
         }
         return {
           kind: 'layer-program-repair', targetLayerId: 'remove', queries: [], reframe: null, summary: 'Restore the texture.',
           replacementLayers: [{ id: 'remove', kind: 'patch', where, detail: 'none',
-            source: offered ? { generative: { prompt: 'Restore the original texture.', refs: [] } } : { fill: [230, 230, 230] } }],
+            source: { fill: [230, 230, 230] } }],
         };
       });
       const outcome = await runLayerProgramFlow({
@@ -1607,8 +1600,8 @@ describe('runLayerProgramFlow', () => {
       });
       expect(onDraftArrived).toHaveBeenCalled();
       expect(propose.mock.calls.length).toBeGreaterThan(0);
-      expect(sourcePort.mock.calls.filter(([source]) => 'generative' in source)).toHaveLength(mode === 'paid' ? 1 : 0);
-      if (mode === 'paid repair declined') {
+      expect(sourcePort.mock.calls.filter(([source]) => 'generative' in source)).toHaveLength(0);
+      if (mode === 'local repair declined') {
         expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, repairRetained: true, verdict: { state: 'look' } });
         if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(50 * 64 + 50) * 4]).toBe(210);
       } else {
