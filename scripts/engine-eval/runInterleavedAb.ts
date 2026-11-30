@@ -135,6 +135,15 @@ function intervalText(metric: ReturnType<typeof abIntervals>) {
   return `${estimate.difference.toFixed(4)} (${interval}, ${estimate.photos} photos)`;
 }
 
+export function liveComparisonLine(estimate: NonNullable<ReturnType<typeof abIntervals>['estimate']>) {
+  if (!estimate.interval || estimate.detectableDifference === null) return null;
+  const [low, high] = estimate.interval;
+  const mde = estimate.detectableDifference;
+  const power = Math.abs(estimate.difference) < mde ? 'below MDE'
+    : low <= 0 && high >= 0 ? 'inconclusive' : 'resolved';
+  return `Rubric ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}]; MDE ${mde.toFixed(4)}; ${power})`;
+}
+
 async function writeReport(out: string, report: {
   verdict: string; offline: boolean; revisions: Record<string, string>; order: readonly string[]; judge: string | null;
   arms: ReturnType<typeof byArm>; rows: readonly AbPairResult[];
@@ -146,10 +155,15 @@ async function writeReport(out: string, report: {
       pairwise: abIntervals(rows, row => row.pairwise === null ? null : row.pairwise === 'tie' ? 0 : row.pairwise === 'right' ? 1 : -1),
     };
   });
+  const liveLines = report.offline ? [] : comparisons.map(comparison => {
+    const estimate = comparison.rubric.estimate;
+    const line = estimate && liveComparisonLine(estimate);
+    return `- ${comparison.pair}: ${line ?? 'Rubric difference unavailable with an interval and MDE.'}`;
+  });
   const lines = [
     `# ${report.verdict}`, '', '## Pre-mortem', '', ...premortem.map(point => `- ${point}`), '',
     report.offline ? 'Mode: saved DEV receipts. No live judge calls. Arm revisions identify the requested snapshots. Archive revisions are recorded per pair in report.json.' : `Mode: fresh DEV trials. Judge: ${report.judge ?? 'no calls needed'}.`,
-    `Pass order: ${report.order.join(' → ')}`, '',
+    `Pass order: ${report.order.join(' → ')}`, '', ...liveLines, '',
     '## Arms', '', '| Arm | Revision | Delivered | First draft p50 / p90 (ms) | Terminal p50 / p90 (ms) |',
     '|---|---|---:|---:|---:|',
     ...Object.entries(report.arms).map(([name, totals]) => {

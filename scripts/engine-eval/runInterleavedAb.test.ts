@@ -10,7 +10,7 @@ import { overlayGradientStrip, registerOverlayCrop } from './interleavedAbEviden
 import { abTiming, scoreAbPair, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
 import { preparePairwise } from './pairwiseJudge';
-import { assertMatchingTrials, interleaveAbPasses, parseAbOptions } from './runInterleavedAb';
+import { assertMatchingTrials, interleaveAbPasses, liveComparisonLine, parseAbOptions } from './runInterleavedAb';
 import type { EvalTaskDefinition, EvalTaskRunRecord, JudgeResult } from './types';
 
 const scratch: string[] = [];
@@ -56,6 +56,12 @@ test('reverses consecutive passes, handles three arms and rejects unmatched tria
   expect(interleaveAbPasses(['A', 'B', 'C'], 3).map(step => step.id)).toEqual(['A1', 'B1', 'C1', 'C2', 'B2', 'A2', 'A3', 'B3', 'C3']);
   expect(() => assertMatchingTrials(new Map([['request#1', null]]), new Map(), 'B1')).toThrow('Missing request#1');
   expect(abTiming([null, 10, 14, 16, 20])).toEqual({ n: 4, median: 15, p90: 20 });
+});
+
+test('puts the interval and detectable difference on the same live score line', () => {
+  expect(liveComparisonLine({ difference: .02, interval: [-.01, .03], detectableDifference: .05, photos: 8 }))
+    .toBe('Rubric 0.0200 (90% CI [-0.0100, 0.0300]; MDE 0.0500; below MDE)');
+  expect(liveComparisonLine({ difference: .02, interval: null, detectableDifference: null, photos: 1 })).toBeNull();
 });
 
 test('requires a bound archive for every dry pass and rejects spend without live mode', () => {
