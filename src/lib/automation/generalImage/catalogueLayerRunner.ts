@@ -479,6 +479,7 @@ export interface RunRoleProgramPhotoInput {
   readonly subjectMask?: Uint8Array | null;
   readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
   readonly personMask?: Uint8Array | null;
+  readonly strictProjectMethod?: boolean;
 }
 
 /**
@@ -498,6 +499,21 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     replacementAsset: input.template.replacementAsset,
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
+  const personMask = atlas.getMask({ part: 'person' }, 'working');
+  const personDetected = personMask !== null && personMask.some(v => v >= (input.strictProjectMethod ? 1 : 128));
+  // Resolve the implicit protection term even when the device atlas contains no person evidence.
+  if (input.strictProjectMethod && personMask === null) {
+    const getMask = atlas.getMask.bind(atlas);
+    const isReliable = atlas.isReliable.bind(atlas);
+    const implicitPerson = (ref: PartRef) => 'part' in ref && ref.part === 'person';
+    Object.assign(atlas, {
+      getMask: (ref: PartRef, grid: MatteGrid, roi?: PixelRect) => {
+        const size = roi ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize);
+        return implicitPerson(ref) ? new Uint8Array(size.width * size.height) : getMask(ref, grid, roi);
+      },
+      isReliable: (ref: PartRef) => implicitPerson(ref) || isReliable(ref),
+    });
+  }
   const subjectMask = atlas.getMask({ part: 'subject' }, 'working');
   const photoExposureLog2 = measureSourceExposureLog2(input.source, subjectMask);
 
@@ -508,10 +524,10 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     setSummary: input.setSummary,
     photoExposureLog2,
     parameters: input.parameters,
+    ...(input.strictProjectMethod ? { strictRoleBinding: true as const } : {}),
+    ...(input.strictProjectMethod && input.template.reframe?.width === 0 ? { bindRememberedGeometry: true as const } : {}),
   });
 
-  const personMask = atlas.getMask({ part: 'person' }, 'working');
-  const personDetected = personMask !== null && personMask.some(v => v >= 128);
   const cornerMarksDetected = atlas.listParts().filter(id =>
     id === 'corner-marks' || id.startsWith('corner-mark') || id === 'learned-brand-marks').length;
 
@@ -526,6 +542,19 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       gating: true,
       note: `Required role "${missing}" could not be grounded on this photo.`,
     });
+  }
+  if (input.strictProjectMethod) {
+    const unavailable = [...(compiled.ambiguousRoles ?? []), ...(compiled.incompatibleParameters ?? []),
+      ...compiled.skippedOptionalLayerIds];
+    for (const layer of personDetected ? [] : [...compiled.program.pre, ...compiled.program.post]) {
+      const matte = ports.resolveMatte(layer.where, layer.protect, atlas, 'native-roi');
+      if (!matte.reliable || !matte.alpha.some(value => value > 0)) unavailable.push(layer.id);
+      if (compiled.boundRoles['brand-mark-slot'] === 'full-frame') unavailable.push('brand-mark-slot');
+    }
+    for (const item of new Set(unavailable)) {
+      doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null,
+        from: 'measured', gating: true, note: `The saved edit cannot be safely bound to "${item}" on this photo.` });
+    }
   }
   for (const deg of compiled.degradations) {
     doubts.push({
@@ -557,6 +586,8 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       gating: true,
       note: 'Person detected; fail-closed protection prevented automatic catalogue editing.',
     });
+  } else if (input.strictProjectMethod && (doubts.some(doubt => doubt.gating) || compiled.degradations.length > 0)) {
+    rendered = input.source;
   } else {
     rendered = await ports.render(compiled.program, atlas, cache, target);
   }

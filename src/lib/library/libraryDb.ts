@@ -941,7 +941,7 @@ export function imageMethodProjectId(key: IDBValidKey): string | null {
   if (typeof key !== 'string') return null;
   try {
     const parts: unknown = JSON.parse(key);
-    return Array.isArray(parts) && ((parts.length === 4 && parts[0] === 'image-method') || (parts.length === 2 && parts[0] === 'image-method-fence')) && typeof parts[1] === 'string' ? parts[1] : null;
+    return Array.isArray(parts) && ((parts.length === 4 && (parts[0] === 'image-method' || parts[0] === 'image-role-method' || parts[0] === 'image-role-queue')) || (parts.length === 2 && parts[0] === 'image-method-fence')) && typeof parts[1] === 'string' ? parts[1] : null;
   } catch { return null; }
 }
 

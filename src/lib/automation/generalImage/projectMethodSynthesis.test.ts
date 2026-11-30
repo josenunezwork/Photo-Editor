@@ -1,0 +1,187 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, expect, it, vi } from 'vitest';
+import { deleteProject, saveProject } from '@/lib/library/libraryDb';
+import { createFallbackCataloguePorts, runRoleProgramPhoto } from './catalogueLayerRunner';
+import type { LayerProgram, Raster } from './layerProgramTypes';
+import { projectRoleReviewQueue, readMethodReviewQueue } from './methodEscalation';
+import { listProjectMethods, listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } from './methodLibrary';
+import { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch, type ProjectRoleBatchRow } from './projectRoleBatch';
+import { prepareProjectRoleSample, readProjectRoleMethod, runProjectRoleMethodPhoto, synthesizeProjectRoleMethod } from './projectMethodSynthesis';
+import { listRememberedProjectEdits } from './projectRoleMethodMemory';
+import { createLocalStorageProgramMemoryStore, programMemoryStorageKeyForProject } from './roleProgramMemory';
+import type { RoleProgram } from './roleProgramTypes';
+
+const program: RoleProgram = {
+  schema: 'layer-program-role-template-v1', templateId: 'reduce-exposure', name: 'Reduce Exposure',
+  description: 'Darken the subject by 0.25 EV.', execution: 'device-local', parameters: [],
+  pre: [{ id: 'tone', kind: 'adjust', intent: 'Darken by 0.25 EV.', where: { role: 'subject' },
+    node: { type: 'exposure', params: { exposure: -0.25, blackLevel: 0 } } }],
+  reframe: null, post: [], policies: { personProtection: 'fail-closed', browserFallback: 'degrade' },
+};
+
+function product(level: number) {
+  const width = 48;
+  const height = 40;
+  const data = new Uint8Array(width * height * 4).fill(255);
+  const subjectMask = new Uint8Array(width * height);
+  for (let y = 8; y < 32; y++) {
+    for (let x = 10; x < 38; x++) {
+      const index = y * width + x;
+      subjectMask[index] = 255;
+      data.set([level, level - 4, level + 8, 255], index * 4);
+    }
+  }
+  return { source: { width, height, data }, subjectMask };
+}
+
+async function approvedMethod() {
+  const approvals = await Promise.all([90, 94, 98].map((level, index) =>
+    prepareProjectRoleSample(program, { photoId: `sample-${index}`, ...product(level) })));
+  expect(approvals.every(item => item.raster)).toBe(true);
+  const method = await synthesizeProjectRoleMethod(program, approvals);
+  if (!method) throw new Error('Sample approval was refused.');
+  return { method, approvals };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('binds three native approvals to one immutable non-studio method and requires fresh evidence for a revision', async () => {
+  const { method, approvals } = await approvedMethod();
+  expect(method).toMatchObject({ version: 1, parentDigest: null, proof: { samples: approvals.map(item => ({ photoId: item.photoId })) } });
+  expect(await synthesizeProjectRoleMethod(program, [approvals[0]!, approvals[0]!])).toBeNull();
+  expect(await synthesizeProjectRoleMethod(program, [...approvals, approvals[0]!])).toBeNull();
+  expect(await synthesizeProjectRoleMethod({ ...program, name: 'Different' }, approvals)).toBeNull();
+  expect(await synthesizeProjectRoleMethod(program, approvals.map(item => ({ ...item })))).toBeNull();
+  expect(await synthesizeProjectRoleMethod(program, approvals.slice(1), method)).toMatchObject({
+    methodId: method.methodId, version: 2, parentDigest: method.contentDigest,
+  });
+  expect(await readProjectRoleMethod(JSON.parse(JSON.stringify(method)))).toEqual(method);
+  expect(await readProjectRoleMethod({ ...method, proof: { ...method.proof, samples: [] } })).toBeNull();
+  expect(await readProjectRoleMethod({ ...method, program: { ...program, name: 'Changed' } })).toBeNull();
+});
+
+it('screens ordinary, shifted, missing and person-present photos while preserving the neighbouring pixels', async () => {
+  const { method } = await approvedMethod();
+  const clean = product(96);
+  const personMask = new Uint8Array(clean.subjectMask.length);
+  personMask[0] = 1;
+  const render = vi.spyOn(createFallbackCataloguePorts(), 'render');
+  const defaults = createFallbackCataloguePorts();
+  const ports = { ...defaults, render };
+  const cases = [
+    { photoId: 'ordinary', ...clean, ports },
+    { photoId: 'shifted', ...product(190), ports },
+    { photoId: 'missing', source: clean.source, subjectMask: new Uint8Array(clean.subjectMask.length), ports },
+    { photoId: 'person', ...clean, personMask, ports },
+  ];
+  const results = await Promise.all(cases.map(item => runProjectRoleMethodPhoto(method, item)));
+  expect(render).toHaveBeenCalledTimes(2);
+  expect(results.map(result => result.confidence.tier)).toEqual(['auto-pass', 'review-warn', 'escalate', 'escalate']);
+  expect(results.slice(1).map(result => result.raster)).toEqual([null, null, null]);
+  expect(results[3]?.confidence.reasons).toContain('person-detected');
+  expect(results[2]?.confidence.reasons).toContain('required-role-missing');
+  expect(results[1]?.confidence.reasons).toContain('outside-approved-range:exposureLog2');
+  const rgba = results[0]!.raster!.data;
+  let insideWrites = 0;
+  let outsideWrites = 0;
+  for (let i = 0; i < rgba.length; i++) {
+    if (rgba[i] === clean.source.data[i]) continue;
+    if (clean.subjectMask[i >> 2]) insideWrites++; else outsideWrites++;
+  }
+  expect(insideWrites).toBeGreaterThan(0);
+  expect(outsideWrites).toBe(0);
+
+  for (const target of ['preview', 'native-keep'] as const) {
+    const actual = await runRoleProgramPhoto({ photoId: target, target, template: program, ...clean, strictProjectMethod: true });
+    expect(actual.measurement.outsideMatteMaxDelta).toBe(0);
+    expect(actual.raster.data).toEqual(rgba);
+  }
+  console.log('Role method: 4 confidence cases, 2 native renders, 2 scoped preview/native comparisons.');
+});
+
+it('withholds a render that touches exterior pixels and refuses stale outputs at export', async () => {
+  const { method } = await approvedMethod();
+  const input = product(96);
+  const defaults = createFallbackCataloguePorts();
+  const ports = { ...defaults, render: async (...args: Parameters<typeof defaults.render>) => {
+    const original = await defaults.render(...args);
+    const data = original.data.slice();
+    data[0] = 0;
+    return { ...original, data };
+  } };
+  const held = await runProjectRoleMethodPhoto(method, { photoId: 'leak', ...input, ports });
+  expect(held).toMatchObject({ raster: null, confidence: { reasons: ['outside-matte-delta'] } });
+  const rows: ProjectRoleBatchRow[] = [];
+  const read = async (id: string): Promise<Raster> => {
+    if (id === 'unavailable') throw new Error();
+    return product(96).source;
+  };
+  await runProjectRoleBatch(method, ['available', 'unavailable'], read, row => { rows.push(row); });
+  expect(rows[0]?.output).not.toBeNull();
+  expect(rows[1]).toMatchObject({ output: null, confidence: { reasons: ['source-unavailable'] } });
+  expect(await reproduceApprovedRoleOutput(method, rows[1]!, read)).toBeNull();
+  expect(await reproduceApprovedRoleOutput(method, rows[0]!, async () => product(98).source)).toBeNull();
+  expect(await reproduceApprovedRoleOutput(method, rows[0]!, read)).not.toBeNull();
+});
+
+it('does not send a queue or retain legacy provider fields when the queue is opened for review', () => {
+  const result = readMethodReviewQueue({ schema: 'method-engine-queue-v1', methodDigest: 'a'.repeat(64), sent: 0, recipient: 'engine',
+    totalCapMicros: 500_000, requests: [{ photo: 'one.jpg', check: 'overlay-text', image: '/local/one.jpg', goal: 'text', capMicros: 500_000 }] });
+  expect(result).toEqual({ schema: 'method-engine-queue-v1', methodDigest: 'a'.repeat(64), sent: 0,
+    requests: [{ photo: 'one.jpg', reasons: ['overlay-text'] }] });
+  expect(readMethodReviewQueue({ ...result, sent: 1 })).toBeNull();
+  expect(readMethodReviewQueue({ ...result, requests: [result?.requests[0], result?.requests[0]] })).toBeNull();
+});
+
+it('offers Keep-derived project memory without reading another project incarnation', async () => {
+  const map = new Map<string, string>();
+  const storage = { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => { map.set(key, value); } };
+  const project = { id: 'project', createdAt: 22 };
+  const keptMemory = createLocalStorageProgramMemoryStore(programMemoryStorageKeyForProject(project.id, project.createdAt), storage);
+  const compiled: LayerProgram = { programId: 'sample', sourceSha256: 'a'.repeat(64), steerEpoch: 0, intent: [], queries: [],
+    pre: [{ ...program.pre[0]!, where: { part: 'product' } } as LayerProgram['pre'][number]], post: [], reframe: null, attempts: [] };
+  const admitted = await keptMemory.admitKeptProgram({ program: compiled, goal: program.description,
+    scene: { native: { width: 48, height: 40 }, working: { width: 48, height: 40 }, backdrop: 'plain', subject: null, tilt: null,
+      corners: [], logoReference: false, upscale: false,
+      parts: [{ id: 'product', kind: 'product', label: 'Product', reliable: true, box: null }] },
+    outsideMatteMaxDelta: 0, verdictState: 'clean', sharePreviews: true, keptByPerson: true, measuredChecksPassed: true });
+  expect(admitted.status).not.toBe('rejected');
+  expect(listRememberedProjectEdits(project, storage)).toHaveLength(1);
+  expect(listRememberedProjectEdits({ ...project, createdAt: 23 }, storage)).toEqual([]);
+});
+
+it('saves immutable methods and a held queue beside existing look rows and cleans both up with the project', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  const { method, approvals } = await approvedMethod();
+  const project = { id: 'shop', createdAt: 1, updatedAt: 1, name: 'Shop',
+    documents: [...method.proof.samples.map(sample => sample.photoId), 'held'].map(id => ({
+      id, title: id, width: 48, height: 40, layerCount: 1, addedAt: 1, thumbnail: null,
+      source: { kind: 'snapshot' as const, tileDocumentId: id },
+    })) };
+  await saveProject(project);
+  const original = await listProjectRoleMethods(project);
+  expect(original).toMatchObject({ methods: [] });
+  const canWrite = () => true;
+  expect(await saveProjectRoleMethod(project, original!.incarnation, method, () => false)).toBe(false);
+  expect(await saveProjectRoleMethod(project, original!.incarnation, method, canWrite)).toBe(true);
+  const queue = projectRoleReviewQueue(method.contentDigest, [{ photoId: 'held', confidence: { reasons: ['subject-unreliable', 'no-measured-change'] } }])!;
+  expect(await saveProjectRoleQueue(project, original!.incarnation, method, queue, canWrite)).toBe(true);
+  const current = await listProjectRoleMethods(project);
+  expect(current?.methods).toEqual([method]);
+  expect(current?.queues.get(method.contentDigest)).toEqual(queue);
+  expect(await listProjectMethods(project.id)).toMatchObject({ status: 'ready', methods: [] });
+  const next = await synthesizeProjectRoleMethod(program, approvals.slice(1), method);
+  const competing = await synthesizeProjectRoleMethod(program, approvals.slice(0, 1), method);
+  expect(await saveProjectRoleMethod(project, original!.incarnation, next!, canWrite)).toBe(true);
+  expect(await saveProjectRoleMethod(project, original!.incarnation, competing!, canWrite)).toBe(false);
+  await deleteProject(project.id);
+  await saveProject(project);
+  expect((await listProjectRoleMethods(project))?.methods).toEqual([]);
+  expect(await saveProjectRoleMethod(project, original!.incarnation, method, canWrite)).toBe(false);
+});
+
+it('returns a held source row when a sample file is unavailable', async () => {
+  const { sample } = await previewRoleSample(program, 'missing', async () => { throw new Error(); });
+  expect(sample).toMatchObject({ raster: null, confidence: { reasons: ['source-unavailable'] } });
+  expect(await synthesizeProjectRoleMethod(program, [sample])).toBeNull();
+});

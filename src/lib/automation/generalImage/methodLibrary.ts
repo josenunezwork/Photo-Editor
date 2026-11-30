@@ -379,7 +379,9 @@ const epochOf = (rows: readonly unknown[], projectId: string): string | null => 
   const row = readExactDataRecord(matches[0], { required: ['id', 'epoch'] });
   return row && validId(row.epoch) ? row.epoch : null;
 };
-const methodRows = (rows: readonly unknown[], projectId: string) => rows.filter(row => readExactDataRecord(row, { required: ['id', 'epoch'] })?.id !== fenceKey(projectId));
+const methodRows = (rows: readonly unknown[], projectId: string) => rows.filter(row =>
+  readExactDataRecord(row, { required: ['id', 'epoch'] })?.id !== fenceKey(projectId)
+  && !(isRecord(row) && typeof row.id === 'string' && (row.id.startsWith('["image-role-method",') || row.id.startsWith('["image-role-queue",'))));
 
 // Qualification retains its original example; sourceDigest may describe a later accepted reuse.
 function parseEvidence(value: unknown, storageOnly = false, preparedReferenceCapability?: unknown, supportSetCapability?: unknown): GeneralImageMethodEvidence | null {
@@ -524,7 +526,7 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
         store.put({ id: fenceKey(projectId), epoch });
       }
       if (incarnation && epoch) return { rows: methodRows(rows, projectId), fence: { incarnation, epoch } };
-      return !initializeFence && rows.length === 0 ? 'empty' as const : null;
+      return !initializeFence && methodRows(rows, projectId).length === 0 && !rows.some(row => isRecord(row) && row.id === fenceKey(projectId)) ? 'empty' as const : null;
     });
     if (result === 'empty') return { status: 'empty' };
     if (!result) return { status: 'corrupt' };
@@ -849,3 +851,5 @@ export async function removeProjectMethodLearning(projectId: string, fence: Gene
   const remaining = index === null ? null : record.observations.filter((_observation, current) => current !== index);
   return writeProjectMethodLearning(projectId, fence, record, remaining?.length ? remaining : null, stillAuthorized);
 }
+
+export { listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } from './projectRoleMethodLibrary';
