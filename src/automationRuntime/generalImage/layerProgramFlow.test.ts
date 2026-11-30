@@ -2577,18 +2577,21 @@ describe('measured late paid removal', () => {
 it.each(['Paint out the red sticker on the door.', 'Hide the watermark', 'Cover up the promo badge', 'Wipe the painted lettering',
   'Make the cabinet navy blue', 'Add a natural shadow'])('blocks both initial paid sources for %s', async goal => {
   const workingSource = makeSolidRaster(64, 64, 108, 108, 108);
-  const where = { part: 'surface' } as const;
   const source = { generative: { prompt: goal, refs: [] } } as const;
-  const pre = ['one', 'two'].map(id => ({ id, kind: 'patch' as const, where, source, detail: 'none' as const }));
+  const pre = ['badge', 'subject'].map(id => ({ id, kind: 'patch' as const, where: { part: id }, source, detail: 'none' as const }));
   const runSource = vi.fn<RunSourceFn>((_, crop) => crop);
   await runLayerProgramFlow({
     programId: 'early-paid', sourceSha256: 'a'.repeat(64), workingSource, goal, runSource,
-    scene: { ...baseScene, markRemoval: true }, atlas: makeAtlas(64, 64, { surface: makeBoxMask(64, 64, 16, 16, 48, 48) }, {}),
+    scene: { ...baseScene, markRemoval: true },
+    atlas: makeAtlas(64, 64, { badge: makeBoxMask(64, 64, 46, 46, 60, 60), subject: makeBoxMask(64, 64, 8, 8, 40, 48) }, {}),
     pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
     signal: new AbortController().signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
     review: async () => ({ state: 'clean', doubts: [] }),
-    propose: async () => ({ kind: 'layer-program-plan', pre, post: [], queries: [], reframe: null, summary: goal,
-      intent: pre.map(layer => ({ id: layer.id + '-intent', layerId: layer.id, say: goal })) }),
+    propose: async context => {
+      expect(context.refusedRungs).toContain('source:generative');
+      return { kind: 'layer-program-plan', pre, post: [], queries: [], reframe: null, summary: goal,
+        intent: pre.map(layer => ({ id: layer.id + '-intent', layerId: layer.id, say: goal })) };
+    },
   });
   expect(runSource).not.toHaveBeenCalled();
 });
