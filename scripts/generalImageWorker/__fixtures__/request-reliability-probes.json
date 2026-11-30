@@ -68,6 +68,14 @@
     "jsonFreshPerExperiment": { "containers": 10, "dockerProcesses": 50, "wallMs": 136682, "peakMemoryBytes": 221872128 },
     "binaryOneRequestSession": { "containers": 6, "dockerProcesses": 30, "wallMs": 112334, "peakMemoryBytes": 217751552 }
   },
+  "wide16Recheck": {
+    "firstPair": { "mainSandboxDeadlineCount": 1, "candidateSandboxDeadlineCount": 0, "previewAndNativeKeepDigestsMatch": false },
+    "recheck": {
+      "previewAndNativeKeepDigestsMatch": true,
+      "main": { "dockerProcesses": 50, "wallMs": 98296, "sandboxFailures": 0 },
+      "candidate": { "dockerProcesses": 30, "wallMs": 105411, "sandboxFailures": 0 }
+    }
+  },
   "verification": {
     "typecheck": "passed",
     "typecheckScripts": "passed",
