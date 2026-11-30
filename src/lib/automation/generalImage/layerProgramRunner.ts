@@ -16,6 +16,7 @@ import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, ex
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
   AdjustmentNodeValue,
@@ -133,6 +134,7 @@ export interface LayerProgramRunnerDeps {
   readonly workingSource: Raster;
   /** Native-resolution source raster used for `target === 'native-keep'`; defaults to `workingSource`. */
   readonly nativeSource?: Raster;
+  readonly catalogueRevision?: typeof ROLE_PROGRAM_SCHEMA;
   /** Local geometry executors can supply a source-bound reframe with a retained native recipe. */
   readonly executeReframe?: (
     source: Raster,
@@ -1002,7 +1004,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
           : nativeWriteLimit;
       const excludeDetailMask = generativeDetailExclusion(layer, sectionAtlas, matteGrid, effectiveMatte, intentEntry?.say);
       const matteDigest = await computeMatteDigest(effectiveMatte, writeLimit, excludeDetailMask);
-      const layerHash = computeLayerHash(layer, matteDigest, target);
+      const hash = computeLayerHash(layer, matteDigest, target);
+      const layerHash = input.catalogueRevision && layer.kind === 'adjust' && layer.node.type === 'black-white'
+        ? `${hash}:${input.catalogueRevision}` : hash;
 
       if (layer.kind === 'adjust') {
         retainedAdjustments.push(Object.freeze({
@@ -1072,7 +1076,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         next = current;
         changedPixels = 0;
       } else if (layer.kind === 'adjust') {
-        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node);
+        next = applyAdjustmentNodeToRaster(current, effectiveMatte.roi, effectiveMatte.alpha, layer.node, input.catalogueRevision);
         changedPixels = countChangedPixels(current, next, effectiveMatte.roi);
       } else {
         const rgbCrop = sliceRgbCrop(current, effectiveMatte.roi);

@@ -48,6 +48,7 @@ import {
   planCatalogueOutlierEscalation,
   summarizeCatalogueSet,
 } from './catalogueSetSummary';
+import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import type {
   CatalogueOutlier,
   CataloguePhotoRunResult,
@@ -370,6 +371,7 @@ export function createFallbackCataloguePorts(
     const runner = createLayerProgramRenderer({
       workingSource: sourceRaster,
       nativeSource: sourceRaster,
+      catalogueRevision: ROLE_PROGRAM_SCHEMA,
       resolveMatte,
       runSource: (source, rgbCrop, alpha, ring) =>
         runCatalogueSource(source, rgbCrop, alpha, ring, boundResolveAsset),
