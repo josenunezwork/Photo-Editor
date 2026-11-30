@@ -1370,7 +1370,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                     baseRaster: runningBase,
                     matte: effectiveMatte,
                     runSource,
-                    stage,
+                    stage: { ...stage, where: layer.where },
                     proposals,
                     sharePreviews,
                     rankCandidates: groundingDraftReview ? undefined : input.rankLayerCandidates,

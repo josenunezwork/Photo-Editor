@@ -1076,7 +1076,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         let composited: CompositedLayerSource;
         try {
           composited = await renderLayerSource(layer.source, rgbCrop, effectiveMatte, {
-            raster: current, atlas: sectionAtlas, grid: matteGrid, frame,
+            raster: current, atlas: sectionAtlas, grid: matteGrid, frame, where: layer.where,
           }, runSource, current, layer.detail, excludeDetailMask);
         } catch (error) {
           if (error instanceof SourceUnavailableError) {

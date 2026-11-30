@@ -533,6 +533,7 @@ export type RunSourceFn = (
     atlas: PartAtlas;
     grid: MatteGrid;
     frame: import('./framing').GeneralImageRetainedFrame | null;
+    where?: MatteExpr;
   }>,
 ) => RgbCrop | Promise<RgbCrop>;
 

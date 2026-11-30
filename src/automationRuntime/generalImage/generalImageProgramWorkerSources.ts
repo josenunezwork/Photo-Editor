@@ -1,5 +1,5 @@
 import type { Size } from '@/lib/marketplace/types';
-import type { RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { MatteExpr, RunSourceFn } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModel';
 import { runSourceWithContext, SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import type { SourceExecutionContext } from '@/lib/automation/generalImage/sources/types';
@@ -28,6 +28,15 @@ interface ProgramWorkerSources {
 
 export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorkerPort, input: ProgramWorkerSources): RunSourceFn {
   return (src, crop, matte, ring, stage) => workerSourcesForStage(worker, input, stage)(src, crop, matte, ring);
+}
+
+function namesCompositeSubject(where: MatteExpr, name: string, pick: number | null): boolean {
+  if ('part' in where) return where.part === name;
+  if ('pick' in where) return where.pick === pick;
+  if ('union' in where) return where.union.some(child => namesCompositeSubject(child, name, pick));
+  if ('intersect' in where) return where.intersect.some(child => namesCompositeSubject(child, name, pick));
+  if ('minus' in where) return namesCompositeSubject(where.minus[0], name, pick);
+  return false;
 }
 
 function workerSourcesForStage(
@@ -221,9 +230,19 @@ function workerSourcesForStage(
           ? stage.atlas.getMask({ part: id }, stage.grid)
           : sceneModel?.resolvePartMask(id, photo) ?? null;
         const numberedGrounded = sceneModel?.listNumberedParts() ?? [];
-        let fullSubject = resolvePart('product');
+        const personParts = sceneModel?.getPartsByKind('person') ?? [];
+        const where = stage?.where;
+        const aggregatePeople = (part: typeof personParts[number]) =>
+          part.provenance === 'tier1-delivery-gate' && part.label.startsWith('auto-people (');
+        const targetPeople = where && sceneModel ? personParts.filter(person =>
+          !aggregatePeople(person) && namesCompositeSubject(where, person.name, sceneModel.getPickForPart(person.name))) : [];
+        if (targetPeople.length > 1) {
+          throw new SourceUnavailableError('op:ground-composite', 'Ground-composite requires a single grounded subject.');
+        }
+        const targetPerson = targetPeople[0];
+        let fullSubject = resolvePart(targetPerson?.name ?? 'product');
         let fullFloor = resolvePart('floor');
-        if (!fullSubject) {
+        if (!fullSubject && !targetPerson) {
           const groundedSubject = numberedGrounded.find(({ part }) =>
             part.kind === 'product' || part.kind === 'product-subpart' || part.kind === 'custom',
           );
@@ -266,7 +285,7 @@ function workerSourcesForStage(
               const idx = ry * roi.width + rx;
               const a = req.alpha[idx]!;
               if (px >= sx0 && px < sx1 && py >= sy0 && py < sy1 && (fullSubject ? fullSubject[py * photo.width + px]! > 0 : a > 0)) {
-                roiSubject[idx] = 255;
+                roiSubject[idx] = a;
               }
               if (px >= fx0 && px < fx1 && py >= fy0 && py < fy1 && roiSubject[idx] === 0) {
                 roiFloor[idx] = 255;
@@ -283,20 +302,22 @@ function workerSourcesForStage(
             'Ground-composite requires both grounded subject and floor plane masks.',
           );
         }
-        // Fail-closed person exclusion: never cast shadows or harmonize over any grounded person mask.
-        const personParts = sceneModel?.getPartsByKind('person') ?? [];
-        if (personParts.length > 0) {
-          subjectAlpha = subjectAlpha.slice();
-          floorAlpha = floorAlpha.slice();
-          for (const personPart of personParts) {
-            const personMask = resolvePart(personPart.name);
-            if (!personMask) continue;
-            const personSlice = sliceFullMaskToRoi(personMask, photo.width, ctxWin.win);
-            for (let i = 0; i < personSlice.length; i += 1) {
-              if (personSlice[i]! > 0) {
-                subjectAlpha[i] = 0;
-                floorAlpha[i] = 0;
-              }
+        const permittedSubject = ctxWin.embedMask(req.alpha);
+        for (let i = 0; i < subjectAlpha.length; i++) {
+          subjectAlpha[i] = Math.min(subjectAlpha[i]!, permittedSubject[i]!);
+        }
+        // The targeted person is eligible for subject treatment. Every person is excluded from the floor.
+        for (const personPart of personParts) {
+          const personMask = resolvePart(personPart.name);
+          if (!personMask) continue;
+          const personSlice = sliceFullMaskToRoi(personMask, photo.width, ctxWin.win);
+          // The aggregate still protects the floor. Individual masks preserve overlaps with other people.
+          const protectsFromSubject = !targetPerson || (personPart.mask.maskSha256 !== targetPerson.mask.maskSha256
+            && !aggregatePeople(personPart));
+          for (let i = 0; i < personSlice.length; i++) {
+            if (personSlice[i]! > 0) {
+              if (protectsFromSubject) subjectAlpha[i] = 0;
+              floorAlpha[i] = 0;
             }
           }
         }
