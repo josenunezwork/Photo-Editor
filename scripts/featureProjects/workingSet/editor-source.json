@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "6f5634fdc1b08cce7104cbdb6db883fa5d8f150b",
-  "editorRevision": "6f5634fdc1b08cce7104cbdb6db883fa5d8f150b",
+  "qualifiedBase": "6d17bd0e11368229d949d596091c866bdd6d210f",
+  "editorRevision": "6d17bd0e11368229d949d596091c866bdd6d210f",
   "files": [
     {
       "path": "index.html",
@@ -1741,8 +1741,8 @@
     },
     {
       "path": "scripts/generalImageWorker/pythonPreludes.ts",
-      "sha256": "677fcb7ac7edf4683345927a39a2eb1f380f1d5cca42d1b829a2b72105fa95ea",
-      "bytes": 18235
+      "sha256": "d1ade8aab06a1e83c217573acbec4c76f60da5495c69b76113e816e3888a626f",
+      "bytes": 19417
     },
     {
       "path": "scripts/generalImageWorker/pythonToolContext.ts",
@@ -1841,8 +1841,8 @@
     },
     {
       "path": "scripts/generalImageWorker/service.ts",
-      "sha256": "6d1bf261d767c0667adc62e86d879dd2f2a42b3ed17014241bf0dfd97795af65",
-      "bytes": 241969
+      "sha256": "38699b96b33f5de7a659a77a960f9c18f55e606932cdb23df4c5fc0d1204a7d8",
+      "bytes": 242186
     },
     {
       "path": "scripts/generalImageWorker/serviceScheduler.ts",
