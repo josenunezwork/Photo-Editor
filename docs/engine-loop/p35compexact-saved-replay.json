@@ -930,5 +930,42 @@
       "maximum": 32768,
       "remaining": 15514
     }
+  },
+  "offlineWorker": {
+    "input": "Saved ground-composite controls with fixture subject mattes and registered floor boxes.",
+    "worker": "Production packed ground-composite Python executed locally through the typed layer source.",
+    "calls": 20,
+    "accepted": 20,
+    "previewExact": 20,
+    "keepExact": 20,
+    "scopedKeepExact": 12,
+    "floorEdited": 20,
+    "elapsedSeconds": [
+      0.9589639580000002,
+      2.7768391249999986
+    ]
+  },
+  "verification": {
+    "code": "dab3d95d7",
+    "originalGuardFailures": {
+      "neighbour": "Identical to the saved 429-cell receipt",
+      "censusMismatchCount": 14,
+      "workerViolationCount": 60
+    },
+    "passingFolderTests": {
+      "src/automationRuntime/generalImage": {
+        "files": 39,
+        "tests": 540
+      },
+      "scripts/generalImageWorker": {
+        "files": 146,
+        "tests": 1865
+      }
+    },
+    "catalogue": {
+      "savedLook": 30,
+      "roleProgram": 30
+    },
+    "packing": 11
   }
 }
