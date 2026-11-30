@@ -942,13 +942,13 @@ export function parseGeneralImageServiceRequest(value: unknown, preparedReferenc
   return { version: VERSION, ...(framedInput ? { framedInput } : {}), ...(reference ? { reference } : {}), ...(approvedReference ? { approvedReference } : {}), ...(approvedReferences ? { approvedReferences } : {}), ...(approvedReferenceDigests ? { approvedReferenceDigests } : {}), taskId: v.taskId, intentEpoch: v.intentEpoch, prompt: v.prompt, source, mask, ...(maskOrigin ? { maskOrigin } : {}), maxCostMicros: v.maxCostMicros, ...(v.quality !== undefined ? { quality: v.quality } : {}), ...(v.cropOnly === true ? { cropOnly: true as const } : {}), ...(repairInput ? { repairInput } : {}), ...(workingInput ? { workingInput } : {}), ...(imageService ? { imageService } : {}), ...(method ? { method } : {}), ...(collectionBinding ? { collectionBinding } : {}), ...(typeof v.targetRegionId === 'string' ? { targetRegionId: v.targetRegionId } : {}), ...(rects ? { targetRects: rects } : {}), ...(editScope ? { editScope } : {}) };
 }
 export function parseGeneralImageServiceResult(value: unknown): GeneralImageServiceResult | null {
-  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'pricingBasis', 'localCritic', 'pixelLock'] });
+  const v = readExactDataRecord(value, { required: ['pixels', 'summary', 'measurements', 'chargedMicros', 'costStatus'], optional: ['method', 'workingOutput', 'usage', 'reservedMicros', 'usageStatus', 'pricingBasis', 'localCritic', 'pixelLock', 'disclosure'] });
   if (!v) return null;
   const localCritic = v.localCritic === undefined ? null : parseGeneralImageLocalCriticReport(v.localCritic);
   if (v.localCritic !== undefined && !localCritic) return null;
   const pixelLock = v.pixelLock === undefined ? null : parseGeneralImagePixelLockSummary(v.pixelLock);
   if (v.pixelLock !== undefined && !pixelLock) return null;
-  const receipt = parseGeneralImageImageReceipt({ chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(v.usage === undefined ? {} : { usage: v.usage }), ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros }), ...(v.usageStatus === undefined ? {} : { usageStatus: v.usageStatus }), ...(v.pricingBasis === undefined ? {} : { pricingBasis: v.pricingBasis }) });
+  const receipt = parseGeneralImageImageReceipt({ chargedMicros: v.chargedMicros, costStatus: v.costStatus, ...(v.usage === undefined ? {} : { usage: v.usage }), ...(v.reservedMicros === undefined ? {} : { reservedMicros: v.reservedMicros }), ...(v.usageStatus === undefined ? {} : { usageStatus: v.usageStatus }), ...(v.pricingBasis === undefined ? {} : { pricingBasis: v.pricingBasis }), ...(v.disclosure === undefined ? {} : { disclosure: v.disclosure }) });
   if (!receipt) return null;
   const result = parseGeneralImageExperimentResult({ pixels: v.pixels, summary: v.summary, measurements: v.measurements });
   if (pixelLock && result && (pixelLock.width !== result.pixels.width || pixelLock.height !== result.pixels.height)) return null;

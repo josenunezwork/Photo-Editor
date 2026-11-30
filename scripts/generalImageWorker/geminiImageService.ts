@@ -827,7 +827,13 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
       if (!stillBound()) throw new ImageServiceFailure('input', 'notSent', 'Gemini image target binding changed.');
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
-      const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros });
+      const disclosure = {
+        scope: focus ? 'crop' as const : 'full-frame' as const,
+        ...(focus ? { cropRect: { x: focus.x, y: focus.y, width: focus.width, height: focus.height } } : {}),
+        referenceCount: [...detailParts, ...selectedReferenceParts].filter(part => part.type === 'image').length,
+        outboundBytes: Buffer.byteLength(body),
+      };
+      const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros, disclosure });
       const upstreamAbort = new AbortController();
       const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, request.cropOnly ? 90_000 : Infinity));
       timeoutTimer.unref?.();
@@ -859,7 +865,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
             ? extractGeminiUpstreamFailure(response.status, errorPayload, errorRawText, [key])
             : undefined;
           const errorReceipt: GeneralImageImageReceipt = errorActual
-            ? { ...errorActual, costStatus: 'actual', reservedMicros }
+            ? { ...errorActual, costStatus: 'actual', reservedMicros, disclosure }
             : invalidErrorUsage
               ? pricingReceipt
               : documentedNotBilled
@@ -867,10 +873,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
                     chargedMicros: 0,
                     costStatus: 'reported' as const,
                     reservedMicros,
+                    disclosure,
                     usageStatus: 'not-billed-provider-docs' as const,
                     ...(upstreamFailure ? { upstreamFailure } : {}),
                   })
-                : Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, usageStatus: 'estimated-failed-no-image' as const });
+                : Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, disclosure, usageStatus: 'estimated-failed-no-image' as const });
           const errEvidence: AdapterSettlementEvidence = {
             quoteMicros: boundMicros,
             ...(errorActual
@@ -917,9 +924,9 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       // returned an image (or malformed usage) keeps the full upper-bound quote so it is never under-counted.
       const noImageFailure = !actual && !invalidUsage && !payloadHasImage;
       const receipt: GeneralImageImageReceipt = actual
-        ? { ...actual, costStatus: 'actual' as const, reservedMicros }
+        ? { ...actual, costStatus: 'actual' as const, reservedMicros, disclosure }
         : noImageFailure
-          ? Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, usageStatus: 'estimated-failed-no-image' as const })
+          ? Object.freeze({ chargedMicros: publishedImagePriceMicros, costStatus: 'upper-bound' as const, reservedMicros, disclosure, usageStatus: 'estimated-failed-no-image' as const })
           : pricingReceipt;
       const settlementEvidence: AdapterSettlementEvidence = {
         quoteMicros: boundMicros,
@@ -1014,7 +1021,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
               pixels,
               summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
               measurements,
-              ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const }),
+              ...(actual ? { ...actual, costStatus: 'actual' as const, reservedMicros, disclosure } : { chargedMicros: boundMicros, costStatus: 'upper-bound' as const, disclosure }),
             };
             return attachAdapterSettlementEvidence(result, settlementEvidence);
           } finally {

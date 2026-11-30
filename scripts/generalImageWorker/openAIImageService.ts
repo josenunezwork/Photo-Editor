@@ -370,6 +370,12 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     if (inputTokens === null) throw new ImageServiceFailure('input', 'notSent', 'This image model has no reviewed image-input pre-check. No image was sent and no generation was charged.', undefined, 'price-unavailable');
     const totalBound = openAIImageCostBound({ model, width: carrierWidth, height: carrierHeight, quality: requestedQuality, count, inputTokens, partialImages: streamPartials ? OPENAI_PARTIAL_IMAGE_COUNT : 0, textInputTokens: openAIImageTextTokenEstimate(prompt) });
     if (totalBound === null) throw new ImageServiceFailure('input', 'notSent', 'This image model or request has no reviewed price bound.', undefined, 'price-unavailable');
+    const disclosure = {
+      scope: focus ? 'crop' as const : 'full-frame' as const,
+      ...(focus ? { cropRect: { x: focus.x, y: focus.y, width: focus.width, height: focus.height } } : {}),
+      referenceCount: referenceSizes.length,
+      outboundBytes: [...form.values()].reduce((sum, entry) => sum + (typeof entry === 'string' ? Buffer.byteLength(entry) : entry.size), 0),
+    };
     const pricingBasis = openAIImagePricingBasis(model);
     const reservedMicros = Math.min(configuredCap, request.maxCostMicros);
     if (Math.ceil(totalBound / count) > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', `This image request needs at least ${String(Math.ceil(totalBound / count))} micro-dollars per image (${String(totalBound)} total); the remaining per-image allowance is ${String(Math.min(configuredCap, request.maxCostMicros))}.`, undefined, 'allowance-insufficient');
@@ -378,7 +384,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     let usage: ReturnType<typeof openAIImageUsage> = null;
     let actual: number | null = null;
     let invalidUsage = false;
-    let receipts: readonly GeneralImageImageReceipt[] = quotes.map(quote => ({ chargedMicros: quote, costStatus: 'upper-bound', reservedMicros }));
+    let receipts: readonly GeneralImageImageReceipt[] = quotes.map(quote => ({ chargedMicros: quote, costStatus: 'upper-bound', reservedMicros, disclosure }));
     const buildEvidences = (): readonly AdapterSettlementEvidence[] =>
       quotes.map((quoteMicros, ordinal) => ({
         quoteMicros,
@@ -403,6 +409,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         chargedMicros: actual === null ? quote : Math.floor(actual / count) + (ordinal < actual % count ? 1 : 0),
         costStatus: actual === null ? 'upper-bound' : 'actual',
         reservedMicros,
+        disclosure,
         ...(actual !== null && usage ? { usage, ...(pricingBasis ? { pricingBasis } : {}) } : {}),
       }));
     };

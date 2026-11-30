@@ -414,3 +414,20 @@ describe('PaidImageCallRunner (Rulings 3, 6, 7)', () => {
     });
   });
 });
+
+it.each([false, true])('retains adapter disclosure after worker settlement (failure=%s)', async failure => {
+  const ledger = createInMemoryImageReservationLedger();
+  const runner = createPaidImageCallRunner(() => ledger);
+  const reservedMicros = 250_000;
+  const reservationId = await runner.reserveSingle({ taskId: 'disclosure', reservedMicros });
+  const disclosure = { scope: 'crop' as const, cropRect: { x: 5, y: 7, width: 50, height: 60 }, referenceCount: 0, outboundBytes: 12_345 };
+  const result = await runner.dispatchReserved({
+    reservationId: reservationId!, reservedMicros, signal: new AbortController().signal,
+    dispatch: async () => {
+      const sent = { ...VALID_RESULT, reservedMicros, disclosure };
+      if (failure) throw new ImageServiceFailure('invalid', 'sent', undefined, undefined, undefined, sent);
+      return sent;
+    },
+  });
+  expect(result).toMatchObject({ kind: failure ? 'failed-settled' : 'ok', receipt: { disclosure } });
+});
