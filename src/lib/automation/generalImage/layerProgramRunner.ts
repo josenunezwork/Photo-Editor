@@ -8,7 +8,7 @@ import { resampleRgbaCatmullRom } from './detailTransfer';
 import { renderLayerSource, type CompositedLayerSource } from './sources/layerSourceComposite';
 import { generalImageFrameMarginPixels, generalImageFramePreviewSize, planGeneralImageExpansion, parseGeneralImageFrameTransform, type GeneralImageRetainedFrame } from './framing';
 import { generalImageFrameExtensionMask, planGeneralImageFrame, renderGeneralImageFrame, renderGeneralImageFrameExtension, retainedExpansionTransform, unwarpGeneralImageFrameMask, warpGeneralImageFrameMaskOnto } from './framingRaster';
-import { isGroundCompositeLayer, resolveCompositeProduct, assertCompositeProductBytes, type CompositeProductInterior } from './compositeProductProtection';
+import { assertCompositeProductBytes, bindCompositeProductPreview, isGroundCompositeLayer, resolveCompositeProduct, type CompositeProductInterior } from './compositeProductProtection';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
@@ -884,7 +884,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
   const composite = Boolean(grounding) || isCompositeIntegrationRequestV1(input.goal ?? '');
-  const product = composite ? resolveCompositeProduct(atlas, grounding) : null;
+  const product = composite ? resolveCompositeProduct(atlas, grounding, input.writePermissionMask?.size) : null;
   if (grounding && (!product || program.reframe)) {
     throw new LayerSourceRefusedError(grounding.id, 'op:ground-composite', COPY.protectedContentUnresolved);
   }
@@ -914,6 +914,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     if (target !== 'preview' || !input.onPartialPreview || isStale()) return;
     const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
     if (!encoded) return;
+    if (productInterior) bindCompositeProductPreview(encoded, productInterior);
     emitFencedPartialPreview(
       input.onPartialPreview,
       {
@@ -954,7 +955,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         ? resolveMatte(layer.where, undefined, sectionAtlas, matteGrid)
         : resolveLayerMatte(layer, resolveMatte, sectionAtlas, matteGrid);
       if (generative) {
-        const requireProtection = !extension && (grounding || input.requireGenerativeProtection === true);
+        const requireProtection = !extension && (Boolean(grounding) || input.requireGenerativeProtection === true);
         const protectedMatte = protection
           ? clampGenerativeMatte(matte, resolveMatte(protection, undefined, sectionAtlas, matteGrid), size, requireProtection)
           : null;

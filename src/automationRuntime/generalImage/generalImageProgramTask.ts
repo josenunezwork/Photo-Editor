@@ -1555,6 +1555,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         cache: activeSession.cache,
         target: 'preview',
         workingSource: workingRaster,
+        goal: captured.goal,
         resolveMatte: adaptResolveMatteForRunner(resolveMatteFn),
         runSource: runSourceFn,
         userPermissionMask,

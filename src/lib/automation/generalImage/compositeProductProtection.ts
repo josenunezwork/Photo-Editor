@@ -35,14 +35,22 @@ function boxedProduct(layer: Layer, size: Size): Uint8Array | null {
 }
 
 /** The product matte sets the boundary. Colour similarity to the destination grants no write permission. */
-export function resolveCompositeProduct(atlas: PartAtlas, grounding?: Layer): CompositeProductProtection | null {
-  const size = Object.freeze({ ...atlas.nativeSize });
+export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer | undefined, nativeSize = atlas.nativeSize): CompositeProductProtection | null {
+  const size = Object.freeze({ ...nativeSize });
   const { width, height } = size;
   const ref: PartRef = { part: 'product' };
   const named = atlas.listPartMeta?.().find(part =>
     (part.kind === 'product' || part.kind === 'product-subpart' || part.kind === 'custom')
     && atlas.isReliable({ part: part.id }));
-  const matte = atlas.getMask(ref, 'native-roi') ?? (named && atlas.getMask({ part: named.id }, 'native-roi'));
+  const cropGrid = atlas.nativeSize.width !== width || atlas.nativeSize.height !== height;
+  const grid = cropGrid ? 'working' : 'native-roi';
+  const grounded = atlas.getMask(ref, grid) ?? (named && atlas.getMask({ part: named.id }, grid));
+  // Area captures are crop-local even when the scene atlas reports the document size.
+  // Transfer coverage from the crop's working matte without making an edge pixel writable.
+  const matte = grounded && cropGrid
+    ? projectWriteScope(grounded.map(value => value ? 0 : 255), atlas.workingSize, size, { x: 0, y: 0, ...size })
+      .map(value => value ? 0 : 255)
+    : grounded;
   const hasMatte = matte?.length === width * height && matte.some(Boolean);
   const product = hasMatte ? matte : grounding && boxedProduct(grounding, size);
   if (!product) return null;
@@ -51,7 +59,7 @@ export function resolveCompositeProduct(atlas: PartAtlas, grounding?: Layer): Co
 
   // Edge cleanup can reach at most 1% of the product's shorter side, capped at two native
   // pixels. A rectangle gives no edge evidence, so its whole extent stays protected.
-  const radius = hasMatte ? Math.min(2, Math.floor(Math.min(bounds.width, bounds.height) / 100)) : 0;
+  const radius = hasMatte && !cropGrid ? Math.min(2, Math.floor(Math.min(bounds.width, bounds.height) / 100)) : 0;
   const exterior = product.map(value => value ? 0 : 255);
   const interior = new Uint8Array(product.length);
   for (let y = bounds.y; y < bounds.y + bounds.height; y += 1) {
