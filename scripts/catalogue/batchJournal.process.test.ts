@@ -74,6 +74,7 @@ async function interruptedRun(root: string, input: string, clean: string, checkp
 }
 
 it('resumes the overlay CLI after three SIGKILL points around atomic publish and row sync', async () => {
+  await mkdir('.tmp', { recursive: true });
   const root = await mkdtemp(resolve('.tmp/batch-crash-'));
   try {
     const input = join(root, 'input'), clean = join(root, 'clean');
@@ -87,8 +88,14 @@ it('resumes the overlay CLI after three SIGKILL points around atomic publish and
 }, 60_000);
 
 it('excludes a live writer, repairs a torn append, and invalidates a changed or damaged row', async () => {
+  await mkdir('.tmp', { recursive: true });
   const root = await mkdtemp(resolve('.tmp/batch-rows-'));
   try {
+    const legacy = join(root, 'catalogue.lock');
+    await writeFile(legacy, JSON.stringify({ pid: process.pid }));
+    await expect(batchLock(root)).rejects.toThrow('legacy catalogue process');
+    const exited = await execute(process.execPath, ['-p', 'process.pid']);
+    await writeFile(legacy, JSON.stringify({ pid: Number(exited.stdout) }));
     const unlock = await batchLock(root);
     await expect(batchLock(root)).rejects.toThrow('locked');
     const artifact = join(root, 'image.png');

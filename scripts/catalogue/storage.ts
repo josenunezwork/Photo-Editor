@@ -51,9 +51,3 @@ export async function candidate(root: string, path: string, bytes: Buffer): Prom
     await unlink(pending);
   }
 }
-export async function lock(root: string): Promise<() => Promise<void>> {
-  const path = join(root, 'catalogue.lock');
-  try { await writeFile(path, json({ pid: process.pid }), { flag: 'wx' }); }
-  catch { throw new CatalogueUsageError('Output is locked. Stop the other catalogue process; if it crashed, remove only catalogue.lock after checking its PID.'); }
-  return () => unlink(path);
-}

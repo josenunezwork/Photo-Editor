@@ -53,6 +53,13 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
   const path = join(lockDir, name);
   await (await open(path, 'wx')).close();
   try {
+    const legacy = await batchRead(join(root, 'catalogue.lock')).catch(error => { if (!missing(error)) throw error; });
+    if (legacy) {
+      const { pid } = JSON.parse(legacy.toString('utf8')) as { pid?: unknown };
+      if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid < 1 || pidAlive(pid)) {
+        throw new Error('Output is locked by a legacy catalogue process');
+      }
+    }
     // Every contender claims its own file before listing the directory. A contender can
     // remove a dead owner's claim without racing to unlink a new owner's lock.
     for (const other of await readdir(lockDir)) {
