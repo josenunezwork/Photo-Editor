@@ -1,6 +1,5 @@
 """Score the v2 bank against exact counterfactual clean and encoded mark support."""
 import json
-from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -51,11 +50,12 @@ def pixels_metrics(clean, original, marked, output, ink, shadow, truth, admitted
     dark_ink = (clean @ LUMA < 95) & placed_ink & resistant_ink
     unchanged = np.all(marked == output, axis=2)
     distance = ndimage.distance_transform_edt(~placed_ink)
-    core_neighbours = ndimage.binary_dilation(dark_ink & unchanged, iterations=2)
+    misses = ~admitted[region] if admitted is not None else unchanged
+    core_neighbours = ndimage.binary_dilation(dark_ink & misses, iterations=2)
     residual = (output - clean) @ LUMA
     tail = shadow_visible & (distance >= 5) & (distance <= 15)
     tail_residue = -residual[tail]
-    rim = (distance <= 3) & (truth[region] > 4)
+    rim = (distance <= 3) & ~ndimage.binary_erosion(placed_ink, iterations=3) & (truth[region] > 4)
     luma_energy = np.sum(residual[placed_ink | placed_shadow] ** 2)
     rb_energy = np.sum(((output - clean)[placed_ink | placed_shadow] - residual[placed_ink | placed_shadow, None]) ** 2)
     return {**exterior, "inkRgbMae": mean(error[placed_ink]), "shadowRgbMae": mean(error[shadow_only]),
@@ -68,7 +68,8 @@ def pixels_metrics(clean, original, marked, output, ink, shadow, truth, admitted
             "unsignedGhostOutlineRatio": unsigned_ghost_outline(clean, marked, output, ink[region],
                                                                np.maximum(truth[region], shadow[region])),
             "darkInkPixels": int(dark_ink.sum()), "darkInkUnchangedFraction": mean(unchanged[dark_ink]),
-            "darkHoleEdgePixels": int(np.count_nonzero(core_neighbours & dark_ink & ~unchanged)),
+            "darkInkUnadmittedFraction": mean(misses[dark_ink]) if admitted is not None else None,
+            "darkHoleEdgePixels": int(np.count_nonzero(core_neighbours & dark_ink & ~misses)),
             "shadowTailPixels": int(tail.sum()), "shadowTailDarkResidue": mean(tail_residue),
             "brightRimP95": float(np.percentile(residual[rim], 95)) if rim.any() else None,
             "residualLumaFraction": float(luma_energy / (luma_energy + rb_energy / 3)) if luma_energy + rb_energy else None}

@@ -81,7 +81,8 @@ try {
     const physicsCases = await readPhysicsCases<RehearsalCase>(directory);
     for (const item of physicsCases) {
       const id = `physics-v2/${item.id}`;
-      await observe(id, 'physics-v2', baseline?.[id] ?? null, async () => {
+      // All pinned v2 inputs ground on the reference revision, including cases whose draft fails quality.
+      await observe(id, 'physics-v2', baseline?.[id] ?? true, async () => {
         const { grounded, working, scene } = await groundCase(item, join(directory, item.id), rehearsalMaskMode(item, sam));
         if (grounded.status === 'resolved') {
           const input = replayWorkerInput(id, working, scene.toPartAtlas());

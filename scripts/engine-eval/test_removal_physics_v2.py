@@ -6,6 +6,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
+from scoreRemovalPhysicsV2 import pixels_metrics
+
 from removalPhysicsV2 import (
     SHADOWS, TERRACOTTA, delta_mask, dev_path, jpeg, shadow_alpha, shadow_composite, vendor_jpeg, write_case,
 )
@@ -58,6 +60,28 @@ class RemovalPhysicsTest(unittest.TestCase):
             self.assertFalse(read("truth")[:16, :16].any())
             self.assertFalse(read("shadow").any())
             self.assertFalse(np.array_equal(read("marked"), np.asarray(jpeg(marked, 88, 0))))
+
+    def test_exactness_detects_a_one_level_write_to_an_adversarial_neighbour(self):
+        shape = (32, 40)
+        before = np.full((*shape, 4), [84, 85, 86, 255], dtype=np.uint8)
+        ink = np.zeros(shape, dtype=np.uint8)
+        ink[12:20, 15:20] = 166
+        marked = before.copy()
+        marked[ink > 0, :3] = [190, 80, 57]
+        shadow = np.zeros(shape, dtype=np.uint8)
+        shadow[12:20, 20:22] = 42
+        marked[shadow > 0, :3] -= 12
+        truth = np.max(np.abs(before.astype(np.int16) - marked), axis=2)
+        admitted = truth > 0
+        output = before.copy()
+        same_tone_neighbour = (12, 22)
+        output[same_tone_neighbour][0] += 1
+        metrics = pixels_metrics(before, before, marked, output, ink, shadow, truth, admitted)
+        self.assertEqual(metrics["outsideMarkPixelsChanged"], 1)
+        self.assertEqual(metrics["outsideAuthorizedPixelsChanged"], 1)
+        self.assertEqual(metrics["inkRgbMae"], 0)
+        self.assertEqual(metrics["shadowRgbMae"], 0)
+        self.assertEqual(metrics["alphaPixelsChanged"], 0)
 
     def test_refuses_raw_alias_and_resolved_holdout_paths(self):
         with tempfile.TemporaryDirectory() as root:

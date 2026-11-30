@@ -268,6 +268,7 @@ export async function groundCase(item: RehearsalCase, path: string, mode: MaskMo
   const native = await readImageRgba(physicsV2 ? await developmentPath(sourcePath) : sourcePath);
   if (physicsV2 && mode.kind === 'fixture') {
     await developmentPath(join(mode.directory, `${item.id}.json.gz`), !!mode.native);
+    if (mode.native) await developmentPath(join(mode.directory, `${item.id}.json.gz.tmp`), true);
   }
   const working = rehearsalWorkingRaster(native, item.group === 'native');
   const pixels = encodeGeneralImagePixels(working.width, working.height, working.data);
@@ -602,12 +603,14 @@ async function main() {
         if (physicsV2 && item.grounding === 'mark-stroke') continue;
         const measurement = physicsV2
           ? await groundCase(item, join(out, item.id), { kind: 'fixture', directory, native })
-              .then(({ grounded }) => ({ status: grounded.status, queries: [] }))
+              .then(({ grounded }) => ({ id: item.id, status: grounded.status, queries: [] }))
           : await captureMasks(item, join(out, item.id), { kind: 'fixture', directory, native, measure: true });
         measurements.push(measurement);
         process.stdout.write(`${item.id} ${measurement.status} ${measurement.queries.map(query => query.masks).join(',')}\n`);
       }
-      await writeFile(join(out, 'sam-metrics.json'), JSON.stringify({ revision, model, measurements }, null, 2) + '\n');
+      const samMetrics = join(out, 'sam-metrics.json');
+      if (physicsV2) await developmentPath(samMetrics, true);
+      await writeFile(samMetrics, JSON.stringify({ revision, model, measurements }, null, 2) + '\n');
       if (physicsV2) return;
       const { stdout } = await exec('python3', [python, 'sam-summary', '--out', out]);
       await writeFile(join(out, 'sam-summary.txt'), stdout);
@@ -623,7 +626,10 @@ async function main() {
   const { stdout } = await exec('docker', ['--context', dockerContext, 'image', 'inspect', tag, '--format', '{{.Id}}']);
   const imageId = stdout.trim();
   const results: Record<string, Record<string, Attempt>> = {};
-  const backend = startOfflineRunner(imageId, dockerContext);
+  const runPath = join(out, 'run.json'), attemptsPath = join(out, 'attempts.json');
+  if (physicsV2) await Promise.all([developmentPath(runPath, true), developmentPath(attemptsPath, true)]);
+  const saveAttempts = () => writeFile(attemptsPath, JSON.stringify(results, null, 2) + '\n');
+  const backend = startOfflineRunner(imageId, dockerContext, physicsV2 ? '1024m' : undefined);
   try {
     const worker = offlineWorker(backend.runner);
     for (const item of cases) {
@@ -631,14 +637,15 @@ async function main() {
       const attempts = await rehearseCase(item, join(out, item.id), worker, mode);
       if (physicsV2) backend.assertHealthy();
       results[item.id] = attempts;
+      if (physicsV2) await saveAttempts();
       process.stdout.write(`${item.id} ${attempts.routed?.reason ?? 'refused'}\n`);
     }
   } finally {
     await backend.close();
   }
-  await writeFile(join(out, 'run.json'), JSON.stringify({ imageId, tag, revision,
+  await writeFile(runPath, JSON.stringify({ imageId, tag, revision,
     masks: values['simulate-sam'] ? 'simulation' : physicsV2 ? 'fixture-and-classical' : 'fixture' }) + '\n');
-  await writeFile(join(out, 'attempts.json'), JSON.stringify(results, null, 2) + '\n');
+  if (!physicsV2) await saveAttempts();
   await scoreRehearsal(out, physicsV2);
 }
 
