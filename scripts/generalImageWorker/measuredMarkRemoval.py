@@ -209,6 +209,41 @@ def _removal_has_periodic_vent_pattern(rgb, mask):
     return False
 
 
+def _removal_opaque_ink(rgb, mask, fit):
+    """A constant pigment across two substrates cannot share the measured translucent fit."""
+    protected = np.zeros_like(mask)
+    if not all(channel in fit for channel in ("overlayR", "overlayG", "overlayB")):
+        return protected
+    y, x = np.nonzero(mask)
+    crop = np.s_[max(0, y.min() - 24):y.max() + 25, max(0, x.min() - 24):x.max() + 25]
+    rgb = rgb[crop]
+    allowed = mask[crop]
+    colours, counts = np.unique(rgb[allowed], axis=0, return_counts=True)
+    candidates = colours[(counts >= 12) & (np.ptp(colours, axis=1) >= 24)]
+    if not len(candidates) or allowed.all():
+        return protected
+    # The nearest visible backdrop gives an independent estimate on each side of a stroke.
+    nearest = ndimage.distance_transform_edt(allowed, return_distances=False, return_indices=True)
+    backdrop = rgb[tuple(nearest)]
+    pigment = np.array([fit["overlayR"], fit["overlayG"], fit["overlayB"]])
+    opacity = fit["overlayAlpha"]
+    tolerance = max(8, 4 * fit["fitMae"])
+    region = protected[crop]
+    for colour in candidates:
+        labels, _ = ndimage.label(allowed & np.all(rgb == colour, axis=2))
+        for index, box in enumerate(ndimage.find_objects(labels), 1):
+            footprint = labels[box] == index
+            if footprint.sum() < 12:
+                continue
+            surface = backdrop[box][footprint]
+            if _removal_rgb_span(surface) < 25:
+                continue
+            expected = (1 - opacity) * surface + opacity * pigment
+            if np.min(np.max(np.abs(expected - colour), axis=1)) > tolerance:
+                region[box] |= footprint
+    return protected
+
+
 def edit(images, context):
     source = images[context["sourceAssetId"]]
     mask = images["mask"][..., 3] != 0
@@ -266,7 +301,12 @@ def edit(images, context):
             # and panel mottling are cleaned even when source detail recovery succeeded.
             recovered = refine_overlay_residue(unmixed["pixels"], source, mask, edit_mask=mask,
                                                clean_white_backdrop=True)["pixels"]
-            output[mask, :3] = recovered[mask, :3]
+            opaque_ink = _removal_opaque_ink(rgb, mask, fit)
+            visible_ink = int(opaque_ink.sum())
+            if visible_ink:
+                measurements["protectedOpaqueInkPixels"] = visible_ink
+            writable = mask & ~opaque_ink
+            output[writable, :3] = recovered[writable, :3]
             measurements.update(removalMethod=2, overlayAlpha=fit["overlayAlpha"], overlayFitMae=fit["fitMae"])
             return finish("Recovered detail from the fitted translucent overlay.")
 

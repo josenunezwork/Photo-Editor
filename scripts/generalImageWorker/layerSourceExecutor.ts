@@ -12,7 +12,9 @@ import { generalImageShippedHelperSource } from './pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import type { GeneralImageComputeRunner } from './service';
 
-const MEASURED_MARK_REMOVAL_PY = readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8');
+const MEASURED_MARK_REMOVAL_PY = generalImageShippedHelperSource(
+  readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8'),
+);
 const DONOR_INPAINT_PY = generalImageShippedHelperSource(
   readFileSync(new URL('./donorInpaint.py', import.meta.url), 'utf8'),
 );
