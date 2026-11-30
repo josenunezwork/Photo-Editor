@@ -76,13 +76,44 @@ describe('named paint recolour regressions', () => {
     const hardware = extractAutoHardwareMask(image, alpha, 'material');
     expect(hardware?.[34 * width + 35] ?? 0).toBe(0);
   });
+
+  it('follows paint chroma across sharp relief and preserves contrasting or compact metal', () => {
+    const image = crop();
+    for (let p = 0; p < image.data.length; p += 4) image.data.set([158, 153, 148, 255], p);
+    const draw = (x: number, y: number, w: number, h: number, rgb: readonly number[]) => {
+      for (let row = y; row < y + h; row++) {
+        for (let col = x; col < x + w; col++) image.data.set(rgb, (row * width + col) * 4);
+      }
+    };
+    draw(24, 17, 67, 2, [103, 97, 93, 255]); // Shadowed louver.
+    draw(14, 28, 2, 50, [232, 227, 222, 255]); // Highlight on painted relief.
+    draw(25, 48, 11, 12, [33, 33, 33, 255]); // Compact, dark fitting.
+    draw(43, 50, 58, 3, [141, 88, 37, 255]); // Contrasting metallic trim.
+    draw(0, 28, 2, 50, [232, 227, 222, 255]); // Adjacent paint on one side only.
+    const hardware = extractAutoHardwareMask(image, alpha, 'material');
+    const sample = (x: number, y: number) => hardware?.[y * width + x] ?? 0;
+    expect(sample(55, 17)).toBe(0);
+    expect(sample(14, 48)).toBe(0);
+    expect(sample(30, 54)).toBe(255);
+    expect(sample(63, 51)).toBe(255);
+    expect(sample(0, 48)).toBe(255);
+  });
 });
 
-it('keeps a same-colour neighbour, a grounded label, and a native-only person pixel byte-identical', async () => {
+it('recolours a groove at preview and native Keep while preserving adjacent and protected pixels', async () => {
   const nativeSize = { width: width * 2 + 1, height: height * 2 + 1 };
+  const groove = (w: number, h: number, x: number, y: number) =>
+    x >= Math.floor(w / 5) && y >= Math.floor(h * 0.55) && y < Math.floor(h * 0.57);
+  const fitting = (w: number, h: number, x: number, y: number) =>
+    x >= Math.floor(w * 0.28) && x < Math.floor(w * 0.36)
+    && y >= Math.floor(h * 0.28) && y < Math.floor(h * 0.39);
   const make = (size: typeof nativeSize) => {
     const data = new Uint8Array(size.width * size.height * 4);
-    for (let i = 0; i < data.length; i += 4) data.set([66, 88, 119, 255], i);
+    for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {
+      const rgb = groove(size.width, size.height, x, y) ? [103, 97, 93, 255]
+        : fitting(size.width, size.height, x, y) ? [33, 33, 33, 255] : [158, 153, 148, 255];
+      data.set(rgb, (y * size.width + x) * 4);
+    }
     return { ...size, data };
   };
   const working = make(roi);
@@ -90,7 +121,8 @@ it('keeps a same-colour neighbour, a grounded label, and a native-only person pi
   const ref = (id: string, w: number, h: number, x: number, y: number) => {
     if (id === 'product') return x < Math.floor(w / 2) ? 255 : 0;
     if (id === 'label') return x >= 9 && x < 15 && y >= 12 && y < 20 ? 255 : 0;
-    return w === nativeSize.width && x === 31 && y === 32 ? 255 : 0;
+    if (id === 'exclusion') return x < Math.floor(w / 4) && groove(w, h, x, y) ? 255 : 0;
+    return w === nativeSize.width && x === 80 && y === Math.floor(h * 0.55) ? 255 : 0;
   };
   const scopedAtlas: PartAtlas = {
     ...atlas, nativeSize,
@@ -110,7 +142,8 @@ it('keeps a same-colour neighbour, a grounded label, and a native-only person pi
   const { buildLayerProgramOperationRaster, renderLayerProgramPublication } = await import('./layerProgramKeep');
   const { adaptResolveMatteForRunner } = await import('@/automationRuntime/generalImage/layerProgramFlow');
   const draft = await executeLayerProgram({
-    program: { programId: 'recolor-protection', sourceSha256: 'a'.repeat(64), pre: [layer], post: [],
+    program: { programId: 'recolor-protection', sourceSha256: 'a'.repeat(64),
+      pre: [{ ...layer, protect: { part: 'exclusion' } }], post: [],
       queries: [], reframe: null, intent: [], attempts: [], steerEpoch: 0 },
     target: 'preview', goal, workingSource: working, atlas: scopedAtlas, cache: createLayerRenderCache(),
     resolveMatte: adaptResolveMatteForRunner(), runSource: () => { throw Error('Named recolour must reach the device solver.'); },
@@ -120,16 +153,19 @@ it('keeps a same-colour neighbour, a grounded label, and a native-only person pi
   expect(renderLayerProgramPublication(working, steps).after.data).toEqual(draft.raster.data);
   const kept = renderLayerProgramPublication(native, steps).after;
   for (const [before, after] of [[working, draft.raster], [native, kept]]) {
-    let outside = 0, protectedPixels = 0, painted = 0;
+    let outside = 0, protectedPixels = 0, painted = 0, groovePaint = 0;
     for (let i = 0; i < before!.width * before!.height; i++) {
       const w = before!.width, h = before!.height, x = i % w, y = Math.floor(i / w), p = i * 4;
       if ([0, 1, 2, 3].every(c => before!.data[p + c] === after!.data[p + c])) continue;
       if (!ref('product', w, h, x, y)) outside++;
-      if (ref('label', w, h, x, y) || ref('person', w, h, x, y)) protectedPixels++;
+      if (ref('label', w, h, x, y) || ref('person', w, h, x, y)
+        || ref('exclusion', w, h, x, y) || fitting(w, h, x, y)) protectedPixels++;
+      if (groove(w, h, x, y)) groovePaint++;
       painted++;
     }
     expect({ outside, protectedPixels }).toEqual({ outside: 0, protectedPixels: 0 });
     expect(painted).toBeGreaterThan(100);
+    expect(groovePaint).toBeGreaterThan(10);
   }
 });
 

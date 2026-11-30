@@ -2,6 +2,8 @@ import type { Raster } from './layerProgramTypes';
 
 const LINK_LIMIT = 11;
 const MIN_PART_AREA = 6;
+const NEUTRAL_PAINT_LINK_SQUARED = 0.01;
+const MIN_PAINT_STRIP_ASPECT = 5;
 
 /**
  * A fitting needs a bounded material boundary. Flood through gradual changes in the
@@ -24,6 +26,7 @@ export function detectRecolorHardware(image: Raster, alpha: Uint8Array): Uint8Ar
   for (let i = 0; i < size; i++) {
     if (visited[i] || alpha[i]! < 128 || !data[i * 4 + 3]) continue;
     let tail = 1, boundary = 0, strong = 0, material = 0;
+    let paintLinks = 0, paintSides = 0;
     let left = width, right = 0, top = height, bottom = 0;
     visited[i] = 1;
     queue[0] = i;
@@ -56,6 +59,7 @@ export function detectRecolorHardware(image: Raster, alpha: Uint8Array): Uint8Ar
           const otherLevel = Math.max(40, data[s]!, data[s + 1]!, data[s + 2]!);
           const rg = (data[o]! - data[o + 1]!) / ownLevel - (data[s]! - data[s + 1]!) / otherLevel;
           const bg = (data[o + 2]! - data[o + 1]!) / ownLevel - (data[s + 2]! - data[s + 1]!) / otherLevel;
+          const chromaJump = rg * rg + bg * bg;
           const ownChroma = Math.max(data[o]!, data[o + 1]!, data[o + 2]!) - Math.min(data[o]!, data[o + 1]!, data[o + 2]!);
           // Chromaticity changes catch brass and coloured trim. A compact achromatic
           // component also has evidence when its boundary jumps in luminance.
@@ -63,12 +67,24 @@ export function detectRecolorHardware(image: Raster, alpha: Uint8Array): Uint8Ar
           // A modest brightening on achromatic paint is often a bevel catching
           // the light. A dark inset or a strongly contrasting neutral part has
           // better material evidence than that highlight alone.
-          if (rg * rg + bg * bg > 0.018 || (ownChroma <= 12 && (luminanceJump <= -24 || luminanceJump >= 64))) material++;
+          if (chromaJump > 0.018 || (ownChroma <= 12 && (luminanceJump <= -24 || luminanceJump >= 64))) material++;
+          if (ownChroma <= 12 && chromaJump <= NEUTRAL_PAINT_LINK_SQUARED
+            && Math.max(data[s]!, data[s + 1]!, data[s + 2]!) - Math.min(data[s]!, data[s + 1]!, data[s + 2]!) <= 16) {
+            paintLinks++;
+            paintSides |= 1 << k;
+          }
         }
       }
     }
+    const partWidth = right - left + 1, partHeight = bottom - top + 1;
     if (tail < MIN_PART_AREA || tail > maxPart || boundary < 6 || strong < boundary * 0.56
-      || material < boundary * 0.55 || tail < (right - left + 1) * (bottom - top + 1) * 0.2) continue;
+      || material < boundary * 0.55 || tail < partWidth * partHeight * 0.2) continue;
+    // Shadowed grooves and lit rims can have a sharp intensity step while the finish
+    // continues on both sides. A short, compact fitting or a one-sided silhouette
+    // cannot use that evidence to undo protection.
+    const across = partWidth < partHeight ? 0b0011 : 0b1100;
+    if (Math.min(partWidth, partHeight) * MIN_PAINT_STRIP_ASPECT <= Math.max(partWidth, partHeight)
+      && (paintSides & across) === across && paintLinks >= boundary * 0.55) continue;
     protectedMask ??= new Uint8Array(size);
     for (let j = 0; j < tail; j++) protectedMask[queue[j]!] = 255;
   }
