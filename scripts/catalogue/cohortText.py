@@ -15,9 +15,11 @@ import numpy as np
 from PIL import Image, ImageOps
 
 from cohortTextModel import (
-    MIN_SCENES, PAD, Placement, alignment_taps, chroma, evaluate_and_render, fit_model,
+    MIN_SCENES, PAD, Placement, alignment_taps, chroma, fit_model,
     glyph_seed, model_planes, project, register,
 )
+
+from cohortTextPhotoFit import evaluate_photo, prepare_photo_prior
 
 FORBIDDEN = re.compile(r"holdout|heldout|held[-_]out", re.I)
 
@@ -223,7 +225,7 @@ def run(root, out, census, artwork_names):
                     attempted[row.path] = str(error)
                 continue
             name = f"{artwork}--{len(cohort_records) + 1}"
-            planes = model_planes(model)
+            prior = prepare_photo_prior(model, model_planes(model))
             cohort_records.append({
                 "id": name, "matches": len(fits), "distinctScenes": len(supported),
                 **save_model(model, estimates, name, anchor, artwork),
@@ -232,7 +234,7 @@ def run(root, out, census, artwork_names):
                 if row.path in assignments:
                     attempted[row.path] = "multiple-cohort-matches"
                     continue
-                assignments[row.path] = (name, model, planes, placement, score)
+                assignments[row.path] = (name, model, prior, placement, score)
     records = []
     target_counts = Counter(Path(row.path).stem.lower() for row in rows)
     for row in rows:
@@ -242,8 +244,8 @@ def run(root, out, census, artwork_names):
         result = None
         stats = {"reason": attempted.get(row.path, "no-supported-text-cohort" if row.labels else "unlabelled")}
         if assignment and stats["reason"] != "multiple-cohort-matches":
-            name, model, planes, placement, score = assignment
-            result, _, stats = evaluate_and_render(image, model, planes, placement)
+            name, model, prior, placement, score = assignment
+            result, _, stats = evaluate_photo(image, model, prior, placement)
             stats.update(registration=vars(placement), alignmentScore=score)
         if result is None:
             output = row.path

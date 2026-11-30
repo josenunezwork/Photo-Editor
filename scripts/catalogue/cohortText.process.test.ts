@@ -28,6 +28,7 @@ it('runs text estimation only by explicit opt-in and copies unlabelled source by
     const report = JSON.parse(await readFile(join(out, 'shared-overlay.json'), 'utf8'));
     expect(report).toMatchObject({ localOnly: true, providerRequests: 0 });
     expect(report.cohorts[0]).toMatchObject({ distinctScenes: 6, encoding: 'gamma-sRGB' });
+    expect(report.rows.filter((row: { enteredPhotoFit?: boolean }) => row.enteredPhotoFit)).toHaveLength(6);
     expect(report.rows.filter((row: { enteredInversion?: boolean }) => row.enteredInversion)).toHaveLength(6);
     expect(report.rows[4].registration.scale).toBeCloseTo(.83, 2);
     expect(report.rows[5].registration.scale).toBeCloseTo(1.1, 2);

@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 from cohortText import digest, safe
+from cohortTextPhotoFit import evaluate_photo, prepare_photo_prior
 from cohortTextModel import (
     Placement, TextModel, alignment_taps, cast_shadow, evaluate_and_render, fit_model, model_planes,
     raster_coefficients, register,
@@ -63,7 +64,9 @@ class CohortTest(unittest.TestCase):
         self.assertGreater(fit.uncertainty["refinedCoveragePixels"], 500)
 
         entered = 0
+        photo_fits = 0
         protected = 0
+        native_prior = prepare_photo_prior(fit, model_planes(fit))
         for scale in (1., 14.1):
             placement = Placement(15.2, 13.7, scale)
             h, w = (int(n * scale + 40) for n in glyph.shape)
@@ -100,7 +103,18 @@ class CohortTest(unittest.TestCase):
             np.testing.assert_array_equal(rendered[~write_mask], marked[~write_mask])
             np.testing.assert_array_equal(rendered[neighbour], marked[neighbour])
             self.assertLess(np.abs(rendered[..., :3][write_mask].astype(float) - truth[write_mask]).mean(), 9.)
+
+            fixed, native_matte, native_stats = evaluate_photo(marked, fit, native_prior, found)
+            photo_fits += native_stats["enteredPhotoFit"]
+            self.assertIsNotNone(fixed, native_stats)
+            self.assertTrue(native_stats["enteredInversion"])
+            (fx0, fy0, fx1, fy1), local_mask = native_matte
+            exterior = np.ones(marked.shape[:2], dtype=bool)
+            exterior[fy0:fy1, fx0:fx1] = ~local_mask
+            np.testing.assert_array_equal(fixed[exterior], marked[exterior])
+            np.testing.assert_array_equal(fixed[neighbour], marked[neighbour])
         self.assertEqual(entered, 2)
+        self.assertEqual(photo_fits, 2)
         self.assertGreater(protected, 0)
 
     def test_refuses_degenerate_fit_and_incorrect_draft(self):
@@ -117,6 +131,35 @@ class CohortTest(unittest.TestCase):
         self.assertIsNone(output)
         self.assertTrue(stats["enteredInversion"])
         self.assertEqual(stats["reason"], "visible-core-ghost")
+
+    def test_fits_shift_blur_and_opacity_on_independent_raster(self):
+        glyph, colour, opacity, shadow = fixture()
+        model = TextModel(glyph, colour, opacity, shadow, {})
+        clean = np.full((*glyph.shape, 3), [187, 165, 179], dtype=np.uint8)
+        shifted = ndimage.shift(ndimage.gaussian_filter(glyph, .85), (-.45, .61), order=1)
+        actual_shadow = cast_shadow(shifted, shadow)
+        marked = plant(clean, shifted, colour, opacity * .90, actual_shadow)
+        prior = prepare_photo_prior(model, model_planes(model))
+        result, _, stats = evaluate_photo(marked, model, prior, Placement(0, 0))
+        self.assertIsNotNone(result, stats)
+        self.assertEqual(stats["fitSelection"], "per-photo")
+        self.assertGreater(stats["fitParameters"]["dx"], .20)
+        self.assertLess(stats["fitParameters"]["dy"], -.15)
+        self.assertLess(stats["fitParameters"]["opacityFactor"], .95)
+        self.assertLess(stats["fittedLoss"], .5 * stats["fixedLoss"])
+        error = np.abs(result[..., :3].astype(float) - clean)
+        self.assertLess(error[shifted > .08].mean(), 4.)
+
+    def test_abstains_when_letter_core_cannot_be_explained_by_the_cohort(self):
+        glyph, colour, opacity, shadow = fixture()
+        model = TextModel(glyph, colour, opacity, shadow, {})
+        clean = np.full((*glyph.shape, 3), [207, 197, 189], dtype=np.uint8)
+        marked = plant(clean, glyph, colour + [0, -21, 52], opacity, cast_shadow(glyph, shadow))
+        prior = prepare_photo_prior(model, model_planes(model))
+        result, _, stats = evaluate_photo(marked, model, prior, Placement(0, 0))
+        self.assertIsNone(result, stats)
+        self.assertTrue(stats["enteredPhotoFit"])
+        self.assertEqual(stats["reason"], "visible-letter-residual")
 
     def test_raw_and_resolved_reserved_paths_are_rejected(self):
         with tempfile.TemporaryDirectory(dir=".tmp") as tmp:
