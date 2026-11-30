@@ -1,5 +1,6 @@
 """Build review assets at the input dimensions and compose six unscaled crops per photo."""
 import argparse
+import hashlib
 from html import escape
 from pathlib import Path
 import sys
@@ -12,6 +13,7 @@ sys.path.insert(0, str(HERE))
 from cohortTextProof import PRIMARY, Placement, rgba, safe, write_json
 from cohortTextRealProof import crop_boxes, load
 from cohortMaskBatch import model_from_record, png
+from cohortMaskResults import census_groups
 
 
 def candidate(path, source):
@@ -33,18 +35,22 @@ def asset(out, key, images, boxes):
     png(out / f"{key}-crops.png", np.asarray(sheet))
 
 
-def review(out, release, historical, saved_bank, saved_results):
+def review(out, release, census, historical, saved_bank, saved_results):
     receipt = load(release / "cohort-removal.json")
     before = load(historical)
     models = {key: model_from_record(release, model) for key, model in receipt["cohorts"].items()}
-    rows = {row["path"]: row for row in receipt["rows"]}
+    groups = census_groups(load(census), receipt["rows"])
     sections, measurements = [], []
     for artwork in PRIMARY:
-        names = before["reviewSets"][artwork]["repeat"]
-        if len(names) != 24:
-            raise ValueError("Expected the registered 24-photo development sample")
-        for name in names:
-            rec = rows[name]
+        historical_names = set(before["reviewSets"][artwork]["repeat"])
+        stable = sorted(groups[artwork], key=lambda row: (
+            row["path"] not in historical_names,
+            hashlib.sha256(("catalogue-cohort-review-" + row["sha"]).encode()).hexdigest(),
+        ))
+        selected = stable[:24]
+        additional = [row for row in receipt["rows"] if row.get("artwork") == artwork and row["selected"]
+                      and row not in selected]
+        for rec in (*selected, *additional):
             case = safe(release / "cases" / rec["case"]["id"])
             source = rgba(case / "source.png")
             main = candidate(case / "main.png", source)
@@ -58,7 +64,7 @@ def review(out, release, historical, saved_bank, saved_results):
             key = rec["sha"][:12]
             asset(out, key, images, boxes)
             sections.append((key, f"{artwork} · {key}", tuple(images)))
-            measurements.append({"id": key, "artwork": artwork, "boxes": boxes, "selected": rec["selected"],
+            measurements.append({"id": key, "artwork": artwork, "boxes": boxes, "selected": rec["selected"], "sampled": rec in selected,
                                  "sameRasterAsInput": {label: bool(np.array_equal(source, image))
                                                        for label, image in images.items()},
                                  "sameRoutedRaster": bool(np.array_equal(main, cohort)),
@@ -103,12 +109,12 @@ def review(out, release, historical, saved_bank, saved_results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("out", "release", "historical", "saved-bank", "saved-results"):
+    for arg in ("out", "release", "census", "historical", "saved-bank", "saved-results"):
         parser.add_argument("--" + arg, type=Path, required=True)
     args = parser.parse_args()
     out = safe(args.out, exists=False)
     out.mkdir()
-    review(out, *(safe(path) for path in (args.release, args.historical, args.saved_bank, args.saved_results)))
+    review(out, *(safe(path) for path in (args.release, args.census, args.historical, args.saved_bank, args.saved_results)))
 
 
 if __name__ == "__main__":

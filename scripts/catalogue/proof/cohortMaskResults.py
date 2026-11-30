@@ -64,7 +64,41 @@ def paired(bank, results):
     return {"summary": summaries, "paired": rows}
 
 
-def publication(source_root, release):
+def census_groups(census, rows):
+    """Recover the census's two largest placements and resolve aliases by source hash."""
+    catalogue = {row["sha"]: row for row in rows}
+    groups = {}
+    for artwork, expected in zip(PRIMARY, (80, 50)):
+        representatives = {}
+        for item in census:
+            mark = item["marks"].get(artwork)
+            if not mark:
+                continue
+            representatives.setdefault(item["sha256"], (item, mark))
+        grids = {}
+        for sha, (item, mark) in representatives.items():
+            if "template" not in mark["evidence"] or sha not in catalogue:
+                continue
+            size = tuple(item["pixelSize"])
+            width, height = item["thumbSize"]
+            x, y = size
+            if (width - height) * (x - y) < 0:
+                x, y = y, x
+            box = tuple(round(fraction * pixels) for fraction, pixels in zip(mark["box"], (x, y) * 2))
+            grids.setdefault(size, []).append((sha, box))
+        cells = []
+        for grid in grids.values():
+            for _, anchor in grid:
+                cells.append(tuple(sorted(sha for sha, box in grid
+                                          if max(abs(a - b) for a, b in zip(anchor, box)) <= 2)))
+        best = min(cells, key=lambda cell: (-len(cell), cell))
+        if len(best) != expected:
+            raise ValueError(f"Expected {expected} source-bound cases for {artwork}, got {len(best)}")
+        groups[artwork] = [catalogue[sha] for sha in best]
+    return groups
+
+
+def publication(source_root, release, census):
     receipt = load(release / "cohort-removal.json")
     decisions, reasons, by_art = Counter(), Counter(), {}
     model_calls = Counter()
@@ -93,7 +127,13 @@ def publication(source_root, release):
         for arm, stats in row["engine"].items():
             if stats:
                 model_calls.update((f"{arm}:{kind}" for kind in stats["workerCalls"]))
-    return {"labelled": seen, "decisions": decisions, "byArtwork": by_art,
+    groups = {}
+    for name, members in census_groups(census, receipt["rows"]).items():
+        groups[name] = {"count": len(members), "cases": [item["case"]["id"] for item in members],
+                        "mainDrafts": sum(bool((item["engine"]["main"] or {}).get("route")) for item in members),
+                        "cohortDrafts": sum(bool((item["engine"]["cohort"] or {}).get("route")) for item in members),
+                        "selected": Counter(item["selected"] or "copy" for item in members)}
+    return {"labelled": seen, "decisions": decisions, "alignedPlacements": groups, "byArtwork": by_art,
             "maskDecisions": reasons, "workerCalls": model_calls, "accepted": accepted, "originalCopies": original_copies,
             "preparationSeconds": receipt["preparationSeconds"],
             "maskSeconds": sum(row.get("maskSeconds", 0) for row in receipt["rows"]),
@@ -103,7 +143,7 @@ def publication(source_root, release):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    for name in ("plant-bank", "plant-results", "release", "source-root"):
+    for name in ("plant-bank", "plant-results", "release", "source-root", "census"):
         parser.add_argument("--" + name, type=Path)
     args = parser.parse_args()
     if (bool(args.plant_bank) != bool(args.plant_results) or bool(args.release) != bool(args.source_root)
@@ -113,7 +153,9 @@ def main():
     if args.plant_bank:
         result["plants"] = paired(safe(args.plant_bank), safe(args.plant_results))
     if args.release:
-        result["catalogue"] = publication(safe(args.source_root), safe(args.release))
+        if not args.census:
+            parser.error("Catalogue summary needs the development census")
+        result["catalogue"] = publication(safe(args.source_root), safe(args.release), load(args.census))
     write_json(args.out, result)
     print(json.dumps({key: data.get("summary", data) for key, data in result.items()}, indent=2))
 
