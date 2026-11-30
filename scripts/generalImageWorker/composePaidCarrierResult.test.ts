@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity } from '@/lib/automation/generalImage/pixelLock';
 import { composePaidCarrierResult } from './composePaidCarrierResult';
 
 const width = 256, height = 256;
@@ -21,6 +22,9 @@ function compose(source: Uint8Array, frame: Uint8Array) {
 it('rejects a dark spill wider than the inward blend', () => {
   const source = raster(() => [245, 245, 245, 255]);
   const frame = raster((x, y) => x >= 86 && x < 126 && y >= 108 && y < 148 ? [0, 0, 0, 255] : [245, 245, 245, 255]);
+  const locked = compositeWithInwardMaskLock(source, frame, mask, width, height, 2);
+  expect(detectBoundarySpillDiscontinuity(source, frame, mask, width, height, locked.pixels, 2))
+    .toMatchObject({ rejected: true });
   expect(() => compose(source, frame)).toThrow();
 });
 
@@ -36,7 +40,7 @@ it('refuses return-only letterbox bars on the active crop', () => {
   const tone = (x: number, y: number) => 140 + Math.round(15 * Math.sin(x / 4) + 24 * Math.cos(y / 3));
   const source = raster((x, y) => [tone(x, y), tone(x, y), tone(x, y), 255]);
   const letterboxed = raster((x, y) => y < 30 || y >= 226 ? [0, 0, 0, 255] : [tone(x, y), tone(x, y), tone(x, y), 255]);
-  expect(() => compose(source, letterboxed)).toThrow();
+  expect(() => compose(source, letterboxed)).toThrow(/letterboxing/);
 });
 
 it('does not translate the patch by one louver period to explain a one-sided shadow spill', () => {

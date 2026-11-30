@@ -2430,7 +2430,7 @@ it.each(['Recolor the cabinet blue.', 'Ground the composite with a contact shado
 );
 
 describe('measured late paid removal', () => {
-  it.each(['clean local', 'rescue', 'competed rescue', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide'] as const)(
+  it.each(['clean local', 'rescue', 'competed rescue', 'review split', 'paid disabled', 'invented detail', 'redrawn plaque', 'paint out', 'hide', 'query fence'] as const)(
     'keeps a local draft available while evaluating %s', async mode => {
       const competed = mode === 'competed rescue';
       const size = { width: 64, height: 64 };
@@ -2443,6 +2443,7 @@ describe('measured late paid removal', () => {
       const permission = makeBoxMask(64, 64, 19, 19, 47, 47);
       const detector = core.slice();
       if (mode !== 'clean local') detector[27 * 64 + 28] = 0;
+      const hardScope = makeBoxMask(64, 64, mode === 'query fence' ? 23 : 22, 19, 47, 47);
       const hardware = makeBoxMask(64, 64, 43, 29, 45, 33);
       const atlas: PartAtlas = {
         ...makeAtlas(64, 64, { badge: detector, hardware }, {}),
@@ -2451,6 +2452,7 @@ describe('measured late paid removal', () => {
           return roi ? projectWriteScope(alpha, size, size, roi) : alpha;
         },
         listEdgeProtectedParts: () => ['hardware'],
+        getWriteScope: () => (_grid, roi, output) => projectWriteScope(hardScope, size, output ?? size, roi),
         getMarkCore: (_ref, _grid, roi) => roi ? projectWriteScope(detector, size, size, roi) : detector,
       };
       const source = competed ? { inpaint: 'donor' } as const
@@ -2479,7 +2481,7 @@ describe('measured late paid removal', () => {
           if (paid) {
             const at = (x: number, y: number) => alpha[(y - crop.roi.y) * crop.width + x - crop.roi.x];
             expect(at(28, 27)).toBe(255);
-            expect(at(22, 30)).toBe(255);
+            expect(at(22, 30)).toBe(mode === 'query fence' ? 0 : 255);
             expect(at(19, 30)).toBe(0);
             expect(at(18, 30)).toBe(0);
             expect(at(43, 30)).toBe(0);
@@ -2516,7 +2518,7 @@ describe('measured late paid removal', () => {
           return { winner, ranking: winner === 'B' ? ['B', 'A'] : ['A', 'B'], reason: 'The surface has a continuous finish.', defectBox: null };
         },
       });
-      const wins = mode === 'rescue' || mode === 'paint out' || mode === 'hide' || competed;
+      const wins = mode === 'rescue' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || competed;
       const triesPaid = wins || mode === 'review split' || mode === 'invented detail' || mode === 'redrawn plaque';
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
@@ -2531,10 +2533,10 @@ describe('measured late paid removal', () => {
       if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a keepable draft.');
       expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' ? 135 : 65);
       if (wins) expect(computeRasterMeanAbsError(outcome.execution.raster, clean)).toBeLessThan(computeRasterMeanAbsError(drafts[0]!, clean));
-      if (mode === 'rescue') {
-        for (const [x, y] of [[28, 27], [22, 30]] as const) {
-          expect(outcome.execution.raster.data[(y * 64 + x) * 4]).toBe(135);
-        }
+      if (mode === 'rescue' || mode === 'query fence') {
+        const fringeAdmitted = mode === 'rescue';
+        expect(outcome.execution.raster.data[(27 * 64 + 28) * 4]).toBe(135);
+        expect(outcome.execution.raster.data[(30 * 64 + 22) * 4]).toBe(fringeAdmitted ? 135 : 77);
         const wouldWrite = outcome.execution.retainedPatches[0]!;
         const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
         for (const [width, height] of [[128, 128], [129, 131], [4000, 4000]] as const) {
@@ -2547,7 +2549,7 @@ describe('measured late paid removal', () => {
           const kept = renderLayerProgramPublication({ width, height, data: nativeData }, steps).after;
           for (const [x, y] of [[28, 27], [22, 30]] as const) {
             const at = (Math.floor((y + 0.5) * height / 64) * width + Math.floor((x + 0.5) * width / 64)) * 4;
-            expect(kept.data[at]).not.toBe(nativeData[at]);
+            expect(kept.data[at] !== nativeData[at]).toBe(x === 28 || fringeAdmitted);
           }
           let writes = 0, outside = 0;
           const { roi, alpha } = wouldWrite;
@@ -2570,4 +2572,22 @@ describe('measured late paid removal', () => {
       if (mode === 'review split' || mode === 'invented detail' || mode === 'redrawn plaque') expect(drafts.every(draft => current(draft) === 65)).toBe(true);
     },
   );
+});
+
+it.each(['Paint out the red sticker on the door.', 'Hide the watermark', 'Cover up the promo badge', 'Wipe the painted lettering',
+  'Make the cabinet navy blue', 'Add a natural shadow'])('blocks both initial paid sources for %s', async goal => {
+  const workingSource = makeSolidRaster(64, 64, 108, 108, 108);
+  const where = { part: 'surface' } as const;
+  const source = { generative: { prompt: goal, refs: [] } } as const;
+  const pre = ['one', 'two'].map(id => ({ id, kind: 'patch' as const, where, source, detail: 'none' as const }));
+  const runSource = vi.fn<RunSourceFn>((_, crop) => crop);
+  await runLayerProgramFlow({
+    programId: 'early-paid', sourceSha256: 'a'.repeat(64), workingSource, goal, runSource,
+    scene: { ...baseScene, markRemoval: true }, atlas: makeAtlas(64, 64, { surface: makeBoxMask(64, 64, 16, 16, 48, 48) }, {}),
+    pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
+    signal: new AbortController().signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
+    propose: async () => ({ kind: 'layer-program-plan', pre, post: [], queries: [], reframe: null, summary: goal,
+      intent: pre.map(layer => ({ id: layer.id + '-intent', layerId: layer.id, say: goal })) }),
+  });
+  expect(runSource).not.toHaveBeenCalled();
 });

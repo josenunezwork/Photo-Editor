@@ -579,6 +579,7 @@ export interface GeneralImageSpendConflictReceipt {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly disclosure?: GeneralImageOutboundDisclosure;
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly recordedAt: number;
 }
@@ -596,6 +597,7 @@ export interface GeneralImageSpendCallEntry {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly disclosure?: GeneralImageOutboundDisclosure;
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly overageMicros?: number;
   readonly settledAt?: number;
@@ -614,6 +616,7 @@ export interface GeneralImageSpendUnmatchedReceipt {
   readonly invalidUsageFlag?: boolean;
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
+  readonly disclosure?: GeneralImageOutboundDisclosure;
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
   readonly recordedAt: number;
 }

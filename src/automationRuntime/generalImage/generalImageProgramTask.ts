@@ -826,7 +826,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       frame: GeneralImageRetainedFrame | null,
     ): Promise<import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop> => {
       const { prompt, rgbCrop: crop, alpha: matte, cropOnly } = req;
-      if (cropOnly && ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
+      if (!cropOnly) throw new SourceUnavailableError('source:generative', 'A paid repair needs a measured local region.');
+      if (ports.remainingTaskMs() < REGIONAL_PAID_HEADROOM_MS) {
         throw new SourceUnavailableError('source:generative', 'There is too little time left to check this paid patch.');
       }
       const activeImageService = status?.imageService;

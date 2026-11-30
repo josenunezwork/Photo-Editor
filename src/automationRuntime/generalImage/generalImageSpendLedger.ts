@@ -256,6 +256,7 @@ export function createGeneralImageSpendLedger(
           chargedMicros: effectiveSpendCallChargedMicros(call),
           costStatus: call.costStatus ?? 'upper-bound',
           reservedMicros: call.reservedMicros,
+          ...(call.disclosure ? { disclosure: call.disclosure } : {}),
           ...(call.usage ? { usage: call.usage } : {}),
           ...(call.usageStatus ? { usageStatus: call.usageStatus } : {}),
           ...(call.upstreamFailure ? { upstreamFailure: call.upstreamFailure } : {}),

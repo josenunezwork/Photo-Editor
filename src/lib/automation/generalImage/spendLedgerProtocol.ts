@@ -1,5 +1,5 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
-import { parseGeneralImageUpstreamFailureReason } from './imageReceipt';
+import { parseGeneralImageOutboundDisclosure, parseGeneralImageUpstreamFailureReason } from './imageReceipt';
 import {
   GENERAL_IMAGE_PROTOCOL,
   type GeneralImageClearUnconfirmedHoldResponse,
@@ -123,6 +123,7 @@ export function serializeGeneralImageSpendConflictReceipt(
   const upstreamFailure = conflict.usageStatus === 'not-billed-provider-docs' && conflict.upstreamFailure
     ? parseGeneralImageUpstreamFailureReason(conflict.upstreamFailure) ?? undefined
     : undefined;
+  const disclosure = parseGeneralImageOutboundDisclosure(conflict.disclosure);
   return Object.freeze({
     chargedMicros: conflict.chargedMicros,
     costStatus: conflict.costStatus,
@@ -130,6 +131,7 @@ export function serializeGeneralImageSpendConflictReceipt(
     ...(conflict.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(conflict.usage ? { usage: Object.freeze({ ...conflict.usage }) } : {}),
     ...(isUsageStatus(conflict.usageStatus) ? { usageStatus: conflict.usageStatus } : {}),
+    ...(disclosure ? { disclosure } : {}),
     ...(upstreamFailure ? { upstreamFailure } : {}),
     recordedAt: conflict.recordedAt,
   });
@@ -138,7 +140,7 @@ export function serializeGeneralImageSpendConflictReceipt(
 export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralImageSpendConflictReceipt | null {
   const v = readExactDataRecord(value, {
     required: ['chargedMicros', 'costStatus', 'estimated', 'recordedAt'],
-    optional: ['invalidUsageFlag', 'usage', 'usageStatus', 'upstreamFailure'],
+    optional: ['invalidUsageFlag', 'usage', 'usageStatus', 'upstreamFailure', 'disclosure'],
   });
   if (
     !v
@@ -166,6 +168,9 @@ export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralIm
     if (!parsedFailure) return null;
     upstreamFailure = parsedFailure;
   }
+  const disclosure = parseGeneralImageOutboundDisclosure(v.disclosure);
+  if (v.disclosure !== undefined && !disclosure) return null;
+
   return serializeGeneralImageSpendConflictReceipt({
     chargedMicros: v.chargedMicros,
     costStatus: v.costStatus as GeneralImageSpendConflictReceipt['costStatus'],
@@ -173,6 +178,7 @@ export function parseGeneralImageSpendConflictReceipt(value: unknown): GeneralIm
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
     ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
+    ...(disclosure ? { disclosure } : {}),
     ...(upstreamFailure ? { upstreamFailure } : {}),
     recordedAt: v.recordedAt,
   });
@@ -182,6 +188,7 @@ export function serializeGeneralImageSpendCallEntry(entry: GeneralImageSpendCall
   const upstreamFailure = entry.usageStatus === 'not-billed-provider-docs' && entry.upstreamFailure
     ? parseGeneralImageUpstreamFailureReason(entry.upstreamFailure) ?? undefined
     : undefined;
+  const disclosure = parseGeneralImageOutboundDisclosure(entry.disclosure);
   return Object.freeze({
     reservationId: entry.reservationId,
     assignmentId: entry.assignmentId,
@@ -196,6 +203,7 @@ export function serializeGeneralImageSpendCallEntry(entry: GeneralImageSpendCall
     ...(entry.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(entry.usage ? { usage: Object.freeze({ ...entry.usage }) } : {}),
     ...(isUsageStatus(entry.usageStatus) ? { usageStatus: entry.usageStatus } : {}),
+    ...(disclosure ? { disclosure } : {}),
     ...(upstreamFailure ? { upstreamFailure } : {}),
     ...(entry.overageMicros !== undefined && entry.overageMicros > 0 ? { overageMicros: entry.overageMicros } : {}),
     ...(entry.settledAt !== undefined ? { settledAt: entry.settledAt } : {}),
@@ -219,6 +227,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
       'usage',
       'usageStatus',
       'upstreamFailure',
+      'disclosure',
       'overageMicros',
       'settledAt',
       'clearedAt',
@@ -283,6 +292,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     || usage !== undefined
     || v.usageStatus !== undefined
     || v.upstreamFailure !== undefined
+    || v.disclosure !== undefined
     || v.overageMicros !== undefined
     || v.settledAfterClear !== undefined
     || v.conflictCount !== undefined
@@ -307,6 +317,9 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     upstreamFailure = parsedFailure;
   }
 
+  const disclosure = parseGeneralImageOutboundDisclosure(v.disclosure);
+  if (v.disclosure !== undefined && !disclosure) return null;
+
   return serializeGeneralImageSpendCallEntry({
     reservationId: v.reservationId,
     assignmentId: v.assignmentId,
@@ -321,6 +334,7 @@ export function parseGeneralImageSpendCallEntry(value: unknown): GeneralImageSpe
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
     ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
+    ...(disclosure ? { disclosure } : {}),
     ...(upstreamFailure ? { upstreamFailure } : {}),
     ...(typeof v.overageMicros === 'number' ? { overageMicros: v.overageMicros } : {}),
     ...(typeof v.settledAt === 'number' ? { settledAt: v.settledAt } : {}),
@@ -336,6 +350,7 @@ export function serializeGeneralImageSpendUnmatchedReceipt(entry: GeneralImageSp
   const upstreamFailure = entry.usageStatus === 'not-billed-provider-docs' && entry.upstreamFailure
     ? parseGeneralImageUpstreamFailureReason(entry.upstreamFailure) ?? undefined
     : undefined;
+  const disclosure = parseGeneralImageOutboundDisclosure(entry.disclosure);
   return Object.freeze({
     reservationId: entry.reservationId,
     assignmentId: entry.assignmentId,
@@ -345,6 +360,7 @@ export function serializeGeneralImageSpendUnmatchedReceipt(entry: GeneralImageSp
     ...(entry.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(entry.usage ? { usage: Object.freeze({ ...entry.usage }) } : {}),
     ...(isUsageStatus(entry.usageStatus) ? { usageStatus: entry.usageStatus } : {}),
+    ...(disclosure ? { disclosure } : {}),
     ...(upstreamFailure ? { upstreamFailure } : {}),
     recordedAt: entry.recordedAt,
   });
@@ -353,7 +369,7 @@ export function serializeGeneralImageSpendUnmatchedReceipt(entry: GeneralImageSp
 export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralImageSpendUnmatchedReceipt | null {
   const v = readExactDataRecord(value, {
     required: ['reservationId', 'assignmentId', 'chargedMicros', 'costStatus', 'estimated', 'recordedAt'],
-    optional: ['invalidUsageFlag', 'usage', 'usageStatus', 'upstreamFailure'],
+    optional: ['invalidUsageFlag', 'usage', 'usageStatus', 'upstreamFailure', 'disclosure'],
   });
   if (
     !v
@@ -383,6 +399,9 @@ export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralI
     if (!parsedFailure) return null;
     upstreamFailure = parsedFailure;
   }
+  const disclosure = parseGeneralImageOutboundDisclosure(v.disclosure);
+  if (v.disclosure !== undefined && !disclosure) return null;
+
   return serializeGeneralImageSpendUnmatchedReceipt({
     reservationId: v.reservationId,
     assignmentId: v.assignmentId,
@@ -392,6 +411,7 @@ export function parseGeneralImageSpendUnmatchedReceipt(value: unknown): GeneralI
     ...(v.invalidUsageFlag === true ? { invalidUsageFlag: true } : {}),
     ...(usage ? { usage } : {}),
     ...(isUsageStatus(v.usageStatus) ? { usageStatus: v.usageStatus } : {}),
+    ...(disclosure ? { disclosure } : {}),
     ...(upstreamFailure ? { upstreamFailure } : {}),
     recordedAt: v.recordedAt,
   });

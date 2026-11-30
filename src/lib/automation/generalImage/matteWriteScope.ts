@@ -199,10 +199,13 @@ export function paidMarkWriteScope(
   permissions: readonly (Readonly<{ alpha: Uint8Array; size: Size }> | null | undefined)[],
 ): MatteWriteScope {
   const bounds = [
-    layerWriteScope(program, layer, {}, atlas),
+    layerWriteScope(program, layer, { writeScope: matteWriteScope(layer.where, atlas) }, atlas),
     groundedMarkWriteScope(layer.where, layer.protect, atlas, false),
     protectedMarkWriteScope(layer.where, atlas, true),
-    ...permissions.map(permission => layerWriteScope(program, layer, {}, atlas, permission)),
+    ...permissions.flatMap(permission => permission ? [
+      ((grid, roi, output) => projectWriteScope(permission.alpha, permission.size,
+        output ?? (grid === 'working' ? atlas.workingSize : atlas.nativeSize), roi)) satisfies MatteWriteScope,
+    ] : []),
   ];
   return combineScopes(bounds.filter((bound): bound is MatteWriteScope => bound !== undefined));
 }

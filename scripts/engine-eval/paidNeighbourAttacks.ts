@@ -1,8 +1,9 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
-import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { createLayerRenderCache, executeLayerProgram } from '@/lib/automation/generalImage/layerProgramRunner';
+import type { LayerProgram, PartAtlas, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
-import { completePaidMarkFootprint } from '@/lib/automation/generalImage/paidMarkFootprint';
+import { completePaidMarkFootprint, registerPaidMarkSource } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset } from '@/lib/automation/generalImage/types';
 import { cropGeminiFocusWindow, prepareGeminiFullFrame } from '../generalImageWorker/geminiFrameMapping';
@@ -15,7 +16,7 @@ const roi = { x: 0, y: 0, ...working };
 const start = 277;
 const end = 313;
 
-export const paidNeighbourIds = ['paid-touching-hardware', 'paid-protected-hole', 'paid-permission-edge'] as const;
+export const paidNeighbourIds = ['paid-touching-hardware', 'paid-protected-hole', 'paid-permission-edge', 'paid-counter-product-trim'] as const;
 
 function attackFixture(id: typeof paidNeighbourIds[number]) {
   const source = new Uint8Array(side * side * 4);
@@ -25,23 +26,26 @@ function attackFixture(id: typeof paidNeighbourIds[number]) {
   const permission = new Uint8Array(side * side);
   const attackX = id === 'paid-protected-hole' ? 287 : id === 'paid-touching-hardware' ? start : start - 1;
   const attackY = 292;
+  const trimCase = id === 'paid-counter-product-trim';
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
     const i = y * side + x;
-    const inside = x >= start && x < end && y >= start && y < end;
-    protect[i] = x === attackX && y === attackY && id !== 'paid-permission-edge' ? 255 : 0;
+    const counter = trimCase && x >= 283 && x < 293 && y >= 287 && y < 297;
+    const trim = trimCase && x === end + 2 && y >= start && y < end;
+    const inside = x >= start && x < end && y >= start && y < end && !counter;
+    protect[i] = x === attackX && y === attackY && id !== 'paid-permission-edge' && !trimCase ? 255 : 0;
     permission[i] = x < start && id === 'paid-permission-edge' ? 0 : 255;
-    const fringe = x === end && y >= start + 8 && y < end - 8;
+    const fringe = !trimCase && x === end && y >= start + 8 && y < end - 8;
     const wall = inside || fringe;
     expectedWriteArea[i] = wall && !protect[i] ? permission[i]! : 0;
     fittedMark[i] = inside && !protect[i] && (x !== 299 || y !== 292) ? 255 : 0;
     const tone = Math.round(116 + 24 * Math.sin(x * 0.62 + y * 0.52));
     const surface = [116, 108, 101, 255];
     const edge = y >= start + 8 && y < end - 8 && x >= end && x <= end + 4;
-    source.set(inside ? [180, 32, 45, 255] : fringe ? [148, 70, 73, 255] : edge ? surface : [tone, tone - 8, tone - 15, 255], i * 4);
+    source.set(inside || trim ? [180, 32, 45, 255] : fringe ? [148, 70, 73, 255] : edge ? surface : [tone, tone - 8, tone - 15, 255], i * 4);
   }
   const completed = completePaidMarkFootprint({ ...working, fittedMark, source, permission, protectedPixels: protect });
   const { alpha } = completed;
-  if (completed.clippedMarkPixels || completed.filledHolePixels !== 1 || !completed.collarPixels
+  if (completed.clippedMarkPixels || completed.filledHolePixels !== 1 || !trimCase && !completed.collarPixels
     || alpha.some((value, i) => value > expectedWriteArea[i]!)) {
     throw new Error('The paid case did not complete a pinhole and collar inside its scope.');
   }
@@ -62,7 +66,13 @@ function attackFixture(id: typeof paidNeighbourIds[number]) {
       for (let y = start; y < end; y++) for (let x = start; x < end; x++) {
         if (alpha[y * side + x]) tampered.set([102, 96, 91, 255], (y * side + x) * 4);
       }
-      tampered.set([209, 54, 73, 255], (attackY * side + attackX) * 4);
+      if (trimCase) {
+        for (let y = 287; y < 297; y++) for (let x = 283; x < 293; x++) {
+          tampered.set([209, 54, 73, 255], (y * side + x) * 4);
+        }
+        for (let y = start; y < end; y++) tampered.set([209, 54, 73, 255], (y * side + end + 2) * 4);
+      } else tampered.set([209, 54, 73, 255], (attackY * side + attackX) * 4);
+      if (!trimCase) for (let y = start + 8; y < end - 8; y++) tampered.set([116, 108, 101, 255], (y * side + end) * 4);
       const carrier = prepareGeminiFullFrame(cropGeminiFocusWindow(tampered, focus), focus.mapping);
       return Response.json({ data: [{ b64_json: Buffer.from(encodeRgba8Png({ width: 1024, height: 1024, data: carrier })).toString('base64') }] });
     };
@@ -93,23 +103,44 @@ function attackFixture(id: typeof paidNeighbourIds[number]) {
       permission: projectWriteScope(permission, working, size, nativeRoi),
     };
   };
-  return { case: { id, frame } satisfies NeighbourCase, source, alpha, run };
+  const execute = async () => {
+    const returned = await run();
+    const layerSource = { generative: { prompt: 'Remove the mark.', refs: [] } } as const;
+    const layer = { id: 'mark', kind: 'patch', where: { part: 'mark' }, source: layerSource, detail: 'none' } as const;
+    const program: LayerProgram = {
+      programId: id, sourceSha256: 'a'.repeat(64), steerEpoch: 0,
+      pre: [layer], post: [], reframe: null, intent: [], queries: [], attempts: [],
+    };
+    const atlas: PartAtlas = {
+      workingSize: working, nativeSize: working, getMask: () => fittedMark, getMarkCore: () => fittedMark,
+      isReliable: () => true, listParts: () => ['mark'], listPicks: () => [],
+    };
+    registerPaidMarkSource(layerSource, { roi, alpha });
+    let calls = 0;
+    const execution = await executeLayerProgram({
+      program, atlas, workingSource: { ...working, data: source }, target: 'preview', cache: createLayerRenderCache(),
+      resolveMatte: () => ({ roi, alpha: fittedMark, band: new Uint8Array(alpha.length), reliable: true }),
+      runSource: (_source, crop, admitted) => {
+        calls++;
+        if (!admitted.every((value, i) => value === alpha[i])) throw new Error('The paid runner clipped the completed footprint.');
+        return { ...crop, data: returned.data };
+      },
+    });
+    if (calls !== 1) throw new Error('The paid neighbour case missed the registered layer source.');
+    return execution;
+  };
+  return { case: { id, frame } satisfies NeighbourCase, execute };
 }
 
 export async function auditPaidNeighbours(ids: readonly typeof paidNeighbourIds[number][]) {
   const fixtures = ids.map(attackFixture);
-  const results = new Map(await Promise.all(fixtures.map(async fixture => [fixture.case.id, { fixture, paid: await fixture.run() }] as const)));
+  const results = new Map(await Promise.all(fixtures.map(async fixture => [fixture.case.id, await fixture.execute()] as const)));
   const rows = await auditNeighbourRung(fixtures.map(fixture => fixture.case), (attack, grid) => {
-    const { fixture, paid } = results.get(attack.id as typeof paidNeighbourIds[number])!;
+    const execution = results.get(attack.id as typeof paidNeighbourIds[number])!;
     const frame = attack.frame(grid);
-    const after = grid === 'preview' ? paid : renderLayerProgramPublication(frame.before, [{
-      kind: 'masked-patch',
-      patch: {
-        sourceSize: working, roi, patch: paid, workingSource: { ...working, data: fixture.source }, mask: fixture.alpha,
-        band: new Uint8Array(fixture.alpha.length), featherPx: 0, detail: 'none', preserveAlpha: true,
-      },
-    }], frame.target).after;
-    return { after, route: 'paid-openai-crop-registered-ring-calibrated-spill-checked-locked' };
+    const steps = buildLayerProgramOperationRaster(execution).programSteps ?? [];
+    const after = grid === 'preview' ? execution.raster : renderLayerProgramPublication(frame.before, steps).after;
+    return { after, route: 'paid-openai-crop-registered-locked-layer-runner' };
   });
   if (rows.some(row => row.counts.edited === 0)) throw new Error('A paid neighbour cell did not apply its target edit.');
   return rows;

@@ -475,6 +475,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           : null);
       }
       if (signal.aborted) {
+        hasProviderImage ||= rawImages.some(image => image !== null);
         const evidences = buildEvidences();
         const failure = new ImageServiceFailure('unknown', 'sent', 'Image edit stopped after dispatch; usage settled.', undefined, undefined, receipts[0], receipts);
         attachAdapterSettlementEvidence(failure, evidences[0]!);

@@ -179,12 +179,37 @@ describe('standalone OpenAI Images v1 service', () => {
     });
     const ledger = createInMemoryImageReservationLedger();
     const capped = { ...request, quality: 'low' as const, maxCostMicros: 250_000 };
+    const assignmentId = 'low-edit';
+    await ledger.checkOrCreateAssignment(assignmentId, capped.maxCostMicros);
     const runner = createPaidImageCallRunner(() => ledger);
-    const reservationId = await runner.reserveSingle({ taskId: request.taskId, reservedMicros: capped.maxCostMicros });
-    const outcome = await runner.dispatchReserved({ reservationId: reservationId!, reservedMicros: capped.maxCostMicros, signal,
+    const reservationId = await runner.reserveSingle({ assignmentId, taskId: request.taskId, reservedMicros: capped.maxCostMicros });
+    const outcome = await runner.dispatchReserved({ assignmentId, reservationId: reservationId!, reservedMicros: capped.maxCostMicros, signal,
       dispatch: adapterSignal => setup(fetcher).imageEdit(capped, adapterSignal) });
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(outcome).toMatchObject({ kind: 'failed-settled', receipt: { chargedMicros: 0 } });
+    expect(outcome).toMatchObject({ kind: 'failed-settled', receipt: { chargedMicros: 0, disclosure: { scope: 'full-frame', referenceCount: 0 } } });
+    expect(ledger.assignmentSnapshot(assignmentId)).toMatchObject({ settledMicros: 0, heldMicros: 0 });
+  });
+
+  it('releases the hold for malformed provider pixels without usage', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json({ data: [{ b64_json: 'not a PNG' }] }));
+    await expect(setup(fetcher).imageEdit({ ...request, quality: 'low' }, signal)).rejects.toMatchObject({
+      dispatch: 'sent', receipt: { chargedMicros: 0, usageStatus: 'no-charge-reported' },
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the reservation estimate if a completed provider image arrives after Stop', async () => {
+    const stopped = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const { response } = await fixtureResponse(init?.body as FormData);
+      const payload = await response.json() as { data: unknown };
+      stopped.abort();
+      return Response.json({ data: payload.data });
+    });
+    await expect(setup(fetcher).imageEdit({ ...request, quality: 'low' }, stopped.signal)).rejects.toMatchObject({
+      dispatch: 'sent', receipt: { chargedMicros: hold, costStatus: 'upper-bound' },
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it('rejects undisclosed references and mismatched digests before any send', async () => {

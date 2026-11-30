@@ -1,4 +1,5 @@
 import type { PixelRect, Source } from './layerProgramTypes';
+import { dilateSquare } from './criticCoverageKernel';
 import { computeHolesOf } from './matteExpr';
 
 const ANTIALIAS_COLLAR_PX = 4;
@@ -119,6 +120,7 @@ export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMa
     }
     return false;
   };
+  const nearby = dilateSquare(fittedMark, width, height, ANTIALIAS_COLLAR_PX);
   const alpha = new Uint8Array(count);
   let clippedMarkPixels = 0;
   let filledHolePixels = 0;
@@ -131,7 +133,7 @@ export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMa
     if (closed[i]) {
       alpha[i] = permission[i]!;
       if (!fittedMark[i]) filledHolePixels++;
-    } else if (fitsFringe(i)) {
+    } else if (nearby[i] && fitsFringe(i)) {
       alpha[i] = permission[i]!;
       collarPixels++;
     }
