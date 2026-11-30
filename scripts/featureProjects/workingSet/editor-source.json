@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "0bf2cdce934e1f1195f0f8b3fb0d44e84db06148",
-  "editorRevision": "0bf2cdce934e1f1195f0f8b3fb0d44e84db06148",
+  "qualifiedBase": "62877523bc37d8cb5734fdbbfcad2a03523e26b8",
+  "editorRevision": "62877523bc37d8cb5734fdbbfcad2a03523e26b8",
   "files": [
     {
       "path": "index.html",
@@ -1580,11 +1580,6 @@
       "bytes": 7848
     },
     {
-      "path": "scripts/generalImageWorker/imageVariants.ts",
-      "sha256": "ede5d4d2273060c7b2bb5630939ac51b1078e876eed4979bbe664bb1dd469b1b",
-      "bytes": 26954
-    },
-    {
       "path": "scripts/generalImageWorker/launcherBackend.ts",
       "sha256": "3983fc0ca10f625847fb55a892832657ced88644d83056f90e15cf4258a4d8f6",
       "bytes": 28202
@@ -2815,21 +2810,6 @@
       "bytes": 13451
     },
     {
-      "path": "src/automationRuntime/generalImage/generalImageNativeAdjustmentCopy.ts",
-      "sha256": "f1edd05866804ff04a0a857fb116b0dd1f6bd6b497e46146f26eeff9c7434253",
-      "bytes": 1164
-    },
-    {
-      "path": "src/automationRuntime/generalImage/generalImageNativeAdjustmentFootprint.ts",
-      "sha256": "d959e92e48d13ccb718cedc16fac13304a816bef42891cd1abcf2eca649e83bc",
-      "bytes": 5321
-    },
-    {
-      "path": "src/automationRuntime/generalImage/generalImageNativeAdjustmentRunner.ts",
-      "sha256": "0abd060fc9ef0e3fb5046a0cb7a7dfa365026195b89e1f5b713aea29b26bc881",
-      "bytes": 8981
-    },
-    {
       "path": "src/automationRuntime/generalImage/generalImageOriginalReference.ts",
       "sha256": "6c8113f2ea24720871268acc2b8db982ee6b08b4ba890b39f47c18c96c6da941",
       "bytes": 3892
@@ -2873,21 +2853,6 @@
       "path": "src/automationRuntime/generalImage/generalImageRememberedProgram.ts",
       "sha256": "4abffa51ab1366efef1d5d472a0ca3c98ee1fc4641541d572074e4e08ba52e7d",
       "bytes": 5365
-    },
-    {
-      "path": "src/automationRuntime/generalImage/generalImageRepairFootprint.ts",
-      "sha256": "c72beeac1be15743f29c0e26667df62447371e919f23ae276b4f4ee40791a587",
-      "bytes": 2651
-    },
-    {
-      "path": "src/automationRuntime/generalImage/generalImageRepairInput.ts",
-      "sha256": "e4b2bd59c622d7f0e6324156cc5d37cb850f40b1583ae307b5ca90a8bcda834e",
-      "bytes": 16735
-    },
-    {
-      "path": "src/automationRuntime/generalImage/generalImageRepairInputCopy.ts",
-      "sha256": "04631593f0ec76feab6c7083baf43c1561a4acd3ed7e8daef44737f56664c6de",
-      "bytes": 1040
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageRetiredTaskCopy.ts",
@@ -2940,34 +2905,14 @@
       "bytes": 5452
     },
     {
-      "path": "src/automationRuntime/generalImage/generalImageVariants.ts",
-      "sha256": "065d45b8f19ea13d5bc26fbe54c670017d3b182a121f75992581bb19b666495f",
-      "bytes": 18748
-    },
-    {
-      "path": "src/automationRuntime/generalImage/generalImageVariantsCopy.ts",
-      "sha256": "d4cd307fe989ba540b39e7d286dfef7ac29bad5303df9c95665251a9f2dfa2ae",
-      "bytes": 2639
-    },
-    {
       "path": "src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts",
       "sha256": "c9ffefc04aa0f3f53928387ddfaf42bc133a672949a6b11f92c4308573d81c74",
       "bytes": 11728
     },
     {
-      "path": "src/automationRuntime/generalImage/generalImageWorkingInput.ts",
-      "sha256": "0340019c5cab25559cccbe3713bdcff456bd6eeb2543662cb48ffe8fa7d82b44",
-      "bytes": 28354
-    },
-    {
-      "path": "src/automationRuntime/generalImage/generalImageWorkingInputCopy.ts",
-      "sha256": "739d90ba01ff38a4b444047fd0d0d2864622bb5e96d84e93f8cd1865403f5a53",
-      "bytes": 827
-    },
-    {
       "path": "src/automationRuntime/generalImage/generalImageWorkingScope.ts",
-      "sha256": "7ff8701448b218bf629cfded218cda045fc9bf14d04998b6a180006d5126a21c",
-      "bytes": 3793
+      "sha256": "9caf982d6f4b644036f3705534e44532edf37cfa678b168e83ab8da6125575a6",
+      "bytes": 492
     },
     {
       "path": "src/automationRuntime/generalImage/layerProgramFindings.ts",
@@ -5340,11 +5285,6 @@
       "bytes": 39081
     },
     {
-      "path": "src/lib/automation/generalImage/diagnosticCandidateClient.ts",
-      "sha256": "9b1a9a15877521e13742d79167f14ddcdb81c1e995bf14d4fa60787cf9b2991f",
-      "bytes": 3978
-    },
-    {
       "path": "src/lib/automation/generalImage/diagnosticCandidateProtocol.ts",
       "sha256": "61dd1bc76b9cc4f5a497ac377a8e857270b2af4c2c223ba08a6891eff67f9e38",
       "bytes": 12663
@@ -5423,11 +5363,6 @@
       "path": "src/lib/automation/generalImage/glassContentsIntent.ts",
       "sha256": "bdd1609547f81dc4538f8e1b60b2f49af0903eb40c0dc135a7d75d7b17d69815",
       "bytes": 1940
-    },
-    {
-      "path": "src/lib/automation/generalImage/glassPaneMask.ts",
-      "sha256": "a4208c12fc0a7ca05fc0c801909173abbe9a50bd7c831b237bffd8344bc3624e",
-      "bytes": 1357
     },
     {
       "path": "src/lib/automation/generalImage/groundingConfirmation.ts",
