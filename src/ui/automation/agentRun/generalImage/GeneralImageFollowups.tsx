@@ -26,7 +26,7 @@ export function GeneralImageFollowups({
       </span>)}
     </div>
     <label className="grid gap-1 text-[12px] text-primary">{COPY.strength}
-      <input type="range" min={0} max={100} step={1} value={Math.round(state.strength * 100)} disabled={state.busy || state.selected === 0 || framed} onChange={event => session.strength(Number(event.target.value) / 100)} />
+      <input type="range" min={0} max={100} step={1} value={Math.round(state.strength * 100)} disabled={state.busy || state.selected === 0 || (state.strengthAvailable === undefined ? framed : !state.strengthAvailable)} onChange={event => void session.strength(Number(event.target.value) / 100)} />
     </label>
     <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
     <div className="grid grid-cols-2 gap-1">

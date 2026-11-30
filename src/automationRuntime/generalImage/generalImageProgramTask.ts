@@ -12,7 +12,7 @@ import {
   type LayerProgramExecutionResult,
 } from '@/lib/automation/generalImage/layerProgramRunner';
 import { resamplePermissionMaskAlpha8 } from '@/lib/automation/generalImage/wholePhotoScale';
-import { steerProgramParam, type ProgramSteerEdit } from '@/lib/automation/generalImage/layerProgramSteering';
+import { canSteerProgramStrength, steerProgramParam, steerProgramStrengthFromBase, type ProgramSteerEdit } from '@/lib/automation/generalImage/layerProgramSteering';
 import {
   CALIBRATED_PRIMITIVE_CALIBRATION,
   attachConcreteFixesToVerdict,
@@ -1310,6 +1310,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       replayChecks?: readonly string[],
       replayedProgram?: ReplayedProgram,
       localVariant?: GeneralImageCandidate['localVariant'],
+      programStrength?: number,
     ): Promise<GeneralImageCandidate | null> => {
       const encoded = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data);
       if (!encoded) return null;
@@ -1367,6 +1368,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (localVariant && !issuedFrameKeep) return null;
       const candidate: GeneralImageCandidate = Object.freeze({
         ...(localVariant ? { localVariant } : {}),
+        ...(programStrength === undefined ? {} : { programStrength }),
         id: candidateId,
         layerProgram: true as const,
         pixels,
@@ -1540,6 +1542,7 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     // ── 4. Steering and bounded execution ──────────────────────────────
+    const strengthBaseByPixels = new WeakMap<GeneralImagePixels, LayerProgram>();
     activeSession.steerProgram = async (edit: ProgramSteerEdit): Promise<boolean> => {
       if (ports.disposed() || ports.stopping() || ports.lifecycle.keeping || ports.lifecycle.transition !== null || !activeSession.program || ports.input() !== captured) {
         return false;
@@ -1547,7 +1550,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       const selected = ports.view().candidates.find(candidate => candidate.id === ports.view().selectedCandidateId);
       const previousProgram = (selected && drafts.get(selected.pixels)?.program) ?? checkedProgram;
       if (!previousProgram) return false;
-      const steered = steerProgramParam(previousProgram, edit);
+      const strengthBase = edit.kind === 'program-strength' && selected && canSteerProgramStrength(previousProgram)
+        ? strengthBaseByPixels.get(selected.pixels) ?? previousProgram : null;
+      const steered = edit.kind === 'program-strength'
+        ? strengthBase ? steerProgramStrengthFromBase(strengthBase, activeSession.steerEpoch, edit.factor) : null
+        : steerProgramParam(previousProgram, edit);
       if (!steered) return false;
       if (selected) ports.rejectReplayedProgram(selected.id);
       // Preserve prior visual review doubts so a slider nudge never turns `'look'` into `'clean'` without fresh review.
@@ -1557,6 +1564,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       activeSession.program = steered;
       activeSession.steerEpoch = steered.steerEpoch;
       const steerEpochAtStart = steered.steerEpoch;
+      const lifecycleEpochAtStart = ports.lifecycle.epoch;
       if (ports.lifecycle.running) {
         ports.lifecycle.running = false;
         ports.endDeadline();
@@ -1575,9 +1583,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         writePermissionMask,
         retainedReframe,
         signal: steerAbort.signal,
-        isSteerEpochCurrent: ep => !ports.disposed() && activeSession.steerEpoch === ep,
+        isSteerEpochCurrent: ep => !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart && activeSession.steerEpoch === ep,
       });
-      if (ports.disposed() || execution.aborted || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured) {
+      if (ports.disposed() || execution.aborted || ports.lifecycle.epoch !== lifecycleEpochAtStart
+        || activeSession.steerEpoch !== steerEpochAtStart || ports.input() !== captured || ports.view().selectedCandidateId !== selected?.id) {
         return false;
       }
       const { measured } = measureLayerProgramExecution({
@@ -1593,7 +1602,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         personMask: resolveSessionPersonMask(),
       });
       const steerCurrent = () =>
-        !ports.disposed() && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
+        !ports.disposed() && ports.lifecycle.epoch === lifecycleEpochAtStart
+        && activeSession.steerEpoch === steerEpochAtStart && ports.input() === captured;
       const rawVerdict = synthesizeVerdict({
         measuredDoubts: measured.doubts,
         reviewDoubts: priorReviewDoubts,
@@ -1623,8 +1633,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         return true;
       }
       const measuredClean = !measured.fastFailed && measured.doubts.length === 0;
-      const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0, steerCurrent, verdict);
+      const candidate = await stageLayerProgramDraft(execution, steered, measuredClean && priorReviewDoubts.length === 0,
+        steerCurrent, verdict, undefined, undefined, undefined, edit.kind === 'program-strength' ? edit.factor : undefined);
       if (!candidate) return false;
+      if (strengthBase) strengthBaseByPixels.set(candidate.pixels, strengthBase);
       checkedProgram = steered;
       if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
         ports.memoryDrafts.delete(candidate.pixels);

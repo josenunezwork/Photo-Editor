@@ -76,7 +76,7 @@ describe('ephemeral engine follow-up chain', () => {
   it('bounds interactive previews while refinement and Keep retain full-size pixels', async () => {
     const { controller, session, input, canvas, worker } = fixture(2048);
     await controller.start(input);
-    session.strength(0.5);
+    await session.strength(0.5);
     expect(session.preview()!.width).toBe(1024);
     expect(session.pixels()!.width).toBe(2048);
     await session.send('more red');
@@ -174,11 +174,15 @@ describe('ephemeral engine follow-up chain', () => {
     expect(edits?.every(step => step.kind === 'adjust' && step.adjustment.mask?.[0] === 255 && step.adjustment.mask[1] === 0)).toBe(true);
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
   });
-  it('changes strength instantly without any worker call and keeps the shown blended step', async () => {
+  it('scales the source adjustment locally and retains it for native Keep', async () => {
     const { controller, session, input, worker, canvas } = fixture();
     await controller.start(input);
     const calls = vi.mocked(worker.propose).mock.calls.length;
-    await session.send('a bit less'); session.strength(0.5);
+    const initial = session.pixels()!;
+    await session.strength(0.6);
+    await session.strength(1);
+    expect(session.pixels()!.rgbaBase64).toBe(initial.rgbaBase64);
+    await session.strength(0.5);
     const shown = session.pixels()!;
     expect(session.snapshot().strength).toBe(0.5);
     expect(worker.propose).toHaveBeenCalledTimes(calls);
@@ -232,7 +236,8 @@ describe('ephemeral engine follow-up chain', () => {
     const calls = vi.mocked(worker.propose).mock.calls.length;
     await session.send('smaller');
     expect(worker.propose).toHaveBeenCalledTimes(calls);
-    expect(session.snapshot().notice).toBe(COPY.limit);
+    expect(vi.mocked(canvas.publish).mock.calls[0]![0].frameKeep?.operationRaster?.programSteps)
+      .toEqual([expect.objectContaining({ kind: 'adjust' })]);
   });
   it('continues after Keep from its pixels with a fresh binding without spending for local strength', async () => {
     const { controller, session, input, worker, canvas } = fixture();
