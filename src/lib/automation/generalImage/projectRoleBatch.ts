@@ -5,7 +5,10 @@ import {
 } from './projectMethodSynthesis';
 import type { RoleProgram } from './roleProgramTypes';
 
-export type ProjectRolePhotoReader = (photoId: string) => Promise<Raster>;
+export type ProjectRolePhotoReader = (photoId: string) => Promise<{
+  readonly source: Raster;
+  readonly peopleChecked?: 'clear' | 'detected';
+}>;
 export interface ProjectRoleBatchRow {
   readonly photoId: string;
   readonly confidence: ProjectRoleConfidence;
@@ -13,18 +16,18 @@ export interface ProjectRoleBatchRow {
 }
 
 export async function previewRoleSample(program: RoleProgram, photoId: string, read: ProjectRolePhotoReader) {
-  const source = await read(photoId).catch(() => null);
-  if (!source) return { before: null, sample: holdProjectRolePhoto(photoId, ['source-unavailable']) };
-  const sample = await prepareProjectRoleSample(program, { photoId, source })
+  const input = await read(photoId).catch(() => null);
+  if (!input) return { before: null, sample: holdProjectRolePhoto(photoId, ['source-unavailable']) };
+  const sample = await prepareProjectRoleSample(program, { photoId, ...input })
     .catch(() => holdProjectRolePhoto(photoId, ['render-unavailable']));
-  return { before: source, sample };
+  return { before: input.source, sample };
 }
 
 export async function renderApprovedRolePhoto(method: ProjectRoleMethod, photoId: string,
   read: ProjectRolePhotoReader): Promise<ProjectRolePhoto> {
-  const source = await read(photoId).catch(() => null);
-  if (!source) return holdProjectRolePhoto(photoId, ['source-unavailable']);
-  return runProjectRoleMethodPhoto(method, { photoId, source })
+  const input = await read(photoId).catch(() => null);
+  if (!input) return holdProjectRolePhoto(photoId, ['source-unavailable']);
+  return runProjectRoleMethodPhoto(method, { photoId, ...input })
     .catch(() => holdProjectRolePhoto(photoId, ['render-unavailable']));
 }
 

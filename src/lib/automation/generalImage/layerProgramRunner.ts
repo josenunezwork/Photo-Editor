@@ -568,7 +568,7 @@ function upscaleFrameSize(reframe: Extract<ReframeSpec, { kind: 'upscale' }>, na
   };
 }
 
-function planLayerReframeFrame(
+export function planLayerReframeFrame(
   source: Raster,
   reframe: ReframeSpec,
   subjectMatte: ResolvedMatte | null,

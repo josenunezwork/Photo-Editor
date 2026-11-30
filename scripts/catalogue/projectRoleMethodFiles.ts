@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { projectRoleReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
-import { runProjectRoleBatch, type ProjectRoleBatchRow } from '@/lib/automation/generalImage/projectRoleBatch';
+import { runProjectRoleBatch, type ProjectRoleBatchRow, type ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
 import { MAX_ROLE_METHOD_PHOTOS, type ProjectRoleMethod } from '@/lib/automation/generalImage/projectMethodSynthesis';
+import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { encodePngBytes, resizeRgbaBilinear } from '../engine-eval/imageIo';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from '../marketplaceBatch/decode';
+import { openLocalPersonModel } from '../marketplaceBatch/localObjectModel';
 import { readRegularMethodFile } from './methodFileIO';
 import { assertMethodDestination, writeVerified } from './methodRun';
 
@@ -40,9 +42,10 @@ export async function listRoleMethodImages(directory: string): Promise<{ root: s
 }
 
 export function roleMethodFileReader(root: string) {
+  const detector = openLocalPersonModel();
   let decoder: Promise<BrowserColorDecoder> | undefined;
   return {
-    async read(photo: string): Promise<Raster> {
+    async read(photo: string): ReturnType<ProjectRolePhotoReader> {
       if (photo !== basename(photo)) throw new Error('Expected one local photo filename.');
       const requested = join(root, photo);
       if (await roleMethodDevelopmentPath(requested) !== requested) throw new Error('Photo must be a regular file.');
@@ -50,10 +53,17 @@ export function roleMethodFileReader(root: string) {
       const decoded = await decodeSourceSrgb(raw, () => decoder ??= startBrowserColorDecoder());
       if (!decoded.ok) throw new Error(decoded.reason);
       const { width, height, rgba } = decoded.source;
-      return { width, height, data: rgba };
+      const source = { width, height, data: rgba };
+      try {
+        const working = localMethodWorkingSource({ width, height, rgba });
+        const people = await detector.segmentPeople({ width: working.width, height: working.height, rgba: working.data });
+        return { source, peopleChecked: people?.some(pixel => pixel >= 128) ? 'detected' : 'clear' };
+      } catch {
+        return { source };
+      }
     },
     async close() {
-      await (await decoder?.catch(() => undefined))?.close();
+      await Promise.all([detector.close(), (await decoder?.catch(() => undefined))?.close()]);
     },
   };
 }
@@ -85,7 +95,7 @@ export async function writeRoleMethodContactSheet(path: string, cards: readonly 
   const sheet = new TextEncoder().encode(`<!doctype html><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <style>body{margin:24px;background:#202124;color:#eee;font:14px system-ui}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}figure{background:#303136;padding:12px;margin:0}figure div{display:flex;align-items:center;justify-content:space-evenly;gap:8px}img{max-width:48%;max-height:176px;background:#fff}figcaption{margin-top:6px;overflow-wrap:anywhere}</style>
 <h1>${escapeHtml(title)}</h1><p>Original on the left, ready output on the right.</p><main>${cards.join('')}</main>`);
-  await writeVerified(join(parent, basename(path)), sheet, hash(sheet));
+  await writeOrVerify(join(parent, basename(path)), sheet);
 }
 
 async function writeJson(path: string, value: unknown) {
@@ -128,6 +138,7 @@ export async function runProjectRoleMethodFiles(options: {
   assertMethodDestination(root, out);
   if (options.proofSheet) {
     rejectHeldout(options.proofSheet);
+    if (extname(options.proofSheet).toLowerCase() !== '.html') throw new Error('A role method proof sheet uses an .html file.');
     const sheetParent = await roleMethodDevelopmentPath(dirname(resolve(options.proofSheet))).catch(error => {
       if (absent(error) && dirname(resolve(options.proofSheet!)) === out) return out;
       throw error;
@@ -135,7 +146,7 @@ export async function runProjectRoleMethodFiles(options: {
     assertMethodDestination(root, join(sheetParent, basename(options.proofSheet)));
   }
   if (options.dryRun) return { count: photos.length, planned: photos.length, written: 0, needsCheck: 0, providerCalls: 0, spendMicros: 0 };
-  const runBinding = { schema: 'project-role-run-v1', methodDigest: options.method.contentDigest, photos };
+  const runBinding = { schema: 'project-role-run-v1', methodDigest: options.method.contentDigest, input: root, photos };
   if (options.resume) {
     if (await roleMethodDevelopmentPath(out) !== out) throw new Error('Output directory must not be a symlink.');
     const saved = await readRegularMethodFile(join(out, 'run.json'), controlLimit);
@@ -171,8 +182,9 @@ export async function runProjectRoleMethodFiles(options: {
       }
       let before: Raster | null = null;
       await runProjectRoleBatch(options.method, [photo], async id => {
-        before = await reader.read(id);
-        return before;
+        const input = await reader.read(id);
+        before = input.source;
+        return input;
       }, async (row, raster) => {
         if (hash(await readRegularMethodFile(inputPath, sourceLimit)) !== originalSha256) throw new Error('A source changed during the run.');
         const png = raster && encodePngBytes(raster);
@@ -180,6 +192,13 @@ export async function runProjectRoleMethodFiles(options: {
         const receipt = { ...row, originalSha256, file };
         if (priorBytes && hash(priorBytes) !== hash(json(receipt))) throw new Error('Saved photo receipt differs from replay.');
         if (file && png) await writeOrVerify(join(out, file.name), png);
+        else {
+          const priorResult = await readRegularMethodFile(join(out, resultName), sourceLimit).catch(error => {
+            if (absent(error)) return null;
+            throw error;
+          });
+          if (priorResult) throw new Error('An output file already exists for a held photo.');
+        }
         await writeOrVerify(rowFile, json(receipt));
         rows.push(receipt);
         if (options.proofSheet) cards.push(roleMethodContactCard(photo, before, raster,

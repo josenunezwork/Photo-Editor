@@ -1,7 +1,7 @@
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseImageDisplayDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
-import { generalizeLayerProgramToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
+import { digestRoleProgram, generalizeLayerProgramToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
 import { previewRoleSample } from '@/lib/automation/generalImage/projectRoleBatch';
 import { synthesizeProjectRoleMethod, type ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import {
@@ -62,30 +62,32 @@ try {
     const spread = (count: number) => Array.from({ length: count }, (_, index) =>
       sized[Math.floor((index + 0.5) * sized.length / count)]!.name);
     for (const photo of spread(7)) chosen.add(photo);
-    const candidates: { photo: string; ready: boolean; outputDigest: string | null; reasons: readonly string[] }[] = [];
+    const candidates: { photo: string; ready: boolean; sourceDigest: string | null; outputDigest: string | null; reasons: readonly string[] }[] = [];
     const cards: string[] = [];
     for (const photo of chosen) {
       const { before, sample } = await previewRoleSample(methodProgram, photo, reader.read);
-      candidates.push({ photo, ready: !!sample.raster, outputDigest: sample.raster ? sample.outputDigest : null, reasons: sample.confidence.reasons });
+      candidates.push({ photo, ready: !!sample.raster, sourceDigest: sample.raster ? sample.sourceDigest : null, outputDigest: sample.raster ? sample.outputDigest : null, reasons: sample.confidence.reasons });
       cards.push(roleMethodContactCard(photo, before, sample.raster, sample.confidence.reasons.join(', ') || 'Ready for approval'));
     }
     const batch = spread(60).filter(photo => !chosen.has(photo)).slice(0, 50);
     if (batch.length !== 50) throw new Error('The development batch requires 50 non-sample photos.');
     await writeRoleMethodContactSheet(join(out, 'samples.html'), cards, 'Sample Approval');
-    await writeFile(manifestPath, JSON.stringify({ candidates, batch, numberOf12MPPhotos: large.length,
+    await writeFile(manifestPath, JSON.stringify({ candidates, batch, programDigest: await digestRoleProgram(methodProgram), numberOf12MPPhotos: large.length,
       maxPhotoPixels: Math.max(...sized.map(photo => photo.pixels)) }, null, 2) + '\n', { flag: 'wx' });
     console.log(JSON.stringify({ sampleCandidates: candidates, batchSize: batch.length, numberOf12MPPhotos: large.length }));
   } else {
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8')) as {
-      candidates: { photo: string; ready: boolean; outputDigest: string | null }[];
+      programDigest: string;
+      candidates: { photo: string; ready: boolean; sourceDigest: string | null; outputDigest: string | null }[];
       batch: string[];
     };
+    if (await digestRoleProgram(methodProgram) !== manifest.programDigest) throw new Error('Method changed after review.');
     const reviewed: ProjectRolePhoto[] = [];
     for (const photo of approvals) {
       const binding = manifest.candidates.find(candidate => candidate.photo === photo && candidate.ready);
       if (!binding) throw new Error('Approve only samples shown in the development sheet.');
       const { sample } = await previewRoleSample(methodProgram, photo, reader.read);
-      if (!sample.raster || sample.outputDigest !== binding.outputDigest) throw new Error('Sample changed after review.');
+      if (!sample.raster || sample.sourceDigest !== binding.sourceDigest || sample.outputDigest !== binding.outputDigest) throw new Error('Sample changed after review.');
       reviewed.push(sample);
     }
     const method = await synthesizeProjectRoleMethod(methodProgram, reviewed);

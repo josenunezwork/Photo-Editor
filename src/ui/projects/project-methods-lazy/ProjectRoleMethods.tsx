@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
 import { listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } from '@/lib/automation/generalImage/projectRoleMethodLibrary';
 import { listRememberedProjectEdits } from '@/lib/automation/generalImage/projectRoleMethodMemory';
-import { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch, type ProjectRoleBatchRow } from '@/lib/automation/generalImage/projectRoleBatch';
+import { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch, type ProjectRoleBatchRow, type ProjectRolePhotoReader } from '@/lib/automation/generalImage/projectRoleBatch';
 import { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod, type ProjectRoleMethod, type ProjectRolePhoto } from '@/lib/automation/generalImage/projectMethodSynthesis';
 import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodSourceReader } from './projectMethodFlow';
@@ -42,24 +43,28 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const [busy, setBusy] = useState(false);
   const activity = useRef<AbortController | null>(null);
   const queueFile = useRef<HTMLInputElement>(null);
+  const { id: projectId, createdAt } = project;
   const projectRef = useRef(project);
   projectRef.current = project;
-  const photos = project.documents.filter(ref => ref.source.kind !== 'placeholder'
-    && project.documents.filter(doc => doc.id === ref.id).length === 1);
+  const photos = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ref of project.documents) counts.set(ref.id, (counts.get(ref.id) ?? 0) + 1);
+    return project.documents.filter(ref => ref.source.kind !== 'placeholder' && counts.get(ref.id) === 1);
+  }, [project.documents]);
   const title = (id: string) => photos.find(photo => photo.id === id)?.title ?? id;
-  const remembered = listRememberedProjectEdits(project).filter(entry => !repeatGoal
-    || normalized(entry.roleProgram.description) === normalized(repeatGoal));
+  const remembered = useMemo(() => listRememberedProjectEdits({ id: projectId, createdAt }).filter(entry => !repeatGoal
+    || normalized(entry.roleProgram.description) === normalized(repeatGoal)), [projectId, createdAt, repeatGoal]);
   const savedMethods = stored?.methods.filter(item => !repeatGoal
     || normalized(item.program.description) === normalized(repeatGoal)) ?? [];
 
   useEffect(() => {
     let active = true;
     if (typeof indexedDB !== 'undefined') {
-      void listProjectRoleMethods(project).then(value => { if (active) setStored(value); })
+      void listProjectRoleMethods({ id: projectId, createdAt }).then(value => { if (active) setStored(value); })
         .catch(() => { if (active) setMessage(COPY.loadFailed); });
     }
     return () => { active = false; activity.current?.abort(); activity.current = null; };
-  }, [project.id, project.createdAt]);
+  }, [projectId, createdAt]);
 
   async function perform(action: (signal: AbortSignal) => Promise<void>, failure: string) {
     if (activity.current) return;
@@ -76,10 +81,20 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
     }
   }
 
-  async function read(photoId: string): Promise<Raster> {
+  const read: ProjectRolePhotoReader = async photoId => {
     const source = await readSource(projectRef.current, photoId);
-    return { width: source.width, height: source.height, data: source.rgba };
-  }
+    const raster = { width: source.width, height: source.height, data: source.rgba };
+    try {
+      const { browserLocalObjectModel } = await import('@/ui/canvas/segmentation-lazy/localObjectEvidence');
+      const working = localMethodWorkingSource(source);
+      const person = await browserLocalObjectModel(activity.current?.signal).segmentPeople({
+        width: working.width, height: working.height, rgba: working.data,
+      });
+      return { source: raster, peopleChecked: person?.some(pixel => pixel >= 128) ? 'detected' : 'clear' };
+    } catch {
+      return { source: raster };
+    }
+  };
 
   function chooseProgram(next: RoleProgram, previous: ProjectRoleMethod | null) {
     setProgram(next);
@@ -105,7 +120,6 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
   const ready = rows.filter(row => row.output !== null);
   const held = rows.filter(row => row.output === null);
 
-  if (!repeatGoal && !remembered.length && !savedMethods.length && !program && !method) return null;
   return <section className="grid gap-2 rounded-md border border-border bg-panel-raised p-3" aria-label={COPY.heading}>
     <h3 className="text-sm font-medium text-primary">{COPY.heading}</h3>
     {repeatGoal && !remembered.length && !savedMethods.length ? <p className="text-xs text-secondary">{COPY.noMatch}</p> : null}
@@ -157,7 +171,16 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
           : <span>{photo.confidence.reasons.map(COPY.reason).join(' ')}</span>}
       </li>)}</ul> : null}
       <button className={PRIMARY} type="button" disabled={busy || !stored || !approved.length} onClick={() => void perform(async signal => {
-        const next = await synthesizeProjectRoleMethod(program, approved, method ?? undefined);
+        const fresh: ProjectRolePhoto[] = [];
+        for (const photo of approved) {
+          const { sample } = await previewRoleSample(program, photo.photoId, read);
+          signal.throwIfAborted();
+          if (!photo.raster || !sample.raster || photo.sourceDigest !== sample.sourceDigest || photo.outputDigest !== sample.outputDigest) {
+            throw new Error();
+          }
+          fresh.push(sample);
+        }
+        const next = await synthesizeProjectRoleMethod(program, fresh, method ?? undefined);
         signal.throwIfAborted();
         if (!next || !stored || !await saveProjectRoleMethod(project, stored.incarnation, next, () => !signal.aborted)) throw new Error();
         const current = await listProjectRoleMethods(project);

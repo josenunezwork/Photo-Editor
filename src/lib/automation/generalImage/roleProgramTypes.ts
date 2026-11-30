@@ -417,6 +417,7 @@ export interface LayerProgramCataloguePorts {
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
     readonly replacementAsset?: RoleProgramReplacementAsset;
+    readonly workingEdge?: number;
   }) => PartAtlas | Promise<PartAtlas>;
   readonly resolveMatte: ResolveMatteFn;
   readonly runSource: RunSourceFn;

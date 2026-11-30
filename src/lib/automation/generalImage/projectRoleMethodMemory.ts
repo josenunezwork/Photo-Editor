@@ -9,7 +9,7 @@ export function listRememberedProjectEdits(project: Readonly<{ id: string; creat
   try {
     const raw = (storage ?? globalThis.localStorage).getItem(programMemoryStorageKeyForProject(project.id, project.createdAt));
     const snapshot = raw === null ? null : parseProgramMemorySnapshot(JSON.parse(raw));
-    return snapshot?.entries.filter(entry => entry.sourceKind === 'kept-program' && projectRoleProgram(entry.roleProgram))
+    return snapshot?.entries.filter(entry => entry.sourceKind === 'kept-program' && !entry.retired && projectRoleProgram(entry.roleProgram))
       .sort((a, b) => b.lastUsedAt - a.lastUsedAt) ?? [];
   } catch {
     return [];

@@ -96,21 +96,44 @@ export function openLocalObjectModel(options: EnsureModelOptions = {}): LocalObj
     }),
     segmentPeople: working => serial(async () => {
       const { module, person } = await ready();
-      const { input, preprocess } = preprocessRgba8ForLocalSegmentation(working.rgba, working.width, working.height);
-      const logits = await runOnce(module, person, input, [1, 256, 256, 3]);
-      const binding = { source: working, document: working, documentId: 'command-line', revision: 0, generation: 0, sourceDigest: await sha256Bytes(working.rgba), width: working.width, height: working.height };
-      try {
-        const candidate = await createLocalSegmentationSelectionCandidate({ binding, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess, logits, rgba: working.rgba });
-        return readLocalSegmentationSelectionCandidateAlpha8(candidate);
-      } catch (error) {
-        // An empty person mask is the ordinary answer for a product photograph, not a failure.
-        if (error instanceof Error && /is empty/.test(error.message)) return null;
-        throw error;
-      }
+      return segmentLocalPeople(module, person, working);
     }),
     close: () => {
       const pending = state; state = null;
       void pending?.then(({ object, person }) => { object.delete(); person.delete(); }, () => undefined);
+    },
+  };
+}
+
+async function segmentLocalPeople(module: LiteRtNodeModule, person: LiteRtNodeCompiledModel, working: Parameters<LocalObjectModelPorts['segmentPeople']>[0]) {
+  const { input, preprocess } = preprocessRgba8ForLocalSegmentation(working.rgba, working.width, working.height);
+  const logits = await runOnce(module, person, input, [1, 256, 256, 3]);
+  const binding = { source: working, document: working, documentId: 'command-line', revision: 0, generation: 0, sourceDigest: await sha256Bytes(working.rgba), width: working.width, height: working.height };
+  try {
+    const candidate = await createLocalSegmentationSelectionCandidate({ binding, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess, logits, rgba: working.rgba });
+    return readLocalSegmentationSelectionCandidateAlpha8(candidate);
+  } catch (error) {
+    // An empty person mask is the ordinary answer for a product photograph, not a failure.
+    if (error instanceof Error && /is empty/.test(error.message)) return null;
+    throw error;
+  }
+}
+
+/** Run only the bundled person model for a local method. Opening it never loads the optional object model. */
+export function openLocalPersonModel() {
+  let state: Promise<{ module: LiteRtNodeModule; person: LiteRtNodeCompiledModel }> | undefined;
+  return {
+    async segmentPeople(working: Parameters<LocalObjectModelPorts['segmentPeople']>[0]) {
+      const { module, person } = await (state ??= (async () => {
+        const [runtime, bytes] = await Promise.all([loadLiteRtInNode(), readPersonModel()]);
+        return { module: runtime, person: await runtime.loadAndCompile(bytes, { accelerator: 'wasm' }) };
+      })());
+      return segmentLocalPeople(module, person, working);
+    },
+    async close() {
+      const active = await state?.catch(() => undefined);
+      active?.person.delete();
+      state = undefined;
     },
   };
 }

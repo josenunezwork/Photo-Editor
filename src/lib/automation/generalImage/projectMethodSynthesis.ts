@@ -44,7 +44,9 @@ export interface ProjectRoleConfidence {
   readonly metrics: Metrics;
 }
 
-type PhotoInput = Omit<RunRoleProgramPhotoInput, 'template' | 'target' | 'setSummary' | 'parameters' | 'cache' | 'sourceSha256'>;
+type PhotoInput = Omit<RunRoleProgramPhotoInput, 'template' | 'target' | 'setSummary' | 'parameters' | 'cache' | 'sourceSha256'> & {
+  readonly peopleChecked?: 'clear' | 'detected';
+};
 export type ProjectRolePhoto =
   | Readonly<{ photoId: string; confidence: ProjectRoleConfidence; raster: Raster; sourceDigest: string; outputDigest: string }>
   | Readonly<{ photoId: string; confidence: ProjectRoleConfidence; raster: null }>;
@@ -150,6 +152,8 @@ export async function runProjectRoleMethodPhoto(method: ProjectRoleMethod, input
 }
 
 async function renderProjectRolePhoto(program: RoleProgram, programDigest: string, input: PhotoInput, proof?: ProjectRoleMethodProof): Promise<ProjectRolePhoto> {
+  if (input.peopleChecked === 'detected') return holdProjectRolePhoto(input.photoId, ['person-detected']);
+  if (input.peopleChecked !== 'clear' && !input.personMask) return holdProjectRolePhoto(input.photoId, ['people-unchecked']);
   const result = await runRoleProgramPhoto({ ...input, template: program, strictProjectMethod: true });
   const m = result.measurement;
   const metrics = collectMetrics(program, m);
@@ -160,8 +164,10 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
   if (result.verdict.doubts.some(doubt => doubt.layerId === 'compile')) reasons.push('required-role-missing');
   const frame = result.program.reframe;
   if (frame?.kind === 'frame' && frame.subject && !m.subjectReliable) reasons.push('subject-unreliable');
-  if (frame && (m.outputWidth !== frame.width || m.outputHeight !== frame.height)) reasons.push('output-size-mismatch');
-  if (m.enlargementScale !== null && m.enlargementScale > (program.policies.maxEnlargement ?? 4)) reasons.push('enlargement-exceeded');
+  if (result.verdict.doubts.some(doubt => doubt.layerId === 'enlargement-limit')) reasons.push('enlargement-exceeded');
+  if (!reasons.length && (m.outputWidth !== (frame?.width || m.width) || m.outputHeight !== (frame?.height || m.height))) {
+    reasons.push('output-size-mismatch');
+  }
   if (reasons.length === 0 && result.sourceSha256 === result.outputSha256
     && m.width === m.outputWidth && m.height === m.outputHeight) reasons.push('no-measured-change');
   if (reasons.length) return holdProjectRolePhoto(input.photoId, reasons, metrics);
@@ -169,8 +175,13 @@ async function renderProjectRolePhoto(program: RoleProgram, programDigest: strin
   const confidence = proof ? scoreProjectRolePhoto(metrics, proof)
     : Object.freeze({ tier: 'auto-pass' as const, score: 1, reasons: [], metrics });
   if (confidence.tier !== 'auto-pass') return Object.freeze({ photoId: input.photoId, confidence, raster: null });
-  const photo = Object.freeze({ photoId: input.photoId, confidence, raster: result.raster,
-    sourceDigest: result.sourceSha256, outputDigest: result.outputSha256 });
+  const bindRaster = (width: number, height: number, digest: string) =>
+    sha256Text(`${width}x${height}:${digest}`, { domain: 'project-role-raster-v1' });
+  const [sourceDigest, outputDigest] = await Promise.all([
+    bindRaster(m.width, m.height, result.sourceSha256),
+    bindRaster(m.outputWidth, m.outputHeight, result.outputSha256),
+  ]);
+  const photo = Object.freeze({ photoId: input.photoId, confidence, raster: result.raster, sourceDigest, outputDigest });
   if (!proof) issuedPhotos.set(photo, { programDigest, evidence: Object.freeze({ photoId: photo.photoId,
     sourceDigest: photo.sourceDigest, outputDigest: photo.outputDigest, metrics }) });
   return photo;

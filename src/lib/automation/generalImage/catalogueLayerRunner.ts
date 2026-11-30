@@ -22,7 +22,7 @@ import type {
   Source,
   Verdict,
 } from './layerProgramTypes';
-import { createLayerProgramRenderer, createLayerRenderCache } from './layerProgramRunner';
+import { createLayerProgramRenderer, createLayerRenderCache, planLayerReframeFrame } from './layerProgramRunner';
 import { DEFAULT_MATTE_BAND_PX, extractMatteCrop, resolveMatte as resolveL1Matte } from './matteExpr';
 import { runSourceWithContext } from './sources/runSource';
 import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
@@ -34,6 +34,8 @@ import {
   findBrandMark,
   type BrandMarkSet,
 } from './methodBrandMarks';
+import { GENERAL_IMAGE_LIMITS } from './types';
+import { localMethodWorkingSource } from './methodLocalSubject';
 import type { MethodEscalationPlan } from './methodEscalation';
 import { encodeGeneralImagePixels } from './pixels';
 import { buildTier0SceneModel } from './sceneModelBuilder';
@@ -190,9 +192,12 @@ export function buildCataloguePartAtlas(
     readonly capabilityMasks?: Readonly<Record<string, Uint8Array>>;
     readonly personMask?: Uint8Array | null;
     readonly replacementAsset?: RoleProgramReplacementAsset;
+    readonly workingEdge?: number;
   },
 ): PartAtlas {
-  const pixels = encodeGeneralImagePixels(source.width, source.height, source.data);
+  const analysis = options?.workingEdge === undefined ? source
+    : localMethodWorkingSource({ width: source.width, height: source.height, rgba: source.data }, options.workingEdge);
+  const pixels = encodeGeneralImagePixels(analysis.width, analysis.height, analysis.data);
   const scene = pixels
     ? buildTier0SceneModel({
         pixels,
@@ -497,6 +502,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     capabilityMasks: input.capabilityMasks,
     personMask: input.personMask,
     replacementAsset: input.template.replacementAsset,
+    ...(input.strictProjectMethod && input.source.width * input.source.height > GENERAL_IMAGE_LIMITS.maxPixels ? { workingEdge: 1024 } : {}),
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
   const personMask = atlas.getMask({ part: 'person' }, 'working');
@@ -532,6 +538,24 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     id === 'corner-marks' || id.startsWith('corner-mark') || id === 'learned-brand-marks').length;
 
   const doubts: Doubt[] = [];
+  let strictFrameScale: number | null = null;
+  if (input.strictProjectMethod && !personDetected && compiled.program.reframe) {
+    const reframe = compiled.program.reframe;
+    const subject = reframe.kind === 'frame' && reframe.subject
+      ? ports.resolveMatte(reframe.subject, undefined, atlas, 'native-roi') : null;
+    const frame = planLayerReframeFrame(input.source, reframe, subject, 'native-keep', atlas.nativeSize);
+    strictFrameScale = frame?.transform.scale ?? null;
+    const maximum = input.template.reframe?.kind === 'frame' ? input.template.reframe.maxEnlargement : undefined;
+    if (!frame || (reframe.kind === 'frame' && (!subject?.reliable || !subject.alpha.some(value => value >= 128)))) {
+      doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null, from: 'measured',
+        gating: true, note: 'The saved frame could not be safely located on this photo.' });
+    } else if (frame.transform.scale > (maximum ?? input.template.policies.maxEnlargement ?? 4)
+      || (reframe.kind === 'upscale' && Math.max(frame.requestedSize.width / atlas.nativeSize.width,
+        frame.requestedSize.height / atlas.nativeSize.height) > (input.template.policies.maxEnlargement ?? 4))) {
+      doubts.push({ layerId: 'enlargement-limit', primitive: 'composition', about: 'what', box: null, from: 'measured',
+        gating: true, note: 'The saved edit needs more enlargement than allowed.' });
+    }
+  }
   for (const missing of compiled.missingRequiredRoles) {
     doubts.push({
       layerId: 'compile',
@@ -607,7 +631,7 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     outsideMatteMaxDelta,
     cornerMarksDetected,
     personDetected,
-    enlargementScale: computeEnlargementScale(input.template, atlas),
+    enlargementScale: input.strictProjectMethod ? strictFrameScale : computeEnlargementScale(input.template, atlas),
   });
 
   const hasGating = doubts.some(doubt => doubt.gating);

@@ -2,10 +2,10 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, expect, it, vi } from 'vitest';
 import { deleteProject, saveProject } from '@/lib/library/libraryDb';
 import { createFallbackCataloguePorts, runRoleProgramPhoto } from './catalogueLayerRunner';
-import type { LayerProgram, Raster } from './layerProgramTypes';
+import type { LayerProgram } from './layerProgramTypes';
 import { projectRoleReviewQueue, readMethodReviewQueue } from './methodEscalation';
 import { listProjectMethods, listProjectRoleMethods, saveProjectRoleMethod, saveProjectRoleQueue } from './methodLibrary';
-import { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch, type ProjectRoleBatchRow } from './projectRoleBatch';
+import { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch, type ProjectRoleBatchRow, type ProjectRolePhotoReader } from './projectRoleBatch';
 import { prepareProjectRoleSample, readProjectRoleMethod, runProjectRoleMethodPhoto, synthesizeProjectRoleMethod } from './projectMethodSynthesis';
 import { listRememberedProjectEdits } from './projectRoleMethodMemory';
 import { createLocalStorageProgramMemoryStore, programMemoryStorageKeyForProject } from './roleProgramMemory';
@@ -31,7 +31,7 @@ function product(level: number) {
       data.set([level, level - 4, level + 8, 255], index * 4);
     }
   }
-  return { source: { width, height, data }, subjectMask };
+  return { source: { width, height, data }, subjectMask, peopleChecked: 'clear' as const };
 }
 
 async function approvedMethod() {
@@ -74,11 +74,13 @@ it('screens ordinary, shifted, missing and person-present photos while preservin
     { photoId: 'shifted', ...product(190), ports },
     { photoId: 'missing', source: clean.source, subjectMask: new Uint8Array(clean.subjectMask.length), ports },
     { photoId: 'person', ...clean, personMask, ports },
+    { photoId: 'unchecked', ...clean, peopleChecked: undefined, ports },
   ];
   const results = await Promise.all(cases.map(item => runProjectRoleMethodPhoto(method, item)));
   expect(render).toHaveBeenCalledTimes(2);
-  expect(results.map(result => result.confidence.tier)).toEqual(['auto-pass', 'review-warn', 'escalate', 'escalate']);
-  expect(results.slice(1).map(result => result.raster)).toEqual([null, null, null]);
+  expect(results.map(result => result.confidence.tier)).toEqual(['auto-pass', 'review-warn', 'escalate', 'escalate', 'escalate']);
+  expect(results.slice(1).map(result => result.raster)).toEqual([null, null, null, null]);
+  expect(results[4]?.confidence.reasons).toContain('people-unchecked');
   expect(results[3]?.confidence.reasons).toContain('person-detected');
   expect(results[2]?.confidence.reasons).toContain('required-role-missing');
   expect(results[1]?.confidence.reasons).toContain('outside-approved-range:exposureLog2');
@@ -97,7 +99,7 @@ it('screens ordinary, shifted, missing and person-present photos while preservin
     expect(actual.measurement.outsideMatteMaxDelta).toBe(0);
     expect(actual.raster.data).toEqual(rgba);
   }
-  console.log('Role method: 4 confidence cases, 2 native renders, 2 scoped preview/native comparisons.');
+  console.log('Role method: 5 confidence cases, 2 native renders, 2 scoped preview/native comparisons.');
 });
 
 it('withholds a render that touches exterior pixels and refuses stale outputs at export', async () => {
@@ -113,15 +115,15 @@ it('withholds a render that touches exterior pixels and refuses stale outputs at
   const held = await runProjectRoleMethodPhoto(method, { photoId: 'leak', ...input, ports });
   expect(held).toMatchObject({ raster: null, confidence: { reasons: ['outside-matte-delta'] } });
   const rows: ProjectRoleBatchRow[] = [];
-  const read = async (id: string): Promise<Raster> => {
+  const read: ProjectRolePhotoReader = async id => {
     if (id === 'unavailable') throw new Error();
-    return product(96).source;
+    return product(96);
   };
   await runProjectRoleBatch(method, ['available', 'unavailable'], read, row => { rows.push(row); });
   expect(rows[0]?.output).not.toBeNull();
   expect(rows[1]).toMatchObject({ output: null, confidence: { reasons: ['source-unavailable'] } });
   expect(await reproduceApprovedRoleOutput(method, rows[1]!, read)).toBeNull();
-  expect(await reproduceApprovedRoleOutput(method, rows[0]!, async () => product(98).source)).toBeNull();
+  expect(await reproduceApprovedRoleOutput(method, rows[0]!, async () => product(98))).toBeNull();
   expect(await reproduceApprovedRoleOutput(method, rows[0]!, read)).not.toBeNull();
 });
 
@@ -186,3 +188,25 @@ it('returns a held source row when a sample file is unavailable', async () => {
   expect(sample).toMatchObject({ raster: null, confidence: { reasons: ['source-unavailable'] } });
   expect(await synthesizeProjectRoleMethod(program, [sample])).toBeNull();
 });
+
+
+it('holds an over-limit fixed upscale before the native renderer runs', async () => {
+  const template: RoleProgram = { ...program, pre: [], reframe: { kind: 'upscale', width: 720, height: 600, scale: 2 } };
+  const ports = createFallbackCataloguePorts();
+  const render = vi.spyOn(ports, 'render');
+  const sample = await prepareProjectRoleSample(template, { ...product(96), photoId: 'small', ports });
+  expect(sample).toMatchObject({ raster: null, confidence: { reasons: ['enlargement-exceeded'] } });
+  expect(render).not.toHaveBeenCalled();
+});
+
+it('grounds a native photograph above the scene encoder limit using a bounded analysis raster', async () => {
+  const width = 2096, height = 2016;
+  const data = new Uint8Array(width * height * 4).fill(255);
+  for (let y = 500; y < 1500; y++) {
+    for (let x = 600; x < 1500; x++) data.set([108, 94, 126, 255], (y * width + x) * 4);
+  }
+  const sample = await prepareProjectRoleSample(program, { source: { width, height, data }, photoId: 'above-scene-limit', peopleChecked: 'clear' });
+  expect(sample.raster).toMatchObject({ width, height });
+  expect(sample.raster?.data.slice(0, 4)).toEqual(data.slice(0, 4));
+  expect(sample.raster?.data[(1000 * width + 1000) * 4]).toBeLessThan(108);
+}, 60_000);
