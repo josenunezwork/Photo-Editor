@@ -1584,9 +1584,9 @@ export function compileRoleProgramToLayerProgram(
       return resolved;
     }
     if (role === 'brand-mark-slot') {
-      const resolved = availableParts.has('brand-mark-slot') ? 'brand-mark-slot' : 'full-frame';
-      boundRoles['brand-mark-slot'] = resolved;
-      return resolved;
+      if (!availableParts.has('brand-mark-slot')) return null;
+      boundRoles['brand-mark-slot'] = 'brand-mark-slot';
+      return 'brand-mark-slot';
     }
     const candidates = ROLE_TO_PART_CANDIDATES[role];
     for (const candidate of candidates) {
