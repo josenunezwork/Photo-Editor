@@ -32,6 +32,7 @@ SHADOWS = (
 )
 TERRACOTTA = (205, 70, 51)
 CRIMSON = (223, 29, 44)
+TEXT_COLOURS = (TERRACOTTA, TERRACOTTA, CRIMSON)
 
 
 def dev_path(path, *, exists=True):
@@ -185,7 +186,7 @@ def prepare(root, out, native_paths):
             photo = full.crop(box)
             model = SHADOWS[index] if family == "shadow" else None
             layers = planted_text(photo, (x - box[0], y - box[1]), family,
-                                  (TERRACOTTA, TERRACOTTA, CRIMSON)[index], (.65, .62, .69)[index], model, 1)
+                                  TEXT_COLOURS[index], (.65, .62, .69)[index], model, 1)
             for route in ("find", "mark-stroke"):
                 record(f"{family}-{index + 1}-{route}", family, route, path, photo, layers,
                        noun="red overlay text", surface="nameplate, door joins and panel" if model

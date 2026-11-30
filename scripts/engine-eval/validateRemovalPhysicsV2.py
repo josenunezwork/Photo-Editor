@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage, optimize, special
 
-from removalPhysicsV2 import TERRACOTTA, dev_path, jpeg, sha256, vendor_jpeg
+from removalPhysicsV2 import TERRACOTTA, TEXT_COLOURS, dev_path, jpeg, sha256, vendor_jpeg
 from scoreRemovalPhysicsV2 import pixels_metrics, raster
 
 YCBCR = np.array([[.299, .587, .114], [-.168736, -.331264, .5], [.5, -.418688, -.081312]])
@@ -181,7 +181,7 @@ def comparison(args):
     measured["T4"]["residue"] = fixed_audit["verified_residual_energy"]["T4_delivered_C_p1_r1_78k_SAM_holes"]
     measured["R12"]["edges"] = fixed_audit["metal_edge_widths"]["R12_planted_png_metal"]
 
-    widths, profiles, legacy_residue = {}, {}, {}
+    widths, profiles, legacy_residue, shadow_edge_controls = {}, {}, {}, {}
     for row in read_json(v1 / "cases.json"):
         if row["group"] not in ("shadow", "diagonal-multi-surface"):
             continue
@@ -213,9 +213,21 @@ def comparison(args):
         model = row["shadowModel"]
         widths[row["id"]] = edge_widths(marked, clean, ink, 1 if "r12-" in row["id"] else 2, model[:2] if model else None)
         if model:
-            profiles[row["id"]] = shadow_profile(ink, shadow, 1)
+            profile = shadow_profile(ink, shadow, 1)
+            clean_luma, marked_luma = (array[..., :3].mean(axis=2) for array in (clean, marked))
+            drop = clean_luma - marked_luma
+            exposed = (ink == 0) & (shadow > 4) & (drop >= 4)
+            profile["visibleOpacityP98"] = float(np.percentile(drop[exposed] / np.maximum(clean_luma[exposed], 20), 98))
+            profiles[row["id"]] = profile
+            pristine = Image.fromarray(raster(case / "clean-original.png"))
+            colour = TEXT_COLOURS[int(row["id"].split("-")[2]) - 1]
+            layer = Image.new("RGBA", pristine.size, colour)
+            layer.putalpha(Image.fromarray(ink))
+            unshadowed = vendor_jpeg(Image.alpha_composite(pristine, layer))
+            shadow_edge_controls[row["id"]] = edge_widths(np.asarray(unshadowed), clean, ink, 2, model[:2])
     output = {"saved": measured, "edgeWidths": widths, "v1Shadow": legacy_audit["groups"], "v2Shadow": profiles, "v1Residue": legacy_residue,
-              "codecEdgeControl": codec_edge_control(), "publicationControls": publication_controls(v2, manifest)}
+              "codecEdgeControl": codec_edge_control(), "shadowEdgeControls": shadow_edge_controls,
+              "publicationControls": publication_controls(v2, manifest)}
     dev_path(args.out, exists=False).write_text(json.dumps(output, indent=2) + "\n")
 
 
