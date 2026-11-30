@@ -12,7 +12,7 @@ from cohortTextProof import (
     nominal_placement, read_model, read_photo, register, rgba, rgba_digest, safe, study_rows, truth_metrics,
     write_json,
 )
-from cohortText import Row
+from cohortText import Row, distinct_rows
 from cohortTextModel import evaluate_and_render, raster_coefficients
 from cohortTextPhotoFit import (
     IDENTITY, PARAMETERS, assess_render, evaluate_photo, prepare_photo_prior, render_patch,
@@ -288,8 +288,9 @@ def independent_plant(clean, model, placement, perturbation):
 
 def plant(args, receipt, sources):
     rng = np.random.default_rng(75)
-    clean = sorted((r for r in sources.values() if not r.labels and (r.height, r.width) == (1000, 1000)),
-                   key=lambda r: hashlib.sha256(("real-text-plant-" + r.sha).encode()).hexdigest())[:4]
+    pool = sorted((r for r in sources.values() if not r.labels and (r.height, r.width) == (1000, 1000)),
+                  key=lambda r: hashlib.sha256(("real-text-plant-" + r.sha).encode()).hexdigest())
+    clean = list(distinct_rows(pool))[:4]
     product_ids = {product for row in clean for product in row.products}
     groups = {c["id"]: [r for r in receipt["rows"] if r["cohort"] == c["id"]] for c in receipt["cohorts"]}
     cases, metrics = [], []
@@ -304,15 +305,16 @@ def plant(args, receipt, sources):
         planted = independent_fit(args.input, study[:count], cohort, model.glyph.shape)
         remover = independent_fit(args.input, study[-count:], cohort, model.glyph.shape)
         prior = prepare_photo_prior(remover, model_planes(remover))
-        anchor = Placement((1000 - model.glyph.shape[1]) // 2, (1000 - model.glyph.shape[0]) // 2)
+        ky, kx = model.glyph.shape
+        anchor = Placement((1000 - kx) // 2, (1000 - ky) // 2)
         for i, row in enumerate(clean, 1):
             dx, dy = rng.uniform(-.8, .8, size=2)
             scale = float(rng.uniform(.97, 1.03))
             perturbation = {"dx": float(dx), "dy": float(dy), "scale": scale,
                             "blurPx": float(rng.uniform(.2, .95)), "masterScale": float(rng.uniform(1.15, 1.6)),
                             "opacityFactor": float(rng.uniform(.86, 1.15)), "jpegQuality": int(rng.integers(77, 94))}
-            placement = Placement(anchor.x + dx + (1 - scale) * prior.center[1],
-                                  anchor.y + dy + (1 - scale) * prior.center[0], scale)
+            placement = Placement(anchor.x + dx + (1 - scale) * kx / 2,
+                                  anchor.y + dy + (1 - scale) * ky / 2, scale)
             source = read_photo(args.input, row)[1]
             clean_image, marked_image, ink, shadow = independent_plant(source, planted, placement, perturbation)
             case_id = f"v2-{artwork}-perturbed-{i}"
@@ -327,6 +329,7 @@ def plant(args, receipt, sources):
                           "grounding": "mark-stroke", "erodedSam": False, "noun": "red overlay text"})
             clean_array, marked = np.asarray(clean_image), np.asarray(marked_image)
             i_mask, s_mask = (np.asarray(mask, dtype=np.float32) / 255 for mask in (ink, shadow))
+            codec_exterior = (i_mask == 0) & (s_mask == 0) & np.all(clean_array == marked, axis=-1)
             registration, score = register(marked, anchor, alignment_taps(remover.glyph))
             legacy, _, old_stats = evaluate_and_render(marked, remover, model_planes(remover), registration)
             metrics.append({"id": case_id, "arm": "previous", "fit": old_stats,
@@ -334,7 +337,8 @@ def plant(args, receipt, sources):
             for arm, parameters in ABLATIONS.items():
                 candidate, render, stats = evaluate_photo(marked, remover, prior, registration, active=parameters)
                 final = marked if candidate is None else candidate
-                untouched(marked, final, render)
+                exterior = untouched(marked, final, render)
+                codec_outside = np.count_nonzero(np.any(final[codec_exterior] != marked[codec_exterior], axis=-1))
                 if arm == "full":
                     png(final, case_dir / "cohort.png")
                 metrics.append({"id": case_id, "arm": arm, "registration": vars(registration), "score": score,
@@ -342,7 +346,8 @@ def plant(args, receipt, sources):
                                 "plantScenes": [r.sha for r, _ in study[:count]],
                                 "estimateScenes": [r.sha for r, _ in study[-count:]],
                                 "artifactSha256": {key: sha(case_dir / (key + ".png")) for key in artifacts},
-                                "fit": stats, **truth_metrics(clean_array, marked, final, i_mask, s_mask)})
+                                "fit": stats, "fittedExteriorPixels": exterior, "codecExteriorChanged": int(codec_outside),
+                                **truth_metrics(clean_array, marked, final, i_mask, s_mask)})
     write_json(args.out / "cases.json", cases)
     write_json(args.out / "planted.json", metrics)
 
