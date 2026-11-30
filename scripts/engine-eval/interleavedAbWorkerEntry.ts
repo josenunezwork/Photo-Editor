@@ -1,6 +1,6 @@
 // Copied into each exported arm by runInterleavedAb.ts. Probes the arm's actual packers before loading its worker.
 import { createHash } from 'node:crypto';
-import { readdir, readFile, realpath } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
@@ -8,7 +8,9 @@ import type { GeneralImageLayerSourceRequest } from '@/lib/automation/generalIma
 import { GENERAL_IMAGE_REMOVAL_SOURCE_ID, GENERAL_IMAGE_REMOVAL_SOURCE_NAME } from '@/lib/automation/generalImage/operationRemoval';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { prepareMeasuredMarkRemoval } from '../generalImageWorker/measuredMarkRemoval';
-import { GENERAL_IMAGE_PYTHON_HELPER_NAMES, prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
+import {
+  GENERAL_IMAGE_HOST_PYTHON_SHA256, GENERAL_IMAGE_PYTHON_HELPER_NAMES, prepareGeneralImageProgram,
+} from '../generalImageWorker/pythonPreludes';
 import {
   GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools,
 } from '../generalImageWorker/pythonToolContext';
@@ -46,13 +48,6 @@ export async function sealAbInputs(args: {
 }
 
 export async function probeArmPrograms() {
-  const sourceDirectory = new URL('../generalImageWorker/', import.meta.url);
-  const files = (await readdir(sourceDirectory, { recursive: true })).filter(name => name.endsWith('.py')).sort();
-  const sources = Object.fromEntries(await Promise.all(files.map(async name => {
-    const bytes = await readFile(new URL(name, sourceDirectory));
-    const blob = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-    return [name, { blob, sha256: hash('sha256', bytes) }] as const;
-  })));
   const programs: Record<string, { sha256: string; characters: number }> = {};
   const pack = (key: string, program: string) => {
     const packed = prepareGeneralImageProgram(program);
@@ -107,7 +102,7 @@ export async function probeArmPrograms() {
     strength: 1, featherPx: 0, protectHardware: true, unmixEdges: true });
   await probe('ground-composite', { ...base, kind: 'ground-composite', crop, subjectAlpha8Base64: alpha8Base64,
     floorAlpha8Base64: alpha8Base64, harmonize: 0.6, contact: 0.65 });
-  return { sources, programs };
+  return { hostPythonFiles: Object.keys(GENERAL_IMAGE_HOST_PYTHON_SHA256), programs };
 }
 
 async function start() {

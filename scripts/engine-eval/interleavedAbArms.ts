@@ -10,6 +10,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { isDeepStrictEqual } from 'node:util';
 import { isRecord } from '@/lib/guards';
+import { GENERAL_IMAGE_HOST_PYTHON_HEADER } from '../generalImageWorker/pythonPreludes';
+import { assertEvalHostPythonIdentity } from './hostPythonIdentity';
 import type { probeArmPrograms, sealAbInputs } from './interleavedAbWorkerEntry';
 
 const exec = promisify(execFile);
@@ -26,14 +28,19 @@ export const AB_PLANNER = 'gemini-4-neon-low';
 export type ArmName = 'A' | 'B' | 'C';
 export type PackingProbe = Awaited<ReturnType<typeof probeArmPrograms>>;
 
-export function verifyArmSources(expected: Readonly<Record<string, string>>, receipt: PackingProbe) {
-  const observed = Object.fromEntries(Object.entries(receipt.sources).map(([path, info]) => [path, info.blob]));
-  if (!isDeepStrictEqual(expected, observed)) {
-    const files = [...new Set([...Object.keys(expected), ...Object.keys(observed)])].filter(path => expected[path] !== observed[path]);
-    throw new Error(`Arm host Python differs from its pinned revision: ${files.join(', ')}.`);
-  }
-  if (!Object.keys(receipt.programs).length || Object.values(receipt.programs).some(({ sha256, characters }) =>
+export async function verifyArmPacking(revision: string, stamp: string | null, probe: PackingProbe, signal: AbortSignal) {
+  if (!Object.keys(probe.programs).length || Object.values(probe.programs).some(({ sha256, characters }) =>
     !SHA256.test(sha256) || !Number.isInteger(characters) || characters <= 0)) throw new Error('Invalid packed program receipt.');
+  const files = probe.hostPythonFiles;
+  if (!files.length || new Set(files).size !== files.length || files.some(file => !/^[\w-]+\.py$/.test(file))) {
+    throw new Error('Invalid arm host Python file list.');
+  }
+  // The arm supplies its packer file set. Git supplies the bytes independently of the running worker.
+  const expected = Object.fromEntries(await Promise.all(files.map(async file => {
+    const { stdout } = await exec('git', ['cat-file', 'blob', `${revision}:${WORKER}${file}`], { signal, encoding: 'buffer' });
+    return [file, createHash('sha256').update(stdout).digest('hex')] as const;
+  })));
+  return assertEvalHostPythonIdentity(stamp, expected);
 }
 
 export async function armRevision(revision: string, signal: AbortSignal) {
@@ -41,15 +48,6 @@ export async function armRevision(revision: string, signal: AbortSignal) {
   const sha = stdout.trim();
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Expected a SHA-1 Git revision.');
   return sha;
-}
-
-async function expectedPython(revision: string, signal: AbortSignal) {
-  const { stdout } = await exec('git', ['ls-tree', '-rz', revision, '--', WORKER], { signal });
-  return Object.fromEntries(stdout.split('\0').filter(line => line.endsWith('.py')).map(line => {
-    const match = /^100(?:644|755) blob ([a-f0-9]{40})\tscripts\/generalImageWorker\/(.+)$/.exec(line);
-    if (!match) throw new Error('Expected tracked regular host Python source.');
-    return [match[2]!, match[1]!];
-  }));
 }
 
 async function copyTree(source: string, target: string, signal: AbortSignal) {
@@ -178,7 +176,6 @@ export interface AbWorkerOptions {
 export async function startAbArm(options: AbWorkerOptions) {
   const { name, root, revision, signal, live, paid, sam } = options;
   const { checkout, scratch } = await snapshot(root, name, revision, signal);
-  const sourceBlobs = await expectedPython(revision, signal);
   const socket = options.socket ?? DEFAULT_SOCKET;
   const image = options.image ? await prepareImage(checkout, options.image, revision, socket, signal) : null;
   const port = await localPort();
@@ -239,7 +236,6 @@ export async function startAbArm(options: AbWorkerOptions) {
       void exited.then(code => reject(new Error(`Arm ${name} worker exited before pairing (code ${code ?? 'unknown'}).`)));
     });
     if (!probe) throw new Error(`Arm ${name} did not report packed Python.`);
-    verifyArmSources(sourceBlobs, probe);
     if (options.expectedInputs && !isDeepStrictEqual(options.expectedInputs, inputs)) {
       throw new Error(`Arm ${name} selected incompatible DEV requests or fixture bytes.`);
     }
@@ -255,8 +251,9 @@ export async function startAbArm(options: AbWorkerOptions) {
       throw new Error(`Arm ${name} did not advertise the expected runtime and provider routes.`);
     }
     if (live && !statusResponse.headers.get('x-gimpshop-layer-sources')) throw new Error(`Arm ${name} did not qualify the Python toolkit.`);
+    const hostPythonSha256 = await verifyArmPacking(revision, statusResponse.headers.get(GENERAL_IMAGE_HOST_PYTHON_HEADER), probe, signal);
     const receipt = {
-      name, revision, checkout, port, pid: child.pid, image, probe, inputs,
+      name, revision, checkout, port, pid: child.pid, image, probe: { programs: probe.programs }, hostPythonSha256, inputs,
       worker: { id: status.workerId, model: status.model, routing: status.modelRouting, imageService: status.imageService },
     };
     await writeFile(join(root, `arm-${name}.json`), JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 });

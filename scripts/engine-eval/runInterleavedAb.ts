@@ -215,7 +215,10 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
           throw new Error(`Arm ${name} shares a port or advertises different model routes.`);
         }
         if (name !== 'A' && revisions.A === revisions[name]
-          && !isDeepStrictEqual(worker.receipt.probe, baseline.receipt.probe)) throw new Error(`Same-revision arm ${name} packed different Python.`);
+          && (!isDeepStrictEqual(worker.receipt.hostPythonSha256, baseline.receipt.hostPythonSha256)
+            || !isDeepStrictEqual(worker.receipt.probe, baseline.receipt.probe))) {
+          throw new Error(`Same-revision arm ${name} packed different Python.`);
+        }
         if (name !== 'A' && expectTies && worker.receipt.image?.id !== baseline.receipt.image?.id) {
           throw new Error('The tie smoke needs the same sandbox image ID on both arms.');
         }

@@ -2,9 +2,10 @@ import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { PNG } from 'pngjs';
 import { afterEach, expect, test, vi } from 'vitest';
+import { GENERAL_IMAGE_HOST_PYTHON_SHA256 } from '../generalImageWorker/pythonPreludes';
 import { type CalibrationJudge } from './calibrationJudge';
 import { cropRgba, writePngRgba, type RgbaImage } from './imageIo';
-import { verifyArmSources } from './interleavedAbArms';
+import { armRevision, verifyArmPacking } from './interleavedAbArms';
 import { overlayGradientStrip, registerOverlayCrop } from './interleavedAbEvidence';
 import { abTiming, scoreAbPair, type AbRun } from './interleavedAbScore';
 import { probeArmPrograms } from './interleavedAbWorkerEntry';
@@ -130,12 +131,14 @@ test('keeps an absolute-vs-pairwise split with six blind pairwise votes and nati
   expect(await readdir(out)).toContain('AB-p1-remove-BA-comparison.png');
 });
 
-test('attests actual baseline programs and rejects a reconstructed shared-host Python mismatch', async () => {
+test('attests packed programs against the pinned worker status and refuses a missing or mismatched stamp', async () => {
   const packed = await probeArmPrograms();
-  const blobs = Object.fromEntries(Object.entries(packed.sources).map(([file, info]) => [file, info.blob]));
-  expect(() => verifyArmSources(blobs, packed)).not.toThrow();
+  const revision = await armRevision('HEAD', signal);
+  const stamp = GENERAL_IMAGE_HOST_PYTHON_SHA256;
+  await expect(verifyArmPacking(revision, JSON.stringify(stamp), packed, signal)).resolves.toEqual(stamp);
   expect(packed.programs['remove-mark:00']?.sha256).not.toBe(packed.programs['remove-mark:11']?.sha256);
   expect(packed.programs).toHaveProperty('measured-remove-mark:11');
-  const foreign = { ...packed, sources: { ...packed.sources, 'unmixOverlayText.py': { ...packed.sources['unmixOverlayText.py']!, blob: 'f'.repeat(40) } } };
-  expect(() => verifyArmSources(blobs, foreign)).toThrow('unmixOverlayText.py');
+  const foreign = JSON.stringify({ ...stamp, 'unmixOverlayText.py': 'f'.repeat(64) });
+  await expect(verifyArmPacking(revision, foreign, packed, signal)).rejects.toThrow('unmixOverlayText.py');
+  await expect(verifyArmPacking(revision, null, packed, signal)).rejects.toThrow('manifest is missing');
 });

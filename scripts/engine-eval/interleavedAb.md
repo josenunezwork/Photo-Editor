@@ -4,13 +4,15 @@ Run this before a live development comparison. The saved-draft command reads rec
 
 ```sh
 npx vite-node --script scripts/engine-eval/runInterleavedAb.ts \
-  --arm A=e68f9b9f3 --arm B=e68f9b9f3 --passes 1 \
+  --arm A=HEAD --arm B=HEAD --passes 1 \
   --dry-run --verify-workers --require-ties --only R01 \
   --removal-dev "$DEV_REMOVAL_FIXTURES" --out .tmp/r01-ab-offline \
   --saved "A1=$ARCHIVE_A/r01-pass#r1" --saved "B1=$ARCHIVE_B/r01-pass#r1"
 ```
 
 Use one `--saved` per arm and pass, with the optional `#rN` selecting a specific repeat in an archive. Omit `--only` to match the requests present in all supplied saved passes. Use `--arm C=<revision>` to include a third arm. Passes alternate direction, for example `A1 B1 B2 A2 A3 B3` or `A1 B1 C1 C2 B2 A2 A3 B3 C3`. The output directory must be fresh. R01 is shorthand for `R01-grey-grille-price-tag`. As a standard development comparator, the command accepts only DEV tasks and needs a fixture directory for the generated removal cases.
+
+`--verify-workers` and `--live` require revisions that advertise the host Python manifest on worker status. Saved-draft comparisons can still read archives from older revisions.
 
 ## Fresh runs
 
@@ -22,7 +24,7 @@ The live evaluator uses the installed Neon Low planner and critic, and one insta
 
 ## Evidence
 
-- `arm-A.json` and the corresponding receipts for other arms bind the detached Git revision, worker PID and loopback port, Git-verified host Python sources, packed program SHA-256 hashes, baked Python hashes, immutable image ID, and selected fixture digests. The packing receipt comes from the same process that serves the arm. The authenticated status check confirms its runtime and routes without changing the worker's status schema.
+- `arm-A.json` and the corresponding receipts for other arms bind the detached Git revision, worker PID and loopback port, Git-verified host Python sources, packed program SHA-256 hashes, baked Python hashes, immutable image ID, and selected fixture digests. The authenticated status response supplies the host Python hashes and confirms the runtime and routes. The same process measures the packed programs before serving the arm.
 - Fresh pass directories retain the chosen result, candidate and round drafts, effective and removal masks, routes and timings. Saved mode references the original receipt directories and records their checkpoint revisions separately from the requested worker revisions.
 - `report.md` and its JSON counterpart show the 90% photo-cluster interval for the rubric difference and the signed pairwise preference, delivered counts, first-draft and terminal timings, and a blank cause column. Failed or unscored comparisons remain visible in the denominators. Identical rasters receive zero paired delta without model calls. The absolute level is left unknown for those drafts.
 - Review evidence includes AB and BA sheets, the fitted-overlay source gradient and attenuation round-trip residual when available, and 1:1 PNG crops. The round trip compares gradients over the grounding mask interior. A constant ink term cancels when subtracting two pixels, so older receipts with an opacity but no ink color still supply evidence. The strip identifies structure loss for review and does not establish which draft best satisfies the full request. An unregistered fitted crop blocks that pair's live preference.
