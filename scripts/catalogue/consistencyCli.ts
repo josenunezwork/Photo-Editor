@@ -3,13 +3,11 @@ import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware]
 npm run catalogue:fix -- --report REPORT_DIR/report.json --out NEW_DIR
 npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay
-npm run catalogue:fix -- --input DIR --out NEW_DIR --remove-shared-overlay --text-census FILE --text-artwork LABEL[,LABEL]
 Groups use product subfolders or filenames such as SKU_1.jpg and SKU_2.jpg; PNG/JPEG, no symlinks.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
-Text mode estimates repeated translucent artwork from labelled census rows for the input files.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
 Destinations must be new and separate from originals; rerun into a fresh directory.
 No network or model calls. Exit 0 complete, 2 partial/withheld, 1 usage/fatal.`;
