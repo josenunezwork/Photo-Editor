@@ -42,6 +42,16 @@
     "containerExitCode": 137,
     "oomKilled": true
   },
+  "main512MiBProbe": {
+    "fixture": "Two 2048 × 2048 RGBA assets and a fixed local NumPy workload with five float64 RGB arrays.",
+    "inputBytes": 44739697,
+    "attachedExitCode": 137,
+    "containerExitCode": 137,
+    "oomKilled": true,
+    "outputBytes": 0,
+    "stderrBytes": 0,
+    "elapsedMs": 3372
+  },
   "dockerCancellation": {
     "abortedWhilePythonRunning": true,
     "elapsedMs": 858,
