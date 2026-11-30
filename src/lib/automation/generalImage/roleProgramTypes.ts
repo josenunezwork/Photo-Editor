@@ -1,3 +1,4 @@
+import type { BrandMarkPlacementKind } from './logoPlacement';
 import type {
   AdjustmentNodeValue,
   DeriveChecksFn,
@@ -177,6 +178,7 @@ export interface RoleProgramReplacementAsset {
   readonly insetX: number;
   readonly insetY: number;
   readonly pngBase64?: string;
+  readonly placement?: BrandMarkPlacementKind;
 }
 
 export interface RoleProgramPolicies {

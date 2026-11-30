@@ -130,7 +130,7 @@ describe('brand mark placement', () => {
     for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
       const p = (y * source.width + x) * 4;
       const tweak = Math.round((x - 50) * 0.8) + (y % 2 ? 3 : -3);
-      for (let c = 0; c < 3; c++) source.data[p + c] += tweak;
+      for (let c = 0; c < 3; c++) source.data[p + c] = source.data[p + c]! + tweak;
     }
     const printed = paintBrandMark(source, asset, placement, { finish: 'printed' })!;
     const plain = paintBrandMark(source, asset, placement)!;

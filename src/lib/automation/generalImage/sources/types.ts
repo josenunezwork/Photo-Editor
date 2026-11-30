@@ -68,6 +68,7 @@ export interface SourceExecutionContext {
   readonly nativeSize?: Size;
   readonly fullPhoto?: RgbaImage;
   readonly signal?: AbortSignal;
+  readonly strictAssetPlacement?: boolean;
   readonly resolveAsset?: (assetId: string) => RgbaImage | null | Promise<RgbaImage | null>;
   readonly runWorkerRecolor?: (req: WorkerRecolorRequest) => Promise<RgbCrop>;
   readonly runWorkerMarkRemoval?: (req: WorkerMarkRemovalRequest) => Promise<RgbCrop>;

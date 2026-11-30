@@ -169,6 +169,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
     `${background} background, product centred with ${margin}% margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
+  logoSummaryMatched: 'new logo in the original position',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
   marginTextSummaryApproved: (count: number) => `leaves out ${countNoun(count, 'approved mark')}`,
   resultSizeLabel: 'Result size',
@@ -227,6 +228,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   logoChangeFile: 'Change Logo…',
   logoSavedWithLook: 'Saving this look also saves the logo.',
   logoCornerLabel: 'Corner',
+  logoMatchOriginal: 'Match original logo',
+  logoSurfacePreviewAlt: (sampleName: string) => `Whole-frame preview of ${sampleName} with the new logo aligned to the original`,
   logoCorners: Object.freeze({
     'bottom-right': 'Bottom right',
     'bottom-left': 'Bottom left',
@@ -240,7 +243,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'top-left': 'top left',
   }),
   logoWidthLabel: 'Logo width',
-  logoWidthValue: (percent: number) => `${percent}% of photo width`,
+  logoWidthValue: (percent: number, shortEdge = false) => `${percent}% of ${shortEdge ? 'the short edge' : 'photo width'}`,
   logoInsetLabel: 'Distance from edges',
   logoInsetValue: (percent: number, pixels: number) => `${percent}% (${pixels} px)`,
   logoPreviewTitle: 'Placement preview',
@@ -248,6 +251,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   logoWhiteSwatch: 'On white',
   logoDarkSwatch: 'On dark',
   logoSwatchAlt: (surface: string) => `Replacement logo preview on a ${surface} swatch`,
+  logoMatteError: 'Choose a logo with a transparent or solid background and visible artwork.',
   logoMissingError: 'Choose a logo image before trying the look.',
   logoTooLargeBytes: (limitKb: number, maxEdge: number) =>
     `This logo is too large to save with a look (limit ${limitKb} KB as PNG, up to ${maxEdge.toLocaleString('en-US')} px). Choose a smaller or simpler image.`,

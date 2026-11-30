@@ -1225,7 +1225,11 @@ export async function analyzeLocalMethodPhotoMarks(
   const replacement = artifact.logos?.policy === 'replace' ? await decodeReplacementMarkSpec(artifact.logos.mark) : null;
   const approved = await decodeApprovedMarginMarkSpecs(artifact.marginText);
   if (approved.status === 'invalid') return { ok: false, reason: 'invalid-margin-marks' } as const;
-  const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, raw, replacement);
+  const mode = artifact.logos?.policy === 'replace' ? artifact.logos.mark.placement : undefined;
+  const comparable = replacement && mode === 'canvas-anchor'
+    ? { ...replacement, size: replacement.size * Math.min(source.width, source.height) / source.width }
+    : mode === 'surface-quad' ? null : replacement;
+  const validatedMark = validateLocalMethodMarkEvidence(source, pixelDigest, raw, comparable);
   if (!validatedMark.ok) return validatedMark;
   const marginTextOutcome = applyApprovedMarginMarks(source, validatedMark, approved.status === 'approved' ? approved.marks : []);
   return { ok: true, replacement, validatedMark, marginTextOutcome } as const;

@@ -317,4 +317,35 @@ describe('catalogueLayerRunner', () => {
     expect(pixel(155, 180)).toEqual([255, 255, 255]);
     expect(pixel(192, 180)).toEqual([255, 255, 255]);
   });
+
+  it('runs an explicit surface look at the measured slot and holds an otherwise identical photo without a mark', async () => {
+    const width = 24, height = 12;
+    const rgba = new Uint8Array(width * height * 4).fill(255);
+    for (let y = 2; y < 10; y++) for (let x = 2; x < 22; x++) rgba.set([12, 166, 36, 255], (y * width + x) * 4);
+    const png = await encodeGeneralImagePng(width, height, rgba);
+    const saved = await handBuiltMethodVersion({
+      name: 'Match original', request: 'Replace our corner brand mark', size: { width: 300, height: 300 },
+      background: '#ffffff', margin: 0.08, shadow: 'keep',
+      logos: { policy: 'replace', mark: {
+        width, height, pngBase64: bytesToBase64(png), sha256: await sha256Bytes(png),
+        corner: 'bottom-right', size: 0.2, inset: 0.04, placement: 'surface-quad',
+      } },
+    });
+    const template = compileMethodV6ToRoleProgram(saved.definition);
+    const options = { width: 300, height: 300, box: { x: 100, y: 45, w: 90, h: 190 } };
+    const marked = makeProductRaster({ ...options, cornerBadge: true });
+    const clean = makeProductRaster(options);
+    for (const target of ['preview', 'native-keep'] as const) {
+      const row = await runRoleProgramPhoto({ photoId: 'marked', source: marked, template, target });
+      expect(row.program.post[0]).toMatchObject({ source: { fit: 'native' } });
+      expect(row.verdict.state).toBe('clean');
+      const offset = (277 * 300 + 260) * 4;
+      expect(row.raster.data[offset + 1]).toBeGreaterThan(140);
+      const held = await runRoleProgramPhoto({ photoId: 'clean', source: clean, template, target });
+      expect(held.verdict.state).toBe('partial');
+      expect(held.verdict.doubts.map(d => d.note).join(' ')).toContain('brand-mark-slot');
+      expect(held.raster.data).toEqual(clean.data);
+    }
+  });
+
 });

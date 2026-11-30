@@ -37,9 +37,11 @@ const detectedMarkSet: BrandMarkSet = {
 function makePngFile(width: number, height: number, name = 'new-logo.png'): File {
   const data = new Uint8Array(width * height * 4);
   for (let i = 0; i < data.length; i += 4) {
-    data[i] = 24;
-    data[i + 1] = 80;
-    data[i + 2] = 170;
+    const x = (i / 4) % width, y = Math.floor(i / 4 / width);
+    const border = x < 2 || y < 2 || x >= width - 2 || y >= height - 2;
+    data[i] = border ? 255 : 24;
+    data[i + 1] = border ? 255 : 80;
+    data[i + 2] = border ? 255 : 170;
     data[i + 3] = 255;
   }
   return new File([encodeRgba8Png({ width, height, data })], name, { type: 'image/png' });
@@ -222,6 +224,13 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   });
   expect(view.getAllByRole('slider', { name: new RegExp(COPY.logoInsetLabel) })).toHaveLength(1);
   expect(view.getByText(/new logo, top left/)).toBeTruthy();
+
+  const placement = group.getByRole('combobox', { name: COPY.logoCornerLabel });
+  fireEvent.change(placement, { target: { value: 'surface-quad' } });
+  expect(latest.logos).toMatchObject({ policy: 'replace', mark: { placement: 'surface-quad' } });
+  expect(group.getByRole('slider', { name: new RegExp(COPY.logoWidthLabel) })).toHaveProperty('disabled', true);
+  expect(view.getByText(COPY.logoSummaryMatched, { exact: false })).toBeTruthy();
+
 
   const replacedBuilt = await handBuiltMethodVersion(latest);
   if (replacedBuilt.definition.schema !== 'general-image-method-v6') throw new Error('expected v6');

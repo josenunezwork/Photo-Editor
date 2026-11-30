@@ -1,3 +1,4 @@
+import { prepareBrandMark } from '@/lib/automation/generalImage/logoPlacement';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
@@ -168,7 +169,14 @@ export function ProjectMethodLogoControl({
     return () => controller.abort();
   }, [effectivePolicy, firstSample, markSet, sampleKey, samplePreview?.key]);
 
-  const placementIssue = activeMark ? replacementMarkPlacementIssue(activeMark, targetSize) : null;
+  const rawLogo = activeMark && decoded?.sha256 === activeMark.sha256 && decoded.pngBase64 === activeMark.pngBase64
+    ? decoded.pixels : null;
+  const prepared = useMemo(() => activeMark?.placement && rawLogo
+    ? prepareBrandMark({ ...rawLogo, data: rawLogo.rgba }) : null, [activeMark?.placement, rawLogo]);
+  const logoPixels = prepared ? { width: prepared.width, height: prepared.height, rgba: prepared.data } : rawLogo;
+  const placementIssue = activeMark ? replacementMarkPlacementIssue({
+    ...activeMark, ...(prepared ? { width: prepared.width, height: prepared.height } : {}),
+  }, targetSize) : null;
   const placementError = placementIssue === 'too-tall' ? COPY.logoTooTallError
     : placementIssue === 'out-of-bounds' ? COPY.logoOutOfBoundsError
       : null;
@@ -179,9 +187,6 @@ export function ProjectMethodLogoControl({
     onErrorIdChange?.(blockingError ? errorId : undefined);
   }, [blockingError, errorId, onErrorIdChange]);
 
-  const logoPixels = activeMark && decoded?.sha256 === activeMark.sha256 && decoded.pngBase64 === activeMark.pngBase64
-    ? decoded.pixels
-    : null;
   const loadedSample = samplePreview?.key === sampleKey ? samplePreview.source : null;
   const framePreviewKey = activeMark ? logoFramePreviewKey({
     target: targetSize,
@@ -195,7 +200,7 @@ export function ProjectMethodLogoControl({
     hasLoadedSample: loadedSample !== null,
   }) : '';
   const framePreview = useMemo(() => {
-    if (!activeMark || !logoPixels || !framePreviewKey) return null;
+    if (!activeMark || !rawLogo || !framePreviewKey || activeMark.placement === 'surface-quad' && !loadedSample?.originalMark) return null;
     return renderReplacementLogoFramePreview({
       target: targetSize,
       backgroundHex,
@@ -203,10 +208,10 @@ export function ProjectMethodLogoControl({
       maxEnlargement,
       whenTooSmall,
       mark: activeMark,
-      logoPixels,
+      logoPixels: rawLogo,
       sample: loadedSample,
     });
-  }, [activeMark, backgroundHex, framePreviewKey, loadedSample, logoPixels, margin, maxEnlargement, targetSize, whenTooSmall]);
+  }, [activeMark, backgroundHex, framePreviewKey, loadedSample, rawLogo, margin, maxEnlargement, targetSize, whenTooSmall]);
   const previewCaption = firstSample?.title ?? COPY.logoPreviewTitle;
 
   const openFilePicker = () => {
@@ -223,6 +228,7 @@ export function ProjectMethodLogoControl({
     const currentInsets = current ? readReplacementMarkInsets(current) : null;
     const result = await decodeReplacementLogoFile(file, {
       corner: current?.corner ?? 'bottom-right',
+      placement: current?.placement ?? 'canvas-anchor',
       inset: currentInsets?.insetX ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction,
       insetX: currentInsets?.insetX,
       insetY: currentInsets?.insetY,
@@ -258,6 +264,7 @@ export function ProjectMethodLogoControl({
     onChange({ policy });
   };
 
+  const matchOriginal = activeMark?.placement === 'surface-quad';
   const insets = activeMark ? readReplacementMarkInsets(activeMark) : null;
   const insetPercent = insets ? roundPercent(insets.insetX) : roundPercent(GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction);
   const insetPixels = Math.round(Math.min(targetSize.width, targetSize.height) * (insets?.insetX ?? GENERAL_IMAGE_METHOD_MARK_LIMITS.defaultInsetFraction));
@@ -369,12 +376,17 @@ export function ProjectMethodLogoControl({
                     <select
                       className={INPUT}
                       disabled={disabled}
-                      onChange={event => onChange({
-                        policy: 'replace',
-                        mark: { ...activeMark, corner: event.currentTarget.value as GeneralImageMethodLogoCorner },
-                      })}
-                      value={activeMark.corner}
+                      onChange={event => {
+                        const choice = event.currentTarget.value;
+                        const mark = choice === 'surface-quad'
+                          ? { ...activeMark, placement: 'surface-quad' as const }
+                          : { ...activeMark, corner: choice as GeneralImageMethodLogoCorner,
+                            ...(matchOriginal ? { placement: 'canvas-anchor' as const } : {}) };
+                        onChange({ policy: 'replace', mark });
+                      }}
+                      value={matchOriginal ? 'surface-quad' : activeMark.corner}
                     >
+                      <option value="surface-quad">{COPY.logoMatchOriginal}</option>
                       {CORNERS.map(corner => (
                         <option key={corner} value={corner}>{COPY.logoCorners[corner]}</option>
                       ))}
@@ -387,9 +399,9 @@ export function ProjectMethodLogoControl({
                       <span aria-hidden="true" className="tabular-nums text-secondary">{widthPercent}%</span>
                     </span>
                     <input
-                      aria-valuetext={COPY.logoWidthValue(widthPercent)}
+                      aria-valuetext={COPY.logoWidthValue(widthPercent, activeMark.placement === 'canvas-anchor')}
                       className="focus-ring accent-accent"
-                      disabled={disabled}
+                      disabled={disabled || matchOriginal}
                       max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxSizeFraction * 100}
                       min={GENERAL_IMAGE_METHOD_MARK_LIMITS.minSizeFraction * 100}
                       onChange={event => onChange({
@@ -410,7 +422,7 @@ export function ProjectMethodLogoControl({
                     <input
                       aria-valuetext={COPY.logoInsetValue(insetPercent, insetPixels)}
                       className="focus-ring accent-accent"
-                      disabled={disabled}
+                      disabled={disabled || matchOriginal}
                       max={GENERAL_IMAGE_METHOD_MARK_LIMITS.maxInsetFraction * 100}
                       min={0}
                       onChange={event => onChange({
@@ -437,7 +449,8 @@ export function ProjectMethodLogoControl({
                     <RgbaView
                       actual
                       className="block"
-                      label={COPY.logoPreviewAlt(previewCaption, COPY.logoCornersLower[activeMark.corner])}
+                      label={matchOriginal ? COPY.logoSurfacePreviewAlt(previewCaption)
+                        : COPY.logoPreviewAlt(previewCaption, COPY.logoCornersLower[activeMark.corner])}
                       pixels={framePreview}
                     />
                   </div>
