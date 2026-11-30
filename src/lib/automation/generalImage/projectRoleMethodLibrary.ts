@@ -1,4 +1,4 @@
-import { runImageMethodTransaction } from '@/lib/library/libraryDb';
+import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
 import { isRecord } from '@/lib/guards';
 import { readMethodReviewQueue, type MethodReviewQueue } from './methodEscalation';
 import { isApprovedProjectRoleMethod, readProjectRoleMethod, type ProjectRoleMethod } from './projectMethodSynthesis';
@@ -18,8 +18,10 @@ function scopedRows(rows: readonly unknown[], prefix: string): Record<string, un
 export async function listProjectRoleMethods(scope: Scope): Promise<Readonly<{
   incarnation: string; methods: readonly ProjectRoleMethod[]; queues: ReadonlyMap<string, MethodReviewQueue>;
 }> | null> {
+  const expectedIncarnation = await readProjectIncarnationV1(scope.id, scope.createdAt);
+  if (!expectedIncarnation) return null;
   const snapshot = await runImageMethodTransaction(scope.id, 'readonly', (incarnation, rows, _store, project) =>
-    incarnation && project?.createdAt === scope.createdAt ? { incarnation, rows } : null);
+    incarnation === expectedIncarnation && project?.createdAt === scope.createdAt ? { incarnation, rows } : null);
   if (!snapshot) return null;
   const methods = new Map<string, ProjectRoleMethod>();
   for (const row of scopedRows(snapshot.rows, methodPrefix(scope.id))) {

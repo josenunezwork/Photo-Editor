@@ -72,7 +72,7 @@ it('screens ordinary, shifted, missing and person-present photos while preservin
   const cases = [
     { photoId: 'ordinary', ...clean, ports },
     { photoId: 'shifted', ...product(190), ports },
-    { photoId: 'missing', source: clean.source, subjectMask: new Uint8Array(clean.subjectMask.length), ports },
+    { photoId: 'missing', source: clean.source, subjectMask: new Uint8Array(clean.subjectMask.length), peopleChecked: 'clear' as const, ports },
     { photoId: 'person', ...clean, personMask, ports },
     { photoId: 'unchecked', ...clean, peopleChecked: undefined, ports },
   ];
