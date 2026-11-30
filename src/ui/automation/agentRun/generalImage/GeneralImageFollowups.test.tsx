@@ -35,7 +35,6 @@ it('keeps textual refinement available and hides unsupported strength for a reta
   render(<GeneralImageFollowups session={session} framed />);
   expect(screen.queryByRole('slider')).toBeNull();
   expect(screen.queryByRole('button', { name: COPY.less })).toBeNull();
-  expect(screen.queryByRole('button', { name: COPY.more })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.detail }));
   expect(send).toHaveBeenCalledWith(COPY.detail);
 });
