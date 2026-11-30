@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import baselineDigests from './fixtures/marketplace-baseline-digests.json';
@@ -28,14 +28,23 @@ async function outputDigest(root: string, input: string, reportHash?: string, re
       files[path] = await outputDigest(root, input, reportHash, path);
     } else if (/\.(png|jpe?g|rgba|alpha|bin)$/iu.test(path)) {
       files[path] = digest(await readFile(join(root, path)));
+    } else if (entry.name === 'contact-sheet.html') {
+      files[path] = digest(await readFile(join(root, path)));
     } else if (['report.json', 'tone-plan.json', 'manifest.json'].includes(basename(path))) {
-      let text = (await readFile(join(root, path), 'utf8')).replaceAll(input, '<fixtures>');
+      let text = (await readFile(join(root, path), 'utf8')).replaceAll(input, '<fixtures>').replaceAll(root, '<output>');
       if (reportHash && basename(path) === 'manifest.json') {
         expect(JSON.parse(text).reportSha256).toBe(reportHash);
         text = text.replace(reportHash, '<verified-report>');
       }
-      const normalized = basename(path) === 'manifest.json' && 'listingSnapshots' in JSON.parse(text)
-        ? JSON.stringify(JSON.parse(text, (key, value: unknown) => key === 'timingsMs' ? undefined : value))
+      if (basename(dirname(path)) === 'graphics-pack-shop' && entry.name === 'report.json') {
+        const manifestHash = digest(await readFile(join(root, dirname(path), 'manifest.json')));
+        expect(JSON.parse(text).manifestSha256).toBe(manifestHash);
+        text = text.replace(manifestHash, '<verified-manifest>');
+      }
+      const timedFields = new Set(['timingsMs', 'elapsedMs', 'createdAt', 'elapsedSeconds', 'secondsPerOutput']);
+      // Execution time and the caller's temporary paths vary across machines and runs.
+      const normalized = input === fixtures
+        ? JSON.stringify(JSON.parse(text, (key, value: unknown) => timedFields.has(key) ? undefined : value))
         : text;
       files[path] = digest(normalized);
     }

@@ -25,13 +25,13 @@
     "b3bc15bccae5b9f2fe44f6ba6827357a6b77118724d76481a7bf6beb8d98f348"
   ],
   "cli": {
-    "report-default": "7603e59f62b17e92a6a60844811f97589aa3c28d86f1a1c71df28789d2625a62",
-    "fix-default": "749739efeb017d5d1931b935439429a1a8125f734476997ae0d7497bb4bd7dac",
-    "prepare-default-none": "81db2c198703fc5333736831289ea8a2c33e233f50489bd8c1cdc5c7661e0867",
-    "prepare-default-match": "7c2d52d005ca4d69c553e47acca9ad7200a8a33c204d51eea5c94555fa75c351",
-    "report-whole-set": "622617210ea1e959eee6c25e85e3d360d98395733699d92092c5a11707156e08",
-    "fix-whole-set": "15da3b3eb67946638c06ce758d1b1b3bff0adcb46540c6ed5916b3f11f47662a",
-    "prepare-whole-set-none": "35999dba32dc12641a131919910aa6edbe2c2f0458029432d2bc112aac134ff9",
-    "prepare-whole-set-match": "6e351a8104ddfb971911773197d8149a282104ff35ba8f1a88fcc9c2ce7e1fe4"
+    "report-default": "70c57f2506bbedabf39051c9e3d9adb84f8252398a6e981d2df18e0b21bb3cbd",
+    "fix-default": "23fe73369cf90b851059f1153066dad9eed901438da540fb36dfae456f0ebd47",
+    "prepare-default-none": "95278637b3140f4540fe56e77bb32e75463be9dc1dccb91b3a7778eec45b395f",
+    "prepare-default-match": "4e734d68c874308af9a0713d587c0e67ada7fbbe2cfb8d7c1328e1510efcac40",
+    "report-whole-set": "1035b75a5ab5e816133428114d1b8dbdbba17dd87d366980bcb15acff1cc1dab",
+    "fix-whole-set": "ae3a85cf7ecb3d5928dc2e2563de926cca2cab2e5cb25af7d9b0a735f4de2768",
+    "prepare-whole-set-none": "95278637b3140f4540fe56e77bb32e75463be9dc1dccb91b3a7778eec45b395f",
+    "prepare-whole-set-match": "d70c40a7352ecdc4d0ed7d0fb8915dc6b0f51b8cd673f66eff0ddcb8165e0cd0"
   }
 }
