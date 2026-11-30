@@ -19,8 +19,9 @@ import { AB_IMAGE_HOLD, armRevision, dispatchAbPass, startAbArm, type ArmName } 
 import { abIntervals, abTiming, loadAbPass, scoreAbPair, type AbPairResult, type AbRun } from './interleavedAbScore';
 import { sealAbInputs } from './interleavedAbWorkerEntry';
 import { loadRemovalRouteTasks } from './removalTasks';
-import { evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
-import { loadEvalTaskSelection, verifyEvalTaskFixtures } from './tasks';
+import { developmentPath } from './removalPhysicsBank';
+import { CENSUS_DEV_TASK_FILE, evalTaskSplit, FRAMING_ROUTE_TASKS } from './taskSets';
+import { loadEvalTaskSelection, nearMissPath, resolveEvalPhotoPath, verifyEvalTaskFixtures } from './tasks';
 import { EVAL_TASK_SETS, type EvalTaskDefinition } from './types';
 
 const ARM_NAMES = ['A', 'B', 'C'] as const;
@@ -48,12 +49,17 @@ export function parseAbOptions(args: readonly string[]) {
   const { values } = parseArgs({ args: args.filter(arg => arg !== '--'), options: {
     arm: { type: 'string', multiple: true }, passes: { type: 'string', default: '3' }, out: { type: 'string' },
     'dry-run': { type: 'boolean' }, saved: { type: 'string', multiple: true }, 'verify-workers': { type: 'boolean' },
-    tasks: { type: 'string' }, only: { type: 'string' }, 'removal-dev': { type: 'string' }, 'near-miss-root': { type: 'string' },
+    tasks: { type: 'string' }, 'census-dev': { type: 'boolean' }, only: { type: 'string' },
+    'removal-dev': { type: 'string' }, 'near-miss-root': { type: 'string' },
     live: { type: 'boolean' }, image: { type: 'string', multiple: true }, 'docker-socket': { type: 'string' },
     'sam-python': { type: 'string' }, 'sam-checkpoint': { type: 'string' }, 'sam-code-root': { type: 'string' },
     'budget-micros': { type: 'string' }, 'require-ties': { type: 'boolean' },
   } });
   const arms = bindings(values.arm, ARM_NAMES, '--arm');
+  if (values['census-dev']) {
+    if (values.tasks || values['removal-dev']) throw new Error('Select the census development set on its own.');
+    values.tasks = CENSUS_DEV_TASK_FILE;
+  }
   const names = ARM_NAMES.filter(arm => arms.has(arm));
   const passes = Number(values.passes);
   if (!values.out || !arms.has('A') || !arms.has('B') || !Number.isSafeInteger(passes) || passes < 1 || passes > 10
@@ -166,6 +172,9 @@ async function writeReport(out: string, report: {
 export async function runInterleavedAb(args: readonly string[], signal: AbortSignal) {
   const { values, arms, names, passes, schedule, saved, images, budget } = parseAbOptions(args);
   const live = !!values.live;
+  for (const path of [values.out!, values.tasks, values['removal-dev'], values['near-miss-root']]) {
+    if (path) await developmentPath(path, path === values.out);
+  }
   const out = resolve(values.out!);
   const taskFile = resolve(values.tasks ?? 'scripts/engine-eval/tasks.json');
   const removal = values['removal-dev'] ? resolve(values['removal-dev']) : null;
@@ -176,12 +185,22 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
   }
   const revisions = Object.fromEntries(await Promise.all(names.map(async name => [name, await armRevision(arms.get(name)!, signal)])));
   const selection = await loadEvalTaskSelection(taskFile, values.tasks ? ['hard'] : EVAL_TASK_SETS);
-  const available = [...selection.tasks, ...(removal ? await loadRemovalRouteTasks(removal) : []),
-    ...FRAMING_ROUTE_TASKS.filter(task => evalTaskSplit(task) === 'dev')];
+  const available = values['census-dev'] ? selection.tasks : [
+    ...selection.tasks, ...(removal ? await loadRemovalRouteTasks(removal) : []),
+    ...FRAMING_ROUTE_TASKS.filter(task => evalTaskSplit(task) === 'dev'),
+  ];
   const selected = chooseTasks(available, values.only);
   const tasks = new Map(selected.map(task => [task.id, task]));
   if (!tasks.size) throw new Error('No DEV requests selected.');
   if (live) {
+    for (const task of selected) {
+      for (const path of [...task.photoPaths, ...(task.referencePhotoPaths ?? [])]) {
+        if (/holdout|heldout|held[-_]out/i.test(path)) throw new Error('The development evaluator accepts development photos only.');
+        await developmentPath(resolveEvalPhotoPath(path, selection.defaultPhotoRoot));
+      }
+      const prior = nearMissPath(task, nearMiss);
+      if (prior) await developmentPath(prior);
+    }
     await verifyEvalTaskFixtures(selected, selection.defaultPhotoRoot, nearMiss);
   }
   await mkdir(dirname(out), { recursive: true, mode: 0o700 });
@@ -229,6 +248,7 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
       signal.throwIfAborted();
       console.log(`[ab] ${live ? 'Running' : 'Reading'} ${step.id}`);
       const archived = saved.get(step.id);
+      if (archived) await developmentPath(archived.replace(/#r[1-9][0-9]*$/, ''));
       const run = archived ? savedBinding(archived) : { path: join(out, `pass-${step.id}`), tag: undefined };
       if (!archived) {
         await dispatchAbPass(workers.get(step.arm)!, [
