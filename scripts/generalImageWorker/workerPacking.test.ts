@@ -9,6 +9,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 import { executeWorkerLayerSource } from './layerSourceExecutor';
 import { prepareMeasuredMarkRemoval } from './measuredMarkRemoval';
+import { OVERLAY_PLATE_RESTORE_PROGRAM } from './overlayPlateRestore';
 import { prepareGeneralImageWorkerSkillVariant, type WorkerLocalSkillOperation } from './operationLocalSkillProgram';
 import { GENERAL_IMAGE_HOST_PYTHON_SHA256, GENERAL_IMAGE_PYTHON_HELPER_NAMES, generalImageProgramCharacterBudget, prepareGeneralImageProgram } from './pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
@@ -77,6 +78,7 @@ describe('worker entrypoint packing', () => {
 
   it('leaves headroom for local skills and every individual named helper entrypoint', () => {
     for (const helper of GENERAL_IMAGE_PYTHON_HELPER_NAMES) checkHeadroom(helper, `edit = ${helper}`);
+    checkHeadroom('overlay plate restore', OVERLAY_PLATE_RESTORE_PROGRAM);
     const box = { left: 1100, top: 1200, right: 8900, bottom: 8700 };
     const subject = { ...encodeGeneralImagePixels(16, 16, mask)!, id: 'subject-mask', name: 'Subject', role: 'mask' as const };
     const floorAsset = { ...encodeGeneralImagePixels(16, 16, floor)!, id: 'floor-mask', name: 'Floor', role: 'reference' as const };
