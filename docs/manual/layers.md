@@ -670,7 +670,7 @@ applies its whole style stack.
 **+ Save styles** opens *Save Layer Styles Preset* with a captured whole stack. Review its ordered
 parameters and enabled states, then Save. Changed source settings require **Refresh Capture**.
 Save keeps its result visible; **Show Saved FX** reveals the exact preset without applying it.
-Refused or unconfirmed writes remain in the dialog, and **Retry Save** keeps the same candidate.
+Refused or unconfirmed writes remain in the dialog, and **Retry Save** keeps the same pending save.
 Custom presets appear beside the built-ins with a `×` to delete them. Deletion reports unavailable
 or uncertain storage outcomes while leaving applied document settings intact.
 
@@ -1000,7 +1000,7 @@ button and drag again.
 
 **The Clip button is greyed out.** The tooltip reads "Move this layer above a raster or group in the
 same parent first". There is no eligible base below the layer *within the same parent*, or the only
-candidate is an adjustment layer, which cannot anchor a clipping run.
+layer below is an adjustment layer, which cannot anchor a clipping run.
 
 **Merge Down is disabled.** The reason chip names which of the three cases applies: "Group layers
 cannot merge down directly", "No same-level layer below", or "Layer below is a group".

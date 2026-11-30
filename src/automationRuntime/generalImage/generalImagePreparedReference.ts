@@ -5,7 +5,7 @@ import type { GeneralImageMethodRegionPreparationRequest, GeneralImageMethodRegi
 import { matchesGeneralImageMethodRegionPreparationCapability, matchesGeneralImageMethodPreparedReferenceCapability, parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { digestGeneralImageMethodInvocation, validateGeneralImageMethodPreparationInvocation } from '@/lib/automation/generalImage/methodProtocol';
 
-export const GENERAL_IMAGE_PREPARED_REFERENCE_COPY = Object.freeze({ unavailable: 'The method target preparation or its admitted reference is unavailable.', incompleteReview: 'The method source, candidate, support and reference could not all be included in the current visual review.' });
+export const GENERAL_IMAGE_PREPARED_REFERENCE_COPY = Object.freeze({ unavailable: 'The method target preparation or its admitted reference is unavailable.', incompleteReview: 'The method source, result, support and reference could not all be included in the current visual review.' });
 
 export function generalImagePreparedReferenceDigest(summary: GeneralImageMethodRegionPreparationSummary | undefined): string | undefined {
   return summary?.proofRevision === 'sam-source-reference-v1' ? summary.referenceWitnessDigest : undefined;
