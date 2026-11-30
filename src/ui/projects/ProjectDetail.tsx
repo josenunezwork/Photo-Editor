@@ -355,6 +355,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
   const [methodsOpen, setMethodsOpenState] = useState<OpenProjectMethodsFlow | null>(() => openProjectMethodsFlow(project.id));
+  const [methodReviewVisit, setMethodReviewVisit] = useState(0);
   const [methodsTooltipOpen, setMethodsTooltipOpen] = useState(false);
   const methodsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [catalogueProjectId, setCatalogueProjectId] = useState<string | null>(null);
@@ -373,13 +374,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const openRequestedMethods = () => {
       const request = takeProjectMethodsRequest(project.id);
       if (!request) return;
-      if (request.repeatGoal) setMethodsOpen({ reviewJobId: null, repeatGoal: request.repeatGoal });
-      else openMethods();
+      if (request.repeatGoal) {
+        setMethodReviewVisit(visit => visit + 1);
+        setMethodsOpen({ reviewJobId: null, repeatGoal: request.repeatGoal });
+      } else openMethods();
     };
     openRequestedMethods();
     return subscribeProjectMethodsRequest(openRequestedMethods);
   }, [project.id, openMethods, setMethodsOpen]);
-  const [methodReviewVisit, setMethodReviewVisit] = useState(0);
   useEffect(() => {
     const openRequestedReview = () => {
       const reviewJobId = takeProjectMethodReview(project.id);

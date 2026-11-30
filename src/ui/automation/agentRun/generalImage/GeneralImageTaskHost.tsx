@@ -145,7 +145,9 @@ export function GeneralImageTaskHost({ initialGoal, express = false, autoStartLo
     {!collection || handoff ? <GeneralImageTaskPanel key={panelScope} express={express && !handoff} revealAddress={revealAddress && !handoff} initialGoal={handoff ? handoff.kind !== 'develop-method' ? handoff.source.context.goal : collectionLearningRequestGoal(handoff.source.context.goal, handoff.source.context.visualRequirements) : singleGoal} initialPairingAddress={handoff ? learningPairingAddress : ''} collectionHandoff={handoff} projectId={panelProjectId} projects={projects} onClose={onClose} onComplete={onComplete} onTryOnDevice={handoff ? undefined : onTryOnDevice} onBackToCollection={handoff ? backToCollection : undefined} onEditCollection={handoff ? undefined : (pairingAddress, selectedProjectId, goal, status) => { setSingleGoal(goal); setCollection({ pairingAddress, projectId: selectedProjectId, goal, status }); }} readAsset={readGeneralImageAsset}
     onRepeatInProject={handoff ? undefined : (id, goal) => {
       requestProjectMethods(id, goal);
-      useLibraryStore.getState().selectHubProject(id);
+      const library = useLibraryStore.getState();
+      library.setHubSection('projects');
+      library.selectHubProject(id);
       useEditorStore.getState().setHubOpen(true);
     }}
     autoStartLocalUpscale={autoStartLocalUpscale && !handoff}

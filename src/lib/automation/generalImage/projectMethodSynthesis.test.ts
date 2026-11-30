@@ -65,9 +65,10 @@ it('screens ordinary, shifted, missing and person-present photos while preservin
   const clean = product(96);
   const personMask = new Uint8Array(clean.subjectMask.length);
   personMask[0] = 1;
-  const render = vi.spyOn(createFallbackCataloguePorts(), 'render');
-  const defaults = createFallbackCataloguePorts();
-  const ports = { ...defaults, render };
+  const ports = createFallbackCataloguePorts();
+  const render = vi.spyOn(ports, 'render');
+  const adjacent = (8 * clean.source.width + 9) * 4;
+  clean.source.data.set(clean.source.data.slice(adjacent + 4, adjacent + 8), adjacent);
   const cases = [
     { photoId: 'ordinary', ...clean, ports },
     { photoId: 'shifted', ...product(190), ports },
@@ -143,7 +144,7 @@ it('offers Keep-derived project memory without reading another project incarnati
   const admitted = await keptMemory.admitKeptProgram({ program: compiled, goal: program.description,
     scene: { native: { width: 48, height: 40 }, working: { width: 48, height: 40 }, backdrop: 'plain', subject: null, tilt: null,
       corners: [], logoReference: false, upscale: false,
-      parts: [{ id: 'product', kind: 'product', label: 'Product', reliable: true, box: null }] },
+      parts: [{ id: 'product', kind: 'product', label: 'Product', reliable: true, box: { left: 2000, top: 2000, right: 8000, bottom: 8000 } }] },
     outsideMatteMaxDelta: 0, verdictState: 'clean', sharePreviews: true, keptByPerson: true, measuredChecksPassed: true });
   expect(admitted.status).not.toBe('rejected');
   expect(listRememberedProjectEdits(project, storage)).toHaveLength(1);

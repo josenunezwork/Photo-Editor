@@ -715,7 +715,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const method = result.methods.find(entry => entry.methodId === retryMethodId);
       const latest = method?.versions.at(-1);
       if (method && latest?.stale) await retryStale(method, latest);
-    } else if (!result.methods.length && !result.unavailableCount && view === 'list' && !newPhotos && (!fixedScope || fixedScope.length >= 3)) {
+    } else if (!result.methods.length && !result.unavailableCount && view === 'list' && !repeatGoal && !newPhotos && (!fixedScope || fixedScope.length >= 3)) {
       const otherAvailable = await hasOtherProjectMethods(project.id);
       if (!live.current) return;
       setHasOtherLooks(otherAvailable);
@@ -1577,7 +1577,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       data-project-methods-view={view} ref={stepContent} tabIndex={-1}>
       {__AGENTIC_PROVIDERS__ && lastEngineRun && !staleLookId && !reproof && !runTarget?.stale && !runTarget?.browserOnly && view !== 'review' && !scoped ? <ProjectMethodRecoveredReceipt key={`${project.id}:${lastEngineRun.runId}`} offerConnection={view !== 'request'} projectId={project.id} run={lastEngineRun}
         showSettled={view === 'request'} onRecovered={setLastEngineRun} onDismiss={() => { clearLastProjectMethodRun(project.id, lastEngineRun.runId); setLastEngineRun(null); }} /> : null}
-      {view === 'list' && !scoped ? <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`}
+      {(view === 'list' || view === 'samples') && !scoped ? <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`}
         project={project} selectedIds={selectedIds} repeatGoal={repeatGoal} readSource={readSource} /> : null}
       <input accept=".json,application/json" className="sr-only" data-project-method-file-input="true"
         onChange={event => void handleLookFilePicked(event.currentTarget.files?.[0])} ref={fileInputRef} tabIndex={-1} type="file" />
