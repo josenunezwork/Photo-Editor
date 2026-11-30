@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
+from cohortMask import accept_raster, register_mask
 from cohortText import digest, safe
 from cohortTextPhotoFit import edge_profile, evaluate_photo, prepare_photo_prior, work_chip
 from cohortTextModel import (
@@ -147,6 +148,26 @@ class CohortTest(unittest.TestCase):
         self.assertIsNotNone(result, stats)
         self.assertEqual(stats["inkColouredFringePixelsPreserved"], len(y))
         np.testing.assert_array_equal(result[y, x], marked[y, x])
+
+    def test_cohort_mask_abstains_without_registered_artwork_and_checks_the_actual_draft(self):
+        glyph, colour, opacity, shadow = fixture()
+        model = TextModel(glyph, colour, opacity, shadow, {})
+        prior = prepare_photo_prior(model, model_planes(model))
+        clean = np.full((*glyph.shape, 3), [201, 186, 178], dtype=np.uint8)
+        source = plant(clean, glyph, colour, opacity, cast_shadow(glyph, shadow))
+        original = plant(clean, glyph, colour, 0, np.zeros_like(glyph))
+        nominal = Placement(0, 0)
+        absent, _, absent_stats = register_mask(original, model, prior, nominal)
+        self.assertIsNone(absent)
+        self.assertEqual(absent_stats["reason"], "poor-cohort-registration")
+        self.assertFalse(absent_stats["enteredOpticsFit"])
+        found, _, stats = register_mask(source, model, prior, nominal)
+        self.assertIsNotNone(found, stats)
+        self.assertTrue(stats["enteredSupport"])
+        self.assertTrue(found.ink.any())
+        self.assertTrue(found.shadow.any())
+        self.assertFalse(accept_raster(source, source, prior, found.placement)[0])
+        self.assertTrue(accept_raster(source, original, prior, found.placement)[0])
 
     def test_double_rim_profile_detects_a_dark_and_light_pair(self):
         coverage = np.repeat([.05, .20, .55, .9, .99], 30)
