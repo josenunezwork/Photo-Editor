@@ -1,0 +1,308 @@
+{
+  "revisions": {
+    "A": "9eeaea79079842a267a2f03a1f255b59044be5fb",
+    "B": "50328c9393862591916c0e26eef86c5f8b1cb3c2"
+  },
+  "order": [
+    "A1",
+    "B1",
+    "B2",
+    "A2",
+    "A3",
+    "B3",
+    "B4",
+    "A4",
+    "A5",
+    "B5",
+    "B6",
+    "A6"
+  ],
+  "imageSpendMicros": 0,
+  "arms": {
+    "A": {
+      "delivered": 9,
+      "count": 12,
+      "firstDraftMs": {
+        "n": 9,
+        "median": 150195,
+        "p90": 219598
+      },
+      "terminalMs": {
+        "n": 5,
+        "median": 173283,
+        "p90": 235052
+      }
+    },
+    "B": {
+      "delivered": 12,
+      "count": 12,
+      "firstDraftMs": {
+        "n": 12,
+        "median": 138614.5,
+        "p90": 171293
+      },
+      "terminalMs": {
+        "n": 4,
+        "median": 153572.5,
+        "p90": 214647
+      }
+    }
+  },
+  "absoluteMeans": {
+    "main": 0.4791666666666667,
+    "candidate": 0.6666666666666666
+  },
+  "plannedPairs": 12,
+  "bothDeliveredPairs": 9,
+  "rubric": {
+    "meanDifference": 0.1875,
+    "counts": {
+      "right": 6,
+      "left": 4,
+      "tie": 2
+    },
+    "meanDifferenceBothDelivered": -0.05555555555555555
+  },
+  "pairwise": {
+    "meanDifference": 0.16666666666666666,
+    "counts": {
+      "right": 5,
+      "left": 3,
+      "tie": 4
+    },
+    "countsBothDelivered": {
+      "right": 2,
+      "left": 3,
+      "tie": 4
+    }
+  },
+  "judgement": {
+    "originalReport": "Judge evidence is incomplete",
+    "missingVotePair": "AB-p2-T5-mailbox-text-39-photo-1",
+    "retryAB": "tie",
+    "originalBA": "tie",
+    "combinedBasis": "agreement",
+    "supplementalReceiptSha256": "304ced26b9c8d9914ad81e5f27d0dc3052ffed0a6ac28038f72b3d5f6063ff2e"
+  },
+  "pixelReversions": {
+    "accepted": [
+      {
+        "pass": "pass-A3",
+        "task": "T4-mailbox-text-04",
+        "prior": "candidate-1",
+        "selected": "candidate-2",
+        "measurement": {
+          "clearedPixels": 66727,
+          "revertedFraction": 0.26996568105864194,
+          "meanClearanceRatio": 0.2338522249386591,
+          "regressed": true
+        },
+        "red30": [
+          75145,
+          9286,
+          74640
+        ],
+        "superseded": []
+      }
+    ],
+    "rolledBack": [
+      {
+        "pass": "pass-B2",
+        "task": "T4-mailbox-text-04",
+        "prior": "candidate-1",
+        "selected": "candidate-1",
+        "measurement": {
+          "clearedPixels": 66321,
+          "revertedFraction": 0,
+          "meanClearanceRatio": 1,
+          "regressed": false
+        },
+        "red30": [
+          75145,
+          9737,
+          9737
+        ],
+        "superseded": [
+          "host:competition-alternative:remove-red-text:baseline",
+          "host:retry-source:inpaint:lama"
+        ]
+      }
+    ]
+  },
+  "liveReportSha256": "6b50bfd77f489e1a91e3afec061972992ef0cc5f36edcdd9329287e9b72f2d8f",
+  "browser": {
+    "viewport": [
+      1440,
+      900
+    ],
+    "comparisons": 10,
+    "liveLossesReviewed": [
+      "AB-p2-T4-mailbox-text-04-photo-1",
+      "AB-p4-T4-mailbox-text-04-photo-1",
+      "AB-p6-T4-mailbox-text-04-photo-1",
+      "AB-p6-T5-mailbox-text-39-photo-1"
+    ]
+  },
+  "rows": [
+    {
+      "id": "AB-p1-T4-mailbox-text-04-photo-1",
+      "request": "T4-mailbox-text-04",
+      "checkCount": 4,
+      "mainPassed": 3,
+      "candidatePassed": 3,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": 0,
+      "rubric": "tie",
+      "pairwise": "tie",
+      "pairwiseBasis": "agreement"
+    },
+    {
+      "id": "AB-p1-T5-mailbox-text-39-photo-1",
+      "request": "T5-mailbox-text-39",
+      "checkCount": 4,
+      "mainPassed": null,
+      "candidatePassed": 4,
+      "mainDelivered": false,
+      "candidateDelivered": true,
+      "rubricDelta": 1,
+      "rubric": "right",
+      "pairwise": "right",
+      "pairwiseBasis": "delivery"
+    },
+    {
+      "id": "AB-p2-T4-mailbox-text-04-photo-1",
+      "request": "T4-mailbox-text-04",
+      "checkCount": 4,
+      "mainPassed": 3,
+      "candidatePassed": 0,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": -0.75,
+      "rubric": "left",
+      "pairwise": "left",
+      "pairwiseBasis": "agreement",
+      "visualReview": "Red fragments and stroke outlines remain on the bronze doors and around the U.S. MAIL plate. The repair guard fired twice and retained this incomplete first draft."
+    },
+    {
+      "id": "AB-p2-T5-mailbox-text-39-photo-1",
+      "request": "T5-mailbox-text-39",
+      "checkCount": 4,
+      "mainPassed": 3,
+      "candidatePassed": 4,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": 0.25,
+      "rubric": "right",
+      "pairwise": "tie",
+      "pairwiseBasis": "agreement"
+    },
+    {
+      "id": "AB-p3-T4-mailbox-text-04-photo-1",
+      "request": "T4-mailbox-text-04",
+      "checkCount": 4,
+      "mainPassed": 0,
+      "candidatePassed": 3,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": 0.75,
+      "rubric": "right",
+      "pairwise": "right",
+      "pairwiseBasis": "agreement"
+    },
+    {
+      "id": "AB-p3-T5-mailbox-text-39-photo-1",
+      "request": "T5-mailbox-text-39",
+      "checkCount": 4,
+      "mainPassed": 4,
+      "candidatePassed": 4,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": 0,
+      "rubric": "tie",
+      "pairwise": "tie",
+      "pairwiseBasis": "agreement"
+    },
+    {
+      "id": "AB-p4-T4-mailbox-text-04-photo-1",
+      "request": "T4-mailbox-text-04",
+      "checkCount": 4,
+      "mainPassed": 3,
+      "candidatePassed": 0,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": -0.75,
+      "rubric": "left",
+      "pairwise": "left",
+      "pairwiseBasis": "agreement",
+      "visualReview": "Red fragments remain over the central cabinet and the pale background retains thin letter outlines. No repair triggered the guard."
+    },
+    {
+      "id": "AB-p4-T5-mailbox-text-39-photo-1",
+      "request": "T5-mailbox-text-39",
+      "checkCount": 4,
+      "mainPassed": 0,
+      "candidatePassed": 4,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": 1,
+      "rubric": "right",
+      "pairwise": "right",
+      "pairwiseBasis": "agreement"
+    },
+    {
+      "id": "AB-p5-T4-mailbox-text-04-photo-1",
+      "request": "T4-mailbox-text-04",
+      "checkCount": 4,
+      "mainPassed": null,
+      "candidatePassed": 3,
+      "mainDelivered": false,
+      "candidateDelivered": true,
+      "rubricDelta": 0.75,
+      "rubric": "right",
+      "pairwise": "right",
+      "pairwiseBasis": "delivery"
+    },
+    {
+      "id": "AB-p5-T5-mailbox-text-39-photo-1",
+      "request": "T5-mailbox-text-39",
+      "checkCount": 4,
+      "mainPassed": null,
+      "candidatePassed": 4,
+      "mainDelivered": false,
+      "candidateDelivered": true,
+      "rubricDelta": 1,
+      "rubric": "right",
+      "pairwise": "right",
+      "pairwiseBasis": "delivery"
+    },
+    {
+      "id": "AB-p6-T4-mailbox-text-04-photo-1",
+      "request": "T4-mailbox-text-04",
+      "checkCount": 4,
+      "mainPassed": 3,
+      "candidatePassed": 0,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": -0.75,
+      "rubric": "left",
+      "pairwise": "left",
+      "pairwiseBasis": "agreement",
+      "visualReview": "Red remains at the open recess, labels, and bronze door seams. The main draft clears most of the lettering. No repair triggered the guard."
+    },
+    {
+      "id": "AB-p6-T5-mailbox-text-39-photo-1",
+      "request": "T5-mailbox-text-39",
+      "checkCount": 4,
+      "mainPassed": 4,
+      "candidatePassed": 3,
+      "mainDelivered": true,
+      "candidateDelivered": true,
+      "rubricDelta": -0.25,
+      "rubric": "left",
+      "pairwise": "tie",
+      "pairwiseBasis": "agreement",
+      "visualReview": "Both drafts clear the watermark. The differences around door 1P and the slot are small at 1:1. The rubric deducts one hardware-preservation check and the pairwise verdict is a tie."
+    }
+  ]
+}

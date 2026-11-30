@@ -113,6 +113,7 @@ import {
   REFRAME_LAYER_ID,
   deriveChecks as defaultDeriveChecks,
   evaluateProgramMeasuredChecks,
+  measureMarkRemovalRegression,
   pixelRectToNormRect,
   type ProgramMeasuredLayerInput,
 } from '@/lib/automation/generalImage/measuredVerification';
@@ -1759,6 +1760,27 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         }
         let deltaReview: DeltaReviewRequest | undefined;
         let untouchedFindings: readonly TrackedFinding[] = [];
+        if (evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
+          const target = lastRepairTargetDoubt;
+          const layer = [...bestProgram.pre, ...bestProgram.post].find(item => item.id === target.layerId);
+          const intent = bestProgram.intent.find(item => item.layerId === target.layerId)?.say ?? goal;
+          const removal = layer?.kind === 'patch' && ('op' in layer.source
+            ? layer.source.op === 'remove-mark' || layer.source.op === 'remove-corner-mark'
+            : ('inpaint' in layer.source || ('fill' in layer.source && layer.source.fill === 'match-ring'))
+              && isRemovalRequest(intent));
+          const patch = removal && bestExecution.retainedPatches.find(item => item.layerId === target.layerId);
+          // Compare before framing for source-grid patches. A post-frame footprint only describes the same pixels under the same frame.
+          if (patch && patch.workingSource && (patch.section === 'pre'
+            || JSON.stringify(execution.reframeFrame?.transform) === JSON.stringify(bestExecution.reframeFrame?.transform))) {
+            const prior = patch.section === 'pre' ? bestExecution.preReframeRaster ?? bestExecution.raster : bestExecution.raster;
+            const candidate = patch.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
+            if (measureMarkRemovalRegression(patch.workingSource, prior, candidate, patch.roi, patch.markWrites ?? patch.alpha)?.regressed) {
+              program = rollBackRepair(program, COPY.markRemovalRepairRegressed);
+              pendingForcedDoubt = target;
+              continue;
+            }
+          }
+        }
         if (evaluatingRepair && bestExecution && bestVerdict && lastRepairTargetDoubt && !questions.length) {
           const { raster } = execution;
           const previous = bestExecution.raster;

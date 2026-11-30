@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { generalImageFramePreviewSize } from './framing';
 import type {
   Layer,
@@ -17,6 +19,7 @@ import {
   measureAddedSpeckleEnergy,
   measureCompositeGroundingQuality,
   measureGeneralImageVerticalTiltDegrees,
+  measureMarkRemovalRegression,
   measureRecolorFidelity,
   measureRingContrastMatch,
   measureSeamDiscontinuity,
@@ -88,6 +91,56 @@ function makeProgram(overrides: Partial<LayerProgram> = {}): LayerProgram {
     ...overrides,
   };
 }
+
+describe('measureMarkRemovalRegression', () => {
+  const roi = { x: 2, y: 1, width: 25, height: 16 };
+  const source = solidRaster(25, 16, [18, 145, 98]);
+  const prior = solidRaster(30, 20, [110, 110, 110]);
+  const alpha = new Uint8Array(400).fill(255);
+
+  function repairWithReversion(reverted: number, remainingRed: number): Raster {
+    const data = prior.data.slice();
+    for (let i = 0; i < alpha.length; i += 1) {
+      const p = ((roi.y + Math.floor(i / roi.width)) * prior.width + roi.x + i % roi.width) * 4;
+      data.set(i < reverted ? [18, 145, 98] : [remainingRed, 110, 110], p);
+    }
+    return { ...prior, data };
+  }
+
+  it('detects the return of source colour and a broad collapse in clearance', () => {
+    const result = measureMarkRemovalRegression(source, prior, repairWithReversion(140, 75), roi, alpha);
+    expect(result).toEqual({ clearedPixels: 400, revertedFraction: 0.35, meanClearanceRatio: (260 * 57) / (400 * 92), regressed: true });
+  });
+
+  it('allows a small restoration or broadly revised pixels that stay clear of the source', () => {
+    expect(measureMarkRemovalRegression(source, prior, repairWithReversion(20, 110), roi, alpha)?.regressed).toBe(false);
+    expect(measureMarkRemovalRegression(source, prior, repairWithReversion(140, 115), roi, alpha)?.regressed).toBe(false);
+    expect(measureMarkRemovalRegression(source, prior, repairWithReversion(0, 38), roi, alpha)?.regressed).toBe(false);
+  });
+
+  it('excludes protected neighbours inside the ROI and skips incomparable grids', () => {
+    const footprint = alpha.slice();
+    footprint.fill(0, 0, 140);
+    const repair = repairWithReversion(140, 110);
+    expect(measureMarkRemovalRegression(source, prior, repair, roi, footprint)).toEqual({
+      clearedPixels: 260, revertedFraction: 0, meanClearanceRatio: 1, regressed: false,
+    });
+    expect(measureMarkRemovalRegression(source, prior, source, roi, alpha)).toBeNull();
+    expect(measureMarkRemovalRegression(source, prior, repair, roi, alpha.slice(0, -1))).toBeNull();
+  });
+
+  it.each([
+    { fixture: 'returning-mark', clearedPixels: 5627, revertedPixels: 4416, regressed: true },
+    { fixture: 'legitimate-repair', clearedPixels: 3186, revertedPixels: 157, regressed: false },
+  ])('replays the saved $fixture crop', async ({ fixture, clearedPixels, revertedPixels, regressed }) => {
+    const [source, prior, repair] = await Promise.all((['source', 'prior', 'repair'] as const).map(async stage =>
+      decodeRgba8Png(await readFile(`experiments/mark-repair-residue/crops/${fixture}-${stage}.png`))));
+    const { width, height } = source!;
+    const result = measureMarkRemovalRegression(source!, prior!, repair!, { x: 0, y: 0, width, height },
+      new Uint8Array(width * height).fill(255));
+    expect(result).toMatchObject({ clearedPixels, revertedFraction: revertedPixels / clearedPixels, regressed });
+  });
+});
 
 describe('deriveChecks and LayerProgram check derivation (zero goal regexes)', () => {
   it('derives deterministic and visual checks purely from Layer structure', () => {

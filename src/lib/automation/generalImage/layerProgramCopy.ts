@@ -38,6 +38,7 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   renderingStatus: 'Rendering the draft…',
   reviewingStatus: 'Checking the draft…',
   repairingStatus: 'Refining the draft…',
+  markRemovalRepairRegressed: 'The repair left more of the removed mark visible than the current draft.',
   partialDraftDetail: 'Some of the original detail may look different in this draft.',
   partialDraftResidue: 'You may still see a faint outline or an uneven patch where I made the edit.',
   partialDraftUnconfirmedArea: 'I couldn’t confirm where to make part of the edit.',

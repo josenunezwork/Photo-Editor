@@ -982,6 +982,7 @@ export function synthesizeVerdict(input: Readonly<{
   return Object.freeze({ state, doubts: allDoubts });
 }
 
+/** Order review verdicts after the flow checks for measurable regressions, which doubt counts cannot represent. */
 export function compareLayerProgramVerdicts(a: Verdict, b: Verdict, options?: { readonly resolvedTargetFinding?: string }): number {
   const target = options?.resolvedTargetFinding;
   const resolvedWithoutRegression = (next: Verdict, prior: Verdict): boolean => Boolean(target
