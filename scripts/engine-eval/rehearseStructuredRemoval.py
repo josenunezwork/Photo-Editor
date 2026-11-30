@@ -368,8 +368,12 @@ if __name__ == "__main__":
     parser.add_argument("phase", choices=("prepare", "score", "sam-summary"))
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--photo-root", type=Path)
+    parser.add_argument("--physics-v2", action="store_true", help="Use the separate vendor-JPEG physics bank.")
     args = parser.parse_args()
-    if args.phase == "prepare":
+    if args.physics_v2 and args.phase == "prepare":
+        from removalPhysicsV2 import prepare as prepare_v2
+        prepare_v2(args.photo_root, args.out, STORES)
+    elif args.phase == "prepare":
         prepare(args.photo_root, args.out)
     elif args.phase == "score":
         score(args.out)
