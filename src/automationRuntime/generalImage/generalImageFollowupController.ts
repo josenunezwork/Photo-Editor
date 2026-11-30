@@ -173,6 +173,7 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
       const ownerView = step.owner === active ? activeView : step.owner.getSnapshot();
       // A stopped owner may have cleared its selection while the wrapper retained its last picture.
       const ownerSelection = ownerView.candidates.find(entry => entry.id === step.candidate.id);
+      if (ownerSelection?.localVariant && ownerSelection.reviewRevision !== ownerView.intentRevision) return 'failed';
       const selectedMatches = ownerView.selectedCandidateId === step.candidate.id
         || (step.candidate.layerProgram === true && step.owner === active);
       return selectedMatches && ownerSelection?.id === step.candidate.id && ownerSelection.pixels === step.candidate.pixels
@@ -451,6 +452,11 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
         try {
           if (step.owner !== active) active.stop();
           else if (activeView.selectedCandidateId !== step.candidate.id) active.selectCandidate(step.candidate.id);
+          const ownerView = step.owner.getSnapshot();
+          if (ownerView.selectedCandidateId !== step.candidate.id
+            || !ownerView.candidates.some(entry => entry.id === step.candidate.id && entry.pixels === step.candidate.pixels)) {
+            return { status: 'invalid' };
+          }
           const rawResult = await step.owner.keep(review);
           const result = rawResult.status === 'failed' && step.owner.getSnapshot().error === 'Publication failed.'
             ? ({ status: 'uncertain' } as const)

@@ -38,7 +38,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     try {
       view.rerender(<GeneralImageCanvasResult {...props} candidateId="candidate-2" pixels={{ ...pixels }} />);
       expect(screen.getByAltText(COPY.resultAlt)).toBe(previous);
-      expect(screen.queryByRole('button', { name: props.keepLabel! })).toBeNull();
+      expect(screen.getByRole('button', { name: props.keepLabel! })).toHaveProperty('disabled', true);
       expect(decode).toHaveBeenCalledOnce();
       await act(async () => finishDecode());
       expect(screen.getByAltText(COPY.resultAlt)).toHaveProperty('src', 'blob:next');
@@ -129,7 +129,13 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep This Result' }));
     expect(props.onKeep).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: COPY.tryAgain }));
+    const retry = screen.getByRole('button', { name: COPY.tryAgain });
+    fireEvent.click(retry);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('group', { name: COPY.reasons })).toBeNull();
+    expect(document.activeElement).toBe(retry);
+    expect(props.onDiscard).not.toHaveBeenCalled();
+    fireEvent.click(retry);
     const reasons = screen.getByRole('group', { name: COPY.reasons });
     expect(within(reasons).getAllByRole('button').map(button => button.textContent)).toEqual([...GENERAL_IMAGE_TRY_AGAIN_REASONS.map(reason => reason.label), COPY.sendCorrection]);
     fireEvent.click(within(reasons).getByRole('button', { name: GENERAL_IMAGE_TRY_AGAIN_REASONS[0]!.label }));

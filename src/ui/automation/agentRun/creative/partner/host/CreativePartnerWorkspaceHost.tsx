@@ -1580,7 +1580,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return () => {
       unsubscribe();
       const pending = getAskAreaRawState().pendingRequest;
-      if (pending && !isEngineAskAreaRequest(pending.key)) cancelAskAreaPendingRequest(pending.key);
+      if (!pending || !isEngineAskAreaRequest(pending.key)) cancelAskAreaPendingRequest(pending?.key);
     };
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps

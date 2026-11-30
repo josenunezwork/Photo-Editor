@@ -216,6 +216,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const individualSource = activeCollectionHandoff?.kind === 'edit-individually' ? activeCollectionHandoff.source : null;
   const pairingRequest = useRef<AbortController | null>(null);
   const captureRequest = useRef<AbortController | null>(null);
+  const markedAreaButton = useRef<HTMLButtonElement>(null);
   const startedInitialUpscale = useRef(false);
   const currentController = useRef<GeneralImageTaskController | null>(null);
   const confirmationCancel = useRef<HTMLButtonElement>(null);
@@ -1365,6 +1366,11 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
   const activeSelection = useEditorStore(store => store.document?.selection ?? null);
   const activeAskArea = useActiveAskArea(editorDocument);
+  useEffect(() => {
+    if (markedAnswerKey && markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask') {
+      markedAreaButton.current?.focus({ preventScroll: true });
+    }
+  }, [markedAnswerKey, areaAnswerKey, activeAskArea.source]);
   async function useMarkedArea() {
     const controller = currentController.current;
     const before = controller?.getSnapshot();
@@ -1391,6 +1397,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         setMarkedAnswerKey(null);
         setQuestionReferences(null);
       }
+      captureRequest.current = null;
+      setLoadingAsset(false);
       await completion;
     } catch {
       if (!request.signal.aborted && mounted.current) setError(PIXEL_LOCK_COPY.markedAreaUnavailable);
@@ -1596,8 +1604,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   // After Keep the photo is the result: the comparison and attempt detail move into Details (MAGIC1 E4).
   const stageInDetails = !!view?.taskId;
   const stageSection = view?.taskId && stageSource ? <section ref={candidateStage} data-general-image-stage={stage} className="grid place-items-center py-2">
-                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels}
-                  candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
+                {selected && view.source ? <><p id={`${id}-selected-candidate`} className="w-full pb-1 text-[12px] font-medium text-primary">{candidateTitle(selected, view.candidates)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p><GeneralImageCompareView source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels}
+                  candidateId={selected.id} mask={mask} size="preview" fit /><GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={candidateTitle(selected, view.candidates)} /></> : <div className="overflow-hidden checkerboard rounded outline outline-1 outline-border" style={generalImagePreviewStyle(stageSource)}><GeneralImagePreviewImage key={view?.taskId ?? stageSource.id} pixels={stageSource} assetId={`${view.taskId ?? 'intake'}-source`} role="source" alt={COMPARE_COPY.source} className="h-full w-full" /></div>}
               </section> : null;
   const invalidUsageFlagged = Boolean(view?.spendSnapshot?.calls.some(call => call.invalidUsageFlag || call.conflicts?.some(c => c.invalidUsageFlag)));
   const failedNoImageEstimatedFlagged = Boolean(
@@ -1847,7 +1855,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                         }}>{ASK_AREA_COPY.brushToolShort}</button>
                       {markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask' ? (
                         <div className="flex flex-wrap items-center gap-2">
-                          <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || loadingAsset}
+                          <button ref={markedAreaButton} type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || loadingAsset}
                             onClick={() => void useMarkedArea()}>{PIXEL_LOCK_COPY.useMarkedArea}</button>
                           <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline />
                         </div>
@@ -1935,7 +1943,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 </div>
               </section> : null}
               {/* The layer over the photo is the before/after while it is mounted; the Keep description stays for assistive technology. */}
-              {stageOnPhoto ? selected && view.source ? <p id={`${id}-selected-candidate`} className="sr-only">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p> : null
+              {stageOnPhoto ? selected && view.source ? <p id={`${id}-selected-candidate`} className="sr-only">{candidateTitle(selected, view.candidates)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p> : null
                 : stageInDetails ? null : stageSection}
               {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
               {needsAttention(view, taskError) ? <div data-general-image-failure-help={failureHelp?.action ?? undefined} className="grid gap-2">
@@ -2065,7 +2073,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={effectiveAllowance} /> : null}
               {spendDetailsSection}
               {generalImagePresentedPhase(view) === 'failed' ? <p className="text-[11px] leading-4 text-secondary">{RECOVERY_COPY.retryNotGuaranteed}</p> : null}
-              {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={`${COPY.candidate} ${candidateNumber(selected.id)}`} /> : null}
+              {stageOnPhoto && selected && view.source ? <GeneralImageCandidateInspector taskId={view.taskId} intentRevision={view.intentRevision} source={view.source} candidate={followups && detailsOpen ? followups.pixels() ?? selected.pixels : selected.pixels} candidateId={selected.id} candidateLabel={candidateTitle(selected, view.candidates)} /> : null}
               <TaskRecovery view={view} selected={selected} error={taskError} controller={state.controller} canRetry={canRetry} />
               {view.phase === 'needs-input' ? <GeneralImageRequestContext view={view} /> : null}
               <Outcome view={view} keptUndone={keptUndone} selected={selected} review={review} />
@@ -2210,7 +2218,7 @@ function CandidateStrip({ view, selected, onSelect }: Readonly<{
             className={`focus-ring grid min-h-11 gap-2 rounded border p-2 text-left ${selected?.id === candidate.id ? 'border-action-border bg-accent-surface' : 'border-border bg-panel-raised'}`}
             onClick={() => onSelect(candidate.id)}>
             <div className="flex items-center gap-2"><GeneralImagePreviewImage pixels={candidate.pixels} assetId={candidate.id} role="candidate" className="h-14 w-14 shrink-0" alt="" />
-              <span className="min-w-0"><span className="block text-[12px] font-medium text-primary">{COPY.candidate} {candidateNumber(candidate.id)}</span><span className="block break-words text-[11px] leading-4 text-secondary">{candidate.summary}</span></span></div>
+              <span className="min-w-0"><span className="block text-[12px] font-medium text-primary">{candidateTitle(candidate, view.candidates)}</span><span className="block break-words text-[11px] leading-4 text-secondary">{candidate.summary}</span></span></div>
             <span className="break-words text-[11px] leading-4 text-secondary">{candidateCompositionLabel(candidate)}</span>
             <span className="break-words text-[11px] leading-4 text-secondary">{candidateLabel(candidate, view, selected)}</span>
           </button>
@@ -2225,7 +2233,15 @@ function candidateCompositionLabel(candidate: GeneralImageCandidate): string {
   return candidate.composition || candidate.nativeAdjustmentStep ? COPY.editableCompositionProposed : COPY.rasterCandidate;
 }
 
-function candidateNumber(id: string): string { return id.match(/(\d+)$/)?.[1] ?? id; }
+function candidateTitle(candidate: GeneralImageCandidate, candidates: readonly GeneralImageCandidate[]): string {
+  if (candidate.localVariant) {
+    const group = candidates.filter(entry => entry.id === candidate.localVariant!.winnerId
+      || entry.localVariant?.winnerId === candidate.localVariant!.winnerId);
+    const number = group.findIndex(entry => entry.id === candidate.id) + 1;
+    return CANDIDATE_COPY.localOption(number, candidate.localVariant.option);
+  }
+  return `${COPY.candidate} ${candidate.id.match(/(\d+)$/)?.[1] ?? candidate.id}`;
+}
 
 function candidateLabel(candidate: GeneralImageCandidate, view: GeneralImageTaskView, selected: GeneralImageCandidate | null): string {
   const current = isCurrentGeneralImageReview(candidate, view);

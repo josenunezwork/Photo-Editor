@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageCandidate, type GeneralImageTaskView, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { initialGeneralImageTaskView } from './generalImageTaskView';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 import { createGeneralImageFollowupController, generalImageFollowups, pinGeneralImageFollowupWorker } from './generalImageFollowupController';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
@@ -73,6 +74,43 @@ function fixture(width = 2) {
 }
 
 describe('ephemeral engine follow-up chain', () => {
+  it('refuses Keep if an older displayed local option cannot be reselected by its owner', async () => {
+    const { input, source, canvas, worker } = fixture();
+    const oldPixels = encodeGeneralImagePixels(2, 1, new Uint8Array([40, 20, 30, 255, 10, 20, 30, 255]))!;
+    const newPixels = encodeGeneralImagePixels(2, 1, new Uint8Array([80, 20, 30, 255, 10, 20, 30, 255]))!;
+    const older: GeneralImageCandidate = {
+      id: 'runner-up', pixels: oldPixels, hardChecks: 'passed', layerProgram: true, localVariant: { winnerId: 'winner', option: 'donor' },
+      summary: 'Earlier edit', measurement: { changedPixels: 1, totalPixels: 2, meanAbsoluteDelta: 1, maxOutsideMaskDelta: 0, opaquePixels: 2 },
+      review: 'unreviewed', reviewSummary: '', reviewRevision: 0, requirementIds: [], metRequirementIds: [],
+    };
+    const newer: GeneralImageCandidate = { ...older, id: 'refined', pixels: newPixels, localVariant: undefined, reviewRevision: 1 };
+    const base = { ...initialGeneralImageTaskView(), taskId: 't', assignmentId: 'a', source, phase: 'ready' as const };
+    const ownerKeep = vi.fn(async () => ({ status: 'invalid' as const }));
+    const select = vi.fn();
+    const wrapper = createGeneralImageFollowupController(() => {
+      let view: GeneralImageTaskView = initialGeneralImageTaskView();
+      let listener: () => void = () => {};
+      return {
+        ...createGeneralImageTaskController(worker, canvas),
+        getSnapshot: () => view, subscribe: next => { listener = next; return () => { listener = () => {}; }; },
+        async start() { view = { ...base, candidates: [older], selectedCandidateId: older.id }; listener(); },
+        async correct() { view = { ...base, candidates: [older, newer], selectedCandidateId: newer.id, intentRevision: 1 }; listener(); },
+        selectCandidate: select, keep: ownerKeep,
+      };
+    }, canvas);
+    try {
+      await wrapper.start(input);
+      await wrapper.correct('Make it darker');
+      const session = generalImageFollowups(wrapper)!;
+      session.select(1);
+      await vi.waitFor(() => expect(wrapper.getSnapshot().selectedCandidateId).toBe(older.id));
+      expect(wrapper.getSnapshot().selectedKeepCheck).toBe('failed');
+      await expect(wrapper.keep('human')).resolves.toEqual({ status: 'invalid' });
+      expect(ownerKeep).not.toHaveBeenCalled();
+      expect(canvas.publish).not.toHaveBeenCalled();
+    } finally { wrapper.dispose(); }
+  });
+
   it('bounds interactive previews while refinement and Keep retain full-size pixels', async () => {
     const { controller, session, input, canvas, worker } = fixture(2048);
     await controller.start(input);
