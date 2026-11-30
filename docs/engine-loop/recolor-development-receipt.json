@@ -121,9 +121,9 @@
       "outsideChanged": 0,
       "noiseRmsRatio": 0,
       "previewMs": 414,
-      "mainPaintMedianDE00": 0.0,
-      "mainPaintP95DE00": 0.0,
-      "mainNoiseRmsRatio": 0.0,
+      "mainPaintMedianDE00": 0,
+      "mainPaintP95DE00": 0,
+      "mainNoiseRmsRatio": 0,
       "mainHardwareChanged": 0
     },
     {
@@ -265,9 +265,9 @@
       "outsideChanged": 0,
       "noiseRmsRatio": 1,
       "previewMs": 246,
-      "mainPaintMedianDE00": 0.0,
+      "mainPaintMedianDE00": 0,
       "mainPaintP95DE00": 0.42,
-      "mainNoiseRmsRatio": 1.0,
+      "mainNoiseRmsRatio": 1,
       "mainHardwareChanged": 0
     },
     {
@@ -313,9 +313,9 @@
       "outsideChanged": 0,
       "noiseRmsRatio": 0,
       "previewMs": 243,
-      "mainPaintMedianDE00": 0.0,
-      "mainPaintP95DE00": 0.0,
-      "mainNoiseRmsRatio": 0.0,
+      "mainPaintMedianDE00": 0,
+      "mainPaintP95DE00": 0,
+      "mainNoiseRmsRatio": 0,
       "mainHardwareChanged": 0
     },
     {
@@ -361,9 +361,9 @@
       "outsideChanged": 0,
       "noiseRmsRatio": 1,
       "previewMs": 239,
-      "mainPaintMedianDE00": 0.0,
+      "mainPaintMedianDE00": 0,
       "mainPaintP95DE00": 0.325,
-      "mainNoiseRmsRatio": 1.0,
+      "mainNoiseRmsRatio": 1,
       "mainHardwareChanged": 0
     },
     {
@@ -426,5 +426,43 @@
     "person": 0,
     "nativeMs": 3080
   },
-  "comparisonBase": "40bf5141d"
+  "comparisonBase": "40bf5141d",
+  "legacyPlanted": {
+    "last_lit_rgb": [
+      255,
+      255,
+      255
+    ],
+    "partial_channel_clipping": 31,
+    "high_pass_noise_amplification": 1.3211382337940987,
+    "planted_block_amplification": 6.106961918424439,
+    "hardware_changed": {
+      "brass": 144,
+      "bronze": 144,
+      "matte_black": 144,
+      "perimeter": 175
+    }
+  },
+  "verification": {
+    "typecheck": "passed",
+    "baselineRecolorRegressions": {
+      "files": 1,
+      "failed": 3
+    },
+    "initialFullFolders": {
+      "filesPassed": 356,
+      "filesFailed": 3,
+      "testsPassed": 4004,
+      "testsFailed": 3,
+      "testsTodo": 1
+    },
+    "workerRoutesAfterFixtureCorrection": {
+      "filesPassed": 1,
+      "testsPassed": 13
+    },
+    "sameFailureOnBase": [
+      "layerProgramTypes.test.ts",
+      "methodLocalCatalog.test.ts"
+    ]
+  }
 }
