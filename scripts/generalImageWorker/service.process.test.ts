@@ -793,7 +793,7 @@ describe('paired worker HTTP boundary', () => {
   await pendingStatus;
   expect(runner.available).not.toHaveBeenCalled();
  });
- it('keeps cancel available while a status probe waits for its native snapshot', async () => {
+ it('keeps cancel available while eight status probes wait for a native snapshot', async () => {
   const {call,runner,sam}=await fixture();
   expect((await call('turn',payload)).status).toBe(200);
   runner.experiment=vi.fn<GeneralImageComputeRunner['experiment']>(async (request,signal)=>{
@@ -806,13 +806,22 @@ describe('paired worker HTTP boundary', () => {
   let snapshotStarted!:()=>void,releaseSnapshot!:()=>void;
   const snapshotPending=new Promise<void>(resolve=>{snapshotStarted=resolve;}),snapshotGate=new Promise<void>(resolve=>{releaseSnapshot=resolve;});
   const nativeStatus=await sam.status(new AbortController().signal);
-  vi.mocked(sam.status).mockImplementationOnce(async()=>{snapshotStarted();await snapshotGate;return nativeStatus;});
-  const status=call('status');await snapshotPending;const secondStatus=call('sam/status');
-  expect((await secondStatus).status).toBe(429);
-  expect((await call('cancel',{taskId:'task'})).status).toBe(200);
-  expect((await compute).status).toBe(409);
-  releaseSnapshot();
-  expect((await Promise.all([status, secondStatus])).map(response=>response.status).sort()).toEqual([200,429]);
+  let probes = 0;
+  vi.mocked(sam.status).mockImplementation(async () => {
+   if (++probes === 8) snapshotStarted();
+   await snapshotGate;
+   return nativeStatus;
+  });
+  const statuses = Array.from({ length: 8 }, (_, index) => call(index % 2 === 0 ? 'status' : 'sam/status'));
+  try {
+   await snapshotPending;
+   expect((await call('sam/status')).status).toBe(429);
+   expect((await call('cancel',{taskId:'task'})).status).toBe(200);
+   expect((await compute).status).toBe(409);
+  } finally {
+   releaseSnapshot();
+   expect((await Promise.all(statuses)).map(response => response.status)).toEqual(Array(8).fill(200));
+  }
  });
  it('rejects a repair route for a critic and does not dispatch it', async () => {
   const {call,backend}=await fixture();
