@@ -2031,8 +2031,8 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
     }
   });
 
-  it('retries once after an estimated no-image failure when allowance covers the second hold, and never retries post-image or usage-bearing failures', async () => {
-    // 1. $3.00 allowance minus $0.0336 leaves $2.9664 >= $1.50 -> retries once and succeeds.
+  it('keeps a settled no-image failure terminal even when the allowance covers a second hold', async () => {
+    // The remaining allowance covers a new hold, but only an explicit action may use it.
     {
       const f = makeTaskFixture({ criticVerdict: 'accept' });
       let calls = 0;
@@ -2060,9 +2060,10 @@ describe('automatic single retry on pre-image upstream image-edit failure', () =
           maxImageCostMicros: 3_000_000,
           maxModelCostMicros: 5_000_000,
         });
-        expect(f.worker.imageEdit).toHaveBeenCalledTimes(2);
-        expect(f.controller.getSnapshot().phase).toBe('ready');
-        expect(f.controller.getSnapshot().imageCostMicros).toBe(33_600 + 47_000);
+        expect(f.worker.imageEdit).toHaveBeenCalledTimes(1);
+        expect(f.controller.getSnapshot().imageCostMicros).toBe(33_600);
+        expect(f.controller.getSnapshot().imageReceipts).toEqual([estimatedNoImage().receipt]);
+        expect(f.controller.getSnapshot().journal.some(entry => entry.summary.includes('Retrying once automatically'))).toBe(false);
       } finally {
         f.controller.dispose();
       }
