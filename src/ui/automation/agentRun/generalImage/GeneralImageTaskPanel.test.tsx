@@ -15,6 +15,8 @@ import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collection
 import type { OpenCollectionLearningSourceResult } from '@/lib/automation/generalImage/collection/collectionLearningTypes';
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY, collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
+import * as exportFiles from '@/lib/export/encode';
 import { GENERAL_IMAGE_LEDGER_COPY as LEDGER_COPY } from './generalImageLedgerCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageCanvasResultCopy';
@@ -687,11 +689,11 @@ describe('GeneralImageTaskPanel', () => {
     expect(within(status).getByText(RECOVERY_COPY.guidance.failed)).toBeTruthy();
     expect(within(status).queryAllByRole('heading')).toHaveLength(0);
     expect(within(status).queryByText(/RAW_WORKER_TEXT/)).toBeNull();
-    const actions = screen.getByRole('region', { name: ACTION_COPY.taskActions });
+    const actions = screen.getByRole('region', { name: FAILURE_COPY.title });
     expect(within(actions).getByText(SETUP_COPY.sharingSummary('openai / test'), { exact: false })).toBeTruthy();
     expect(within(actions).queryByText(/RAW_WORKER_TEXT/)).toBeNull();
     const retry = within(actions).getByRole('button', { name: ACTION_COPY.tryAgain });
-    expect(within(actions).getAllByRole('button').map(button => button.textContent)).toEqual([ACTION_COPY.tryAgain, COPY.newTask]);
+    expect(within(actions).getAllByRole('button').map(button => button.textContent)).toEqual([ACTION_COPY.tryAgain, FAILURE_COPY.download]);
     fireEvent.click(retry);
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
     const [first, second] = vi.mocked(task.controller.start).mock.calls.map(call => call[0]);
@@ -757,7 +759,7 @@ describe('GeneralImageTaskPanel', () => {
     expect(within(status).queryByText(RECOVERY_COPY.unmet)).toBeNull();
     const guidance = within(status).getByText(RECOVERY_COPY.guidance.modelRefusal['provider-rate-limited']);
     expect(within(status).getByText(busy).compareDocumentPosition(guidance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const retry = within(screen.getByRole('region', { name: ACTION_COPY.taskActions })).getByRole('button', { name: ACTION_COPY.tryAgain });
+    const retry = within(screen.getByRole('region', { name: FAILURE_COPY.title })).getByRole('button', { name: ACTION_COPY.tryAgain });
     fireEvent.click(retry);
     await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(2));
   });
@@ -933,6 +935,76 @@ describe('GeneralImageTaskPanel', () => {
     expect(liveStatus().textContent).toContain(RECOVERY_COPY.safeError);
     expect(screen.queryByText(COPY.directionRefused)).toBeNull();
     expect(continuation.value).toBe('');
+  });
+
+  it.each([
+    ['worker-unavailable', COPY.pairAgain],
+    ['worker-changed', COPY.pairAgain],
+    ['publication-uncertain', COPY.newTask],
+    ['retirement-failed', COPY.pairAgain],
+  ] as const)('offers %s recovery without opening Details', async (kind, label) => {
+    const task = controller({ ...idle, taskId: 'task-1', phase: 'failed', source, notice: { kind, text: 'RAW_ENGINE_NOTICE' } });
+    await pairTask(task);
+    const action = within(screen.getByRole('region', { name: FAILURE_COPY.title })).getByRole('button', { name: label });
+    expect(action.closest('details')).toBeNull();
+    expect(document.body.textContent).not.toContain('RAW_ENGINE_NOTICE');
+    expect(task.start).not.toHaveBeenCalled();
+  });
+
+  it('downloads a local receipt with usage and closed failure codes when the model rejects a request', async () => {
+    const privateText = 'PRIVATE_TEXT_SENTINEL';
+    const taskId = '761ca7c7-d380-41eb-9847-c793b9ab8f22';
+    const task = controller({
+      ...idle, taskId, goal: privateText, phase: 'partial', source, error: privateText,
+      terminalReason: 'provider-unavailable', modelRefusalCause: 'provider-rejected',
+      modelReceipts: [{ taskId, intentEpoch: 0, policyId: privateText, route: 'routine', model: privateText, reservedMicros: 100, usage: null }],
+      imageReceipts: [{ chargedMicros: 0, costStatus: 'reported', upstreamFailure: { httpStatus: 403, message: privateText } }],
+    });
+    const download = vi.spyOn(exportFiles, 'saveTextFile').mockImplementation(() => {});
+    try {
+      await pairTask(task);
+      const action = screen.getByRole('button', { name: FAILURE_COPY.download });
+      expect(action.closest('details')).toBeNull();
+      expect(download).not.toHaveBeenCalled();
+      fireEvent.click(action);
+      expect(download).toHaveBeenCalledTimes(1);
+      const [name, body, type] = download.mock.calls[0]!;
+      expect(name).toBe('image-engine-diagnostic.json');
+      expect(type).toBe('application/json');
+      expect(JSON.parse(body)).toMatchObject({
+        version: 'request-receipt-v1', taskId, phase: 'partial', modelRefusal: 'provider-rejected',
+        modelReceipts: [{ route: 'routine', reservedMicros: 100, estimatedCostMicros: null }],
+        imageReceipts: [{ chargedMicros: 0, httpStatus: 403 }],
+      });
+      for (const excluded of [privateText, source.name, source.rgbaBase64]) expect(body).not.toContain(excluded);
+      expect(task.keep).not.toHaveBeenCalled();
+      expect(task.start).not.toHaveBeenCalled();
+    } finally { download.mockRestore(); }
+  });
+
+  it.each([
+    ['failed', 'invalid-receipt', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-receipt']],
+    ['expired', 'expired', RESULT_COPY.timeExpired],
+    ['unsupported', 'planner-unsupported', RESULT_COPY.unsupported],
+  ] as const)('explains a %s request above Details', async (phase, terminalReason, cause) => {
+    const task = controller({ ...idle, taskId: 'task-1', phase, source, terminalReason, error: 'RAW_WORKER_ERROR' });
+    await pairTask(task);
+    const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
+    expect(within(recovery).getByRole('status').textContent).toBe(cause);
+    expect(within(recovery).getByRole('button', { name: 'Change the Request' }).closest('details')).toBeNull();
+    expect(screen.queryByText('RAW_WORKER_ERROR')).toBeNull();
+  });
+
+  it('gives a timeout a next step the panel can perform', async () => {
+    const task = liveController(idle);
+    await pairTask(task.controller);
+    fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.start }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: COPY.start }));
+    await waitFor(() => expect(task.controller.start).toHaveBeenCalledTimes(1));
+    act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'partial', source, modelRefusalCause: 'turn-deadline' }));
+    expect(document.body.textContent).not.toMatch(/choose another model/i);
+    expect(screen.getByRole('button', { name: ACTION_COPY.tryAgain }).closest('details')).toBeNull();
   });
 
   it('renders recovery notice guidance and routes recovery through the confirmation dialog', async () => {
