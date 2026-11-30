@@ -991,9 +991,6 @@ export function createGeneralImageSpendLedger(
     startTask,
     startAssignment,
     viewFields,
-    reusePaidTurnSlot() {
-      state.turnPaidImageCalls = Math.max(0, state.turnPaidImageCalls - 1);
-    },
     dispose() {
       state.clearedReservationIds.clear();
       clearOpenImageCalls(true);

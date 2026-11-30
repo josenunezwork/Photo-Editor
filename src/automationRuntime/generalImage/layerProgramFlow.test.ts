@@ -2586,6 +2586,7 @@ it.each(['Paint out the red sticker on the door.', 'Hide the watermark', 'Cover 
     scene: { ...baseScene, markRemoval: true }, atlas: makeAtlas(64, 64, { surface: makeBoxMask(64, 64, 16, 16, 48, 48) }, {}),
     pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
     signal: new AbortController().signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery,
+    review: async () => ({ state: 'clean', doubts: [] }),
     propose: async () => ({ kind: 'layer-program-plan', pre, post: [], queries: [], reframe: null, summary: goal,
       intent: pre.map(layer => ({ id: layer.id + '-intent', layerId: layer.id, say: goal })) }),
   });
