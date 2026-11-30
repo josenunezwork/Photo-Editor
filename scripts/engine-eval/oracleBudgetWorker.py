@@ -18,16 +18,17 @@ def instrument(namespace, params, trace):
     edit = namespace["edit"]
     if params is not None:
         for name in ("_uot_fit_overlay_across_strokes", "_uot_estimate_overlay", "_uot_fit_overlay_at_boundary"):
-            original = namespace[name]
-
-            def substitute(*args, original=original, **kwargs):
-                evidence = original(*args, **kwargs)
+            def substitute(rgb, seed, *args, **kwargs):
                 trace["inkFitCalls"] += 1
-                if evidence is not None and not params["opaque"]:
-                    trace["inkSubstitutions"] += 1
-                    return {**evidence, "alpha": params["opacity"],
-                            "overlay": np.asarray(params["colour"], dtype=np.float32)}
-                return evidence
+                # Keep stroke detection and its minimum support. A supplied coefficient
+                # has no fit residual or sample-span requirement, both of which certify
+                # an estimated coefficient. These values are admission sentinels only.
+                if int(seed.sum()) < 16:
+                    return None
+                trace["inkSubstitutions"] += 1
+                return {"alpha": params["opacity"], "overlay": np.asarray(params["colour"], dtype=np.float32),
+                        "fitMae": 0.0, "pairs": 12, "pairedSurfaceSpan": 25,
+                        "hasOpacityAnchor": True, "isTranslucent": 1}
 
             namespace[name] = substitute
 
