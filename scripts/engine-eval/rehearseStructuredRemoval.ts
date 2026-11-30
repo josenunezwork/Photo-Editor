@@ -63,7 +63,11 @@ for line in input_stream:
     print(json.dumps(result), flush=True)
 `;
 
-export function startOfflineRunner(image: string, dockerContext: string, memory = '512m') {
+export function identityWorkerReplyKey(image: string, packedRequest: string) {
+  return createHash('sha256').update(image).update('\0').update(packedRequest).digest('hex');
+}
+
+export function startOfflineRunner(image: string, dockerContext: string, memory = '512m', replyCache?: string) {
   const process = spawn('docker', [
     '--context', dockerContext, 'run', '--pull', 'never', '--rm', '-i', '--network', 'none',
     '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -84,6 +88,8 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
     }
   };
   const replies = createInterface({ input: process.stdout })[Symbol.asyncIterator]();
+  let executions = 0;
+  let reused = 0;
   const runner: GeneralImageComputeRunner = {
     qualifiedPythonTools: () => qualifiedGeneralImagePythonTools({
       imageId: image,
@@ -96,13 +102,28 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       const prepared = prepareGeneralImageProgram(request.program);
       if (!prepared) throw new Error('Worker program exceeds the character limit.');
       assertHealthy();
+      const packedRequest = JSON.stringify({ ...request, program: prepared.program });
+      const saved = replyCache && join(replyCache, identityWorkerReplyKey(image, packedRequest));
+      if (saved) {
+        const hit = await readFile(saved, 'utf8').catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        });
+        if (hit !== null) {
+          reused++;
+          return JSON.parse(hit) as GeneralImageExperimentOutcome;
+        }
+      }
+      executions++;
       await new Promise<void>((resolveWrite, reject) => {
-        process.stdin.write(JSON.stringify({ ...request, program: prepared.program }) + '\n',
+        process.stdin.write(packedRequest + '\n',
           error => error ? reject(error) : resolveWrite());
       });
       const reply = await replies.next();
       if (reply.done) throw new Error('The offline sandbox exited during an experiment.');
-      return JSON.parse(reply.value) as GeneralImageExperimentOutcome;
+      const outcome = JSON.parse(reply.value) as GeneralImageExperimentOutcome;
+      if (saved && outcome.kind !== 'refused') await writeFile(saved, reply.value, { flag: 'wx' });
+      return outcome;
     },
   };
   return {
@@ -112,6 +133,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       process.stdin.end();
       const [code, signal] = await completed;
       if (code !== 0 || stdinFailure) throw new Error(`Offline sandbox exited with ${code ?? signal}.`, { cause: stdinFailure });
+      if (replyCache) console.log(`Sandbox requests: ${executions} executed, ${reused} matched a saved reply.`);
     },
   };
 }
@@ -438,11 +460,14 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const workingLimit = scope?.('working', matte.roi, working);
+  const proposals = proposeLayerCandidates(layer, {
+    inpaintDonorAvailable: !landing, inpaintLamaAvailable: !landing, markRemovalAvailable: true,
+  });
   const competition = await runLayerCompetition({
     layer, intent, baseRaster: working, matte, runSource,
     ...(workingLimit ? { writeLimit: () => workingLimit } : {}),
     stage: { atlas, grid: 'working', frame: null },
-    proposals: proposeLayerCandidates(layer, { inpaintDonorAvailable: !landing, inpaintLamaAvailable: !landing, markRemovalAvailable: true }),
+    proposals: landing ? proposals.filter(proposal => proposal.id === `${layer.id}:baseline` || proposal.sourceKind === 'fill:match-ring') : proposals,
     sharePreviews: false,
   });
   if (!competition) return failed('The local removal sources returned no draft.');

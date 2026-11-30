@@ -18,8 +18,8 @@ export interface IdentityArm {
   readonly catalogue: Record<string, string>;
 }
 
-const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, mode] = process.argv.slice(2) as
-  [string, string, string, string, string, string, string, string?, string?, ('landing' | 'full')?];
+const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, mode, cache] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string, string?, string?, ('landing' | 'full')?, string?];
 const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
 // These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
 // seed classical grounding here because the live planner and its SAM calls cannot run in this check.
@@ -50,6 +50,7 @@ const removals: Record<string, RemovalIdentity> = {};
 const workerMemory = '2048m';
 const competitionTimeoutMs = 900_000;
 const landingNativeId = mode === 'landing' ? 'v2-native-3' : undefined;
+const replyCache = cache ? await developmentPath(cache) : undefined;
 
 async function replayHistoricalBanks() {
   const registeredTasks = [...hardTasks.tasks.filter(task => /^T[3-8]-/.test(task.id)),
@@ -64,7 +65,7 @@ async function replayHistoricalBanks() {
   }
   // Retained photos include full-resolution donor requests. Give them a fresh sandbox
   // with room for the entire input, independent of the fixed working-grid rehearsal.
-  const retained = startOfflineRunner(image, context, workerMemory);
+  const retained = startOfflineRunner(image, context, workerMemory, replyCache);
   try {
     const worker = offlineWorker(retained.runner);
     for (const task of liveTasks) {
@@ -93,7 +94,7 @@ async function replayHistoricalBanks() {
 }
 
 async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[]) {
-  const backend = startOfflineRunner(image, context, workerMemory);
+  const backend = startOfflineRunner(image, context, workerMemory, replyCache);
   try {
     const worker = offlineWorker(backend.runner);
     for (const item of bank) {

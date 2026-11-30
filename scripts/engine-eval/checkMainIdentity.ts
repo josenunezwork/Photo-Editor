@@ -4,8 +4,9 @@
  *   scripts/engine-eval/checkMainIdentity.ts --photo-root <tests/fixtures/photos> --docker-image <local image> --out <new receipt.json>
  * Defaults to main versus HEAD. Use --base <ref>, --candidate <ref>, or --allow-changed <comma-separated exact case IDs>.
  * --prepared and --prepared-v2 reuse separately prepared banks. Both arms use the same input bytes.
- * --landing also requires --prepared-retained. It skips catalogue and slow inpaint contenders,
- * compares working pixels for all 94 removals, and checks native Keep on one 16 MP removal.
+ * --landing also requires --prepared-retained. It compares working pixels for all 94 removals
+ * and checks native Keep on one 16 MP removal. Successful byte-identical sandbox requests share
+ * a cache confined to that comparison. Catalogue and the full contender set run in nightly mode.
  * With no mode flag, the full comparison remains available for nightly runs.
  * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
  */
@@ -133,6 +134,8 @@ async function main() {
     if (registered && !preparedRetained) {
       await run('python3', [join(here, 'replayMarkRemoval.py'), 'prepare', '--out', registered, '--photo-root', join(photos, 'smb')], repo);
     }
+    const replyCache = landing ? join(scratch, 'reply-cache') : '';
+    if (replyCache) await mkdir(replyCache);
     const replay = async (name: string, sha: string) => {
       const root = await exportArm(repo, scratch, name, sha, drivers);
       const dir = join(scratch, `${name}-output`);
@@ -142,7 +145,7 @@ async function main() {
       const armStarted = performance.now();
       await run(join(root, 'node_modules/.bin/vite-node'), ['--script', 'scripts/engine-eval/mainIdentityArm.ts',
         prepared, registered, photos, join(here, 'rehearsal-sam-fixtures'), image, values['docker-context']!, receipt, physics, samV2,
-        landing ? 'landing' : 'full'], root);
+        landing ? 'landing' : 'full', replyCache], root);
       console.log(`${name} replay wall time: ${((performance.now() - armStarted) / 1000).toFixed(2)} s`);
       return JSON.parse(await readFile(receipt, 'utf8')) as IdentityArm;
     };
