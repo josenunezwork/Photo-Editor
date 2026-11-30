@@ -1430,7 +1430,8 @@ function requestMetadata(request: GeneralImageModelRequest, _pythonTools: Genera
   const continuation=continuationReviewContext(request);
   const common = {
     ...(imageVariantsPlanning(request) ? { imageVariants: imageVariantsPlanning(request) } : {}),
-    taskId: request.taskId, role: request.role, goal: request.goal, assets: request.assets,
+    taskId: request.taskId, role: request.role, goal: request.goal,
+    assets: request.assets.map(({ id, role, width, height }) => ({ id, role, width, height })),
     ...maskCoverageMetadata(request),
     ...originalReferenceMetadata(request, workingInputAllowed(request), repair !== null),
     requirements, step: request.step, planAllowed: request.planAllowed, ...(critic ? {} : { planRequired: request.planRequired ?? false }),

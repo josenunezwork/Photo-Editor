@@ -44,6 +44,7 @@ import { createEnginePairing } from './pairing';
 import { replyToRefusedDiscovery } from './discoveryRefusal';
 import { createInMemoryImageReservationLedger, openImageReservationLedger, type AssignmentSpendLimits, type ImageReservationLedger, type ImageReservationRecord } from './imageReservationLedger';
 import { createPaidImageCallRunner } from './paidImageCall';
+import { withImageEscalationAudit } from './imageEscalationReceipt';
 import { ImageServiceFailure } from './imageServiceFailure';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 import {
@@ -2617,7 +2618,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         }, origin);
         return;
       }
-      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : requiresNamedImageService(grant.imageService)) || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling || !grant.assignmentSpendLimits && reservationLedger.remainingMicros(grant.assignmentId) < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
+      if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant || !imageService || !grant.imageService || JSON.stringify(imageService) !== JSON.stringify(grant.imageService) || (parsed.imageService ? JSON.stringify(parsed.imageService) !== JSON.stringify(grant.imageService) : requiresNamedImageService(grant.imageService)) || ceiling <= 0 || parsed.maxCostMicros !== ceiling || grant.maxCost - grant.cost < ceiling || !grant.assignmentSpendLimits && reservationLedger.remainingMicros(grant.assignmentId) < ceiling) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!await validImageMethodExecution(parsed, imageService!,supportSetCap) || !beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); send(response, 409, { code: 'task-unavailable' }, origin); return; }
       if (!grant.preparations.authorize(parsed.method,parsed.intentEpoch,registry)) { if(child) child.finish(); send(response,409,{code:'task-unavailable'},origin); return; }
       // Last-door edit-scope guarantee for non-repair calls (ordinary, retries, current-photo, resumed tasks, methods, collection children):
@@ -2786,11 +2787,22 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             const assignmentSignal = assignmentWatch?.signal ?? child?.dispatchSignal;
             const dispatchSignal = assignmentSignal ? AbortSignal.any([adapterSignal, assignmentSignal]) : adapterSignal;
             if (dispatchSignal.aborted || child && !child.current()) throw new ImageServiceFailure('billing', 'notSent');
-            return timeImageWorkerPhase('image-service', () => referenceCall
+            const current = () => !dispatchSignal.aborted && beforeDeadline(grant) && liveGrant(parsed.taskId) === grant
+              && grant.intentEpoch === parsed.intentEpoch && (!child || child.current());
+            return withImageEscalationAudit(imageService, async (body, signal) => current() && await reservationLedger.recordImageEscalation({
+              ...body,
+              reservationId,
+              consent: {
+                intentEpoch: parsed.intentEpoch,
+                editArea: explicitWholePhotoEdit || !writeMask ? 'whole-photo' : postDispatchOrigin === 'person' ? 'person-mask' : 'engine-mask',
+                originalReference: referenceCall !== null,
+                approvedReferences: approvedReferencesOf(outbound).length,
+              },
+            }, signal) && current(), () => timeImageWorkerPhase('image-service', () => referenceCall
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
               : emitPartial
                 ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
-                : options.backend.imageEdit(outbound, dispatchSignal));
+                : options.backend.imageEdit(outbound, dispatchSignal)));
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },

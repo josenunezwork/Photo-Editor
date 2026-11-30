@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_TEST_POLICY as policy, generalImageTestTurn } from '@/tes
 import { codexAppServerAuthFile } from './codexAppServerProcess';
 import { verifyCodexExecutable } from './codexCliProcess';
 import { createCodexCliGeneralImageProviderBackend, createCodexCliRoutingPolicy } from './codexCliProvider';
+import { generalImageModelInputParts, prepareGeneralImageModelContract } from './modelContract';
 import { createGeneralImageWorkerService, type GeneralImageWorkerBackend, type GeneralImageWorkerService } from './service';
 
 vi.mock('./codexAppServerProcess', async importOriginal => ({ ...await importOriginal<typeof import('./codexAppServerProcess')>(), codexAppServerAuthFile: vi.fn() }));
@@ -116,6 +117,15 @@ it('reads and changes worker caps only through the authenticated connection', as
   const reopened = await fixture(policy, propose, ledgerPath);
   expect(await (await call(reopened.base, token)).json()).toEqual(changed);
   expect(propose).not.toHaveBeenCalled();
+});
+
+it.each(['planner', 'critic'] as const)('omits original names from the outbound %s payload', role => {
+  const originalName = 'Private client invoice.tiff';
+  const prepared = prepareGeneralImageModelContract({
+    ...payload, assets: [{ ...payload.assets[0]!, name: originalName }], role,
+    routing: role === 'planner' ? payload.routing : { route: 'critic', reason: 'critic' },
+  });
+  expect(JSON.stringify(generalImageModelInputParts(prepared))).not.toContain(originalName);
 });
 
 describe('shared assignment model spend', () => {

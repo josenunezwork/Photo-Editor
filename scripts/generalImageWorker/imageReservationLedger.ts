@@ -21,6 +21,7 @@ import {
   type GeneralImageSpendUnmatchedReceipt,
 } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type { GeneralImageImageUsage, GeneralImageUpstreamFailureReason, GeneralImageUsageStatus } from '@/lib/automation/generalImage/types';
+import { parseImageEscalationDisclosure, type ImageEscalationDisclosure, type ImageEscalationOutcome } from './imageEscalationReceipt';
 
 export type ImageReservationRecord = GeneralImageSpendCallEntry;
 
@@ -32,6 +33,7 @@ export interface ImageSpendSettlement {
   readonly usage?: GeneralImageImageUsage;
   readonly usageStatus?: GeneralImageUsageStatus;
   readonly upstreamFailure?: GeneralImageUpstreamFailureReason;
+  readonly escalationOutcome?: ImageEscalationOutcome;
 }
 
 export interface AssignmentAllowanceCheckResult {
@@ -80,6 +82,7 @@ export interface ImageReservationLedger {
     items: readonly Readonly<{ reservationId: string; reservedMicros: number }>[],
   ): Promise<boolean>;
   admitForDispatch(reservationId: string): Promise<boolean>;
+  recordImageEscalation(disclosure: ImageEscalationDisclosure, signal: AbortSignal): Promise<boolean>;
   admitBatchForDispatch(reservationIds: readonly string[]): Promise<boolean>;
   settle(reservationId: string, settlement: ImageSpendSettlement, fallbackAssignmentId?: string): Promise<ImageReservationRecord | null>;
   release(reservationId: string, proof?: 'notSent'): Promise<boolean>;
@@ -101,7 +104,7 @@ export interface ImageReservationLedger {
 
 const LEDGER_VERSION = 2;
 const CAPPED_LEDGER_VERSION = 4;
-const ORDINARY_MODEL_LEDGER_VERSION = 5;
+const AUDITED_LEDGER_VERSION = 5;
 const DAILY_SPEND_WINDOW_MS = 24 * 60 * 60_000;
 const DEFAULT_SPEND_CAPS: WorkerSpendCaps = Object.freeze({ sessionMicros: 5_000_000, dailyMicros: 5_000_000 });
 const UNASSIGNED_UNMATCHED_ASSIGNMENT = '__unassigned__';
@@ -113,6 +116,7 @@ interface LedgerDiskState {
   assignments: Map<string, number>;
   sharedLimits: Map<string, AssignmentSpendLimits>;
   modelReservations: Set<string>;
+  imageEscalations: Map<string, ImageEscalationDisclosure>;
   blockedAssignments: Set<string>;
   records: Map<string, ImageReservationRecord>;
   unmatched: GeneralImageSpendUnmatchedReceipt[];
@@ -221,6 +225,7 @@ function emptyState(priorSpendUnknown = false): LedgerDiskState {
     assignments: new Map(),
     sharedLimits: new Map(),
     modelReservations: new Set(),
+    imageEscalations: new Map(),
     blockedAssignments: new Set(),
     records: new Map(),
     unmatched: [],
@@ -281,7 +286,7 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
   }
 
   const capped = parsed.version === CAPPED_LEDGER_VERSION;
-  const ordinaryModels = parsed.version === ORDINARY_MODEL_LEDGER_VERSION;
+  const ordinaryModels = parsed.version === AUDITED_LEDGER_VERSION;
   const modelAccounting = parsed.version === LEDGER_VERSION + 1 || capped && parsed.modelReservations !== undefined || ordinaryModels;
   if ((!modelAccounting && !capped && parsed.version !== LEDGER_VERSION) || !Array.isArray(parsed.records) || !Array.isArray(parsed.assignments)
     || (modelAccounting ? !Array.isArray(parsed.modelReservations) : parsed.modelReservations !== undefined)) {
@@ -353,6 +358,18 @@ function parseLedgerDiskRaw(raw: string, transitionHeldToUnconfirmed: boolean): 
     }
   }
 
+  if (parsed.imageEscalations !== undefined) {
+    if (!ordinaryModels || !Array.isArray(parsed.imageEscalations)) return { ok: false };
+    for (const item of parsed.imageEscalations) {
+      const disclosure = parseImageEscalationDisclosure(item);
+      const call = disclosure && state.records.get(disclosure.reservationId);
+      if (!disclosure || !call?.dispatched || disclosure.quotedMicros > call.reservedMicros
+        || state.modelReservations.has(call.reservationId) || state.imageEscalations.has(call.reservationId)
+        || (call.status === 'settled') !== (disclosure.outcome !== undefined)) return { ok: false };
+      state.imageEscalations.set(call.reservationId, disclosure);
+    }
+  }
+
   if (Array.isArray(parsed.unmatched)) {
     for (const item of parsed.unmatched) {
       const entry = parseGeneralImageSpendUnmatchedReceipt(item);
@@ -371,18 +388,20 @@ async function atomicWriteState(filePath: string, state: LedgerDiskState): Promi
   await mkdir(dirname(filePath), { recursive: true });
   const tempPath = `${filePath}.${randomBytes(6).toString('hex')}.tmp`;
   const ordinaryModels = [...state.modelReservations].some(id => !state.sharedLimits.has(state.records.get(id)!.assignmentId));
+  const audited = ordinaryModels || state.imageEscalations.size > 0;
   const body = JSON.stringify({
     // Older workers must refuse a ledger they cannot enforce.
-    version: ordinaryModels ? ORDINARY_MODEL_LEDGER_VERSION : state.spendCaps ? CAPPED_LEDGER_VERSION : state.sharedLimits.size ? LEDGER_VERSION + 1 : LEDGER_VERSION,
+    version: audited ? AUDITED_LEDGER_VERSION : state.spendCaps ? CAPPED_LEDGER_VERSION : state.sharedLimits.size ? LEDGER_VERSION + 1 : LEDGER_VERSION,
     ...(state.spendCaps ? { spendCaps: state.spendCaps } : {}),
     ...(state.priorSpendUnknown ? { priorSpendUnknown: true } : {}),
     assignments: [...state.assignments.entries()].map(([assignmentId, allowanceMicros]) => ({
       assignmentId, allowanceMicros, sharedLimits: state.sharedLimits.get(assignmentId),
     })),
-    ...(ordinaryModels || state.sharedLimits.size ? {
+    ...(audited || state.sharedLimits.size ? {
       modelReservations: [...state.modelReservations],
       blockedAssignments: [...state.blockedAssignments],
     } : {}),
+    ...(state.imageEscalations.size ? { imageEscalations: [...state.imageEscalations.values()] } : {}),
     records: [...state.records.values()].map(serializeGeneralImageSpendCallEntry),
     ...(state.unmatched.length > 0 ? { unmatched: state.unmatched.map(serializeGeneralImageSpendUnmatchedReceipt) } : {}),
   });
@@ -860,6 +879,29 @@ function buildLedger(
       );
     },
 
+    async recordImageEscalation(disclosure, signal) {
+      const checked = parseImageEscalationDisclosure(disclosure);
+      if (!checked || checked.outcome !== undefined) return false;
+      return await mutate(
+        () => false,
+        state => {
+          const record = state.records.get(checked.reservationId);
+          if (signal.aborted || !record?.dispatched || record.status !== 'held'
+            || checked.quotedMicros > record.reservedMicros
+            || state.modelReservations.has(record.reservationId) || state.imageEscalations.has(record.reservationId)
+            || remainingWorkerSpend(state, sessionStartedAt) < 0) {
+            return { changed: false, result: false };
+          }
+          const spend = assignmentSpend(state, record.assignmentId);
+          if (spend.blocked || spend.totalLeft < 0 || spend.imageLeft < 0 || spend.modelLeft < 0) {
+            return { changed: false, result: false };
+          }
+          state.imageEscalations.set(record.reservationId, checked);
+          return { changed: true, result: true };
+        },
+      );
+    },
+
     async admitBatchForDispatch(reservationIds) {
       if (reservationIds.length === 0) return false;
       return await mutate(
@@ -960,6 +1002,11 @@ function buildLedger(
           }
 
           const overageMicros = Math.max(0, settlement.chargedMicros - existing.reservedMicros);
+          const escalation = state.imageEscalations.get(reservationId);
+          if (escalation) {
+            if (!settlement.escalationOutcome) return { changed: false, result: null };
+            state.imageEscalations.set(reservationId, { ...escalation, outcome: settlement.escalationOutcome });
+          }
           // A late receipt confirms dispatch. Preserve the shared assignment's block after the unconfirmed record is settled.
           if (existing.status === 'unconfirmed' && state.sharedLimits.has(existing.assignmentId)) {
             state.blockedAssignments.add(existing.assignmentId);
