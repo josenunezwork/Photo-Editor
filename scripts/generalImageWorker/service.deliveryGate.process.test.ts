@@ -1,6 +1,7 @@
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
+import type { Layer } from '@/lib/automation/generalImage/layerProgramTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA as version, GENERAL_IMAGE_DELIVERY_GATE_SCHEMA_V2 as versionV2 } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { parseGeneralImageDeliveryGatePrepareResult, parseGeneralImageDeliveryGateEvaluateResult } from '@/lib/automation/generalImage/deliveryGateProtocol';
@@ -10,6 +11,8 @@ import type { GeneralImageCanvasPort, GeneralImageCandidate } from '@/lib/automa
 import { createGeneralImageWorkerClient } from '@/lib/automation/generalImage/client';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256 } from '@/lib/segmentation/sam31Protocol';
+import { assertEvalHostPythonIdentity } from '../engine-eval/hostPythonIdentity';
+import { GENERAL_IMAGE_HOST_PYTHON_HEADER, GENERAL_IMAGE_HOST_PYTHON_SHA256 } from './pythonPreludes';
 import { IDENTITY_GATE_VERSION } from './identityGate';
 import { createGeneralImageWorkerService, type GeneralImageWorkerService, type Sam31WorkerRunner, type GeneralImageWorkerBackend } from './service';
 
@@ -20,7 +23,7 @@ const source = encodeGeneralImagePixels(64, 64, bytes)!;
 const prepare = { version, taskId: 'task', source, productPrompts: [] };
 const services: GeneralImageWorkerService[] = [];
 const freePort = () => new Promise<number>((resolve, reject) => { const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const address = server.address(); if (!address || typeof address === 'string') return reject(Error('port')); server.close(() => resolve(address.port)); }); });
-async function fixture(withSam = true) {
+async function fixture(withSam = true, propose?: GeneralImageWorkerBackend['propose']) {
   const alpha = new Uint8Array(64 * 64); for (let y = 16; y < 40; y++) alpha.fill(255, y * 64 + 16, y * 64 + 40);
   const sam31 = {
     status: vi.fn<Sam31WorkerRunner['status']>(async () => ({ version: SAM31_VERSION, state: 'unavailable', modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: null, capabilities: ['interactive', 'text'] })),
@@ -29,19 +32,20 @@ async function fixture(withSam = true) {
   };
   const backend: GeneralImageWorkerBackend = {
     status: async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fake', runtime: 'ready', provider: 'openai', model: GENERAL_IMAGE_TEST_POLICY.routine.model, providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: null }),
-    propose: async request => generalImageTestTurn(request, { kind: 'question', question: 'Which color?', options: [] }), imageEdit: vi.fn(),
+    propose: propose ?? (async request => generalImageTestTurn(request, { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn(),
   };
   const runner = { available: async () => true, experiment: vi.fn(), cancel: vi.fn(async () => undefined) };
   const port = await freePort(), service = createGeneralImageWorkerService({ backend, runner, port, origin, token, ...(withSam ? { sam31 } : {}) });
   services.push(service); await service.listen();
   const serviceFetch = globalThis.fetch;
   const call = (path: string, body: unknown = null, authorization = `Bearer ${token}`, signal?: AbortSignal) => serviceFetch(`http://127.0.0.1:${port}/v1/${path}`, { signal, method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: authorization, ...(body === null ? {} : { 'Content-Type': 'application/json' }) }, body: body === null ? null : JSON.stringify(body) });
-  const connectClient = () => {
+  const connectClient = (observe?: (url: URL, init: RequestInit | undefined) => void) => {
     const transportFetch = globalThis.fetch;
     vi.stubGlobal('fetch', vi.fn<typeof fetch>((input, init) => {
       const url = new URL(String(input));
       expect(url.origin).toBe('http://127.0.0.1:48732');
       url.port = String(port);
+      observe?.(url, init);
       return transportFetch(url, { ...init, headers: { ...init?.headers, Origin: origin } });
     }));
     return createGeneralImageWorkerClient(`http://127.0.0.1:48732/#${token}`);
@@ -58,6 +62,83 @@ async function admitTask(f: Awaited<ReturnType<typeof fixture>>) {
   expect((await f.call('turn', turn)).status).toBe(200); return turn;
 }
 afterEach(async () => { await Promise.all(services.splice(0).map(service => service.close())); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+describe('engine wire parity', () => {
+  it('reports the manifest from the real status endpoint and refuses a different Python source', async () => {
+    const f = await fixture(false);
+    const response = await f.call('status');
+    expect(response.status).toBe(200);
+    const stamp = response.headers.get(GENERAL_IMAGE_HOST_PYTHON_HEADER);
+    expect(assertEvalHostPythonIdentity(stamp, GENERAL_IMAGE_HOST_PYTHON_SHA256)).toEqual(GENERAL_IMAGE_HOST_PYTHON_SHA256);
+    expect(() => assertEvalHostPythonIdentity(null, GENERAL_IMAGE_HOST_PYTHON_SHA256)).toThrow(/missing/);
+    const changed = { ...GENERAL_IMAGE_HOST_PYTHON_SHA256, 'measuredMarkRemoval.py': '0'.repeat(64) };
+    expect(() => assertEvalHostPythonIdentity(stamp, changed)).toThrow(/differs for measuredMarkRemoval.py/);
+    expect((await f.call('status', null, 'Bearer wrong')).headers.get(GENERAL_IMAGE_HOST_PYTHON_HEADER)).toBeNull();
+    await expect(f.connectClient().status(signal)).resolves.toMatchObject({ runtime: 'ready' });
+  });
+
+  const box = { left: 1500, top: 2000, right: 8500, bottom: 7600 };
+  const rgb = { red: 38, green: 62, blue: 96 };
+  const tunedSources = [
+    { op: 'recolor-surface', params: { ...box, ...rgb, strength: 0.73, featherPx: 0, protectHardware: false, unmixEdges: false } },
+    { op: 'ground-composite', params: { ...box, floorLeft: 50, floorTop: 6000, floorRight: 9900, floorBottom: 9700, harmonize: 0.25, contact: 0.65 } },
+    { op: 'remove-mark', params: { ...box, inpaintQualified: false, ventGuard: true } },
+    { op: 'cutout-background', params: { ...box, ...rgb, mode: 'solid', edgeSoftness: 2 } },
+    { op: 'masked-tone', params: { ...box, targetLuma: 124, direction: 'brighter', exposureMilliEv: 380 } },
+  ] as const;
+  it.each(tunedSources)('round-trips tuned $op on a repair turn and reply', async source => {
+    const layer: Layer = { id: 'fix', kind: 'patch', where: { pick: 1 }, source, detail: 'none' };
+    const replacement: Layer = { ...layer, detail: 'preserve-hf' };
+    const reply = {
+      kind: 'layer-program-repair', targetLayerId: layer.id, queries: [],
+      replacementLayers: [replacement], reframe: null, summary: 'Repair with the tuned operation.',
+    } as const;
+    const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async request => generalImageTestTurn(request,
+      request.layerProgram?.mode === 'repair' ? reply : { kind: 'question', question: 'Which color?', options: [] }));
+    const f = await fixture(false, propose);
+    const turn = await admitTask(f);
+    const worker = f.connectClient();
+    const result = await worker.propose({
+      ...turn, routing: { route: 'repair', reason: 'candidate-revision' }, step: 2, planAllowed: false,
+      layerProgram: {
+        mode: 'repair', refusedRungs: [],
+        scene: {
+          native: { width: 64, height: 64 }, working: { width: 64, height: 64 },
+          backdrop: 'plain', subject: { x: 16, y: 16, width: 24, height: 24 }, tilt: null, corners: [],
+          logoReference: false, upscale: false, markRemoval: true, localSkills: 'evaluation', localSkillSegmentation: true,
+          parts: [{ pick: 1, id: 'product', kind: 'product', label: 'Product', box, reliable: true }],
+        },
+        currentProgram: {
+          programId: 'wire-proof', sourceSha256: 'e'.repeat(64), steerEpoch: 0,
+          intent: [{ id: 'i-fix', layerId: layer.id, say: 'Refine the edit.' }], queries: [],
+          pre: [layer], post: [], reframe: null, attempts: [],
+        },
+        repair: {
+          targetLayerId: layer.id, triedRungs: [], frozenLayerIds: [], replayLayerIds: [],
+          doubt: { layerId: layer.id, primitive: 'edit-effect', about: 'what', box: null, from: 'measured', gating: true, note: 'Improve the effect.' },
+        },
+      },
+    }, signal);
+    expect(propose.mock.lastCall?.[0].layerProgram?.currentProgram?.pre).toEqual([layer]);
+    expect(result.proposal).toEqual(reply);
+  });
+
+  it('round-trips a same-sized reframed gate payload with a source-grid target', async () => {
+    const f = await fixture();
+    const requests: unknown[] = [];
+    const worker = f.connectClient((url, init) => {
+      if (url.pathname.endsWith('/delivery-gate/evaluate')) requests.push(JSON.parse(String(init?.body)));
+    });
+    const { asset } = liveTask();
+    const target = { ...asset, id: 'target', role: 'mask' as const };
+    const frame = { source: { width: 64, height: 64 }, output: { width: 64, height: 64 },
+      centerX: 32, centerY: 32, scale: 1, rotation: 0 };
+    const gate = createGeneralImageWorkerDeliveryGate(worker);
+    const result = await gate({ pixels: source, frame } as GeneralImageCandidate, { taskId: 'task', intentEpoch: 0, source: asset, target, signal });
+    expect(result).toMatchObject({ pass: true, failures: [] });
+    expect(requests).toEqual([expect.objectContaining({ version: versionV2, frame, targetAlpha8Base64: null })]);
+  });
+});
 
 describe('delivery gate HTTP capability', () => {
   it('advertises method availability independently of warmup and preserves bearer authentication', async () => {

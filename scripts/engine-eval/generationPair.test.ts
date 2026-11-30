@@ -21,7 +21,7 @@ function trial(index: number, calls: number, delivered = true) {
   };
   const record = {
     schemaVersion: 1, runKey, runTag: 'r1', taskId: id, dryRun: false, prompt: item.task.prompt,
-    sourcePhoto: item.task.photoPaths[0], sourceFile: `runs/${runKey}/source.png`,
+    sourcePhoto: item.task.photoPaths[0]!, sourceFile: `runs/${runKey}/source.png`,
     resultFile: delivered ? `runs/${runKey}/result.png` : null,
     finalPhase: delivered ? 'ready' : 'partial', terminalReason: null, error: null, paidImageCalls: calls,
     settledImageMicros: calls * 70_000, candidates: [],
