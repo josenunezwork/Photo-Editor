@@ -612,6 +612,7 @@ describe('runLayerProgramFlow', () => {
       expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, program: {
         attempts: expect.arrayContaining([expect.objectContaining({ outcome: 'superseded', reason: COPY.markRemovalRepairRegressed })]),
       } });
+      if (outcome.status !== 'cannot-meet') throw new Error('Expected the earlier draft to be retained.');
       expect(outcome.execution?.raster.data).toEqual(makeSolidRaster(64, 64, 110, 110, 110).data);
     } else expect(outcome).toMatchObject({ status: 'completed', verdict: { state: 'clean' } });
   });

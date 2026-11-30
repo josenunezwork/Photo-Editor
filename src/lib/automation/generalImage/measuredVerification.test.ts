@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
+import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { generalImageFramePreviewSize } from './framing';
 import type {
   Layer,
@@ -125,6 +127,18 @@ describe('measureMarkRemovalRegression', () => {
     });
     expect(measureMarkRemovalRegression(source, prior, source, roi, alpha)).toBeNull();
     expect(measureMarkRemovalRegression(source, prior, repair, roi, alpha.slice(0, -1))).toBeNull();
+  });
+
+  it.each([
+    { fixture: 'returning-mark', clearedPixels: 5627, revertedPixels: 4416, regressed: true },
+    { fixture: 'legitimate-repair', clearedPixels: 3186, revertedPixels: 157, regressed: false },
+  ])('replays the saved $fixture crop', async ({ fixture, clearedPixels, revertedPixels, regressed }) => {
+    const [source, prior, repair] = await Promise.all((['source', 'prior', 'repair'] as const).map(async stage =>
+      decodeRgba8Png(await readFile(`experiments/mark-repair-residue/crops/${fixture}-${stage}.png`))));
+    const { width, height } = source!;
+    const result = measureMarkRemovalRegression(source!, prior!, repair!, { x: 0, y: 0, width, height },
+      new Uint8Array(width * height).fill(255));
+    expect(result).toMatchObject({ clearedPixels, revertedFraction: revertedPixels / clearedPixels, regressed });
   });
 });
 

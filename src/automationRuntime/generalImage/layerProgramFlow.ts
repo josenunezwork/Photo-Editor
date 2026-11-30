@@ -1771,7 +1771,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           const patch = removal && bestExecution.retainedPatches.find(item => item.layerId === target.layerId);
           // Compare before framing for source-grid patches. A post-frame footprint only describes the same pixels under the same frame.
           if (patch && patch.workingSource && (patch.section === 'pre'
-            || JSON.stringify(activeProgram.reframe) === JSON.stringify(bestProgram.reframe))) {
+            || JSON.stringify(execution.reframeFrame?.transform) === JSON.stringify(bestExecution.reframeFrame?.transform))) {
             const prior = patch.section === 'pre' ? bestExecution.preReframeRaster ?? bestExecution.raster : bestExecution.raster;
             const candidate = patch.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
             if (measureMarkRemovalRegression(patch.workingSource, prior, candidate, patch.roi, patch.markWrites ?? patch.alpha)?.regressed) {
