@@ -19,6 +19,7 @@ import { CANDIDATE_CONTACT_SHEET_ID } from '@/lib/automation/generalImage/review
 import { parseGeneralImageExperimentRequest, parseGeneralImageModelRequest } from '@/lib/automation/generalImage/protocol';
 import { GeneralImageRuntimeUnavailableError } from './dockerRunner';
 import {
+  GENERAL_IMAGE_PROTOCOL,
   type GeneralImageAsset,
   type GeneralImageCanvasPort,
   type GeneralImageExperimentOutcome,
