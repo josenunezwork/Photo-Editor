@@ -389,6 +389,7 @@ interface IdentityCapture {
 
 export interface RehearsalObservation {
   readonly ground: Awaited<ReturnType<typeof groundCase>>;
+  readonly signal?: AbortSignal;
   readonly substitute?: (atlas: PartAtlas) => PartAtlas;
   readonly competition?: (result: NonNullable<Awaited<ReturnType<typeof runLayerCompetition>>>, matte: ResolvedMatte,
     scope: MatteWriteScope | undefined) => void;
@@ -446,7 +447,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     sceneModel: scene,
     taskId: item.id,
     // The shared local sandbox can take longer on large, fragmented mattes under load.
-    signal: AbortSignal.timeout(300_000),
+    signal: observation?.signal ?? AbortSignal.timeout(300_000),
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const workingLimit = scope?.('working', matte.roi, working);

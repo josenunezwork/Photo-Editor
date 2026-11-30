@@ -3,18 +3,24 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { readImageRgba, writePngRgba } from '../../engine-eval/imageIo';
 import { scoreTruth } from '../../engine-eval/oracleBudgetMetrics';
 import { developmentPath } from '../../engine-eval/removalPhysicsBank';
 import type { RehearsalCase } from '../../engine-eval/rehearseStructuredRemoval';
-import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport } from '../cohortMaskEngine';
+import { groundCatalogueRemoval, runCatalogueRemoval, unpackCohortSupport, type CohortSupport } from '../cohortMaskEngine';
 import { resolveLocalRemovalWorker, startCatalogueWorker } from '../cohortMaskIO';
 
 const { values } = parseArgs({ options: {
   bank: { type: 'string' }, image: { type: 'string' }, out: { type: 'string' },
   neighbours: { type: 'boolean' }, saved: { type: 'boolean' }, only: { type: 'string' },
+  'timeout-seconds': { type: 'string', default: '300' },
 } });
 if (!values.bank || !values.image || !values.out) throw new Error('Supply a development bank, local image and new output directory.');
+const timeoutSeconds = Number(values['timeout-seconds']);
+if (!Number.isSafeInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 3600) {
+  throw new Error('The measurement timeout must be a whole number of seconds (1–3600).');
+}
 const bank = await developmentPath(values.bank);
 const out = await developmentPath(values.out, true);
 const manifest = JSON.parse(await readFile(await developmentPath(join(bank, 'cases.json')), 'utf8')) as {
@@ -54,6 +60,25 @@ async function replayRow(row: typeof manifest[number]) {
   const ground = await groundCatalogueRemoval(item, directory, await developmentPath(join(directory, 'source.png')));
   const { native } = ground;
   const fitted = !row.mask.reason && await raster('cohort-mask');
+  function replay(arm: string, support?: CohortSupport) {
+    const worker: GeneralImageWorkerPort = {
+      ...sandbox.worker,
+      async runLayerSource(request, signal) {
+        const label = `${item.id} ${arm} ${request.kind}`;
+        const started = performance.now();
+        console.log(`${label} started`);
+        try {
+          const result = await sandbox.worker.runLayerSource!(request, signal);
+          console.log(`${label} ${result.kind} (${((performance.now() - started) / 1000).toFixed(2)} s)`);
+          return result;
+        } catch (error) {
+          console.error(`${label} failed after ${((performance.now() - started) / 1000).toFixed(2)} s`);
+          throw error;
+        }
+      },
+    };
+    return runCatalogueRemoval(item, directory, worker, ground, support, AbortSignal.timeout(timeoutSeconds * 1000));
+  }
   if (values.neighbours) {
     if (!fitted) throw new Error('Red-print case abstained before substitution.');
     const protectedPixels = truthMask(await raster('protected'));
@@ -61,7 +86,7 @@ async function replayRow(row: typeof manifest[number]) {
     if (protectedPixels.some((v, i) => v && (!support.protectedPixels?.[i] || support.mask[i]))) {
       throw new Error('A red-print neighbour entered the proposed footprint.');
     }
-    const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support);
+    const attempt = await replay('neighbours', support);
     const { stats, result } = attempt;
     if (!result || stats.substitutions !== 1 || !stats.workerCalls.includes('remove-mark') || stats.candidates < 2
         || stats.previewAudits !== stats.candidates || stats.nativeAudits !== stats.candidates
@@ -81,8 +106,8 @@ async function replayRow(row: typeof manifest[number]) {
   if (values.saved) {
     const arms = [];
     for (const arm of ['main', 'cohort'] as const) {
-      const attempt = arm === 'cohort' && !fitted ? undefined : await runCatalogueRemoval(item, directory,
-        sandbox.worker, ground, arm === 'cohort' && fitted ? unpackCohortSupport(fitted) : undefined);
+      const attempt = arm === 'cohort' && !fitted ? undefined
+        : await replay(arm, arm === 'cohort' && fitted ? unpackCohortSupport(fitted) : undefined);
       sandbox.assertHealthy();
       await writePngRgba(await developmentPath(join(out, `${item.id}-${arm}.png`), true), attempt?.result ?? native);
       arms.push({ arm, stats: attempt?.stats ?? { refusal: row.mask.reason } });
@@ -100,7 +125,7 @@ async function replayRow(row: typeof manifest[number]) {
   const originals = ground.scene.toPartAtlas().getMask({ part: 'planted-mark' }, 'native-roi');
   for (const [arm, estimate] of [['main', null], ['registered', registered], ['cohort', fitted], ['exact', null]] as const) {
     const attempt = arm !== 'main' && arm !== 'exact' && !estimate ? undefined
-      : await runCatalogueRemoval(item, directory, sandbox.worker, ground, estimate ? unpackCohortSupport(estimate)
+      : await replay(arm, estimate ? unpackCohortSupport(estimate)
         : arm === 'exact' ? exact : undefined);
     sandbox.assertHealthy();
     const result = attempt?.result ?? native;

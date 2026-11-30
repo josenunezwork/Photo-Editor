@@ -17,7 +17,7 @@ export async function groundCatalogueRemoval(item: RehearsalCase, directory: str
 
 export async function runCatalogueRemoval(
   item: RehearsalCase, directory: string, worker: GeneralImageWorkerPort,
-  ground: Awaited<ReturnType<typeof groundCatalogueRemoval>>, support?: CohortSupport,
+  ground: Awaited<ReturnType<typeof groundCatalogueRemoval>>, support?: CohortSupport, signal?: AbortSignal,
 ) {
   const { native, working } = ground;
   let result: Raster | undefined;
@@ -39,7 +39,7 @@ export async function runCatalogueRemoval(
   let route: string | undefined;
   let candidates = 0;
   const attempts = await rehearseCase(item, directory, measuredWorker, { kind: 'classical' }, undefined, {
-    ground,
+    ground, signal,
     ...(atlases ? { substitute: () => { substitutions++; return atlases.atlas; } } : {}),
     competition(competition, matte, scope) {
       const { winner } = competition;

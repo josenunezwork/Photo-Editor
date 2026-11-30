@@ -16,3 +16,17 @@
 | Evidence is lost | Commit this protocol first and the paired results, catalogue and pending checks in order. Lead the handoff with the verdict. |
 | A scan opens reserved imagery | Use the exact Mailboxes development directory plus explicit previous development receipts and dedicated replay folders. Reject supplied and resolved paths containing the reserved terms before file access. |
 | A green guard bypasses the cohort removal path | Report the existing textured controls' substitution, worker, candidate-audit and native replay counts. Record observed cohort substitutions on plants and catalogue. The generic guard census is independent evidence about default routing. |
+
+## Worker timeout
+
+The fully provisioned local worker at `04fab6e4efb6` reached the
+300-second rehearsal deadline on the first diagonal plant. It exited with
+`TimeoutError` before producing any scored arm. Preparation had registered
+all 24 independently planted artworks. Each artwork uses disjoint sets of 32
+donor and 32 removal-estimate scenes and 12 distinct clean source hashes.
+
+On the instrumented retry, the ordinary arm returned two donor candidates in
+6.76 s and 6.53 s, then entered LaMa. The proof can extend the diagnostic
+deadline and log the worker call that is in progress. The catalogue entry
+point keeps its original deadline. The local toolkit worker
+`fddb1fa12abc` is a separate measured configuration without LaMa.
