@@ -1,0 +1,68 @@
+{
+  "base": "9eeaea79079842a267a2f03a1f255b59044be5fb",
+  "candidate": "50328c9393862591916c0e26eef86c5f8b1cb3c2",
+  "archivedRepairs": {
+    "p16workerTrials": 216,
+    "p16workerLaterSelections": 79,
+    "p16workerRegressionsCaught": 4,
+    "p11live2RegressionsCaught": 1,
+    "legitimateRepairFlags": 0,
+    "hostTiming": "Host scan across 100 recorded iterations: p50 1.59 ms, p95 1.86 ms, max 2.00 ms.",
+    "distributionSha256": "15aca7ffee4beb6db6d772292af77ff5a974574bb2d18d9659a54a2fddd7e72b"
+  },
+  "identity": {
+    "revision": "6f5257f720c0a52bca4b7ac2e5ec7430405ed32a",
+    "removalCases": 66,
+    "ordinaryCases": 52,
+    "catalogueDigests": 60,
+    "allowChanged": [],
+    "unexpected": [],
+    "receiptSha256": "0e53bcba120e46137ca372a3359b7041a959cec132f49e9e9800421283b90f3f"
+  },
+  "neighbours": {
+    "rows": 439,
+    "failingCells": 29,
+    "byteIdenticalToBase": true,
+    "receiptSha256": "6826e28de4f60447bc85b2243cbe7ddeae2cac788f020e3c1fa11f5878a4c4bc"
+  },
+  "worker": {
+    "rows": 447,
+    "violations": 60,
+    "byteIdenticalToBase": true,
+    "receiptSha256": "883594b59bc56f91c8b91140874913bef3dc4fe23989334a898c4a38053a18e1"
+  },
+  "census": {
+    "rows": 117,
+    "predicates": 724,
+    "unchangedAfterAligningLineNumbers": true,
+    "unexpectedOnBothRevisions": 14,
+    "ordinaryAdmitted": 52,
+    "retainedTargetsRecovered": 3,
+    "receiptSha256": "2c660176eb21064ae12152e918226be5071f0e806f950f72879cd5f644960bae"
+  },
+  "packing": {
+    "image": "sha256:ddf76a410b763df5ae474ad0f2e5373fb406f01d57ed0940c357fe57cff564b0",
+    "programsAgreeWithBase": true,
+    "measuredRemovalMaxCodeUnits": 30801,
+    "availableCodeUnits": 1967,
+    "offlineInterleavedTies": 2
+  },
+  "tests": {
+    "focused": 117,
+    "typecheck": true,
+    "catalogue": 199,
+    "catalogueSavedLookDigests": 30,
+    "catalogueRoleProgramDigests": 30,
+    "policy": {
+      "src/automationRuntime/generalImage": {
+        "passed": 539,
+        "failed": 0
+      },
+      "scripts/generalImageWorker": {
+        "passed": 1865,
+        "failed": 0
+      }
+    },
+    "repairRegressionTestFailsOnBase": true
+  }
+}
