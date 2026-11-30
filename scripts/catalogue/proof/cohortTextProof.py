@@ -20,8 +20,8 @@ from cohortText import (
     read_photo, safe, write_json,
 )
 from cohortTextModel import (
-    MIN_INK, MIN_SHADOW, Placement, TextModel, alignment_taps, chroma, evaluate_and_render,
-    model_planes, raster_coefficients, register,
+    MIN_INK, MIN_SHADOW, PAD, Placement, TextModel, alignment_taps, chroma, evaluate_and_render,
+    glyph_seed, model_planes, project, raster_coefficients, register,
 )
 from removalPhysicsV2 import shadow_composite, write_case
 
@@ -93,7 +93,7 @@ def edge_metrics(before, after, ink, shadow):
 def truth_metrics(clean, marked, rendered, ink, shadow):
     inside_ink = ink >= MIN_INK
     inside_shadow = (shadow >= MIN_SHADOW) & ~inside_ink
-    exterior = ~(inside_ink | inside_shadow)
+    exterior = (ink == 0) & (shadow == 0)
     error = rendered[..., :3].astype(np.float32) - clean[..., :3]
     original_error = marked[..., :3].astype(np.float32) - clean[..., :3]
     ghost_edges = ((ink >= MIN_INK) & (ink < .45)) | inside_shadow
@@ -112,6 +112,24 @@ def study_rows(rows_by_name, groups, cohort):
     matched = [(rows_by_name[r["path"]], Placement(**r["registration"])) for r in groups[cohort["id"]]]
     unique = {row.path for row in distinct_rows(row for row, _ in matched)}
     return [(row, placement) for row, placement in matched if row.path in unique]
+
+
+def independent_fit(root, study, cohort, shape):
+    artwork, anchor = cohort["artwork"], cohort["canonicalBox"]
+    ordered = sorted((row for row, _ in study), key=lambda row: row.sha)
+    nominal = [(row, nominal_placement(row, artwork, anchor)) for row in ordered]
+    seed = glyph_seed(np.stack([
+        chroma(project(read_photo(root, row)[1][..., :3], initial, shape))
+        for row, initial in nominal[:16]
+    ]).astype(np.int16))
+    taps = alignment_taps(seed)
+    placements = []
+    for row, initial in nominal:
+        found, score = register(read_photo(root, row)[1], initial, taps)
+        if score >= .68:
+            placements.append((row, found))
+    fit = estimate_study(root, placements, shape)
+    return fit
 
 
 def summary(image, row, model, result):
@@ -248,7 +266,7 @@ def review(args, receipt, root, rows, batch, out):
         if rmse > 2:
             loo.append({"path": row.path, "reference": reference_name, "exteriorRmse": rmse, "reason": "reference-does-not-align"})
             continue
-        refit = estimate_study(root, study, base.glyph.shape)
+        refit = independent_fit(root, study, cohort, base.glyph.shape)
         placement, score = register(clean_source, Placement(**item["registration"]), alignment_taps(refit.glyph))
         result, _, stats = evaluate_and_render(clean_source, refit, model_planes(refit), placement)
         if result is None:
@@ -266,9 +284,11 @@ def review(args, receipt, root, rows, batch, out):
     for artwork in PRIMARY:
         family = [row for row in measurements if row["cohort"].rsplit("--", 1)[0] == artwork]
         ordered = sorted(family, key=difficulty, reverse=True)
-        hardest = ordered[:3]
-        worst.extend(hardest)
         watch = [row for row in ordered if row["status"] == "removed"][:9]
+        hardest = ([row for row in ordered if row["status"] != "removed"][:1] + watch[:2])
+        if len(hardest) < 3:
+            hardest = ordered[:3]
+        worst.extend(hardest)
         selected = hardest + [row for row in watch if row not in hardest]
         random_sample = sorted(family, key=lambda row: hashlib.sha256(row["path"].encode()).hexdigest())
         selected += [row for row in random_sample if row not in selected][:24 - len(selected)]
@@ -291,7 +311,7 @@ def review(args, receipt, root, rows, batch, out):
             products = {other.products for other in rows if other.sha == row.sha}
             study = [(other, p) for other, p in study_rows(source_rows, groups, cohort)
                      if other.sha != row.sha and other.products not in products]
-            fit = estimate_study(root, study, base.glyph.shape)
+            fit = independent_fit(root, study, cohort, base.glyph.shape)
             placement, score = register(source, nominal_placement(row, artwork, cohort["canonicalBox"]), alignment_taps(fit.glyph))
             ink, shadow = layers(source.shape, model_planes(fit), placement, fit.opacity)
             output, _, stats = evaluate_and_render(source, fit, model_planes(fit), placement)
@@ -324,29 +344,34 @@ def plant_with_v2(clean, model, placement):
     return shadow_composite(clean, glyph, np.rint(model.colour).astype(int), model.opacity, model.shadow)
 
 
-def convergence_and_plant(receipt, root, rows, out, groups):
+def convergence_and_plant(receipt, root, rows, out, groups, frozen):
     width, height = 1000, 1000
     source_rows = {row.path: row for row in rows}
     clean = [r for r in rows if not r.labels and r.width == width and r.height == height]
     clean = sorted(clean, key=lambda row: hashlib.sha256(("cohort-truth-" + row.sha).encode()).hexdigest())
     held_products = {product for row in clean[:4] for product in row.products}
     convergence, comparisons, cases = {}, [], []
-    bank = safe(out / "planted", exists=False)
-    bank.mkdir()
+    bank = frozen if frozen else safe(out / "planted", exists=False)
+    if not frozen:
+        bank.mkdir()
+    candidates = safe(out / "planted-candidates", exists=False) if frozen else bank
+    if frozen:
+        candidates.mkdir()
     for cohort in receipt["cohorts"]:
         study = [(row, placement) for row, placement in study_rows(source_rows, groups, cohort)
                  if not set(row.products).intersection(held_products)]
-        shape = (cohort["canonicalBox"][3] - cohort["canonicalBox"][1] + 64,
-                 cohort["canonicalBox"][2] - cohort["canonicalBox"][0] + 64)
+        shape = (cohort["canonicalBox"][3] - cohort["canonicalBox"][1] + 2 * PAD,
+                 cohort["canonicalBox"][2] - cohort["canonicalBox"][0] + 2 * PAD)
         samples = sorted(study, key=lambda cell: hashlib.sha256(("convergence-" + cell[0].sha).encode()).hexdigest())
         runs = []
+        full = None
         for n in dict.fromkeys([4, 8, 16, 32, len(samples)]):
             if n > len(samples):
                 continue
             for arm, subset in enumerate([samples[:n], samples[-n:]] if len(samples) >= 2 * n else [samples[:n]]):
                 started = monotonic()
                 try:
-                    model = estimate_study(root, subset, shape)
+                    model = independent_fit(root, subset, cohort, shape)
                     if n == len(samples):
                         full = model
                     runs.append({"k": n, "sample": arm, "elapsedSeconds": monotonic() - started,
@@ -356,7 +381,7 @@ def convergence_and_plant(receipt, root, rows, out, groups):
                     runs.append({"k": n, "sample": arm, "reason": str(error)})
         for fit in runs:
             glyph = fit.pop("_glyph", None)
-            if glyph is not None:
+            if glyph is not None and full is not None:
                 union = (glyph > .03) | (full.glyph > .03)
                 fit["coverageMaeAgainstAll"] = float(np.abs(glyph[union] - full.glyph[union]).mean())
         convergence[cohort["id"]] = runs
@@ -364,18 +389,26 @@ def convergence_and_plant(receipt, root, rows, out, groups):
             continue
 
         n = min(32, len(samples) // 2)
-        planted_model = estimate_study(root, samples[:n], shape)
-        removal_model = estimate_study(root, samples[-n:], shape)
+        planted_model = None if frozen else independent_fit(root, samples[:n], cohort, shape)
+        removal_model = independent_fit(root, samples[-n:], cohort, shape)
         placement = Placement((width - shape[1]) // 2, (height - shape[0]) // 2)
         for index, photo_row in enumerate(clean[:4]):
             photo = Image.fromarray(read_photo(root, photo_row)[1])
-            marked, ink, shadow = plant_with_v2(photo, planted_model, placement)
             case_id = f"v2-{cohort['artwork']}-{index + 1}"
-            case_dir = safe(bank / case_id, exists=False)
-            artifact_shas = write_case(case_dir, photo, marked, ink, shadow)
-            marked.save(safe(case_dir / "lossless.png", exists=False))
-            cases.append({"id": case_id, "group": "cohort-text", "seedBox": list(ink.getbbox()),
-                          "grounding": "mark-stroke", "erodedSam": False, "noun": "red overlay text"})
+            case_dir = safe(bank / case_id, exists=frozen is not None)
+            if frozen:
+                if not np.array_equal(rgba(case_dir / "clean-original.png"), np.asarray(photo)):
+                    raise ValueError("Frozen plant clean source does not match the selected development original")
+                marked = Image.fromarray(rgba(case_dir / "lossless.png"))
+                ink, shadow = (Image.fromarray(rgba(case_dir / name)[..., 0]) for name in ("ink.png", "shadow.png"))
+                artifact_shas = {name: hashlib.sha256(child(case_dir, name + ".png").read_bytes()).hexdigest()
+                                 for name in ("clean-original", "clean", "marked", "ink", "shadow", "truth")}
+            else:
+                marked, ink, shadow = plant_with_v2(photo, planted_model, placement)
+                artifact_shas = write_case(case_dir, photo, marked, ink, shadow)
+                marked.save(safe(case_dir / "lossless.png", exists=False))
+                cases.append({"id": case_id, "group": "cohort-text", "seedBox": list(ink.getbbox()),
+                              "grounding": "mark-stroke", "erodedSam": False, "noun": "red overlay text"})
             i, s = np.asarray(ink, dtype=np.float32) / 255, np.asarray(shadow, dtype=np.float32) / 255
             for encoding, clean_array, mark_array in (
                 ("lossless", np.asarray(photo), np.asarray(marked)),
@@ -388,6 +421,8 @@ def convergence_and_plant(receipt, root, rows, out, groups):
                     ("independent-no-shadow", removal_model, True, False, True),
                     ("independent-complete", removal_model, True, True, True),
                 ):
+                    if frozen and arm == "self-model-ceiling":
+                        continue
                     p, score = register(mark_array, placement, alignment_taps(model.glyph)) if registered else (placement, None)
                     result, rendered, fit = evaluate_and_render(mark_array, model, model_planes(model), p,
                                                                 apply_shadow=shadow_on, correct_opacity=opacity)
@@ -400,11 +435,13 @@ def convergence_and_plant(receipt, root, rows, out, groups):
                     if np.any(selected[~written] != mark_array[~written]):
                         raise ValueError("Pixels escaped the admitted native footprint")
                     if arm == "independent-complete" and encoding == "vendor-jpeg":
-                        Image.fromarray(selected).save(safe(case_dir / "cohort.png", exists=False))
+                        destination = candidates / (case_id + ".png") if frozen else case_dir / "cohort.png"
+                        Image.fromarray(selected).save(safe(destination, exists=False))
                     comparisons.append({"id": case_id, "artwork": cohort["artwork"], "encoding": encoding,
                                         "arm": arm, "sourceSha256": photo_row.sha, "artifactSha256": artifact_shas,
                                         "fit": fit, "registrationScore": score, **metrics})
-    write_json(bank / "cases.json", cases)
+    if not frozen:
+        write_json(bank / "cases.json", cases)
     write_json(out / "convergence.json", convergence)
     write_json(out / "planted.json", comparisons)
 
@@ -432,6 +469,7 @@ def main():
     parser.add_argument("--census", type=Path)
     parser.add_argument("--legacy", type=Path)
     parser.add_argument("--saved", type=Path)
+    parser.add_argument("--frozen", type=Path)
     parser.add_argument("--phase", choices=("review", "plant", "merge-main"), required=True)
     args = parser.parse_args()
     for key, path in vars(args).items():
@@ -446,7 +484,7 @@ def main():
         review(args, receipt, args.input, rows, args.batch, args.out)
     else:
         groups = {c["id"]: [r for r in receipt["rows"] if r["cohort"] == c["id"]] for c in receipt["cohorts"]}
-        convergence_and_plant(receipt, args.input, rows, args.out, groups)
+        convergence_and_plant(receipt, args.input, rows, args.out, groups, args.frozen)
 
 
 if __name__ == "__main__":

@@ -367,10 +367,14 @@ def evaluate_and_render(image, model, planes, placement, *, apply_shadow=True, c
     usable = stable & (np.abs(leverage) > 22)
     if np.count_nonzero(usable) < 50:
         return None, None, {**stats, "reason": "no-photo-ink-contrast"}
-    measured = (observed[usable] - shadowed_baseline[usable]) / leverage[usable]
-    relative = measured / tint[y, x][usable]
-    raw_correction = float(np.median(relative))
-    stats.update(opacityCorrection=raw_correction, opacitySamples=int(usable.sum()))
+    flat = usable & (bracket_cost < 12)
+    if np.count_nonzero(flat) < 50:
+        return None, None, {**stats, "reason": "no-verified-flat-core"}
+    shadowed_rgb = reference[flat] * (1 - cover[y, x][flat, None])
+    contrast = model.colour - shadowed_rgb
+    measured = ((core_rgb[flat] - shadowed_rgb) * contrast).sum(axis=-1) / (contrast ** 2).sum(axis=-1)
+    raw_correction = float(np.median(measured / tint[y, x][flat]))
+    stats.update(opacityCorrection=raw_correction, opacitySamples=int(flat.sum()))
     if not .74 <= raw_correction <= 1.26:
         return None, None, {**stats, "reason": "opacity-inconsistent"}
     factor = float(np.clip(raw_correction, .86, 1.14)) if correct_opacity else 1.
@@ -392,9 +396,6 @@ def evaluate_and_render(image, model, planes, placement, *, apply_shadow=True, c
     stats.update(beforeChroma=before, afterChroma=after)
     if clip_fraction > .12 or after >= .55 * before:
         return None, None, {**stats, "reason": "high-removal-residual"}
-    flat = usable & (bracket_cost < 12)
-    if np.count_nonzero(flat) < 50:
-        return None, None, {**stats, "reason": "no-verified-flat-core"}
     core_result = (core_rgb[flat] - tint[y, x][flat, None] * model.colour) / keep[y, x][flat, None]
     luma_error = np.abs(np.mean(core_result - reference[flat], axis=-1))
     luma_median, luma_p75 = map(float, np.percentile(luma_error, [50, 75]))
