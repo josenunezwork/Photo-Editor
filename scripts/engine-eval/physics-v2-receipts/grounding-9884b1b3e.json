@@ -1,0 +1,397 @@
+{
+  "revision": "9884b1b3e4bc0bef34868d55f2dafc7fe34ab977",
+  "measurements": [
+    {
+      "id": "v2-shadow-1-find",
+      "group": "shadow",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 24337,
+        "ink": 6626,
+        "companion": 21958,
+        "inkHit": 6624,
+        "companionHit": 17126,
+        "footprintHit": 23750
+      }
+    },
+    {
+      "id": "v2-shadow-1-mark-stroke",
+      "group": "shadow",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 27549,
+        "ink": 6626,
+        "companion": 21958,
+        "inkHit": 6626,
+        "companionHit": 20901,
+        "footprintHit": 27527
+      }
+    },
+    {
+      "id": "v2-shadow-2-find",
+      "group": "shadow",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 21949,
+        "ink": 6605,
+        "companion": 22581,
+        "inkHit": 6597,
+        "companionHit": 15352,
+        "footprintHit": 21949
+      }
+    },
+    {
+      "id": "v2-shadow-2-mark-stroke",
+      "group": "shadow",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 25020,
+        "ink": 6605,
+        "companion": 22581,
+        "inkHit": 6605,
+        "companionHit": 18345,
+        "footprintHit": 24950
+      }
+    },
+    {
+      "id": "v2-shadow-3-find",
+      "group": "shadow",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 20122,
+        "ink": 6626,
+        "companion": 20579,
+        "inkHit": 6572,
+        "companionHit": 13546,
+        "footprintHit": 20118
+      }
+    },
+    {
+      "id": "v2-shadow-3-mark-stroke",
+      "group": "shadow",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 20657,
+        "ink": 6626,
+        "companion": 20579,
+        "inkHit": 6626,
+        "companionHit": 13440,
+        "footprintHit": 20066
+      }
+    },
+    {
+      "id": "v2-diagonal-1-find",
+      "group": "diagonal",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 26727,
+        "ink": 8336,
+        "companion": 0,
+        "inkHit": 8336,
+        "companionHit": 0,
+        "footprintHit": 8336
+      }
+    },
+    {
+      "id": "v2-diagonal-1-mark-stroke",
+      "group": "diagonal",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 55673,
+        "ink": 8336,
+        "companion": 0,
+        "inkHit": 8336,
+        "companionHit": 0,
+        "footprintHit": 8336
+      }
+    },
+    {
+      "id": "v2-diagonal-2-find",
+      "group": "diagonal",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 10026,
+        "ink": 4859,
+        "companion": 0,
+        "inkHit": 4814,
+        "companionHit": 0,
+        "footprintHit": 4814
+      }
+    },
+    {
+      "id": "v2-diagonal-2-mark-stroke",
+      "group": "diagonal",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 33400,
+        "ink": 4859,
+        "companion": 0,
+        "inkHit": 4814,
+        "companionHit": 0,
+        "footprintHit": 4814
+      }
+    },
+    {
+      "id": "v2-diagonal-3-find",
+      "group": "diagonal",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 27189,
+        "ink": 8336,
+        "companion": 0,
+        "inkHit": 8336,
+        "companionHit": 0,
+        "footprintHit": 8336
+      }
+    },
+    {
+      "id": "v2-diagonal-3-mark-stroke",
+      "group": "diagonal",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 34241,
+        "ink": 8336,
+        "companion": 0,
+        "inkHit": 8336,
+        "companionHit": 0,
+        "footprintHit": 8336
+      }
+    },
+    {
+      "id": "v2-native-1",
+      "group": "native",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 24495,
+        "ink": 4341,
+        "companion": 16031,
+        "inkHit": 4341,
+        "companionHit": 15884,
+        "footprintHit": 20225
+      }
+    },
+    {
+      "id": "v2-native-2",
+      "group": "native",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 17287,
+        "ink": 4360,
+        "companion": 0,
+        "inkHit": 4360,
+        "companionHit": 0,
+        "footprintHit": 4360
+      }
+    },
+    {
+      "id": "v2-native-3",
+      "group": "native",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 24495,
+        "ink": 4341,
+        "companion": 14157,
+        "inkHit": 4341,
+        "companionHit": 14157,
+        "footprintHit": 18498
+      }
+    },
+    {
+      "id": "v2-native-4",
+      "group": "native",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 8821,
+        "ink": 4360,
+        "companion": 0,
+        "inkHit": 4360,
+        "companionHit": 0,
+        "footprintHit": 4360
+      }
+    },
+    {
+      "id": "v2-r01-grey-grille-price-tag",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 5428,
+        "ink": 2859,
+        "companion": 0,
+        "inkHit": 2859,
+        "companionHit": 0,
+        "footprintHit": 2859
+      }
+    },
+    {
+      "id": "v2-r02-tan-grille-sticker",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 3252,
+        "ink": 2201,
+        "companion": 0,
+        "inkHit": 2201,
+        "companionHit": 0,
+        "footprintHit": 2201
+      }
+    },
+    {
+      "id": "v2-r03-blue-door-joins-stock-label",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 4221,
+        "ink": 3305,
+        "companion": 0,
+        "inkHit": 3305,
+        "companionHit": 0,
+        "footprintHit": 3305
+      }
+    },
+    {
+      "id": "v2-r04-wood-door-seam-price-tag",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 4355,
+        "ink": 2859,
+        "companion": 0,
+        "inkHit": 2859,
+        "companionHit": 0,
+        "footprintHit": 2859
+      }
+    },
+    {
+      "id": "v2-r05-cubby-trim-sale-mark",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 4723,
+        "ink": 2201,
+        "companion": 0,
+        "inkHit": 2201,
+        "companionHit": 0,
+        "footprintHit": 2201
+      }
+    },
+    {
+      "id": "v2-r06-wood-panel-inventory-label",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 3996,
+        "ink": 3305,
+        "companion": 0,
+        "inkHit": 3305,
+        "companionHit": 0,
+        "footprintHit": 3305
+      }
+    },
+    {
+      "id": "v2-r07-mailbox-vents-sale-mark",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 4397,
+        "ink": 2201,
+        "companion": 0,
+        "inkHit": 2201,
+        "companionHit": 0,
+        "footprintHit": 2201
+      }
+    },
+    {
+      "id": "v2-r08-brushed-lock-parts-label",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 4799,
+        "ink": 3305,
+        "companion": 0,
+        "inkHit": 3305,
+        "companionHit": 0,
+        "footprintHit": 3305
+      }
+    },
+    {
+      "id": "v2-r09-ribbed-metal-price-tag",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 3909,
+        "ink": 2859,
+        "companion": 0,
+        "inkHit": 2859,
+        "companionHit": 0,
+        "footprintHit": 2859
+      }
+    },
+    {
+      "id": "v2-r10-white-margin-sticker",
+      "group": "opaque",
+      "grounding": "mark-stroke",
+      "status": "resolved",
+      "measures": {
+        "mask": 2852,
+        "ink": 2201,
+        "companion": 0,
+        "inkHit": 2201,
+        "companionHit": 0,
+        "footprintHit": 2201
+      }
+    },
+    {
+      "id": "v2-r11-see-through-shop-caption",
+      "group": "caption",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 3658,
+        "ink": 2719,
+        "companion": 0,
+        "inkHit": 2701,
+        "companionHit": 0,
+        "footprintHit": 2701
+      }
+    },
+    {
+      "id": "v2-r12-see-through-inventory-caption",
+      "group": "caption",
+      "grounding": "find",
+      "status": "resolved",
+      "measures": {
+        "mask": 9088,
+        "ink": 2719,
+        "companion": 0,
+        "inkHit": 2719,
+        "companionHit": 0,
+        "footprintHit": 2719
+      }
+    }
+  ]
+}

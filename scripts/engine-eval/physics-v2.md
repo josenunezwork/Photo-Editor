@@ -45,3 +45,46 @@ The simulator evaluates Normal ink over black Multiply in gamma-encoded sRGB. Th
 Report case-weighted sRGB MAE inside nonzero ink and inside nonzero shadow outside ink. Outside-mark exactness compares output bytes to the marked input wherever the clean and marked codec paths were byte-identical. Also report unauthorized exterior writes separately. The unsigned ghost ratio is the magnitude of residual edge contrasts projected onto the marked edges. A value of 1 preserves the original edge contrast. Refusals retain the marked input for error and ghost scoring.
 
 `validateRemovalPhysicsV2.py` reads named archived development inputs and the measurement receipts cited by the physics audit. It independently fits planted edge widths from locally straight glyph edges over low-variance truth and measures the v2 shadow alpha versus distance from ink. The saved vendor cases use the earlier audit's substrate proxies. The archived R12 is itself an uncompressed synthetic caption and has an exact pre-caption original. Use it as the pre-JPEG control in the comparison.
+
+```sh
+"$slot" run --class test -- python3 scripts/engine-eval/validateRemovalPhysicsV2.py \
+  --v1 "$PREPARED_V1" --v2 .tmp/removal-physics-v2 --registered "$REGISTERED_V1" \
+  --audit "$PHYSICS_AUDIT_RECEIPTS" --live "$SAVED_DEV_RUNS" \
+  --out .tmp/removal-physics-validation.json
+```
+
+The archived physics audit uses the development `C-p1/runs` inputs and the reference JSON named by the validator. The v1 comparator reads only the designated v1 case rasters. The plotted shadow support and the shadow-coverage score use separate thresholds and are reported with their denominators.
+
+## Main baseline at `9884b1b3e`
+
+| Family | Delivered | Ink MAE | Shadow-only MAE | Outside-mark exact | Unsigned ghost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All | 28/28 | 23.44 | 26.33 | 98.892% | 0.486 |
+| Shadow | 6/6 | 37.62 | 26.36 | 99.994% | 0.513 |
+| Diagonal | 6/6 | 13.04 | — | 95.062% | 0.310 |
+| Native | 4/4 | 24.34 | 26.24 | 99.736% | 0.509 |
+| Opaque | 10/10 | 20.24 | — | 99.969% | 0.542 |
+| Caption | 2/2 | 26.24 | — | 99.999% | 0.605 |
+
+Main changed zero pixels outside the preview matte or the native write envelope. The reference revision lacks a per-pixel native admission observer, so the four native cases report bounds against the envelope. The diagonal cases explain most of the gap in exactness outside the planted mark. Their three `mark-stroke` drafts changed 58,481 such pixels in total, including 20,462 on the 320 × 320 case. The authorization check and the quality check answer independent questions about those writes.
+
+All six shadow cases delivered. Main's routed shadow coverage averaged 73.5% for `find` and 83.3% for `mark-stroke`. That reverses the expected ordering. Before removal, the resolved working mattes already cover 70.6% by `find` and 80.6% by `mark-stroke`. Main's classical detector can include cast shadow in the detected component before adding a collar. The independently restricted two-pixel collar covers 29.7–32.6% of the v2 shadow support. The earlier 19.5% figure was a narrow-mask counterfactual on different planted geometry. Use the recorded v2 result as the baseline.
+
+The first offline worker run exited before emitting a complete receipt. A fresh run using a 1 GiB sandbox and per-case attempt records delivered the 28 cases. The routed case timings sum to 563.9 seconds, including the local competition. The production worker program and first-draft latency have zero added code or work.
+
+## Calibration against saved inputs
+
+Edge widths are 10–90% widths in native pixels, in the order **Y / Cr / Cb**. Vendor numbers use the physics audit's verified clean substrate proxies. Planted widths use exact glyph geometry and the matched clean image. The codec control plants the same slanted edge on three constant reflectances and changes only the codec.
+
+| Saved input or property | Saved measurement | Historical v1 | V2 |
+| --- | --- | --- | --- |
+| T3, white-side edges | 1.16 / 3.06 / 3.55 px | Single 4:2:0 shadow-bank Cr 1.54–3.29, Cb 1.22–2.85 px. Several luma fits reached the lower bound. | Shadow-bank **1.24–2.68 / 2.94–3.69 / 4.15–4.77 px**. Remaining shadow inflates two luma fits. |
+| T4, bronze edges | 1.40 / 4.20 / 4.79 px | Diagonal-bank geometry supplied no fit that passed the straight-edge sample filter. | Diagonal-bank **1.18–1.35 / 2.56–2.90 / 3.49–3.63 px**. Luma matches the vendor scale. Both chroma channels remain narrower on these photos. |
+| T5, aluminum edges | 0.97 / 4.10 / 5.62 px | Same diagonal-bank limit. | The same diagonal bank captures chroma spreading and understates its width on aluminum. |
+| R12, blue caption on metal | 0.73 / 0.65 / 0.65 px. Archived source equals regenerated v1 RGBA. | **0.63 / 0.64 / 0.61 px** by the planted-edge fit. | **0.83 / 3.41 / 2.86 px** on the same caption after JPEG generations. |
+| Isolated codec control | Vendor Y 0.97–1.40 px, Cr 3.05–4.20 px, Cb 3.55–5.62 px | Uncompressed roughly **0.82 / 0.82 / 0.82 px**. Single 4:2:0 control **0.84–0.95 / 2.19–2.91 / 4.51–5.37 px**. | **0.93–1.08 / 2.28–3.02 / 4.33–5.44 px**. The remaining Cr gap is largest on white. |
+| T3, directional shadow and knockout | Fit offset (+3.16, −3.90), sigma 4.25 px, spread 0.643. Visible tail reaches roughly 15–18 px. Essentially zero measured core-darkening slope. | Shadow family mean max 10.68 px and mean peak 0.277. V1 adds 12.74 sRGB levels at the 90th percentile of false core darkening. | Max **14.76–16.55 px**, visible peak **0.451–0.514** and zero shadow opacity on eroded full-ink cores. Exposed peaks undershoot the audited strong shadow. |
+| T3, embossed residual | 76.2% of residual pixel energy at 5–15 px outside strokes. | Mean shadow ghost ratio 0.309 on v1 with 93.4% shadow coverage. | A raised-looking rim is visible on the engraved silver sample. All three shadowed `mark-stroke` drafts retain dark luma in the 5–15 px band, averaging **7.83–15.45 levels** per case. |
+| T4, holes on dark substrate | The holey SAM result concentrates 75.6% of outline-gradient energy within 0–2 px. | Retained audit does not supply this failure signature for a matching planted control. | Fragmented light and dark residue is visible on the black nameplate, but the two `find` drafts on dark substrates leave **zero** dark ink unadmitted. The aperture stress below reproduces missed dark ink when the gap is present. |
+
+The separate publication stress reuses completed v2 drafts and changes only the write limit. A true two-pixel collar lowers coverage to **29.3–32.0%**, raises dark tail residue to **20.94–25.17 levels**, and raises ghost on each shadow draft. A closed gap deliberately withheld over dark strokes leaves **30.9% and 39.6%** of dark ink unchanged in the black nameplate and grey locker cases. The two stressed drafts have zero writes outside the tightened permission. This reproduces the consequence of narrow and holey mattes. The ordinary v2 bank does not yet reproduce T4's SAM omission rate or the full measured Cr widths, so it should not be the sole qualification for either change.

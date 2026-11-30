@@ -512,6 +512,23 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   return attempts;
 }
 
+async function measurePhysicsGrounding(item: RehearsalCase, path: string, mode: MaskMode) {
+  const { grounded, working, scene } = await groundCase(item, path, mode);
+  const [ink, footprint] = await Promise.all(['ink', 'footprint'].map(async name => {
+    const source = await developmentPath(join(path, `${name}.png`));
+    return samplingGrid(await readImageRgba(source), working);
+  }));
+  const alpha = new Uint8Array(working.width * working.height);
+  if (grounded.status === 'resolved') {
+    const { roi, alpha: cropped } = resolveRunnerMatte({ part: 'planted-mark' }, undefined, scene.toPartAtlas(), 'working');
+    for (let row = 0; row < roi.height; row++) {
+      alpha.set(cropped.subarray(row * roi.width, (row + 1) * roi.width), (roi.y + row) * working.width + roi.x);
+    }
+  }
+  return { id: item.id, group: item.group, grounding: item.grounding, status: grounded.status,
+    measures: measureSamMask(alpha, ink!, footprint!) };
+}
+
 export function rehearsalMaskMode(item: RehearsalCase, directory: string): MaskMode {
   return item.id.startsWith('v2-') && item.grounding === 'mark-stroke'
     ? { kind: 'classical' } : { kind: 'fixture', directory };
@@ -600,13 +617,18 @@ async function main() {
       if (model && model.state !== 'ready') throw new Error('The fixed local SAM 3.1 worker could not start.');
       const measurements = [];
       for (const item of cases) {
-        if (physicsV2 && item.grounding === 'mark-stroke') continue;
-        const measurement = physicsV2
-          ? await groundCase(item, join(out, item.id), { kind: 'fixture', directory, native })
-              .then(({ grounded }) => ({ id: item.id, status: grounded.status, queries: [] }))
-          : await captureMasks(item, join(out, item.id), { kind: 'fixture', directory, native, measure: true });
-        measurements.push(measurement);
-        process.stdout.write(`${item.id} ${measurement.status} ${measurement.queries.map(query => query.masks).join(',')}\n`);
+        const path = join(out, item.id);
+        if (physicsV2) {
+          if (capture && item.grounding === 'mark-stroke') continue;
+          const mode = capture ? { kind: 'fixture' as const, directory, native } : rehearsalMaskMode(item, directory);
+          const measurement = await measurePhysicsGrounding(item, path, mode);
+          measurements.push(measurement);
+          process.stdout.write(`${item.id} ${measurement.status}\n`);
+        } else {
+          const measurement = await captureMasks(item, path, { kind: 'fixture', directory, native, measure: true });
+          measurements.push(measurement);
+          process.stdout.write(`${item.id} ${measurement.status} ${measurement.queries.map(query => query.masks).join(',')}\n`);
+        }
       }
       const samMetrics = join(out, 'sam-metrics.json');
       if (physicsV2) await developmentPath(samMetrics, true);

@@ -130,6 +130,39 @@ def shadow_profile(ink, shadow, scale):
                                       for lo, hi in ((0, 2), (2, 5), (5, 10), (10, 15), (15, 20))]}
 
 
+def publication_controls(v2, manifest):
+    """Isolate coverage losses by replaying the same draft under a narrower write limit."""
+    rows = {}
+    for row in manifest:
+        shadow_case = row["group"] == "shadow" and row["grounding"] == "mark-stroke"
+        dark_case = row["group"] == "diagonal" and row["grounding"] == "find"
+        if not (shadow_case or dark_case):
+            continue
+        case = v2 / row["id"]
+        clean, marked, ink, shadow, truth, draft, mask = (
+            raster(case / f"{name}.png")
+            for name in ("clean", "marked", "ink", "shadow", "truth", "routed", "routed-edit"))
+        admitted = mask[..., 0] > 0
+        if shadow_case:
+            variant = "two-pixel-ink-collar"
+            limit = ndimage.binary_dilation(ink > 4, iterations=2)
+        else:
+            variant = "closed-gap-over-dark-strokes"
+            dark = (clean[..., :3] @ YCBCR[0] < 95) & (ink > 4)
+            _, x = np.nonzero(dark)
+            if not len(x):
+                continue
+            left, right = np.percentile(x, [35, 65])
+            gap = dark & (np.arange(ink.shape[1]) >= left) & (np.arange(ink.shape[1]) <= right)
+            limit = ~ndimage.binary_dilation(gap, iterations=2)
+        restricted = admitted & limit
+        result = np.where(restricted[..., None], draft, marked)
+        rows[row["id"]] = {"control": variant,
+                           "draft": pixels_metrics(clean, clean, marked, draft, ink, shadow, truth, admitted),
+                           "restricted": pixels_metrics(clean, clean, marked, result, ink, shadow, truth, restricted)}
+    return rows
+
+
 def comparison(args):
     v1, v2, registered, audited, live = map(dev_path, (args.v1, args.v2, args.registered, args.audit, args.live))
     first_audit = read_json(audited / "exp2_results.json")
@@ -171,7 +204,8 @@ def comparison(args):
         raise ValueError("The saved R12 source differs from the registered uncompressed replay.")
     r12_error = np.abs(draft[..., :3].astype(np.int16) - original[..., :3])
     measured["R12"]["exactInkRgbMae"] = float(r12_error[ink > 0].mean())
-    for row in read_json(v2 / "cases.json"):
+    manifest = read_json(v2 / "cases.json")
+    for row in manifest:
         if row["grounding"] != "find" or row["group"] == "native":
             continue
         case = v2 / row["id"]
@@ -181,7 +215,7 @@ def comparison(args):
         if model:
             profiles[row["id"]] = shadow_profile(ink, shadow, 1)
     output = {"saved": measured, "edgeWidths": widths, "v1Shadow": legacy_audit["groups"], "v2Shadow": profiles, "v1Residue": legacy_residue,
-              "codecEdgeControl": codec_edge_control()}
+              "codecEdgeControl": codec_edge_control(), "publicationControls": publication_controls(v2, manifest)}
     dev_path(args.out, exists=False).write_text(json.dumps(output, indent=2) + "\n")
 
 
