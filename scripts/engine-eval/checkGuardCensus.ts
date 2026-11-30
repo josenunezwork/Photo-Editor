@@ -124,6 +124,10 @@ try {
   await observe('delivery/clean-oracle', 'oracle', true, () => replayDeliveryGate('clean'));
   await observe('delivery/person-recolour', 'adversarial', false, () => replayDeliveryGate('recolour'));
   await observe('delivery/unprepared', 'adversarial', false, () => replayDeliveryGate('unprepared'));
+  await observe('delivery/layer-program-clean', 'oracle', true, () => replayDeliveryGate('clean', 'face'));
+  for (const label of ['person', 'face', 'hand'] as const) {
+    await observe(`delivery/layer-program-${label}`, 'adversarial', false, () => replayDeliveryGate('recolour', label));
+  }
   await observe('repair/identical-native-pixels', 'adversarial', false, replayNoOp);
 
   if (!values['controls-only']) {

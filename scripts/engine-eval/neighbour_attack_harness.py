@@ -96,6 +96,11 @@ def audit(before, after, target, protected, permission):
 
 def audit_rung(case_id, grid, frame, rung):
     decisions = {
+        "unmix_overlay_text": lambda value: bool(value and value["measurements"]["changedPixels"]),
+        "refine_overlay_residue": lambda value: bool(value and value["measurements"]["changedPixels"]),
+        "_uot_shadow_samples": lambda value: value is not None,
+        "_uot_fit_shadow_geometry": lambda value: value is not None,
+        "_uot_detect_plates": lambda value: bool(value and value[0].any()),
         "_uot_has_overlay_evidence": bool,
         "_removal_has_occluder": bool,
         "_removal_has_periodic_vent_pattern": bool,
