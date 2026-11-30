@@ -7,8 +7,10 @@ import { developmentPath } from '../../engine-eval/removalPhysicsBank';
 import { offlineWorker, rehearseCase, startOfflineRunner, type RehearsalCase } from '../../engine-eval/rehearseStructuredRemoval';
 
 const execute = promisify(execFile);
-const [folder, tag] = process.argv.slice(2);
-if (!folder || !tag) throw new Error('Supply the planted development directory and local base image tag.');
+const [folder, tag, mode, ...extra] = process.argv.slice(2);
+if (!folder || !tag || (mode && mode !== '--classical-only') || extra.length) {
+  throw new Error('Supply the planted development directory, local base image tag and optional --classical-only.');
+}
 const bank = await developmentPath(folder);
 const cases = JSON.parse(await readFile(await developmentPath(join(bank, 'cases.json')), 'utf8')) as RehearsalCase[];
 if (cases.length === 0 || cases.some(item => !/^v2-[a-z0-9-]+$/.test(item.id) || item.grounding !== 'mark-stroke')) {
@@ -19,12 +21,23 @@ const { stdout } = await execute('docker', ['--context', context, 'image', 'insp
 const runner = startOfflineRunner(stdout.trim(), context, '1024m');
 const results: Record<string, Awaited<ReturnType<typeof rehearseCase>>> = {};
 try {
-  const worker = offlineWorker(runner.runner);
+  const local = offlineWorker(runner.runner);
+  let declinedNeuralSources = 0;
+  const worker = mode === '--classical-only' ? {
+    ...local,
+    runLayerSource: async (...args: Parameters<NonNullable<typeof local.runLayerSource>>) => {
+      const [request] = args;
+      if (request.kind === 'remove-mark' || request.kind === 'donor') return local.runLayerSource!(...args);
+      declinedNeuralSources += 1;
+      return { kind: 'refused' as const, sourceKind: `worker:${request.kind}`, reason: 'Only classical sources run in this replay.' };
+    },
+  } : local;
   for (const item of cases) {
     results[item.id] = await rehearseCase(item, await developmentPath(join(bank, item.id)), worker, { kind: 'classical' });
     runner.assertHealthy();
     console.log(item.id, results[item.id]?.routed?.reason ?? 'refused');
   }
+  if (mode === '--classical-only') console.log(`Declined ${declinedNeuralSources} nonclassical source requests before execution.`);
 } finally {
   await runner.close();
 }
