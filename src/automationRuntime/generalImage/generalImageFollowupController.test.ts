@@ -228,6 +228,8 @@ describe('ephemeral engine follow-up chain', () => {
     await controller.keep('human');
     expect(vi.mocked(canvas.publish).mock.calls[0]![0].pixels.rgbaBase64).not.toBe(input.assets[0]!.rgbaBase64);
     expect(decodeGeneralImagePixels(vi.mocked(canvas.publish).mock.calls[0]![0].pixels)![0]).toBe(decodeGeneralImagePixels(shown)![0]);
+    expect(vi.mocked(canvas.publish).mock.calls[0]![0].frameKeep?.operationRaster?.programSteps)
+      .toEqual([expect.objectContaining({ kind: 'adjust' })]);
   });
   it('selects any earlier step, undoes to Original without publication, and retries from the same input', async () => {
     const { controller, session, input, worker, canvas } = fixture();
@@ -274,8 +276,7 @@ describe('ephemeral engine follow-up chain', () => {
     const calls = vi.mocked(worker.propose).mock.calls.length;
     await session.send('smaller');
     expect(worker.propose).toHaveBeenCalledTimes(calls);
-    expect(vi.mocked(canvas.publish).mock.calls[0]![0].frameKeep?.operationRaster?.programSteps)
-      .toEqual([expect.objectContaining({ kind: 'adjust' })]);
+    expect(session.snapshot().notice).toBe(COPY.limit);
   });
   it('continues after Keep from its pixels with a fresh binding without spending for local strength', async () => {
     const { controller, session, input, worker, canvas } = fixture();
