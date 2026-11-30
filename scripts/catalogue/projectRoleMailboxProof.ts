@@ -52,7 +52,7 @@ const reader = roleMethodFileReader(root);
 const manifestPath = join(out, 'development-samples.json');
 try {
   if (phase === 'preview') {
-    const sized = [];
+    const sized: { name: string; width: number; height: number; pixels: number }[] = [];
     for (const name of names) {
       const size = await dimensions(join(root, name));
       if (size) sized.push({ name, ...size, pixels: size.width * size.height });
