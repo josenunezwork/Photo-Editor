@@ -1,9 +1,10 @@
 """Summarize a complete, paired removal stage substitution study."""
 import argparse
 from collections import Counter
-import hashlib
+import csv
 import json
 from statistics import mean
+import sys
 
 from oracleBudget import checked
 
@@ -26,7 +27,7 @@ def n(value, digits=2):
 
 
 def pct(gain, gap):
-    return f"{100 * gain / gap:+.0f}%" if gap > 0 else "—"
+    return f"{100 * gain / gap:+.0f}%" if gap > 0 else f"{gain:+.2f} levels"
 
 
 def table(columns, rows):
@@ -98,22 +99,36 @@ def render(study):
                 [[row["id"], row["scores"]["floor"]["id"].rsplit(":", 1)[-1],
                   n(row["scores"]["floor"]["ink"]), n(row["scores"]["floor"]["shadow"]),
                   f"[PNG](../../.tmp/p26oracle/{row['cropFile']})"] for row in rows if row["needsCapability"]]))
+    print("\n### Execution audit\n")
+    variants = [(row, arm) for row in rows for arm in ("main", "ink", "parameters", "inkParameters",
+                *(("inkShadow", "unionParameters") if row["parameters"]["hasCompanion"] else ()))]
+    seen = Counter()
+    for row, arm in variants:
+        result = row["arms"][arm]
+        seen.update(result["trace"])
+        seen.update({"candidateCount": len(result["candidates"]), "repairCompared": result["repairCompared"],
+                     "repairRejected": result["repairRejected"], "refusedRoutes": len(result["refused"])})
+    print(f"{len(variants)} distinct case-arm combinations. " + ", ".join(f"{key}={value}" for key, value in seen.items()) + ".")
 
 
-def compact(study, source_sha):
-    print(json.dumps({
-        **study, "rawReceiptSha256": source_sha,
-        "candidateCounts": {arm: sum(len(row["arms"][arm]["candidates"]) for row in study["cases"])
-                            for arm in ("main", "ink", "inkShadow", "parameters", "inkParameters", "unionParameters")},
-        "floorRoutes": Counter(row["scores"]["floor"]["id"].rsplit(":", 1)[-1] for row in study["cases"]),
-        "cases": [{key: value for key, value in row.items() if key != "arms"} for row in study["cases"]],
-    }, separators=(",", ":")))
+def compact(study):
+    metrics = ("id", "ink", "shadow", "loss", "ghost", "outsideChanged", "outsidePixels",
+               "alphaChanged", "outsidePreviewScope", "outsideNativeScope", "hardChecks", "digest")
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(("case", "family", "grounding", "width", "height", "sourceSha256",
+                     "arm", "aboveScreen", "crop", *metrics))
+    for row in study["cases"]:
+        for arm in ARMS:
+            score = row["scores"][arm]
+            writer.writerow((row["id"], row["group"], row["grounding"], row["nativeWidth"],
+                             row["nativeHeight"], row["sha256"], arm, row["needsCapability"], row["cropFile"],
+                             *(score[metric] for metric in metrics)))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipt", type=checked)
-    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--csv", action="store_true")
     args = parser.parse_args()
     data = args.receipt.read_bytes()
     study = json.loads(data)
@@ -122,8 +137,8 @@ def main():
         raise ValueError("Expected all 80 distinct cases before reporting.")
     if sum(row["id"].startswith("v2-") for row in rows) != 28:
         raise ValueError("Expected 28 v2 cases.")
-    if args.json:
-        compact(study, hashlib.sha256(data).hexdigest())
+    if args.csv:
+        compact(study)
     else:
         render(study)
 
