@@ -1,0 +1,117 @@
+/** Internal arm for checkMainIdentity.ts. Run from the exported revision with the shared replay inputs. */
+import { readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compileMethodV6ToRoleProgram } from '@/lib/automation/generalImage/roleProgram';
+import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
+import { parseRoleCatalogueArgs } from '../catalogue/args';
+import { runMethodFiles, runRoleProgramMethodFiles } from '../catalogue/methodRun';
+import { runCatalogue } from '../catalogue/run';
+import hardTasks from './tasks.json';
+import { ADDITIONAL_EVAL_TASKS } from './taskSets';
+import { loadRemovalRouteTasks } from './removalTasks';
+import { offlineWorker, rehearseCase, startOfflineRunner, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
+
+export interface IdentityArm {
+  readonly removals: Record<string, RemovalIdentity>;
+  readonly catalogue: Record<string, string>;
+}
+
+const [prepared, registered, photos, fixtures, image, context, output] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string];
+const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
+const registeredTasks = [...hardTasks.tasks.filter(task => /^T[3-8]-/.test(task.id)),
+  ...ADDITIONAL_EVAL_TASKS.filter(task => task.id.startsWith('L-mailbox-'))];
+const plantedTasks = (await loadRemovalRouteTasks(registered)).filter(task => /^R(0[1-4]|12)-/.test(task.id));
+const liveTasks = [...registeredTasks, ...plantedTasks];
+if (registeredTasks.length !== 9 || plantedTasks.length !== 5) throw new Error('The required retained removal corpus is incomplete.');
+
+// These source-grid digests bind the offline inputs to the retained captures. The eval task boxes
+// seed classical grounding here because the live planner and its SAM calls cannot run in this check.
+const retainedSourceSha256: Readonly<Record<string, string>> = {
+  'L-mailbox-easy': 'c195aa897347cc9e9349cc5cb563e6b40468e3478f09b438b12f95bf6d7603bd',
+  'L-mailbox-hard': '3464e98023efbb9616ca53dff0abd5ad3ef3232ed7a196f0b886d23e96eb8446',
+  'L-mailbox-medium': '9f27abe403c5b9c99008b3336988ec27f1af91da7cee742bb798e09aa2861919',
+  'R01-grey-grille-price-tag': '8a763f2a7f06a4427c3c5f16d5200ee3b69b27bbfd79b3f3d2f560b806b961bc',
+  'R02-tan-grille-sticker': 'ad7df0c4027e84c0bf3fcefd79ef2cf5077eff449dc92ce1f67facbf9cd2c05a',
+  'R03-blue-door-joins-stock-label': 'db6e4584c5396be553256c2f4f7f0bf0d76fd5d895776a3853f8c390299a8269',
+  'R04-wood-door-seam-price-tag': '4d577dc3c438aedeafd5f40db0c2e66564e798399243f8ef5fa72c0da05eb063',
+  'R12-see-through-inventory-caption': '74ccdd8149c8b193722bc4b2bd502196e28e8a0c9c3067b9cf719e708d3434b3',
+  'T3-mailbox-text-02': '9f27abe403c5b9c99008b3336988ec27f1af91da7cee742bb798e09aa2861919',
+  'T4-mailbox-text-04': '2757239e7626147a59e583cea2c725c7f7e5b0c7406cfc8f7ce3ffb08119b34b',
+  'T5-mailbox-text-39': '3464e98023efbb9616ca53dff0abd5ad3ef3232ed7a196f0b886d23e96eb8446',
+  'T6-badge-55': 'd06ee6f747b878697425636c912a51e62e9092b6e389e044d49a6ca968357a18',
+  'T7-badge-57': '4f3bf5744eac76b2eec53210b67ec790533f85e6015e878e29beb545c7b809b1',
+  'T8-badge-65': 'fd0896787f4e0835fb9f69c9b14b682a64041ca08d628a143bc2a497feefa57e',
+};
+const useRetainedPng = /^(T[3-5]|R12)-/;
+function retainedPath(id: string, path: string) {
+  if (!useRetainedPng.test(id)) return join(photos, 'smb', path);
+  return id.startsWith('R12-') ? fileURLToPath(new URL('measured-recovery/R12-source.png', trackedLive))
+    : fileURLToPath(new URL(`${id}/source.png`, trackedLive));
+}
+
+const cases = JSON.parse(await readFile(join(prepared, 'cases.json'), 'utf8')) as RehearsalCase[];
+if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52) throw new Error('Expected all 52 distinct real-SAM cases.');
+const removals: Record<string, RemovalIdentity> = {};
+const backend = startOfflineRunner(image, context);
+const worker = offlineWorker(backend.runner);
+try {
+  for (const item of cases) {
+    const capture: { result?: RemovalIdentity } = {};
+    await rehearseCase(item, join(prepared, item.id), worker, { kind: 'fixture', directory: fixtures }, capture);
+    removals[item.id] = capture.result!;
+    console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
+  }
+  for (const task of liveTasks) {
+    const { id } = task;
+    const box = task.evaluationTargetBoxes?.[0] ?? (typeof task.approvedArea === 'object' ? task.approvedArea.boxes[0] : null);
+    if (!box || task.photoPaths.length !== 1) throw new Error(`Missing retained input or target for ${id}.`);
+    const sourcePath = /^R0[1-4]-/.test(id) ? task.photoPaths[0]! : retainedPath(id, task.photoPaths[0]!);
+    const noun = /^T[3-5]-|L-mailbox-(medium|hard)/.test(id) ? 'red promotional overlay text' : undefined;
+    const item: RehearsalCase = {
+      id, group: 'retained', erodedSam: false, grounding: noun ? 'find' : 'mark-stroke', noun,
+      seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
+    };
+    const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath };
+    await rehearseCase(item, prepared, worker, { kind: 'classical' }, capture);
+    if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
+    removals[id] = capture.result!;
+    console.log(id, capture.result!.removalMethod ?? capture.result!.outcome);
+  }
+} finally {
+  await backend.close();
+}
+
+const e15 = ADDITIONAL_EVAL_TASKS.find(task => task.id === 'E15-ten-photo-catalogue');
+if (!e15 || e15.photoPaths.length !== 10) throw new Error('The E15 catalogue fixture is incomplete.');
+const input = join(photos, 'smb', dirname(e15.photoPaths[0]!));
+const sources = e15.photoPaths.map(path => basename(path));
+const savedLook = await handBuiltMethodVersion({
+  name: 'E15 Catalogue Framing', request: e15.prompt, size: { width: 1000, height: 1000 },
+  margin: 0.08, background: '#ffffff', shadow: 'remove', logos: { policy: 'remove' },
+});
+const roleProgram = compileMethodV6ToRoleProgram(savedLook.definition, { sourceMethodDigest: savedLook.contentDigest });
+const programPath = join(dirname(output), 'catalogue-program.json');
+await writeFile(programPath, JSON.stringify(roleProgram), { flag: 'wx' });
+const catalogue: Record<string, string> = {};
+for (let repeat = 1; repeat <= 3; repeat++) {
+  const out = join(dirname(output), `saved-look-${repeat}`);
+  const result = await runMethodFiles({ method: savedLook.definition, input, out, sources, jobs: 1 });
+  if (result.providerRequests || result.providerSpend || result.rows.length !== 10) throw new Error('Invalid saved-look receipt.');
+  for (const row of result.rows) {
+    const png = row.outputs.find(file => file.path.endsWith('-result.png'));
+    if (row.status !== 'written' || !png) throw new Error(`Saved look did not render ${row.source}.`);
+    catalogue[`saved-look/${repeat}/${row.source}`] = png.sha256;
+  }
+  const roleOut = join(dirname(output), `role-program-${repeat}`);
+  const role = repeat === 3
+    ? await runRoleProgramMethodFiles({ method: savedLook.definition, input, out: roleOut, sources })
+    : await runCatalogue(parseRoleCatalogueArgs(['--program', programPath, '--assets', input, '--out', roleOut, '--local-only',
+      ...sources.flatMap(source => ['--photo', source])]), () => {});
+  if (!role || role.tokensUsed || role.providerCalls || role.spendMicros || role.failedInputs.length ||
+    role.photos.length !== 10 || role.summary.cleanCount !== 10) throw new Error('Invalid role-program receipt.');
+  for (const photo of role.photos) catalogue[`role-program/${repeat}/${basename(photo.photoId)}`] = photo.outputSha256;
+}
+if (Object.keys(catalogue).length !== 60) throw new Error('Expected 30 saved-look and 30 role-program digests.');
+await writeFile(output, JSON.stringify({ removals, catalogue } satisfies IdentityArm, null, 2) + '\n');

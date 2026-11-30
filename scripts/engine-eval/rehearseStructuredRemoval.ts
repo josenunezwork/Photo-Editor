@@ -1,4 +1,5 @@
 /** Run the local removal sources without a planner, image service or judge. */
+import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
@@ -9,11 +10,11 @@ import { parseArgs, promisify } from 'node:util';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { Layer, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, MatteGrid, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
+import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModel, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
 import { proposeLayerCandidates, runLayerCompetition, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -38,12 +39,13 @@ interface Attempt {
   readonly passedHardChecks?: boolean;
   readonly adjacentResidualPixels?: number;
 }
-interface RehearsalCase {
+export interface RehearsalCase {
   readonly id: string;
   readonly group: string;
   readonly seedBox: readonly [number, number, number, number];
   readonly grounding: 'find' | 'mark-stroke';
   readonly erodedSam: boolean;
+  readonly noun?: string;
 }
 
 const DRIVER = `
@@ -59,7 +61,7 @@ for line in input_stream:
     print(json.dumps(result), flush=True)
 `;
 
-function startOfflineRunner(image: string, dockerContext: string) {
+export function startOfflineRunner(image: string, dockerContext: string) {
   const process = spawn('docker', [
     '--context', dockerContext, 'run', '--pull', 'never', '--rm', '-i', '--network', 'none',
     '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -125,7 +127,7 @@ const applyNativePatch: (
 ) => Raster = applyRetainedMaskedPatch;
 
 
-function offlineWorker(runner: GeneralImageComputeRunner): GeneralImageWorkerPort {
+export function offlineWorker(runner: GeneralImageComputeRunner): GeneralImageWorkerPort {
   const unavailable = async (): Promise<never> => { throw new Error('Only local removal sources are available in rehearsal.'); };
   return {
     runLayerSource: (request, signal) => executeWorkerLayerSource(request, runner, signal),
@@ -232,6 +234,7 @@ export function rehearsalWorkingRaster(native: Raster, nativeReplay: boolean): R
 }
 
 type MaskMode =
+  | { readonly kind: 'classical' }
   | { readonly kind: 'simulation' }
   | { readonly kind: 'fixture'; readonly directory: string; readonly native?: Sam31Runner; readonly measure?: true };
 
@@ -243,8 +246,8 @@ type SegmentTools = SceneModelTools & {
   }, signal: AbortSignal): Promise<readonly SceneRawSegmentMask[] | null>;
 };
 
-async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
-  const native = await readImageRgba(join(path, 'marked.png'));
+async function groundCase(item: RehearsalCase, path: string, mode: MaskMode, sourcePath = join(path, 'marked.png')) {
+  const native = await readImageRgba(sourcePath);
   const working = rehearsalWorkingRaster(native, item.group === 'native');
   const pixels = encodeGeneralImagePixels(working.width, working.height, working.data);
   if (!pixels) throw new Error(`Invalid working raster for ${item.id}.`);
@@ -282,7 +285,7 @@ async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
   const scene = buildTier0SceneModel({ pixels, nativeSize: native, documentRevision: item.id, tools });
   if (!scene) throw new Error(`Could not build a scene for ${item.id}.`);
   const query: PartQuery = item.grounding === 'find'
-    ? { kind: 'find', noun: 'red overlay text', count: 'all', near }
+    ? { kind: 'find', noun: item.noun ?? 'red overlay text', count: 'all', near }
     : { kind: 'mark-stroke', near };
   const grounded = await scene.groundPartQuery('planted-mark', query);
   const probe = queries.length === 0;
@@ -321,12 +324,46 @@ async function captureMasks(item: RehearsalCase, path: string, mode: MaskMode) {
   };
 }
 
-async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode) {
+export interface RemovalIdentity {
+  inputRgbaSha256: string;
+  sceneDigest: string;
+  matteAlphaSha256?: string;
+  routedRgbaSha256?: string;
+  nativeKeepSha256?: string;
+  nativeWriteAlphaSha256?: string;
+  removalMethod?: string;
+  workerRemovalMethod?: number;
+  outcome: string;
+}
+
+function sceneDigest(scene: SceneModel) {
+  const { tier0ElapsedMs: _elapsed, ...tierState } = scene.tierState;
+  const parts = scene.listParts().map(({ mask, markCore, writeScope, ...part }) => ({
+    ...part, mask: rehearsalSourceSha(mask.resolveWorkingMask()), grown: mask.alreadyGrown, regionId: mask.regionId,
+    markCore: markCore && rehearsalSourceSha(markCore),
+    writeScope: writeScope && rehearsalSourceSha(writeScope('working', { x: 0, y: 0, width: scene.source.width, height: scene.source.height })),
+  }));
+  return rehearsalSourceSha(Buffer.from(JSON.stringify({ tierState, parts, scene: scene.toCompactDescription(),
+    grids: scene.listGrids(), geometry: scene.geometry, atlas: scene.toPartAtlas().listPartMeta?.() })));
+}
+
+export function rehearsalRasterDigest(raster: Raster) {
+  return createHash('sha256').update(`${raster.width}x${raster.height}:`).update(raster.data).digest('hex');
+}
+
+interface IdentityCapture {
+  readonly sourcePath?: string;
+  result?: RemovalIdentity;
+}
+
+export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode, identity?: IdentityCapture) {
   const start = performance.now();
-  const { native, working, pixels, scene, near, grounded } = await groundCase(item, path, mode);
-  const failed = (reason: string): Record<string, Attempt> => ({
-    routed: { delivered: false, wallSeconds: (performance.now() - start) / 1000, reason },
-  });
+  const { native, working, pixels, scene, near, grounded } = await groundCase(item, path, mode, identity?.sourcePath);
+  if (identity) identity.result = { inputRgbaSha256: rehearsalRasterDigest(native), sceneDigest: sceneDigest(scene), outcome: 'no-winner' };
+  const failed = (reason: string): Record<string, Attempt> => {
+    if (identity?.result) identity.result.outcome = reason;
+    return { routed: { delivered: false, wallSeconds: (performance.now() - start) / 1000, reason } };
+  };
   if (grounded.status !== 'resolved') return failed(`${grounded.status}: ${grounded.reason}`);
   const atlas = scene.toPartAtlas();
   const layer: Extract<Layer, { kind: 'patch' }> = {
@@ -343,8 +380,21 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
   const scope = matte.writeScope ?? legacyScope;
   if (!matte.reliable || !matte.roi.width || !matte.roi.height) return failed('Grounding returned no reliable matte.');
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
-  await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
-  const runSource = createGeneralImageProgramWorkerSources(worker, {
+  if (identity?.result) {
+    identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, native));
+  } else {
+    await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
+  }
+  let workerRemovalMethod: number | undefined;
+  const measuredWorker: GeneralImageWorkerPort = identity ? {
+    ...worker,
+    async runLayerSource(request, signal) {
+      const result = await worker.runLayerSource!(request, signal);
+      if (request.kind === 'remove-mark' && result.kind === 'pixels') workerRemovalMethod = result.measurements.removalMethod;
+      return result;
+    },
+  } : worker;
+  const runSource = createGeneralImageProgramWorkerSources(measuredWorker, {
     source: { ...pixels, id: item.id, name: 'Development photo', role: 'source' },
     workingBytes: working.data,
     nativeSize: native,
@@ -365,6 +415,20 @@ async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralIm
     sharePreviews: false,
   });
   if (!competition) return failed('The local removal sources returned no draft.');
+  if (identity?.result) {
+    const winner = competition.winner;
+    const replay = native === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
+    const alpha = workingLimit ? winner.alpha.map((value, i) => Math.min(value, workingLimit[i]!)) : winner.alpha;
+    Object.assign(identity.result, {
+      outcome: 'delivered',
+      routedRgbaSha256: rehearsalRasterDigest(winner.raster),
+      nativeKeepSha256: rehearsalRasterDigest(replay?.result ?? winner.raster),
+      nativeWriteAlphaSha256: rehearsalSourceSha(replay?.admitted ?? replay?.envelope ?? frameMask(alpha, matte, working, native)),
+      removalMethod: winner.proposal.sourceKind,
+      workerRemovalMethod,
+    });
+    return {};
+  }
   const wallSeconds = (performance.now() - start) / 1000;
   const attempts: Record<string, Attempt> = {};
   for (const candidate of competition.candidates) {
