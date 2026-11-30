@@ -19,7 +19,7 @@ function sameSize(a: RgbaImage, b: RgbaImage) {
   return a.width === b.width && a.height === b.height;
 }
 
-function identical(a: RgbaImage, b: RgbaImage) {
+export function identicalPairPixels(a: RgbaImage, b: RgbaImage) {
   const bytes = (image: RgbaImage) => Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength);
   return sameSize(a, b) && bytes(a).equals(bytes(b));
 }
@@ -90,7 +90,7 @@ function difference(a: RgbaImage, b: RgbaImage, width: number, height: number) {
   return { heat: { width, height, data }, peak };
 }
 
-function makeSheet(rows: readonly (readonly RgbaImage[])[], cellWidth: number, cellHeight: number) {
+export function renderPairSheet(rows: readonly (readonly RgbaImage[])[], cellWidth: number, cellHeight: number) {
   const width = 3 * cellWidth + 4 * GAP;
   const height = rows.length * cellHeight + (rows.length + 1) * GAP;
   const sheet = new PNG({ width, height });
@@ -114,9 +114,11 @@ function makeSheet(rows: readonly (readonly RgbaImage[])[], cellWidth: number, c
 
 export function preparePairwise(input: {
   request: string; source: RgbaImage; left: RgbaImage; right: RgbaImage; overviewOnly?: boolean; focus?: EvalBox;
+  structure?: readonly { source: RgbaImage; left: RgbaImage; right: RgbaImage }[];
+  original?: RgbaImage;
 }) {
   const { request, overviewOnly, focus } = input;
-  if (identical(input.left, input.right)) return { kind: 'identical' } as const;
+  if (identicalPairPixels(input.left, input.right)) return { kind: 'identical' } as const;
   // Without shared coordinates the difference map would mix real edits with resampling or crop shifts.
   if (!sameSize(input.left, input.right)) return { kind: 'unaligned' } as const;
 
@@ -130,7 +132,7 @@ export function preparePairwise(input: {
   const source = focused(input.source);
   const left = focused(input.left);
   const right = focused(input.right);
-  if (focus && identical(left, right)) return { kind: 'no-focus-difference' } as const;
+  if (focus && identicalPairPixels(left, right)) return { kind: 'no-focus-difference' } as const;
 
   const fit = (image: RgbaImage, w: number, h: number) => {
     const scale = Math.min(w / image.width, h / image.height);
@@ -148,13 +150,19 @@ export function preparePairwise(input: {
   };
   const leftZoom = diff && zoom(left, diff.peak);
   const rightZoom = diff && zoom(right, diff.peak);
+  const structure = input.structure ?? [];
   const prompt = [
-    'You are comparing two edited drafts of the same photograph. Use only the supplied image. Do not use tools.',
+    'You are comparing two edited drafts of the same photograph. Use only the supplied images. Do not use tools.',
     `User request: ${JSON.stringify(request)}`,
     'Top row, left to right: SOURCE, DRAFT A, DRAFT B.',
     ...(diff ? [
       'Bottom row, left to right: 6× amplified absolute pixel difference, zoom of A, zoom of B.',
       'The cyan rectangle locates both zooms. Bright differences show where to inspect. Judge the actual drafts, including small visible residue and unintended edits.',
+    ] : []),
+    ...(input.original ? ['The separately attached original is the photograph before the first edit. Keep unchanged details through the correction.'] : []),
+    ...(structure.length ? [
+      'Each structural strip shows source gradients under a fitted translucent mark at left. Center and right show how far each draft’s gradients miss the source after reapplying the fitted overlay attenuation.',
+      'Brighter residuals mean a larger mismatch, including structure lost to blur. The dark gray background is outside the measured mask interior. Inspect both the drafts and the strip before preferring a smoother patch. The fit is approximate and the strip does not measure leftover lettering directly.',
     ] : []),
     'Which draft best satisfies the request while preserving what should stay? Choose TIE when there is no meaningful quality difference.',
     'Return strict JSON only with a winner ("A", "B", or "TIE") and a short reason grounded in what you see.',
@@ -164,12 +172,20 @@ export function preparePairwise(input: {
     images: [{
       name: 'comparison.png',
       caption: 'Draft comparison sheet',
-      bytes: makeSheet([
+      bytes: renderPairSheet([
         [sourceView, ...(order === 'AB' ? [leftView, rightView] : [rightView, leftView])],
         ...(diff && leftZoom && rightZoom
           ? [[diff.heat, ...(order === 'AB' ? [leftZoom, rightZoom] : [rightZoom, leftZoom])]] : []),
       ], width, height),
-    }],
+    }, ...structure.map((strip, i) => ({
+      name: `structure-${i + 1}.png`,
+      caption: 'Source gradient and overlay round-trip gradient residuals',
+      bytes: renderPairSheet([[strip.source, ...(order === 'AB' ? [strip.left, strip.right] : [strip.right, strip.left])]],
+        strip.source.width, strip.source.height),
+    })), ...(input.original ? [{
+      name: 'original.png', caption: 'Original before the first edit',
+      bytes: PNG.sync.write({ ...input.original, data: Buffer.from(input.original.data) }),
+    }] : [])],
   });
   return { kind: 'compare', peak: diff?.peak ?? null, AB: evidence('AB'), BA: evidence('BA') } as const;
 }
