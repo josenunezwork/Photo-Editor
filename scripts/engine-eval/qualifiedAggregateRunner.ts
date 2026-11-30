@@ -39,18 +39,20 @@ function parsePack(value: unknown): QualificationCase[] {
   const paths = new Set<string>();
   return (value.cases as unknown[]).map(item => {
     if (typeof item !== 'object' || item === null || !('family' in item) || !families.includes(item.family as Family)
-      || !('clean' in item) || !('marked' in item) || !('box' in item)
+      || !('clean' in item) || typeof item.clean !== 'string'
+      || !('marked' in item) || typeof item.marked !== 'string' || !('box' in item)
       || !Array.isArray(item.box) || item.box.length !== 4 || item.box.some(n => !Number.isSafeInteger(n) || n < 0)
       || item.box[2] <= item.box[0] || item.box[3] <= item.box[1]) {
       throw new Error('Invalid qualification case.');
     }
     for (const file of [item.clean, item.marked]) {
-      if (typeof file !== 'string' || !/^[a-z0-9][a-z0-9._-]*\.(png|jpe?g|webp)$/i.test(file) || paths.has(file)) {
+      if (!/^[a-z0-9][a-z0-9._-]*\.(png|jpe?g|webp)$/i.test(file) || paths.has(file)) {
         throw new Error('Invalid qualification image.');
       }
       paths.add(file);
     }
-    return item as QualificationCase;
+    const [left, top, right, bottom] = item.box;
+    return { family: item.family as Family, clean: item.clean, marked: item.marked, box: [left, top, right, bottom] };
   });
 }
 
