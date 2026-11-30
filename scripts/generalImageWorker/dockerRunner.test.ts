@@ -11,7 +11,7 @@ vi.mock('node:fs/promises', () => ({ stat: vi.fn(async () => ({ isSocket: () => 
 const image = 'sha256:' + 'a'.repeat(64); const container = 'b'.repeat(64);
 const input = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
 const config = () => ({ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: ['/opt/gimpshop/bootstrap.py'] }, NetworkSettings: { Networks: {} }, Mounts: [], HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } });
-function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRemoval?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number; startStderr?: string; oom?: boolean; transientCreate?: boolean; framed?: boolean } = {}) {
+function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRemoval?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number; startStderr?: string; oom?: boolean; transientCreate?: boolean; framed?: boolean; frameDelayMs?: number } = {}) {
   const calls: string[][] = []; const inputs: string[] = []; let created: ReturnType<GeneralImageSpawn> | null = null; let started: ReturnType<GeneralImageSpawn> | null = null;
   const frames: Array<{ header: unknown; pixels: Buffer }> = [];
   let entrypoint = ['/opt/gimpshop/bootstrap.py'];
@@ -20,7 +20,8 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRe
   const spawn: GeneralImageSpawn = (_command, args) => {
     const child = new EventEmitter() as ReturnType<GeneralImageSpawn>;
     const stdout = new PassThrough();
-    child.stdin = new PassThrough(); child.stdout = stdout; child.stderr = new PassThrough(); child.kill = () => { queueMicrotask(() => child.emit('close', null)); return true; };
+    child.stdin = new PassThrough(); child.stdout = stdout; child.stderr = new PassThrough();
+    child.kill = () => { stdout.end(); queueMicrotask(() => child.emit('close', null)); return true; };
     calls.push([...args]); const command = args.slice(2).join(' ');
     if (command.startsWith('start ')) child.stdin.on('data', chunk => inputs.push(String(chunk)));
     queueMicrotask(() => {
@@ -47,10 +48,12 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRe
             const pixels = pending.subarray(4 + headerLength, 8 + headerLength);
             frames.push({ header, pixels });
             pending = pending.subarray(8 + headerLength);
-            stdout.write(JSON.stringify({
+            const answer = JSON.stringify({
               outcome: { kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: pixels.toString('base64') }, report: { summary: 'ok', measurements: {} } },
               peakMemoryBytes: 42,
-            }) + '\n');
+            }) + '\n';
+            if (options.frameDelayMs) setTimeout(() => { if (!stdout.writableEnded) stdout.write(answer); }, options.frameDelayMs);
+            else stdout.write(answer);
           });
           child.stdin.on('end', () => { stdout.end(); child.emit('close', 0); });
           stdout.write('gimpshop-binary-v1\n');
@@ -242,6 +245,17 @@ describe('isolated Docker lifecycle', () => {
     await runner.withLayerSourceSession(input.taskId, signal, run => run(input, signal));
     expect(fake.calls.filter(call => call[2] === 'start')).toHaveLength(2);
     expect(fake.calls.filter(call => call[2] === 'rm')).toHaveLength(2);
+  });
+  it('finishes a worker-owned frame that exceeds the planner experiment limit', async () => {
+    vi.useFakeTimers();
+    const fake = fakeDocker({ framed: true, frameDelayMs: 31_000 });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const { signal } = new AbortController();
+    const pending = runner.withLayerSourceSession(input.taskId, signal, run => run(input, signal));
+    await vi.advanceTimersByTimeAsync(32_000);
+    await expect(pending).resolves.toMatchObject({ kind: 'candidate' });
+    expect(fake.frames).toHaveLength(1);
+    expect(fake.calls.filter(call => call[2] === 'rm')).toHaveLength(1);
   });
   it('bounds a stalled create command and preserves quarantine instead of claiming Stop succeeded', async () => {
     vi.useFakeTimers(); const fake = fakeDocker({ holdCreate: true }); const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });

@@ -17,6 +17,7 @@ export const GENERAL_IMAGE_DOCKER_SOCKET = '/var/run/docker.sock' as const;
 export const GENERAL_IMAGE_DOCKER_LIMITS = Object.freeze({ cpuCount: 1, memoryBytes: 512 * 1024 * 1024, outputBytes: 24 * 1024 * 1024, pids: 32, scratchBytes: 64 * 1024 * 1024 });
 const LABEL_KEY = 'gimpshop.general-image-worker';
 const CLI_TIMEOUT = 10_000;
+const LAYER_SOURCE_FRAME_TIMEOUT = 90_000;
 const BOOTSTRAP = '/opt/gimpshop/bootstrap.py';
 // Locate the feature inside the pinned image so already-installed images can keep serving.
 const FRAMED_ENTRYPOINT = [
@@ -275,7 +276,9 @@ export class GeneralImageDockerRunner {
           throw new GeneralImageRuntimeUnavailableError();
         }
       }
-      arm(GENERAL_IMAGE_LIMITS.experimentTimeoutMs);
+      // The service limits the entire fill. A worker-owned tile gets the local compute
+      // allowance even when a shared host makes the model slower than a planner experiment.
+      arm(LAYER_SOURCE_FRAME_TIMEOUT);
       try {
         const attached = channel;
         const line = await timeImageWorkerPhase('docker-execute', async () => {
