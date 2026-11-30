@@ -5,14 +5,10 @@ import { setImmediate } from 'node:timers/promises';
 import { GENERAL_IMAGE_ORIGINAL_REFERENCE_SCHEMA, GENERAL_IMAGE_ORIGINAL_REFERENCE_LIMITS, type GeneralImageOriginalReferenceCapability } from '@/lib/automation/generalImage/originalReferenceTypes';
 import { resolveOriginalReferenceCall, consumeOriginalReferenceSend, type OriginalReferenceCall } from './originalReferenceBinding';
 import { GEMINI_SELECTED_REFERENCE_ROLE, GEMINI_SELECTED_REFERENCE_SHARING, prepareGeminiSelectedReference, geminiSelectedReferenceParts, type GeminiSelectedReferenceContext, type PreparedGeminiSelectedReference } from './geminiSelectedReferenceContext';
-import { GEMINI_PASTE_FEATHER_PIXELS, createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, pasteGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, pasteGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
-import { alignCandidateToSourceOutsideMask, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
-import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
-import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
-import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
-import { parsePromptTargetBoxes, requestTargetRects, selectiveTargetBoxes } from './targetBoxes';
-import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateCollateralGate, type CollateralGateReport, type CollateralRegions } from './collateralGate';
-import { guardGenerativeDetail } from './localDetailGuard';
+import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
+import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
+export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
+import { requestTargetRects } from './targetBoxes';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
@@ -111,50 +107,14 @@ export interface GeminiImageServiceOptions {
   /** Provider request timeout in milliseconds; Stop never cuts off an already-sent call early. */
   readonly requestTimeoutMs?: number;
 }
-/** Per-task object masks, one byte (or RGBA alpha) per native pixel, nonzero = inside. */
-export interface GeminiTaskRegions {
-  readonly width: number;
-  readonly height: number;
-  readonly products: readonly Uint8Array[];
-  readonly people: readonly Uint8Array[];
-  readonly props: readonly Uint8Array[];
-  readonly recolor: boolean;
-  /** Recolor targets and background-person targets: allowed area for the gate only, never protected. */
-  readonly targets?: readonly Uint8Array[];
-  readonly backgroundTargets?: readonly Uint8Array[];
-  /**
-   * True for hand-prompted calibration masks a live task would not have (measurement taskRegionsOracle=1), so a wave run
-   * with them is identifiable as an upper bound.
-   */
-  readonly oracle: boolean;
-}
-function taskRegionsFit(regions: GeminiTaskRegions, width: number, height: number): boolean {
-  const pixels = width * height, fits = (masks: unknown) => masks === undefined || Array.isArray(masks) && masks.every(mask => mask instanceof Uint8Array && (mask.length === pixels || mask.length === pixels * 4));
-  return isRecord(regions) && regions.width === width && regions.height === height && [regions.products, regions.people, regions.props].every(masks => Array.isArray(masks) && fits(masks)) && fits(regions.targets) && fits(regions.backgroundTargets);
-}
-const MAX_MEASUREMENTS = 32;
-/**
- * Measurements a capped record always keeps when present: the oracle-region provenance and the gate's verdict and strong
- * tier. Base, frame-mapping, drift and detail keys alone reach about 30 on real calls, so an end slice dropped every
- * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
- * never silently cut.
- */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale']);
 
-/** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
-export function capGeminiMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
-  const entries = Object.entries(measurements);
-  if (entries.length <= max) return Object.fromEntries(entries);
-  const reserved = new Set(RESERVED_MEASUREMENTS.filter(key => key in measurements).slice(0, max));
-  let room = max - reserved.size;
-  return Object.fromEntries(entries.filter(([key]) => reserved.has(key) || room-- > 0));
-}
 export interface GeminiImageService {
   status(signal: AbortSignal): Promise<Readonly<{ provider: 'gemini'; model: string; maxCostMicrosPerCall: number; executionRevision: string }>>;
   imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult>;
   originalReferenceCapability?(): GeneralImageOriginalReferenceCapability;
   imageEditWithOriginalReference?(request: GeneralImageServiceRequest, signal: AbortSignal, reference: OriginalReferenceCall): Promise<GeneralImageServiceResult>;
 }
+
 
 function abortIfNeeded(signal: AbortSignal): void {
   if (signal.aborted) throw new DOMException('Request cancelled.', 'AbortError');
@@ -628,179 +588,6 @@ function imageBytes(payload: unknown, model: string, canvas: Canvas, receipt?: G
   return bytes;
 }
 
-export interface GeminiCarrierComposition {
-  /** The decoded carrier already mapped back to target geometry (the focus window, or the native frame); zeroed here. */
-  readonly frame: Uint8Array;
-  readonly source: Uint8Array;
-  readonly mask: Uint8Array | null;
-  readonly width: number;
-  readonly height: number;
-  readonly target: { readonly source: Uint8Array; readonly mask: Uint8Array | null; readonly width: number; readonly height: number };
-  readonly focus: GeminiFocusWindow | null;
-  /** True for the full-frame mapping; false for the padded carrier, whose paste is the binary crop. */
-  readonly fullFrame: boolean;
-  readonly gateMode: 'off' | 'report';
-  readonly targetRects: readonly GeneralImageInspectionRect[] | null;
-  /** Native-frame task masks (see GeminiImageServiceOptions.taskRegions); offline replay passes the region pack. */
-  readonly taskRegions?: GeminiTaskRegions | null;
-  /** The request prompt: without targetRects, boxes cited in it become the gate's allowed area. */
-  readonly prompt?: string;
-  /** Low-frequency ring-referenced drift mode ('apply' default; 'measure' reports without altering pixels). */
-  readonly driftMode?: 'apply' | 'measure';
-  /** Optional transport-roundtripped target reference when carrier resampling softened crisp exterior edges. */
-  readonly registrationReference?: Uint8Array | null;
-  /** Optional global translation/scale registration already applied during carrier-to-target resampling. */
-  readonly carrierRegistration?: Readonly<{ reRegistered: boolean; shiftX: number; shiftY: number; scale: number; lossAfter?: number; anchorCount?: number }> | null;
-  /** Called after the detail guard, before the native paste (abort and binding checks). */
-  readonly checkpoint?: () => void;
-}
-/** Crops native person masks (1 byte/px or 4 bytes/px RGBA) to the active focus window so drift correction never touches people. */
-function cropPersonMasksForWindow(people: readonly Uint8Array[], sourceWidth: number, sourceHeight: number, focus: GeminiFocusWindow | null): readonly Uint8Array[] {
-  if (!focus) return people;
-  const pixels = sourceWidth * sourceHeight;
-  return people.map(person => {
-    const stride = person.length === pixels * 4 ? 4 : 1;
-    const cropped = new Uint8Array(focus.width * focus.height * stride);
-    for (let row = 0; row < focus.height; row++) {
-      const from = ((row + focus.y) * sourceWidth + focus.x) * stride;
-      cropped.set(person.subarray(from, from + focus.width * stride), row * focus.width * stride);
-    }
-    return cropped;
-  });
-}
-/**
- * The post-decode pipeline: drift measurement, the mask paste-back, detail restoration, the detail guard, the focus-window
- * paste and the optional gate.
- */
-export function composeGeminiCarrierResult(input: GeminiCarrierComposition): { pixels: Uint8Array; measurements: Record<string, number>; facts: string; gate: CollateralGateReport | null } {
-  const { frame, source, mask, width, height, target, focus, fullFrame, gateMode } = input;
-  const regions = fullFrame && input.taskRegions && taskRegionsFit(input.taskRegions, width, height) ? input.taskRegions : null;
-  const regionMeasurement: Record<string, number> = input.taskRegions ? (regions ? { taskRegionsOracle: regions.oracle ? 1 : 0 } : { taskRegionsMismatch: 1 }) : {};
-  // Without cited rects, boxes the prompt names (accepted only as a bounded set) stand in as the target.
-  let targetRects = input.targetRects;
-  if (!targetRects?.length && fullFrame && gateMode === 'report' && typeof input.prompt === 'string') {
-    const parsed = parsePromptTargetBoxes(input.prompt, width, height);
-    regionMeasurement.promptTargetBoxes = parsed.length;
-    if (parsed.length) targetRects = parsed;
-  }
-  let drift: ReturnType<typeof correctGenerativeDrift> | null = null, restored: ReturnType<typeof restoreGenerativeDetail>;
-  let preRegisteredPixels: Uint8Array | null = null;
-  let alignedPixels: Uint8Array | null = null;
-  let guarded: ReturnType<typeof guardGenerativeDetail>;
-  let output: Uint8Array;
-  let registrationMeasurement: Record<string, number> = {};
-  try {
-    const registrationRef = input.registrationReference ?? target.source;
-    // Register pure global translation/scale before drift calibration and the strict alignment check (ADR 0163: never warps).
-    let appliedGlobal = input.carrierRegistration ?? null;
-    let candidateForDrift = frame;
-    if (target.mask !== null && !appliedGlobal) {
-      const preReg = registerGeminiCarrierFrame({
-        candidate: frame,
-        candidateWidth: target.width,
-        candidateHeight: target.height,
-        reference: registrationRef,
-        mask: target.mask,
-        targetWidth: target.width,
-        targetHeight: target.height,
-        mapping: null,
-      });
-      appliedGlobal = preReg;
-      if (preReg.reRegistered) {
-        preRegisteredPixels = preReg.pixels;
-        candidateForDrift = preReg.pixels;
-      } else {
-        preReg.pixels.fill(0);
-      }
-    }
-    // Apply low-frequency exposure/white-balance carrier drift measured strictly on the boundary ring, never inside people.
-    const personMasks = regions?.people.length ? cropPersonMasksForWindow(regions.people, width, height, focus) : undefined;
-    drift = correctGenerativeDrift(target.source, candidateForDrift, target.mask, target.width, target.height, {
-      apply: input.driftMode !== 'measure',
-      ringOnly: true,
-      maxDeltaL: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaL,
-      maxDeltaChroma: GENERATIVE_DRIFT_RING_LIMITS.maxDeltaChroma,
-      maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
-      ...(personMasks ? { personMasks } : {}),
-    });
-    const registration = target.mask !== null
-      ? alignCandidateToSourceOutsideMask(registrationRef, drift.pixels, target.mask, target.width, target.height)
-      : { ok: true as const, pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null };
-    if (!registration.ok) {
-      throw new ImageServiceFailure('invalid', 'sent', registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
-    }
-    // Also reject when the full clean exterior (d >= 3 across the active frame/window) still exceeds the
-    // textured residual tolerance after bounded global registration (catches rotation/zoom near window edges).
-    if (
-      target.mask !== null
-      && !registration.reRegistered
-      && appliedGlobal?.anchorCount !== undefined
-      && appliedGlobal.anchorCount >= 64
-      && appliedGlobal.lossAfter !== undefined
-      && appliedGlobal.lossAfter > REGISTRATION_MAX_TEXTURED_RESIDUAL
-    ) {
-      throw new ImageServiceFailure('invalid', 'sent', PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
-    }
-    alignedPixels = registration.reRegistered ? registration.pixels : null;
-    if (appliedGlobal?.reRegistered || registration.reRegistered) {
-      registrationMeasurement = {
-        registrationShiftX: Math.round(((appliedGlobal?.shiftX ?? 0) + registration.shiftX) * 100) / 100,
-        registrationShiftY: Math.round(((appliedGlobal?.shiftY ?? 0) + registration.shiftY) * 100) / 100,
-        registrationScale: appliedGlobal?.reRegistered ? appliedGlobal.scale : 1,
-      };
-    }
-    // Every masked carrier (padded or full-frame) composites strictly inside the mask with a 2 px inward feather;
-    // a focus window copies its crop unfeathered here and applies the 2 px inward feather once back on the native frame.
-    const pasted = pasteGeminiFullFrame(registration.pixels, target.source, target.mask, target.width, target.height, focus ? 0 : GEMINI_PASTE_FEATHER_PIXELS);
-    const prompt = input.prompt ?? '';
-    restored = restoreGenerativeDetail(target.source, pasted, target.mask, target.width, target.height, generativePreservationMode(prompt), { prompt });
-    // Restoration keeps strongly de-textured areas as the edit; damped-but-correlated texture is softening and regains source detail, except inside the target mask on removal/fill/recolour intents.
-    guarded = guardGenerativeDetail(target.source, restored.pixels, target.width, target.height, { prompt, mask: target.mask });
-    input.checkpoint?.();
-    output = guarded.pixels;
-    if (focus) {
-      output = pasteGeminiFocusWindow(guarded.pixels, source, mask!, focus);
-    }
-    if (target.mask !== null) {
-      const compositedTarget = focus ? cropGeminiFocusWindow(output, focus) : output;
-      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, compositedTarget);
-      if (focus) compositedTarget.fill(0);
-      if (spill.rejected) {
-        throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
-      }
-    }
-    if (focus) {
-      guarded.pixels.fill(0); restored.pixels.fill(0); target.source.fill(0); target.mask!.fill(0);
-    }
-  } finally { frame.fill(0); preRegisteredPixels?.fill(0); drift?.pixels.fill(0); alignedPixels?.fill(0); }
-  if (mask !== null) {
-    verifyCandidatePixelLock(source, output, inwardFeatherWeights(mask, width, height, GEMINI_PASTE_FEATHER_PIXELS));
-  }
-  // The gate never uses the paste mask as its allowed region: the paste already restored everything outside it, so change
-  // outside it is zero by construction. Allowed = the cited (or prompt) boxes padded, joined with the task regions' edge
-  // band when they are present; with neither there is nothing to compare against and the gate is skipped.
-  let gate: CollateralGateReport | null = null;
-  const gateMeasurement: Record<string, number> = {};
-  if (gateMode === 'report') {
-    const boxes = selectiveTargetBoxes(targetRects ?? null, width, height);
-    let gateRegions: CollateralRegions | null = null;
-    if (regions) {
-      gateRegions = buildCollateralRegions({ width, height, people: regions.people, products: regions.products, props: regions.props, targets: regions.targets, backgroundTargets: regions.backgroundTargets, recolor: regions.recolor, extraAllowed: boxes.length ? allowedFromBoxes(boxes, width, height) : null, targetBoxes: boxes });
-      if (!boxes.length) gateMeasurement.collateralAllowedRegionsOnly = 1;
-    } else if (boxes.length) gateRegions = { width, height, allowed: allowedFromBoxes(boxes, width, height), protected: [], faces: [], subjects: null, band: 0 };
-    else gateMeasurement.collateralGateSkipped = 1;
-    if (gateRegions) {
-      gate = evaluateCollateralGate(source, output, gateRegions);
-      gateMeasurement.collateralFlagged = gate.flagged ? 1 : 0;
-      // Every metric the report exposes, strong tier first so the 32-key cap trims evidence-tier metrics before them.
-      const order = ['d_meanshift_max', 'a_task_comparea', 'c_halo_dL_max', ...Object.keys(gate.metrics)];
-      for (const metric of new Set(order)) if (metric in gate.metrics) gateMeasurement[`collateral_${metric}`] = Math.round(gate.metrics[metric as keyof typeof gate.metrics] * 1e6) / 1e6;
-    }
-  }
-  const facts = [guarded.fact, gate ? collateralGateFact(gate) : ''].filter(Boolean).join(' ');
-  return { pixels: output, measurements: { ...drift.measurements, ...registrationMeasurement, ...restored.measurements, ...guarded.measurements, ...regionMeasurement, ...gateMeasurement }, facts, gate };
-}
-
 export function createGeminiImageService(options: GeminiImageServiceOptions): GeminiImageService {
   return createGeminiImageServiceInternal(options);
 }
@@ -1173,7 +960,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
               ? carrierRegistration.pixels
               : (mapping ? mapGeminiFullFrame(decoded, mapping) : carrierWindow(decoded, width, height, canvas, x, y));
             const targetRects = gateMode === 'report' ? requestTargetRects(request) : null;
-            const composed = composeGeminiCarrierResult({
+            const composed = composePaidCarrierResult({
               frame, source, mask, width, height, target, focus, fullFrame: mapping !== null, gateMode, targetRects, taskRegions, prompt: request.prompt, driftMode: options.driftMode,
               registrationReference,
               carrierRegistration: carrierRegistration ? { reRegistered: carrierRegistration.reRegistered, shiftX: carrierRegistration.shiftX, shiftY: carrierRegistration.shiftY, scale: carrierRegistration.scale, lossAfter: carrierRegistration.lossAfter, anchorCount: carrierRegistration.anchorCount } : null,
@@ -1190,7 +977,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
             // Carrier coverage describes the input transport, never proof that the model preserves registration.
             // The result protocol admits 32 measurements (best-of then keeps its own only while they fit); the provenance and the
             // gate's verdict and strong tier are reserved, and the gate's other metrics come last, so its evidence-tier ones drop first.
-            const measurements = capGeminiMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
+            const measurements = capPaidCarrierMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
               carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
               providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
               ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
@@ -1204,6 +991,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           } finally {
             decoded.fill(0);
             registrationReference?.fill(0);
+            if (focus) { target.source.fill(0); target.mask?.fill(0); }
           }
         });
       } catch (error) {

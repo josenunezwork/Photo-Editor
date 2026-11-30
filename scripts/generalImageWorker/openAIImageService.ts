@@ -9,9 +9,9 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels, generalImageByteLen
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/protocol';
 import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { runWorkerRaster } from './computePool';
-import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, pasteGeminiFocusWindow, pasteGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, type GeminiFocusWindow } from './geminiFrameMapping';
-import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
-import { guardGenerativeDetail } from './localDetailGuard';
+import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
+import { capPaidCarrierMeasurements, composePaidCarrierResult } from './composePaidCarrierResult';
+import { requestTargetRects } from './targetBoxes';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImagePricingBasis, openAIImageTextTokenEstimate, openAIImageUsage, OPENAI_IMAGE_MODELS } from './imagePrices';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
 import type { GeneralImageImageService } from './mixedBackend';
@@ -319,6 +319,36 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes };
       }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
+    const width = request.source.width;
+    const height = request.source.height;
+    const target = focus && windowSource && windowMask
+      ? { source: windowSource, mask: windowMask, width: focus.width, height: focus.height }
+      : { source: sourcePixels, mask: localMask, width, height };
+    const compose = (candidate: Uint8Array) => {
+      if (!focus) assertSourceFrame(candidate, sourcePixels, width, height, geometry);
+      const mapping = focus?.mapping ?? null;
+      const registrationReference = mapping
+        ? mapGeminiFullFrame(prepareGeminiFullFrame(target.source, mapping), mapping)
+        : null;
+      try {
+        const registration = target.mask !== null ? registerGeminiCarrierFrame({
+          candidate, candidateWidth: carrierWidth, candidateHeight: carrierHeight,
+          reference: registrationReference ?? target.source, mask: target.mask,
+          targetWidth: target.width, targetHeight: target.height, mapping,
+          padX: geometry.x, padY: geometry.y,
+        }) : null;
+        const frame = registration?.pixels ?? cropAndRestore(candidate, sourcePixels, null, width, height, geometry);
+        return composePaidCarrierResult({
+          frame, source: sourcePixels, mask: localMask, width, height, target, focus,
+          fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt,
+          registrationReference, carrierRegistration: registration,
+          checkpoint: () => signal.throwIfAborted(),
+        });
+      } finally {
+        registrationReference?.fill(0);
+        candidate.fill(0);
+      }
+    };
     const carrierBox = { width: carrierWidth, height: carrierHeight };
     const prompt = String(form.get('prompt'));
     const imageSizes = [carrierBox, ...(uploadMask === null ? [] : [carrierBox]), ...referenceSizes];
@@ -435,16 +465,8 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
             try {
               const partialPixels = await runWorkerRaster(signal, async () => {
                 const partialDecoded = await decodePngPixels(partialBytes);
-                const partialRgba = focus && windowSource && windowMask
-                  ? (() => {
-                      const mapped = mapGeminiFullFrame(partialDecoded.data, focus.mapping);
-                      const pasted = pasteGeminiFullFrame(mapped, windowSource, windowMask, focus.width, focus.height, 0);
-                      mapped.fill(0);
-                      const restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
-                      return pasteGeminiFocusWindow(restored.pixels, sourcePixels, localMask!, focus);
-                    })()
-                  : restoreGenerativeDetail(sourcePixels, cropAndRestore(partialDecoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt), { prompt: request.prompt }).pixels;
-                return encodeGeneralImagePixels(request.source.width, request.source.height, partialRgba);
+                const composed = compose(partialDecoded.data);
+                return encodeGeneralImagePixels(width, height, composed.pixels);
               });
               if (partialPixels && !signal.aborted) {
                 lastPartialIndex = event.partial_image_index;
@@ -494,36 +516,26 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         throw failure;
       }
       const evidences = buildEvidences();
-      return await Promise.all(rawImages.map((imageBytes, ordinal) => runWorkerRaster(upstreamAbort.signal, async (): Promise<GeneralImageServiceResult> => {
+      const processed = await Promise.allSettled(rawImages.map((imageBytes, ordinal) => runWorkerRaster(upstreamAbort.signal, async (): Promise<GeneralImageServiceResult> => {
         if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
         const decoded = await decodePngPixels(imageBytes);
-        // Every carrier re-renders through the model; structurally unedited areas regain source detail.
-        let restored: ReturnType<typeof restoreGenerativeDetail>;
-        let guarded: ReturnType<typeof guardGenerativeDetail>;
-        let finalPixels: Uint8Array;
-        if (focus && windowSource && windowMask) {
-          const mapped = mapGeminiFullFrame(decoded.data, focus.mapping);
-          const pasted = pasteGeminiFullFrame(mapped, windowSource, windowMask, focus.width, focus.height, 0);
-          mapped.fill(0);
-          restored = restoreGenerativeDetail(windowSource, pasted, windowMask, focus.width, focus.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
-          guarded = guardGenerativeDetail(windowSource, restored.pixels, focus.width, focus.height, { prompt: request.prompt, mask: windowMask });
-          finalPixels = pasteGeminiFocusWindow(guarded.pixels, sourcePixels, localMask!, focus);
-        } else {
-          restored = restoreGenerativeDetail(sourcePixels, cropAndRestore(decoded.data, sourcePixels, localMask, request.source.width, request.source.height, geometry), localMask, request.source.width, request.source.height, generativePreservationMode(request.prompt), { prompt: request.prompt });
-          guarded = guardGenerativeDetail(sourcePixels, restored.pixels, request.source.width, request.source.height, { prompt: request.prompt, mask: localMask });
-          finalPixels = guarded.pixels;
-        }
-        const pixels = encodeGeneralImagePixels(request.source.width, request.source.height, finalPixels);
+        const composed = compose(decoded.data);
+        const pixels = encodeGeneralImagePixels(width, height, composed.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-        const baseMeasurements = { ...(focus ? geminiFocusWindowMeasurements(focus) : {}), ...restored.measurements, ...guarded.measurements };
+        const baseMeasurements = capPaidCarrierMeasurements({ ...(focus ? geminiFocusWindowMeasurements(focus) : {}), ...composed.measurements }, usage && actual !== null ? 30 : 32);
         const result: GeneralImageServiceResult = {
           pixels,
-          summary: guarded.fact ? `External image-edit candidate received. ${guarded.fact}` : 'External image-edit candidate received.', measurements: baseMeasurements, ...receipts[ordinal]!,
+          summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',
+          measurements: baseMeasurements, ...receipts[ordinal]!,
           // Native n results share request-level usage; cost is allocated evenly with the remainder in the first arms.
           ...(usage && actual !== null ? { usage, measurements: { ...baseMeasurements, usageRequestImages: count, usageRequestCostMicros: actual } } : {}),
         };
         return attachAdapterSettlementEvidence(result, evidences[ordinal]!);
       })));
+      return processed.map(result => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
+      });
     } catch (error) {
       const failure = error instanceof ImageServiceFailure ? error : new ImageServiceFailure('invalid', 'sent');
       const evidences = buildEvidences();
@@ -533,6 +545,8 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       throw wrapped;
     } finally {
       clearTimeout(upstreamTimer);
+      windowSource?.fill(0);
+      windowMask?.fill(0);
     }
   }
   return {

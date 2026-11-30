@@ -144,7 +144,7 @@ describe('standalone OpenAI Images v1 service', () => {
     expect(imageServiceSupportsApprovedReferences(await service.status(signal))).toBe(true);
     const result = await service.imageEdit({ ...request, approvedReferences: references, approvedReferenceDigests: digests }, signal);
     expect(result.pixels).toMatchObject({ width: 2, height: 1 });
-    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([150, 60, 25, 255, 48, 49, 50, 255]));
+    expect(decodeGeneralImagePixels(result.pixels)).toEqual(Uint8Array.from([79, 35, 39, 255, 48, 49, 50, 255]));
     expect(parseGeneralImageServiceResult(result)?.pricingBasis).toBe(pricingBasis);
     expect(fetcher).toHaveBeenCalledOnce();
   });

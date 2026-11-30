@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import * as jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { compositeWithInwardMaskLock } from '@/lib/automation/generalImage/pixelLock';
 import { parseGeneralImageServiceResult } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { createExperimentalGeminiFullFrameImageService, createGeminiFullFrameImageService, createGeminiImageService, createGeminiOriginalReferenceImageService, focusWindowHasEnoughExteriorAnchors, GEMINI_IMAGE_FULL_FRAME_FOCUS_AUTO_EXECUTION_REVISION, GEMINI_IMAGE_MIN_RESERVATION_MICROS as cap, selectGeminiFullFramePlan } from './geminiImageService';
-import { createGeminiFrameMapping, cropGeminiFocusWindow, geminiPasteWeights, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
+import { createGeminiFrameMapping, cropGeminiFocusWindow, planGeminiFocusWindow, prepareGeminiFullFrame, prepareGeminiFullFrameMask } from './geminiFrameMapping';
 
 const model = 'gemini-nano-banana-2.1';
 const signal = () => new AbortController().signal;
@@ -86,7 +87,11 @@ describe('Gemini focus window edits', () => {
   it('recolors a thin strip, keeps every byte outside the window and the mask, and preserves alpha', async () => {
     const window = planGeminiFocusWindow(stripMask, width, height, carrier, carrier)!;
     const { result, pixels } = await run('auto', stripMask, reply(true, stripMask), true);
-    const weights = geminiPasteWeights(stripMask, width, height);
+    const ideal = new Uint8Array(rgba);
+    for (let offset = 0; offset < ideal.length; offset += 4) {
+      if (stripMask[offset + 3]) ideal.set([230, 20, 20], offset);
+    }
+    const expected = compositeWithInwardMaskLock(rgba, ideal, stripMask, width, height).pixels;
     let red = 0, strip = 0;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4, insideWindow = x >= window.x && x < window.x + window.width && y >= window.y && y < window.y + window.height;
@@ -94,15 +99,13 @@ describe('Gemini focus window edits', () => {
       if (!insideWindow || !inStrip(x, y) || rgba[offset + 3] === 0) expect(Buffer.from(pixels.subarray(offset, offset + 4)).equals(Buffer.from(rgba.subarray(offset, offset + 4)))).toBe(true);
       else {
         strip++;
-        const weight = weights[y * width + x]!, expected = [230, 20, 20].map((value, channel) => rgba[offset + channel]! + weight * (value - rgba[offset + channel]!));
-        if (expected.every((value, channel) => Math.abs(pixels[offset + channel]! - value) <= 12)) red++;
+        if ([0, 1, 2].every(channel => Math.abs(pixels[offset + channel]! - expected[offset + channel]!) <= 12)) red++;
       }
     }
-    // Every visible strip pixel moves to red by its feather weight (a 3-pixel strip is all ramp, at most 2/3): registration
-    // through crop, carrier and back is exact enough for a 3-pixel strip.
+    // The strip is narrower than two opposing feather ramps, so every visible pixel uses the inward blend.
     expect(red).toBe(strip);
     expect(result.measurements).toMatchObject({ frameMappingVersion: 2, carrierSourceX: window.x, carrierSourceY: window.y, carrierSourceAreaFraction: window.width * window.height / (width * height), sourceToCarrierScaleX: carrier / window.width, carrierWidth: carrier, sourceWidth: width });
-    expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(28);
+    expect(Object.keys(result.measurements).length).toBeLessThanOrEqual(32);
     expect(parseGeneralImageServiceResult(JSON.parse(JSON.stringify(result)))).toEqual(result);
   });
   it.each([['a large mask', largeMask], ['no mask', null]] as const)('keeps the full-frame body and result byte-identical for %s', async (_label, mask) => {
