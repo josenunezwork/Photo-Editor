@@ -10,6 +10,17 @@ Offline donor replay exactly reproduces the archived grille and wood-door result
 
 The first outline rule left the same three opaque orange pixels at (1249, 649), (1249, 650), and (1249, 651) in five blue-door repeats. Each pixel touches a prior mark write. They are the first three samples of a five-pixel strip that ends within the allowance. Their only tangent anchor is more than two pixels away, and the strip lacks both a second bracket and the isolated-tip geometry. The pixels fall within the permitted scope and the pigment ends inside the allowed contour. The repaired mask adds ten pixels against the 32-pixel cap from 262 perimeter edges. The retained replay with the taper rule clears all ten with zero clean writes and reproduces Main A repeat 2 byte for byte.
 
+The taper-rule evaluation used Main A's worker image and matched source pixels, prompts and approvals for six repeats per development case. All 24 trials delivered and were judged with image services off and zero paid calls.
+
+| Case | Checks with taper | Main A checks | Collar used with taper | Clean RGB changes with taper |
+| --- | ---: | ---: | ---: | --- |
+| Grey grille | 18/18 | 18/18 | 6/6 | Zero in every repeat |
+| Blue door | 18/18 | 18/18 | 4/6 | Zero in collar repeats. The first-draft donor changed 671 pixels in repeat 2 and 609 in repeat 4. |
+| Wood door | 11/18 | 10/18 | 5/6 | Zero in collar repeats. A model repair changed 1,131 clean pixels in repeat 5. |
+| Badge | 18/18 | 18/18 | 0/6 | 664 by the near-white proxy and zero outside the approved area in every repeat, matching Main A |
+
+The three labels' measured edge residues cleared in every repeat. The wood-door seam failed the repair-quality check in all six repeats. Repeat 5 started with the same donor draft and matte as the other five. The model added an edge layer before the collar rung. The resulting draft retained a notch in the keypad bezel and failed product preservation. A later collar attempt was superseded. Fresh held-out agreement remains unverified.
+
 The five original counterexamples write zero pixels in the protected lettering, shaded or antialiased trim, and pinstripe, in preview and at native Keep on both the 2× and 201 × 203 grids. The original pinstripe matte includes a clean gap. The first donor changes that gap by one colour level in 19 preview pixels, 74 native pixels at 2×, and 76 pixels at 201 × 203. The collar does not run on that input.
 
 The 52-case structured-removal replay matches the main routed PNGs byte for byte, with zero exterior RGB or alpha changes. On a 16 MP source photograph with a planted taper, native Keep clears the entire mark with zero exterior RGB or alpha changes.
