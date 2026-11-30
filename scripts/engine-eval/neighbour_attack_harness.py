@@ -6,6 +6,7 @@ protected geometry, and native selection. No worker service or model is opened.
 """
 
 import argparse
+from base64 import b64decode
 from collections import Counter
 import json
 from pathlib import Path
@@ -63,7 +64,8 @@ def matrix_frame(recipe, width, height):
     scope = recipe["scope"]
     if scope == "permission":
         permission = x < 81 if width != 100 else wx <= 40
-        source[wx == 40, 3] = 128
+        if recipe.get("semitransparentSource"):
+            source[wx == 40, 3] = 128
     else:
         permission = np.ones_like(target) if scope == "plain" else wx < 40
     input_mask = mask_at(recipe["hull"], wx, wy) & permission
@@ -224,6 +226,7 @@ def main():
     parser.add_argument("--revision")
     parser.add_argument("--only-reviews", action="store_true")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--replay-stdin", action="store_true")
     args = parser.parse_args()
     bank = [] if args.only_reviews else json.load(sys.stdin)
     unmix = load_worker("unmixOverlayText", args.revision)
@@ -236,6 +239,18 @@ def main():
         return dict(pixels=source if result is None else result[0], route="refused-overlay" if result is None else "boundary-fallback")
 
     rows = []
+    if args.replay_stdin:
+        for item in bank:
+            width, height = item["width"], item["height"]
+            source = np.frombuffer(b64decode(item["data"]), dtype=np.uint8).reshape(height, width, 4)
+            alpha = np.frombuffer(b64decode(item["alpha"]), dtype=np.uint8).reshape(height, width)
+            mask = alpha > 0
+            frame = (source, mask, np.zeros_like(mask), mask, mask)
+            for name, rung in (("measured", measured), ("donor", donor)):
+                row = audit_rung(item["id"], "replay", frame, rung)
+                rows.append({**row, "method": name, "pixels": {}})
+        print(json.dumps(rows))
+        return False
     for recipe in bank:
         for grid, width, height in GRIDS:
             frame = matrix_frame(recipe, width, height)

@@ -9,7 +9,7 @@ import { parseArgs, promisify } from 'node:util';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { Layer, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, MatteGrid, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -38,7 +38,7 @@ interface Attempt {
   readonly passedHardChecks?: boolean;
   readonly adjacentResidualPixels?: number;
 }
-interface RehearsalCase {
+export interface RehearsalCase {
   readonly id: string;
   readonly group: string;
   readonly seedBox: readonly [number, number, number, number];
@@ -243,7 +243,7 @@ type SegmentTools = SceneModelTools & {
   }, signal: AbortSignal): Promise<readonly SceneRawSegmentMask[] | null>;
 };
 
-async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
+export async function groundCase(item: RehearsalCase, path: string, mode: MaskMode) {
   const native = await readImageRgba(join(path, 'marked.png'));
   const working = rehearsalWorkingRaster(native, item.group === 'native');
   const pixels = encodeGeneralImagePixels(working.width, working.height, working.data);

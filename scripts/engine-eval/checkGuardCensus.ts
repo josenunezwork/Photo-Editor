@@ -1,0 +1,147 @@
+/** Offline pre-live census. Run npm run engine:guards -- census --replay-dir <52 prepared cases> [--out report.json]. */
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { installGuardTrace } from './guardCensusProbe';
+
+type Bank = 'replay' | 'retained' | 'oracle' | 'adversarial';
+export interface GuardCase {
+  readonly id: string;
+  readonly bank: Bank;
+  readonly allowed: boolean | null;
+  readonly expected: boolean | null;
+  readonly error?: string;
+  readonly targetHit?: boolean;
+  readonly detail?: unknown;
+}
+
+const { values } = parseArgs({ options: {
+  'replay-dir': { type: 'string' }, out: { type: 'string' }, baseline: { type: 'string' },
+  'sam-fixtures': { type: 'string' }, 'controls-only': { type: 'boolean' },
+  'reconstruct': { type: 'string' }, 'retained-t4-dir': { type: 'string' },
+} });
+if (!values['replay-dir'] && !values['controls-only']) throw new Error('Supply --replay-dir for the full census.');
+if (values.reconstruct && values.reconstruct !== 'r03-miss' && values.reconstruct !== 'zero-hit') {
+  throw new Error('Valid historical reconstructions are r03-miss and zero-hit.');
+}
+const trace = installGuardTrace();
+const [{ groundCase }, { groundingFixture, groundingRecipes, runGrounding },
+  { retainedPositiveIds, replayRetainedPositive, replayNoOp, replayOverlayCompletion }, { replayDeliveryGate }, { auditNeighbourPixels }, { replayWorkerInput, censusWorkerRows }] = await Promise.all([
+  import('./rehearseStructuredRemoval'), import('./neighbourAttackGrounding'), import('./retainedGuardReplays'),
+  import('./guardCensusDelivery'), import('./neighbourAttackHarness'), import('./guardCensusWorker'),
+]);
+const cases: GuardCase[] = [];
+const workerInputs: NonNullable<ReturnType<typeof replayWorkerInput>>[] = [];
+let replayWorkerRows: ReturnType<typeof censusWorkerRows> = [];
+type RehearsalCase = import('./rehearseStructuredRemoval').RehearsalCase;
+const samDirectory = values['sam-fixtures'] ?? fileURLToPath(new URL('./rehearsal-sam-fixtures', import.meta.url));
+const baseline: Readonly<Record<string, boolean>> | null =
+  values.baseline ? JSON.parse(await readFile(values.baseline, 'utf8')) : null;
+
+async function observe(id: string, bank: Bank, expected: boolean | null,
+  run: () => Promise<{ readonly allowed: boolean; readonly targetHit?: boolean }>) {
+  try {
+    const detail = await trace.observe(id, run);
+    cases.push({ id, bank, allowed: detail.allowed, expected, detail, targetHit: detail.targetHit });
+  } catch (error) {
+    cases.push({ id, bank, allowed: null, expected, error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+try {
+  if (values['replay-dir']) {
+    const directory = values['replay-dir'];
+    const bank = JSON.parse(await readFile(join(directory, 'cases.json'), 'utf8')) as RehearsalCase[];
+    if (bank.length !== 52 || new Set(bank.map(item => item.id)).size !== 52) {
+      throw new Error(`Expected 52 unique replay cases, got ${bank.length}.`);
+    }
+    for (const item of bank) {
+      const id = `replay/${item.id}`;
+      if (baseline && typeof baseline[id] !== 'boolean') throw new Error(`Baseline has no replay admission for ${id}.`);
+      // All 52 pinned SAM inputs admitted on the main reference revision.
+      await observe(id, 'replay', baseline?.[id] === false ? null : true, async () => {
+        const { grounded, working, scene } = await groundCase(item, join(directory, item.id), { kind: 'fixture', directory: samDirectory });
+        if (grounded.status === 'resolved') {
+          const input = replayWorkerInput(id, working, scene.toPartAtlas());
+          if (input) workerInputs.push(input);
+        }
+        return { allowed: grounded.status === 'resolved', status: grounded.status,
+          provenance: grounded.status === 'resolved' ? grounded.parts.map(part => part.provenance) : [], admission: 'grounding' };
+      });
+    }
+  }
+
+  for (const id of retainedPositiveIds) {
+    await observe(`retained/${id}`, 'retained', true, async () => {
+      const reconstructed = id === 'blue-door-stock-label' && values.reconstruct === 'r03-miss' ? 'r03-miss' : undefined;
+      const result = await replayRetainedPositive(id, reconstructed);
+      return { ...result, targetHit: result.collar };
+    });
+  }
+
+  if (values['retained-t4-dir']) {
+    for (const repeat of [3, 4]) {
+      const directory = join(values['retained-t4-dir'], `T4-mailbox-text-04__r${repeat}`);
+      await observe(`retained/T4-r${repeat}`, 'retained', true, () => replayOverlayCompletion(directory));
+    }
+  }
+
+  // Each control names its own expected decision. Historical contacts with known pixel writes are handled by the pixel audit.
+  const controls = groundingRecipes.filter(recipe => recipe.require);
+  for (const recipe of controls) {
+    const expected = recipe.require === 'resolved';
+    await observe(recipe.id, expected ? 'oracle' : 'adversarial', expected, async () => {
+      const result = await runGrounding(recipe, 'preview');
+      const { counts } = auditNeighbourPixels(groundingFixture(recipe).frame('preview'), result.after);
+      const allowed = expected ? result.route === 'resolved' && counts.edited > 0 : result.route === 'resolved';
+      return { allowed, route: result.route, counts };
+    });
+  }
+
+  await observe('delivery/clean-oracle', 'oracle', true, () => replayDeliveryGate('clean'));
+  await observe('delivery/person-recolour', 'adversarial', false, () => replayDeliveryGate('recolour'));
+  await observe('delivery/unprepared', 'adversarial', false, () => replayDeliveryGate('unprepared'));
+  await observe('repair/identical-native-pixels', 'adversarial', false, replayNoOp);
+
+  if (!values['controls-only']) {
+    replayWorkerRows = censusWorkerRows(workerInputs);
+    if (replayWorkerRows.length !== workerInputs.length * 2) throw new Error('Incomplete Python replay census.');
+    for (const row of replayWorkerRows) trace.addWorkerCounts(row.id, row.predicates);
+    const workerRows = censusWorkerRows();
+    for (const row of workerRows) {
+      if (!/\d+px-/.test(row.id)) continue;
+      const id = `worker/${row.id}`;
+      const allowed = row.counts.exterior !== 0;
+      cases.push({ id, bank: 'adversarial', allowed, expected: false, detail: { route: row.route, counts: row.counts } });
+      trace.addWorkerCounts(id, row.predicates);
+    }
+  }
+
+  if (!trace.descriptors.size) throw new Error('No probes loaded. Use the guardCensus.vite.ts configuration.');
+  const predicates = [...trace.descriptors.values()].map(descriptor => {
+    const counts = Object.fromEntries((['replay', 'retained', 'oracle', 'adversarial'] as const).map(bank => {
+      const observations = cases.filter(item => item.bank === bank).map(item => trace.cases.get(item.id)?.get(descriptor.id));
+      return [bank, { cases: observations.length, reached: observations.filter(Boolean).length,
+        evaluated: observations.reduce((total, observation) => total + (observation?.evaluated ?? 0), 0),
+        fired: observations.reduce((total, observation) => total + (observation?.fired ?? 0), 0),
+        casesFired: observations.filter(observation => observation?.fired).length }];
+    }));
+    const ordinary = counts.replay.casesFired + counts.retained.casesFired + counts.oracle.casesFired;
+    const fired = ordinary + counts.adversarial.casesFired;
+    return { ...descriptor, counts, ordinary: ordinary > 0, neverFired: fired === 0,
+      unexercised: Object.values(counts).every(count => count.reached === 0) };
+  });
+  const unexpected = cases.filter(item => item.error || (item.expected !== null && item.allowed !== item.expected));
+  const targetPositiveHits = cases.filter(item => item.targetHit).length;
+  const failures = { unexpected: unexpected.length, targetPositiveHits,
+    missingTargetHits: cases.filter(item => item.targetHit === false || (item.bank === 'retained' && item.id.includes('price-tag') && item.targetHit !== true)).map(item => item.id) };
+  const report = { reference: values.baseline ?? 'e68f9b9f3', failures, predicates, cases, replayWorkerRows, observations: Object.fromEntries([...trace.cases].map(([id, counts]) => [id, Object.fromEntries(counts)])) };
+  if (values.out) await writeFile(values.out, JSON.stringify(report) + '\n');
+  else process.stdout.write(JSON.stringify(report) + '\n');
+  for (const item of unexpected) process.stderr.write(JSON.stringify(item) + '\n');
+  process.stderr.write(`Guard census: ${cases.length} cases, ${predicates.length} predicates, ${predicates.filter(item => item.ordinary).length} fire on ordinary inputs, ${predicates.filter(item => item.neverFired).length} never fire (${predicates.filter(item => item.unexercised).length} unexercised), ${targetPositiveHits} retained target hits.\n`);
+  if (unexpected.length || failures.missingTargetHits.length || targetPositiveHits === 0) process.exitCode = 1;
+} finally {
+  trace.close();
+}

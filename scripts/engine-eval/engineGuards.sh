@@ -1,0 +1,30 @@
+#!/bin/sh
+# Run one offline pre-live guard inside the shared test slot.
+set -eu
+slot=${ENGINE_GUARD_SLOT:-"$HOME/.gimpshop-tools/scheduler/slot"}
+guard=${1:-}
+case "$guard" in
+  neighbours)
+    shift
+    exec "$slot" run --class test -- npx --no-install vite-node --script scripts/engine-eval/checkNeighbourAttacks.ts "$@"
+    ;;
+  worker)
+    shift
+    exec "$slot" run --class test -- npx --no-install vite-node --script scripts/engine-eval/checkWorkerNeighbourAttacks.ts "$@"
+    ;;
+  census)
+    shift
+    previous=
+    for argument in "$@"; do
+      if [ "$previous" = '--reconstruct' ] && [ "$argument" = 'zero-hit' ]; then
+        export ENGINE_GUARD_RECONSTRUCT_ZERO_HIT=1
+      fi
+      previous=$argument
+    done
+    exec "$slot" run --class test -- npx --no-install vite-node --config scripts/engine-eval/guardCensus.vite.ts scripts/engine-eval/checkGuardCensus.ts -- "$@"
+    ;;
+  *)
+    printf '%s\n' 'Usage: npm run engine:guards -- {neighbours|worker|census} [options]' >&2
+    exit 2
+    ;;
+esac
