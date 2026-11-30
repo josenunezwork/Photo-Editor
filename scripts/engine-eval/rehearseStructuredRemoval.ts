@@ -261,7 +261,7 @@ type SegmentTools = SceneModelTools & {
   }, signal: AbortSignal): Promise<readonly SceneRawSegmentMask[] | null>;
 };
 
-async function groundCase(item: RehearsalCase, path: string, mode: MaskMode, sourcePath = join(path, 'marked.png')) {
+export async function groundCase(item: RehearsalCase, path: string, mode: MaskMode, sourcePath = join(path, 'marked.png')) {
   const native = await readImageRgba(sourcePath);
   const working = rehearsalWorkingRaster(native, item.group === 'native');
   const pixels = encodeGeneralImagePixels(working.width, working.height, working.data);
