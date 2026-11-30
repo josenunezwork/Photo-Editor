@@ -1,4 +1,5 @@
 /** Replay the engine competition against registered, widened and exact native support. */
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -65,8 +66,9 @@ async function replayRow(row: typeof manifest[number]) {
       ...sandbox.worker,
       async runLayerSource(request, signal) {
         const label = `${item.id} ${arm} ${request.kind}`;
+        const digest = createHash('sha256').update(JSON.stringify(request)).digest('hex').slice(0, 16);
         const started = performance.now();
-        console.log(`${label} started`);
+        console.log(`${label} started (${digest})`);
         try {
           const result = await sandbox.worker.runLayerSource!(request, signal);
           console.log(`${label} ${result.kind} (${((performance.now() - started) / 1000).toFixed(2)} s)`);

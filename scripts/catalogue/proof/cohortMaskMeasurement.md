@@ -26,7 +26,12 @@ all 24 independently planted artworks. Each artwork uses disjoint sets of 32
 donor and 32 removal-estimate scenes and 12 distinct clean source hashes.
 
 On the instrumented retry, the ordinary arm returned two donor candidates in
-6.76 s and 6.53 s, then entered LaMa. The proof can extend the diagnostic
-deadline and log the worker call that is in progress. The catalogue entry
-point keeps its original deadline. The local toolkit worker
-`fddb1fa12abc` is a separate measured configuration without LaMa.
+6.76 s and 6.53 s and two LaMa candidates in 189.09 s and 191.22 s. Its
+worker calls took 393.60 s in total. The ordinary draft is retained locally
+under `.tmp/p32measure/plants-diagnostic/` with PNG SHA-256
+`f59562891207093c9e5ffa3f9318db54b3d4ef24b9ab18513ece6c825ad5bbdb`.
+The diagnostic stopped during the registration-only arm and supplies no
+paired quality result. The proof can extend the diagnostic deadline and log
+worker calls with a digest of the request. The catalogue entry point keeps
+its original deadline. The local toolkit worker `fddb1fa12abc` is a separate
+measurement configuration without LaMa.
