@@ -9,7 +9,11 @@
   "http": {
     "fixture": "Real loopback HTTP with an interruptible subprocess and a delayed task-wide cancel hook.",
     "main": { "taskWideCancelsOnSocketDrop": 1, "stopStatus": 200, "stopMs": 802 },
-    "candidate": { "taskWideCancelsOnSocketDrop": 0, "stopStatus": 202, "stopMs": 4 }
+    "candidate": { "taskWideCancelsOnSocketDrop": 0, "stopStatus": 202, "stopMs": 4 },
+    "mainStopWith5400MsTeardown": { "browserBudgetMs": 5000, "result": "TimeoutError", "elapsedMs": 5001 },
+    "simulated91SecondsDuringFill": { "mainStatus": 409, "candidateStatus": 200, "executionsPerArm": 1 },
+    "memoryRemedy": { "status": 200, "source": "inpaint:lama", "experimentExecutions": 1 },
+    "unpairedReceiptReadNormalBrokenRestored": [403, 200, 403]
   },
   "browser": {
     "fixture": "Chromium with the production Image Engine panel, an offline planner fixture and delayed child teardown.",
@@ -37,5 +41,10 @@
     "attachExitCode": 137,
     "containerExitCode": 137,
     "oomKilled": true
+  },
+  "dockerCancellation": {
+    "abortedWhilePythonRunning": true,
+    "elapsedMs": 858,
+    "containersRemaining": 0
   }
 }
