@@ -136,13 +136,13 @@ function intervalText(metric: ReturnType<typeof abIntervals>) {
   return `${estimate.difference.toFixed(4)} (${interval}, ${estimate.photos} photos)`;
 }
 
-export function liveComparisonLine(estimate: NonNullable<ReturnType<typeof abIntervals>['estimate']>) {
+export function liveComparisonLine(estimate: NonNullable<ReturnType<typeof abIntervals>['estimate']>, label = 'Rubric') {
   if (!estimate.interval || estimate.detectableDifference === null) return null;
   const [low, high] = estimate.interval;
   const mde = estimate.detectableDifference;
   const power = Math.abs(estimate.difference) < mde ? 'below MDE'
     : low <= 0 && high >= 0 ? 'inconclusive' : 'resolved';
-  return `Rubric ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}]; MDE ${mde.toFixed(4)}; ${power})`;
+  return `${label} ${estimate.difference.toFixed(4)} (90% CI [${low.toFixed(4)}, ${high.toFixed(4)}], MDE ${mde.toFixed(4)}, ${power})`;
 }
 
 async function writeReport(out: string, report: {
@@ -151,15 +151,19 @@ async function writeReport(out: string, report: {
 }) {
   const comparisons = [...new Set(report.rows.map(row => row.id.split('-')[0]!))].map(pair => {
     const rows = report.rows.filter(row => row.id.startsWith(`${pair}-`));
+    const delivered = rows.filter(row => row.left.resultDigest !== null && row.right.resultDigest !== null);
     return {
       pair, rubric: abIntervals(rows, row => row.rubricDelta),
+      deliveredRubric: abIntervals(delivered, row => row.rubricDelta),
       pairwise: abIntervals(rows, row => row.pairwise === null ? null : row.pairwise === 'tie' ? 0 : row.pairwise === 'right' ? 1 : -1),
     };
   });
+  const liveMetric = (metric: ReturnType<typeof abIntervals>, label: string) =>
+    (metric.estimate && liveComparisonLine(metric.estimate, label)) ?? `${label} interval and MDE unavailable`;
   const liveLines = report.offline ? [] : comparisons.map(comparison => {
-    const estimate = comparison.rubric.estimate;
-    const line = estimate && liveComparisonLine(estimate);
-    return `- ${comparison.pair}: ${line ?? 'Rubric difference unavailable with an interval and MDE.'}`;
+    const effects = [liveMetric(comparison.rubric, 'Rubric'), liveMetric(comparison.deliveredRubric, 'Both delivered'),
+      liveMetric(comparison.pairwise, 'Pairwise')];
+    return `- ${comparison.pair} · ${effects.join(' | ')}`;
   });
   const lines = [
     `# ${report.verdict}`, '', '## Pre-mortem', '', ...premortem.map(point => `- ${point}`), '',
@@ -174,7 +178,7 @@ async function writeReport(out: string, report: {
     'Differences are right minus left. The 90% bootstrap interval resamples source photos, keeping their repeats together. An undelivered draft earns zero rubric credit. Byte-identical outputs fix the paired delta at zero without assigning absolute credit. Unresolved pairs stay out of the interval.',
     '', '| Arms | Rubric difference and 90% interval | Rubric coverage | Pairwise difference and 90% interval | Pairwise coverage |',
     '|---|---|---:|---|---:|',
-    ...comparisons.map(row => `| ${row.pair} | ${intervalText(row.rubric)} | ${row.rubric.observed}/${row.rubric.total} | ${intervalText(row.pairwise)} | ${row.pairwise.observed}/${row.pairwise.total} |`),
+    ...comparisons.map(row => `| ${row.pair} | ${report.offline ? intervalText(row.rubric) : liveMetric(row.rubric, 'Rubric')} | ${row.rubric.observed}/${row.rubric.total} | ${report.offline ? intervalText(row.pairwise) : liveMetric(row.pairwise, 'Pairwise')} | ${row.pairwise.observed}/${row.pairwise.total} |`),
     '', '## Requests', '', '| Pair | Request | Pass | Rubric | Pairwise | Split | Fit strips | Native crops | Cause |',
     '|---|---|---:|---|---|---|---:|---|---|',
     ...report.rows.map(row => `| ${row.id.split('-')[0]} | ${row.task} #${row.photoIndex + 1} | ${row.pass} | ${row.rubric ?? 'unscored'} | ${row.pairwise ?? 'unscored'} (${row.pairwiseBasis}) | ${row.split ? 'Yes' : ''} | ${row.structure.length}${row.unsupportedFits ? ` (${row.unsupportedFits} unavailable)` : ''} | ${row.crops.map((file, index) => `[${index + 1}](evidence/${file})`).join(', ')} | |`),

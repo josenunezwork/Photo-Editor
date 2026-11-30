@@ -60,7 +60,7 @@ test('reverses consecutive passes, handles three arms and rejects unmatched tria
 
 test('puts the interval and detectable difference on the same live score line', () => {
   expect(liveComparisonLine({ difference: .02, interval: [-.01, .03], detectableDifference: .05, photos: 8 }))
-    .toBe('Rubric 0.0200 (90% CI [-0.0100, 0.0300]; MDE 0.0500; below MDE)');
+    .toBe('Rubric 0.0200 (90% CI [-0.0100, 0.0300], MDE 0.0500, below MDE)');
   expect(liveComparisonLine({ difference: .02, interval: null, detectableDifference: null, photos: 1 })).toBeNull();
 });
 

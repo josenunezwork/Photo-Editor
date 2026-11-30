@@ -196,7 +196,7 @@ def print_summary(report, live):
     print(f"Local worker identity {identity['cases'] - len(identity['differentCases'])}/{identity['cases']}")
     if "savedIdentity" in report:
         saved = report["savedIdentity"]
-        print(f"Saved identity {len(saved['unexpected'])} unexpected, {len(saved['allowedDifferences'])} allowed; "
+        print(f"Saved identity {len(saved['unexpected'])} unexpected, {len(saved['allowedDifferences'])} allowed, "
               f"allow-list {saved['allowChanged']}")
     guards = report.get("guards")
     if guards is None:
@@ -208,8 +208,8 @@ def print_summary(report, live):
         print("Live score unavailable.")
     else:
         lo, hi = live["interval90"]
-        print(f"Live rubric {live['difference']:+.4f} (90% CI [{lo:+.4f}, {hi:+.4f}]; "
-              f"MDE {live['mde']:.4f}; {live['power']})")
+        print(f"Live rubric {live['difference']:+.4f} (90% CI [{lo:+.4f}, {hi:+.4f}], "
+              f"MDE {live['mde']:.4f}, {live['power']})")
 
 
 def main():
@@ -224,12 +224,14 @@ def main():
     parser.add_argument("--live", type=Path, help="optional saved live interleaved A/B report")
     args = parser.parse_args()
     output = dev_path(args.out, exists=False)
+    if output.exists():
+        raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    report = compare(commit(args.revision), commit(args.main), args.photos, args.seed)
+    add_receipts(report, args)
+    receipt = json.dumps(report, indent=2, allow_nan=False) + '\n'
     with output.open("x") as stream:
-        report = compare(commit(args.revision), commit(args.main), args.photos, args.seed)
-        add_receipts(report, args)
-        json.dump(report, stream, indent=2, allow_nan=False)
-        stream.write("\n")
+        stream.write(receipt)
     print_summary(report, report.get("live"))
 
 
