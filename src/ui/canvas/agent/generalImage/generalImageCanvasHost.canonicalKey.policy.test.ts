@@ -355,7 +355,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     expect(protectedPixels).toBe(0);
   });
 
-  it('strength-adjusted and follow-up Keep on a 4000x3000 -> 1194x896 photo inherit canonicalRegionKey and change 0 pixels outside the original 4000x3000 area', async () => {
+  it('keeps generative LayerProgram patches and follow-ups inside the original native region on a downscaled 12 MP photo', async () => {
     const docW = 4000;
     const docH = 3000;
     const base = makeRichPhoto(docW, docH);
@@ -371,7 +371,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
       }
     }
 
-    const { port, layerBuffers } = createTestHost(docW, docH, base);
+    const { port, readRect } = createTestHost(docW, docH, base);
     const currentDoc = useEditorStore.getState().document!;
     useEditorStore.getState().setDocument({
       ...currentDoc,
@@ -390,6 +390,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
 
     const reqW = captured!.asset.width;
     const reqH = captured!.asset.height;
+    expect([reqW, reqH]).toEqual([1194, 896]);
     const workingSource = decodeGeneralImagePixels(captured!.asset)!;
     const workingMaskRgba = decodeGeneralImagePixels(captured!.selectionMask!)!;
 
@@ -480,6 +481,7 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
     await followupController.start(taskInput);
     const fu = generalImageFollowups(followupController)!;
     expect(fu).not.toBeNull();
+    expect(fu.snapshot().strengthAvailable).toBe(false);
 
     // Preview sentence before Keep on a downscaled photo MUST be null (not computed at document resolution).
     const beforeKeepCand = followupController.getSnapshot().candidates[0]!;
@@ -487,60 +489,49 @@ describe('Keep canonical region key contract (no caller mask, no reconstruction)
       documentDimensions: { width: docW, height: docH },
       canonicalRegion: captured!.canonicalRegion ?? null,
     })).toBeNull();
-
-    // Strength adjustment (0.5) -> Keep through generalImageFollowupController.ts!
-    fu.strength(0.5);
-    const strengthPub = await followupController.keep();
-    expect(strengthPub.status).toBe('published');
-    if (strengthPub.status !== 'published') return;
-    expect(strengthPub.pixelLockVerdict?.ok).toBe(true);
-    expect(strengthPub.pixelLockVerdict?.outsideChangedPixels).toBe(0);
-    expect(strengthPub.pixelLockVerdict?.canonicalRegionSha256).toBe(captured!.canonicalRegion!.sha256);
-
-    const installed = layerBuffers.get(strengthPub.layerId)!;
-    let outsideChanged = 0;
-    let insideChanged = 0;
-    for (let y = 0; y < installed.height; y += 1) {
-      const docY = installed.offset.y + y;
-      for (let x = 0; x < installed.width; x += 1) {
-        const docX = installed.offset.x + x;
-        const localOff = (y * installed.width + x) * 4;
-        const inside = originalDocMaskAlpha8[docY * docW + docX]! > 0;
-        if (!inside) {
-          if (strengthPub.form === 'overlay' ? installed.data[localOff + 3]! !== 0 : installed.data[localOff] !== base[(docY * docW + docX) * 4]) {
-            outsideChanged += 1;
-          }
-        } else if (strengthPub.form === 'overlay' && installed.data[localOff + 3]! > 0) {
-          insideChanged += 1;
-        }
-      }
+    const preview = decodeGeneralImagePixels(beforeKeepCand.pixels)!;
+    expect(preview).toHaveLength(workingSource.length);
+    let previewOutsideChanged = 0;
+    for (let offset = 0; offset < preview.length; offset += 4) {
+      if (workingMaskRgba[offset + 3] === 0 && (
+        preview[offset] !== workingSource[offset] || preview[offset + 1] !== workingSource[offset + 1]
+        || preview[offset + 2] !== workingSource[offset + 2] || preview[offset + 3] !== workingSource[offset + 3]
+      )) previewOutsideChanged += 1;
     }
-    expect(outsideChanged).toBe(0);
-    expect(insideChanged).toBeGreaterThan(1000);
+    expect(previewOutsideChanged).toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
 
-    // Follow-up pass after Keep -> inherits canonicalRegionKey and writes 0 pixels outside!
+    const readNative = () => readRect(useEditorStore.getState().document!, { x: 0, y: 0, w: docW, h: docH });
+    const keepAndCheck = async (before: Uint8Array, historyLength: number, review?: 'human') => {
+      const published = await followupController.keep(review);
+      expect(published).toMatchObject({
+        status: 'published',
+        pixelLockVerdict: { ok: true, outsideChangedPixels: 0, canonicalRegionSha256: captured!.canonicalRegion!.sha256 },
+      });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(historyLength);
+      const after = readNative();
+      let outsideChanged = 0;
+      let insideChanged = 0;
+      for (let i = 0; i < originalDocMaskAlpha8.length; i += 1) {
+        const offset = i * 4;
+        if (after[offset] === before[offset] && after[offset + 1] === before[offset + 1]
+          && after[offset + 2] === before[offset + 2] && after[offset + 3] === before[offset + 3]) continue;
+        if (originalDocMaskAlpha8[i] === 0) outsideChanged += 1;
+        else insideChanged += 1;
+      }
+      expect(outsideChanged).toBe(0);
+      expect(insideChanged).toBeGreaterThan(1000);
+      return after;
+    };
+
+    const afterFirstKeep = await keepAndCheck(base, 1);
     await fu.send('make it slightly brighter');
-    const followupPub = await followupController.keep('human');
-    expect(followupPub.status).toBe('published');
-    if (followupPub.status !== 'published') return;
-    expect(followupPub.pixelLockVerdict?.ok).toBe(true);
-    expect(followupPub.pixelLockVerdict?.outsideChangedPixels).toBe(0);
-    expect(followupPub.pixelLockVerdict?.canonicalRegionSha256).toBe(captured!.canonicalRegion!.sha256);
-
-    const followupInstalled = layerBuffers.get(followupPub.layerId)!;
-    let followupOutsideChanged = 0;
-    for (let y = 0; y < followupInstalled.height; y += 1) {
-      const docY = followupInstalled.offset.y + y;
-      for (let x = 0; x < followupInstalled.width; x += 1) {
-        const docX = followupInstalled.offset.x + x;
-        const localOff = (y * followupInstalled.width + x) * 4;
-        const inside = originalDocMaskAlpha8[docY * docW + docX]! > 0;
-        if (!inside && (followupPub.form === 'overlay' ? followupInstalled.data[localOff + 3]! !== 0 : followupInstalled.data[localOff] !== base[(docY * docW + docX) * 4])) {
-          followupOutsideChanged += 1;
-        }
-      }
-    }
-    expect(followupOutsideChanged).toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    await keepAndCheck(afterFirstKeep, 2, 'human');
+    useEditorStore.getState().undo();
+    expect(await digestGeneralImagePixelBytes(readNative())).toBe(await digestGeneralImagePixelBytes(afterFirstKeep));
+    useEditorStore.getState().undo();
+    expect(await digestGeneralImagePixelBytes(readNative())).toBe(await digestGeneralImagePixelBytes(base));
     followupController.dispose();
   }, 30000);
 
