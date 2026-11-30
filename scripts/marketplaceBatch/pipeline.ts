@@ -28,7 +28,7 @@ import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type Segm
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
 import { directory } from '../catalogue/storage';
 import { PersistentPhotoWorker, superviseBatch } from '../catalogue/batchSupervisor';
-import { marketplaceTriage, writeBatchTriage } from '../catalogue/batchTriage';
+import { marketplaceTriage, writeBatchTriage, type TriagePhoto } from '../catalogue/batchTriage';
 import type { runPresentationFrame } from '../catalogue/presentationFrameProgram';
 
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
@@ -138,12 +138,14 @@ function worstRuleText(verdict: ProfileVerdict): string {
   return verdict.profileId + ' ' + rule.rule + ' ' + (rule.value === null ? '-' : Number(rule.value.toPrecision(4)).toString());
 }
 
-async function listInputs(inDir: string, limit: number | null): Promise<string[]> {
+async function listInputs(inDir: string, limit: number | null, includeWebp: boolean) {
   let names: string[];
   try { names = await readdir(inDir); } catch (error) { throw new Error('cannot read --in ' + inDir + ': ' + (error instanceof Error ? error.message : String(error))); }
   for (const name of names) refuseHeldOutPath(name);
-  const files = names.filter(name => !name.startsWith('.') && INPUT_EXTENSIONS.has(extname(name).toLowerCase())).sort();
-  return limit === null ? files : files.slice(0, limit);
+  const photos = names.filter(name => !name.startsWith('.')).sort();
+  const webp = (name: string) => extname(name).toLowerCase() === '.webp';
+  const files = photos.filter(name => INPUT_EXTENSIONS.has(extname(name).toLowerCase()) || includeWebp && webp(name));
+  return { files: limit === null ? files : files.slice(0, limit), skippedWebp: !includeWebp && limit === null ? photos.filter(webp) : [] };
 }
 
 /** Stems are unique within a run: a second file with the same stem gets its extension appended. */
@@ -228,7 +230,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   for (const profile of profiles) resolveShadowArgs(preset, profile.exportCanvas);
   const layoutMode: LayoutMode = 'centre';
   const promptMap = await loadPromptMap(args.promptMap);
-  const files = await listInputs(args.inDir, args.limit);
+  const { files, skippedWebp } = await listInputs(args.inDir, args.limit, args.includeWebp ?? false);
   const stems = uniqueStems(files);
   await directory(join(outDir, 'images'));
   for (const profile of profiles) await directory(join(outDir, 'images', profile.id));
@@ -360,8 +362,15 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     await batchWrite(outDir, name, sheets[page]!);
     contactSheets.push(join(outDir, name));
   }
-  if (journal) await writeBatchTriage(outDir, 'Marketplace Batch', images.map((image, index) =>
-    marketplaceTriage(image, outDir, duration.get(files[index]!))));
+  if (journal) {
+    const omitted: TriagePhoto[] = skippedWebp.map(photo => ({
+      photo, before: join(args.inDir, photo), status: 'abstained', stage: 'intake',
+      action: 'Skipped at intake', reasons: ['WebP extension requires --include-webp'], severity: [],
+    }));
+    await writeBatchTriage(outDir, 'Marketplace Batch', [
+      ...images.map((image, index) => marketplaceTriage(image, outDir, duration.get(files[index]!))), ...omitted,
+    ]);
+  }
   const s = report.summary;
   return { reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
 }
