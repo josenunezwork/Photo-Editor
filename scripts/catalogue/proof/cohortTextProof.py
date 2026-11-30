@@ -23,7 +23,7 @@ from cohortTextModel import (
     MIN_INK, MIN_SHADOW, PAD, Placement, TextModel, alignment_taps, chroma, evaluate_and_render,
     glyph_seed, model_planes, project, raster_coefficients, register,
 )
-from removalPhysicsV2 import shadow_composite, write_case
+from removalPhysicsV2 import shadow_composite, vendor_jpeg, write_case
 
 PRIMARY = ("custom-diagonal", "custom-colors-available")
 TASKS = {
@@ -446,6 +446,172 @@ def convergence_and_plant(receipt, root, rows, out, groups, frozen):
     write_json(out / "planted.json", comparisons)
 
 
+def secondary_controls(root, rows, batch, out, receipt):
+    known = {row.path: row for row in rows}
+    controls = sorted((row for row in rows if not row.labels and row.width == row.height == 1000),
+                      key=lambda row: hashlib.sha256(("cohort-truth-" + row.sha).encode()).hexdigest())[:2]
+    records = []
+    for cohort in receipt["cohorts"]:
+        artwork = cohort["artwork"]
+        if artwork in PRIMARY:
+            continue
+        model = read_model(batch, cohort)
+        shape = model.glyph.shape
+        placement = Placement((1000 - shape[1]) // 2, (1000 - shape[0]) // 2)
+        matches = {cohort["id"]: [item for item in receipt["rows"] if item["cohort"] == cohort["id"]]}
+        study = study_rows(known, matches, cohort)
+        n = len(study) // 2
+        basis = "same-model-ceiling"
+        planted_model = recovered_model = model
+        if n >= 4:
+            try:
+                first = independent_fit(root, study[:n], cohort, shape)
+                second = independent_fit(root, study[-n:], cohort, shape)
+                planted_model, recovered_model = first, second
+                basis = "independent-estimates"
+            except ValueError:
+                pass
+        for source in controls:
+            photo = Image.fromarray(read_photo(root, source)[1])
+            image, ink, shadow = plant_with_v2(photo, planted_model, placement)
+            i, s = (np.asarray(plane, dtype=np.float32) / 255 for plane in (ink, shadow))
+            for encoding, clean, marked in (
+                ("lossless", np.asarray(photo), np.asarray(image)),
+                ("vendor-jpeg", np.asarray(vendor_jpeg(photo)), np.asarray(vendor_jpeg(image))),
+            ):
+                p, score = register(marked, placement, alignment_taps(recovered_model.glyph))
+                result, _, fit = evaluate_and_render(marked, recovered_model, model_planes(recovered_model), p)
+                candidate = marked if result is None else result
+                records.append({"artwork": artwork, "sourceSha256": source.sha, "basis": basis, "encoding": encoding,
+                                "alignmentScore": score, "fit": fit, **truth_metrics(clean, marked, candidate, i, s)})
+    write_json(out / "secondary-plants.json", records)
+
+
+def search_references(root, rows, batch, out, receipt):
+    sources = {row.path: row for row in rows}
+    unmarked = [row for row in rows if not row.labels]
+    size = 32
+
+    def thumb(image):
+        return np.asarray(Image.fromarray(image[..., :3]).resize((size, size), Image.Resampling.BOX),
+                          dtype=np.float32)
+
+    thumbnails = np.stack([thumb(read_photo(root, row)[1]) for row in unmarked])
+    models = {c["id"]: read_model(batch, c) for c in receipt["cohorts"]}
+    planes = {key: model_planes(model) for key, model in models.items()}
+    records = []
+    cohorts = {c["id"]: c for c in receipt["cohorts"]}
+    for item in receipt["rows"]:
+        key = item["cohort"]
+        if not key:
+            continue
+        row = sources[item["path"]]
+        original = read_photo(root, row)[1]
+        model = models[key]
+        ink, shadow = layers(original.shape, planes[key], Placement(**item["registration"]), model.opacity)
+        exterior = (ink == 0) & (shadow == 0)
+        thumbnail_exterior = np.asarray(Image.fromarray(exterior.astype(np.uint8) * 255)
+                                        .resize((size, size), Image.Resampling.BOX)) == 255
+        sample = thumb(original)
+        usable = thumbnail_exterior & (sample.min(axis=-1) < 242)
+        if usable.sum() < 16:
+            continue
+        lowres = np.mean((thumbnails[:, usable] - sample[usable]) ** 2, axis=(1, 2)) ** .5
+        closest = np.argsort(lowres)[:3]
+        for index in closest:
+            reference_row = unmarked[index]
+            if lowres[index] > 5 or (reference_row.width, reference_row.height) != (row.width, row.height):
+                continue
+            comparison = read_photo(root, reference_row)[1]
+            valid = exterior & ((original[..., :3].min(axis=-1) < 245)
+                                | (comparison[..., :3].min(axis=-1) < 245))
+            difference = comparison[valid].astype(np.float32) - original[valid]
+            exterior_rmse = np.mean(difference ** 2) ** .5
+            best = {"artwork": cohorts[key]["artwork"], "marked": row.path, "reference": reference_row.path,
+                    "thumbnailExteriorRmse": float(lowres[index]), "nativeExteriorRmse": float(exterior_rmse)}
+            if exterior_rmse <= 2:
+                matched = [r for r in receipt["rows"] if r["cohort"] == key and r["path"] != row.path
+                           and not set(sources[r["path"]].products).intersection(row.products)]
+                matched_rows = {r.path for r in distinct_rows(sources[d["path"]] for d in matched)}
+                study = [(sources[d["path"]], Placement(**d["registration"]))
+                         for d in matched if d["path"] in matched_rows]
+                fit = independent_fit(root, study, cohorts[key], model.glyph.shape)
+                placement, score = register(original, Placement(**item["registration"]), alignment_taps(fit.glyph))
+                output, _, stats = evaluate_and_render(original, fit, model_planes(fit), placement)
+                best.update(fit=stats, alignmentScore=score)
+                if output is not None:
+                    best["metrics"] = truth_metrics(comparison, original, output, ink, shadow)
+                    contact = Image.new("RGB", (1200, 418), "#e8e9ed")
+                    draw = ImageDraw.Draw(contact)
+                    for index, (image, caption) in enumerate(((original, "Before"), (output, "Leave one out"), (comparison, "Reference"))):
+                        draw.text((index * 400 + 6, 4), caption, fill="#192033")
+                        contact.paste(Image.fromarray(image).resize((400, 400), Image.Resampling.LANCZOS), (index * 400, 18))
+                    contact.save(safe(out / (row.sha[:12] + "-" + reference_row.sha[:8] + "-reference.jpg"), exists=False))
+            records.append(best)
+    write_json(out / "reference-search.json", {"candidateCataloguePhotos": len(unmarked),
+                                                "maximumThumbnailExteriorRmse": 5, "maximumNativeExteriorRmse": 2,
+                                                "matches": records})
+
+
+def native_controls(root, batch, out, receipt):
+    source = rgba(root)
+    height, width = source.shape[:2]
+    if height * width < 12_000_000:
+        raise ValueError("Native visual proof needs a photo of at least 12 MP")
+    rows = []
+    for cohort in receipt["cohorts"]:
+        if cohort["artwork"] not in PRIMARY:
+            continue
+        model = read_model(batch, cohort)
+        scale = min(height, width) / 1000
+        h, w = (round(n * scale) for n in model.glyph.shape)
+        y, x = (height - h) // 2, (width - w) // 2
+        placement = Placement(x, y, scale)
+        clean = source[y:y + h, x:x + w].copy()
+        expanded = Image.fromarray(model.glyph).resize((w, h), Image.Resampling.BILINEAR)
+        glyph = np.rint(np.asarray(expanded) * 255).astype(np.uint8)
+        painted, ink, shadow = shadow_composite(Image.fromarray(clean), glyph, np.rint(model.colour),
+                                                 model.opacity, model.shadow, scale)
+        marked = source.copy()
+        marked[y:y + h, x:x + w] = np.asarray(painted)
+        fitted, score = register(marked, placement, alignment_taps(model.glyph))
+        restored, support, stats = evaluate_and_render(marked, model, model_planes(model), fitted)
+        result = marked if restored is None else restored
+        changed_exterior = 0
+        exterior_count = 0
+        for y0 in range(0, height, 64):
+            y1 = min(height, y0 + 64)
+            allowed = np.zeros((y1 - y0, width), dtype=bool)
+            if support:
+                (ax0, ay0, ax1, ay1), tint, cover = support
+                top, bottom = max(y0, ay0), min(y1, ay1)
+                if top < bottom:
+                    allowed[top - y0:bottom - y0, ax0:ax1] = (
+                        (tint > 0) | (cover > 0)
+                    )[top - ay0:bottom - ay0]
+            outside = ~allowed
+            changed_exterior += np.count_nonzero(np.any(result[y0:y1][outside] != marked[y0:y1][outside], axis=-1))
+            exterior_count += outside.sum()
+        if changed_exterior:
+            raise ValueError("A native control changed pixels outside its recovered footprint")
+        i, s = (np.asarray(plane, dtype=np.float32) / 255 for plane in (ink, shadow))
+        local = result[y:y + h, x:x + w]
+        metrics = truth_metrics(clean, np.asarray(painted), local, i, s)
+        rows.append({"artwork": cohort["artwork"], "size": [width, height], "registrationScore": score,
+                     "fit": stats, "estimatedExteriorChanged": int(changed_exterior),
+                     "estimatedExteriorPixels": int(exterior_count), **metrics})
+        yy, xx = np.where((i > .2) & (i < .4))
+        cy, cx = int(np.median(yy)), int(np.median(xx))
+        contact = Image.new("RGB", (750, 268), "#e8e9ed")
+        draw = ImageDraw.Draw(contact)
+        for index, (label, image) in enumerate((("Planted", np.asarray(painted)), ("Cohort", local), ("Clean", clean))):
+            draw.text((index * 250 + 6, 4), label + " · 1:1", fill="#192033")
+            contact.paste(Image.fromarray(image[cy - 125:cy + 125, cx - 125:cx + 125]),
+                          (index * 250, 18))
+        contact.save(safe(out / (cohort["artwork"] + "-native-photo.png"), exists=False))
+    write_json(out / "native-photo.json", rows)
+
+
 def merge_main(out):
     bank = safe(out / "planted")
     attempts = json.loads(safe(bank / "main-attempts.json").read_text())
@@ -470,7 +636,8 @@ def main():
     parser.add_argument("--legacy", type=Path)
     parser.add_argument("--saved", type=Path)
     parser.add_argument("--frozen", type=Path)
-    parser.add_argument("--phase", choices=("review", "plant", "merge-main"), required=True)
+    parser.add_argument("--native-photo", type=Path)
+    parser.add_argument("--phase", choices=("review", "plant", "merge-main", "native", "references", "secondary"), required=True)
     args = parser.parse_args()
     for key, path in vars(args).items():
         if isinstance(path, Path):
@@ -478,7 +645,13 @@ def main():
     if args.phase == "merge-main":
         return merge_main(safe(args.out))
     receipt = json.loads(safe(args.batch / "shared-overlay.json").read_text())
+    if args.phase == "native":
+        return native_controls(args.native_photo, args.batch, args.out, receipt)
     rows = catalog_rows(args.input, args.census, [c["artwork"] for c in receipt["cohorts"]])
+    if args.phase == "secondary":
+        return secondary_controls(args.input, rows, args.batch, args.out, receipt)
+    if args.phase == "references":
+        return search_references(args.input, rows, args.batch, args.out, receipt)
     if args.phase == "review":
         args.out.mkdir()
         review(args, receipt, args.input, rows, args.batch, args.out)
