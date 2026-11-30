@@ -570,6 +570,52 @@ describe('runLayerProgramFlow', () => {
     if (outcome.status === 'cannot-meet') expect(outcome.execution?.raster.data[(70 * 96 + 70) * 4]).toBe(180);
   });
 
+  it.each([true, false])('checks source reversion before staging or reviewing a repair (mark removal: %s)', async removal => {
+    const source = paintBox(makeSolidRaster(64, 64, 110, 110, 110), 20, 20, 40, 40, 18, 145, 98);
+    const mask = makeBoxMask(64, 64, 20, 20, 40, 40);
+    const atlas = makeAtlas(64, 64, {}, { 2: mask });
+    const program: LayerProgram = {
+      programId: 'reverted-mark', sourceSha256: 'a'.repeat(64), steerEpoch: 0, queries: [], attempts: [],
+      intent: [{ id: 'i', layerId: 'patch', say: removal ? 'Remove the mark.' : 'Retouch the surface.' }],
+      pre: [{ id: 'patch', kind: 'patch', where: { pick: 2 }, source: { fill: 'match-ring' }, detail: 'none' }],
+      post: [], reframe: null,
+    };
+    const doubt: Doubt = { layerId: 'patch', primitive: 'seam', about: 'what', box: null,
+      from: 'review', gating: true, note: 'Blend the edge.' };
+    const review = vi.fn<import('@/lib/automation/generalImage/layerProgramTypes').ReviewDraftFn>()
+      .mockResolvedValueOnce({ state: 'look', doubts: [doubt] })
+      .mockResolvedValue({ state: 'clean', doubts: [] });
+    const arrive = vi.fn();
+    const render = vi.fn<RunSourceFn>((operation, crop) => {
+      const edited = makeSolidRaster(crop.width, crop.height, 110, 110, 110);
+      if ('inpaint' in operation) {
+        edited.data.set(crop.data.subarray(0, Math.floor(crop.width * crop.height / 2) * 4));
+      }
+      return { ...crop, data: edited.data };
+    });
+    const outcome = await runLayerProgramFlow({
+      programId: program.programId, sourceSha256: program.sourceSha256, existingProgram: program,
+      workingSource: source, scene: baseScene, atlas, pace: 'until-complete', sharePreviews: true,
+      imageServicesAllowed: false, steerEpoch: 0, isSteerEpochCurrent: () => true,
+      signal: new AbortController().signal, groundQuery: okGroundQuery, runSource: render, review,
+      propose: async () => null, onDraftArrived: arrive,
+      nextRepair: (current, target) => current.attempts.length
+        ? { kind: 'cannot-meet', layerId: 'patch', reason: 'No distinct local repair.', doubt: target } : {
+        kind: 'host-step', action: 'retry-source', layerId: 'patch', rung: 'host:competition-alternative:patch:lama',
+        patch: { source: { inpaint: 'lama' } },
+      },
+    });
+    expect(render.mock.calls.some(([operation]) => 'inpaint' in operation)).toBe(true);
+    expect(review).toHaveBeenCalledTimes(removal ? 1 : 2);
+    expect(arrive).toHaveBeenCalledTimes(removal ? 1 : 2);
+    if (removal) {
+      expect(outcome).toMatchObject({ status: 'cannot-meet', deliverBestDraft: true, program: {
+        attempts: expect.arrayContaining([expect.objectContaining({ outcome: 'superseded', reason: COPY.markRemovalRepairRegressed })]),
+      } });
+      expect(outcome.execution?.raster.data).toEqual(makeSolidRaster(64, 64, 110, 110, 110).data);
+    } else expect(outcome).toMatchObject({ status: 'completed', verdict: { state: 'clean' } });
+  });
+
   it('reuses an earlier raster review after a better intermediate draft and keeps the better draft', async () => {
     const source = makeSolidRaster(64, 64, 220, 220, 220);
     const atlas = makeAtlas(64, 64, {}, { 2: makeBoxMask(64, 64, 40, 40, 54, 54) });

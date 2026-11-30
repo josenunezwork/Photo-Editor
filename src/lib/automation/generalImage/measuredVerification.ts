@@ -366,6 +366,51 @@ export function measureGeneralImageVerticalTiltDegrees(
 }
 
 // ── 2. Pixel and framing measurements ────────────────────────────────
+
+/** Compare a repair with the best draft on the best patch's write footprint. The source is the pre-patch ROI crop. */
+export function measureMarkRemovalRegression(
+  source: Raster,
+  prior: Raster,
+  candidate: Raster,
+  roi: PixelRect,
+  alpha: Uint8Array,
+): Readonly<{ clearedPixels: number; revertedFraction: number; meanClearanceRatio: number; regressed: boolean }> | null {
+  const { x, y, width, height } = roi;
+  if (source.width !== width || source.height !== height || alpha.length !== width * height
+    || prior.width !== candidate.width || prior.height !== candidate.height
+    || x < 0 || y < 0 || x + width > prior.width || y + height > prior.height) return null;
+
+  let clearedPixels = 0;
+  let revertedPixels = 0;
+  let priorClearance = 0;
+  let candidateClearance = 0;
+  const before = source.data;
+  const best = prior.data;
+  const repair = candidate.data;
+  for (let row = 0; row < height; row += 1) {
+    for (let col = 0; col < width; col += 1) {
+      const pixel = row * width + col;
+      if (alpha[pixel] === 0) continue;
+      const s = pixel * 4;
+      const p = ((y + row) * prior.width + x + col) * 4;
+      const priorDelta = Math.max(Math.abs(best[p]! - before[s]!),
+        Math.abs(best[p + 1]! - before[s + 1]!), Math.abs(best[p + 2]! - before[s + 2]!));
+      if (priorDelta < 20) continue;
+      const candidateDelta = Math.max(Math.abs(repair[p]! - before[s]!),
+        Math.abs(repair[p + 1]! - before[s + 1]!), Math.abs(repair[p + 2]! - before[s + 2]!));
+      clearedPixels += 1;
+      priorClearance += priorDelta;
+      candidateClearance += candidateDelta;
+      if (priorDelta >= 25 && candidateDelta <= 15) revertedPixels += 1;
+    }
+  }
+  const revertedFraction = clearedPixels ? revertedPixels / clearedPixels : 0;
+  const meanClearanceRatio = priorClearance ? candidateClearance / priorClearance : 1;
+  // A few restored pixels can repair a seam. Require both a return to the mark's source RGB and a broad loss of clearance.
+  const regressed = clearedPixels >= 200 && revertedFraction >= 0.15 && meanClearanceRatio <= 0.65;
+  return { clearedPixels, revertedFraction, meanClearanceRatio, regressed };
+}
+
 export interface OutsideMatteMeasurement {
   readonly violatedPixels: number;
   readonly maxDelta: number;
