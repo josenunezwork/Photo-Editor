@@ -3,12 +3,14 @@ import { CatalogueUsageError } from './spec';
 import type { Selection } from './identity';
 import type { ToneScope } from './toneMatch';
 
-export interface Options extends Selection { listings: string; assets: string; spec: string; out: string; resume: boolean; dryRun: boolean; toneScope?: ToneScope; hardwareTone?: true }
+export type BatchErrorPolicy = 'report-and-continue' | 'fail';
+
+export interface Options extends Selection { onError?: BatchErrorPolicy; listings: string; assets: string; spec: string; out: string; resume: boolean; dryRun: boolean; toneScope?: ToneScope; hardwareTone?: true }
 export const USAGE = `npm run catalogue:prepare -- --listings FILE --assets DIR --spec FILE --out DIR
-  --local-only --on-error report-and-continue [--shard i/n] [--resume] [--only ID …] [--dry-run]
+  --local-only --on-error report-and-continue|fail [--shard i/n] [--resume] [--only ID …] [--dry-run]
   [--tone-scope=whole-set | --tone-anchors=hardware]
 npm run catalogue:prepare -- --program FILE --assets DIR --out NEW_DIR --local-only
-  [--photo FILENAME …] [--dry-run]
+  [--photo FILENAME …] [--dry-run] [--resume] [--on-error report-and-continue|fail]
 Local candidate preparation; exceptions are reported with exit 0. Usage/environment errors exit 2.`;
 export function parseArgs(argv: string[]): Options {
   const values = new Map<string, string>(), flags = new Set<string>(), only: string[] = [];
@@ -43,10 +45,12 @@ export function parseArgs(argv: string[]): Options {
   if (toneAnchors === 'hardware' && flags.has('--tone-scope=whole-set')) throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
   for (const flag of ['--listings', '--assets', '--spec', '--out']) if (!values.has(flag)) throw new CatalogueUsageError(flag + ': required');
   if (!flags.has('--local-only')) throw new CatalogueUsageError('--local-only is required; this command has no provider route');
-  if (values.get('--on-error') !== 'report-and-continue') throw new CatalogueUsageError('--on-error report-and-continue is required');
+  const onError = values.get('--on-error');
+  if (onError !== 'report-and-continue' && onError !== 'fail') throw new CatalogueUsageError('--on-error report-and-continue or fail is required');
   const match = values.has('--shard') ? /^([1-9][0-9]*)\/([1-9][0-9]*)$/u.exec(values.get('--shard')!) : null;
   if (values.has('--shard') && (!match || Number(match[1]) > Number(match[2]) || Number(match[2]) > 10000)) throw new CatalogueUsageError('--shard: expected i/n with 1 <= i <= n <= 10000');
   return { listings: resolve(values.get('--listings')!), assets: resolve(values.get('--assets')!), spec: resolve(values.get('--spec')!), out: resolve(values.get('--out')!),
+    ...(onError === 'fail' ? { onError } : {}),
     resume: flags.has('--resume'), dryRun: flags.has('--dry-run'), toneScope: flags.has('--tone-scope=whole-set') ? 'whole-set' : 'product-groups',
     ...(toneAnchors === 'hardware' ? { hardwareTone: true } : {}),
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
@@ -58,6 +62,8 @@ export interface RoleCatalogueOptions {
   readonly out: string;
   readonly photos: readonly string[];
   readonly dryRun: boolean;
+  readonly resume?: boolean;
+  readonly onError?: BatchErrorPolicy;
 }
 
 export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOptions {
@@ -67,7 +73,7 @@ export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOp
   for (let index = 0; index < argv.length; index++) {
     const key = argv[index]!;
     if (key === '--') continue;
-    if (key === '--local-only' || key === '--dry-run') {
+    if (key === '--local-only' || key === '--dry-run' || key === '--resume') {
       if (flags.has(key)) throw new CatalogueUsageError('Repeated argument ' + key);
       flags.add(key);
       continue;
@@ -78,7 +84,7 @@ export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOp
     if (key === '--photo') {
       photos.push(value);
     } else {
-      if (!['--program', '--assets', '--out'].includes(key) || values.has(key)) throw new CatalogueUsageError('Unknown or repeated argument ' + key);
+      if (!['--program', '--assets', '--out', '--on-error'].includes(key) || values.has(key)) throw new CatalogueUsageError('Unknown or repeated argument ' + key);
       values.set(key, value);
     }
   }
@@ -86,5 +92,7 @@ export function parseRoleCatalogueArgs(argv: readonly string[]): RoleCatalogueOp
   for (const flag of ['--program', '--assets', '--out']) {
     if (!values.has(flag)) throw new CatalogueUsageError(flag + ': required');
   }
-  return { program: resolve(values.get('--program')!), assets: resolve(values.get('--assets')!), out: resolve(values.get('--out')!), photos, dryRun: flags.has('--dry-run') };
+  const onError = values.get('--on-error');
+  if (onError !== undefined && onError !== 'fail' && onError !== 'report-and-continue') throw new CatalogueUsageError('Unknown --on-error policy');
+  return { ...(onError ? { onError } : {}), ...(flags.has('--resume') ? { resume: true } : {}), program: resolve(values.get('--program')!), assets: resolve(values.get('--assets')!), out: resolve(values.get('--out')!), photos, dryRun: flags.has('--dry-run') };
 }
