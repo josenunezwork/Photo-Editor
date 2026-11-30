@@ -214,7 +214,7 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     const selection = new Float32Array(width * height);
     for (let y = 90; y < 355; y++) selection.fill(1, y * width + 200, y * width + 500);
     const signal = new AbortController().signal;
-    const capture = (await port.capture(signal, { areaMask: selection }))!;
+    const capture = (await port.capture(signal, { selection: 'ignore', areaMask: selection }))!;
     const crop = capture.areaEdit!.cropRect;
     expect(crop.x).toBeGreaterThan(0);
     const permission = (await port.readAreaWriteScope!(capture.binding, signal))!;

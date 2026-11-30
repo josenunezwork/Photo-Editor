@@ -1,0 +1,856 @@
+{
+  "base": "40bf5141d",
+  "testedProductCode": "ccfcbfeb9",
+  "data": "Twenty saved selected drafts from the contact-refinement-disabled arm, replayed through the composite LayerProgram with independent development product mattes.",
+  "metric": "Native RGBA8 comparison against the input source, inside a two-pixel square erosion of the independent matte. Preview-before uses native reconstruction of the saved working draft. Keep-before uses the archived native Keep.",
+  "stages": {
+    "beforePreviewExact": 5,
+    "afterPreviewExact": 20,
+    "beforeKeepExact": 4,
+    "afterKeepExact": 20,
+    "sourceCalls": 20
+  },
+  "limitation": "This replay fixes the archived worker output and supplies independent mattes. It does not re-run planner turns or measure the archived engine matte against the independent matte.",
+  "drafts": [
+    {
+      "name": "C1-studio",
+      "repeat": 1,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 1545572,
+        "changed": 244,
+        "max": 5,
+        "mean": 0.0001687077664450443
+      },
+      "afterKeep": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 1545572,
+        "changed": 77,
+        "max": 1,
+        "mean": 0.00003671779768267024
+      },
+      "afterPreview": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 592684,
+        "changed": 212696,
+        "max": 62,
+        "mean": 6.103301675091617
+      },
+      "outsideKeep": {
+        "count": 0,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C1-studio",
+      "repeat": 2,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 1545572,
+        "changed": 243,
+        "max": 4,
+        "mean": 0.00013603377907984876
+      },
+      "afterKeep": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterPreview": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 592684,
+        "changed": 241415,
+        "max": 87,
+        "mean": 9.035057467385656
+      },
+      "outsideKeep": {
+        "count": 0,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C1-studio",
+      "repeat": 3,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 1545572,
+        "changed": 244,
+        "max": 5,
+        "mean": 0.0001687077664450443
+      },
+      "afterKeep": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 1545572,
+        "changed": 77,
+        "max": 1,
+        "mean": 0.00003671779768267024
+      },
+      "afterPreview": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 592684,
+        "changed": 209147,
+        "max": 62,
+        "mean": 6.399301314022312
+      },
+      "outsideKeep": {
+        "count": 0,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C1-studio",
+      "repeat": 4,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 1545572,
+        "changed": 244,
+        "max": 4,
+        "mean": 0.00014719469555607892
+      },
+      "afterKeep": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 1545572,
+        "changed": 55,
+        "max": 1,
+        "mean": 0.000013101945428618013
+      },
+      "afterPreview": {
+        "count": 1545572,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 592684,
+        "changed": 179290,
+        "max": 56,
+        "mean": 3.916996240829852
+      },
+      "outsideKeep": {
+        "count": 0,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C2-dim",
+      "repeat": 1,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 299830,
+        "changed": 36,
+        "max": 3,
+        "mean": 0.0001250708734949805
+      },
+      "afterKeep": {
+        "count": 299830,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 299830,
+        "changed": 12,
+        "max": 2,
+        "mean": 0.00004252409698829337
+      },
+      "afterPreview": {
+        "count": 299830,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 83865,
+        "changed": 19653,
+        "max": 35,
+        "mean": 1.948691349192154
+      },
+      "outsideKeep": {
+        "count": 1795386,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C2-dim",
+      "repeat": 2,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 299830,
+        "changed": 82,
+        "max": 3,
+        "mean": 0.0002901644265083547
+      },
+      "afterKeep": {
+        "count": 299830,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 299830,
+        "changed": 30,
+        "max": 2,
+        "mean": 0.00009755528132608478
+      },
+      "afterPreview": {
+        "count": 299830,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 83865,
+        "changed": 19544,
+        "max": 35,
+        "mean": 1.9142908245394383
+      },
+      "outsideKeep": {
+        "count": 1795386,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C2-dim",
+      "repeat": 3,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 299830,
+        "changed": 36,
+        "max": 3,
+        "mean": 0.0001250708734949805
+      },
+      "afterKeep": {
+        "count": 299830,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 299830,
+        "changed": 12,
+        "max": 2,
+        "mean": 0.00004252409698829337
+      },
+      "afterPreview": {
+        "count": 299830,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 83865,
+        "changed": 19653,
+        "max": 35,
+        "mean": 1.948691349192154
+      },
+      "outsideKeep": {
+        "count": 1795386,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C2-dim",
+      "repeat": 4,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 299830,
+        "changed": 36,
+        "max": 3,
+        "mean": 0.0001250708734949805
+      },
+      "afterKeep": {
+        "count": 299830,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 299830,
+        "changed": 12,
+        "max": 2,
+        "mean": 0.00004252409698829337
+      },
+      "afterPreview": {
+        "count": 299830,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 83865,
+        "changed": 19653,
+        "max": 35,
+        "mean": 1.948691349192154
+      },
+      "outsideKeep": {
+        "count": 1795386,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C3-directional",
+      "repeat": 1,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterKeep": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterPreview": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 94785,
+        "changed": 595,
+        "max": 9,
+        "mean": 0.015411193754286016
+      },
+      "outsideKeep": {
+        "count": 2053657,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C3-directional",
+      "repeat": 2,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 244286,
+        "changed": 3,
+        "max": 40,
+        "mean": 0.0002486839196679302
+      },
+      "afterKeep": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 244286,
+        "changed": 3,
+        "max": 37,
+        "mean": 0.00020774829503123388
+      },
+      "afterPreview": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 94785,
+        "changed": 44846,
+        "max": 53,
+        "mean": 7.65098908055072
+      },
+      "outsideKeep": {
+        "count": 2053657,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C3-directional",
+      "repeat": 3,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 244286,
+        "changed": 184,
+        "max": 22,
+        "mean": 0.006553793504335083
+      },
+      "afterKeep": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 244286,
+        "changed": 184,
+        "max": 21,
+        "mean": 0.005351309530632128
+      },
+      "afterPreview": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 94785,
+        "changed": 45361,
+        "max": 75,
+        "mean": 10.339615972991506
+      },
+      "outsideKeep": {
+        "count": 2053657,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C3-directional",
+      "repeat": 4,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 244286,
+        "changed": 170,
+        "max": 22,
+        "mean": 0.006051308711919635
+      },
+      "afterKeep": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 244286,
+        "changed": 170,
+        "max": 21,
+        "mean": 0.004910228175171725
+      },
+      "afterPreview": {
+        "count": 244286,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 94785,
+        "changed": 45252,
+        "max": 75,
+        "mean": 10.33860842960384
+      },
+      "outsideKeep": {
+        "count": 2053657,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C4-patterned",
+      "repeat": 1,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterKeep": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterPreview": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 96704,
+        "changed": 9841,
+        "max": 27,
+        "mean": 0.6601278127068166
+      },
+      "outsideKeep": {
+        "count": 1807140,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C4-patterned",
+      "repeat": 2,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterKeep": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterPreview": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 96704,
+        "changed": 9866,
+        "max": 27,
+        "mean": 0.6639952845797485
+      },
+      "outsideKeep": {
+        "count": 1807140,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C4-patterned",
+      "repeat": 3,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 210864,
+        "changed": 1,
+        "max": 36,
+        "mean": 0.00011618863343197512
+      },
+      "afterKeep": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 210864,
+        "changed": 1,
+        "max": 26,
+        "mean": 0.00008536307762349192
+      },
+      "afterPreview": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 96704,
+        "changed": 9848,
+        "max": 27,
+        "mean": 0.658612880542687
+      },
+      "outsideKeep": {
+        "count": 1807140,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C4-patterned",
+      "repeat": 4,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterKeep": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "afterPreview": {
+        "count": 210864,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 96704,
+        "changed": 9854,
+        "max": 27,
+        "mean": 0.6617901017538055
+      },
+      "outsideKeep": {
+        "count": 1807140,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C5-concrete",
+      "repeat": 1,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 1060503,
+        "changed": 1918,
+        "max": 65,
+        "mean": 0.027556499132958604
+      },
+      "afterKeep": {
+        "count": 1060503,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 1060503,
+        "changed": 2321,
+        "max": 51,
+        "mean": 0.022844112652203718
+      },
+      "afterPreview": {
+        "count": 1060503,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 391448,
+        "changed": 81071,
+        "max": 56,
+        "mean": 1.3926262236618911
+      },
+      "outsideKeep": {
+        "count": 0,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C5-concrete",
+      "repeat": 2,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 1060503,
+        "changed": 1918,
+        "max": 65,
+        "mean": 0.027556499132958604
+      },
+      "afterKeep": {
+        "count": 1060503,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 1060503,
+        "changed": 2321,
+        "max": 51,
+        "mean": 0.022844112652203718
+      },
+      "afterPreview": {
+        "count": 1060503,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 391448,
+        "changed": 81071,
+        "max": 56,
+        "mean": 1.3926262236618911
+      },
+      "outsideKeep": {
+        "count": 0,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C5-concrete",
+      "repeat": 3,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 1060503,
+        "changed": 1918,
+        "max": 65,
+        "mean": 0.027556499132958604
+      },
+      "afterKeep": {
+        "count": 1060503,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 1060503,
+        "changed": 2321,
+        "max": 51,
+        "mean": 0.022844112652203718
+      },
+      "afterPreview": {
+        "count": 1060503,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 391448,
+        "changed": 81071,
+        "max": 56,
+        "mean": 1.3926262236618911
+      },
+      "outsideKeep": {
+        "count": 0,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    },
+    {
+      "name": "C5-concrete",
+      "repeat": 4,
+      "sourceCalls": 1,
+      "protected": true,
+      "beforeKeep": {
+        "count": 1060503,
+        "changed": 1918,
+        "max": 48,
+        "mean": 0.01915883311975544
+      },
+      "afterKeep": {
+        "count": 1060503,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "beforePreview": {
+        "count": 1060503,
+        "changed": 2172,
+        "max": 34,
+        "mean": 0.015315609668242334
+      },
+      "afterPreview": {
+        "count": 1060503,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      },
+      "floor": {
+        "count": 391448,
+        "changed": 78607,
+        "max": 42,
+        "mean": 0.9522478081379903
+      },
+      "outsideKeep": {
+        "count": 0,
+        "changed": 0,
+        "max": 0,
+        "mean": 0
+      }
+    }
+  ]
+}
