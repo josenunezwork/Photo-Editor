@@ -182,7 +182,8 @@ def plant(source, scene, family):
     else:
         art = art.crop((0, 0, min(180, art.width), min(80, art.height)))
     aw, ah = art.size
-    x = rng.randint(max(64, w // 3), max(64, w - aw - 65))
+    rightmost = w - aw - 65
+    x = rng.randint(min(max(64, w // 3), rightmost), rightmost)
     y = rng.randint(64, max(64, h - ah - 65))
     # JPEG blocks use a shared full-frame origin. Metrics crop those decoded pixels.
     patch = (max(0, x - 48), max(0, y - 48), min(w, x + aw + 48), min(h, y + ah + 48))
