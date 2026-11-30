@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage
 
 from scoreRemovalPhysicsV2 import pixels_metrics
+from validateRemovalPhysicsV2 import codec_edge_control
 
 from removalPhysicsV2 import (
     SHADOWS, TERRACOTTA, delta_mask, dev_path, jpeg, shadow_alpha, shadow_composite, vendor_jpeg, write_case,
@@ -60,6 +61,13 @@ class RemovalPhysicsTest(unittest.TestCase):
             self.assertFalse(read("truth")[:16, :16].any())
             self.assertFalse(read("shadow").any())
             self.assertFalse(np.array_equal(read("marked"), np.asarray(jpeg(marked, 88, 0))))
+
+    def test_chroma_generation_loss_is_wider_than_luma_on_known_subpixel_edges(self):
+        control = codec_edge_control()["176"]
+        processed, original = control["v2-420-444"], control["uncompressed"]
+        self.assertGreater(processed["Cr"]["px10to90"], 2 * processed["Y"]["px10to90"])
+        self.assertGreater(processed["Cb"]["px10to90"], 2 * processed["Y"]["px10to90"])
+        self.assertLess(original["Cr"]["px10to90"], 1.2 * original["Y"]["px10to90"])
 
     def test_exactness_detects_a_one_level_write_to_an_adversarial_neighbour(self):
         shape = (32, 40)

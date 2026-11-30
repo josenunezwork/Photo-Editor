@@ -81,20 +81,25 @@ try {
   await retained.close();
 }
 
-const backend = startOfflineRunner(image, context);
-try {
-  const worker = offlineWorker(backend.runner);
-  const banks = [{ directory: prepared, sam: fixtures, cases }];
-  if (physics && samV2) banks.push({ directory: physics, sam: samV2, cases: await readPhysicsCases<RehearsalCase>(physics) });
-  for (const { directory, sam, cases: bank } of banks) for (const item of bank) {
-    const capture: { result?: RemovalIdentity } = {};
-    await rehearseCase(item, join(directory, item.id), worker, rehearsalMaskMode(item, sam), capture);
-    backend.assertHealthy();
-    removals[item.id] = capture.result!;
-    console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
+async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[], memory?: string) {
+  const backend = startOfflineRunner(image, context, memory);
+  try {
+    const worker = offlineWorker(backend.runner);
+    for (const item of bank) {
+      const capture: { result?: RemovalIdentity } = {};
+      await rehearseCase(item, join(directory, item.id), worker, rehearsalMaskMode(item, sam), capture);
+      backend.assertHealthy();
+      removals[item.id] = capture.result!;
+      console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
+    }
+  } finally {
+    await backend.close();
   }
-} finally {
-  await backend.close();
+}
+
+await replayBank(prepared, fixtures, cases);
+if (physics && samV2) {
+  await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics), '1024m');
 }
 
 const e15 = ADDITIONAL_EVAL_TASKS.find(task => task.id === 'E15-ten-photo-catalogue');

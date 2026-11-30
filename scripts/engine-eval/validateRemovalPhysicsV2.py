@@ -5,9 +5,10 @@ import math
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 from scipy import ndimage, optimize, special
 
-from removalPhysicsV2 import dev_path, sha256
+from removalPhysicsV2 import TERRACOTTA, dev_path, jpeg, sha256, vendor_jpeg
 from scoreRemovalPhysicsV2 import pixels_metrics, raster
 
 YCBCR = np.array([[.299, .587, .114], [-.168736, -.331264, .5], [.5, -.418688, -.081312]])
@@ -24,7 +25,10 @@ def read_json(path):
 
 
 def fit_width(distance, pixels):
-    a, b = (np.median(pixels[side]) for side in (distance < -2.5, distance > 2.5))
+    tails = [pixels[distance < -2.5], pixels[distance > 2.5]]
+    if min(map(len, tails)) < 3:
+        return None
+    a, b = map(np.median, tails)
     if abs(a - b) < 3:
         return None
 
@@ -40,70 +44,83 @@ def fit_width(distance, pixels):
 
 
 def edge_widths(marked, clean, ink, primary, shadow_direction=None):
-    """Fit the same error-function edge model on locally straight, flat-substrate glyph edges."""
+    """Fit locally straight planted edges using the exact glyph mask and clean raster."""
     ys, xs = np.nonzero(ink)
-    y0, x0, y1, x1 = max(0, ys.min() - 12), max(0, xs.min() - 12), ys.max() + 13, xs.max() + 13
-    region = np.s_[y0:y1, x0:x1]
-    samples = marked[region][..., :3] @ YCBCR.T
-    background = clean[region][..., :3] @ YCBCR[0]
-    glyph = ink[region] >= ink.max() * .55
-    core = ndimage.binary_erosion(glyph, iterations=2)
-    far = ~ndimage.binary_dilation(glyph, iterations=3)
-    contour = glyph ^ ndimage.binary_erosion(glyph)
-    py, px = np.nonzero(contour)
-    select = slice(None, None, max(1, len(py) // 1100))
+    region = np.s_[max(0, ys.min() - 12):ys.max() + 13, max(0, xs.min() - 12):xs.max() + 13]
+    reference = clean[region][..., :3].astype(np.float32)
+    signal = (marked[region][..., :3] - reference) @ YCBCR.T
+    alpha = ink[region].astype(np.float32) / ink.max()
+    coverage = ndimage.gaussian_filter(alpha, .65)
+    dy, dx = np.gradient(coverage)
+    py, px = np.nonzero((coverage >= .5) ^ ndimage.binary_erosion(coverage >= .5))
+    select = slice(None, None, max(1, len(py) // 1400))
     yy, xx = np.mgrid[-6:7, -6:7]
-    normal_samples, channel_samples = [], []
+    distances, channels = [], []
     for y, x in zip(py[select], px[select]):
-        if not (6 <= y < glyph.shape[0] - 6 and 6 <= x < glyph.shape[1] - 6):
+        if not (6 <= y < alpha.shape[0] - 6 and 6 <= x < alpha.shape[1] - 6):
             continue
-        patch = np.s_[y-6:y+7, x-6:x+7]
-        inside, outside = core[patch], far[patch]
-        if np.count_nonzero(inside) < 8 or np.count_nonzero(outside) < 10 or background[patch].std() > 3.5:
+        norm = math.hypot(dy[y, x], dx[y, x])
+        if norm < .17:
             continue
-        signal = samples[patch]
-        outer, inner = np.median(signal[outside], axis=0), np.median(signal[inside], axis=0)
-        amplitude = inner - outer
-        if abs(amplitude[primary]) < 12 or abs(amplitude[0]) < 8:
-            continue
-        chroma = signal[..., primary] * np.sign(amplitude[primary])
-        smooth = ndimage.gaussian_filter(chroma, 1.1)
-        ny, nx = smooth[7, 6] - smooth[5, 6], smooth[6, 7] - smooth[6, 5]
-        norm = math.hypot(ny, nx)
-        if norm < 4:
-            continue
-        ny, nx = ny / norm, nx / norm
+        ny, nx = dy[y, x] / norm, dx[y, x] / norm
         if shadow_direction is not None and np.dot((-ny, -nx), shadow_direction) / np.linalg.norm(shadow_direction) > -.25:
             continue
-        distance, tangent = yy * ny + xx * nx, xx * ny - yy * nx
-        midpoint = (inner[primary] + outer[primary]) / 2 * np.sign(amplitude[primary])
-        difference = np.abs(chroma - midpoint)
-        near = (difference < .30 * abs(amplitude[primary])) & (np.abs(tangent) <= 4.5)
-        if np.count_nonzero(near) < 5:
+        distance = yy * ny + xx * nx - (.5 - coverage[y, x]) / norm
+        tangent = xx * ny - yy * nx
+        patch = np.s_[y-6:y+7, x-6:x+7]
+        support = alpha[patch]
+        local = np.abs(tangent) <= 2.8
+        inner = local & (distance >= 2.5) & (distance <= 4.2)
+        outer = local & (distance <= -2.5) & (distance >= -5)
+        if support[inner].size < 5 or support[outer].size < 7:
             continue
-        weights = 1 / np.maximum(difference[near], .5)
-        matrix = np.column_stack((tangent[near], np.ones(near.sum())))
-        slope, center = np.linalg.lstsq(matrix * weights[:, None], distance[near] * weights, rcond=None)[0]
-        if abs(slope) > .35 or np.average((distance[near] - matrix @ [slope, center]) ** 2, weights=weights) > .45:
+        if support[inner].mean() < .86 or support[outer].mean() > .10:
             continue
-        distance = (distance - slope * tangent - center) / math.hypot(1, slope)
-        keep = (np.abs(distance) <= 5) & (np.abs(tangent) <= 4)
-        normal_samples.append(distance[keep])
-        channel_samples.append((signal[keep] - outer) * np.sign(amplitude))
-    if not normal_samples:
+        edge = local & (np.abs(distance) <= 1.5)
+        if np.abs(support[edge] - np.clip(distance[edge] + .5, 0, 1)).mean() > .21:
+            continue
+        patch_signal = signal[patch]
+        base, peak = np.median(patch_signal[outer], axis=0), np.median(patch_signal[inner], axis=0)
+        amplitude = peak - base
+        if abs(amplitude[primary]) < 9 or abs(amplitude[0]) < 5:
+            continue
+        keep = local & (distance >= -5) & (distance <= 4.2)
+        distances.append(distance[keep])
+        channels.append((patch_signal[keep] - base) * np.sign(amplitude))
+    if not distances:
         return {"patches": 0}
-    distance, samples = np.concatenate(normal_samples), np.concatenate(channel_samples)
-    return {"patches": len(normal_samples), **{name: fit_width(distance, samples[:, i]) for i, name in enumerate(("Y", "Cb", "Cr"))}}
+    distance, samples = np.concatenate(distances), np.concatenate(channels)
+    return {"patches": len(distances), **{name: fit_width(distance, samples[:, i]) for i, name in enumerate(("Y", "Cb", "Cr"))}}
+
+
+def codec_edge_control():
+    # Known subpixel geometry prevents antialiasing and JPEG phase from moving the reference edge.
+    y, x = np.mgrid[:240, :240]
+    distance = (x - 120 + .16 * (y - 120)) / math.hypot(1, .16)
+    coverage = np.clip(distance + .5, 0, 1) * .65
+    centre = (np.abs(distance) <= 6) & (y >= 16) & (y < 224)
+    results = {}
+    for tone in (55, 176, 255):
+        rgb = np.rint(tone * (1 - coverage[..., None]) + np.asarray(TERRACOTTA) * coverage[..., None])
+        uncompressed = Image.fromarray(rgb.astype(np.uint8), "RGB").convert("RGBA")
+        generations = {"uncompressed": uncompressed, "v1-single-420": jpeg(uncompressed, 85, 2),
+                       "v2-420-444": vendor_jpeg(uncompressed)}
+        fits = {}
+        for name, image in generations.items():
+            pixels = np.asarray(image)[centre, :3] @ YCBCR.T
+            fits[name] = {channel: fit_width(distance[centre], pixels[:, i]) for i, channel in enumerate(("Y", "Cb", "Cr"))}
+        results[str(tone)] = fits
+    return results
 
 
 def shadow_profile(ink, shadow, scale):
+    core = ndimage.binary_erosion(ink == ink.max())
     ink = ink > 4
     outside = (shadow > 4) & ~ink
     if not outside.any():
         return None
     distance = ndimage.distance_transform_edt(~ink)[outside] / scale
     opacity = shadow[outside] / 255
-    core = ndimage.binary_erosion(ink, iterations=2)
     collar = ndimage.binary_dilation(ink, iterations=2)
     return {"p90DistancePx": float(np.percentile(distance, 90)), "maxDistancePx": float(distance.max()),
             "peakOpacity": float(opacity.max()), "collarCoverage": float(collar[outside].mean()),
@@ -163,7 +180,8 @@ def comparison(args):
         widths[row["id"]] = edge_widths(marked, clean, ink, 1 if "r12-" in row["id"] else 2, model[:2] if model else None)
         if model:
             profiles[row["id"]] = shadow_profile(ink, shadow, 1)
-    output = {"saved": measured, "edgeWidths": widths, "v1Shadow": legacy_audit["groups"], "v2Shadow": profiles, "v1Residue": legacy_residue}
+    output = {"saved": measured, "edgeWidths": widths, "v1Shadow": legacy_audit["groups"], "v2Shadow": profiles, "v1Residue": legacy_residue,
+              "codecEdgeControl": codec_edge_control()}
     dev_path(args.out, exists=False).write_text(json.dumps(output, indent=2) + "\n")
 
 
