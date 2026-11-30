@@ -81,7 +81,8 @@
     "allowChanged": [],
     "status": "both-arms-timed-out",
     "receiptWritten": false,
-    "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924"
+    "workerImage": "sha256:04fab6e4efb60e1297350ba0c9a07e3de998f1c8e16178e70778fcdd97f86924",
+    "physicsRetry": "cancelled-before-slot"
   },
   "cleanTruth": {
     "earlierGuard": {
@@ -91,7 +92,7 @@
       "v2Flagged": 10
     },
     "narrowedGuard": {
-      "status": "queued"
+      "status": "cancelled-before-slot"
     },
     "savedCompositedReturns": [
       {
@@ -142,5 +143,11 @@
     "pinholeRecovered": true,
     "protectedFringeBefore": 77,
     "protectedFringeAfter": 77
+  },
+  "finalVerification": {
+    "focusedRerun": "cancelled-before-slot",
+    "fullPaidRuntimeAndWorkerFolders": "cancelled-before-slot",
+    "fullFolderQueueWaitMinutes": 60,
+    "didNotRunLiveOrHeldOut": true
   }
 }
