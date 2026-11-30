@@ -17,6 +17,7 @@ import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
 import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
+import { renderLayerUpscaleRaster, retainLayerUpscale, type GeneralImageUpscaler } from './upscaleRaster';
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
@@ -142,6 +143,7 @@ export interface LayerProgramRunnerDeps {
     source: Raster,
     reframe: ReframeSpec,
   ) => Promise<Readonly<{ raster: Raster; frame: GeneralImageRetainedFrame | null }>>;
+  readonly upscaleReframe?: GeneralImageUpscaler;
   readonly retainedReframe?: (reframe: ReframeSpec) => GeneralImageRetainedFrame | undefined;
   /** Optional post-reframe atlas when `program.reframe !== null` and `program.post.length > 0`. */
   readonly postAtlas?: PartAtlas | ((reframed: Raster, target: RenderTarget) => PartAtlas);
@@ -345,8 +347,9 @@ export function createLayerRenderCache(maxEntries = 32): LayerRenderCache & Read
   const store = new Map<string, LayerRenderCacheEntry>();
   const keyOf = (parentDigest: string, layerHash: string) => `${parentDigest}|${layerHash}`;
   const copyRaster = ({ width, height, data }: Raster): Raster => ({ width, height, data: data.slice() });
-  const copyEntry = ({ raster, patch, patchAlpha, nativeReplay }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
+  const copyEntry = ({ raster, reframe, patch, patchAlpha, nativeReplay }: LayerRenderCacheEntry): LayerRenderCacheEntry => ({
     raster: copyRaster(raster),
+    ...(reframe ? { reframe } : {}),
     ...(patch ? { patch: copyRaster(patch) } : {}),
     ...(patchAlpha ? { patchAlpha: patchAlpha.slice() } : {}),
     ...(nativeReplay ? { nativeReplay: copyLayerEdgeReplay(nativeReplay) } : {}),
@@ -873,6 +876,9 @@ function excludeContinuousSurface(allowed: Uint8Array, roi: PixelRect, raster: R
  */
 export async function executeLayerProgram(input: ExecuteLayerProgramInput): Promise<LayerProgramExecutionResult> {
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
+  if (program.reframe?.kind === 'upscale' && (input.userPermissionMask || input.writePermissionMask)) {
+    throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
+  }
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const composite = hasCompositeGrounding(program);
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
@@ -1186,16 +1192,20 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? resolveMatte(program.reframe.subject, undefined, atlas, matteGrid)
       : null;
     const subjectMatteDigest = subjectMatte ? await computeMatteDigest(subjectMatte) : null;
-    const resolvedReframe = program.reframe.kind === 'upscale'
-      ? { ...program.reframe, ...upscaleFrameSize(program.reframe, atlas.nativeSize) }
-      : program.reframe;
-    const reframeHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target);
+    const spec = program.reframe;
+    const resolvedReframe = spec.kind === 'upscale' ? { ...spec, ...upscaleFrameSize(spec, atlas.nativeSize) }
+      : spec.kind === 'straighten' ? { ...spec, width: spec.width || atlas.nativeSize.width, height: spec.height || atlas.nativeSize.height }
+      : spec.expand ? spec
+      : { ...spec, ...subjectFrameSize(spec, atlas.nativeSize) };
+    const model = program.reframe.kind === 'upscale' ? input.upscaleReframe : undefined;
+    const baseHash = computeReframeHash(resolvedReframe, subjectMatteDigest, target);
+    const reframeHash = model ? `${baseHash}:model` : baseHash;
     const cachedReframe = input.executeReframe || retained ? undefined : cache.get(parentDigest, reframeHash);
     if (cachedReframe) {
       reframeFromCache = true;
       cacheHits += 1;
       // Reconstruct retained frame metadata from the pre-reframe source grid without mutating cached pixels.
-      reframeFrame = planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
+      reframeFrame = cachedReframe.reframe ?? planLayerReframeFrame(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
       current = cachedReframe.raster;
       parentDigest = await computeRasterDigest(current);
     } else {
@@ -1205,13 +1215,21 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const { renderRetainedOperationFrame } = await import('./operationPlanRunner');
         const output = target === 'preview' ? retained.transform.output : retained.requestedSize ?? retained.transform.output;
         reframed = { raster: renderRetainedOperationFrame(preReframe, output, retained), frame: retained };
+      } else if (model && !input.executeReframe) {
+        const frame = planLayerReframeFrame(preReframe, program.reframe, null, target, atlas.nativeSize);
+        if (!frame?.requestedSize) throw new SourceUnavailableError('reframe:upscale', GENERAL_IMAGE_UPSCALE_COPY.size);
+        const raster = await renderLayerUpscaleRaster(preReframe, frame.requestedSize, model, signal ?? new AbortController().signal);
+        retainLayerUpscale(frame, preReframe, raster, model);
+        reframed = { raster, frame };
       } else {
         reframed = input.executeReframe
           ? await input.executeReframe(preReframe, program.reframe)
           : applyLayerReframe(preReframe, program.reframe, subjectMatte, target, atlas.nativeSize);
       }
       reframeFrame = reframed.frame;
-      if (!input.executeReframe && !retained && !isStale()) cache.set(parentDigest, reframeHash, { raster: reframed.raster });
+      if (!input.executeReframe && !retained && !isStale()) {
+        cache.set(parentDigest, reframeHash, { raster: reframed.raster, ...(model && reframeFrame ? { reframe: reframeFrame } : {}) });
+      }
       current = reframed.raster;
       parentDigest = await computeRasterDigest(current);
     }

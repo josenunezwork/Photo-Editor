@@ -20,6 +20,8 @@ import type { GeneralImageNativeSkillPatch } from './operationSkillSupport';
 import { encodeGeneralImagePixels } from './pixels';
 import { constrainMatteWrites } from './matteWriteScope';
 import { resampleRetainedMask } from './nativeMaskReplay';
+import { replayLayerUpscale, retainedLayerUpscale } from './upscaleRaster';
+import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 
 export { resampleRetainedMask } from './nativeMaskReplay';
 
@@ -74,6 +76,11 @@ const BACKGROUND_MATCH_TOLERANCE = 8;
 const RESIDUAL_TILT_DEGREES = 1;
 
 export function renderRetainedOperationFrame(source: RgbaImage, output: Size, frame: GeneralImageRetainedFrame): RgbaImage {
+  if (retainedLayerUpscale(frame)) {
+    const replay = replayLayerUpscale(frame, source, output);
+    if (!replay) throw new Error(GENERAL_IMAGE_UPSCALE_COPY.unavailable);
+    return replay;
+  }
   const data = frame.nativeExpansion
     ? renderGeneralImageFrameExtension(source, output, retainedExpansionTransform(frame, source, output), frame.localRaster?.padding ?? null)
     : frame.localRaster

@@ -127,7 +127,7 @@ import {
   verdictToExternalOutcome,
   withProductReviewConcerns,
 } from '@/lib/automation/generalImage/reviewContract';
-import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
+import { buildLayerProgramOperationRaster, renderNativeLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import type { Size } from '@/lib/marketplace/types';
 import type { GeneralImagePace, GeneralImageProposal, GeneralImageTaskPhase } from '@/lib/automation/generalImage/types';
 
@@ -213,6 +213,7 @@ export interface LayerProgramFlowInput {
   readonly userPermissionMask?: Readonly<{ alpha: Uint8Array; size: Size }> | null;
   readonly writePermissionMask?: LayerProgramRunnerDeps['userPermissionMask'];
   readonly retainedReframe?: LayerProgramRunnerDeps['retainedReframe'];
+  readonly upscaleReframe?: LayerProgramRunnerDeps['upscaleReframe'];
   readonly checkGenerativeScope?: (program: LayerProgram, atlas: PartAtlas, resolveMatte: ResolveMatteFn, requireProtection: boolean) => void;
   readonly personMask?: Uint8Array | null;
   /** Optional dynamic person-mask resolver consulted after query grounding (e.g. `auto-people` / `SceneModel`). */
@@ -950,9 +951,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const source = await nativeReviewSource;
     if (!source || !isLive() || source.width !== nativeSize.width || source.height !== nativeSize.height) return false;
     const render = (draft: LayerProgramExecutionResult) =>
-      renderLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? []).after;
+      renderNativeLayerProgramPublication(source, buildLayerProgramOperationRaster(draft).programSteps ?? [], signal);
     try {
-      const oldRaster = render(before), newRaster = render(after);
+      const oldRaster = (await render(before)).after;
+      const newRaster = (await render(after)).after;
       return oldRaster.width === newRaster.width && oldRaster.height === newRaster.height
         && oldRaster.data.every((value, index) => value === newRaster.data[index]);
     } catch {
@@ -1536,6 +1538,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
                 resolveMatte,
                 runSource,
                 retainedReframe: input.retainedReframe,
+                upscaleReframe: input.upscaleReframe,
                 userPermissionMask,
                 writePermissionMask: input.writePermissionMask,
                 signal,
@@ -1582,6 +1585,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
           userPermissionMask,
           writePermissionMask: input.writePermissionMask,
           retainedReframe: input.retainedReframe,
+          upscaleReframe: input.upscaleReframe,
           onPartialPreview: replayingRecipe ? undefined : onPartialPreview,
           signal,
           isSteerEpochCurrent,

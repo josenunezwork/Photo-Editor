@@ -31,6 +31,12 @@ export function createGeneralImageProgramWorkerSources(worker: GeneralImageWorke
   return (src, crop, matte, ring, stage) => workerSourcesForStage(worker, input, stage)(src, crop, matte, ring);
 }
 
+export function resolveProgramUpscaler(upscale?: GeneralImageUpscaler): GeneralImageUpscaler | undefined {
+  if (upscale || typeof document === 'undefined') return upscale;
+  return async (source, target, signal) =>
+    (await import('@/ui/canvas/segmentation-lazy/localUpscaleRuntime')).upscaleGeneralImageOnDevice(source, target, signal);
+}
+
 function namesCompositeSubject(where: MatteExpr, name: string, pick: number | null): boolean {
   if ('part' in where) return where.part === name;
   if ('pick' in where) return where.pick === pick;
@@ -340,16 +346,9 @@ function workerSourcesForStage(
         return decodeWorkerCrop(res, roi, { width: ctxWin.win.width, height: ctxWin.win.height, offX: ctxWin.offX, offY: ctxWin.offY });
       }
     : undefined;
-  const dispatchUpscale = upscale || typeof document !== 'undefined'
+  const upscaler = resolveProgramUpscaler(upscale);
+  const dispatchUpscale = upscaler
     ? async (rgbCrop: import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop, params: unknown) => {
-        const upscaler =
-          upscale
-          ?? (typeof document === 'undefined'
-            ? null
-            : (await import('@/ui/canvas/segmentation-lazy/localUpscaleRuntime')).upscaleGeneralImageOnDevice);
-        if (!upscaler) {
-          throw new SourceUnavailableError('op:upscale', UPSCALE_COPY.unavailable);
-        }
         const request = generalImageUpscaleParameterRequest(params);
         if (!request) throw new SourceUnavailableError('op:upscale', UPSCALE_COPY.ratio);
         const target = generalImageUpscaleDimensions(rgbCrop, request);
