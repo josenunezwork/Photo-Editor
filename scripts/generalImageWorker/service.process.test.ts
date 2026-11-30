@@ -477,10 +477,18 @@ describe('paired worker HTTP boundary', () => {
   const { call, sam, backend } = await fixture();
   sam.segment.mockRejectedValueOnce(new SamCleanupUncertainError());
   const request = { version: SAM_SELECTION_VERSION, requestId: 'sam_1', source: { width: 1, height: 1, rgbaBase64: 'AAAAAA==', sha256: 'a'.repeat(64) }, prompts: { foreground: [[0.5, 0.5]], background: [], box: null } };
-  expect((await call('sam/segment', request)).status).toBe(502);
+  const failed = await call('sam/segment', request);
+  expect(failed.status).toBe(502);
   expect((await call('turn', payload)).status).toBe(503);
   expect((await call('status')).status).toBe(503);
   expect(backend.propose).not.toHaveBeenCalled();
+  const requestId = failed.headers.get('X-Gimpshop-Request-Id');
+  expect(requestId).toBeTruthy();
+  const receiptPath = `request-receipt/${requestId}`;
+  expect((await call(receiptPath, null, { Authorization: 'Bearer fixture-wrong' })).status).toBe(403);
+  const diagnostic = await call(receiptPath);
+  expect(diagnostic.status).toBe(200);
+  expect(await diagnostic.json()).toMatchObject({ receipts: [{ requestId, status: 502 }] });
  });
  it.each(['general-image-v1', 'general-image-v2', 'general-image-v3', 'general-image-v4', 'general-image-v5', 'general-image-v6', 'general-image-v7', 'general-image-v8', 'general-image-v9', 'general-image-v10', 'general-image-v11'])('refuses obsolete %s requests before granting a task', async (version) => {
   const { call, backend } = await fixture();

@@ -1487,7 +1487,6 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     if (exactOrigin && !closing && await pairing.handle(request, response, origin)) return;
     const credential = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
     if (!exactOrigin || !pairing.authorizes(request.headers.authorization ?? '') && (credential.length !== expected.length || !timingSafeEqual(credential, expected))) { send(response, 403, { code: 'forbidden' }); return; }
-    if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
     const receiptId = request.method === 'GET' ? /^\/v1\/request-receipt\/([a-f0-9-]{32,36})$/.exec(request.url ?? '')?.[1] : undefined;
     if (receiptId) {
       const receipts = requestJournal.get(receiptId);
@@ -1495,6 +1494,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       else send(response, 404, { code: 'not-found' }, origin);
       return;
     }
+    if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
     const requestId = workerRequestId(request.headers[REQUEST_ID_HEADER.toLowerCase()]);
     response.setHeader(REQUEST_ID_HEADER, requestId);
     await withWorkerRequestReceipt(requestId, () => handleAuthorized(request, response), () => response.headersSent ? response.statusCode : null, requestJournal);
