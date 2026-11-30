@@ -29,6 +29,17 @@ it('reports an absent worker and drops an expired connection without assuming co
   expect(connection.get().phase).toBe('absent');
 });
 
+it('asks for the out-of-band link without trying to mint a credential', async () => {
+  const fetcher = vi.fn(async (_url: string) => Response.json({
+    version: 'engine-connect-v1', challenge: 'b'.repeat(64), proofRequired: true,
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  await connection.connect();
+  expect(connection.get().phase).toBe('proof-required');
+  expect(fetcher.mock.calls.map(([url]) => url.split('/').pop())).toEqual(['discover']);
+});
+
 it('remembers the lost connection across discovery and clears sharing choices before offering a restarted engine', async () => {
   const fetcher = vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith('/discover')
     ? { version: 'engine-connect-v1', challenge: 'b'.repeat(64) } : { version: 'engine-connect-v1', token: 'd'.repeat(64) })));

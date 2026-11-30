@@ -22,6 +22,7 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   working: 'Image engine working…',
   absent: 'The image engine isn’t reachable on this computer.',
   originRefused: 'Restart the engine with the command below to allow this page address.',
+  proofRequired: 'Open the editor link shown by the engine in Terminal to connect.',
   interrupted: 'The connection to the image engine was interrupted.',
   modelMissing: 'The engine is connected and needs a model provider sign-in.',
   runtimeUnavailable: 'The engine is connected. Check its Terminal output to finish setup.',
@@ -56,7 +57,7 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
 });
 
 /** The single engine state model: what the indicator says and which next step it offers. */
-export type EngineConnectionState = 'checking' | 'absent' | 'origin-refused' | 'found' | 'model-missing' | 'runtime-unavailable' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
+export type EngineConnectionState = 'checking' | 'absent' | 'origin-refused' | 'proof-required' | 'found' | 'model-missing' | 'runtime-unavailable' | 'connected' | 'working' | 'interrupted' | 'capacity' | 'replay';
 export type EngineNextStep = 'connect' | 'setup' | 'check' | null;
 export const REPLAY_ENGINE_WORKER_ID = 'replay-engine';
 
@@ -78,6 +79,7 @@ export const ENGINE_CONNECTION_STATES: Readonly<Record<EngineConnectionState, Re
   checking: { label: ENGINE_CONNECTION_COPY.checking, sentence: ENGINE_CONNECTION_COPY.checking, next: null, live: false },
   absent: { label: 'Engine Off', sentence: ENGINE_CONNECTION_COPY.absent, next: 'setup', live: false },
   'origin-refused': { label: 'Engine Blocked', sentence: ENGINE_CONNECTION_COPY.originRefused, next: 'setup', live: false },
+  'proof-required': { label: 'Engine Link Required', sentence: ENGINE_CONNECTION_COPY.proofRequired, next: null, live: false },
   found: { label: 'Engine Found', sentence: ENGINE_CONNECTION_COPY.found, next: 'connect', live: false },
   'model-missing': { label: 'Engine Sign-In', sentence: ENGINE_CONNECTION_COPY.modelMissing, next: 'setup', live: false },
   'runtime-unavailable': { label: 'Engine Setup', sentence: ENGINE_CONNECTION_COPY.runtimeUnavailable, next: 'setup', live: false },

@@ -1440,7 +1440,12 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     const source=preparationCapability(status);
     return{version:GENERAL_IMAGE_METHOD_SUPPORT_SET_SCHEMA,executionRevision:GENERAL_IMAGE_METHOD_SUPPORT_SET_REVISION,ready:source.ready,models:source.models};
   };
-  const pairing = createEnginePairing();
+  const expectedServiceCredential = Buffer.from(`Bearer ${token}`);
+  const hasServiceProof = (authorization: string): boolean => {
+    const supplied = Buffer.from(authorization);
+    return supplied.length === expectedServiceCredential.length && timingSafeEqual(supplied, expectedServiceCredential);
+  };
+  const pairing = createEnginePairing(hasServiceProof);
   const methodAuthoring = createMethodAuthoringRoute(options.methodAuthor, options.methodAuthoringDirectory);
   const capabilityAuthoring = createCapabilityAuthoringRoute(options.capabilityAuthor, options.capabilityAuthoringDirectory);
   const cacheOutput = (pixels: GeneralImageAsset | { width: number; height: number; rgbaBase64: string }, response: ServerResponse) => {
@@ -1464,8 +1469,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       response.writeHead(204, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'authorization, content-type, accept', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Private-Network': 'true', Vary: 'Origin' }); response.end(); return;
     }
     if (exactOrigin && !closing && await pairing.handle(request, response, origin)) return;
-    const credential = Buffer.from(request.headers.authorization ?? ''); const expected = Buffer.from(`Bearer ${token}`);
-    if (!exactOrigin || !pairing.authorizes(request.headers.authorization ?? '') && (credential.length !== expected.length || !timingSafeEqual(credential, expected))) { send(response, 403, { code: 'forbidden' }); return; }
+    const authorization = request.headers.authorization ?? '';
+    if (!exactOrigin || !pairing.authorizes(authorization) && !hasServiceProof(authorization)) { send(response, 403, { code: 'forbidden' }); return; }
     if (closing) { send(response, 503, { code: 'worker-closing' }, origin); return; }
     let operation: Operation | null = null; let control: 'status' | 'cancel' | 'spend' | null = null; let timer: ReturnType<typeof setTimeout> | null = null;
     let releaseAdmission: (() => void) | null = null;
