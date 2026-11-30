@@ -131,7 +131,7 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
         await vi.waitFor(() => expect(controller.getSnapshot().partialPreview?.index).toBe(0));
       }
       expect(workerResponses).toEqual(['application/x-ndjson; charset=utf-8']);
-      expect(decodeGeneralImagePixels(controller.getSnapshot().partialPreview!.pixels)).toEqual(Uint8Array.from([180, 35, 50, 255, 40, 50, 60, 255]));
+      expect(decodeGeneralImagePixels(controller.getSnapshot().partialPreview!.pixels)).toEqual(Uint8Array.from([96, 25, 36, 255, 40, 50, 60, 255]));
       expect(controller.getSnapshot().candidates).toHaveLength(0);
       expect(await controller.keep()).toEqual({ status: 'invalid' });
       expect(publish).not.toHaveBeenCalled();
@@ -145,7 +145,7 @@ describe('worker service /v1/image-edit NDJSON partial streaming', () => {
       expect(settled.phase, settled.summary).toBe('ready');
       expect(settled.partialPreview).toBeNull();
       expect(settled.candidates).toHaveLength(1);
-      expect(decodeGeneralImagePixels(settled.candidates[0]!.pixels)).toEqual(Uint8Array.from([250, 35, 50, 255, 40, 50, 60, 255]));
+      expect(decodeGeneralImagePixels(settled.candidates[0]!.pixels)).toEqual(Uint8Array.from([135, 25, 36, 255, 40, 50, 60, 255]));
       expect(sawFirstBeforeMoreBytes, 'The blank line split across reads must release partial 0 without a later event.').toBe(true);
     } finally {
       fixture.close();

@@ -39,7 +39,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {

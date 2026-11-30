@@ -127,18 +127,20 @@ const OPENAI_FOCUS_CARRIERS: readonly Readonly<{ width: number; height: number }
   { width: 1024, height: 1536 },
 ]);
 
-/** Selects the highest-gain OpenAI focus-window crop (1024x1024, 1536x1024, or 1024x1536) when a masked edit benefits >= 1.25x. */
+/** Uses the smallest native-resolution carrier for a crop-only request. */
 export function planOpenAIFocusWindow(
   localMask: Uint8Array | null,
   sourceWidth: number,
   sourceHeight: number,
   fullGeometry: Readonly<{ width: number; height: number }>,
+  cropOnly = false,
 ): GeminiFocusWindow | null {
   if (!localMask) return null;
   let best: { focus: GeminiFocusWindow; scale: number } | null = null;
   for (const carrier of OPENAI_FOCUS_CARRIERS) {
-    const focus = planGeminiFocusWindow(localMask, sourceWidth, sourceHeight, carrier.width, carrier.height, fullGeometry);
+    const focus = planGeminiFocusWindow(localMask, sourceWidth, sourceHeight, carrier.width, carrier.height, fullGeometry, cropOnly);
     if (!focus) continue;
+    if (cropOnly) return focus;
     const scale = Math.min(focus.mapping.scaleX, focus.mapping.scaleY);
     if (!best || scale > best.scale + 1e-6 || (Math.abs(scale - best.scale) <= 1e-6 && carrier.width * carrier.height < best.focus.mapping.carrierWidth * best.focus.mapping.carrierHeight)) {
       best = { focus, scale };
@@ -277,22 +279,31 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
       throw new ImageServiceFailure('input', 'notSent', 'Approved reference sharing is not admitted on this image service.');
     }
     if (overCapTasks.has(request.taskId)) throw new ImageServiceFailure('billing', 'notSent', 'The provider charged more than your cap. Further paid images are stopped for this run.', undefined, 'allowance-insufficient');
+    if ((request.quality !== undefined && (request.mask === null || request.quality !== 'low' && request.quality !== 'high'))
+      || (request.cropOnly !== undefined && (request.cropOnly !== true || request.mask === null
+        || request.reference !== undefined || request.approvedReference !== undefined
+        || request.approvedReferences !== undefined || request.approvedReferenceDigests !== undefined))) {
+      throw new ImageServiceFailure('input', 'notSent', 'Crop scope or image quality is not admitted.', undefined, 'invalid-input');
+    }
     const configuredCap = options.maxCostMicrosPerCall;
     if (!finiteInteger(request.maxCostMicros, 1, Number.MAX_SAFE_INTEGER)) throw new ImageServiceFailure('input', 'notSent', 'The image service request cannot reserve its disclosed cost ceiling.');
-    const { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes } =
+    const { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes } =
       await runWorkerRaster(signal, () => {
         const geometry = imageEditGeometry(request.source.width, request.source.height);
         const sourcePixels = decodeGeneralImagePixels(request.source);
         const localMask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
         if (geometry === null || sourcePixels === null || (request.mask !== null && localMask === null)) throw new ImageServiceFailure('input', 'notSent', 'The image service cannot admit these source dimensions.', undefined, 'invalid-input');
-        const focus = localMask !== null ? planOpenAIFocusWindow(localMask, request.source.width, request.source.height, geometry) : null;
+        const focus = localMask !== null ? planOpenAIFocusWindow(localMask, request.source.width, request.source.height, geometry, request.cropOnly) : null;
+        if (request.cropOnly && !focus) {
+          throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
+        }
         const carrierWidth = focus ? focus.mapping.carrierWidth : geometry.width;
         const carrierHeight = focus ? focus.mapping.carrierHeight : geometry.height;
         const windowSource = focus ? cropGeminiFocusWindow(sourcePixels, focus) : null;
         const windowMask = focus && localMask ? cropGeminiFocusWindow(localMask, focus) : null;
         const uploadSource = focus && windowSource ? prepareGeminiFullFrame(windowSource, focus.mapping) : paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
         const uploadMask = localMask === null ? null : focus && windowMask ? externalFocusMask(windowMask, focus) : externalMask(localMask, request.source.width, request.source.height, geometry);
-        const requestedQuality = focus ? 'high' as const : 'auto' as const;
+        const requestedQuality = localMask === null ? 'auto' as const : request.quality ?? 'high' as const;
         // OpenAI /v1/images/edits SSE partial streaming applies to single-image calls; native n=3 requests use batch JSON.
         const streamPartials = count === 1 && Boolean(onPartial) && Math.min(configuredCap, request.maxCostMicros) >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
         const form = new FormData();
@@ -303,7 +314,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         form.set('n', String(count));
         form.set('output_format', 'png');
         form.set('size', carrierWidth + 'x' + carrierHeight);
-        if (focus) form.set('quality', 'high');
+        if (requestedQuality !== 'auto') form.set('quality', requestedQuality);
         if (streamPartials) {
           form.set('stream', 'true');
           form.set('partial_images', String(OPENAI_PARTIAL_IMAGE_COUNT));
@@ -316,7 +327,9 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         }
         // The Images API applies the mask to the first image, so append references after the source.
         const referenceSizes = appendApprovedReferences(form, request);
-        return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes };
+        const providerImageBytes = [...form.getAll('image[]'), form.get('mask')]
+          .reduce<number>((total, entry) => total + (entry instanceof Blob ? entry.size : 0), 0);
+        return { geometry, sourcePixels, localMask, focus, carrierWidth, carrierHeight, windowSource, windowMask, uploadMask, requestedQuality, streamPartials, form, referenceSizes, providerImageBytes };
       }).catch(error => { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const width = request.source.width;
@@ -522,7 +535,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const composed = compose(decoded.data);
         const pixels = encodeGeneralImagePixels(width, height, composed.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
-        const baseMeasurements = capPaidCarrierMeasurements({ ...(focus ? geminiFocusWindowMeasurements(focus) : {}), ...composed.measurements }, usage && actual !== null ? 30 : 32);
+        const baseMeasurements = capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...composed.measurements }, usage && actual !== null ? 30 : 32);
         const result: GeneralImageServiceResult = {
           pixels,
           summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',

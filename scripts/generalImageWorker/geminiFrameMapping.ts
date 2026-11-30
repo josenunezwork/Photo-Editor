@@ -156,6 +156,9 @@ export interface GeminiFocusWindow {
   readonly mapping: GeminiFrameMapping;
 }
 export const GEMINI_FOCUS_WINDOW_LIMITS = Object.freeze({ maxBoxAreaFraction: 0.68, minMarginPixels: 64, marginOfLongSide: 0.24, minLinearScaleGain: 1.25, maxAspectDistortion: 1.06 });
+const PAID_REGION_FOCUS_LIMITS = Object.freeze({
+  maxBoxAreaFraction: 0.80, minMarginPixels: 80, marginOfLongSide: 0.45, minLinearScaleGain: 1.05, maxAspectDistortion: 1.06,
+});
 /** Grows [start, end) to `length` about its centre, then shifts it inside [0, limit) without uncovering the original span. */
 function growSpan(start: number, end: number, length: number, limit: number): readonly [number, number] {
   const size = Math.min(limit, Math.max(end - start, length));
@@ -182,8 +185,10 @@ export function planGeminiFocusWindow(
   carrierWidth: number,
   carrierHeight: number,
   fullFrameCarrier?: Readonly<{ width: number; height: number }>,
+  regionalPatch = false,
 ): GeminiFocusWindow | null {
   if (!mask || !geometry(sourceWidth, sourceHeight, GENERAL_IMAGE_LIMITS.maxPixels) || mask.length !== sourceWidth * sourceHeight * 4) return null;
+  const limits = regionalPatch ? PAID_REGION_FOCUS_LIMITS : GEMINI_FOCUS_WINDOW_LIMITS;
   let minX = sourceWidth, minY = sourceHeight, maxX = -1, maxY = -1;
   for (let y = 0; y < sourceHeight; y++) for (let x = 0; x < sourceWidth; x++) {
     if (mask[(y * sourceWidth + x) * 4 + 3] === 0) continue;
@@ -194,20 +199,25 @@ export function planGeminiFocusWindow(
   }
   if (maxX < 0) return null;
   const boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1;
-  if (boxWidth * boxHeight >= GEMINI_FOCUS_WINDOW_LIMITS.maxBoxAreaFraction * sourceWidth * sourceHeight) return null;
-  const marginX = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxWidth));
-  const marginY = Math.max(GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels, Math.ceil(GEMINI_FOCUS_WINDOW_LIMITS.marginOfLongSide * boxHeight));
+  if (boxWidth * boxHeight >= limits.maxBoxAreaFraction * sourceWidth * sourceHeight) return null;
+  const margin = (edge: number) => Math.max(limits.minMarginPixels, Math.ceil(limits.marginOfLongSide * edge));
+  const availableNativeMargin = Math.floor(Math.min(carrierWidth - boxWidth, carrierHeight - boxHeight) / 2);
+  const regionalMargin = Math.min(220, margin(Math.max(boxWidth, boxHeight)), Math.max(limits.minMarginPixels, availableNativeMargin));
+  const marginX = regionalPatch ? regionalMargin : margin(boxWidth);
+  const marginY = regionalPatch ? regionalMargin : margin(boxHeight);
   let [x0, x1] = [Math.max(0, minX - marginX), Math.min(sourceWidth, maxX + 1 + marginX)];
   let [y0, y1] = [Math.max(0, minY - marginY), Math.min(sourceHeight, maxY + 1 + marginY)];
   // Snap to the carrier aspect, never magnifying past the mapping's 8x limit (a frame-edge clamp can leave a tiny window).
   const ratio = carrierWidth / carrierHeight;
-  const snappedWidth = Math.max(x1 - x0, Math.round((y1 - y0) * ratio), Math.ceil(carrierWidth / 8));
-  const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), Math.ceil(carrierHeight / 8));
+  const minWidth = regionalPatch ? Math.max(256, Math.ceil(carrierWidth / 4)) : Math.ceil(carrierWidth / 8);
+  const minHeight = regionalPatch ? Math.max(256, Math.ceil(carrierHeight / 4)) : Math.ceil(carrierHeight / 8);
+  const snappedWidth = Math.max(x1 - x0, Math.round((y1 - y0) * ratio), minWidth, regionalPatch ? Math.ceil(minHeight * ratio) : 0);
+  const snappedHeight = Math.max(y1 - y0, Math.round((x1 - x0) / ratio), minHeight, regionalPatch ? Math.ceil(minWidth / ratio) : 0);
   [x0, x1] = growSpan(x0, x1, snappedWidth, sourceWidth);
   [y0, y1] = growSpan(y0, y1, snappedHeight, sourceHeight);
   // If one axis hit the frame edge, trim only excess context margin above the minimum 64 px band so aspect stays within maxAspectDistortion.
-  const minMargin = GEMINI_FOCUS_WINDOW_LIMITS.minMarginPixels;
-  const maxDistortion = GEMINI_FOCUS_WINDOW_LIMITS.maxAspectDistortion;
+  const minMargin = limits.minMarginPixels;
+  const maxDistortion = limits.maxAspectDistortion;
   const protectedStartX = Math.max(0, minX - minMargin);
   const protectedEndX = Math.min(sourceWidth, maxX + 1 + minMargin);
   const protectedStartY = Math.max(0, minY - minMargin);
@@ -223,13 +233,15 @@ export function planGeminiFocusWindow(
   if (x1 - x0 === sourceWidth && y1 - y0 === sourceHeight) return null;
   const mapping = createGeminiFrameMapping(x1 - x0, y1 - y0, carrierWidth, carrierHeight);
   if (!mapping) return null;
+  if (regionalPatch && (mapping.sourceWidth < minWidth || mapping.sourceHeight < minHeight
+    || mapping.scaleX < 1 || mapping.scaleY < 1)) return null;
   // Focus windows must stay near-isotropic so the image model never receives a heavily stretched crop that defeats alignment.
   if (Math.max(mapping.scaleX / mapping.scaleY, mapping.scaleY / mapping.scaleX) > maxDistortion) return null;
   const fullW = fullFrameCarrier?.width ?? carrierWidth;
   const fullH = fullFrameCarrier?.height ?? carrierHeight;
   const fullFrameLinearScale = Math.min(fullW / sourceWidth, fullH / sourceHeight);
   const carrierLinearScale = Math.min(mapping.scaleX, mapping.scaleY);
-  if (carrierLinearScale / fullFrameLinearScale < GEMINI_FOCUS_WINDOW_LIMITS.minLinearScaleGain) return null;
+  if (carrierLinearScale / fullFrameLinearScale < limits.minLinearScaleGain) return null;
   return Object.freeze({ sourceWidth, sourceHeight, x: x0, y: y0, width: x1 - x0, height: y1 - y0, mapping });
 }
 function admittedWindow(window: GeminiFocusWindow): void {

@@ -416,7 +416,25 @@ export function selectGeminiFullFramePlan(
   focusMode: 'off' | 'auto',
   lite = false,
   source: Uint8Array | null = null,
+  cropOnly = false,
 ): GeminiFullFramePlan | null {
+  if (cropOnly) {
+    const wholeFrame = fullFrameCanvasFor(width, height, '1K', lite) ?? undefined;
+    const sizes: readonly ('1K' | '2K')[] = imageSize === 'auto' && !lite ? ['1K', '2K'] : [imageSize === 'auto' ? '1K' : imageSize];
+    for (const size of sizes) {
+      const canvases = size === '2K' ? [CANVAS_2K] : CANVASES.filter(candidate => FOCUS_1K_RATIOS.has(candidate.ratio));
+      let best: GeminiFullFramePlan | null = null;
+      for (const canvas of canvases) {
+        const focus = planGeminiFocusWindow(mask, width, height, canvas.width, canvas.height, wholeFrame, true);
+        if (!focus || !focusWindowHasEnoughExteriorAnchors(source, mask, width, height, focus)) continue;
+        if (!best || canvas.width * canvas.height < best.canvas.width * best.canvas.height) {
+          best = { imageSize: size, canvas, focus, mapping: focus.mapping };
+        }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
   if (imageSize !== 'auto') {
     const canvas = fullFrameCanvasFor(width, height, imageSize, lite);
     if (!canvas) return null;
@@ -728,6 +746,11 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if (requestedApprovedReferences.length > 0 && (!allowApprovedReference || selectedReference || callReference)) throw new ImageServiceFailure('input', 'notSent', 'Gemini approved reference context is not admitted.');
       if (request.approvedReferenceDigests !== undefined && (!Array.isArray(request.approvedReferenceDigests) || request.approvedReferenceDigests.length !== requestedApprovedReferences.length)) throw new ImageServiceFailure('input', 'notSent', 'Gemini approved reference digests are not admitted.');
       if (!Number.isSafeInteger(request.maxCostMicros) || request.maxCostMicros < 1 || typeof request.prompt !== 'string' || !request.prompt.trim() || request.prompt.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) throw new ImageServiceFailure('input', 'notSent', 'Gemini image request is not admitted.');
+      if ((request.quality !== undefined && (request.mask === null || request.quality !== 'low' && request.quality !== 'high'))
+        || (request.cropOnly !== undefined && (request.cropOnly !== true || request.mask === null || originalDetail
+          || selectedReference || referenceCall || requestedApprovedReferences.length > 0))) {
+        throw new ImageServiceFailure('input', 'notSent', 'Crop scope or image quality is not admitted.', undefined, 'invalid-input');
+      }
       const reservedMicros = Math.min(cap, request.maxCostMicros);
       if ((originalDetail || fullFrame || originalReferenceEnabled) && (!request.imageService || request.imageService.provider !== 'gemini' || request.imageService.model !== imageModel || request.imageService.executionRevision !== executionRevision || request.imageService.maxCostMicrosPerCall !== cap)) throw new ImageServiceFailure('input', 'notSent', 'Gemini execution identity is not admitted.');
       const { source, mask, width, height, effectiveImageSize, boundMicros, publishedImagePriceMicros, canvas, focus, mapping, target, stillBound, x, y, detailParts, selectedReferenceParts, preparedApprovedReferences } =
@@ -736,7 +759,12 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           const mask = request.mask === null ? null : decodeGeneralImagePixels(request.mask);
           const { width, height } = request.source;
           if (!source || request.mask !== null && (!mask || request.mask.width !== width || request.mask.height !== height)) throw new ImageServiceFailure('input', 'notSent', 'Gemini image dimensions are unsupported.');
-          const fullPlan = fullFrame ? selectGeminiFullFramePlan(width, height, mask, request.prompt, imageSize, focusMode, lite, source) : null;
+          const fullPlan = fullFrame || request.cropOnly
+            ? selectGeminiFullFramePlan(width, height, mask, request.prompt, imageSize, focusMode, lite, source, request.cropOnly)
+            : null;
+          if (request.cropOnly && !fullPlan?.focus) {
+            throw new ImageServiceFailure('input', 'notSent', 'The edit cannot fit a crop at the provider’s resolution.', undefined, 'local-mask-required');
+          }
           const effectiveImageSize: '1K' | '2K' = fullPlan ? fullPlan.imageSize : (imageSize === '2K' ? '2K' : '1K');
           const boundMicros = geminiImageCostBound(imageModel, effectiveImageSize);
           const publishedImagePriceMicros = geminiImagePublishedPrice(imageModel, effectiveImageSize);
@@ -980,7 +1008,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
             const measurements = capPaidCarrierMeasurements({ sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height,
               carrierSourceX: x, carrierSourceY: y, carrierSourceAreaFraction: width * height / (canvas.width * canvas.height),
               providerOutputWidth: canvas.width, providerOutputHeight: canvas.height, transportResampled: 0,
-              ...(focus ? geminiFocusWindowMeasurements(focus) : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...composed.measurements });
+              ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : mapping ? geminiFrameMappingMeasurements(mapping) : {}), ...(request.cropOnly ? { providerPayloadBytes: Buffer.byteLength(body) } : {}), ...composed.measurements });
             const result: GeneralImageServiceResult = {
               pixels,
               summary: composed.facts ? `External image-edit candidate received. ${composed.facts}` : 'External image-edit candidate received.',

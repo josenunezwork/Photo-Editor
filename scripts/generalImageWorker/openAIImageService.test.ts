@@ -149,6 +149,29 @@ describe('standalone OpenAI Images v1 service', () => {
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
+  it('refuses a crop-only call before transport when the photo cannot provide enough crop context', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(setup(fetcher).imageEdit({ ...request, cropOnly: true, quality: 'low' }, signal))
+      .rejects.toMatchObject({ dispatch: 'notSent', reason: 'local-mask-required' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('prices explicit low quality below high while preserving the per-call ceiling', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      const form = init?.body as FormData;
+      expect(form.get('quality')).toBe('low');
+      return (await fixtureResponse(form)).response;
+    });
+    const service = createOpenAIImageService({ apiKey: 'fixture-key', maxCostMicrosPerCall: 55_000, fetcher });
+    await expect(service.imageEdit({ ...request, maxCostMicros: 55_000, quality: 'high' }, signal))
+      .rejects.toMatchObject({ dispatch: 'notSent', reason: 'allowance-insufficient' });
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(service.imageEdit({ ...request, maxCostMicros: 55_000, quality: 'low' }, signal)).resolves.toMatchObject({
+      reservedMicros: 55_000,
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
   it('rejects undisclosed references and mismatched digests before any send', async () => {
     const fetcher = vi.fn<typeof fetch>();
     const service = setup(fetcher);
