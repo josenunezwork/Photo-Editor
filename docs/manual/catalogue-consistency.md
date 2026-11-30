@@ -160,8 +160,9 @@ Use distinct lower-case labels for different glyph sets. Supply a fresh output
 directory and a local `python3` with the project's existing NumPy, SciPy and
 Pillow libraries.
 
-The command aligns repeated glyphs across photographs and estimates their
-ink and knockout shadow in gamma-encoded sRGB. It writes native PNG candidates
+The matcher uses red chroma to align repeated reddish lettering across photographs.
+The fit uses products with varied underlying tones to estimate ink and knockout
+shadow in gamma-encoded sRGB. It writes native PNG candidates
 in `images/`, copies originals byte-for-byte on abstention, and records input
 and output digests, fit evidence and each decision in `shared-overlay.json`.
 The 16-bit coverage PNGs, colour and physical parameters in `estimates/` and
