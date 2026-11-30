@@ -178,7 +178,7 @@ export function brandMarkInkCorners(box: BrandMarkBox, ink: Uint8Array): QuadCor
   for (let i = 0; i < 4; i++) {
     const a = hull[i]!, b = hull[(i + 1) % 4]!;
     const length = Math.hypot(a.x - b.x, a.y - b.y);
-    if (length < 3 || outline.some(p => cross(a, b, p) < -1.5 * length)) return bounds;
+    if (length < 3 || outline.some(p => cross(a, b, p) < -2 * length)) return bounds;
   }
   // Identify the two long edges before assigning left/right. This holds for
   // tilted wordmarks whose upper-right corner is higher than the upper-left.
