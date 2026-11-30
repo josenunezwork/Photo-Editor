@@ -789,7 +789,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   expirySweep.unref();
   const cleanup = (operation: Operation): Promise<void> => {
     if (!operation.cleanup) operation.cleanup = (async () => {
-      if (operation.computeStarted && operation.taskId) await options.runner.cancel(operation.taskId);
+      if (operation.computeStarted && operation.taskId && !operation.requestLocalCancellation) await options.runner.cancel(operation.taskId);
     })();
     return operation.cleanup;
   };
@@ -1532,7 +1532,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
       if (isControl) {
         control = isSpendControl ? 'spend' : path === '/v1/cancel'||path==='/v1/collection/stop' ? 'cancel' : 'status';
-        if ((control === 'status' && statusControls >= 1) || (control === 'cancel' && cancelControls >= 2) || (control === 'spend' && spendControls >= 8)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
+        if ((control === 'status' && statusControls >= 8) || (control === 'cancel' && cancelControls >= 2) || (control === 'spend' && spendControls >= 8)) { control = null; send(response, 429, { code: 'busy' }, origin); return; }
         if (control === 'status') statusControls += 1; else if (control === 'cancel') cancelControls += 1; else spendControls += 1;
       }
       else { if (pending >= maxPending) { send(response, 429, { code: 'busy' }, origin); return; } pending += 1; }
@@ -1684,7 +1684,16 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (path === '/v1/layer-source') {
         const parsed = parseGeneralImageLayerSourceRequest(value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
+        operation.requestLocalCancellation = true;
         operation.taskId = parsed.taskId;
+        const grant = liveGrant(parsed.taskId);
+        if (!grant && (revokedUnknown.has(parsed.taskId) || ordinaryTaskIds.has(parsed.taskId) || collection?.hasTask(parsed.taskId))) {
+          send(response, 409, { code: 'task-unavailable' }, origin); return;
+        }
+        if (grant) armTaskDeadline(grant);
+        else armRequestDeadline(Date.now() + GENERAL_IMAGE_LIMITS.taskTimeoutMs);
+        releaseTask = await scheduler.acquireTask(parsed.taskId, controller.signal);
+        if (!beforeDeadline()) throw new Error('cancelled');
         operation.computeStarted = true;
         const result = await executeWorkerLayerSource(parsed, options.runner, controller.signal);
         if (beforeDeadline()) {
@@ -1880,7 +1889,19 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       if (path === '/v1/cancel') {
         const record = readExactDataRecord(value, { required: ['taskId'] });
         if (!record || typeof record.taskId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(record.taskId)) { send(response, 400, { code: 'invalid-request' }, origin); return; }
-        await cancel(record.taskId); if (!controller.signal.aborted) send(response, 200, { cancelled: true }, origin); return;
+        const taskId = record.taskId;
+        const localFill = [...operations].some(active => active.taskId === taskId && active.requestLocalCancellation && active.computeStarted);
+        const retirement = cancel(taskId);
+        if (localFill) {
+          const pending = retirement.catch(error => { journalCleanupError ??= error; quarantine(); });
+          backgroundRetirements.add(pending);
+          void pending.finally(() => backgroundRetirements.delete(pending));
+          send(response, 202, { retired: true, teardownInFlight: true }, origin);
+        } else {
+          await retirement;
+          if (!controller.signal.aborted) send(response, 200, { cancelled: true }, origin);
+        }
+        return;
       }
       if(path.startsWith('/v1/collection/')&&!path.startsWith('/v1/collection/repair/')&&path!=='/v1/collection/execute-item') {
         if(!collection){send(response,503,{code:'collection-unavailable'},origin);return;}
@@ -2977,15 +2998,20 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const unavailable = error instanceof GeneralImageModelTurnError && error.reason === 'model-provider-unavailable';
         sendImageOutcome(unavailable ? 503 : 502, { code: 'image-service-failed', kind: unavailable ? 'model-unavailable' : 'invalid', dispatch: 'sent' });
       }
-      function armTaskDeadline(granted: TaskGrant): void {
-        requestDeadline = granted.expires;
+      function armRequestDeadline(deadline: number, granted?: TaskGrant): void {
+        requestDeadline = deadline;
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
-          retireGrant(granted);
+          if (granted) {
+            retireGrant(granted);
+            for (const pendingOperation of operations) if (pendingOperation.taskId === operation?.taskId) pendingOperation.controller.abort();
+          }
           controller.abort();
-          for (const pendingOperation of operations) if (pendingOperation.taskId === operation?.taskId) pendingOperation.controller.abort();
           if (operation) void cleanup(operation).catch(() => undefined);
-        }, Math.max(1, granted.expires - Date.now()));
+        }, Math.max(1, requestDeadline - Date.now()));
+      }
+      function armTaskDeadline(granted: TaskGrant): void {
+        armRequestDeadline(granted.expires, granted);
       }
     } catch (error) {
       if (error instanceof Error && error.message === 'image-transport-mismatch') { send(response, 415, { code: 'image-transport-mismatch' }, origin); return; }

@@ -55,7 +55,7 @@ import { GENERAL_IMAGE_LOCAL_CRITIC_FEATURE } from './localCriticTypes';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, GeneralImageImageServiceError, parseGeneralImageImageServiceFailure, GeneralImageModelTurnError, GeneralImageRegionRefusedError, GeneralImageWorkerUpdateRequiredError, isGeneralImageModelRefusalCause, type GeneralImageModelTurnFailureReason } from './errors';
 import { GENERAL_IMAGE_REGION_REFUSAL_REASONS, type GeneralImageRegionRefusalReason } from './regionTypes';
 import { GENERAL_IMAGE_MAX_PARTIAL_PREVIEWS, GENERAL_IMAGE_MAX_WIRE_BYTES, parseGeneralImageClearUnconfirmedHoldResponse, parseGeneralImageResetUnreadableLedgerResponse, parseGeneralImageSetAllowanceResponse, parseGeneralImageSpendCallEntry, parseGeneralImageSpendLedgerSnapshot, parseGeneralImageExperimentOutcome, parseGeneralImageExperimentRequest, parseGeneralImageModelRequest, parseGeneralImageModelTurnResult, parseGeneralImageServiceResult, parseGeneralImageServiceRequest, parseGeneralImageServiceStreamEvent, parseGeneralImageWorkerSpendLedgerResponse } from './protocol';
-import { GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
+import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImagePartialPreviewListener, type GeneralImageWorkerPort } from './types';
 import { SPEND_LEDGER_LOCKED_MESSAGE, SPEND_LEDGER_UNREADABLE_MESSAGE } from './spendLedgerProtocol';
 
 export { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
@@ -63,6 +63,7 @@ export { GENERAL_IMAGE_UNSENDABLE_REQUEST_MESSAGE } from './errors';
 
 const SHORT_REQUEST_TIMEOUT_MS = 90_000;
 const LONG_REQUEST_TIMEOUT_MS = 15 * 60_000;
+const MAX_BUSY_RETRIES = 6;
 const AUTHORING_RECEIPT_PATH = `${PROJECT_METHOD_AUTHORING.path}/receipt/`;
 const CAPABILITY_AUTHORING_RECEIPT_PATH = `${PROJECT_CAPABILITY_AUTHORING.path}/receipt/`;
 
@@ -284,7 +285,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
         continue;
       }
       // Authoring confirmation is single-use, and the receipt view owns its polling schedule.
-      if (path !== PROJECT_METHOD_AUTHORING.path && !path.startsWith(AUTHORING_RECEIPT_PATH)
+      if (attempt < MAX_BUSY_RETRIES && path !== PROJECT_METHOD_AUTHORING.path && !path.startsWith(AUTHORING_RECEIPT_PATH)
         && path !== PROJECT_CAPABILITY_AUTHORING.path && !path.startsWith(CAPABILITY_AUTHORING_RECEIPT_PATH)
         && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
         const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
@@ -364,7 +365,7 @@ function createTransport(pairingUri: string, onTransportFailure?: () => void) {
           if (payload.size > GENERAL_IMAGE_MAX_WIRE_BYTES) throw new Error('The image request exceeds the worker limit.');
           continue;
         }
-        if (response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
+        if (attempt < MAX_BUSY_RETRIES && response.status === 429 && readExactDataRecord(value, { required: ['code'] })?.code === 'busy') {
           const base = Math.min(4_000, 250 * 2 ** Math.min(attempt, 4));
           await wait(Math.round(base * (0.75 + Math.random() * 0.25)), requestSignal);
           continue;
@@ -579,7 +580,7 @@ export function createGeneralImageWorkerClient(pairingUri: string, onTransportFa
     async experiment(input, signal) { if (input.localRepairInput !== undefined || input.currentRegionInput !== undefined) sendable(parseGeneralImageExperimentRequest(input)); const result = admitted(parseGeneralImageExperimentOutcome(await request('experiment', input, signal))); if (result.kind === 'candidate' && result.workingOutput && (input.method || input.collectionBinding || result.workingOutput.taskId !== input.taskId || result.workingOutput.intentEpoch !== input.intentEpoch)) throw new Error('The image worker returned an invalid output proof.'); return result; },
     async runLayerSource(input, signal) {
       const sent = sendable(parseGeneralImageLayerSourceRequest(input));
-      return admitted(parseGeneralImageLayerSourceResult(await request('layer-source', sent, signal)));
+      return admitted(parseGeneralImageLayerSourceResult(await request('layer-source', sent, signal, GENERAL_IMAGE_LIMITS.taskTimeoutMs)));
     },
     async sceneSamQuery(input, signal) {
       const sent = sendable(parseGeneralImageSceneSamRequest(input));

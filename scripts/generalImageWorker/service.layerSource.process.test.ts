@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createServer } from 'node:net';
@@ -407,6 +407,72 @@ describe.skipIf(!existsSync(receiptPhotos))('grounding receipt replays through t
 });
 
 describe('worker /v1/layer-source real loopback execution & refusal routing', () => {
+  it.each(['socket drop', 'explicit Stop'] as const)('isolates and drains a running fill after %s', async fault => {
+    const source = makeStudioProductPhoto(64, 64);
+    const mask = Buffer.alloc(64 * 64);
+    mask.fill(255, 24 * 64 + 24, 24 * 64 + 36);
+    const body = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'local-fill', kind: 'lama', crop: source,
+      alpha8Base64: mask.toString('base64') };
+    const fixture = createRealPythonRunner({ qualified: true, includeLama: true });
+    const entered = Promise.withResolvers<number>();
+    const reaped = Promise.withResolvers<void>();
+    let experimentCalls = 0;
+    let taskWideCancels = 0;
+    const runner: GeneralImageComputeRunner = {
+      ...fixture,
+      cancel: async () => { taskWideCancels += 1; await reaped.promise; },
+      async experiment(_value, signal) {
+        experimentCalls += 1;
+        const child = spawn(process.execPath, ['-e', `
+          process.on('SIGTERM', () => setTimeout(() => process.exit(0), 900));
+          setInterval(() => {}, 100);
+          console.log('ready');
+        `]);
+        const abort = () => { child.kill('SIGTERM'); };
+        await new Promise<void>((resolve, reject) => {
+          child.once('error', reject);
+          child.stdout.once('data', () => {
+            if (signal.aborted) abort();
+            else signal.addEventListener('abort', abort, { once: true });
+            entered.resolve(child.pid!);
+          });
+          child.once('close', () => { signal.removeEventListener('abort', abort); resolve(); });
+        });
+        reaped.resolve();
+        signal.throwIfAborted();
+        throw new Error('Expected the fill to be cancelled.');
+      },
+    };
+    const { port } = await startLoopbackWorker({ runner, propose: vi.fn() });
+    const send = (path: string, value: unknown, signal?: AbortSignal) =>
+      originalFetch(`http://127.0.0.1:${port}/v1/${path}`, {
+        method: 'POST', headers: { Authorization: `Bearer ${TEST_TOKEN}`, Origin: TEST_ORIGIN,
+          'Content-Type': 'application/json' }, body: JSON.stringify(value), signal,
+      });
+    const transport = new AbortController();
+    const filling = send('layer-source', { ...body, crop: { width: source.width, height: source.height, rgbaBase64: source.rgbaBase64 } }, transport.signal);
+    void filling.catch(() => undefined);
+    try {
+      const pid = await entered.promise;
+      if (fault === 'socket drop') {
+        transport.abort();
+        await expect(filling).rejects.toMatchObject({ name: 'AbortError' });
+      } else {
+        const started = performance.now();
+        const stopped = await send('cancel', { taskId: body.taskId });
+        expect(stopped.status).toBe(202);
+        expect(await stopped.json()).toEqual({ retired: true, teardownInFlight: true });
+        expect(performance.now() - started).toBeLessThan(500);
+        expect((await filling).status).toBe(409);
+      }
+      await reaped.promise;
+      expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+      expect(experimentCalls).toBe(1);
+      if (fault === 'socket drop') expect(taskWideCancels).toBe(0);
+    } finally {
+      transport.abort();
+    }
+  }, 10_000);
   it('advertises only runnable worker Sources in X-Gimpshop-Layer-Sources and hides unbacked Sources from Plan', async () => {
     const seenScenes: Array<Record<string, unknown>> = [];
     const { worker, port } = await startLoopbackWorker({
