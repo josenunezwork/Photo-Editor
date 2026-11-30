@@ -55,7 +55,10 @@ def red_neighbours(out):
     for index, scale in enumerate((1., 14.1, 1.21), 1):
         placement = Placement(15.2, 13.7, scale)
         h, w = (int(n * scale + 40) for n in glyph.shape)
-        background = np.full((h, w, 3), [177, 166, 174], dtype=np.uint8)
+        yy, xx = np.ogrid[:h, :w]
+        # Vary the substrate under the same ink so the engine cannot satisfy this guard with a flat ring fill.
+        tone = 35 * np.sin(xx / (23 * scale)) + 14 * np.cos(yy / (21 * scale))
+        background = np.rint(tone[..., None] + [177, 166, 174]).clip(0, 255).astype(np.uint8)
         box, ink, cover = raster_coefficients(model_planes(model), placement, background.shape, opacity)
         x0, y0, x1, y1 = box
         x = round(placement.x + 60 * scale) - x0
