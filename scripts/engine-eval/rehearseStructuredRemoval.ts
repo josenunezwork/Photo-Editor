@@ -17,7 +17,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { buildTier0SceneModel, pixelBoxToNormalizedBox, type SceneModel, type SceneModelTools, type SceneNormalizedBox, type SceneRawSegmentMask } from '@/lib/automation/generalImage/sceneModel';
 import { proposeLayerCandidates, runLayerCompetition, type RenderedLayerCandidate } from '@/lib/automation/generalImage/sources/compete';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
-import type { GeneralImageExperimentOutcome, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { erode } from '@/lib/marketplace/morphology';
 import { executeWorkerLayerSource } from '../generalImageWorker/layerSourceExecutor';
 import { prepareGeneralImageProgram } from '../generalImageWorker/pythonPreludes';
@@ -63,7 +63,13 @@ for line in input_stream:
     print(json.dumps(result), flush=True)
 `;
 
-export function startOfflineRunner(image: string, dockerContext: string, memory = '512m') {
+interface OfflineObservation {
+  readonly driver: string;
+  request(request: GeneralImageExperimentRequest, packedCharacters: number): Readonly<Record<string, unknown>> | undefined;
+  reply(reply: GeneralImageExperimentOutcome): GeneralImageExperimentOutcome;
+}
+
+export function startOfflineRunner(image: string, dockerContext: string, memory = '512m', observation?: OfflineObservation) {
   const process = spawn('docker', [
     '--context', dockerContext, 'run', '--pull', 'never', '--rm', '-i', '--network', 'none',
     '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -71,7 +77,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
     '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'OMP_NUM_THREADS=1',
     '--env', 'MKL_NUM_THREADS=1', '--env', 'NUMEXPR_NUM_THREADS=1',
     '--tmpfs', '/tmp:rw,noexec,nosuid,size=67108864', '--workdir', '/opt/gimpshop',
-    '--entrypoint', 'python', image, '-u', '-c', DRIVER,
+    '--entrypoint', 'python', image, '-u', '-c', observation?.driver ?? DRIVER,
   ], { stdio: ['pipe', 'pipe', 'inherit'] });
   const completed = once(process, 'close');
   // An early container death can reject before the caller reaches close().
@@ -97,12 +103,15 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
       if (!prepared) throw new Error('Worker program exceeds the character limit.');
       assertHealthy();
       await new Promise<void>((resolveWrite, reject) => {
-        process.stdin.write(JSON.stringify({ ...request, program: prepared.program }) + '\n',
+        process.stdin.write(JSON.stringify({
+          ...request, ...observation?.request(request, prepared.program.length), program: prepared.program,
+        }) + '\n',
           error => error ? reject(error) : resolveWrite());
       });
       const reply = await replies.next();
       if (reply.done) throw new Error('The offline sandbox exited during an experiment.');
-      return JSON.parse(reply.value) as GeneralImageExperimentOutcome;
+      const outcome = JSON.parse(reply.value) as GeneralImageExperimentOutcome;
+      return observation ? observation.reply(outcome) : outcome;
     },
   };
   return {
@@ -378,18 +387,28 @@ interface IdentityCapture {
   result?: RemovalIdentity;
 }
 
-export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode, identity?: IdentityCapture) {
+export interface RehearsalObservation {
+  readonly ground: Awaited<ReturnType<typeof groundCase>>;
+  readonly substitute?: (atlas: PartAtlas) => PartAtlas;
+  readonly competition?: (result: NonNullable<Awaited<ReturnType<typeof runLayerCompetition>>>, matte: ResolvedMatte,
+    scope: MatteWriteScope | undefined) => void;
+}
+
+export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode,
+  identity?: IdentityCapture, observation?: RehearsalObservation) {
   const start = performance.now();
   const physicsV2 = item.id.startsWith('v2-');
   if (physicsV2) await developmentPath(path);
-  const { native, working, pixels, scene, near, grounded } = await groundCase(item, path, mode, identity?.sourcePath);
+  const { native, working, pixels, scene, near, grounded } = observation?.ground
+    ?? await groundCase(item, path, mode, identity?.sourcePath);
   if (identity) identity.result = { inputRgbaSha256: rehearsalRasterDigest(native), sceneDigest: sceneDigest(scene), outcome: 'no-winner' };
   const failed = (reason: string): Record<string, Attempt> => {
     if (identity?.result) identity.result.outcome = reason;
     return { routed: { delivered: false, wallSeconds: (performance.now() - start) / 1000, reason } };
   };
-  if (grounded.status !== 'resolved') return failed(`${grounded.status}: ${grounded.reason}`);
-  const atlas = scene.toPartAtlas();
+  if (grounded.status !== 'resolved' && !observation?.substitute) return failed(`${grounded.status}: ${grounded.reason}`);
+  const measuredAtlas = scene.toPartAtlas();
+  const atlas = observation?.substitute?.(measuredAtlas) ?? measuredAtlas;
   const layer: Extract<Layer, { kind: 'patch' }> = {
     id: 'remove-planted-mark',
     kind: 'patch',
@@ -406,7 +425,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
   if (identity?.result) {
     identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, native));
-  } else if (!physicsV2) {
+  } else if (!physicsV2 && !observation) {
     await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
   }
   let workerRemovalMethod: number | undefined;
@@ -439,6 +458,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     sharePreviews: false,
   });
   if (!competition) return failed('The local removal sources returned no draft.');
+  observation?.competition?.(competition, matte, scope);
   if (identity?.result) {
     const winner = competition.winner;
     const replay = native === working ? null : replayRehearsalCandidate(winner, matte, working, native, scope);
@@ -453,6 +473,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     });
     return {};
   }
+  if (observation) return {};
   const wallSeconds = (performance.now() - start) / 1000;
   const attempts: Record<string, Attempt> = {};
   for (const candidate of competition.candidates) {

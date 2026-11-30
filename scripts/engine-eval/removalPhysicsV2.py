@@ -159,7 +159,7 @@ def registered_cases():
     return json.loads(dev_path(REGISTERED).read_text())
 
 
-def prepare(root, out, native_paths):
+def prepare(root, out, native_paths, *, oracle_capture=None):
     from replayMarkRemoval import make_mark
     root, out = dev_path(root), dev_path(out, exists=False)
     out.mkdir(parents=True, exist_ok=True)
@@ -167,7 +167,8 @@ def prepare(root, out, native_paths):
         raise ValueError("Prepare into an empty directory so masks and outputs cannot be mixed.")
     rows = []
 
-    def record(case_id, group, grounding, path, photo, layers, *, noun, surface, crop, shadow=None):
+    def record(case_id, group, grounding, path, photo, layers, *, noun, surface, crop,
+               colour, opacity, shadow=None):
         marked, ink, shadow_mask = layers
         case_id = f"v2-{case_id}"
         rows.append({
@@ -176,6 +177,9 @@ def prepare(root, out, native_paths):
             "nativeBox": list(crop), "photo": str(path.relative_to(root)), "sha256": sha256(path),
             "shadowModel": shadow, "artifactSha256": write_case(out / case_id, photo, marked, ink, shadow_mask),
         })
+        if oracle_capture:
+            oracle_capture(out / case_id, shadow_mask, colour, opacity,
+                           (*shadow, 0) if shadow else None, opacity == 1, True)
 
     for family, scenes in (("shadow", SHADOW_SCENES), ("diagonal", DARK_SCENES)):
         for index, (relative, center) in enumerate(scenes):
@@ -190,7 +194,8 @@ def prepare(root, out, native_paths):
             for route in ("find", "mark-stroke"):
                 record(f"{family}-{index + 1}-{route}", family, route, path, photo, layers,
                        noun="red overlay text", surface="nameplate, door joins and panel" if model
-                       else "dark product and margin", crop=box, shadow=model)
+                       else "dark product and margin", crop=box, shadow=model,
+                       colour=TEXT_COLOURS[index], opacity=(.65, .62, .69)[index])
 
     for index, relative in enumerate(native_paths):
         path = named_photo(root, f"stores/{relative}")
@@ -203,7 +208,7 @@ def prepare(root, out, native_paths):
         layers = planted_text(photo, center, "native", TERRACOTTA, .65 if model else 1, model, scale)
         record(f"native-{index + 1}", "native", "find" if index % 2 == 0 else "mark-stroke", path,
                photo, layers, noun="red overlay text", surface="native product detail",
-               crop=(0, 0, *photo.size), shadow=model)
+               crop=(0, 0, *photo.size), shadow=model, colour=TERRACOTTA, opacity=.65 if model else 1)
 
     for spec in registered_cases():
         path = named_photo(root, f"smb/{spec['photo']}")
@@ -214,7 +219,8 @@ def prepare(root, out, native_paths):
         layers = marked, ink, Image.new("L", photo.size)
         record(spec["id"].lower(), "caption" if text else "opaque", "find" if text else "mark-stroke", path,
                photo, layers, noun=f"{colour} overlay text" if text else "coloured sale sticker",
-               surface=spec["id"].split("-", 1)[1], crop=(0, 0, *photo.size))
+               surface=spec["id"].split("-", 1)[1], crop=(0, 0, *photo.size),
+               colour=spec["color"], opacity=150 / 255 if text else 1)
 
     (out / "cases.json").write_text(json.dumps(rows, indent=2) + "\n")
     (out / "bank.json").write_text(json.dumps({
