@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import { readdir } from 'node:fs/promises';
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeSource } from '../marketplaceBatch/decode';
@@ -11,6 +10,7 @@ import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE
 import { canonical } from './identity';
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
 import { directory } from './storage';
+import { PersistentPhotoWorker } from './batchSupervisor';
 
 const SCHEMA = 'catalogue-consistency-v1';
 export const COVERAGE = [
@@ -75,22 +75,6 @@ export async function worker(work: Work): Promise<WorkResult> {
   }
   return { sha256, measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 };
 }
-async function workInProcess(work: Work): Promise<WorkResult> {
-  return new Promise((accept, reject) => {
-    const child = spawn(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), resolve('scripts/catalogue/consistencyCli.ts'), '--worker'], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let output = '', error = '';
-    const timeout = setTimeout(() => { child.kill('SIGKILL'); }, 180000);
-    let interrupted = false;
-    const stop = () => { interrupted = true; child.kill('SIGTERM'); };
-    process.once('SIGINT', stop); process.once('SIGTERM', stop);
-    const cleanup = () => { clearTimeout(timeout); process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop); };
-    child.stdout.on('data', chunk => { output += String(chunk); });
-    child.stderr.on('data', chunk => { error += String(chunk); });
-    child.once('error', cause => { cleanup(); reject(cause); });
-    child.once('close', code => { cleanup(); if (interrupted) { reject(new DOMException('Image worker interrupted', 'AbortError')); return; } if (code !== 0) reject(new Error(error.trim() || 'Image worker failed: ' + code)); else { try { accept(JSON.parse(output) as WorkResult); } catch (cause) { reject(cause); } } });
-    child.stdin.end(JSON.stringify(work));
-  });
-}
 async function sources(root: string, scope?: ToneScope): Promise<{ path: string; product: string }[]> {
   const result: { path: string; product: string }[] = [];
   async function walk(directory: string) {
@@ -112,10 +96,10 @@ async function sources(root: string, scope?: ToneScope): Promise<{ path: string;
   if (!result.length) throw new Error('No PNG/JPEG files found; group images in one directory per product');
   return result;
 }
-async function journalWork(journal: BatchJournal<WorkResult>, key: string, stage: string, work: Work) {
+async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkResult>, key: string, stage: string, work: Work) {
   const config = batchDigest({ ...work, source: undefined, out: undefined, expectedHash: undefined });
   return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
-    const result = await workInProcess(work);
+    const result = await worker.request(work);
     const outputs = [await batchArtifact(work.out, result.preview)];
     if (result.output) outputs.push({ path: result.output, sha256: result.outputSha256! });
     return { result, outputs, status: !work.target || result.status === 'corrected-fully' ? 'completed' : 'abstained', reason: result.withheld.join('; ') || null };
@@ -195,40 +179,45 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   const input = await batchInput(inputPath), files = await sources(input, toneScope), out = await batchOutputRoot(outPath, input);
   return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; out: string }>(
     out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
-    await directory(join(out, 'previews'));
-    await directory(join(out, 'images'));
-    const numbers = photoNumbers(journal, files.map(file => file.path));
-    const rows: SourceRow[] = [], costs: Cost[] = [];
-    for (const file of files) {
-      const source = join(input, file.path), start = performance.now();
-      const digest = await batchRead(source).then(hash, () => null);
-      const row = await journalWork(journal, file.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(file.path)!, policy, ...(hardware ? { measureAnchors: true } : {}) });
-      const result = row.result;
-      if (result) {
-        rows.push({ ...file, sha256: result.sha256, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
-        costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB,
-          ...(result.anchorAnalysisMs === undefined ? {} : { anchorAnalysisMs: result.anchorAnalysisMs }) });
-      } else rows.push({ ...file, sha256: digest ?? '', measurement: null, error: row.reason, preview: null });
-    }
-    const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []), toneScope)]));
-    const backdropTarget = !hardware && toneScope === 'product-groups' ? consistencyBackdropTarget(rows.flatMap(row => row.measurement ? [row.measurement] : [])) : null;
-    const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget, localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement && !hardware ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
-    if (hardware) {
-      const plan = anchorPlan(rows);
-      report.toneAnchors = hardwareToneReceipt(plan);
-      for (const row of report.rows) {
-        row.anchorEvidence ??= NO_HARDWARE_EVIDENCE;
-        row.anchorAdjustment = plan.adjustments.get(row.path);
+    const worker = new PersistentPhotoWorker<Work, WorkResult>('consistency');
+    try {
+      await directory(join(out, 'previews'));
+      await directory(join(out, 'images'));
+      const numbers = photoNumbers(journal, files.map(file => file.path));
+      const rows: SourceRow[] = [], costs: Cost[] = [];
+      for (const file of files) {
+        const source = join(input, file.path), start = performance.now();
+        const digest = await batchRead(source).then(hash, () => null);
+        const row = await journalWork(journal, worker, file.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(file.path)!, policy, ...(hardware ? { measureAnchors: true } : {}) });
+        const result = row.result;
+        if (result) {
+          rows.push({ ...file, sha256: result.sha256, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
+          costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB,
+            ...(result.anchorAnalysisMs === undefined ? {} : { anchorAnalysisMs: result.anchorAnalysisMs }) });
+        } else rows.push({ ...file, sha256: digest ?? '', measurement: null, error: row.reason, preview: null });
       }
+      const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []), toneScope)]));
+      const backdropTarget = !hardware && toneScope === 'product-groups' ? consistencyBackdropTarget(rows.flatMap(row => row.measurement ? [row.measurement] : [])) : null;
+      const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget, localOnly: true, providerRequests: 0, coverage: COVERAGE, sets, setMeasurements: {}, rows: rows.map(row => ({ ...row, flags: row.measurement && !hardware ? findings(row.measurement, sets[row.product]!, policy) : [] })) };
+      if (hardware) {
+        const plan = anchorPlan(rows);
+        report.toneAnchors = hardwareToneReceipt(plan);
+        for (const row of report.rows) {
+          row.anchorEvidence ??= NO_HARDWARE_EVIDENCE;
+          row.anchorAdjustment = plan.adjustments.get(row.path);
+        }
+      }
+      report.setMeasurements = Object.fromEntries(Object.keys(sets).map(product => {
+        const group = report.rows.filter(row => row.product === product);
+        return [product, { ...summarizeMeasurements(group.flatMap(row => row.measurement ? [row.measurement] : [])), flaggedImages: group.filter(row => row.flags.length > 0).length, flags: group.reduce((n, row) => n + row.flags.length, 0), outlierPaths: group.filter(row => row.flags.length > 0).map(row => row.path) }];
+      }));
+      await batchJson(out, 'report.json', report);
+      await batchWrite(out, 'contact-sheet.html', contactSheet(report));
+      await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
+      return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out };
+    } finally {
+      await worker.close();
     }
-    report.setMeasurements = Object.fromEntries(Object.keys(sets).map(product => {
-      const group = report.rows.filter(row => row.product === product);
-      return [product, { ...summarizeMeasurements(group.flatMap(row => row.measurement ? [row.measurement] : [])), flaggedImages: group.filter(row => row.flags.length > 0).length, flags: group.reduce((n, row) => n + row.flags.length, 0), outlierPaths: group.filter(row => row.flags.length > 0).map(row => row.path) }];
-    }));
-    await batchJson(out, 'report.json', report);
-    await batchWrite(out, 'contact-sheet.html', contactSheet(report));
-    await batchJson(out, 'performance.json', { scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB is the worker process high-water RSS including runtime, decode, analysis and encoding', images: costs });
-    return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out };
   });
 }
 function parseReport(value: unknown): Report {
@@ -277,40 +266,45 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
   return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; out: string }>(
     out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
-    await directory(join(out, 'previews'));
-    await directory(join(out, 'images'));
-    const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
-    const numbers = photoNumbers(journal, report.rows.map(row => row.path));
-    for (const row of report.rows) {
-      const start = performance.now();
-      const receipt = await journalWork(journal, row.path, 'correct', { source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target: report.sets[row.product]!, backdropTarget: report.backdropTarget, ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
-      const result = receipt.result;
-      if (result) {
-        results.set(row.path, result);
-        newClippedPixels += result.newClippedPixels ?? 0;
-        const afterTarget = result.grades?.background.applied ? { ...report.sets[row.product]!, whiteBalance: [0, 0] } : report.sets[row.product]!;
-        rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy)) : null,
-          ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
-        costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
-      } else {
-        failures.set(row.path, receipt.reason!);
-        rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [receipt.reason], error: receipt.reason });
+    const worker = new PersistentPhotoWorker<Work, WorkResult>('consistency');
+    try {
+      await directory(join(out, 'previews'));
+      await directory(join(out, 'images'));
+      const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
+      const numbers = photoNumbers(journal, report.rows.map(row => row.path));
+      for (const row of report.rows) {
+        const start = performance.now();
+        const receipt = await journalWork(journal, worker, row.path, 'correct', { source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target: report.sets[row.product]!, backdropTarget: report.backdropTarget, ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
+        const result = receipt.result;
+        if (result) {
+          results.set(row.path, result);
+          newClippedPixels += result.newClippedPixels ?? 0;
+          const afterTarget = result.grades?.background.applied ? { ...report.sets[row.product]!, whiteBalance: [0, 0] } : report.sets[row.product]!;
+          rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, report.sets[row.product]!, report.policy), afterFlags: result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy)) : null,
+            ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
+          costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
+        } else {
+          failures.set(row.path, receipt.reason!);
+          rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [receipt.reason], error: receipt.reason });
+        }
       }
+      if (plan) {
+        await batchJson(out, 'exceptions.json', {
+          schema: 'catalogue-exceptions-v1',
+          rows: report.rows.flatMap(row => {
+            const adjustment = row.anchorAdjustment;
+            if (!adjustment || (!adjustment.abstainReason && !adjustment.conflictFlags.length)) return [];
+            return [{ sourceImage: row.path, stage: 'tone-anchors', blocking: false, reason: adjustment.abstainReason,
+              conflicts: adjustment.conflictFlags, recommendedNextStep: 'manual-target-override' }];
+          }),
+        });
+      }
+      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) });
+      await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
+      await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
+      return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, backgroundConsistent: [...results.values()].filter(r => r.grades?.background.applied).length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
+    } finally {
+      await worker.close();
     }
-    if (plan) {
-      await batchJson(out, 'exceptions.json', {
-        schema: 'catalogue-exceptions-v1',
-        rows: report.rows.flatMap(row => {
-          const adjustment = row.anchorAdjustment;
-          if (!adjustment || (!adjustment.abstainReason && !adjustment.conflictFlags.length)) return [];
-          return [{ sourceImage: row.path, stage: 'tone-anchors', blocking: false, reason: adjustment.abstainReason,
-            conflicts: adjustment.conflictFlags, recommendedNextStep: 'manual-target-override' }];
-        }),
-      });
-    }
-    await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) });
-    await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
-    await batchJson(out, 'performance.json', { scope: 'One fresh image worker per row; wallMs excludes process startup, processWallMs includes launch and IPC; peakRssMiB includes runtime, decode, correction, encode and output analysis', images: costs });
-    return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, backgroundConsistent: [...results.values()].filter(r => r.grades?.background.applied).length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
   });
 }

@@ -9,7 +9,7 @@ import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput, redecode } from '../marketplaceBatch/exportImage';
 import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import type { Options, RoleCatalogueOptions } from './args';
-import { startCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
+import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, hash, parseListings, planImages, selectImages, shouldResume, type Listing, type PlannedImage } from './identity';
 import { preflight } from './preflight';
 import { consistency, imageSummary, manifestCsv, summary, type ExceptionRow, type ImageRow, type Manifest } from './report';
@@ -572,7 +572,7 @@ export async function runCatalogue(
 
     const needsEditor = spec.stages.separation === 'editor' || (spec.stages.tone === 'match' && !options.hardwareTone);
     if (needsEditor) {
-      editorSession = await startCatalogueEditorSession();
+      editorSession = await startSupervisedCatalogueEditorSession();
     }
 
     const toneAdjustments = new Map<string, ImageToneAdjustment>();

@@ -27,6 +27,7 @@ import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild'
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
 import { directory } from '../catalogue/storage';
+import { PersistentPhotoWorker, superviseBatch } from '../catalogue/batchSupervisor';
 import type { runPresentationFrame } from '../catalogue/presentationFrameProgram';
 
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
@@ -192,14 +193,6 @@ async function loadPromptMap(path: string | null): Promise<Map<string, readonly 
   return out;
 }
 
-async function pool<T>(items: readonly T[], concurrency: number, work: (item: T, index: number) => Promise<void>): Promise<void> {
-  let next = 0;
-  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (next < items.length) { const index = next++; await work(items[index]!, index); }
-  });
-  await Promise.all(runners);
-}
-
 function serialLock(): <T>(work: () => Promise<T>) => Promise<T> {
   let tail: Promise<unknown> = Promise.resolve();
   return <T>(work: () => Promise<T>) => {
@@ -243,7 +236,18 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
 
   const presetJson = canonicalPresetJson(preset);
   const presetHash = await canonicalPresetHash(preset);
-  const child = new CutoutChild({ ...(deps.spawnChild ? { spawn: deps.spawnChild } : {}), ...(deps.python ? { python: deps.python } : {}) });
+  let child: CutoutChild | undefined;
+  const activeChildren = new Set<CutoutChild>();
+  const getChild = () => {
+    if (!child || child.failed) {
+      child = new CutoutChild({ ...(deps.spawnChild ? { spawn: deps.spawnChild } : {}), ...(deps.python ? { python: deps.python } : {}) });
+      activeChildren.add(child);
+    }
+    return child;
+  };
+  const useIsolatedWorkers = !deps.frameProgram && !deps.samPorts && !deps.spawnChild && args.sam === 'none';
+  const workers = useIsolatedWorkers ? Array.from({ length: Math.min(args.concurrency, files.length) },
+    () => new PersistentPhotoWorker<MarketplaceWork, ImageWork>('marketplace')) : [];
   const ownsSam = deps.samPorts === undefined;
   const sam31 = ownsSam && args.sam === 'sam31' && args.sam31 ? new Sam31Runner(args.sam31) : undefined;
   let samPorts: SegmenterPorts = deps.samPorts ?? {};
@@ -255,7 +259,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   const works: (ImageWork | undefined)[] = new Array(files.length);
 
   try {
-    const hello = await child.request({ op: 'hello' });
+    const hello = await getChild().request({ op: 'hello' });
     if (!hello.ok) throw new Error('marketplace cutout child refused hello: ' + String(hello.error));
     if (typeof hello.revision === 'string') toolRevisions.cutoutChild = hello.revision;
     if (hello.helpers && typeof hello.helpers === 'object') for (const [key, value] of Object.entries(hello.helpers as Record<string, unknown>)) if (typeof value === 'string') toolRevisions[key] = value;
@@ -269,13 +273,16 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     log('separation preflight: ' + preflight.local + '; model ' + preflight.model + '; provider requests 0');
     if (samPorts.sam31) toolRevisions.sam31 = 'sam3.1-multiplex';
 
-    await pool(files, args.concurrency, async (file, index) => {
+    await superviseBatch(files, args.concurrency, async (file, index, workerIndex) => {
       const stem = stems.get(file)!;
       const started = performance.now();
       const sourcePath = join(args.inDir, file);
       const bytes = await batchRead(sourcePath).catch(() => null);
       const digest = bytes && sha256Hex(bytes);
-      const run = () => processImage({ args, deps, file, stem, bytes, outDir, cacheDir, profiles, preset, presetHash, layoutMode, child, samPorts, samLock, promptMap, getBrowserDecoder });
+      const work = { args, file, stem, bytes, outDir, cacheDir, profiles, preset, presetHash, layoutMode, prompts: promptMap.get(stem) ?? [], python: deps.python };
+      const isolated = workers[workerIndex];
+      const run = () => isolated ? isolated.request(work)
+        : processImage({ ...work, deps, getChild, samPorts, samLock, getBrowserDecoder });
       if (journal) {
         const maskPaths = args.maskDir ? [digest + '.png', stem + '.png'].map(name => join(args.maskDir!, name)) : [];
         const mask = await Promise.all(maskPaths.map(path => batchRead(path).then(sha256Hex, error => {
@@ -305,7 +312,8 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       log('[' + (index + 1).toString() + '/' + files.length.toString() + '] ' + stem + ' ' + (works[index]!.image.error ? 'error: ' + works[index]!.image.error : works[index]!.outputs.map(entry => entry.output.profileId + '=' + entry.output.verdict.overall).join(' ')) + ' (' + Math.round(performance.now() - started).toString() + ' ms)');
     });
   } finally {
-    await child.close();
+    await Promise.all([...activeChildren].map(worker => worker.close()));
+    await Promise.all(workers.map(worker => worker.close()));
     await sam31?.close();
     if (colorDecoderPromise) await (await colorDecoderPromise.catch(() => null))?.close();
   }
@@ -357,14 +365,41 @@ function sheetCell(work: ImageWork): SheetCell {
   return { stem: work.image.stem, verdict, worst: worstRuleText(worst.output.verdict), image: worst.thumb, ...(verdict === 'fail' ? { haloInset: worst.haloInset, driftInset: worst.driftInset } : {}) };
 }
 
-interface ProcessInput {
-  readonly args: BatchArgs; readonly deps: BatchDependencies; readonly file: string; readonly stem: string; readonly outDir: string; readonly cacheDir: string;
+export interface MarketplaceWork {
+  readonly args: BatchArgs; readonly file: string; readonly stem: string; readonly outDir: string; readonly cacheDir: string;
   readonly profiles: readonly MarketplaceProfile[]; readonly preset: ShadowPreset; readonly presetHash: string; readonly layoutMode: LayoutMode;
   readonly bytes: Uint8Array | null;
-  readonly child: CutoutChild; readonly samPorts: SegmenterPorts; readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
-  /** Per-stem SAM 3.1 nouns from --prompt-map. */
-  readonly promptMap: ReadonlyMap<string, readonly string[]>;
+  readonly prompts: readonly string[];
+  readonly python?: string;
+}
+
+interface ProcessInput extends MarketplaceWork {
+  readonly deps: BatchDependencies;
+  readonly getChild: () => CutoutChild;
+  readonly samPorts: SegmenterPorts;
+  readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
   readonly getBrowserDecoder?: () => Promise<BrowserColorDecoder>;
+}
+
+export function marketplacePhotoWorker() {
+  let child: CutoutChild | undefined;
+  let decoder: Promise<BrowserColorDecoder> | undefined;
+  return {
+    request(work: MarketplaceWork) {
+      return processImage({
+        ...work, deps: {}, samPorts: {}, samLock: job => job(),
+        getChild: () => {
+          if (!child || child.failed) child = new CutoutChild({ python: work.python });
+          return child;
+        },
+        getBrowserDecoder: () => decoder ??= startBrowserColorDecoder(),
+      });
+    },
+    async close() {
+      await child?.close();
+      await (await decoder?.catch(() => undefined))?.close();
+    },
+  };
 }
 
 const A_ROUTE: Record<CoarseMask['route'], BatchSegmentation['route']> = {
@@ -382,7 +417,7 @@ function failedWork(stem: string, path: string, digest: string | null, error: st
 }
 
 async function processImage(input: ProcessInput): Promise<ImageWork> {
-  const { args, file, stem, child } = input;
+  const { args, file, stem } = input;
   const timings: Record<string, number> = {};
   const time = async <T>(step: string, work: () => Promise<T> | T): Promise<T> => { const t0 = performance.now(); try { return await work(); } finally { timings[step] = Math.round((performance.now() - t0) * 10) / 10; } };
   const path = join(args.inDir, file);
@@ -394,7 +429,6 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
   if (!decoded.ok) return { image: { stem, source: sourceRecord(0, 0, 1), segmentation: null, outputs: [], error: decoded.reason, timingsMs: timings }, outputs: [] };
   const source = decoded.source;
   const fail = (error: unknown, segmentation: BatchSegmentation | null): ImageWork => {
-    if (error instanceof Error && error.name === 'CutoutChildError') throw error; // a dead child stops the run
     return { image: { stem, source: sourceRecord(source.width, source.height, source.orientation), segmentation, outputs: [], error: error instanceof Error ? error.message : String(error), timingsMs: timings }, outputs: [] };
   };
   // Alpha inputs are flattened over white so the cutout stage estimates a clean background; opaque pixels are unchanged.
@@ -403,7 +437,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
   let segmentation: BatchSegmentation | null = null;
   try {
     const pixels = source.width * source.height;
-    const segmentArgs = { source: raster, stem, sourceDigest: digest, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, extraPrompts: input.promptMap.get(stem) ?? [], ports: input.samPorts, samLock: input.samLock, subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy };
+    const segmentArgs = { source: raster, stem, sourceDigest: digest, cacheDir: input.cacheDir, sam: args.sam, textPrompt: args.textPrompt, extraPrompts: input.prompts, ports: input.samPorts, samLock: input.samLock, subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy };
     let coarse = await time('segment', () => segmentSource({ ...segmentArgs, alphaMask: source.alphaInput ? maskFromAlpha(source) : null, maskDir: args.maskDir }));
     const cutoutRequest = async (mask: CoarseMask): Promise<ChildResponse> => {
       if (mask.local) {
@@ -411,7 +445,7 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
         for (let i = 0; i < pixels; i++) for (let c = 0; c < 3; c++) foreground[i * 3 + c] = mask.local.foreground[i * 4 + c]!;
         return { id: 'local', ok: true, alphaF32Base64: b64(Float32Array.from(mask.local.alpha, value => value / 255)), foregroundRgbBase64: b64(foreground), measurements: mask.local.evidence };
       }
-      return child.request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: 'auto' } });
+      return input.getChild().request({ width: source.width, height: source.height, rgbaBase64: b64(rgba), maskBase64: mask.mask ? b64(mask.mask) : null, options: { bgHint: 'auto' } });
     };
     // The polarity test on the final matte: a flood or a mask that kept the backdrop is not a product.
     const matteSanity = (response: Awaited<ReturnType<typeof cutoutRequest>>) => (response.ok ? judgeMatte(float32(response.alphaF32Base64, pixels, 'alphaF32Base64'), source) : null);
@@ -511,7 +545,7 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   const shadowArgs = resolveShadowArgs(input.preset, canvas);
   if (shadowArgs) {
     t0 = performance.now();
-    const response = await input.child.request({ op: 'shadow', width: canvas.width, height: canvas.height, rgbaBase64: b64(pixels), alphaF32Base64: b64(composite.alpha), args: shadowArgs });
+    const response = await input.getChild().request({ op: 'shadow', width: canvas.width, height: canvas.height, rgbaBase64: b64(pixels), alphaF32Base64: b64(composite.alpha), args: shadowArgs });
     if (!response.ok) throw new Error('shadow ' + input.preset.id + ' failed on ' + profile.id + ': ' + String(response.error));
     pixels = new Uint8Array(fromB64(response.rgbaBase64, 'rgbaBase64'));
     if (pixels.byteLength !== canvas.width * canvas.height * 4) throw new Error('shadow rgbaBase64 has the wrong length');
