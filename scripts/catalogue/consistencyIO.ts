@@ -112,6 +112,9 @@ async function journalWork(journal: BatchJournal<WorkResult>, worker: Persistent
   });
 }
 
+// The original CLI prefixes a child error and wraps it in an Error in the host.
+function legacyWorkerError(reason: string | null) { return 'Error: Error: ' + (reason ?? 'Image worker failed'); }
+
 function photoNumbers(journal: BatchJournal<WorkResult>, paths: string[]): Map<string, string> {
   const numbers = new Map([...journal.rows()].flatMap(row => {
     const number = row.result && /^previews\/(\d+)-before\.png$/u.exec(row.result.preview)?.[1];
@@ -210,7 +213,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
           rows.push({ ...file, sha256: result.sha256, measurement: result.measurement, error: null, preview: result.preview, ...(result.anchorEvidence ? { anchorEvidence: result.anchorEvidence } : {}) });
           costs.push({ path: file.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB,
             ...(result.anchorAnalysisMs === undefined ? {} : { anchorAnalysisMs: result.anchorAnalysisMs }) });
-        } else rows.push({ ...file, sha256: digest ?? '', measurement: null, error: row.reason, preview: null });
+        } else rows.push({ ...file, sha256: digest ?? '', measurement: null, error: legacyWorkerError(row.reason), preview: null });
       }
       const sets: Record<string, SetTarget> = Object.fromEntries([...new Set(rows.map(r => r.product))].map(product => [product, setTarget(rows.flatMap(r => r.product === product && r.measurement ? [r.measurement] : []), toneScope)]));
       const backdropTarget = !hardware && toneScope === 'product-groups' ? consistencyBackdropTarget(rows.flatMap(row => row.measurement ? [row.measurement] : [])) : null;
@@ -308,8 +311,9 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
             ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
           costs.push({ path: row.path, wallMs: result.wallMs, processWallMs: performance.now() - start, peakRssMiB: result.peakRssMiB });
         } else {
-          failures.set(row.path, receipt.reason!);
-          rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [receipt.reason], error: receipt.reason });
+          const error = legacyWorkerError(receipt.reason);
+          failures.set(row.path, error);
+          rows.push({ path: row.path, product: row.product, sourceSha256: row.sha256, output: null, status: 'skipped', withheld: [error], error });
         }
       }
       if (plan) {
