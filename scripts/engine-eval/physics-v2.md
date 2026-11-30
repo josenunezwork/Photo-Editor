@@ -1,6 +1,6 @@
 # Offline overlay removal physics
 
-**Verdict:** V2 adds a 28-case development bank for vendor-style overlays. Use it alongside the historical 52-case bank. The two banks answer different questions about the same removal code.
+**Verdict:** V2 is ready as a deterministic 28-case development baseline alongside the historical 52 cases. It captures knockout shadows, JPEG generation loss and both grounding paths. The saved data still shows wider Cr edges and more dark-surface SAM omissions than the ordinary v2 cases.
 
 ## Pre-mortem
 
@@ -34,7 +34,7 @@ npm run engine:guards -- census --replay-dir "$PREPARED_V1" --physics-v2-dir .tm
   --out .tmp/removal-physics-census.json
 ```
 
-Use `--v1-only` for historical identity comparisons. Identity applies the current replay drivers to each Git revision's engine and worker source. Census can consume a recorded admission map through `--baseline`. SAM recapture uses the same local model options as the v1 bank with `--physics-v2 --capture-masks --prepared`. The v2 capture touches only `find` cases. Classical grounding needs no SAM response.
+Use `--v1-only` for historical identity comparisons and `--v2-only` for a scoped v2 retry. Each bank gets a fresh local sandbox. Identity applies the current replay drivers to each Git revision's engine and worker source. Census can consume a recorded admission map through `--baseline`. SAM recapture uses the same local model options as the v1 bank with `--physics-v2 --capture-masks --prepared`. The v2 capture touches only `find` cases. Classical grounding needs no SAM response.
 
 `replayMarkRemoval.py prepare --physics-v2` prepares a separate set of the 12 registered requests for the admission replay. Its photo root is the named development `smb` directory. The same registered artwork appears in the 28-case structured bank.
 
@@ -94,3 +94,4 @@ The separate publication stress reuses completed v2 drafts and changes only the 
 - The v1 manifest and all 260 PNGs match regenerated artifacts from the unmodified main prepare script byte for byte.
 - Typecheck and script typecheck passed. Catalogue and focused evaluator Vitest runs passed all 221 tests across 32 files, including 30/30 saved-look and 30/30 role-program digests. Six Python tests checked the compositor, codec, exact collateral and held-out path rejection.
 - Packing passed 11 selected tests. Neighbour audit and worker audit matched the same 29 and 60 failing cells on main. Census matched all 117 original rows, including 14 existing findings, and all 28 new rows grounded without a finding. No live services or held-out sources were used.
+- The first combined identity run replayed the 14 retained and 52 v1 cases in both arms. Its shared 512 MiB worker exited with 137 during v2 in both arms, before it wrote a complete combined digest receipt. The scoped retry used fresh 1 GiB v2 workers and matched all 28 cases against main, with zero allowed or unexpected digest differences. The registered v2 prepare entry point also produced byte-identical marked PNGs and encoded truth masks for R11 and R12 compared with the structured bank.
