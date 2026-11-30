@@ -104,3 +104,30 @@ without an eligible draft and retained the input raster exactly. The in-flight
 worker call can finish after the deadline. In that case the batch waits for
 its response before declining and starts no further calls for that arm.
 [Control receipt](cohortMaskDeadlineMeasurement.json)
+
+### Custom Colors Available draft replay
+
+All 12 stacked plants produced a draft in each arm. The fitted mask captured
+**99.9986%** of the physical-oracle gain in loss, the per-photo mean of ink
+and exposed-shadow MAE. Registration alone had slightly lower exposed-shadow
+error than the wider fit in this family.
+
+| Grounding | Ink MAE | Exposed-shadow MAE | Ghost | Writes outside physical truth | Writes in known clean exterior |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | 24.45861 | 23.07753 | 0.56305 | 280,329 | 240,617 |
+| Registration only | 7.79374 | 6.26498 | 0.40780 | 93 | 5 |
+| Fitted cohort | 7.75345 | 6.40377 | 0.40800 | 8,476 | 824 |
+| Oracle ink and shadow | 7.76361 | 6.39314 | 0.40786 | 0 | 0 |
+
+There are 11,033,669 independently known clean-exterior pixels in this
+comparison. Across both artworks the fitted arm made 24 atlas substitutions
+and audited 58 preview and 58 native candidates with zero writes outside
+the supplied masks. It changed **1,395** known clean-exterior pixels in the
+selected drafts. All four arms preserved alpha on all 24 plants.
+
+The cumulative fitted-arm worker replay time was 1,114.91 s across 24
+plants, about 46.45 s per attempted arm under this shared load. The ordinary
+arm averaged 50.92 s. These are separate attempts. Routing to a fitted
+fallback after an ordinary refusal adds the fitted attempt's time. The
+stacked replay packed up to 30,829 characters, leaving 1,939. The timeout
+control packed 30,830. [Per-plant and per-arm receipt](cohortMaskPlantMeasurements.json)
