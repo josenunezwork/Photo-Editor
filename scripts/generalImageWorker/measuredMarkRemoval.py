@@ -7,18 +7,13 @@ _MEASURED_REMOVAL_INPAINT_QUALIFIED = False
 _MEASURED_REMOVAL_VENT_GUARD = False
 
 
-def _removal_rgb_span(samples):
-    lo, hi = np.percentile(samples, (5, 95), axis=0)
-    return float(np.max(hi - lo))
-
-
 def _removal_surface_faithful_fill(rgb, mask, far, med):
     # Preserve pure flat studio backdrops exactly while matching spatial shading and natural
     # paint or brushed-metal grain on uniform-looking product panels.
     rgb_f = rgb.astype(np.float32)
     h, w, _ = rgb_f.shape
     far_samples = rgb_f[far]
-    far_span = _removal_rgb_span(far_samples)
+    far_span = _uot_robust_rgb_span(far_samples)
     if far_span <= 2.0 and float(np.std(far_samples)) < 0.5:
         return np.rint(med).astype(np.uint8), False
     smooth_full = np.stack([ndimage.gaussian_filter(rgb_f[..., c], sigma=2.5) for c in range(3)], axis=-1)
@@ -56,7 +51,7 @@ def _removal_surface_faithful_fill(rgb, mask, far, med):
             if sy is None:
                 continue
             cand_rgb = rgb_f[sy, sx]
-            if cand_rgb.shape[0] >= 6 and cand_rgb.shape[1] >= 6 and _removal_rgb_span(cand_rgb.reshape(-1, 3)) <= 12:
+            if cand_rgb.shape[0] >= 6 and cand_rgb.shape[1] >= 6 and _uot_robust_rgb_span(cand_rgb.reshape(-1, 3)) <= 12:
                 strip = resid_full[sy, sx]
                 break
         if strip is not None:
@@ -209,41 +204,6 @@ def _removal_has_periodic_vent_pattern(rgb, mask):
     return False
 
 
-def _removal_opaque_ink(rgb, mask, fit):
-    """A constant pigment across two substrates cannot share the measured translucent fit."""
-    protected = np.zeros_like(mask)
-    if not all(channel in fit for channel in ("overlayR", "overlayG", "overlayB")):
-        return protected
-    y, x = np.nonzero(mask)
-    crop = np.s_[max(0, y.min() - 24):y.max() + 25, max(0, x.min() - 24):x.max() + 25]
-    rgb = rgb[crop]
-    allowed = mask[crop]
-    colours, counts = np.unique(rgb[allowed], axis=0, return_counts=True)
-    candidates = colours[(counts >= 12) & (np.ptp(colours, axis=1) >= 24)]
-    if not len(candidates) or allowed.all():
-        return protected
-    # The nearest visible backdrop gives an independent estimate on each side of a stroke.
-    nearest = ndimage.distance_transform_edt(allowed, return_distances=False, return_indices=True)
-    backdrop = rgb[tuple(nearest)]
-    pigment = np.array([fit["overlayR"], fit["overlayG"], fit["overlayB"]])
-    opacity = fit["overlayAlpha"]
-    tolerance = max(8, 4 * fit["fitMae"])
-    region = protected[crop]
-    for colour in candidates:
-        labels, _ = ndimage.label(allowed & np.all(rgb == colour, axis=2))
-        for index, box in enumerate(ndimage.find_objects(labels), 1):
-            footprint = labels[box] == index
-            if footprint.sum() < 12:
-                continue
-            surface = backdrop[box][footprint]
-            if _removal_rgb_span(surface) < 25:
-                continue
-            expected = (1 - opacity) * surface + opacity * pigment
-            if np.min(np.max(np.abs(expected - colour), axis=1)) > tolerance:
-                region[box] |= footprint
-    return protected
-
-
 def edit(images, context):
     source = images[context["sourceAssetId"]]
     mask = images["mask"][..., 3] != 0
@@ -262,7 +222,7 @@ def edit(images, context):
     if near.sum() < 32 or far.sum() < 32 or np.any(source[..., 3][near | far] != 255):
         return finish("There is too little opaque context around the mark.")
     samples = rgb[near | far]
-    span = _removal_rgb_span(samples)
+    span = _uot_robust_rgb_span(samples)
     measurements["backdropSpan"] = span
     uniform_ring = far if span <= 12 else None
     if uniform_ring is None:
@@ -270,7 +230,7 @@ def edit(images, context):
         # even when the outer 12..24 px ring reaches the product. Keep the strict 1-px edge guard.
         for radius in (12, 8):
             ring = (distance > 0) & (distance <= radius)
-            if ring.sum() >= 32 and _removal_rgb_span(rgb[ring]) <= 12:
+            if ring.sum() >= 32 and _uot_robust_rgb_span(rgb[ring]) <= 12:
                 uniform_ring = ring
                 break
     if uniform_ring is not None:

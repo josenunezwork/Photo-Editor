@@ -249,6 +249,46 @@ def _uot_fit_overlay_at_boundary(rgb, seed, fringe, shadow):
             "isTranslucent": 1, "boundaryFit": True}
 
 
+def _uot_robust_rgb_span(samples):
+    lo, hi = np.percentile(samples, (5, 95), axis=0)
+    return float(np.max(hi - lo))
+
+
+def _removal_opaque_ink(rgb, mask, fit):
+    """A constant pigment across two substrates cannot share the measured translucent fit."""
+    protected = np.zeros_like(mask)
+    if not all(channel in fit for channel in ("overlayR", "overlayG", "overlayB")):
+        return protected
+    y, x = np.nonzero(mask)
+    crop = np.s_[max(0, y.min() - 24):y.max() + 25, max(0, x.min() - 24):x.max() + 25]
+    rgb = rgb[crop]
+    allowed = mask[crop]
+    colours, counts = np.unique(rgb[allowed], axis=0, return_counts=True)
+    candidates = colours[(counts >= 12) & (np.ptp(colours, axis=1) >= 24)]
+    if not len(candidates) or allowed.all():
+        return protected
+    # The nearest visible backdrop gives an independent estimate on each side of a stroke.
+    nearest = ndimage.distance_transform_edt(allowed, return_distances=False, return_indices=True)
+    backdrop = rgb[tuple(nearest)]
+    pigment = np.array([fit["overlayR"], fit["overlayG"], fit["overlayB"]])
+    opacity = fit["overlayAlpha"]
+    tolerance = max(8, 4 * fit["fitMae"])
+    region = protected[crop]
+    for colour in candidates:
+        labels, _ = ndimage.label(allowed & np.all(rgb == colour, axis=2))
+        for index, box in enumerate(ndimage.find_objects(labels), 1):
+            footprint = labels[box] == index
+            if footprint.sum() < 12:
+                continue
+            surface = backdrop[box][footprint]
+            if _uot_robust_rgb_span(surface) < 25:
+                continue
+            expected = (1 - opacity) * surface + opacity * pigment
+            if np.min(np.max(np.abs(expected - colour), axis=1)) > tolerance:
+                region[box] |= footprint
+    return protected
+
+
 def _uot_estimate_overlay(rgb, stroke_seed, stroke_fringe, full_min_dim, shadow=None):
     # Pair uniform eroded stroke interiors with nearby uniform clean backgrounds to fit C = (1 - a) * U + a * O.
     h, w, _ = rgb.shape
