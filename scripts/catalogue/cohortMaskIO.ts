@@ -78,6 +78,8 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
           const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support);
           sandbox.assertHealthy();
           if (attempt.result) await writePngRgba(await developmentPath(join(directory, arm + '.png'), true), attempt.result);
+          await writeFile(await developmentPath(join(directory, `${arm}-result.json`), true),
+            JSON.stringify(attempt.stats) + '\n', { flag: 'wx' });
           results[item.id] = attempt.stats;
           if (Object.keys(results).length % 10 === 0) console.error(`${arm}: ${Object.keys(results).length}/${selected.length}`);
         }
