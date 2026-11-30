@@ -1,5 +1,6 @@
 import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import type { CandidateRankerFn, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import { computeRing, DEFAULT_MATTE_BAND_PX } from '@/lib/automation/generalImage/matteExpr';
 import { measureMarkRemovalRegression, scoreLayerCandidate, type CandidateMeasuredScore } from '@/lib/automation/generalImage/measuredVerification';
 import { buildCandidateContactSheet } from '@/lib/automation/generalImage/reviewContract';
 import { rastersIdenticalInRoi } from './compete';
@@ -38,7 +39,7 @@ export function measuredRemovalNeedsPaidPatch(
 ): boolean {
   if (score.outsideMatte.violatedPixels || score.personProtection?.violatedPixels) return false;
   return (retainedContour !== null && retainedContour > MARK_CONTOUR_LIMIT)
-    || (donorRefused && (score.seam.meanAddedStep > 14 || (score.ringMatch?.gradientRatioError ?? 0) > 0.45));
+    || (donorRefused && score.seam.meanAddedStep > 14);
 }
 
 function amplifiedPatchDifference(a: Raster, b: Raster, roi: PixelRect): Raster {
@@ -68,11 +69,20 @@ export interface PaidPatchShowdown {
 
 /** A paid repair has to improve the local result and win with either position in the comparison. */
 export async function paidPatchWins(input: PaidPatchShowdown): Promise<Readonly<{ winner: 'paid' | 'local'; rankCalls: number }>> {
-  const { before, incumbent, paid, matte, core, layerId, intent, landmarks, rank, signal } = input;
+  const { before, incumbent, paid, core, layerId, intent, landmarks, rank, signal } = input;
+  const { roi, alpha } = input.matte;
+  // The grounded band's cells may all be editable once the measured mark footprint is completed.
+  const band = computeRing(alpha, roi.width, roi.height, DEFAULT_MATTE_BAND_PX);
+  const matte = { ...input.matte, band };
   const localScore = scoreLayerCandidate({ kind: 'removal', before, after: incumbent, matte });
   const paidScore = scoreLayerCandidate({ kind: 'removal', before, after: paid, matte });
+  const localRing = localScore.ringMatch;
+  const paidRing = paidScore.ringMatch;
+  const textureOrColorRegressed = !paidRing?.ringPixels || !localRing?.ringPixels
+    || paidRing.chromaResidual > localRing.chromaResidual + 4
+    || paidRing.gradientRatioError > localRing.gradientRatioError + 0.25;
   const paidContour = measureRetainedMarkContour(before, paid, core);
-  if (signal.aborted || !paidScore.passedHardChecks || (paidContour !== null && paidContour > MARK_CONTOUR_LIMIT)
+  if (signal.aborted || textureOrColorRegressed || paidScore.compositeScore + 0.08 < localScore.compositeScore || !paidScore.passedHardChecks || (paidContour !== null && paidContour > MARK_CONTOUR_LIMIT)
     || measureMarkRemovalRegression(before, incumbent, paid, matte.roi, core)?.regressed
     || rastersIdenticalInRoi(incumbent, paid, matte.roi)) return { winner: 'local', rankCalls: 0 };
   const report = measureGenerativeHallucination(before, paid, matte.alpha, landmarks);
