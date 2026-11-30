@@ -57,4 +57,3 @@ export function installGuardTrace() {
     close: () => { delete globalHook[key]; },
   };
 }
-

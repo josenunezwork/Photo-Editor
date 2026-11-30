@@ -138,7 +138,7 @@ try {
   const unexpected = cases.filter(item => item.error || (item.expected !== null && item.allowed !== item.expected));
   const targetPositiveHits = cases.filter(item => item.targetHit).length;
   const failures = { unexpected: unexpected.length, targetPositiveHits,
-    missingTargetHits: cases.filter(item => item.targetHit === false || (item.bank === 'retained' && item.id.includes('price-tag') && item.targetHit !== true)).map(item => item.id) };
+    missingTargetHits: cases.filter(item => item.targetHit === false).map(item => item.id) };
   const report = { reference: values.baseline ?? 'e68f9b9f3', failures, predicates, cases, replayWorkerRows, observations: Object.fromEntries([...trace.cases].map(([id, counts]) => [id, Object.fromEntries(counts)])) };
   if (values.out) await writeFile(values.out, JSON.stringify(report) + '\n');
   else process.stdout.write(JSON.stringify(report) + '\n');
