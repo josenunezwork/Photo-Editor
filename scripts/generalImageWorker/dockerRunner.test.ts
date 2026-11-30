@@ -19,7 +19,8 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failed
   const finish = (child: ReturnType<GeneralImageSpawn>, output = '', code = 0) => { child.stdout.emit('data', Buffer.from(output)); child.emit('close', code); };
   const spawn: GeneralImageSpawn = (_command, args) => {
     const child = new EventEmitter() as ReturnType<GeneralImageSpawn>;
-    child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => { queueMicrotask(() => child.emit('close', null)); return true; };
+    const stdout = new PassThrough();
+    child.stdin = new PassThrough(); child.stdout = stdout; child.stderr = new PassThrough(); child.kill = () => { queueMicrotask(() => child.emit('close', null)); return true; };
     calls.push([...args]); const command = args.slice(2).join(' ');
     if (command.startsWith('start ')) child.stdin.on('data', chunk => inputs.push(String(chunk)));
     queueMicrotask(() => {
@@ -46,13 +47,13 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failed
             const pixels = pending.subarray(4 + headerLength, 8 + headerLength);
             frames.push({ header, pixels });
             pending = pending.subarray(8 + headerLength);
-            child.stdout.write(JSON.stringify({
+            stdout.write(JSON.stringify({
               outcome: { kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: pixels.toString('base64') }, report: { summary: 'ok', measurements: {} } },
               peakMemoryBytes: 42,
             }) + '\n');
           });
-          child.stdin.on('end', () => { child.stdout.end(); child.emit('close', 0); });
-          child.stdout.write('gimpshop-binary-v1\n');
+          child.stdin.on('end', () => { stdout.end(); child.emit('close', 0); });
+          stdout.write('gimpshop-binary-v1\n');
         } else if (options.flood) child.stderr.emit('data', Buffer.alloc(25 * 1024 * 1024));
         else if (!options.holdStart) finish(child, options.startOutput ?? JSON.stringify({ kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'ok', measurements: {} } }), options.startCode ?? 0);
       } else if (command.startsWith('rm ')) { finish(child, '', options.failedRemoval ? 1 : 0); if (started) finish(started, '', 137); }

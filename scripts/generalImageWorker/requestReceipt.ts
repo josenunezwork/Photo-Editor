@@ -12,7 +12,7 @@ export type ReceiptStage = 'turn-body' | 'planner' | 'critic' | 'region-chain' |
   | 'sandbox' | 'image-service' | 'gate-prepare' | 'gate-evaluate' | 'encode-response'
   | 'queue-task' | 'queue-model' | 'queue-image' | 'queue-sandbox' | 'queue-sam' | 'queue-native'
   | 'docker-create' | 'docker-execute' | 'docker-cleanup' | 'sam-encode' | 'sam-decode';
-export type SandboxExit = 'ok' | 'oom-killed' | 'program-error' | 'deadline'
+export type SandboxExit = 'ok' | 'legacy-transport' | 'oom-killed' | 'python-memory-error' | 'program-error' | 'deadline'
   | 'output-limit' | 'cancelled' | 'runtime-unavailable' | 'cleanup-uncertain';
 
 interface SandboxRun {

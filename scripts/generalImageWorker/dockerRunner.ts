@@ -257,6 +257,7 @@ export class GeneralImageDockerRunner {
         clearTimeout(deadline);
         signal.throwIfAborted();
         if (greeting === 'gimpshop-legacy') {
+          cause = 'legacy-transport';
           this.legacyImage = true;
           await this.cleanup(trial);
           finishJob(trial);
@@ -282,7 +283,8 @@ export class GeneralImageDockerRunner {
         if (!parsed || (parsed.kind === 'candidate' && parsed.frame)) throw new GeneralImageRuntimeUnavailableError();
         if (isRecord(record) && typeof record.peakMemoryBytes === 'number' && Number.isSafeInteger(record.peakMemoryBytes)
           && record.peakMemoryBytes >= 0 && record.peakMemoryBytes <= this.heavyMemoryBytes) peakMemoryBytes = record.peakMemoryBytes;
-        cause = parsed.kind === 'refused' ? 'program-error' : 'ok';
+        cause = parsed.kind !== 'refused' ? 'ok'
+          : parsed.diagnostic.exceptionClass === 'MemoryError' ? 'python-memory-error' : 'program-error';
         return parsed.kind === 'refused' && prepared.lineOffset !== 0 ? {
           ...parsed, diagnostic: { ...parsed.diagnostic, programLine: programLineWithoutPrelude(parsed.diagnostic.programLine, prepared.lineOffset) },
         } : parsed;
@@ -426,7 +428,7 @@ export class GeneralImageDockerRunner {
         return { kind: 'refused', diagnostic: { stage: 'runtime', code: 'resource-limit', exceptionClass: state?.oom ? 'MemoryError' : null, programLine: null } };
       }
       if (parsed?.kind === 'refused') {
-        cause = 'program-error';
+        cause = parsed.diagnostic.exceptionClass === 'MemoryError' ? 'python-memory-error' : 'program-error';
         return prepared.lineOffset === 0 ? parsed : { ...parsed, diagnostic: { ...parsed.diagnostic, programLine: programLineWithoutPrelude(parsed.diagnostic.programLine, prepared.lineOffset) } };
       }
       if (result.code !== null && result.code > 128) {
