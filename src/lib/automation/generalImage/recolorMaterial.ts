@@ -4,6 +4,7 @@ const LINK_LIMIT = 11;
 const MIN_PART_AREA = 6;
 const NEUTRAL_PAINT_LINK_SQUARED = 0.01;
 const MIN_PAINT_STRIP_ASPECT = 5;
+const IRREGULAR_PERIMETER_SQUARED_PER_PIXEL = 24;
 
 /**
  * A fitting needs a bounded material boundary. Flood through gradual changes in the
@@ -26,7 +27,7 @@ export function detectRecolorHardware(image: Raster, alpha: Uint8Array): Uint8Ar
   for (let i = 0; i < size; i++) {
     if (visited[i] || alpha[i]! < 128 || !data[i * 4 + 3]) continue;
     let tail = 1, boundary = 0, strong = 0, material = 0;
-    let paintLinks = 0, paintSides = 0;
+    let paintLinks = 0, paintSides = 0, shadowLinks = 0;
     let left = width, right = 0, top = height, bottom = 0;
     visited[i] = 1;
     queue[0] = i;
@@ -72,6 +73,7 @@ export function detectRecolorHardware(image: Raster, alpha: Uint8Array): Uint8Ar
             && Math.max(data[s]!, data[s + 1]!, data[s + 2]!) - Math.min(data[s]!, data[s + 1]!, data[s + 2]!) <= 16) {
             paintLinks++;
             paintSides |= 1 << k;
+            if (luminanceJump <= -24) shadowLinks++;
           }
         }
       }
@@ -79,12 +81,16 @@ export function detectRecolorHardware(image: Raster, alpha: Uint8Array): Uint8Ar
     const partWidth = right - left + 1, partHeight = bottom - top + 1;
     if (tail < MIN_PART_AREA || tail > maxPart || boundary < 6 || strong < boundary * 0.56
       || material < boundary * 0.55 || tail < partWidth * partHeight * 0.2) continue;
-    // Shadowed grooves and lit rims can have a sharp intensity step while the finish
-    // continues on both sides. A short, compact fitting or a one-sided silhouette
-    // cannot use that evidence to undo protection.
+    // The same finish can continue across shadowed grooves and lit rims. In textured
+    // paint, irregular dark fragments can also be surrounded by that finish. The
+    // perimeter-to-area test keeps compact fittings eligible for protection as the
+    // pixel grid changes, and the shadow test leaves bright metal glints protected.
     const across = partWidth < partHeight ? 0b0011 : 0b1100;
-    if (Math.min(partWidth, partHeight) * MIN_PAINT_STRIP_ASPECT <= Math.max(partWidth, partHeight)
-      && (paintSides & across) === across && paintLinks >= boundary * 0.55) continue;
+    const strip = Math.min(partWidth, partHeight) * MIN_PAINT_STRIP_ASPECT <= Math.max(partWidth, partHeight)
+      && (paintSides & across) === across && paintLinks >= boundary * 0.55;
+    const texturedShadow = boundary * boundary > IRREGULAR_PERIMETER_SQUARED_PER_PIXEL * tail
+      && paintSides === 0b1111 && shadowLinks >= boundary * 0.55;
+    if (strip || texturedShadow) continue;
     protectedMask ??= new Uint8Array(size);
     for (let j = 0; j < tail; j++) protectedMask[queue[j]!] = 255;
   }

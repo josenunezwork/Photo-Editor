@@ -98,6 +98,23 @@ describe('named paint recolour regressions', () => {
     expect(sample(63, 51)).toBe(255);
     expect(sample(0, 48)).toBe(255);
   });
+
+  it('recolours a jagged paint shadow and retains compact hardware and bright glints', () => {
+    const image = crop();
+    for (let p = 0; p < image.data.length; p += 4) image.data.set([128, 125, 122, 255], p);
+    const jagged = [[0, 0], [0, 1], [1, 1], [2, 1], [2, 2], [2, 3], [3, 3]] as const;
+    for (const [x, y] of jagged) {
+      image.data.set([81, 78, 75, 255], ((y + 20) * width + x + 22) * 4);
+      image.data.set([225, 225, 225, 255], ((y + 20) * width + x + 42) * 4);
+    }
+    for (let y = 20; y < 23; y++) for (let x = 61; x < 63; x++) {
+      image.data.set([81, 78, 75, 255], (y * width + x) * 4);
+    }
+    const hardware = extractAutoHardwareMask(image, alpha, 'material');
+    expect(hardware?.[20 * width + 22]).toBe(0);
+    expect(hardware?.[20 * width + 42]).toBe(255);
+    expect(hardware?.[20 * width + 61]).toBe(255);
+  });
 });
 
 it('recolours a groove at preview and native Keep while preserving adjacent and protected pixels', async () => {
