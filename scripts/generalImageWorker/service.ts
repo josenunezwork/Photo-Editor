@@ -167,7 +167,7 @@ export interface GeneralImageComputeRunner {
   cancel(taskId: string): Promise<void>;
   drain?(): Promise<void>;
 }
-export interface Sam31WorkerRunner { childProcessId?(): number | undefined; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
+export interface Sam31WorkerRunner { childProcessId?(): number | undefined; onRecoveryNeeded?(request: () => void): void; segmentShared?(request: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response>; prewarmPhoto?(source: Sam31Request['source'], signal: AbortSignal, shutdownSignal?: AbortSignal): Promise<void>; snapshot?():Sam31Status; warmup?(signal:AbortSignal):Promise<void>; status(signal: AbortSignal): Promise<Sam31Status>; segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response>; close(): Promise<void> }
 export interface GeneralImageWorkerServiceOptions {
   readonly experimentalLocalSkills?: boolean;
   readonly enabledTypedFamilies?: readonly GeneralImageTypedCoverageFamily[];
@@ -772,6 +772,22 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const backgroundRetirements=new Set<Promise<void>>();
   let journalCleanupError:unknown;
   const quarantine=()=>{closing=true;for(const operation of operations)operation.controller.abort();};
+  let samRecovery: Promise<void> | null = null;
+  let recoverSam = false;
+  rawSam?.onRecoveryNeeded?.(() => {
+    if (closing || prewarmShutdown.signal.aborted) return;
+    recoverSam = true;
+    if (samRecovery) return;
+    samRecovery = (async () => {
+      while (recoverSam && !closing && !prewarmShutdown.signal.aborted) {
+        recoverSam = false;
+        const release = await scheduler.acquireNative(prewarmShutdown.signal, true);
+        try { await options.sam31?.warmup?.(prewarmShutdown.signal); }
+        finally { release(); }
+      }
+    })().catch(error => { if (error instanceof SamCleanupUncertainError) quarantine(); })
+      .finally(() => { samRecovery = null; });
+  });
   const sampleSelectionReady=(status:GeneralImageWorkerStatus):boolean=>{
     const policy=parseGeneralImageModelRoutingPolicy(status.modelRouting);
     return!!collection&&collection.ready&&typeof options.backend.selectRepresentative==='function'&&status.providerReady&&!!policy&&status.provider===policy.plannerProvider&&status.model===policy.routine.model&&(fixedPolicy===null||fixedPolicy===JSON.stringify(policy))&&status.collectionSelection?.version===GENERAL_IMAGE_COLLECTION_SELECTION_SCHEMA&&status.collectionSelection.ready;
@@ -3122,7 +3138,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       let cleanupError: unknown = cleanupResults.find(result => result.status === 'rejected')?.status === 'rejected'
         ? (cleanupResults.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       cleanupError??=journalCleanupError;
-      const shutdown = await Promise.allSettled([nativeReadiness.close(),options.sam31&&!options.sam31.warmup?options.sam31.close():Promise.resolve(),options.runner.drain?.()??Promise.resolve(),options.backend.close?.()??Promise.resolve()]);
+      const shutdown = await Promise.allSettled([nativeReadiness.close(), samRecovery, options.sam31&&!options.sam31.warmup?options.sam31.close():Promise.resolve(),options.runner.drain?.()??Promise.resolve(),options.backend.close?.()??Promise.resolve()]);
       if(!cleanupError)cleanupError=collectionCleanup.find(result=>result.status==='rejected')?.status==='rejected'?(collectionCleanup.find(result=>result.status==='rejected') as PromiseRejectedResult).reason:undefined;
       if (!cleanupError) cleanupError = shutdown.find(result => result.status === 'rejected')?.status === 'rejected' ? (shutdown.find(result => result.status === 'rejected') as PromiseRejectedResult).reason : undefined;
       server.closeAllConnections();

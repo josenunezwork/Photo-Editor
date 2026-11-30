@@ -138,7 +138,7 @@ describe('SAM 3.1 native runner lifecycle', () => {
     const input = request();
     const pending = runner.segmentShared(input, task.signal, shutdown.signal);
     let settled = false;
-    const refused = expect(pending.finally(() => { settled = true; })).rejects.toThrow('sam31-cancelled');
+    const refused = expect(pending.finally(() => { settled = true; })).rejects.toMatchObject({ name: 'AbortError' });
     await turn();
     task.abort();
     await turn();

@@ -36,6 +36,7 @@ export class Sam31Runner {
   private restartCount = 0;
   private readyAt: number | null = null;
   private requestSequence = 0;
+  private requestRecovery: (() => void) | undefined;
   private modelReady = false;
   private shutdown: Promise<void> | null = null;
   constructor(private readonly options: Sam31RunnerOptions) {
@@ -52,6 +53,7 @@ export class Sam31Runner {
   async status(_signal?: AbortSignal): Promise<Sam31Status> { return this.snapshot(); }
 
   childProcessId(): number | undefined { return this.child?.pid; }
+  onRecoveryNeeded(request: () => void): void { this.requestRecovery = request; }
 
   /** Called only by the worker lifecycle while it holds the shared native permit. */
   async warmup(signal: AbortSignal): Promise<void> { await this.available(signal); }
@@ -66,7 +68,13 @@ export class Sam31Runner {
   }
 
   async segmentShared(value: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response> {
-    return await this.segment(value, AbortSignal.any([signal, shutdownSignal]));
+    const joined = AbortSignal.any([signal, shutdownSignal]);
+    try {
+      return await this.segment(value, joined);
+    } catch (error) {
+      if (!(error instanceof SamCleanupUncertainError)) joined.throwIfAborted();
+      throw error;
+    }
   }
 
   async segment(value: Sam31Request, signal: AbortSignal): Promise<Sam31Response> {
@@ -217,6 +225,9 @@ export class Sam31Runner {
       } catch (cleanupError) { failure = cleanupError instanceof Error ? cleanupError : new Error('sam31-child-cleanup-uncertain'); throw failure; }
       finally { this.child = null; pending?.reject(failure); }
     });
+    void this.shutdown.then(() => {
+      if (!this.closed && this.restartCount < RESTART_DELAYS_MS.length) this.requestRecovery?.();
+    }, () => undefined);
     return this.shutdown;
   }
 }
