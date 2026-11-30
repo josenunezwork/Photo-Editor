@@ -42,9 +42,40 @@ export function startCatalogueWorker(image: string) {
   return { ...sandbox, worker: offlineWorker(sandbox.runner), maxPackedCharacters: () => maxPackedCharacters };
 }
 
-type BatchCase = { readonly case?: RehearsalCase; readonly cohort?: string; readonly reason: string | null };
+export type CatalogueMaskCase = { readonly case?: RehearsalCase; readonly cohort?: string; readonly reason: string | null };
+export type CatalogueMaskArm = 'main' | 'cohort';
+
 async function json<T>(path: string): Promise<T> {
   return JSON.parse(await readFile(await developmentPath(path), 'utf8')) as T;
+}
+
+export async function replayCatalogueMaskRows(out: string, image: string, arm: CatalogueMaskArm,
+  selected: readonly CatalogueMaskCase[]) {
+  const results: Record<string, Awaited<ReturnType<typeof runCatalogueRemoval>>['stats']> = {};
+  if (!selected.length) return { results, maxPackedCharacters: 0 };
+  const sandbox = startCatalogueWorker(image);
+  try {
+    for (const row of selected) {
+      const item = row.case;
+      if (!item || !/^v2-catalogue-mask-\d+$/.test(item.id)) throw new Error('Invalid catalogue removal case id.');
+      const directory = await developmentPath(join(out, 'cases', item.id));
+      const source = await developmentPath(join(directory, 'source.png'));
+      const ground = await groundCatalogueRemoval(item, directory, source);
+      const support = arm === 'cohort'
+        ? unpackCohortSupport(await readImageRgba(await developmentPath(join(directory, 'cohort-mask.png'))))
+        : undefined;
+      const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support);
+      sandbox.assertHealthy();
+      if (attempt.result) await writePngRgba(await developmentPath(join(directory, arm + '.png'), true), attempt.result);
+      await writeFile(await developmentPath(join(directory, `${arm}-result.json`), true),
+        JSON.stringify(attempt.stats) + '\n', { flag: 'wx' });
+      results[item.id] = attempt.stats;
+      if (Object.keys(results).length % 10 === 0) console.error(`${arm}: ${Object.keys(results).length}/${selected.length}`);
+    }
+    return { results, maxPackedCharacters: sandbox.maxPackedCharacters() };
+  } finally {
+    await sandbox.close();
+  }
 }
 
 export async function removeCatalogueCohortMask(input: string, output: string, census: string, artwork: string, image: string) {
@@ -54,7 +85,7 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
   const imageId = await resolveLocalRemovalWorker(image);
   const args = ['--input', root, '--out', out];
   await cohortMaskPython(['prepare', ...args, '--census', labels, '--artworks', artwork]);
-  const { rows } = await json<{ rows: BatchCase[] }>(join(out, 'mask-plan.json'));
+  const { rows } = await json<{ rows: CatalogueMaskCase[] }>(join(out, 'mask-plan.json'));
   console.error(`Cohort support prepared for ${rows.filter(row => row.cohort && !row.reason).length} photos.`);
 
   const measurement = { imageId, maxPackedCharacters: 0 };
@@ -62,32 +93,8 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
     const baseline = arm === 'cohort'
       ? await json<Record<string, { accepted: boolean }>>(join(out, 'main-validation.json')) : {};
     const selected = rows.filter(row => row.case && (arm === 'main' || (row.cohort && !row.reason && !baseline[row.case.id]?.accepted)));
-    const results: Record<string, Awaited<ReturnType<typeof runCatalogueRemoval>>['stats']> = {};
-    if (selected.length) {
-      const sandbox = startCatalogueWorker(imageId);
-      try {
-        for (const row of selected) {
-          const item = row.case!;
-          if (!/^v2-catalogue-mask-\d+$/.test(item.id)) throw new Error('Invalid catalogue removal case id.');
-          const directory = await developmentPath(join(out, 'cases', item.id));
-          const source = await developmentPath(join(directory, 'source.png'));
-          const ground = await groundCatalogueRemoval(item, directory, source);
-          const support = arm === 'cohort'
-            ? unpackCohortSupport(await readImageRgba(await developmentPath(join(directory, 'cohort-mask.png'))))
-            : undefined;
-          const attempt = await runCatalogueRemoval(item, directory, sandbox.worker, ground, support);
-          sandbox.assertHealthy();
-          if (attempt.result) await writePngRgba(await developmentPath(join(directory, arm + '.png'), true), attempt.result);
-          await writeFile(await developmentPath(join(directory, `${arm}-result.json`), true),
-            JSON.stringify(attempt.stats) + '\n', { flag: 'wx' });
-          results[item.id] = attempt.stats;
-          if (Object.keys(results).length % 10 === 0) console.error(`${arm}: ${Object.keys(results).length}/${selected.length}`);
-        }
-      } finally {
-        measurement.maxPackedCharacters = Math.max(measurement.maxPackedCharacters, sandbox.maxPackedCharacters());
-        await sandbox.close();
-      }
-    }
+    const { results, maxPackedCharacters } = await replayCatalogueMaskRows(out, imageId, arm, selected);
+    measurement.maxPackedCharacters = Math.max(measurement.maxPackedCharacters, maxPackedCharacters);
     await writeFile(await developmentPath(join(out, `${arm}-engine.json`), true), JSON.stringify(results) + '\n', { flag: 'wx' });
     await cohortMaskPython(['validate', ...args, '--arm', arm]);
   }

@@ -165,3 +165,21 @@ The ordinary and cohort engine hard checks passed on all six replay drafts,
 including the collateral writes in 02 and 04. The engine hard-check verdict
 and this visual review are separate from the catalogue's per-photo acceptance
 test. [Source-bound replay receipt](cohortMaskSavedMeasurements.json)
+
+## Real catalogue
+
+Preparation bound 794 files in the named Mailboxes directory to the census.
+All 275 red-artwork photos registered across six artwork labels. The
+largest aligned placements contain 80 diagonal and 50 stacked photos.
+The preparation took 192.02 s, including 139.30 s of per-photo mask fitting.
+The 24 review cases per artwork were fixed from the census and earlier
+review sample before their new draft comparisons.
+[Catalogue plan and sample](cohortMaskCataloguePlan.json)
+
+The serial entry point produced six ordinary draft receipts. The first three
+completed attempts took 53.92, 55.39 and 83.52 s under the shared load. The
+remaining comparison uses three independent worker partitions against a
+byte-identical copy of the prepared plan and its masks. Both entry points
+call the same row replay, native validation and publication helpers. The
+first overlapping draft matched its serial PNG digest and every recorded
+outcome field apart from elapsed time.
