@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c25fd69b31722a7ec6367556d4a07b6e23a8572f",
-  "editorRevision": "c25fd69b31722a7ec6367556d4a07b6e23a8572f",
+  "qualifiedBase": "68e3c34930e55adfcd7b7093a3975b787ebe26fb",
+  "editorRevision": "68e3c34930e55adfcd7b7093a3975b787ebe26fb",
   "files": [
     {
       "path": "index.html",
@@ -8703,6 +8703,11 @@
       "path": "src/lib/marketplace/shadowPresets.ts",
       "sha256": "6bbaa0d76aaa057d1a05c569202430de89a203c4b7c4d51465afde8acdc763e5",
       "bytes": 4825
+    },
+    {
+      "path": "src/lib/marketplace/sharedOverlay.ts",
+      "sha256": "52ab3c01c7945a8585bdbc3f0988989a16ee8554e422b3819b1a636ae40a6e1f",
+      "bytes": 17329
     },
     {
       "path": "src/lib/marketplace/subject.ts",
