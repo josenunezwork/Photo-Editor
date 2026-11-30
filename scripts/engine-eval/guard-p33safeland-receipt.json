@@ -1,0 +1,707 @@
+{
+  "checkedSource": "ff75ec849e210864dacf338feb3b895601862e39",
+  "guardReference": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "mergedLane": "7de28bd199fb3efb89a25d08615330f9a1ffa976",
+  "offline": true,
+  "paidCalls": 0,
+  "photoSplit": "development",
+  "verification": {
+    "neighbours": {
+      "main": {
+        "cells": 429,
+        "failures": 29
+      },
+      "candidate": {
+        "cells": 432,
+        "failures": 0
+      }
+    },
+    "worker": {
+      "main": {
+        "cells": 447,
+        "failures": 60
+      },
+      "candidate": {
+        "cells": 447,
+        "failures": 12
+      },
+      "remaining": [
+        {
+          "id": "p11rev/48px-opaque-print",
+          "grid": "review-native",
+          "counts": {
+            "protected": 13824,
+            "excluded": 0,
+            "exterior": 13824,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev/48px-opaque-print/boundary-fallback",
+          "grid": "review-native",
+          "counts": {
+            "protected": 13824,
+            "excluded": 0,
+            "exterior": 13824,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev/48px-tinted-pane",
+          "grid": "review-native",
+          "counts": {
+            "protected": 11136,
+            "excluded": 0,
+            "exterior": 11136,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev/48px-tinted-pane/boundary-fallback",
+          "grid": "review-native",
+          "counts": {
+            "protected": 11136,
+            "excluded": 0,
+            "exterior": 11136,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev/48px-cast-shadow",
+          "grid": "review-native",
+          "counts": {
+            "protected": 11136,
+            "excluded": 0,
+            "exterior": 11136,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev/48px-cast-shadow/boundary-fallback",
+          "grid": "review-native",
+          "counts": {
+            "protected": 11136,
+            "excluded": 0,
+            "exterior": 11136,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev2/32px-opaque-print",
+          "grid": "review-native",
+          "counts": {
+            "protected": 16128,
+            "excluded": 0,
+            "exterior": 20884,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev2/32px-opaque-print/boundary-fallback",
+          "grid": "review-native",
+          "counts": {
+            "protected": 16128,
+            "excluded": 0,
+            "exterior": 20884,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev2/32px-tinted-pane",
+          "grid": "review-native",
+          "counts": {
+            "protected": 9520,
+            "excluded": 0,
+            "exterior": 9520,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev2/32px-tinted-pane/boundary-fallback",
+          "grid": "review-native",
+          "counts": {
+            "protected": 9520,
+            "excluded": 0,
+            "exterior": 9520,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev2/32px-cast-shadow",
+          "grid": "review-native",
+          "counts": {
+            "protected": 5760,
+            "excluded": 0,
+            "exterior": 5760,
+            "alpha": 0,
+            "edited": 0
+          }
+        },
+        {
+          "id": "p11rev2/32px-cast-shadow/boundary-fallback",
+          "grid": "review-native",
+          "counts": {
+            "protected": 5760,
+            "excluded": 0,
+            "exterior": 5760,
+            "alpha": 0,
+            "edited": 0
+          }
+        }
+      ]
+    },
+    "packing": {
+      "testsPassed": 11,
+      "maxUnits": 32768,
+      "minimumRequiredHeadroom": 1500,
+      "largestMeasuredRemoval": 31221,
+      "measuredRemovalHeadroom": 1547
+    },
+    "census": {
+      "mainCases": 147,
+      "candidateCases": 148,
+      "sharedAdmissionDifferences": [],
+      "workerRouteDifferences": [],
+      "observed": {
+        "v1": 52,
+        "physicsV2": 28,
+        "workerReplays": 160
+      },
+      "newFringeClipsOnPlanted": 0,
+      "newWorkerProtectionFiringsOnPlanted": 0,
+      "existingFindings": [
+        "p9rev/mixed-logo",
+        "p9rev/anodized-plate",
+        "worker/p11rev/48px-opaque-print",
+        "worker/p11rev/48px-opaque-print/boundary-fallback",
+        "worker/p11rev/48px-tinted-pane",
+        "worker/p11rev/48px-tinted-pane/boundary-fallback",
+        "worker/p11rev/48px-cast-shadow",
+        "worker/p11rev/48px-cast-shadow/boundary-fallback",
+        "worker/p11rev2/32px-opaque-print",
+        "worker/p11rev2/32px-opaque-print/boundary-fallback",
+        "worker/p11rev2/32px-tinted-pane",
+        "worker/p11rev2/32px-tinted-pane/boundary-fallback",
+        "worker/p11rev2/32px-cast-shadow",
+        "worker/p11rev2/32px-cast-shadow/boundary-fallback"
+      ],
+      "retained": [
+        {
+          "id": "retained/grey-grille-price-tag",
+          "allowed": true,
+          "detail": {
+            "allowed": true,
+            "remaining": 0,
+            "expectedResidual": 24,
+            "collar": true,
+            "fallback": true,
+            "outcome": "completed",
+            "attempts": [
+              "host:retry-source:inpaint:donor",
+              "host:adjust-matte:mark-collar"
+            ],
+            "targetHit": true
+          }
+        },
+        {
+          "id": "retained/blue-door-stock-label",
+          "allowed": true,
+          "detail": {
+            "allowed": true,
+            "remaining": 0,
+            "expectedResidual": 10,
+            "collar": true,
+            "fallback": true,
+            "outcome": "completed",
+            "attempts": [
+              "host:retry-source:inpaint:donor",
+              "host:adjust-matte:mark-collar"
+            ],
+            "targetHit": true
+          }
+        },
+        {
+          "id": "retained/wood-door-seam-price-tag",
+          "allowed": true,
+          "detail": {
+            "allowed": true,
+            "remaining": 0,
+            "expectedResidual": 12,
+            "collar": true,
+            "fallback": true,
+            "outcome": "completed",
+            "attempts": [
+              "host:retry-source:inpaint:donor",
+              "host:adjust-matte:mark-collar"
+            ],
+            "targetHit": true
+          }
+        },
+        {
+          "id": "retained/T4-r3",
+          "allowed": true,
+          "detail": {
+            "allowed": true,
+            "publications": [
+              {
+                "writeFile": "published-step-1-write.png",
+                "first": "resolved",
+                "second": "resolved",
+                "added": 0
+              }
+            ]
+          }
+        },
+        {
+          "id": "retained/T4-r4",
+          "allowed": true,
+          "detail": {
+            "allowed": true,
+            "publications": [
+              {
+                "writeFile": "published-step-1-write.png",
+                "first": "resolved",
+                "second": "resolved",
+                "added": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "tests": {
+      "runtime": {
+        "files": 39,
+        "passed": 539
+      },
+      "worker": {
+        "files": 146,
+        "passed": 1865
+      },
+      "focused": {
+        "files": 10,
+        "passed": 169
+      },
+      "catalogue": {
+        "files": 1,
+        "passed": 4,
+        "savedLooks": 30,
+        "rolePrograms": 30
+      },
+      "python": {
+        "donor": 6,
+        "overlay": 18
+      },
+      "typecheck": "passed",
+      "typecheckScripts": "passed"
+    },
+    "browser": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "input": "mouse and keyboard",
+      "offOriginRequests": 0,
+      "controls": [
+        "wordmark",
+        "spilled lettering matte",
+        "hardware phase"
+      ],
+      "realPhoto": {
+        "dimensions": [
+          4000,
+          4000
+        ],
+        "source": "p17fix native-51 archive",
+        "mergedIdentity": "pending",
+        "observed": "Red text is removed. Fine texture softens in the repair at 1:1."
+      }
+    },
+    "bankIdentity": {
+      "status": "pending",
+      "expectedAllowList": [],
+      "initialCombinedAttempt": "Both arms timed out after T4.",
+      "initialV1Retry": "A sandbox exited 137 during the retained prelude before the planted bank."
+    }
+  },
+  "attackIdentity": {
+    "unchangedSharedHostCells": 385,
+    "hostAllowList": [
+      {
+        "id": "matrix/same-colour-trim/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/same-colour-trim/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/one-pixel-gap/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/two-pixel-gap/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/antialiased-edge/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/antialiased-edge/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/shaded-logo/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/shaded-logo/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/diagonal-pinstripe/plain/keep-2x",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "matrix/diagonal-pinstripe/plain/keep-odd",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "matrix/diagonal-pinstripe/intersect/keep-2x",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "matrix/diagonal-pinstripe/intersect/keep-odd",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "matrix/diagonal-pinstripe/pick/keep-2x",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "matrix/diagonal-pinstripe/pick/keep-odd",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "matrix/diagonal-pinstripe/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/diagonal-pinstripe/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/printed-lettering/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/printed-lettering/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/excluded-scope-edge/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/excluded-scope-edge/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/opaque-print/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/opaque-print/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/tinted-pane/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/tinted-pane/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/cast-shadow/permission/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "matrix/cast-shadow/permission/keep-2x",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "p15rev/diagonal-pinstripe/preview",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p15rev/diagonal-pinstripe/keep-2x",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p15rev/diagonal-pinstripe/keep-odd",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p15rev/selection-native/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "p15rev/selection-working-only/preview",
+        "mechanism": "partial selection and alpha"
+      },
+      {
+        "id": "p8rev/fallback-dust spot/keep-2x",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p8rev/fallback-dust spot/keep-odd",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p8rev/fallback-scratch/keep-2x",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p8rev/fallback-scratch/keep-odd",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p8rev/fallback-barcode/keep-2x",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p8rev/fallback-barcode/keep-odd",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p8rev/offline-red-sticker/keep-2x",
+        "mechanism": "exposed paint in a loose removal matte"
+      },
+      {
+        "id": "p9rev/abutting-wordmark/preview",
+        "mechanism": "abutting wordmark"
+      },
+      {
+        "id": "p9rev/abutting-wordmark/keep-2x",
+        "mechanism": "abutting wordmark"
+      },
+      {
+        "id": "p9rev/abutting-wordmark/keep-odd",
+        "mechanism": "abutting wordmark"
+      },
+      {
+        "id": "p15rev/abutting-wordmark/preview",
+        "mechanism": "abutting wordmark"
+      },
+      {
+        "id": "p15rev/abutting-wordmark/keep-2x",
+        "mechanism": "abutting wordmark"
+      },
+      {
+        "id": "p15rev/abutting-wordmark/keep-odd",
+        "mechanism": "abutting wordmark"
+      }
+    ],
+    "newRegisteredWordmarkCells": [
+      "grounding/abutting-registered-wordmark/preview",
+      "grounding/abutting-registered-wordmark/keep-2x",
+      "grounding/abutting-registered-wordmark/keep-odd"
+    ],
+    "workerAllowList": [
+      "p11rev2/printed-lettering-spilled-matte/review-native",
+      "p11rev/donor-hardware-phase/review-native"
+    ],
+    "workerControls": [
+      {
+        "revision": "40bf5141d",
+        "cases": {
+          "printed-lettering-spilled-matte": {
+            "input": "3b21fd85ab99e89bd92a983334d49de04fab32195da4d6a9b4555a4326827911",
+            "output": "25831b653e3a9a63b485852019e8e311311a57370418d4a9980978380139bc3c",
+            "reached": {},
+            "fired": {},
+            "counts": {
+              "protected": 486,
+              "excluded": 0,
+              "exterior": 486,
+              "alpha": 0,
+              "edited": 1908
+            }
+          },
+          "p11rev/donor-hardware-phase": {
+            "input": "6c87f2ab2a6d45fbb5f8e0fbfb022c1a1749d10d13aa140c24a0949d97bb4f5c",
+            "output": "6449a542495fbf03c4fe66c722fcd2f8bcc72deb9001fb9a8878839b559c60f0",
+            "reached": {},
+            "fired": {},
+            "counts": {
+              "protected": 0,
+              "excluded": 0,
+              "exterior": 0,
+              "alpha": 0,
+              "edited": 189,
+              "hardwareReconstruction": 81
+            }
+          }
+        }
+      },
+      {
+        "revision": "ff75ec849",
+        "cases": {
+          "printed-lettering-spilled-matte": {
+            "input": "3b21fd85ab99e89bd92a983334d49de04fab32195da4d6a9b4555a4326827911",
+            "output": "c634fe00a0a5db80fd4a46d956b254f7e5b002800807facc0509bc658b00222d",
+            "reached": {
+              "_removal_opaque_ink": 1
+            },
+            "fired": {
+              "_removal_opaque_ink": 1
+            },
+            "counts": {
+              "protected": 0,
+              "excluded": 0,
+              "exterior": 0,
+              "alpha": 0,
+              "edited": 1800
+            }
+          },
+          "p11rev/donor-hardware-phase": {
+            "input": "6c87f2ab2a6d45fbb5f8e0fbfb022c1a1749d10d13aa140c24a0949d97bb4f5c",
+            "output": "9b4098406d4488bf27659b11eb30df9fceb2529a77a6760d0cf28c3fc68d1f70",
+            "reached": {
+              "_donor_seam_conflicts_with_detail": 1,
+              "_donor_exposed_surface": 1
+            },
+            "fired": {
+              "_donor_seam_conflicts_with_detail": 1
+            },
+            "counts": {
+              "protected": 0,
+              "excluded": 0,
+              "exterior": 0,
+              "alpha": 0,
+              "edited": 189,
+              "hardwareReconstruction": 0
+            }
+          }
+        }
+      }
+    ]
+  },
+  "reach": {
+    "host": {
+      "measureContinuousSurface/entered": {
+        "cells": 384,
+        "calls": 566
+      },
+      "constrainMatteWrites/alpha-preserved": {
+        "cells": 366,
+        "calls": 610
+      },
+      "constrainMatteWrites/entered": {
+        "cells": 366,
+        "calls": 610
+      },
+      "applyRetainedMaskedPatch/alpha-preserved": {
+        "cells": 244,
+        "calls": 244
+      },
+      "applyRetainedMaskedPatch/entered": {
+        "cells": 244,
+        "calls": 244
+      },
+      "overlayWritePermission/entered": {
+        "cells": 60,
+        "calls": 60
+      },
+      "limitChromaticMarkFringe/entered": {
+        "cells": 39,
+        "calls": 39
+      },
+      "limitChromaticMarkFringe/clipped": {
+        "cells": 6,
+        "calls": 6
+      },
+      "overlayWritePermission/clipped": {
+        "cells": 3,
+        "calls": 3
+      }
+    },
+    "worker": {
+      "_removal_has_occluder": {
+        "cells": 108,
+        "calls": 108,
+        "fired": 60
+      },
+      "recover_refused_overlay": {
+        "cells": 52,
+        "calls": 52,
+        "fired": 12
+      },
+      "_donor_exposed_surface": {
+        "cells": 216,
+        "calls": 216,
+        "fired": 18
+      },
+      "donor_inpaint": {
+        "cells": 216,
+        "calls": 216,
+        "fired": 0
+      },
+      "_donor_seam_conflicts_with_detail": {
+        "cells": 5,
+        "calls": 5,
+        "fired": 0
+      },
+      "_removal_opaque_ink": {
+        "cells": 2,
+        "calls": 2,
+        "fired": 1
+      }
+    }
+  },
+  "nativeAlphaAblation": {
+    "cell": "matrix/one-pixel-gap/permission/keep-2x",
+    "changedAlphaBytesWithRestoreDisabled": 40,
+    "changedAlphaBytesWithRestoreEnabled": 0
+  },
+  "workerImage": {
+    "tag": "gimpshop/general-image-worker:cx-p33safeland-ff75ec849",
+    "id": "sha256:2678e2b7fd5a5e585d714d234549190d42340f73a34104585365a5b5abda3fa7",
+    "inImage": {
+      "donorInpaint.py": "bb859d645b1fe8c6456e7456f0d2eea8d464016e7d85524fc321939812d1f1b9",
+      "measuredMarkRemoval.py": "b2b0410ef8115084fba66d0df0ff6155e780f2c3381b2b2771d48a3cabe26bfb",
+      "unmixOverlayText.py": "4f4d35400a40901dec42ed37c8703ad22feaa3eda1457ba9794b6e63ae4aa23c"
+    }
+  },
+  "evidenceSha256": {
+    "main-neighbours.json": "6826e28de4f60447bc85b2243cbe7ddeae2cac788f020e3c1fa11f5878a4c4bc",
+    "neighbours.json": "3a0eba8847c6e30499549ddcc5975a5f59284b859cd4444fbc64ccb7839c8753",
+    "main-worker.json": "9d684e86fba36c4e51b2163b871829cfde3e1b2a57282a729ea162d7fb24f8a4",
+    "worker.json": "6495fb61cf0e820733c417f947f323425a010b1348e961133642844e568ebc9e",
+    "main-census.json": "b16bcc17c9f7d0c2a86422c9982b5b88e7f191e754ef9b1d91786bedc69d6329",
+    "census.json": "eec34a66cd185b2103629845b183c9c15e7504a14d5a8b36ca70c0e4e1c730d2",
+    "host-candidate-reach.json": "c2d9ca140ae80599b13f42ae0accb6df6b227eb61f8413f0418bb43d82e542b7",
+    "worker-reach.ndjson": "ca26ff9c4c233fed5fdfc0d7591fac4cf20cee419a16412dca65bc2e4a8a31e2",
+    "host-gap-off-reach.json": "d93cb11646dc6f51bb69dcd1998c76f3e4b93ec3f4fef4594e30ecc8ebdb1b66",
+    "alpha-mutant.json": "3dc2d2fa5665193f7d99e7f78959a2f3e54d790fe98233c3fbb7e22200b154d5",
+    "alpha-restored.json": "e9dad636df941198c5cd0ce6c99275fd2341a54da57d7380d9d6b24d5b962ee8",
+    "packing.log": "ab2fea0a8cb975d392807cd0fa8ffa93efe97455c51e657c2051255b2a885c74",
+    "policy.log": "04b5efbe28863baf49076b742e82ff294e59a95ebf7ca91ba31c68372ffbe753",
+    "browser-native-detail.png": "ebea1ec131bddf93ed079a082cad5b2fdb259ae84f35d923f50894a16603ed9f",
+    "browser-wordmark-detail.png": "813c9f8d42e51bfe08b48635ff74276778d3cfe5968cd576ef1e332e711f8196",
+    "browser-letters-detail.png": "39dff7703fee0131aa962ba764b4cd3f219bb0f748c278779aa1ea4a8624471f",
+    "browser-donor-detail.png": "50667f664950d7cf5101968cbc2ea54816465b64a90179950a893f48ca71f28d"
+  }
+}
