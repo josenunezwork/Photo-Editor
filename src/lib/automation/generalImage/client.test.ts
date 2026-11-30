@@ -241,6 +241,22 @@ describe('paired image worker transport', () => {
     await expect(createGeneralImageWorkerClient(uri).propose({} as GeneralImageModelRequest, controller.signal)).rejects.toThrow('Stopped.');
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  it('stops after six busy retries within the original request deadline', async () => {
+    vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
+    vi.useFakeTimers();
+    const fetcher = vi.fn(async () => Response.json({ code: 'busy' }, { status: 429 }));
+    vi.stubGlobal('fetch', fetcher);
+    try {
+      const client = createGeneralImageWorkerClient(uri);
+      const outcome = expect(client.propose({} as GeneralImageModelRequest, new AbortController().signal))
+        .rejects.toThrow('The local image worker refused the request');
+      await vi.advanceTimersByTimeAsync(30_000);
+      await outcome;
+      expect(fetcher).toHaveBeenCalledTimes(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('refuses its own unparseable planner request without sending it and without blaming the worker', async () => {
     vi.stubGlobal('__AGENTIC_PROVIDERS__', true);
     const fetcher = vi.fn(async () => new Response('{}'));
