@@ -68,8 +68,13 @@ def register_mask(image, model, prior, nominal, taps=None):
         return None, None, {**stats, "reason": "insufficient-optical-evidence"}
     params = np.array([fit["fitParameters"][key] for key in PARAMETERS])
     # Keep the direct chroma registration when fitted geometry hurts independent edge evidence.
-    if fit["validationLossIncreaseWithout"]["registration"] <= 0:
+    evidence_gains = fit["validationLossIncreaseWithout"]
+    if evidence_gains["registration"] <= 0:
         params[:3] = 0
+    if evidence_gains["lumaSpread"] <= 0:
+        params[3] = 0
+    if evidence_gains["chromaOptics"] <= 0:
+        params[[4, 7, 8]] = 0
     placement = placement_after(placement, prior, params)
     # The shared matte already encodes a sharp boundary. Positive fitted spread extends
     # support through a wider edge in either component without shrinking the glyph.

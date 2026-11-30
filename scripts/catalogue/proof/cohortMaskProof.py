@@ -49,7 +49,7 @@ def red_neighbours(out):
     glyph, colour, opacity, shadow = fixture()
     model = TextModel(glyph, colour, opacity, shadow, {})
     cases = []
-    for index, scale in enumerate((1., 5.73, 1.21), 1):
+    for index, scale in enumerate((1., 14.1, 1.21), 1):
         placement = Placement(15.2, 13.7, scale)
         h, w = (int(n * scale + 40) for n in glyph.shape)
         background = np.full((h, w, 3), [177, 166, 174], dtype=np.uint8)
@@ -70,7 +70,7 @@ def red_neighbours(out):
         substrate = background[y0:y1, x0:x1]
         source[y0:y1, x0:x1, :3] = np.rint(substrate * ((1 - ink) * (1 - cover))[..., None]
                                           + colour * ink[..., None]).clip(0, 255).astype(np.uint8)
-        item = {"id": f"v2-red-print-{index}", "group": "native" if scale > 5 else "cohort-text",
+        item = {"id": f"v2-red-print-{index}", "group": "native" if max(h, w) > 1024 else "cohort-text",
                 "seedBox": [round(shift + value * scale) for shift, value in
                             zip((placement.x, placement.y) * 2, (42, 47, 222, 177))],
                 "grounding": "mark-stroke", "erodedSam": False}
