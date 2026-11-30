@@ -1,0 +1,30 @@
+{
+  "schema": "request-reliability-probes-v1",
+  "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "ipc": {
+    "fixture": "A real child speaks the pinned SAM protocol. Its first generation is killed while handling a request.",
+    "main": { "first": "sam31-child-closed", "second": "sam31-unavailable", "childProcesses": 1 },
+    "candidate": { "first": "sam31-child-closed", "second": "valid response", "childProcesses": 2 }
+  },
+  "http": {
+    "fixture": "Real loopback HTTP with an interruptible subprocess and a delayed task-wide cancel hook.",
+    "main": { "taskWideCancelsOnSocketDrop": 1, "stopStatus": 200, "stopMs": 802 },
+    "candidate": { "taskWideCancelsOnSocketDrop": 0, "stopStatus": 202, "stopMs": 4 }
+  },
+  "browser": {
+    "fixture": "Chromium with the production Image Engine panel, an offline planner fixture and delayed child teardown.",
+    "viewport": [1440, 900],
+    "stopStatus": 202,
+    "acknowledgedMs": 24,
+    "childReapedMs": 5427,
+    "retirementFailureVisible": false,
+    "offLoopbackNetworkRequests": 0
+  },
+  "docker": {
+    "fixture": "Two identical 2 × 2 RGBA experiments. Both arms use local base image 04fab6e4efb6 with the telemetry bootstrap overlaid and the same 512 MiB zero-swap limit.",
+    "imagesEqual": true,
+    "jsonFreshPerExperiment": { "dockerProcesses": 10, "wallMs": 1980, "peakMemoryBytes": 37707776, "failures": 0 },
+    "binaryOneRequestSession": { "dockerProcesses": 5, "wallMs": 831, "peakMemoryBytes": 35631104, "failures": 0 },
+    "containersRemainingInProbeNamespace": 0
+  }
+}
