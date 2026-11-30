@@ -23,6 +23,12 @@ export async function toneDevFile(folder: string, name: string): Promise<string>
   return path;
 }
 
+export async function toneDevImage(folder: string, name: string): Promise<string> {
+  if (!/^images\/\d{6}\.png$/u.test(name)) throw new Error('Expected a numbered catalogue output');
+  const images = await toneDevDirectory(join(folder, 'images'), 'images');
+  return toneDevFile(images, basename(name));
+}
+
 export async function toneDevOutput(path: string): Promise<string> {
   const absolute = safeToneDevPath(path);
   const parent = dirname(absolute);

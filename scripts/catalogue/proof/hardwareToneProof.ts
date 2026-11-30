@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { safeToneDevPath, toneDevDirectory, toneDevFile, toneDevOutput } from './toneDevPaths';
+import { safeToneDevPath, toneDevDirectory, toneDevFile, toneDevImage, toneDevOutput } from './toneDevPaths';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { encodeLinear, median, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
@@ -15,7 +16,8 @@ type RGB = readonly [number, number, number];
 type Transform = { scale: number; translateX: number; translateY: number };
 type FixRow = { path: string; output: string | null; anchorAdjustment?: AnchorToneAdjustment; operations?: {
   exposureEv: number; whiteBalanceLinearGains: RGB; transform: Transform;
-} | null };
+} | null; newClippedPixels?: number };
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 const cohorts = [
   { name: 'A', folder: 'lockers-1000', ids: [1, 2, 3, 7, 8, 9, 10, 30, 34, 64, 74], sweep: false },
@@ -72,8 +74,9 @@ function hueDelta(a: ReturnType<typeof lab>, b: ReturnType<typeof lab>) {
   return Math.acos(Math.min(1, Math.max(-1, Math.cos(Math.atan2(a.b, a.a) - Math.atan2(b.b, b.a))))) * 180 / Math.PI;
 }
 
-const [fixtureDir, outputDir] = process.argv.slice(2);
+const [fixtureDir, outputDir, option] = process.argv.slice(2);
 if (!fixtureDir || !outputDir) throw new Error('Provide the SMB dev photo root and a fresh output directory');
+if (option && option !== '--hardware-only') throw new Error('Invalid proof option');
 const fixtures = await toneDevDirectory(fixtureDir, 'smb');
 const root = await toneDevOutput(outputDir);
 await mkdir(root);
@@ -84,7 +87,8 @@ for (const cohort of cohorts) {
   const base = join(root, cohort.name), input = join(base, 'drifted'), clean = join(base, 'clean');
   await mkdir(input, { recursive: true });
   await mkdir(clean);
-  const files = new Map<string, { source: string; ev: number; wb: RGB; before: DecodedSource; truth: DecodedSource; interior: Uint8Array; alpha: Uint8Array; control: boolean }>();
+  const files = new Map<string, { source: string; ev: number; wb: RGB; driftedSha256: string;
+    before: DecodedSource; truth: DecodedSource; interior: Uint8Array; alpha: Uint8Array; control: boolean }>();
   for (const [index, id] of cohort.ids.entries()) {
     const filename = entries.find(name => name.startsWith(String(id).padStart(2, '0') + '-'));
     if (!filename) throw new Error('Missing expected dev fixture ' + id);
@@ -113,13 +117,16 @@ for (const cohort of cohorts) {
     }
     const path = filename.replace(/\.[^.]+$/u, '.png');
     await writeFile(join(clean, path), encodeRgba8Png({ width, height, data: source.rgba }));
-    await writeFile(join(input, path), encodeRgba8Png({ width, height, data: drifted.rgba }));
-    files.set(path, { source: filename, ev, wb, before: drifted, truth: source, interior, alpha, control: cohort.name === 'B' && id >= 40 });
+    const driftedPng = encodeRgba8Png({ width, height, data: drifted.rgba });
+    await writeFile(join(input, path), driftedPng);
+    files.set(path, { source: filename, ev, wb, driftedSha256: sha256(driftedPng), before: drifted, truth: source,
+      interior, alpha, control: cohort.name === 'B' && id >= 40 });
   }
 
   const metrics: Record<string, unknown> = { prototypeAnchorOnly: prototype[cohort.name] };
   const sheet: Record<string, unknown>[] = [];
   for (const variant of variants) {
+    if (option === '--hardware-only' && variant !== 'hardware') continue;
     const reportDir = join(base, variant + '-report'), out = join(base, variant);
     const scope: ToneScope = variant === 'whole-set' ? 'whole-set' : 'product-groups';
     const reportPath = join(reportDir, 'report.json');
@@ -137,7 +144,8 @@ for (const cohort of cohorts) {
     const rows = [];
     for (const row of manifest.rows) {
       const source = files.get(row.path)!;
-      const output = await decode(join(out, row.output!));
+      const outputPath = await toneDevImage(out, row.output!);
+      const output = await decode(outputPath);
       const tone = row.anchorAdjustment;
       const gains = tone?.wbGains ?? row.operations?.whiteBalanceLinearGains ?? [1, 1, 1];
       const ev = tone?.exposureEv ?? row.operations?.exposureEv ?? 0;
@@ -148,15 +156,16 @@ for (const cohort of cohorts) {
       const neutral = variant === 'hardware'
         ? rgbMap(c => buildToneChannelLuts({ wbGains: gains, exposureEv: ev })[c][encodeLinear(neutralDrift[c])]!)
         : rgbMap(c => encodeLinear(neutralDrift[c] * gains[c] * 2 ** ev));
-      let newClippedPixels = 0, exteriorChanged = 0;
+      let newClippedPixels = 0, exteriorChanged = 0, alphaChanged = 0;
       for (let i = 0; i < source.interior.length; i++) {
         const checkExterior = variant === 'hardware' && !cohort.sweep && !source.alpha[i];
-        if (!checkExterior && !source.interior[i]) continue;
+        if (variant !== 'hardware' && !source.interior[i]) continue;
         const p = i * 4, q = pixelFromTransform(row.operations?.transform, source.before.width, i, output) * 4;
         const before = source.before.rgba, after = output.rgba;
         if (source.interior[i] && Math.max(before[p]!, before[p + 1]!, before[p + 2]!) < 255
           && Math.max(after[q]!, after[q + 1]!, after[q + 2]!) === 255) newClippedPixels++;
         if (checkExterior && (before[p] !== after[q] || before[p + 1] !== after[q + 1] || before[p + 2] !== after[q + 2])) exteriorChanged++;
+        if (variant === 'hardware' && before[p + 3] !== after[q + 3]) alphaChanged++;
       }
       let ablation: { wbOnlyLightnessError: number; exposureOnlyLightnessError: number; wbOnlyHueError: number | null; exposureOnlyHueError: number | null } | undefined;
       if (tone) {
@@ -173,7 +182,9 @@ for (const cohort of cohorts) {
         sourceWb: source.wb, appliedEv: ev, wbGains: gains, evResidual: source.ev + ev,
         bodyLightnessError: Math.abs(observed.l - cleanLab.l), driftLightnessError: Math.abs(driftLab.l - cleanLab.l),
         hueErrorDegrees: hueDelta(cleanLab, observed), driftHueErrorDegrees: hueDelta(cleanLab, driftLab),
-        neutral, newClippedPixels, exteriorChanged, evidence, adjustment: tone, ablation };
+        neutral, newClippedPixels, exteriorChanged, alphaChanged, evidence, adjustment: tone, ablation,
+        nativeClippingReceipt: row.newClippedPixels, driftedSha256: source.driftedSha256,
+        outputSha256: sha256(await readFile(outputPath)) };
       rows.push(entry);
       sheet.push(entry);
     }
@@ -189,6 +200,8 @@ for (const cohort of cohorts) {
       hueMax: Math.max(0, ...rows.flatMap(row => row.hueErrorDegrees ?? [])),
       newClippedPixels: rows.reduce((sum, row) => sum + row.newClippedPixels, 0),
       exteriorChanged: rows.reduce((sum, row) => sum + row.exteriorChanged, 0),
+      alphaChanged: rows.reduce((sum, row) => sum + row.alphaChanged, 0),
+      nativeClippingReceipt: rows.reduce((sum, row) => sum + (row.nativeClippingReceipt ?? 0), 0),
       controlsFullAbstained: rows.filter(row => row.control && row.adjustment?.abstained).length,
       controlsExposureAbstained: rows.filter(row => row.control && row.adjustment?.exposureStatus === 'abstained').length,
       unexpectedAbstained: rows.filter(row => !row.control && row.adjustment?.abstained).length,
