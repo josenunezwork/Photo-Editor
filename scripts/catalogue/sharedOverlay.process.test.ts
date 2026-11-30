@@ -14,23 +14,25 @@ const command = (input: string, out: string) => cli(process.execPath, [
   '--input', input, '--out', out, '--remove-shared-overlay',
 ]);
 
-function example(scene: number, background: number, dx = 0, opacity = 1, fault?: 'touch' | 'covered') {
+function example(scene: number, background: number, dx = 0, opacity = 1, fault?: 'touch' | 'covered', mirrored = false) {
   const rgba = new Uint8Array(width * height * 4);
   const clean = new Uint8Array(rgba.length);
   const mask = new Uint8Array(width * height);
   for (let p = 0; p < mask.length; p++) {
-    const px = p % width, py = Math.floor(p / width), x = px - origin.x - dx, y = py - origin.y;
+    const px = p % width, py = Math.floor(p / width), y = py - origin.y;
+    const unmirroredX = px - origin.x - dx, x = mirrored ? 39 - unmirroredX : unmirroredX;
     const product = px < 130 + scene * 3 && py >= 111 && py < 240;
     const touching = fault === 'touch' && x === 9 && y === 1;
     const covered = fault === 'covered' && x === 8 && y === 1;
-    const substrate = touching || covered ? 32 : product ? 25 + 13 * scene : background;
+    const substrate = covered ? 32 : product ? 25 + 13 * scene : background;
     const stroke = y >= 0 && y <= 12 && ((x >= 0 && x <= 8) || (x >= 13 && x <= 24) || (x >= 32 && x <= 39));
     const cut = (x === 1 || x === 19 || x === 33) && y > 3 && y < 8;
     const a = stroke && !cut ? opacity * (y === 0 || y === 12 ? .55 : 1) : 0;
     mask[p] = Number(a > 0);
-    clean.set([substrate, substrate, substrate, 255], p * 4);
     const ink = x < 10 ? [59, 41, 22] : x < 30 ? [43, 21, 90] : [20, 50, 34];
-    rgba.set([...ink.map(c => Math.round((1 - a) * substrate + a * c)), 255], p * 4);
+    const base = ink.map(c => touching ? Math.round((1 - opacity) * background + opacity * c) : substrate);
+    clean.set([...base, 255], p * 4);
+    rgba.set([...ink.map((c, k) => Math.round((1 - a) * base[k]! + a * c)), 255], p * 4);
   }
   const png = encodeRgba8Png({ width, height, data: rgba });
   return { png, rgba, clean, mask };
@@ -110,19 +112,39 @@ it('copies original bytes below six distinct scenes and refuses held-out paths b
   }
 }, 60_000);
 
-it('uses the shared opaque footprint on flat backgrounds without dropping disconnected strokes', async () => {
+it('separates opaque artwork cohorts and fills their disconnected strokes', async () => {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/shared-overlay-opaque-test-'));
   try {
     const input = join(root, 'input'), out = join(root, 'out');
     await mkdir(input);
-    const examples = Array.from({ length: 6 }, (_, i) => example(i, 249));
+    const examples = Array.from({ length: 12 }, (_, i) => example(i, 249, 0, 1, undefined, i >= 6));
     for (const [i, photo] of examples.entries()) await writeFile(join(input, i + '.png'), photo.png);
     const result = await command(input, out);
-    expect(JSON.parse(result.stdout)).toMatchObject({ removed: 6, abstained: 0, cohorts: 1 });
+    expect(JSON.parse(result.stdout)).toMatchObject({ removed: 12, abstained: 0, cohorts: 2 });
     for (const [i, photo] of examples.entries()) {
       const output = decodeSource(await readFile(join(out, 'images', i + '.png')));
       expect(output.ok && Buffer.from(output.source.rgba).equals(Buffer.from(photo.clean))).toBe(true);
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it('leaves artwork that crosses the search boundary intact even with six matches', async () => {
+  await mkdir('.tmp', { recursive: true });
+  const root = resolve(await mkdtemp('.tmp/shared-overlay-edge-test-'));
+  try {
+    const input = join(root, 'input'), out = join(root, 'out');
+    await mkdir(input);
+    const examples = Array.from({ length: 6 }, (_, i) => example(i, 249, -46));
+    for (const [i, photo] of examples.entries()) await writeFile(join(input, i + '.png'), photo.png);
+    const result = await command(input, out);
+    expect(JSON.parse(result.stdout)).toMatchObject({ removed: 0, abstained: 6, cohorts: 0 });
+    const receipt = JSON.parse(await readFile(join(out, 'shared-overlay.json'), 'utf8'));
+    for (const [i, photo] of examples.entries()) {
+      expect(receipt.rows[i].reason).toBe('unreliable-cohort');
+      expect((await readFile(join(out, 'images', i + '.png'))).equals(photo.png)).toBe(true);
     }
   } finally {
     await rm(root, { recursive: true, force: true });
