@@ -19,14 +19,27 @@ function trial(index: number, calls: number, delivered = true) {
       cropBoxes: [], paidCallCap: 1, rubric: [{ id: 'result', check: 'Result matches request' }],
     },
   };
-  const record = {
+  const record: EvalTaskRunRecord = {
     schemaVersion: 1, runKey, runTag: 'r1', taskId: id, dryRun: false, prompt: item.task.prompt,
-    sourcePhoto: item.task.photoPaths[0], sourceFile: `runs/${runKey}/source.png`,
+    category: item.task.category, startedAt: '2026-11-29T00:00:00.000Z', finishedAt: '2026-11-29T00:00:00.000Z',
+    sourcePhoto: item.task.photoPaths[0]!, sourceFile: `runs/${runKey}/source.png`,
+    sourceWidth: 16, sourceHeight: 16, workingWidth: 16, workingHeight: 16,
+    approvedArea: item.task.approvedArea, paidCallCap: item.task.paidCallCap, imageHoldMicrosPerCall: 70_000,
+    plannerProvider: null, plannerModel: null, imageProvider: null, imageModel: null,
     resultFile: delivered ? `runs/${runKey}/result.png` : null,
     finalPhase: delivered ? 'ready' : 'partial', terminalReason: null, error: null, paidImageCalls: calls,
-    settledImageMicros: calls * 70_000, candidates: [],
-    judge: delivered ? { checks: [{ id: 'result', pass: calls > 0 }], overallPass: calls > 0, error: null } : null,
-  } as EvalTaskRunRecord;
+    finalSummary: null, deliveryBasis: null, selectedCandidateId: null,
+    resultWidth: delivered ? 16 : null, resultHeight: delivered ? 16 : null,
+    effectiveMaskFile: null, firstResultMs: null, totalMs: 0,
+    settledImageMicros: calls * 70_000, heldImageMicros: 0, modelCalls: 0, experimentsCount: 0, regionCallsCount: 0,
+    wholePhotoPauses: [], autonomousAnswers: [], cappedReason: null, plannerTurns: [], regions: [], experiments: [],
+    imageEdits: [], deliveryGateResults: [], candidates: [], outsideChange: null,
+    judge: delivered ? {
+      model: 'fixture', checks: [{ id: 'result', pass: calls > 0, reason: 'Fixture verdict' }],
+      overallPass: calls > 0, summary: 'Fixture verdict', inputTokens: null, outputTokens: null,
+      settledMicros: 0, durationMs: 0, error: null,
+    } : null,
+  };
   return { item, record };
 }
 

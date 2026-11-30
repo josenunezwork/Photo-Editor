@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { sameFrameSize } from '@/lib/automation/generalImage/framing';
 import {
   checkedGeneralImageRemovalPatch, GENERAL_IMAGE_REMOVAL_SOURCE_ID, GENERAL_IMAGE_REMOVAL_SOURCE_NAME,
@@ -7,7 +6,7 @@ import {
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageExperimentOutcome, GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 
-const program = readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8');
+import { measuredMarkRemovalProgram } from './pythonPreludes';
 
 export function prepareMeasuredMarkRemoval(request: GeneralImageExperimentRequest, window: GeneralImageRemovalWindow,
   inpaintQualified: boolean, ventGuard = false): GeneralImageExperimentRequest | null {
@@ -26,7 +25,7 @@ export function prepareMeasuredMarkRemoval(request: GeneralImageExperimentReques
   }
   const pixels = encodeGeneralImagePixels(crop.width, crop.height, alpha);
   return pixels ? { version, taskId, intentEpoch,
-    program: `${program}\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = ${inpaintQualified ? 'True' : 'False'}\n_MEASURED_REMOVAL_VENT_GUARD = ${ventGuard ? 'True' : 'False'}`,
+    program: measuredMarkRemovalProgram(inpaintQualified, ventGuard),
     assets: [source, { ...pixels, id: 'mask', name: 'Mark area', role: 'mask' }] } : null;
 }
 

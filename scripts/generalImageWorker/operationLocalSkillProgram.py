@@ -80,114 +80,80 @@ def edit(images, context):
     if not subject.any() or subject.all():
         raise ValueError("A subject and its surrounding context are required.")
     config = _LOCAL_SKILL
-    if config["kind"] == "recolor-surface":
-        scope = config.get("scope")
-        edge_margin = int(config.get("edgeMarginPx", 0) or 0)
-        allowed = _recolor_allowed_support(subject, scope, edge_margin)
-        repair = config.get("repairMode")
-        target = (config["red"], config["green"], config["blue"])
-        strength = float(config["strength"])
-        feather_px = float(config["featherPx"])
-        grow_px = int(config.get("growPx", 4 if edge_margin > 0 else 0))
-        refine_edges = bool(config.get("refineEdges", edge_margin > 0))
-        unmix_edges = bool(config.get("unmixEdges", edge_margin > 0))
-        work_mask = subject
-        seam_mask = None
-        if repair == "edge-reach":
-            strength, feather_px, grow_px = 1.0, 0.5, 6
-            seam_mask = _thin_enclosed_seams(subject)
-            if seam_mask is not None:
-                work_mask = (subject | seam_mask) & allowed
-        elif repair == "seam-highlights":
-            strength, feather_px, grow_px = 1.0, 0.5, 6
-            seam_mask = _thin_enclosed_seams(subject)
-            if seam_mask is not None:
-                work_mask = (subject | seam_mask) & allowed
-        elif repair == "hardware-rim":
-            strength, feather_px, grow_px = 1.0, min(2.0, max(1.5, feather_px)), 4
-        elif repair == "tone-lift":
-            strength, feather_px, grow_px = 1.0, 1.0, 4
-            target = _shift_target_lightness(target, 10.0)
-        elif repair == "tone-deepen":
-            strength, feather_px, grow_px = 1.0, 1.0, 4
-            target = _shift_target_lightness(target, -10.0)
+    scope = config.get("scope")
+    edge_margin = int(config.get("edgeMarginPx", 0) or 0)
+    allowed = _recolor_allowed_support(subject, scope, edge_margin)
+    repair = config.get("repairMode")
+    target = (config["red"], config["green"], config["blue"])
+    strength = float(config["strength"])
+    feather_px = float(config["featherPx"])
+    grow_px = int(config.get("growPx", 4 if edge_margin > 0 else 0))
+    refine_edges = bool(config.get("refineEdges", edge_margin > 0))
+    unmix_edges = bool(config.get("unmixEdges", edge_margin > 0))
+    work_mask = subject
+    seam_mask = None
+    if repair == "edge-reach":
+        strength, feather_px, grow_px = 1.0, 0.5, 6
+        seam_mask = _thin_enclosed_seams(subject)
+        if seam_mask is not None:
+            work_mask = (subject | seam_mask) & allowed
+    elif repair == "seam-highlights":
+        strength, feather_px, grow_px = 1.0, 0.5, 6
+        seam_mask = _thin_enclosed_seams(subject)
+        if seam_mask is not None:
+            work_mask = (subject | seam_mask) & allowed
+    elif repair == "hardware-rim":
+        strength, feather_px, grow_px = 1.0, min(2.0, max(1.5, feather_px)), 4
+    elif repair == "tone-lift":
+        strength, feather_px, grow_px = 1.0, 1.0, 4
+        target = _shift_target_lightness(target, 10.0)
+    elif repair == "tone-deepen":
+        strength, feather_px, grow_px = 1.0, 1.0, 4
+        target = _shift_target_lightness(target, -10.0)
 
-        result = recolor_to_target(
+    result = recolor_to_target(
+        source, work_mask, target,
+        strength=strength, feather_px=feather_px,
+        grow_px=grow_px, refine_edges=refine_edges, unmix_edges=unmix_edges,
+        keep_details=True, protect_hardware=True, exclude_white_holes=True,
+    )
+    measurements = dict(result["measurements"])
+    pixels = result["pixels"]
+
+    # Scene-measured edge-reach retry: if source-coloured edge pixels remain on the outer contour, retry once with grow_px=6.
+    if edge_margin > 0 and grow_px < 6 and int(measurements.get("outerEdgeSourceHuePixels", 0) or 0) > 0:
+        wider = recolor_to_target(
             source, work_mask, target,
-            strength=strength, feather_px=feather_px,
-            grow_px=grow_px, refine_edges=refine_edges, unmix_edges=unmix_edges,
+            strength=strength, feather_px=min(feather_px, 1.0),
+            grow_px=6, refine_edges=refine_edges, unmix_edges=unmix_edges,
             keep_details=True, protect_hardware=True, exclude_white_holes=True,
         )
-        measurements = dict(result["measurements"])
-        pixels = result["pixels"]
+        w_meas = dict(wider["measurements"])
+        prev_hue = int(measurements.get("outerEdgeSourceHuePixels", 0) or 0)
+        next_hue = int(w_meas.get("outerEdgeSourceHuePixels", 0) or 0)
+        prev_de = float(measurements.get("deltaE2000After", 0) or 0)
+        next_de = float(w_meas.get("deltaE2000After", 0) or 0)
+        if next_hue < prev_hue and next_de <= prev_de + 0.5:
+            result, measurements, pixels = wider, w_meas, wider["pixels"]
 
-        # Scene-measured edge-reach retry: if source-coloured edge pixels remain on the outer contour, retry once with grow_px=6.
-        if edge_margin > 0 and grow_px < 6 and int(measurements.get("outerEdgeSourceHuePixels", 0) or 0) > 0:
-            wider = recolor_to_target(
-                source, work_mask, target,
-                strength=strength, feather_px=min(feather_px, 1.0),
-                grow_px=6, refine_edges=refine_edges, unmix_edges=unmix_edges,
-                keep_details=True, protect_hardware=True, exclude_white_holes=True,
-            )
-            w_meas = dict(wider["measurements"])
-            prev_hue = int(measurements.get("outerEdgeSourceHuePixels", 0) or 0)
-            next_hue = int(w_meas.get("outerEdgeSourceHuePixels", 0) or 0)
-            prev_de = float(measurements.get("deltaE2000After", 0) or 0)
-            next_de = float(w_meas.get("deltaE2000After", 0) or 0)
-            if next_hue < prev_hue and next_de <= prev_de + 0.5:
-                result, measurements, pixels = wider, w_meas, wider["pixels"]
+    # Seam-highlights repair: recolour washed-out specular crease lines while keeping compact labels and hardware intact.
+    if repair == "seam-highlights" and seam_mask is not None and seam_mask.any():
+        seam_band = _skill_ndi.binary_dilation(seam_mask, structure=np.ones((3, 3), bool), iterations=1) & allowed
+        seam_pass = recolor_to_target(
+            source, work_mask, target,
+            strength=1.0, feather_px=0.5,
+            grow_px=6, refine_edges=refine_edges, unmix_edges=unmix_edges,
+            keep_details=False, protect_hardware=True, exclude_white_holes=True,
+        )
+        merged = pixels.copy()
+        merged[seam_band, :3] = seam_pass["pixels"][seam_band, :3]
+        pixels = merged
+        measurements["seamHighlightsRepaired"] = int(seam_band.sum())
 
-        # Seam-highlights repair: recolour washed-out specular crease lines while keeping compact labels and hardware intact.
-        if repair == "seam-highlights" and seam_mask is not None and seam_mask.any():
-            seam_band = _skill_ndi.binary_dilation(seam_mask, structure=np.ones((3, 3), bool), iterations=1) & allowed
-            seam_pass = recolor_to_target(
-                source, work_mask, target,
-                strength=1.0, feather_px=0.5,
-                grow_px=6, refine_edges=refine_edges, unmix_edges=unmix_edges,
-                keep_details=False, protect_hardware=True, exclude_white_holes=True,
-            )
-            merged = pixels.copy()
-            merged[seam_band, :3] = seam_pass["pixels"][seam_band, :3]
-            pixels = merged
-            measurements["seamHighlightsRepaired"] = int(seam_band.sum())
-
-        loss = _recolor_loss(measurements)
-        if loss is not None:
-            measurements["skillLoss"] = loss
-        summary = "Recoloured the selected surface."
-    elif config["kind"] == "ground-composite":
-        floor = (images["floor-mask"][..., 3] > 0) & ~subject
-        if not floor.any():
-            raise ValueError("A floor outside the subject is required.")
-        rim = defringe_subject_edges(source, subject, edit_mask=subject, alpha_source="mask")
-        harmonized = harmonize_subject_to_scene(
-            rim["pixels"], subject, strength=config["harmonize"], edit_mask=subject,
-            fill_holes=False,
-        )
-        shadow = add_contact_shadow(
-            source, subject, ground_mask=floor, edit_mask=floor,
-            contact_strength=config["contact"], cast_strength=0,
-        )
-        merged = composite_floor_shadow(
-            harmonized["pixels"], shadow["pixels"], floor, source_rgba=source,
-            subject_mask=subject, edit_mask=floor, feather_px=0,
-        )
-        pixels = merged["pixels"]
-        allowed = subject | floor
-        halo = rim["measurements"].get("haloEnergyAfter")
-        cast = harmonized["measurements"].get("castDeltaEAfter")
-        measurements = {
-            "haloBefore": float(rim["measurements"].get("haloEnergyBefore", 0)),
-            "haloAfter": float(rim["measurements"].get("haloEnergyAfter", 0)),
-            "floorPixels": int(merged["measurements"].get("floorPixels", 0)),
-            "shadowPixels": int(merged["measurements"].get("shadowPixels", 0)),
-            "maxDarkening": float(merged["measurements"].get("maxDarkening", 0)),
-        }
-        if halo is not None and cast is not None and measurements["shadowPixels"] > 0:
-            measurements["skillLoss"] = float(halo + cast)
-        summary = "Matched the subject and its floor contact."
-    else:
-        raise ValueError("The local skill is unavailable.")
+    loss = _recolor_loss(measurements)
+    if loss is not None:
+        measurements["skillLoss"] = loss
+    summary = "Recoloured the selected surface."
     output = source.copy()
     output[allowed, :3] = pixels[allowed, :3]
     return {"pixels": output, "summary": summary, "measurements": measurements}

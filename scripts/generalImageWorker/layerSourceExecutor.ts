@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import {
   GENERAL_IMAGE_WORKER_LAYER_SOURCES,
   type GeneralImageLayerSourceRequest,
@@ -8,14 +7,11 @@ import {
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { decodeGeneralImageBytes, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageExperimentRequest, type GeneralImagePixels } from '@/lib/automation/generalImage/types';
-import { generalImageShippedHelperSource } from './pythonPreludes';
+import { measuredMarkRemovalProgram, packedWorkerPythonSource } from './pythonPreludes';
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, type GeneralImageQualifiedPythonTools } from './pythonToolContext';
 import type { GeneralImageComputeRunner } from './service';
 
-const MEASURED_MARK_REMOVAL_PY = readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8');
-const DONOR_INPAINT_PY = generalImageShippedHelperSource(
-  readFileSync(new URL('./donorInpaint.py', import.meta.url), 'utf8'),
-);
+const DONOR_INPAINT_PY = packedWorkerPythonSource('donorInpaint.py');
 
 /** Single source of truth for which LayerProgram worker Sources the runner can execute. */
 export function availableWorkerLayerSources(
@@ -333,7 +329,7 @@ export async function executeWorkerLayerSource(
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: request.taskId,
       intentEpoch: 0,
-      program: `${MEASURED_MARK_REMOVAL_PY}\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = ${canInpaint ? 'True' : 'False'}\n_MEASURED_REMOVAL_VENT_GUARD = ${request.ventGuard ? 'True' : 'False'}`,
+      program: measuredMarkRemovalProgram(canInpaint, request.ventGuard),
       assets: [
         { id: 'source', name: 'Source crop', role: 'source', ...request.crop },
         maskAsset,

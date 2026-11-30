@@ -1,3 +1,5 @@
+import { GENERAL_IMAGE_HOST_PYTHON_HEADER, GENERAL_IMAGE_HOST_PYTHON_SHA256 } from '../generalImageWorker/pythonPreludes';
+import { assertEvalHostPythonIdentity } from './hostPythonIdentity';
 import {
   GENERAL_IMAGE_TYPED_COVERAGE_FAMILIES,
   parseGeneralImageTypedFamilyList,
@@ -1379,6 +1381,7 @@ export async function loopbackHttpFetch(url: string, init?: RequestInit): Promis
 export interface LoopbackPortRouter {
   readonly register: (token: string, port: number) => void;
   readonly unregister: (token: string) => void;
+  readonly hostPythonStamp: (port: number) => string | null;
   readonly restore: () => void;
 }
 
@@ -1391,6 +1394,7 @@ export function createLoopbackPortRouter(): LoopbackPortRouter {
   const original = globalThis.fetch;
   const canonicalOrigin = `http://127.0.0.1:${DEFAULT_WORKER_PORT}`;
   const tokenToPort = new Map<string, number>();
+  const pythonStamps = new Map<number, string | null>();
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     let url = String(input instanceof Request ? input.url : input);
@@ -1419,19 +1423,27 @@ export function createLoopbackPortRouter(): LoopbackPortRouter {
     }
     if (isWorker) {
       headers.set('Origin', DEFAULT_ORIGIN);
-      return loopbackHttpFetch(url, { ...init, headers });
+      const response = await loopbackHttpFetch(url, { ...init, headers });
+      const recipient = new URL(url);
+      if (response.ok && recipient.pathname === '/v1/status') {
+        pythonStamps.set(Number(recipient.port || 80), response.headers.get(GENERAL_IMAGE_HOST_PYTHON_HEADER));
+      }
+      return response;
     }
     return original(url, { ...init, headers });
   }) as typeof fetch;
 
   return Object.freeze({
     register(token: string, port: number): void {
+      pythonStamps.delete(port);
       tokenToPort.set(token.trim().toLowerCase(), port);
     },
     unregister(token: string): void {
       tokenToPort.delete(token.trim().toLowerCase());
     },
+    hostPythonStamp: (port: number) => pythonStamps.get(port) ?? null,
     restore(): void {
+      pythonStamps.clear();
       tokenToPort.clear();
       globalThis.fetch = original;
     },
@@ -1519,6 +1531,7 @@ interface EvalPhotoRunInput {
   readonly outRoot: string;
   readonly baseWorker: GeneralImageWorkerPort;
   readonly status: GeneralImageWorkerStatus;
+  readonly hostPythonSha256?: EvalTaskRunRecord['hostPythonSha256'];
   readonly recordRoundDrafts?: boolean;
   readonly recordRemovalMasks?: boolean;
   readonly deliveryGateReady: boolean;
@@ -2850,6 +2863,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
     approvedArea: task.approvedArea,
     paidCallCap: task.paidCallCap,
     imageHoldMicrosPerCall: input.imageCostMicros,
+    hostPythonSha256: input.hostPythonSha256,
     plannerProvider: status.provider,
     plannerModel: status.model,
     criticProvider: status.modelRouting.critic.provider ?? status.provider,
@@ -2907,7 +2921,7 @@ export async function runSingleTask(input: EvalPhotoRunInput): Promise<EvalTaskR
 }
 
 export async function recordCataloguePhoto(
-  input: EvalPhotoJudgeInput & Pick<EvalPhotoRunInput, 'photoIndex' | 'photoRoot' | 'expectedSourceDigest' | 'runTag' | 'outRoot' | 'imageCostMicros' | 'protocolDigest'>,
+  input: EvalPhotoJudgeInput & Pick<EvalPhotoRunInput, 'photoIndex' | 'photoRoot' | 'expectedSourceDigest' | 'runTag' | 'outRoot' | 'imageCostMicros' | 'protocolDigest' | 'hostPythonSha256'>,
   catalogue: NonNullable<EvalTaskRunRecord['catalogue']>,
   methodResultFile: string | null,
   resultDigest?: string,
@@ -2946,6 +2960,7 @@ export async function recordCataloguePhoto(
     sourcePhoto, sourceFile, sourceWidth: source.width, sourceHeight: source.height,
     workingWidth: source.width, workingHeight: source.height,
     prompt: task.prompt, approvedArea: task.approvedArea, paidCallCap: task.paidCallCap,
+    hostPythonSha256: input.hostPythonSha256,
     imageHoldMicrosPerCall: input.imageCostMicros, plannerProvider: null, plannerModel: null,
     imageProvider: null, imageModel: null, finalPhase: result ? 'ready' : 'needs-check',
     terminalReason: result ? null : 'local-method-needs-check',
@@ -3246,6 +3261,7 @@ interface PoolWorkerHandle {
   readonly managed: ManagedEngine | null;
   readonly baseWorker: GeneralImageWorkerPort;
   readonly status: GeneralImageWorkerStatus;
+  readonly hostPythonSha256: Readonly<Record<string, string>>;
   readonly deliveryGateReady: boolean;
 }
 
@@ -3334,6 +3350,7 @@ export async function recoverScoreDispatch(input: {
   readonly imageCostMicros: number;
   readonly catalogue: boolean;
   readonly protocolDigest?: string;
+  readonly hostPythonSha256?: EvalTaskRunRecord['hostPythonSha256'];
   readonly run: () => Promise<readonly EvalTaskRunRecord[]>;
 }): Promise<readonly EvalTaskRunRecord[]> {
   const startedAt = new Date().toISOString();
@@ -3362,6 +3379,7 @@ export async function recoverScoreDispatch(input: {
         sourcePhoto: task.photoPaths[photoIndex]!, sourceFile: '',
         sourceWidth: 0, sourceHeight: 0, workingWidth: 0, workingHeight: 0,
         prompt: task.prompt, approvedArea: task.approvedArea, paidCallCap: task.paidCallCap,
+        hostPythonSha256: input.hostPythonSha256,
         imageHoldMicrosPerCall: input.imageCostMicros, plannerProvider: null, plannerModel: null,
         imageProvider: null, imageModel: null, finalPhase: 'failed',
         terminalReason: input.catalogue ? 'catalogue-receipt-failed' : 'trial-receipt-failed', finalSummary: null, deliveryBasis: null,
@@ -4215,6 +4233,7 @@ async function executeEval(
           const baseWorker = createGeneralImageWorkerClient(canonical);
           process.stdout.write(`[eval] ${slotTag(slot)}Waiting for image engine (port ${String(port)})${options.dryRun ? '' : ' and SAM 3.1'} readiness...\n`);
           const status = await waitForEngineReady(baseWorker, options.dryRun, options.requireReadyWorkers, signal);
+          const hostPythonSha256 = assertEvalHostPythonIdentity(router.hostPythonStamp(port), GENERAL_IMAGE_HOST_PYTHON_SHA256);
           if (!options.dryRun && managed && (options.imageProvider === 'none' ? status.imageService !== null : status.imageService?.provider !== options.imageProvider)) {
             throw new Error(`Managed engine did not advertise the requested ${options.imageProvider} image service.`);
           }
@@ -4242,7 +4261,7 @@ async function executeEval(
             `[eval] ${slotTag(slot)}Engine ready (port ${String(port)}): planner=${status.provider}/${status.model}${criticSummary} imageService=${status.imageService ? `${status.imageService.provider}/${status.imageService.model}` : 'off'} sam=${status.regionCapabilities?.length ?? 0}\n`,
           );
           const gate = options.dryRun ? null : await baseWorker.deliveryGateStatus?.(signal).catch(() => null);
-          return { slot, port, token, managed, baseWorker, status, deliveryGateReady: gate?.ready === true };
+          return { slot, port, token, managed, baseWorker, status, hostPythonSha256, deliveryGateReady: gate?.ready === true };
         } catch (error) {
           router.unregister(token);
           if (managed) {
@@ -4443,6 +4462,7 @@ async function executeEval(
             status: options.legacyPlanner
               ? (({ operationPlan: _plan, markRemoval: _removal, ...status }) => status)(worker.status)
               : worker.status,
+            hostPythonSha256: worker.hostPythonSha256,
             recordRoundDrafts: options.recordRoundDrafts,
             recordRemovalMasks: options.recordRemovalMasks,
             deliveryGateReady: worker.deliveryGateReady,
@@ -4476,6 +4496,7 @@ async function executeEval(
               photos: members, run, signal: AbortSignal.any([signal, quotaStop.signal]),
               budget, budgetScope: options.budgetScope, outRoot: outputFor,
               imageCostMicros: options.imageCostMicros, catalogue: setKey !== null,
+              hostPythonSha256: worker.hostPythonSha256,
               protocolDigest: checkpoint.protocolDigest,
             }) : run();
           if (setKey === null) return recover(photos, async () => [await runSingleTask(photoInput(item))]);
@@ -4820,10 +4841,11 @@ async function executeEval(
       : heldoutScoreOutcome(fresh, true);
     if (stopReason) process.exitCode ||= 2;
     const candidateRubric = scoreRubricReceipts(rows);
-    const familyComparisons = fresh && baselineRubric ? [...new Set(heldoutItems.map(item => item.task.category))].sort()
+    const freshBaselineRubric = baselineRubric;
+    const familyComparisons = fresh && freshBaselineRubric ? [...new Set(heldoutItems.map(item => item.task.category))].sort()
       .flatMap(family => {
         const comparison = compareRubricScores(heldoutItems.filter(item => item.task.category === family),
-          baselineRubric, candidateRubric, false).find(row => row.cohort === 'heldout-fresh');
+          freshBaselineRubric, candidateRubric, false).find(row => row.cohort === 'heldout-fresh');
         return comparison ? [{ family, allRequests: comparison.allRequests, bothDelivered: comparison.bothDelivered,
           alarm: fresh.familyRegressions.some(row => row.family === family) }] : [];
       }) : [];

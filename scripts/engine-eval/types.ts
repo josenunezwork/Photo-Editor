@@ -405,6 +405,7 @@ export interface EvalTaskRunRecord {
   readonly approvedArea: EvalApprovedArea;
   readonly paidCallCap: number;
   readonly imageHoldMicrosPerCall: number;
+  readonly hostPythonSha256?: Readonly<Record<string, string>>;
   readonly plannerProvider: string | null;
   readonly plannerModel: string | null;
   readonly criticProvider?: string | null;

@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { sameFrameSize } from '@/lib/automation/generalImage/framing';
 import { parseGeneralImageOperationPlanReply, type GeneralImageLocalSkillOperation } from '@/lib/automation/generalImage/operationRegistry';
 import {
@@ -9,6 +8,8 @@ import {
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_LIMITS, type GeneralImageExperimentRequest } from '@/lib/automation/generalImage/types';
 
+import { packedWorkerPythonSource } from './pythonPreludes';
+
 export type WorkerLocalSkillOperation = Extract<GeneralImageLocalSkillOperation, { kind: 'recolor-surface' | 'ground-composite' }>;
 
 export interface WorkerLocalSkillOptions {
@@ -17,7 +18,10 @@ export interface WorkerLocalSkillOptions {
   readonly repairMode?: GeneralImageRecolorRepairMode;
 }
 
-const program = readFileSync(new URL('./operationLocalSkillProgram.py', import.meta.url), 'utf8');
+const programs = {
+  'recolor-surface': packedWorkerPythonSource('operationLocalSkillProgram.py'),
+  'ground-composite': packedWorkerPythonSource('groundLocalSkillProgram.py'),
+};
 
 /** The task grant binds the masks and variant to the admitted plan before this function is called. */
 export function prepareGeneralImageWorkerSkillVariant(
@@ -63,5 +67,5 @@ export function prepareGeneralImageWorkerSkillVariant(
       ...(options.scope ? { scope: options.scope, edgeMarginPx } : {}),
       ...(options.repairMode ? { repairMode: options.repairMode } : {}) }
     : { kind: skill.kind, ...variant };
-  return { version, taskId, intentEpoch, program: `${program}\n_LOCAL_SKILL = ${JSON.stringify(config)}`, assets };
+  return { version, taskId, intentEpoch, program: `${programs[skill.kind]}\n_LOCAL_SKILL = ${JSON.stringify(config)}`, assets };
 }

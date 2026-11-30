@@ -17,6 +17,7 @@ import {
   type GeneralImageInspectionRect,
   type GeneralImagePixels,
 } from '@/lib/automation/generalImage/types';
+import { generalImageShippedHelperSource } from './pythonPreludes';
 
 export const OVERLAY_PLATE_RESTORE_MAX_RECTS = 6;
 export const OVERLAY_FLAT_PANEL_MAX_RECTS = 4;
@@ -29,7 +30,7 @@ export function isOverlayTextRemovalTask(_texts: readonly (string | null | undef
 }
 
 /** Deterministic worker program that runs plate restoration and flat-panel tonal levelling inside the sandboxed Python toolkit. */
-export const OVERLAY_PLATE_RESTORE_PROGRAM = [
+export const OVERLAY_PLATE_RESTORE_PROGRAM = generalImageShippedHelperSource([
   'def edit(images, context):',
   "    src = images[context['sourceAssetId']]",
   "    mask = images['mask'][..., 3] > 0",
@@ -67,7 +68,7 @@ export const OVERLAY_PLATE_RESTORE_PROGRAM = [
   '    if plates_ok or fp_ok:',
   "        return {'pixels': fp['pixels'], 'summary': f'Restored overlay-text plates and leveled flat panels on device.{rect_tag}', 'measurements': out_m}",
   "    return {'kind': 'observation', 'summary': f'Skipped overlay-text plate composite.{rect_tag}', 'measurements': out_m}",
-].join('\n');
+].join('\n'));
 
 export interface ParsedOverlayPlateMeasurements {
   readonly applied: boolean;
