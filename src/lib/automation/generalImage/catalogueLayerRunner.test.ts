@@ -3,7 +3,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import type { Raster, Rgb } from './layerProgramTypes';
 import { bytesToBase64, encodeGeneralImagePng } from './pixels';
-import { buildCatalogueFramingRoleProgram, compileMethodV6ToRoleProgram } from './roleProgram';
+import { buildCatalogueFramingRoleProgram, compileMethodV6ToRoleProgram, digestRoleProgram } from './roleProgram';
 import { buildCataloguePartAtlas, createFallbackCataloguePorts, runRoleProgramCatalogue, runRoleProgramPhoto } from './catalogueLayerRunner';
 import { planCatalogueOutlierEscalation } from './catalogueSetSummary';
 
@@ -332,6 +332,7 @@ describe('catalogueLayerRunner', () => {
       } },
     });
     const template = compileMethodV6ToRoleProgram(saved.definition);
+    expect(await digestRoleProgram(template)).toMatch(/^[a-f0-9]{64}$/);
     const options = { width: 300, height: 300, box: { x: 100, y: 45, w: 90, h: 190 } };
     const marked = makeProductRaster({ ...options, cornerBadge: true });
     const clean = makeProductRaster(options);

@@ -773,7 +773,7 @@ export function compileMethodV6ToRoleProgram(
       where: { role: 'brand-mark-slot' },
       protect: { union: [makeSubjectWhere(), { role: 'person' }] },
       source,
-      browserFallback: source,
+      browserFallback: { ...source },
       detail: 'none',
     });
   }
