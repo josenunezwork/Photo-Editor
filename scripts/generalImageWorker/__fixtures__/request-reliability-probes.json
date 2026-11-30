@@ -76,11 +76,23 @@
       "candidate": { "dockerProcesses": 30, "wallMs": 105411, "sandboxFailures": 0 }
     }
   },
+  "stackRechecks": {
+    "tight-shadow-stack-37": { "mainDeadlines": 2, "candidateDeadlines": 0, "sameResult": false },
+    "tight-shadow-stack-38": { "mainDeadlines": 0, "candidateDeadlines": 0, "sameResult": true }
+  },
+  "nativeFrameDeadlineRecheck": {
+    "case": "v2-native-1",
+    "candidateFrameTimeoutMs": 90000,
+    "longestCandidateFrameMs": 33480,
+    "previewAndNativeKeepDigestsMatch": true,
+    "main": { "dockerProcesses": 40, "wallMs": 95605, "sandboxFailures": 0 },
+    "candidate": { "dockerProcesses": 40, "wallMs": 135359, "sandboxFailures": 0 }
+  },
   "verification": {
     "typecheck": "passed",
     "typecheckScripts": "passed",
     "runtime": { "passed": 539, "files": 39 },
-    "worker": { "passed": 1875, "files": 146, "proof": "Both mandatory folders reran together after the cleanup-timeout fix." },
+    "worker": { "passed": 1876, "files": 146, "proof": "Both mandatory folders ran after the frame-deadline fix. Two existing 30-second native-resolution timeouts passed on isolated reruns on main and the candidate." },
     "client": { "passed": 43, "files": 1 },
     "catalogue": { "savedLook": "30/30", "roleProgram": "30/30", "tests": 4 },
     "firstIdentityRun": { "allowList": [], "main": "timed out on retained case", "candidate": "timed out on retained case" },
