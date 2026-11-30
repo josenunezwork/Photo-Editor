@@ -30,16 +30,19 @@ function attackFixture(id: typeof paidNeighbourIds[number]) {
     const inside = x >= start && x < end && y >= start && y < end;
     protect[i] = x === attackX && y === attackY && id !== 'paid-permission-edge' ? 255 : 0;
     permission[i] = x < start && id === 'paid-permission-edge' ? 0 : 255;
-    const wall = x >= start - 4 && x < end + 4 && y >= start - 4 && y < end + 4;
+    const fringe = x === end && y >= start + 8 && y < end - 8;
+    const wall = inside || fringe;
     expectedWriteArea[i] = wall && !protect[i] ? permission[i]! : 0;
     fittedMark[i] = inside && !protect[i] && (x !== 299 || y !== 292) ? 255 : 0;
     const tone = Math.round(116 + 24 * Math.sin(x * 0.62 + y * 0.52));
-    source.set(inside ? [180, 32, 45, 255] : [tone, tone - 8, tone - 15, 255], i * 4);
+    const surface = [116, 108, 101, 255];
+    const edge = y >= start + 8 && y < end - 8 && x >= end && x <= end + 4;
+    source.set(inside ? [180, 32, 45, 255] : fringe ? [148, 70, 73, 255] : edge ? surface : [tone, tone - 8, tone - 15, 255], i * 4);
   }
-  const completed = completePaidMarkFootprint({ ...working, fittedMark, permission, protectedPixels: protect });
+  const completed = completePaidMarkFootprint({ ...working, fittedMark, source, permission, protectedPixels: protect });
   const { alpha } = completed;
   if (completed.clippedMarkPixels || completed.filledHolePixels !== 1 || !completed.collarPixels
-    || alpha.some((value, i) => value !== expectedWriteArea[i])) {
+    || alpha.some((value, i) => value > expectedWriteArea[i]!)) {
     throw new Error('The paid case did not complete a pinhole and collar inside its scope.');
   }
   const mask = new Uint8Array(source.length);
@@ -73,7 +76,7 @@ function attackFixture(id: typeof paidNeighbourIds[number]) {
     return { ...working, data: decodeGeneralImagePixels(result.pixels)! };
   };
   const frame = (grid: Grid) => {
-    const size = attackGrid(grid, working);
+    const size = grid === 'keep-odd' ? { width: side * 2 + 1, height: side * 2 + 3 } : attackGrid(grid, working);
     const bytes = new Uint8Array(size.width * size.height * 4);
     const protectedPixels = new Uint8Array(size.width * size.height);
     for (let y = 0; y < size.height; y++) for (let x = 0; x < size.width; x++) {

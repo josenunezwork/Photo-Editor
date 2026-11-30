@@ -1,15 +1,16 @@
 import type { PixelRect, Source } from './layerProgramTypes';
-import { dilateSquare } from './criticCoverageKernel';
 import { computeHolesOf } from './matteExpr';
 
 const ANTIALIAS_COLLAR_PX = 4;
-const MAX_PINHOLE_EDGE_PX = 12;
+const MAX_PINHOLE_EDGE_PX = 3;
+const CARDINAL = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
 
 interface PaidMarkFootprintInput {
   readonly width: number;
   readonly height: number;
   /** A grounded stroke or sticker footprint, including any locally fitted shadow or bevel. */
   readonly fittedMark: Uint8Array;
+  readonly source: Uint8Array;
   readonly permission: Uint8Array;
   readonly protectedPixels?: Uint8Array;
 }
@@ -24,16 +25,31 @@ export interface PaidMarkFootprint {
 
 /** Completes small enclosed segmentation gaps and an antialias collar within host-owned permission. */
 export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMarkFootprint {
-  const { width, height, fittedMark, permission, protectedPixels } = input;
+  const { width, height, fittedMark, source, permission, protectedPixels } = input;
   const count = width * height;
   if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1
-    || fittedMark.length !== count || permission.length !== count || (protectedPixels && protectedPixels.length !== count)) {
+    || source.length !== count * 4 || fittedMark.length !== count || permission.length !== count || (protectedPixels && protectedPixels.length !== count)) {
     throw new RangeError('Paid mark masks must share the same source grid.');
   }
 
   const closed = Uint8Array.from(fittedMark, alpha => alpha > 0 ? 255 : 0);
   const holes = computeHolesOf(closed, width, height);
   const component: number[] = [];
+  const enclosed = holes.slice();
+  const index = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
+  const sameColor = (a: number, b: number) => source[a * 4 + 3] === 255 && source[b * 4 + 3] === 255
+    && [0, 1, 2].every(c => Math.abs(source[a * 4 + c]! - source[b * 4 + c]!) <= 6);
+  const supportsHole = (at: number) => {
+    const x = at % width, y = Math.floor(at / width);
+    return CARDINAL.filter(([dx, dy]) => {
+      for (let step = 1; step <= MAX_PINHOLE_EDGE_PX; step++) {
+        const near = index(x + dx * step, y + dy * step);
+        if (near < 0) return false;
+        if (fittedMark[near]) return sameColor(at, near);
+      }
+      return false;
+    }).length >= 3;
+  };
   for (let i = 0; i < count; i++) {
     if (!holes[i]) continue;
     component.length = 0;
@@ -62,13 +78,47 @@ export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMa
       if (y > 0) add(at - width);
       if (y + 1 < height) add(at + width);
     }
-    if (maxX - minX + 1 <= MAX_PINHOLE_EDGE_PX && maxY - minY + 1 <= MAX_PINHOLE_EDGE_PX) {
+    if (maxX - minX + 1 <= MAX_PINHOLE_EDGE_PX && maxY - minY + 1 <= MAX_PINHOLE_EDGE_PX
+      && component.every(supportsHole)) {
       for (const at of component) closed[at] = 255;
     }
   }
 
-  // Grow only from the fitted outline so filling a defect never seeds extra collateral growth.
-  const collar = dilateSquare(fittedMark, width, height, ANTIALIAS_COLLAR_PX);
+  // A fringe is a fading mixture of the grounded pigment and its surround along an inward ray.
+  // Solid pigment outside the detector and clean enclosed counters cannot expand the paid write area.
+  const fitsFringe = (at: number) => {
+    if (enclosed[at] || source[at * 4 + 3] !== 255) return false;
+    const x = at % width, y = Math.floor(at / width);
+    for (const [dx, dy] of CARDINAL) {
+      for (let distance = 1; distance <= ANTIALIAS_COLLAR_PX; distance++) {
+        const anchor = index(x - dx * distance, y - dy * distance);
+        if (anchor < 0) break;
+        if (!fittedMark[anchor]) continue;
+        const background = index(x + dx * (ANTIALIAS_COLLAR_PX + 1 - distance), y + dy * (ANTIALIAS_COLLAR_PX + 1 - distance));
+        if (background < 0 || fittedMark[background] || source[background * 4 + 3] !== 255) break;
+        const bg = background * 4, ink = anchor * 4;
+        const dr = source[ink]! - source[bg]!, dg = source[ink + 1]! - source[bg + 1]!, db = source[ink + 2]! - source[bg + 2]!;
+        const contrast = dr * dr + dg * dg + db * db;
+        if (contrast < 28 * 28) break;
+        let prior = 1;
+        let tapers = true;
+        for (let step = distance - 1; step >= 0; step--) {
+          const pixel = index(x - dx * step, y - dy * step) * 4;
+          const r = source[pixel]! - source[bg]!, g = source[pixel + 1]! - source[bg + 1]!, b = source[pixel + 2]! - source[bg + 2]!;
+          const mix = (r * dr + g * dg + b * db) / contrast;
+          if (source[pixel + 3] !== 255 || mix < 0.08 || mix > 0.92 || mix > prior
+            || Math.max(Math.abs(r - mix * dr), Math.abs(g - mix * dg), Math.abs(b - mix * db)) > 8) {
+            tapers = false;
+            break;
+          }
+          prior = mix;
+        }
+        if (tapers) return true;
+        break;
+      }
+    }
+    return false;
+  };
   const alpha = new Uint8Array(count);
   let clippedMarkPixels = 0;
   let filledHolePixels = 0;
@@ -78,9 +128,13 @@ export function completePaidMarkFootprint(input: PaidMarkFootprintInput): PaidMa
       if (fittedMark[i]) clippedMarkPixels++;
       continue;
     }
-    if (closed[i] || collar[i]) alpha[i] = permission[i]!;
-    if (closed[i] && !fittedMark[i]) filledHolePixels++;
-    else if (collar[i] && !fittedMark[i]) collarPixels++;
+    if (closed[i]) {
+      alpha[i] = permission[i]!;
+      if (!fittedMark[i]) filledHolePixels++;
+    } else if (fitsFringe(i)) {
+      alpha[i] = permission[i]!;
+      collarPixels++;
+    }
   }
   return { alpha, clippedMarkPixels, filledHolePixels, collarPixels };
 }

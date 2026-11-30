@@ -77,7 +77,7 @@ import {
   silhouetteProtection,
   resolveMatte as defaultResolveMatte,
 } from '@/lib/automation/generalImage/matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, groundedMarkWriteScope, layerWriteScope, limitWriteAlpha, protectedMarkWriteScope, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, layerWriteScope, limitWriteAlpha, paidMarkWriteScope, resolvedMatteWriteAlpha } from '@/lib/automation/generalImage/matteWriteScope';
 import { hasMeasuredMarkCollar, MARK_COLLAR_RUNG, markCollarFringeTarget, markCollarProtectedParts, measureMarkCollar, registerMarkCollar, resolveLayerMatte, type MarkCollar } from '@/lib/automation/generalImage/markCollarRepair';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
 import type { SceneModel } from '@/lib/automation/generalImage/sceneModelTypes';
@@ -446,7 +446,10 @@ function resolveVerificationMattes(
       rawMatte = { ...rawMatte, alpha };
     }
     const paidScope = layer.kind === 'patch' ? paidMarkSourceScope(layer.source) : undefined;
-    if (paidScope) rawMatte = { ...rawMatte, roi: paidScope.roi, alpha: paidScope.alpha, band: new Uint8Array(paidScope.alpha.length) };
+    if (paidScope) {
+      const allowed = paidMarkWriteScope(program, layer, atlas, [writePermissionMask, userPermissionMask])('working', paidScope.roi);
+      rawMatte = { ...rawMatte, roi: paidScope.roi, alpha: limitWriteAlpha(paidScope.alpha, allowed), band: new Uint8Array(paidScope.alpha.length) };
+    }
     const clamped = clampResolvedMatteToUserMask(rawMatte, atlas.workingSize, userPermissionMask);
     const matte = layer.kind === 'patch' ? layerSourceVerificationMatte(layer.source, clamped) : clamped;
     const targetsPerson = matteExprTargetsPerson(layer.where, personPartIds, personPicks);
@@ -1056,21 +1059,13 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     const grounded = baseResolveMatte(layer.where, layer.protect, atlas, 'working');
     if (!grounded.reliable) return null;
     const sourceSize = atlas.workingSize;
-    let permission: Uint8Array = new Uint8Array(core.length).fill(255);
-    const limits = [
-      layerWriteScope(bestProgram, layer, grounded, atlas, input.writePermissionMask ?? userPermissionMask),
-      groundedMarkWriteScope(layer.where, layer.protect, atlas, false),
-      protectedMarkWriteScope(layer.where, atlas, true),
-    ];
-    for (const limit of limits) {
-      if (limit) permission = limitWriteAlpha(permission, limit('working', roi, sourceSize));
-    }
+    const permission = paidMarkWriteScope(bestProgram, layer, atlas, [input.writePermissionMask, userPermissionMask])('working', roi, sourceSize);
     const people = input.resolvePersonMask?.() ?? personMask;
     if (people) {
       const protectedPixels = projectWriteScope(people, sourceSize, sourceSize, roi);
       for (let i = 0; i < permission.length; i++) if (protectedPixels[i]) permission[i] = 0;
     }
-    const region = completePaidMarkFootprint({ width: roi.width, height: roi.height, fittedMark: core, permission });
+    const region = completePaidMarkFootprint({ width: roi.width, height: roi.height, fittedMark: core, source: before.data, permission });
     if (region.clippedMarkPixels || !region.alpha.some(Boolean)) return null;
     const landmarks: PixelRect[] = [];
     for (const part of scene.parts) {

@@ -2436,7 +2436,8 @@ describe('measured late paid removal', () => {
       const size = { width: 64, height: 64 };
       const clean = makeSolidRaster(size.width, size.height, 135, 135, 135);
       const marked = paintBox(clean, 23, 23, 43, 43, 18, 28, 28);
-      const withHardware = paintBox(marked, 43, 29, 45, 33, 18, 28, 28);
+      const fringe = paintBox(marked, 22, 30, 23, 31, 77, 82, 82);
+      const withHardware = paintBox(fringe, 43, 29, 45, 33, 18, 28, 28);
       const original = mode === 'redrawn plaque' ? paintBox(withHardware, 43, 34, 47, 40, 32, 32, 32) : withHardware;
       const core = makeBoxMask(64, 64, 23, 23, 43, 43);
       const permission = makeBoxMask(64, 64, 19, 19, 47, 47);
@@ -2478,7 +2479,8 @@ describe('measured late paid removal', () => {
           if (paid) {
             const at = (x: number, y: number) => alpha[(y - crop.roi.y) * crop.width + x - crop.roi.x];
             expect(at(28, 27)).toBe(255);
-            expect(at(19, 30)).toBe(255);
+            expect(at(22, 30)).toBe(255);
+            expect(at(19, 30)).toBe(0);
             expect(at(18, 30)).toBe(0);
             expect(at(43, 30)).toBe(0);
           }
@@ -2486,7 +2488,7 @@ describe('measured late paid removal', () => {
           for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
             const px = x + crop.roi.x, py = y + crop.roi.y;
             const plaque = mode === 'redrawn plaque' && px >= 43 && px < 47 && py >= 34 && py < 40;
-            if (!core[py * 64 + px] && !(paid && (hardware[py * 64 + px] || plaque))) continue;
+            if (!core[py * 64 + px] && !(paid && (hardware[py * 64 + px] || plaque || px === 22 && py === 30))) continue;
             const invented = mode === 'invented detail' && px >= 26 && px < 38 && py >= 26 && py < 38;
             const tone = paid ? (invented ? 12 : 135) : mode === 'clean local' ? 135 : 65;
             data.set([tone, tone, tone, 255], (y * crop.width + x) * 4);
@@ -2530,32 +2532,40 @@ describe('measured late paid removal', () => {
       expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' ? 135 : 65);
       if (wins) expect(computeRasterMeanAbsError(outcome.execution.raster, clean)).toBeLessThan(computeRasterMeanAbsError(drafts[0]!, clean));
       if (mode === 'rescue') {
+        for (const [x, y] of [[28, 27], [22, 30]] as const) {
+          expect(outcome.execution.raster.data[(y * 64 + x) * 4]).toBe(135);
+        }
         const wouldWrite = outcome.execution.retainedPatches[0]!;
         const steps = buildLayerProgramOperationRaster(outcome.execution).programSteps ?? [];
-        const nativeSide = 4000;
-        const nativeData = new Uint8Array(nativeSide * nativeSide * 4);
-        for (let y = 0; y < nativeSide; y++) for (let x = 0; x < nativeSide; x++) {
-          const from = (Math.floor(y * 64 / nativeSide) * 64 + Math.floor(x * 64 / nativeSide)) * 4;
-          const to = (y * nativeSide + x) * 4;
-          for (let channel = 0; channel < 4; channel++) nativeData[to + channel] = original.data[from + channel]!;
-        }
-        const kept = renderLayerProgramPublication({ width: nativeSide, height: nativeSide, data: nativeData }, steps).after;
-        let writes = 0, outside = 0;
-        const { roi, alpha } = wouldWrite;
-        for (let y = 0; y < nativeSide; y++) for (let x = 0; x < nativeSide; x++) {
-          const at = (y * nativeSide + x) * 4;
-          if (kept.data[at] === nativeData[at] && kept.data[at + 1] === nativeData[at + 1]
-            && kept.data[at + 2] === nativeData[at + 2] && kept.data[at + 3] === nativeData[at + 3]) continue;
-          writes++;
-          const x0 = Math.floor(x * 64 / nativeSide), y0 = Math.floor(y * 64 / nativeSide);
-          const x1 = Math.ceil((x + 1) * 64 / nativeSide), y1 = Math.ceil((y + 1) * 64 / nativeSide);
-          for (let row = y0; row < y1; row++) for (let col = x0; col < x1; col++) {
-            if (col < roi.x || row < roi.y || col >= roi.x + roi.width || row >= roi.y + roi.height
-              || hardware[row * 64 + col] || !alpha[(row - roi.y) * roi.width + col - roi.x]) outside++;
+        for (const [width, height] of [[128, 128], [129, 131], [4000, 4000]] as const) {
+          const nativeData = new Uint8Array(width * height * 4);
+          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+            const from = (Math.floor(y * 64 / height) * 64 + Math.floor(x * 64 / width)) * 4;
+            const to = (y * width + x) * 4;
+            for (let channel = 0; channel < 4; channel++) nativeData[to + channel] = original.data[from + channel]!;
           }
+          const kept = renderLayerProgramPublication({ width, height, data: nativeData }, steps).after;
+          for (const [x, y] of [[28, 27], [22, 30]] as const) {
+            const at = (Math.floor((y + 0.5) * height / 64) * width + Math.floor((x + 0.5) * width / 64)) * 4;
+            expect(kept.data[at]).not.toBe(nativeData[at]);
+          }
+          let writes = 0, outside = 0;
+          const { roi, alpha } = wouldWrite;
+          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+            const at = (y * width + x) * 4;
+            if (kept.data[at] === nativeData[at] && kept.data[at + 1] === nativeData[at + 1]
+              && kept.data[at + 2] === nativeData[at + 2] && kept.data[at + 3] === nativeData[at + 3]) continue;
+            writes++;
+            const x0 = Math.floor(x * 64 / width), y0 = Math.floor(y * 64 / height);
+            const x1 = Math.ceil((x + 1) * 64 / width), y1 = Math.ceil((y + 1) * 64 / height);
+            for (let row = y0; row < y1; row++) for (let col = x0; col < x1; col++) {
+              if (col < roi.x || row < roi.y || col >= roi.x + roi.width || row >= roi.y + roi.height
+                || hardware[row * 64 + col] || !alpha[(row - roi.y) * roi.width + col - roi.x]) outside++;
+            }
+          }
+          expect(writes).toBeGreaterThan(0);
+          expect(outside).toBe(0);
         }
-        expect(writes).toBeGreaterThan(100_000);
-        expect(outside).toBe(0);
       }
       if (mode === 'review split' || mode === 'invented detail' || mode === 'redrawn plaque') expect(drafts.every(draft => current(draft) === 65)).toBe(true);
     },

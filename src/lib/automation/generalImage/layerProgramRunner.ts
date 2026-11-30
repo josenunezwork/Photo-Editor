@@ -13,7 +13,7 @@ import { encodeGeneralImagePixels } from './pixels';
 import { SourceUnavailableError } from './sources/types';
 import { copyLayerEdgeReplay } from './matteEdge';
 import { collectMatteRefs, computeRing, extractMatteCrop, matteWriteScope, projectWriteScope, resolveGroundedMark } from './matteExpr';
-import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha } from './matteWriteScope';
+import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, exactMatteScope, layerWriteScope, limitWriteAlpha, paidMarkWriteScope } from './matteWriteScope';
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
@@ -961,11 +961,16 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         const resolved = resolveMatte(protection, undefined, nativeAtlas, 'native-roi');
         return resolved.reliable ? extractMatteCrop(resolved, output, roi).alpha : null;
       });
-      const permittedMatte = clampMatteToUserMask(matte, { width: current.width, height: current.height }, permission);
+      if (paidScope && (paidScope.roi.x !== matte.roi.x || paidScope.roi.y !== matte.roi.y
+        || paidScope.roi.width !== matte.roi.width || paidScope.roi.height !== matte.roi.height)) {
+        throw new LayerSourceRefusedError(layer.id, 'source:generative', 'The paid patch no longer has the grounded write footprint.');
+      }
+      const permittedMatte = clampMatteToUserMask(paidScope ? { ...matte, alpha: paidScope.alpha } : matte, { width: current.width, height: current.height }, permission);
       const intentEntry = program.intent.find(item => item.layerId === layer.id);
       const layerName = intentEntry?.say ?? layer.id;
       const markTarget = measuredCollar || paidScope ? undefined : localRemovalTarget(program, layer, sectionAtlas, input.goal);
-      const scope = extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
+      const scope = paidScope ? paidMarkWriteScope(program, layer, sectionAtlas, [writePermission, permission])
+        : extension ? undefined : layerWriteScope(program, layer, matte, sectionAtlas, writePermission, markTarget);
       const softEdges = layer.kind === 'adjust' || admitsSoftWithin(layer.source);
       const collarUserScope = measuredCollar && permission;
       const scoped = scope?.(matteGrid, permittedMatte.roi, undefined, softEdges);
@@ -985,6 +990,10 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         if (!nativeFrame) return scope('native-roi', roi, output, softEdges);
         const nativeAtlas = reframeLayerProgramAtlas(atlas, nativeFrame, 'native-roi', output);
         const nativePermission = reframeLayerProgramPermission(sourcePermission, nativeFrame, output, true);
+        if (paidScope) {
+          const nativeUser = reframeLayerProgramPermission(input.userPermissionMask, nativeFrame, output, true);
+          return paidMarkWriteScope(program, layer, nativeAtlas, [nativePermission, nativeUser])('native-roi', roi, output);
+        }
         const nativeMatte = measuredCollar
           ? resolveLayerMatte(layer, resolveMatte, nativeAtlas, 'native-roi')
           : { writeScope: matteWriteScope(layer.where, nativeAtlas) };
@@ -1002,10 +1011,6 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         } : nativeWriteLimit && surface
           ? (roi: PixelRect, raster: Raster) => excludeContinuousSurface(nativeWriteLimit(roi, raster), roi, raster, surface)
           : nativeWriteLimit;
-      if (paidScope && (paidScope.roi.x !== effectiveMatte.roi.x || paidScope.roi.y !== effectiveMatte.roi.y
-        || paidScope.roi.width !== effectiveMatte.roi.width || paidScope.roi.height !== effectiveMatte.roi.height)) {
-        throw new LayerSourceRefusedError(layer.id, 'source:generative', 'The paid patch no longer has the grounded write footprint.');
-      }
       const scopedNativeLimit = (alpha: Uint8Array) => {
         if (!paidScope) return basePatchWriteLimit;
         const permission = new Uint8Array(current.width * current.height);
@@ -1111,7 +1116,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         }
         if (isStale()) return false;
 
-        const publicationLimit = paidScope ? (writeLimit ? limitWriteAlpha(paidScope.alpha, writeLimit) : paidScope.alpha) : writeLimit;
+        const publicationLimit = paidScope ? effectiveMatte.alpha : writeLimit;
         next = publicationLimit
           ? constrainMatteWrites(current, composited.raster, effectiveMatte.roi, publicationLimit, measuredCollar || paidScope !== undefined)
           : composited.raster;

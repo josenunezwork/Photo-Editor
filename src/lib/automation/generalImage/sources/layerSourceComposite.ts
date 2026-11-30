@@ -71,7 +71,6 @@ export async function renderLayerSource(
     if (paidScope.roi.x !== x || paidScope.roi.y !== y || paidScope.roi.width !== width || paidScope.roi.height !== height) {
       throw new SourceUnavailableError('source:generative', 'The paid patch no longer has the grounded write footprint.');
     }
-    alpha = paidScope.alpha;
     if (!alpha.some(Boolean)) throw new SourceUnavailableError('source:generative', 'The paid patch has no permitted pixels.');
   }
   let nativeReplay: StandardLayerEdgeReplay | undefined;
