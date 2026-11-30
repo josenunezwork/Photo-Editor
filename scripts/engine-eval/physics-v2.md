@@ -53,7 +53,7 @@ Report case-weighted sRGB MAE inside nonzero ink and inside nonzero shadow outsi
   --out .tmp/removal-physics-validation.json
 ```
 
-The archived physics audit uses the development `C-p1/runs` inputs and the reference JSON named by the validator. The v1 comparator reads only the designated v1 case rasters. The plotted shadow support and the shadow-coverage score use separate thresholds and are reported with their denominators.
+The archived physics audit uses the development `C-p1/runs` inputs and the reference JSON named by the validator. The v1 comparator reads only the designated v1 case rasters. The tabulated shadow support and the shadow-coverage score use separate thresholds and are reported with their denominators.
 
 ## Main baseline at `9884b1b3e`
 
@@ -87,4 +87,10 @@ Edge widths are 10–90% widths in native pixels, in the order **Y / Cr / Cb**. 
 | T3, embossed residual | 76.2% of residual pixel energy at 5–15 px outside strokes. | Mean shadow ghost ratio 0.309 on v1 with 93.4% shadow coverage. | A raised-looking rim is visible on the engraved silver sample. All three shadowed `mark-stroke` drafts retain dark luma in the 5–15 px band, averaging **7.83–15.45 levels** per case. |
 | T4, holes on dark substrate | The holey SAM result concentrates 75.6% of outline-gradient energy within 0–2 px. | Retained audit does not supply this failure signature for a matching planted control. | Fragmented light and dark residue is visible on the black nameplate, but the two `find` drafts on dark substrates leave **zero** dark ink unadmitted. The aperture stress below reproduces missed dark ink when the gap is present. |
 
-The separate publication stress reuses completed v2 drafts and changes only the write limit. A true two-pixel collar lowers coverage to **29.3–32.0%**, raises dark tail residue to **20.94–25.17 levels**, and raises ghost on each shadow draft. A closed gap deliberately withheld over dark strokes leaves **30.9% and 39.6%** of dark ink unchanged in the black nameplate and grey locker cases. The two stressed drafts have zero writes outside the tightened permission. This reproduces the consequence of narrow and holey mattes. The ordinary v2 bank does not yet reproduce T4's SAM omission rate or the full measured Cr widths, so it should not be the sole qualification for either change.
+The separate publication stress reuses completed v2 drafts and changes only the write limit. A true two-pixel collar lowers coverage to **29.3–32.0%**, raises dark tail residue to **20.94–25.17 levels**, and raises ghost on each shadow draft. A closed gap deliberately withheld over dark strokes leaves **30.9% and 39.6%** of dark ink unchanged in the black nameplate and grey locker cases. The two stressed drafts have zero writes outside the tightened permission. This reproduces the consequence of narrow and holey mattes. Use the saved T4 mask for the observed SAM omissions and the saved vendor profiles for the wider Cr qualification.
+
+## Verification
+
+- The v1 manifest and all 260 PNGs match regenerated artifacts from the unmodified main prepare script byte for byte.
+- Typecheck and script typecheck passed. Catalogue and focused evaluator Vitest runs passed all 221 tests across 32 files, including 30/30 saved-look and 30/30 role-program digests. Six Python tests checked the compositor, codec, exact collateral and held-out path rejection.
+- Packing passed 11 selected tests. Neighbour audit and worker audit matched the same 29 and 60 failing cells on main. Census matched all 117 original rows, including 14 existing findings, and all 28 new rows grounded without a finding. No live services or held-out sources were used.
