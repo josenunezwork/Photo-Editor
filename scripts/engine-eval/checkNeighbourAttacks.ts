@@ -1,0 +1,25 @@
+/** Run before live evaluation with npm run engine:guards -- neighbours [--out report.json]. */
+import { writeFile } from 'node:fs/promises';
+import { parseArgs } from 'node:util';
+import { fixtureFor, matrixRecipes, repairReviewRecipes } from './neighbourAttackCases';
+import { auditNeighbourRung, hasNeighbourViolation } from './neighbourAttackHarness';
+import { groundingFixture, groundingRecipes, runGrounding } from './neighbourAttackGrounding';
+import { runNeighbourRepair } from './neighbourAttackHost';
+
+const { values } = parseArgs({ options: { out: { type: 'string' } } });
+const recipes = [...matrixRecipes, ...repairReviewRecipes];
+const lookup = new Map(recipes.map(recipe => [recipe.id, recipe]));
+const rows = await auditNeighbourRung(recipes.map(fixtureFor), (fixture, grid) => runNeighbourRepair(lookup.get(fixture.id)!, grid));
+const groundingById = new Map(groundingRecipes.map(recipe => [recipe.id, recipe]));
+rows.push(...await auditNeighbourRung(groundingRecipes.map(groundingFixture),
+  (fixture, grid) => runGrounding(groundingById.get(fixture.id)!, grid)));
+const failures = rows.filter(hasNeighbourViolation);
+if (values.out) await writeFile(values.out, JSON.stringify(rows) + '\n');
+for (const row of failures) {
+  const { id, grid, route, counts, pixels } = row;
+  process.stdout.write(JSON.stringify({ id, grid, route, counts, ...(values.out ? {} : { pixels }) }) + '\n');
+}
+const vacuous = rows.filter(row => row.grid === 'preview' && !row.route.startsWith('initial-draft-') && row.counts.edited === 0);
+process.stdout.write(`Neighbour audit: ${(recipes.length + groundingRecipes.length) * 3} cells, ${failures.length} violations, ${vacuous.length} previews without a target edit.\n`);
+if (vacuous.length) process.stdout.write(`Unedited previews: ${vacuous.map(row => row.id).join(', ')}\n`);
+if (failures.length) process.exitCode = 1;

@@ -1,5 +1,5 @@
 /** Offline pixel audit. Implement a NeighbourRung and run it with auditNeighbourRung. */
-import type { Raster, Size } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 
 export type Grid = 'preview' | 'keep-2x' | 'keep-odd';
 export const grids: readonly Grid[] = ['preview', 'keep-2x', 'keep-odd'];
@@ -19,6 +19,7 @@ export interface NeighbourCase {
 export interface NeighbourOutput {
   readonly after: Raster | null;
   readonly route: string;
+  readonly intermediate?: readonly Raster[];
 }
 
 export type NeighbourRung = (fixture: NeighbourCase, grid: Grid) => NeighbourOutput | Promise<NeighbourOutput>;
@@ -31,7 +32,7 @@ export interface PixelAudit {
   readonly pixels: Record<Exclude<PixelClass, 'edited'>, [number, number, number][]>;
 }
 
-export function attackGrid(grid: Grid, working: Size): Size {
+export function attackGrid(grid: Grid, working: Pick<Raster, 'width' | 'height'>) {
   switch (grid) {
     case 'preview': return working;
     case 'keep-2x': return { width: working.width * 2, height: working.height * 2 };
@@ -86,7 +87,13 @@ export async function auditNeighbourRung(fixtures: readonly NeighbourCase[], run
     for (const grid of grids) {
       // Build the oracle before invoking the rung so writes to the input cannot hide a violation.
       const oracle = fixture.frame(grid);
-      const { after, route } = await rung(fixture, grid);
+      const { after, route, intermediate } = await rung(fixture, grid);
+      intermediate?.forEach((raster, index) => {
+        const audit = auditNeighbourPixels(oracle, raster);
+        if (hasNeighbourViolation(audit)) {
+          results.push({ id: fixture.id, grid, route: `initial-draft-${index + 1}`, ...audit });
+        }
+      });
       results.push({ id: fixture.id, grid, route, ...auditNeighbourPixels(oracle, after) });
     }
   }
