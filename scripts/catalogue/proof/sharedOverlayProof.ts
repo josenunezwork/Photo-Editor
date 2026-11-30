@@ -106,33 +106,38 @@ function exterior(before: Frame, after: Frame, indices: readonly number[]) {
   return count;
 }
 
-const savedBadgeTasks: Record<string, string> = {
-  '55-24_22_Gear_Metal_blue.jpg': 'T6-badge-55',
-  '57-12_wide_Double_Tier.jpg': 'T7-badge-57',
-  '65-18-43361RO_f.jpg': 'T8-badge-65',
+// These are the registered evaluation boxes from the three retained single-photo requests.
+const savedBadgeTasks: Record<string, { id: string; box: Box }> = {
+  '55-24_22_Gear_Metal_blue.jpg': { id: 'T6-badge-55', box: { x: 230, y: 284, width: 90, height: 36 } },
+  '57-12_wide_Double_Tier.jpg': { id: 'T7-badge-57', box: { x: 222, y: 275, width: 98, height: 45 } },
+  '65-18-43361RO_f.jpg': { id: 'T8-badge-65', box: { x: 245, y: 288, width: 75, height: 32 } },
 };
 
-async function savedBaseline(root: string, id: string, input: Frame, output: Frame) {
+async function savedBaseline(root: string, { id, box }: { id: string; box: Box }, input: Frame, output: Frame) {
   const dir = join(root, id + '__r1');
   const source = await readFrame(join(dir, 'source.png')), result = await readFrame(join(dir, 'result.png'));
   if (source.width !== input.width || source.height !== input.height) {
     return { task: id, comparable: false, reason: 'different-source-dimensions',
       savedSize: [source.width, source.height], inputSize: [input.width, input.height] };
   }
-  const differences = [];
-  for (let i = 0; i < source.rgba.length; i++) differences.push(Math.abs(source.rgba[i]! - input.rgba[i]!));
-  const sourceMae = differences.reduce((sum, diff) => sum + diff, 0) / differences.length;
+  let deltaSum = 0, deltaMax = 0;
+  for (let i = 0; i < source.rgba.length; i++) {
+    const delta = Math.abs(source.rgba[i]! - input.rgba[i]!);
+    deltaSum += delta;
+    deltaMax = Math.max(deltaMax, delta);
+  }
+  const sourceMae = deltaSum / source.rgba.length;
   // The archived PNG used browser JPEG decoding. A sub-code-level average permits rounding differences only.
-  if (sourceMae > .6 || !differences.every(value => value <= 6)) {
+  if (sourceMae > .6 || deltaMax > 6) {
     return { task: id, comparable: false, reason: 'different-source-pixels', sourceMae };
   }
-  const mask = await readFrame(join(dir, 'effective-mask.png'));
-  if (mask.width !== input.width || mask.height !== input.height) throw new Error('Saved mask grid differs for ' + id);
   const indices: number[] = [];
-  for (let p = 0; p < mask.width * mask.height; p++) if (mask.rgba[p * 4]!) indices.push(p);
-  if (!indices.length) throw new Error('Empty saved mask for ' + id);
+  for (let y = box.y; y < box.y + box.height; y++) {
+    for (let x = box.x; x < box.x + box.width; x++) indices.push(y * source.width + x);
+  }
+
   return {
-    task: id, comparable: true, sourceMae, maskPixels: indices.length,
+    task: id, comparable: true, sourceMae, evaluationBox: box,
     saved: flatMetrics(source, result, indices), cohort: flatMetrics(input, output, indices),
     savedExteriorChanged: exterior(source, result, indices),
   };
