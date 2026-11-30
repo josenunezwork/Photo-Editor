@@ -143,6 +143,57 @@ function samePigment(colour: number | undefined, pigment: number): boolean {
   return [0, 8, 16].every(shift => Math.abs(((colour >> shift) & 255) - ((pigment >> shift) & 255)) <= 1);
 }
 
+/** Dilation supplies context around an ink outline. Coherent chromatic detail needs its own write evidence. */
+export function limitChromaticMarkFringe(
+  data: Uint8Array, core: Uint8Array, alpha: Uint8Array, width: number, height: number,
+): boolean {
+  const contour = new Uint8Array(core.length);
+  const pigmentCounts = new Map<number, number>();
+  for (let i = 0; i < core.length; i++) {
+    if (!core[i]) continue;
+    const colour = opaqueColour(data, i * 4);
+    if (colour >= 0) pigmentCounts.set(colour, (pigmentCounts.get(colour) ?? 0) + 1);
+    visitNeighbours(i, width, height, neighbour => { contour[neighbour] = 1; });
+  }
+  let pigment = -1, count = 0;
+  for (const [colour, samples] of pigmentCounts) {
+    if (samples <= count) continue;
+    pigment = colour;
+    count = samples;
+  }
+  let outline: ReturnType<typeof outlineEvidence> | undefined;
+  const supported: number[] = [];
+  let clipped = false;
+  for (let i = 0; i < alpha.length; i++) {
+    if (!alpha[i] || core[i]) continue;
+    const offset = i * 4;
+    const colour = opaqueColour(data, offset);
+    const r = data[offset]!, g = data[offset + 1]!, b = data[offset + 2]!;
+    if (colour < 0 || Math.max(r, g, b) - Math.min(r, g, b) < 24) continue;
+    let coherent = false, continues = false;
+    visitNeighbours(i, width, height, neighbour => {
+      if (neighbour === i || !samePigment(opaqueColour(data, neighbour * 4), colour)) return;
+      coherent = true;
+      if (!contour[neighbour]) continues = true;
+    });
+    if (!coherent) continue;
+    if (colour === pigment && contour[i] && !continues) {
+      outline ??= outlineEvidence(core, Int32Array.from(core, (_, j) => opaqueColour(data, j * 4)), pigment, width, height);
+      if (outline.supports(i)) {
+        supported.push(i);
+        continue;
+      }
+    }
+    alpha[i] = 0;
+    clipped = true;
+  }
+  if (outline && supported.length > outline.perimeter / 8) {
+    for (const i of supported) alpha[i] = 0;
+    return true;
+  }
+  return clipped;
+}
+
 /** Recover solid pigment immediately next to actual writes seeded by grounded mark evidence. */
 export function measureMarkCollar(
   footprint: MarkWriteFootprint, core: Uint8Array, admitted: Uint8Array,
