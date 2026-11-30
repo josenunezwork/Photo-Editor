@@ -63,6 +63,7 @@ class CohortTest(unittest.TestCase):
         self.assertGreater(fit.uncertainty["refinedCoveragePixels"], 500)
 
         entered = 0
+        protected = 0
         for scale in (1., 14.1):
             placement = Placement(15.2, 13.7, scale)
             h, w = (int(n * scale + 40) for n in glyph.shape)
@@ -76,7 +77,9 @@ class CohortTest(unittest.TestCase):
             x0, y0, x1, y1 = box
             write_mask[y0:y1, x0:x1] = (fitted_ink > 0) | (fitted_cover > 0)
             edge_x = round(placement.x + 60 * scale)
-            edge_y = np.flatnonzero(write_mask[:, edge_x])[0]
+            tx0, ty0, _, _ = true_box
+            column = (true_ink > 0) | (true_cover > 0)
+            edge_y = ty0 + np.flatnonzero(column[:, edge_x - tx0])[0]
             truth[edge_y - 4:edge_y, edge_x] = colour
             neighbour = (slice(edge_y - 4, edge_y), edge_x)
             marked = np.dstack((truth, np.full((h, w), 255, dtype=np.uint8)))
@@ -93,10 +96,12 @@ class CohortTest(unittest.TestCase):
             rendered, _, stats = evaluate_and_render(marked, fit, model_planes_fit, placement)
             self.assertIsNone(stats["reason"], stats)
             entered += stats["enteredInversion"]
+            protected += stats["inkColouredFringePixelsPreserved"]
             np.testing.assert_array_equal(rendered[~write_mask], marked[~write_mask])
             np.testing.assert_array_equal(rendered[neighbour], marked[neighbour])
             self.assertLess(np.abs(rendered[..., :3][write_mask].astype(float) - truth[write_mask]).mean(), 9.)
         self.assertEqual(entered, 2)
+        self.assertGreater(protected, 0)
 
     def test_refuses_degenerate_fit_and_incorrect_draft(self):
         glyph, colour, opacity, shadow = fixture()

@@ -348,8 +348,17 @@ def evaluate_and_render(image, model, planes, placement, *, apply_shadow=True, c
     x0, y0, x1, y1 = box
     patch = image[y0:y1, x0:x1]
     footprint = (tint > 0) | (cover > 0)
+    # A faint fringe is ambiguous when it meets detail already close to the fitted ink colour.
+    # In that fringe, leave the photographed detail in place instead of amplifying it as shadow.
+    weak = footprint & (tint < .08) & (cover < .10)
+    protected = np.zeros_like(weak)
+    protected[weak] = np.max(np.abs(patch[..., :3][weak] - model.colour), axis=-1) < 12
+    tint[protected] = 0
+    cover[protected] = 0
+    footprint &= ~protected
     core = tint > model.opacity * .88
-    stats = {"enteredInversion": False, "maskPixels": int(footprint.sum())}
+    stats = {"enteredInversion": False, "maskPixels": int(footprint.sum()),
+             "inkColouredFringePixelsPreserved": int(protected.sum())}
     if core.sum() < 50 or np.any(patch[..., 3][footprint] != 255):
         return None, None, {**stats, "reason": "insufficient-opaque-ink-support"}
 
