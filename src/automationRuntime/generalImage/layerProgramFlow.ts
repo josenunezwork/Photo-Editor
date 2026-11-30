@@ -1893,7 +1893,7 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
               if (checks.fastFailed || doubts.some(doubt => doubt.gating)) continue;
               variants.push({
                 program: variantProgram, execution: variant, option, steerEpoch, measuredChecksPassed: true,
-                verdict: withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: doubts, reviewDoubts: [], cannotMeet: true }), checks.productFacts),
+                verdict: withProductReviewConcerns(synthesizeVerdict({ measuredDoubts: doubts, reviewDoubts: [] }), checks.productFacts),
               });
             }
             if (variants.length && isLive()) input.onLocalVariants?.(execution, variants);

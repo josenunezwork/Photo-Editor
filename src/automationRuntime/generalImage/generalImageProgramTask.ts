@@ -1384,7 +1384,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           }),
         hardChecks: 'passed' as const,
         review: localVariant ? 'unreviewed' as const : 'pending' as const,
-        reviewSummary: LAYER_PROGRAM_COPY.draftReadyOnArrival,
+        reviewSummary: localVariant ? verdict?.doubts[0]?.note ?? LAYER_PROGRAM_COPY.verdictClean : LAYER_PROGRAM_COPY.draftReadyOnArrival,
         reviewRevision: revision,
         requirementIds: Object.freeze(prog.intent.map(i => i.id)),
         metRequirementIds: Object.freeze([]),
