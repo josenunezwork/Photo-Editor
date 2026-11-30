@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 import { SamCleanupUncertainError } from './samCleanup';
+import { currentWorkerRequestId, recordWorkerStage } from './requestReceipt';
 
 const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
 const MUGGLED_SAM31_BPE_SHA256 = '0a2832453002b600dbf349ffed3ac7ed43b404da059b9229f2138313f473839b';
@@ -34,6 +35,7 @@ export class Sam31Runner {
   private closed = false;
   private restartCount = 0;
   private readyAt: number | null = null;
+  private requestSequence = 0;
   private modelReady = false;
   private shutdown: Promise<void> | null = null;
   constructor(private readonly options: Sam31RunnerOptions) {
@@ -73,13 +75,29 @@ export class Sam31Runner {
     if (createHash('sha256').update(Buffer.from(request.source.rgbaBase64, 'base64')).digest('hex') !== request.source.sha256) throw new Error('sam31-source-digest');
     if (!(await this.available(signal)) || !this.child || this.pending) throw new Error('sam31-unavailable');
     if (signal.aborted) throw new Error('sam31-cancelled');
+    const correlationId = currentWorkerRequestId();
+    const wireRequest = correlationId ? { ...request, requestId: `${correlationId}-${++this.requestSequence}` } : request;
     return await new Promise<Sam31Response>((resolveResult, rejectResult) => {
       const cancel = () => { this.fail(new Error('sam31-cancelled')); };
       const timer = setTimeout(() => this.fail(new Error('sam31-timeout')), 90_000);
       const clear = () => { clearTimeout(timer); signal.removeEventListener('abort', cancel); };
       signal.addEventListener('abort', cancel, { once: true });
-      this.pending = { request, resolve: result => { clear(); resolveResult(result); }, reject: error => { clear(); rejectResult(error); } };
-      this.child!.stdin.write(JSON.stringify(request) + '\n', error => { if (error) this.fail(new Error('sam31-input-failed')); });
+      this.pending = {
+        request: wireRequest,
+        resolve: result => {
+          clear();
+          resolveResult({ ...result, requestId: request.requestId });
+        },
+        reject: error => { clear(); rejectResult(error); },
+      };
+      const child = this.child!;
+      child.stdin.write(JSON.stringify(wireRequest) + '\n', error => {
+        if (error && child === this.child) this.fail(new Error('sam31-input-failed'));
+      });
+    }).then(result => {
+      recordWorkerStage('sam-encode', result.elapsedMs.encode);
+      recordWorkerStage('sam-decode', result.elapsedMs.decode);
+      return result;
     });
   }
   async close(): Promise<void> {
