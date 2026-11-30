@@ -52,6 +52,11 @@
     "stderrBytes": 0,
     "elapsedMs": 3372
   },
+  "candidateMemoryProbe": {
+    "fixture": "Same two rasters and NumPy program transported as binary frames.",
+    "512MiB": { "cause": "oom-killed", "exitCode": 137, "result": "MemoryError", "dockerProcesses": 6, "elapsedMs": 2087 },
+    "1024MiB": { "cause": "ok", "exitCode": 0, "result": "observation", "peakMemoryBytes": 574033920, "dockerProcesses": 5, "elapsedMs": 2264 }
+  },
   "dockerCancellation": {
     "abortedWhilePythonRunning": true,
     "elapsedMs": 858,
