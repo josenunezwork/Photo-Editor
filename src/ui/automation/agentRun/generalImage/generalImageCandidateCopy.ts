@@ -1,6 +1,5 @@
 import { generalImageMoney } from './generalImageMoney';
 export const GENERAL_IMAGE_CANDIDATE_COPY = {
-  options: 'Options:',
   optionsLabel: 'Number of image engine options',
   unknownCost: 'Costs about three times as much; allow about three times the time.',
   cost: (micros: number) => `${generalImageMoney(micros * 3)} reserved for three images; the provider’s final charge could be higher. Allow about three times the time.`,
