@@ -2600,5 +2600,67 @@
     }
   ],
   "codeRevision": "af45e1472",
-  "baseRevision": "9884b1b3e"
+  "baseRevision": "9884b1b3e",
+  "verification": {
+    "catalogue": {
+      "revision": "398bde896",
+      "filesPassed": 28,
+      "testsPassed": 208,
+      "pinnedLegacyCliDigests": "matched",
+      "e15Digests": {
+        "saved-look": 30,
+        "role-program": 30
+      }
+    },
+    "packing": {
+      "testsPassed": 11
+    },
+    "baselineGuardParity": {
+      "baseRevision": "9884b1b3e",
+      "byteIdentical": [
+        "neighbours.log",
+        "worker.log",
+        "census.json"
+      ],
+      "neighbourFailingCells": 29,
+      "workerViolations": 60,
+      "censusUnexpectedAdmissions": 14,
+      "censusReplayAdmitted": 52
+    },
+    "identity": {
+      "baseRevision": "9884b1b3e4bc0bef34868d55f2dafc7fe34ab977",
+      "candidateRevision": "1b28db9d23f6203f89e466aef6c81c54578240e1",
+      "removals": 66,
+      "digests": {
+        "saved-look": 30,
+        "role-program": 30
+      },
+      "unexpectedDifferences": [],
+      "receiptSha256": "100626d715e2af4fd24230123358aa625a0699f4e1270522df01481ad918dcda"
+    },
+    "browser": {
+      "viewport": [
+        1440,
+        900
+      ],
+      "checks": [
+        {
+          "group": "mailboxes",
+          "imagesChecked": 86,
+          "nativeLinkSize": [
+            1000,
+            1000
+          ]
+        },
+        {
+          "group": "lockers-1000",
+          "imagesChecked": 78,
+          "nativeLinkSize": [
+            1000,
+            1000
+          ]
+        }
+      ]
+    }
+  }
 }
