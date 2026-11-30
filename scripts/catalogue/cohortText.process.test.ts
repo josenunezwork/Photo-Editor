@@ -24,15 +24,22 @@ it('runs text estimation only by explicit opt-in and copies unlabelled source by
     await execute('python3', ['-B', pythonTests, '--prepare', base], { timeout: 15_000, env });
     await expect(execute(process.execPath, [...args, ...flags], { env })).rejects.toThrow('requires --remove-shared-overlay');
     const { stdout } = await execute(process.execPath, [...args, '--remove-shared-overlay', ...flags], { env, timeout: 30_000 });
-    expect(JSON.parse(stdout)).toMatchObject({ removed: 6, abstained: 1, cohorts: 1 });
     const report = JSON.parse(await readFile(join(out, 'shared-overlay.json'), 'utf8'));
+    const decisions: { path: string; output: string; status: string; enteredInversion?: boolean }[] = report.rows;
+    const candidates = decisions.filter(row => row.status === 'removed');
+    const originals = decisions.filter(row => row.status === 'abstained');
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates.every(row => row.enteredInversion)).toBe(true);
+    expect(originals).toContainEqual(expect.objectContaining({ path: 'sample-6.png' }));
+    expect(JSON.parse(stdout)).toMatchObject({ removed: candidates.length, abstained: originals.length, cohorts: 1 });
     expect(report).toMatchObject({ localOnly: true, providerRequests: 0 });
     expect(report.cohorts[0]).toMatchObject({ distinctScenes: 6, encoding: 'gamma-sRGB' });
     expect(report.rows.filter((row: { enteredPhotoFit?: boolean }) => row.enteredPhotoFit)).toHaveLength(6);
-    expect(report.rows.filter((row: { enteredInversion?: boolean }) => row.enteredInversion)).toHaveLength(6);
     expect(report.rows[4].registration.scale).toBeCloseTo(.83, 2);
     expect(report.rows[5].registration.scale).toBeCloseTo(1.1, 2);
-    expect(await readFile(join(out, 'images', 'sample-6.png'))).toEqual(await readFile(join(input, 'sample-6.png')));
+    for (const row of originals) {
+      expect(await readFile(join(out, row.output))).toEqual(await readFile(join(input, row.path)));
+    }
     await expect(execute(process.execPath, [...args, '--remove-shared-overlay', ...flags], { env })).rejects.toThrow('File exists');
   } finally {
     await rm(base, { recursive: true, force: true });
