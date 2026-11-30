@@ -222,7 +222,7 @@ describe('host-shipped Python helper preludes', () => {
   });
 
   it('admits the shipped measured removal program with its overlay helper', () => {
-    const source = readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8');
+    const source = generalImageShippedHelperSource(readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8'));
     const program = `${source}\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = False\n_MEASURED_REMOVAL_VENT_GUARD = False`;
     expect(generalImageReferencedPythonHelpers(program)).toEqual([
       GENERAL_IMAGE_UNMIX_OVERLAY_TEXT_HELPER_NAME, GENERAL_IMAGE_REFINE_OVERLAY_RESIDUE_HELPER_NAME,

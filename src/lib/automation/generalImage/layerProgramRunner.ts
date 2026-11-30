@@ -841,7 +841,7 @@ function matchesSurface(data: Uint8Array, offset: number, { low, high }: Surface
 }
 
 /** A nearly uniform surround identifies clean surface pixels inside a loose mark hull. */
-function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array): SurfaceRange | null {
+function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array, allowNarrowGaps: boolean): SurfaceRange | null {
   const boundary = computeRing(alpha, crop.width, crop.height, 1);
   const low = [255, 255, 255], high = [0, 0, 0];
   const colours = new Map<number, number>();
@@ -867,6 +867,7 @@ function measureContinuousSurface(crop: RgbCrop, alpha: Uint8Array): SurfaceRang
     if (matchesSurface(crop.data, i * 4, surface)) continuous++;
   }
   if (continuous * 2 > interior && high.every((value, c) => value - low[c]! <= 2)) return surface;
+  if (!allowNarrowGaps) return null;
   // A narrow gap can have little area even when it exactly matches the surrounding paint.
   for (const [colour, count] of colours) {
     if (count < 12 || count * 4 < samples * 3) continue;
@@ -989,7 +990,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
         : scoped && collarUserScope
         ? limitWriteAlpha(scoped, projectWriteScope(collarUserScope.alpha, collarUserScope.size, current, permittedMatte.roi)) : scoped;
       const surface = markTarget && userScoped && layer.kind === 'patch' && 'inpaint' in layer.source
-        ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped)) : null;
+        ? measureContinuousSurface(sliceRgbCrop(current, permittedMatte.roi), limitWriteAlpha(permittedMatte.alpha, userScoped),
+          !layer.protect && !layer.over) : null;
       const writeLimit = surface && userScoped ? excludeContinuousSurface(userScoped, permittedMatte.roi, current, surface)
         : measuredCollar && userScoped
         ? limitMarkCollar(layer, userScoped, permittedMatte.roi, current) : userScoped;
