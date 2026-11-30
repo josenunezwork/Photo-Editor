@@ -61,5 +61,20 @@
     "abortedWhilePythonRunning": true,
     "elapsedMs": 858,
     "containersRemaining": 0
+  },
+  "wideMaskReplayProbe": {
+    "case": "wide-15",
+    "previewAndNativeKeepDigestsMatch": true,
+    "jsonFreshPerExperiment": { "containers": 10, "dockerProcesses": 50, "wallMs": 136682, "peakMemoryBytes": 221872128 },
+    "binaryOneRequestSession": { "containers": 6, "dockerProcesses": 30, "wallMs": 112334, "peakMemoryBytes": 217751552 }
+  },
+  "verification": {
+    "typecheck": "passed",
+    "typecheckScripts": "passed",
+    "runtime": { "passed": 539, "files": 39 },
+    "worker": { "passed": 1874, "files": 146, "proof": "Full folder run plus a passing rerun of the 113-test HTTP file with the updated eight-probe cap assertion." },
+    "client": { "passed": 43, "files": 1 },
+    "catalogue": { "savedLook": "30/30", "roleProgram": "30/30", "tests": 4 },
+    "firstIdentityRun": { "allowList": [], "main": "timed out on retained case", "candidate": "timed out on retained case" }
   }
 }
