@@ -11,7 +11,7 @@ vi.mock('node:fs/promises', () => ({ stat: vi.fn(async () => ({ isSocket: () => 
 const image = 'sha256:' + 'a'.repeat(64); const container = 'b'.repeat(64);
 const input = { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task', intentEpoch: 0, program: 'def edit(images, context): pass', assets: [{ id: 'source', role: 'source' as const, name: 'Photo', width: 1, height: 1, rgbaBase64: 'AAAAAA==' }] };
 const config = () => ({ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: ['/opt/gimpshop/bootstrap.py'] }, NetworkSettings: { Networks: {} }, Mounts: [], HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: 536870912, MemorySwap: 536870912, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], CapAdd: [], Binds: [], Devices: [], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } });
-function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number; startStderr?: string; oom?: boolean; transientCreate?: boolean; framed?: boolean } = {}) {
+function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; holdRemoval?: boolean; failedRemoval?: boolean; badConfig?: boolean; flood?: boolean; startOutput?: string; startCode?: number; startStderr?: string; oom?: boolean; transientCreate?: boolean; framed?: boolean } = {}) {
   const calls: string[][] = []; const inputs: string[] = []; let created: ReturnType<GeneralImageSpawn> | null = null; let started: ReturnType<GeneralImageSpawn> | null = null;
   const frames: Array<{ header: unknown; pixels: Buffer }> = [];
   let entrypoint = ['/opt/gimpshop/bootstrap.py'];
@@ -56,7 +56,10 @@ function fakeDocker(options: { holdCreate?: boolean; holdStart?: boolean; failed
           stdout.write('gimpshop-binary-v1\n');
         } else if (options.flood) child.stderr.emit('data', Buffer.alloc(25 * 1024 * 1024));
         else if (!options.holdStart) finish(child, options.startOutput ?? JSON.stringify({ kind: 'candidate', pixels: { width: 1, height: 1, rgbaBase64: 'AAAAAA==' }, report: { summary: 'ok', measurements: {} } }), options.startCode ?? 0);
-      } else if (command.startsWith('rm ')) { finish(child, '', options.failedRemoval ? 1 : 0); if (started) finish(started, '', 137); }
+      } else if (command.startsWith('rm ')) {
+        if (!options.holdRemoval) finish(child, '', options.failedRemoval ? 1 : 0);
+        if (started) finish(started, '', 137);
+      }
       else if (command.startsWith('ps ')) finish(child, options.failedRemoval && !command.includes('label=') ? container : '');
       else finish(child, '', 1);
     }); return child;
@@ -176,6 +179,17 @@ describe('isolated Docker lifecycle', () => {
     await expect(runner.available()).resolves.toBe(false);
     expect(runner.qualifiedPythonTools()).toBeNull();
     await expect(runner.cancel('task')).rejects.toThrow('uncertain');
+  });
+  it('uses the independent absence check after the removal CLI times out', async () => {
+    vi.useFakeTimers();
+    const fake = fakeDocker({ holdRemoval: true });
+    const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
+    const signal = new AbortController().signal;
+    const pending = runner.experiment(input, signal);
+    await vi.advanceTimersByTimeAsync(10_001);
+    await expect(pending).resolves.toMatchObject({ kind: 'candidate' });
+    await expect(runner.available()).resolves.toBe(true);
+    expect(fake.calls.at(-1)).toEqual(expect.arrayContaining(['ps', `id=${container}`]));
   });
   it('recovers from one rejected create after confirming its unique name is absent', async () => {
     const fake = fakeDocker({ transientCreate: true });

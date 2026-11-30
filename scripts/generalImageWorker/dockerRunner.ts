@@ -490,13 +490,22 @@ export class GeneralImageDockerRunner {
     return job.cleanup;
   }
   private async remove(identity: string, job?: RunningJob): Promise<void> {
-    if (job) job.cleanupProcesses++;
-    await this.command(['rm', '--force', identity], { allowFailure: true });
-    // A successful list distinguishes absence from an unreachable daemon or an inspect permission failure.
     const filter = /^[a-f0-9]{64}$/.test(identity) ? `id=${identity}` : `name=^/${identity}$`;
-    if (job) job.cleanupProcesses++;
-    const remaining = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', filter]);
-    if (remaining.stdout.trim()) throw new Error('The container remained after removal.');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (job) job.cleanupProcesses++;
+      await this.command(['rm', '--force', identity], { allowFailure: true }).catch(() => {
+        // The daemon can finish removal after its CLI times out. Only the independent
+        // absence check has authority to return the compute permit.
+      });
+      if (job) job.cleanupProcesses++;
+      try {
+        const remaining = await this.command(['ps', '--all', '--quiet', '--no-trunc', '--filter', filter]);
+        if (!remaining.stdout.trim()) return;
+      } catch (error) {
+        if (attempt === 1) throw error;
+      }
+    }
+    throw new Error('The container remained after removal.');
   }
   private createArguments(name: string, image: string, memoryBytes = GENERAL_IMAGE_DOCKER_LIMITS.memoryBytes, entrypoint: readonly string[] = [BOOTSTRAP]): readonly string[] {
     const requestId = currentWorkerRequestId();
