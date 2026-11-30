@@ -1,7 +1,10 @@
 # Catalogue text support for local engine removal
 
-The opt-in is experimental. The three red-print controls passed. The paired
-truth score and real catalogue publication count are pending.
+**The opt-in remains unqualified.** The shop-ready count among the 275 marked
+originals and the share of exact-mask gain are unmeasured. The protected-print
+controls passed. The truth and catalogue commands waited 42 minutes without
+acquiring a shared test slot. All four slots were occupied and 52 commands
+were waiting when the lane cancelled its remaining commands.
 
 ## Pre-mortem
 
@@ -76,3 +79,25 @@ current raster and location. A weak or ambiguous registration, conflicting
 artwork or insufficient edge evidence returns to ordinary grounding. A confident
 match can supply the same native-scoped mask to a normal draft, with Keep and
 Undo going through the editor's current flow.
+
+## Verification status
+
+Both TypeScript checks passed. The packing command passed 11 selected checks
+across two files. The shared host neighbour audit reported 29 failing cells out
+of 429 and the worker neighbour audit reported 60 violations in 447 cells.
+The guard and production sources match the main revision. The independent
+main rerun and the 52-case census stayed queued alongside the digest tests.
+Only the three cohort-specific native controls establish pixel preservation
+for the new path. Exact planted exterior fidelity and real-photo quality
+remain open, including the full-size crop review and Chromium pass.
+
+The development worker used by the controls is the local
+`gimpshop/general-image-worker:cx-p23merge-main-40bf5141d` image. The
+catalogue command uses the Mailboxes development folder and the census receipt
+at `cx-p26census/.tmp/p26census/census.json` with all six red artwork labels.
+The plants command uses the `catalogue-final` and `planted-final` receipts
+under `cx-p27real/.tmp/p27real`. The saved command uses the exact drafts
+under `cx-p10strict/.tmp/p10strict/new-1/runs`. The proof entry points are
+[cohortMaskProof.py](cohortMaskProof.py), [cohortMaskReplay.ts](cohortMaskReplay.ts),
+[cohortMaskResults.py](cohortMaskResults.py) and
+[cohortMaskReview.py](cohortMaskReview.py).
