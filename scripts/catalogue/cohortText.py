@@ -129,13 +129,17 @@ def discover(root, rows, artwork):
         boxes = Counter(native_box(row, artwork) for row in distinct_rows(remaining))
         if not boxes:
             break
-        anchor = min(boxes, key=lambda box: (-boxes[box], box))
-        x0, y0, x1, y1 = anchor
-        shape = (y1 - y0 + 2 * PAD, x1 - x0 + 2 * PAD)
-        # Normalize only the estimation grid. Removal is always evaluated on the decoded native pixels.
-        if max(shape) > 1500:
-            break
-        anchor_rows = list(distinct_rows(row for row in remaining if native_box(row, artwork) == anchor))
+        native_anchor = min(boxes, key=lambda box: (-boxes[box], box))
+        x0, y0, x1, y1 = native_anchor
+        # Keep the fitting grid bounded without limiting the native raster used for the inversion.
+        reduction = max(1., max(x1 - x0, y1 - y0) / 1100)
+        anchor = tuple(round(value / reduction) for value in native_anchor)
+        ax0, ay0, ax1, ay1 = anchor
+        if ax1 <= ax0 or ay1 <= ay0:
+            remaining = [row for row in remaining if native_box(row, artwork) != native_anchor]
+            continue
+        shape = (ay1 - ay0 + 2 * PAD, ax1 - ax0 + 2 * PAD)
+        anchor_rows = list(distinct_rows(row for row in remaining if native_box(row, artwork) == native_anchor))
         if len(anchor_rows) < MIN_SCENES:
             anchor_rows = list(distinct_rows(remaining))[:MIN_SCENES]
         if len(anchor_rows) < MIN_SCENES:

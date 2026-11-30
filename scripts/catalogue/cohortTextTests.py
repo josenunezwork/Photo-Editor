@@ -133,9 +133,13 @@ def prepare(path):
     rows = []
     for index, tone in enumerate([44, 74, 111, 146, 180, 240, 197]):
         photo = np.full((*glyph.shape, 3), tone, dtype=np.uint8)
-        marks = {"example-text": {"box": [37 / 260, 41 / 230, 229 / 260, 184 / 230]}}
+        scale, dx, dy = {4: (.83, 18, 21), 5: (1.1, -11, -9)}.get(index, (1., 0., 0.))
+        marks = {"example-text": {"box": [(37 * scale + dx) / 260, (41 * scale + dy) / 230,
+                                          (229 * scale + dx) / 260, (184 * scale + dy) / 230]}}
         if index < 6:
-            photo = plant(photo, glyph, colour, opacity, cast)
+            moved = [ndimage.affine_transform(plane, np.eye(2) / scale, (-dy / scale, -dx / scale),
+                                               order=1, prefilter=False) for plane in (glyph, cast)]
+            photo = plant(photo, moved[0], colour, opacity, moved[1])
         else:
             marks = {}
         file = source / f"sample-{index}.png"

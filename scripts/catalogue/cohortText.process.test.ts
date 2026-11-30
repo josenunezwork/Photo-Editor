@@ -29,6 +29,8 @@ it('runs text estimation only by explicit opt-in and copies unlabelled source by
     expect(report).toMatchObject({ localOnly: true, providerRequests: 0 });
     expect(report.cohorts[0]).toMatchObject({ distinctScenes: 6, encoding: 'gamma-sRGB' });
     expect(report.rows.filter((row: { enteredInversion?: boolean }) => row.enteredInversion)).toHaveLength(6);
+    expect(report.rows[4].registration.scale).toBeCloseTo(.83, 2);
+    expect(report.rows[5].registration.scale).toBeCloseTo(1.1, 2);
     expect(await readFile(join(out, 'images', 'sample-6.png'))).toEqual(await readFile(join(input, 'sample-6.png')));
     await expect(execute(process.execPath, [...args, '--remove-shared-overlay', ...flags], { env })).rejects.toThrow('File exists');
   } finally {
