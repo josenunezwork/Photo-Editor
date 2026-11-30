@@ -8,7 +8,7 @@ import { consistencyBackdropTarget, correct, cutout, findings, measure, setTarge
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
 import { canonical } from './identity';
-import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
+import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
 import { directory } from './storage';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import { writeBatchTriage } from './batchTriage';
@@ -29,7 +29,8 @@ interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB
 interface Work { source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
 interface WorkResult { sha256: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
-export async function worker(work: Work): Promise<WorkResult> {
+type WorkerResult = { result: WorkResult; files: { path: string; bytes: Uint8Array }[] };
+export async function worker(work: Work): Promise<WorkerResult> {
   const start = performance.now(), bytes = await batchRead(work.source), sha256 = hash(bytes);
   if (work.expectedHash && sha256 !== work.expectedHash) throw new Error('Source hash changed since report');
   const decoded = decodeSource(bytes);
@@ -37,7 +38,8 @@ export async function worker(work: Work): Promise<WorkResult> {
   const source = decoded.source, matte = cutout(source), measurement = measure(source, matte);
   const preview = 'previews/' + work.id + '-before.png';
   const scale = Math.min(240 / source.width, 180 / source.height, 1);
-  await batchWrite(work.out, preview, encodeRgba8Png({ width: Math.max(1, Math.round(source.width * scale)), height: Math.max(1, Math.round(source.height * scale)), data: thumbnail(source) }));
+  const files = [{ path: preview, bytes: encodeRgba8Png({ width: Math.max(1, Math.round(source.width * scale)),
+    height: Math.max(1, Math.round(source.height * scale)), data: thumbnail(source) }) }];
   let output: string | null = null, outputSha256: string | null = null, after: Measurement | null = null;
   let operations: Correction['operations'] | null = null, withheld: string[] = [];
   let status: Correction['status'] = 'skipped', grades: Correction['grades'] | null = null;
@@ -53,7 +55,7 @@ export async function worker(work: Work): Promise<WorkResult> {
     output = 'images/' + work.id + '.png';
     const encoded = encodeRgba8Png({ width: source.width, height: source.height, data: rgba });
     outputSha256 = hash(encoded);
-    await batchWrite(work.out, output, encoded);
+    files.push({ path: output, bytes: encoded });
     after = rgba === source.rgba ? measurement : measure({ ...source, rgba }, matte);
     status = adjustment.abstainReason ? 'corrected-partly' : 'corrected-fully';
     if (adjustment.abstainReason) withheld.push(adjustment.abstainReason);
@@ -64,7 +66,7 @@ export async function worker(work: Work): Promise<WorkResult> {
       output = 'images/' + work.id + '.png';
       const encoded = encodeRgba8Png({ ...result.image.size, data: result.image.rgba });
       outputSha256 = hash(encoded);
-      await batchWrite(work.out, output, encoded);
+      files.push({ path: output, bytes: encoded });
       const back = decodeSource(encoded);
       if (!back.ok) throw new Error(back.reason);
       after = result.operations.mode === 'cutout'
@@ -74,7 +76,7 @@ export async function worker(work: Work): Promise<WorkResult> {
           : measure(back.source);
     }
   }
-  return { sha256, measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 };
+  return { files, result: { sha256, measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
 }
 async function sources(root: string, scope?: ToneScope): Promise<{ path: string; product: string }[]> {
   const result: { path: string; product: string }[] = [];
@@ -97,12 +99,15 @@ async function sources(root: string, scope?: ToneScope): Promise<{ path: string;
   if (!result.length) throw new Error('No PNG/JPEG files found; group images in one directory per product');
   return result;
 }
-async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkResult>, key: string, stage: string, work: Work) {
+async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
   const config = batchDigest({ ...work, source: undefined, out: undefined, expectedHash: undefined });
   return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
-    const result = await worker.request(work);
-    const outputs = [await batchArtifact(work.out, result.preview)];
-    if (result.output) outputs.push({ path: result.output, sha256: result.outputSha256! });
+    const { result, files } = await worker.request(work);
+    const outputs = [];
+    for (const { path, bytes } of files) {
+      await batchWrite(work.out, path, bytes);
+      outputs.push({ path, sha256: hash(bytes) });
+    }
     return { result, outputs, status: !work.target || result.status === 'corrected-fully' ? 'completed' : 'abstained', reason: result.withheld.join('; ') || null };
   });
 }
@@ -190,7 +195,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   const input = await batchInput(inputPath), files = await sources(input, toneScope), out = await batchOutputRoot(outPath, input);
   return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; out: string }>(
     out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
-    const worker = new PersistentPhotoWorker<Work, WorkResult>('consistency');
+    const worker = new PersistentPhotoWorker<Work, WorkerResult>('consistency');
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
@@ -285,7 +290,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
   return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; out: string }>(
     out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
-    const worker = new PersistentPhotoWorker<Work, WorkResult>('consistency');
+    const worker = new PersistentPhotoWorker<Work, WorkerResult>('consistency');
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));

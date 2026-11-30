@@ -1,3 +1,4 @@
+import { batchWrite } from './batchJournal';
 import { fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
 export const CONSISTENCY_USAGE = `npm run catalogue:consistency -- --input DIR --out NEW_DIR [--width 1200 --height 1200 --margin 0.075] [--tone-scope=whole-set | --tone-anchors=hardware]
@@ -10,22 +11,32 @@ Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bo
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
 Destinations must be separate from originals. Use --resume to verify and continue a run.
+Use --on-error report-and-continue or --on-error fail to override partial-run exit status.
 No network or model calls. Exit 0 complete, 2 partial/withheld, 1 usage/fatal.`;
 async function main() {
   const argv = process.argv.slice(2);
   if (argv.includes('--help')) { process.stdout.write(CONSISTENCY_USAGE + '\n'); return; }
   if (argv[0] === '--worker') {
     let input = ''; for await (const chunk of process.stdin) input += String(chunk);
-    const result = await worker(JSON.parse(input) as Parameters<typeof worker>[0]);
+    const work = JSON.parse(input) as Parameters<typeof worker>[0];
+    const { result, files } = await worker(work);
+    for (const { path, bytes } of files) await batchWrite(work.out, path, bytes);
     process.stdout.write(JSON.stringify(result)); return;
   }
   const options = new Map<string, string>();
   let resume = false;
+  let onError: 'report-and-continue' | 'fail' | undefined;
   let wholeSet = false;
   let removeSharedOverlay = false;
   let toneAnchors: 'off' | 'hardware' | undefined;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i]!;
+    if (key === '--on-error') {
+      const policy = argv[++i];
+      if (onError || (policy !== 'report-and-continue' && policy !== 'fail')) throw new Error('Unknown or repeated --on-error policy');
+      onError = policy;
+      continue;
+    }
     if (key === '--resume' && !resume) { resume = true; continue; }
     if (key === '--remove-shared-overlay' && !removeSharedOverlay) { removeSharedOverlay = true; continue; }
     if (key === '--tone-scope=whole-set' && !wholeSet) { wholeSet = true; continue; }
@@ -48,18 +59,19 @@ async function main() {
     const { removeSharedCatalogueOverlays } = await import('./sharedOverlayIO');
     const result = await removeSharedCatalogueOverlays(input, out, resume);
     process.stdout.write(JSON.stringify(result) + '\n');
+    if (onError === 'fail' && (result.failed || result.abstained)) process.exitCode = 2;
     return;
   }
   if (options.has('--report')) {
     if (options.size !== 2 || wholeSet || toneAnchors) throw new Error('Fix accepts only --report and --out; target policy comes from report');
     const result = await fixCatalogue(options.get('--report')!, out, resume);
     process.stdout.write(JSON.stringify(result) + '\n');
-    if (result.withheld || result.partial) process.exitCode = 2;
+    if (onError !== 'report-and-continue' && (result.withheld || result.partial)) process.exitCode = 2;
   } else {
     if (!options.has('--input')) throw new Error('--input required');
     const result = await reportCatalogue(options.get('--input')!, out, { width: Number(options.get('--width') ?? 1200), height: Number(options.get('--height') ?? 1200), margin: Number(options.get('--margin') ?? 0.075) }, wholeSet ? 'whole-set' : 'product-groups', toneAnchors === 'hardware', resume);
     process.stdout.write(JSON.stringify(result) + '\n');
-    if (result.errors) process.exitCode = 2;
+    if (onError !== 'report-and-continue' && result.errors) process.exitCode = 2;
   }
 }
 main().catch(error => { process.stderr.write(String(error) + '\n'); process.exitCode = 1; });

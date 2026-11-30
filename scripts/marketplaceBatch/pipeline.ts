@@ -248,7 +248,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   };
   const useIsolatedWorkers = !deps.frameProgram && !deps.samPorts && !deps.spawnChild && args.sam === 'none';
   const workers = useIsolatedWorkers ? Array.from({ length: Math.min(args.concurrency, files.length) },
-    () => new PersistentPhotoWorker<MarketplaceWork, ImageWork>('marketplace')) : [];
+    () => new PersistentPhotoWorker<MarketplaceWork, MarketplaceWorkerResult>('marketplace')) : [];
   const ownsSam = deps.samPorts === undefined;
   const sam31 = ownsSam && args.sam === 'sam31' && args.sam31 ? new Sam31Runner(args.sam31) : undefined;
   let samPorts: SegmenterPorts = deps.samPorts ?? {};
@@ -283,8 +283,13 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       const digest = bytes && sha256Hex(bytes);
       const work = { args, file, stem, bytes, outDir, cacheDir, profiles, preset, presetHash, layoutMode, prompts: promptMap.get(stem) ?? [], python: deps.python };
       const isolated = workers[workerIndex];
-      const run = () => isolated ? isolated.request(work)
-        : processImage({ ...work, deps, getChild, samPorts, samLock, getBrowserDecoder });
+      const publish = (path: string, bytes: Uint8Array) => batchWrite(outDir, path, bytes);
+      const run = async () => {
+        if (!isolated) return processImage({ ...work, deps, getChild, samPorts, samLock, getBrowserDecoder, publish });
+        const { image, files } = await isolated.request(work);
+        for (const { path, bytes } of files) await publish(path, bytes);
+        return image;
+      };
       if (journal) {
         const maskPaths = args.maskDir ? [digest + '.png', stem + '.png'].map(name => join(args.maskDir!, name)) : [];
         const mask = await Promise.all(maskPaths.map(path => batchRead(path).then(sha256Hex, error => {
@@ -380,25 +385,31 @@ export interface MarketplaceWork {
 
 interface ProcessInput extends MarketplaceWork {
   readonly deps: BatchDependencies;
+  readonly publish: (path: string, bytes: Uint8Array) => Promise<void>;
   readonly getChild: () => CutoutChild;
   readonly samPorts: SegmenterPorts;
   readonly samLock: <T>(work: () => Promise<T>) => Promise<T>;
   readonly getBrowserDecoder?: () => Promise<BrowserColorDecoder>;
 }
 
+interface MarketplaceWorkerResult { image: ImageWork; files: { path: string; bytes: Uint8Array }[] }
+
 export function marketplacePhotoWorker() {
   let child: CutoutChild | undefined;
   let decoder: Promise<BrowserColorDecoder> | undefined;
   return {
-    request(work: MarketplaceWork) {
-      return processImage({
+    async request(work: MarketplaceWork): Promise<MarketplaceWorkerResult> {
+      const files: MarketplaceWorkerResult['files'] = [];
+      const image = await processImage({
         ...work, deps: {}, samPorts: {}, samLock: job => job(),
+        publish: async (path, bytes) => { files.push({ path, bytes }); },
         getChild: () => {
           if (!child || child.failed) child = new CutoutChild({ python: work.python });
           return child;
         },
         getBrowserDecoder: () => decoder ??= startBrowserColorDecoder(),
       });
+      return { image, files };
     },
     async close() {
       await child?.close();
@@ -469,14 +480,14 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     if (!cut.ok) throw new Error('cutout failed: ' + String(cut.error));
     const alpha = float32(cut.alphaF32Base64, pixels, 'alphaF32Base64');
     const mattePath = join('masks', digest + '.matte.png');
-    await batchWrite(input.outDir, mattePath, encodeMaskPng(Uint8Array.from(alpha, value => Math.round(value * 255)), source.width, source.height));
+    await input.publish(mattePath, encodeMaskPng(Uint8Array.from(alpha, value => Math.round(value * 255)), source.width, source.height));
     segmentation = { ...segmentation, mattePath, ...(coarse.local ? { evidence: { ...coarse.local.evidence } } : {}) };
     const foregroundRgb = fromB64(cut.foregroundRgbBase64, 'foregroundRgbBase64');
     if (foregroundRgb.byteLength !== pixels * 3) throw new Error('foregroundRgbBase64 has the wrong length');
     const foreground = new Uint8Array(pixels * 4);
     for (let i = 0; i < pixels; i++) { foreground[i * 4] = foregroundRgb[i * 3]!; foreground[i * 4 + 1] = foregroundRgb[i * 3 + 1]!; foreground[i * 4 + 2] = foregroundRgb[i * 3 + 2]!; foreground[i * 4 + 3] = 255; }
     const foregroundPath = join('masks', digest + '.foreground.png');
-    await batchWrite(input.outDir, foregroundPath, encodeRgba8Png({ width: source.width, height: source.height, data: foreground }));
+    await input.publish(foregroundPath, encodeRgba8Png({ width: source.width, height: source.height, data: foreground }));
     segmentation = { ...segmentation, foregroundPath };
     // Lane A plans the layout from the sub-pixel 0.5 crossing (alphaExtent), not the integer bbox.
     const bbox = alphaExtent(alpha, source);
@@ -561,7 +572,7 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   t0 = performance.now();
   const exported = encodeOutput(pixels, canvas.width, canvas.height, profile.exportFormat.kind, profile.exportFormat.quality);
   const relativePath = join('images', profile.id, input.stem + (exported.format === 'png' ? '.png' : '.jpg'));
-  await batchWrite(input.outDir, relativePath, exported.bytes);
+  await input.publish(relativePath, exported.bytes);
   step('export', t0);
 
   t0 = performance.now();

@@ -18,7 +18,7 @@ import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath } from './batchJournal';
 import { writeBatchTriage } from './batchTriage';
-import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
+import type { RoleBatchResult } from './roleProgramBatch';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
 
@@ -459,23 +459,19 @@ async function processRow(
 }
 
 export function runCatalogue(options: Options, log?: (line: string) => void): Promise<Manifest | null>;
-export function runCatalogue(options: RoleCatalogueOptions, log?: (line: string) => void): Promise<RunRoleProgramFilesResult | null>;
+export function runCatalogue(options: RoleCatalogueOptions, log?: (line: string) => void): Promise<RoleBatchResult | null>;
 export async function runCatalogue(
   options: Options | RoleCatalogueOptions,
   log: (line: string) => void = console.log,
-): Promise<Manifest | RunRoleProgramFilesResult | null> {
+): Promise<Manifest | RoleBatchResult | null> {
   if ('program' in options) {
     const programPath = await batchInput(options.program);
     const destination = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
     if (inside(destination, programPath)) throw new CatalogueUsageError('--out must be separate from the program');
-    const { runRoleProgramCatalogueDirectory } = await import('./roleProgramCatalogue');
-    const result = await runRoleProgramCatalogueDirectory({
-      programOrMethod: await readJson(programPath),
-      input: options.assets,
-      outDir: destination,
-      photoNames: options.photos,
-      dryRun: options.dryRun,
-      log,
+    const { runRoleProgramBatch } = await import('./roleProgramBatch');
+    const result = await runRoleProgramBatch({
+      program: await readJson(programPath), assets: options.assets, destination, names: options.photos,
+      dryRun: options.dryRun, resume: options.resume ?? false, log,
     });
     if (result) log(JSON.stringify({
       count: result.photos.length + result.failedInputs.length,
@@ -735,7 +731,7 @@ export async function runCatalogue(
       severity: [row.exceptions.filter(entry => entry.blocking).length, row.marketplace?.metrics.drift.p99 ?? 0, row.exceptions.length],
       durationMs: row.timingsMs.total,
     })));
-    log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions; exit 0 under report-and-continue.`);
+    log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions.${options.onError === 'fail' ? '' : ' Exit 0 under report-and-continue.'}`);
     return result;
   } finally {
     try {
