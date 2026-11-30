@@ -65,7 +65,6 @@ class CohortTest(unittest.TestCase):
 
         entered = 0
         photo_fits = 0
-        protected = 0
         native_prior = prepare_photo_prior(fit, model_planes(fit))
         for scale in (1., 14.1):
             placement = Placement(15.2, 13.7, scale)
@@ -99,7 +98,6 @@ class CohortTest(unittest.TestCase):
             rendered, _, stats = evaluate_and_render(marked, fit, model_planes_fit, placement)
             self.assertIsNone(stats["reason"], stats)
             entered += stats["enteredInversion"]
-            protected += stats["inkColouredFringePixelsPreserved"]
             np.testing.assert_array_equal(rendered[~write_mask], marked[~write_mask])
             np.testing.assert_array_equal(rendered[neighbour], marked[neighbour])
             self.assertLess(np.abs(rendered[..., :3][write_mask].astype(float) - truth[write_mask]).mean(), 9.)
@@ -115,7 +113,6 @@ class CohortTest(unittest.TestCase):
             np.testing.assert_array_equal(fixed[neighbour], marked[neighbour])
         self.assertEqual(entered, 2)
         self.assertEqual(photo_fits, 2)
-        self.assertGreater(protected, 0)
 
     def test_refuses_degenerate_fit_and_incorrect_draft(self):
         glyph, colour, opacity, shadow = fixture()
@@ -131,6 +128,25 @@ class CohortTest(unittest.TestCase):
         self.assertIsNone(output)
         self.assertTrue(stats["enteredInversion"])
         self.assertEqual(stats["reason"], "visible-core-ghost")
+
+    def test_preserves_red_print_inside_the_predicted_weak_fringe(self):
+        glyph, colour, opacity, _ = fixture()
+        model = TextModel(glyph, colour, opacity, np.array([0., 0., 1., 0., 1.]), {})
+        y, x = np.where((glyph * opacity > .025) & (glyph * opacity < .065))
+        y, x = y[:8], x[:8]
+        self.assertEqual(len(y), 8)
+        real_glyph = glyph.copy()
+        real_glyph[y, x] = 0
+        clean = np.full((*glyph.shape, 3), [197, 180, 184], dtype=np.uint8)
+        clean[y, x] = colour
+        marked = plant(clean, real_glyph, colour, opacity, np.zeros_like(glyph))
+        prior = prepare_photo_prior(model, model_planes(model))
+        result, _, stats = evaluate_photo(marked, model, prior, Placement(0, 0))
+        self.assertTrue(stats["enteredPhotoFit"])
+        self.assertTrue(stats["enteredInversion"])
+        self.assertIsNotNone(result, stats)
+        self.assertEqual(stats["inkColouredFringePixelsPreserved"], len(y))
+        np.testing.assert_array_equal(result[y, x], marked[y, x])
 
     def test_photo_fit_reads_exact_native_samples_after_small_scale_change(self):
         image = np.random.default_rng(16).integers(0, 256, size=(40, 40, 4), dtype=np.uint8)
