@@ -463,6 +463,42 @@
     "sameFailureOnBase": [
       "layerProgramTypes.test.ts",
       "methodLocalCatalog.test.ts"
-    ]
+    ],
+    "folderTotals": [
+      {
+        "folder": "src/lib/automation/generalImage",
+        "files": 174,
+        "passed": 1601,
+        "failed": 2,
+        "todo": 1
+      },
+      {
+        "folder": "src/automationRuntime/generalImage",
+        "files": 39,
+        "passed": 539,
+        "failed": 0,
+        "todo": 0
+      },
+      {
+        "folder": "scripts/generalImageWorker",
+        "files": 146,
+        "passed": 1864,
+        "failed": 1,
+        "todo": 0
+      }
+    ],
+    "identity": {
+      "base": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+      "candidate": "0c12c8ab630ed27875fae9c692e65660cdd46117",
+      "allowChanged": [],
+      "status": "incomplete",
+      "firstCase": "T3-mailbox-text-02",
+      "candidateSandboxExit": 137,
+      "candidatePipeError": "EPIPE",
+      "baseStopped": true,
+      "alternateImageRetryStoppedWhileQueued": true,
+      "catalogueComparisonStoppedWhileQueued": true
+    },
+    "finalFocusedRerun": "stopped while queued"
   }
 }
