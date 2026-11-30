@@ -3,6 +3,7 @@ import { resolveProductReviewRegion } from '@/lib/automation/generalImage/produc
 import { alphaBoundingBox } from '@/lib/marketplace/layout';
 import { confirmedRecipeGrounding } from './generalImageRememberedProgram';
 import { hasMeasuredReplayExposureHeadroom, passedRoleProgramReplayChecks } from '@/lib/automation/generalImage/roleProgramReplayChecks';
+import { normalizeLayerProgramUpscale } from '@/lib/automation/generalImage/upscale';
 import { layerSourceVerificationMatte } from '@/lib/automation/generalImage/sources/layerSourceComposite';
 import { rankCrops } from '@/lib/automation/generalImage/criticCoverageKernel';
 import { GeneralImageModelTurnError, GeneralImageUnsentModelRequestError } from '@/lib/automation/generalImage/errors';
@@ -1044,6 +1045,11 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   for (;;) {
     const preHalted = checkLive(program);
     if (preHalted) return preHalted;
+    const normalized = normalizeLayerProgramUpscale(program);
+    if (normalized !== program) {
+      program = normalized;
+      onProgram?.(program);
+    }
 
     let execution: LayerProgramExecutionResult | null = null;
     let verdict: Verdict;

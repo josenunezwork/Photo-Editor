@@ -16,6 +16,7 @@ import { admitsSoftWithin, conservativeWritePermission, constrainMatteWrites, ex
 import { isRemovalRequest } from './removalRequest';
 import { hasMeasuredMarkCollar, limitMarkCollar, resolveLayerMatte } from './markCollarRepair';
 import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as COPY } from './layerProgramCopy';
+import { GENERAL_IMAGE_UPSCALE_COPY } from './upscale';
 import type { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { FRAME_EXTENSION_PART, isFrameExtensionMatte } from './layerProgramTypes';
 import type {
@@ -922,6 +923,9 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       ? reframeLayerProgramPermission(sourcePermission, frame, current, true) : sourcePermission;
     for (const layer of layers) {
       if (isStale()) return false;
+      if (layer.kind === 'patch' && 'op' in layer.source && layer.source.op === 'upscale') {
+        throw new SourceUnavailableError('op:upscale', GENERAL_IMAGE_UPSCALE_COPY.scope);
+      }
 
       const generative = isGenerativePatch(layer);
       const extension = Boolean(frame?.nativeExpansion && isFrameExtensionMatte(layer.where));

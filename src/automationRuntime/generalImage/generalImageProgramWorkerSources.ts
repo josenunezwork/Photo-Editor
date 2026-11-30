@@ -7,7 +7,8 @@ import type { GeneralImageWorkerLayerSourceKind } from '@/lib/automation/general
 import { bytesToBase64, decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_REMOVAL_GRID } from '@/lib/automation/generalImage/operationRemoval';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
-import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY } from '@/lib/automation/generalImage/upscale';
+import { GENERAL_IMAGE_UPSCALE_COPY as UPSCALE_COPY, generalImageUpscaleDimensions, generalImageUpscaleParameterRequest,
+  generalImageUpscaleRefusal } from '@/lib/automation/generalImage/upscale';
 import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscaleRaster';
 
 interface ProgramWorkerSources {
@@ -349,15 +350,20 @@ function workerSourcesForStage(
         if (!upscaler) {
           throw new SourceUnavailableError('op:upscale', UPSCALE_COPY.unavailable);
         }
+        const request = generalImageUpscaleParameterRequest(params);
+        if (!request) throw new SourceUnavailableError('op:upscale', UPSCALE_COPY.ratio);
+        const target = generalImageUpscaleDimensions(rgbCrop, request);
+        const refusal = generalImageUpscaleRefusal(rgbCrop, target);
+        if (refusal) throw new SourceUnavailableError('op:upscale', refusal);
         const encodedCrop = encodeGeneralImagePixels(rgbCrop.width, rgbCrop.height, rgbCrop.data);
         if (!encodedCrop) throw new SourceUnavailableError('op:upscale', 'Could not encode upscale source.');
-        const p = params && typeof params === 'object' && !Array.isArray(params) ? params as Readonly<Record<string, unknown>> : {};
-        const width = typeof p.width === 'number' && Number.isSafeInteger(p.width) && p.width > 0 ? p.width : rgbCrop.width;
-        const height = typeof p.height === 'number' && Number.isSafeInteger(p.height) && p.height > 0 ? p.height : rgbCrop.height;
-        const rendered = await upscaler(encodedCrop, { width, height }, signal);
+        const rendered = await upscaler(encodedCrop, target, signal);
+        signal.throwIfAborted();
         const decoded = decodeGeneralImagePixels(rendered);
-        if (!decoded) throw new SourceUnavailableError('op:upscale', UPSCALE_COPY.unavailable);
-        return Object.freeze({ width: rendered.width, height: rendered.height, roi: Object.freeze({ ...rgbCrop.roi }), data: decoded });
+        if (!decoded || rendered.width !== target.width || rendered.height !== target.height) {
+          throw new SourceUnavailableError('op:upscale', UPSCALE_COPY.unavailable);
+        }
+        return Object.freeze({ ...target, roi: Object.freeze({ x: 0, y: 0, ...target }), data: decoded });
       }
     : undefined;
 
