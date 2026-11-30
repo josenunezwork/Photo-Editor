@@ -28,8 +28,11 @@ export async function runCatalogueRemoval(
   const measuredWorker: GeneralImageWorkerPort = {
     ...worker,
     async runLayerSource(request, signal) {
+      signal.throwIfAborted();
       workerCalls.push(request.kind);
-      return worker.runLayerSource!(request, signal);
+      const outcome = await worker.runLayerSource!(request, signal);
+      signal.throwIfAborted();
+      return outcome;
     },
   };
   const atlases = support && removalMaskAtlas(ground.scene.toPartAtlas(), 'planted-mark', native, working,
@@ -64,6 +67,11 @@ export async function runCatalogueRemoval(
         if (previewOutsideWrites || nativeOutsideWrites) throw new Error('Engine candidate wrote outside the supplied mask.');
       }
     },
+  }).catch((error: unknown) => {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      return { routed: { reason: 'The local removal competition exceeded its time limit.' } };
+    }
+    throw error;
   });
   const stats = { wallSeconds: (performance.now() - started) / 1000, substitutions, candidates, workerCalls, hardChecks,
     route, previewAudits, nativeAudits, nativeReplays, previewOutsideWrites, nativeOutsideWrites, refusal: attempts.routed?.reason };

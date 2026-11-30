@@ -90,3 +90,16 @@ There are 10,571,733 known clean-exterior pixels in this comparison. The
 fitted arm's 27 audited candidates had zero writes outside its supplied
 mask. Its draft changes at the 571 independently known clean pixels fail
 exact clean-exterior preservation.
+
+## Per-photo timeout recovery
+
+The original timeout escaped the catalogue loop and ended the run without a
+receipt for the row. A timed-out local competition now declines that arm
+so the batch can continue. The one-second control reproduced the timeout on
+each of the four arms of the same plant. Catching the timeout alone allowed
+3, 5, 5 and 5 worker requests before those arms declined. With deadline
+checks around each worker call, each arm made exactly one request, declined
+without an eligible draft and retained the input raster exactly. The in-flight
+worker call can finish after the deadline. In that case the batch waits for
+its response before declining and starts no further calls for that arm.
+[Control receipt](cohortMaskDeadlineMeasurement.json)
