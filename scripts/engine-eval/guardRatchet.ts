@@ -24,7 +24,7 @@ interface PixelRow {
   readonly id: string;
   readonly grid: string;
   readonly route: string;
-  readonly counts: Record<'protected' | 'excluded' | 'exterior' | 'alpha' | 'edited', number>;
+  readonly counts: Readonly<Record<string, number>>;
   readonly predicates?: Readonly<Record<string, { evaluated: number }>>;
 }
 
@@ -40,12 +40,14 @@ const cell = ({ id, grid }: PixelRow) => JSON.stringify([id, grid]);
 
 function countCells(rows: readonly PixelRow[]) {
   if (!Array.isArray(rows) || rows.some(row => typeof row.id !== 'string' || typeof row.grid !== 'string' || typeof row.route !== 'string'
-    || violationKeys.some(key => !Number.isSafeInteger(row.counts[key]) || row.counts[key] < 0))) {
+    || !row.counts || violationKeys.some(key => !Object.hasOwn(row.counts, key))
+    || Object.values(row.counts).some(value => !Number.isSafeInteger(value) || value < 0))) {
     throw new Error('Invalid pixel guard receipt.');
   }
   return {
     cells: new Set(rows.map(cell)).size,
-    failures: [...new Set(rows.filter(row => violationKeys.some(key => row.counts[key] > 0)).map(cell))].sort(),
+    failures: [...new Set(rows.filter(row => Object.entries(row.counts).some(([key, value]) => key !== 'edited' && value > 0))
+      .map(cell))].sort(),
   };
 }
 

@@ -32,7 +32,9 @@ it('counts failed cells once across multiple observations and separates never fi
   const cell = { id: 'attack', grid: 'preview', counts: { protected: 1, exterior: 1, excluded: 0, alpha: 0, edited: 0 } };
   const observed = guardCounts([
     { ...cell, route: 'initial' }, { ...cell, route: 'terminal' },
-  ], [{ ...cell, route: 'worker' }], {
+  ], [{ ...cell, route: 'worker',
+    counts: { protected: 0, exterior: 0, excluded: 0, alpha: 0, edited: 1, hardwareReconstruction: 81 },
+  }], {
     revision: baseline.revision, cases: [{ bank: 'replay' }], executedCells: {},
     predicates: [{ neverFired: true, unexercised: false }, { neverFired: true, unexercised: true }],
   });
