@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "30f222e031ebd5d7f8a2d6545c998f9298a1b6b6",
-  "editorRevision": "30f222e031ebd5d7f8a2d6545c998f9298a1b6b6",
+  "qualifiedBase": "0429b7bcf68f1c833d4112bf91a4f6c2fb102d48",
+  "editorRevision": "0429b7bcf68f1c833d4112bf91a4f6c2fb102d48",
   "files": [
     {
       "path": "index.html",
@@ -2901,8 +2901,8 @@
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageSpendLedger.ts",
-      "sha256": "157aa6917b3dbc3081330d32acf5abe7f0adb10b62f6eca9e31e14ceb0f6355d",
-      "bytes": 44997
+      "sha256": "fd64597cfa7f997e6794d2e3741bdf0039a4c9789f11b785999acbaaa7dc9f0f",
+      "bytes": 45530
     },
     {
       "path": "src/automationRuntime/generalImage/generalImageTaskAdmission.ts",
@@ -5936,8 +5936,8 @@
     },
     {
       "path": "src/lib/automation/generalImage/paidActionDisclosure.ts",
-      "sha256": "f8ff1cc2707b37774d5d8b46f063df365a3a6efc3e5aa05a576cc2ee09568b1a",
-      "bytes": 5827
+      "sha256": "721027a4908027bb42d9adb9648327eb5674c6c7bb4682519ba02905bc7e0952",
+      "bytes": 6103
     },
     {
       "path": "src/lib/automation/generalImage/partialApplicationDiagnostics.ts",
