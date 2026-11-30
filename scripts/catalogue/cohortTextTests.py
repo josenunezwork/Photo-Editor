@@ -1,0 +1,146 @@
+"""Deterministic cohort fixtures with known substrate and touching product print."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageDraw
+from scipy import ndimage
+
+from cohortText import digest, safe
+from cohortTextModel import (
+    Placement, TextModel, alignment_taps, cast_shadow, evaluate_and_render, fit_model, model_planes,
+    raster_coefficients, register,
+)
+
+
+def fixture():
+    size = (260, 230)
+    matte = Image.new("L", size)
+    draw = ImageDraw.Draw(matte)
+    draw.rounded_rectangle((45, 53, 80, 164), radius=4, fill=255)
+    draw.rectangle((80, 53, 121, 75), fill=255)
+    draw.rectangle((80, 142, 121, 164), fill=255)
+    draw.rounded_rectangle((154, 48, 194, 175), radius=7, fill=255)
+    draw.rectangle((195, 48, 220, 73), fill=255)
+    glyph = ndimage.gaussian_filter(np.asarray(matte, dtype=np.float32) / 255, .8)
+    colour = np.array([207, 66, 47])
+    opacity = .62
+    shadow = np.array([4, -3, 3, .62, .73])
+    return glyph, colour, opacity, shadow
+
+
+def plant(photo, glyph, colour, opacity, cast):
+    ink = (glyph * opacity)[..., None]
+    shadow = (cast * (1 - glyph))[..., None]
+    rgb = np.rint(photo * (1 - shadow) * (1 - ink) + colour * ink).clip(0, 255).astype(np.uint8)
+    return np.dstack((rgb, np.full(glyph.shape, 255, dtype=np.uint8)))
+
+
+class CohortTest(unittest.TestCase):
+    def test_estimates_joint_parameters_and_native_footprint(self):
+        glyph, colour, opacity, shadow = fixture()
+        cast = cast_shadow(glyph, shadow)
+        photos = []
+        for index, tone in enumerate(np.linspace(25, 243, 12)):
+            photo = np.full((*glyph.shape, 3), tone, dtype=np.float32)
+            # Product print touches the top stroke, and its position varies between independent photos.
+            x = 45 + 6 * index
+            photo[27:53, x:x + 4] = colour
+            photos.append(plant(photo, glyph, colour, opacity, cast)[..., :3])
+        fit = fit_model(np.stack(photos))
+        self.assertLess(abs(fit.opacity - opacity), .07)
+        np.testing.assert_allclose(fit.colour, colour, atol=12)
+        np.testing.assert_allclose(fit.shadow[:3], shadow[:3], atol=2.5)
+        np.testing.assert_allclose(fit.shadow[3:], shadow[3:], atol=.20)
+        self.assertGreater(fit.uncertainty["diverseCorePixels"], 50)
+        self.assertEqual(np.count_nonzero(fit.glyph[28:47]), 0)
+
+        entered = 0
+        for scale in (1., 14.):
+            placement = Placement(15.2, 13.7, scale)
+            h, w = (int(n * scale + 40) for n in glyph.shape)
+            truth = np.full((h, w, 3), [125, 116, 124], dtype=np.uint8)
+            true_box, true_ink, true_cover = raster_coefficients((glyph, cast), placement, truth.shape, opacity)
+            model_planes_fit = model_planes(fit)
+            box, fitted_ink, fitted_cover = raster_coefficients(model_planes_fit, placement, truth.shape, fit.opacity)
+            write_mask = np.zeros((h, w), dtype=bool)
+            x0, y0, x1, y1 = box
+            write_mask[y0:y1, x0:x1] = (fitted_ink > 0) | (fitted_cover > 0)
+            edge_x = round(placement.x + 60 * scale)
+            edge_y = np.flatnonzero(write_mask[:, edge_x])[0]
+            truth[edge_y - 4:edge_y, edge_x] = colour
+            neighbour = (slice(edge_y - 4, edge_y), edge_x)
+            marked = np.dstack((truth, np.full((h, w), 255, dtype=np.uint8)))
+            x0, y0, x1, y1 = true_box
+            marked[y0:y1, x0:x1, :3] = np.rint(
+                truth[y0:y1, x0:x1] * ((1 - true_ink) * (1 - true_cover))[..., None]
+                + true_ink[..., None] * colour,
+            ).clip(0, 255).astype(np.uint8)
+
+            initial = Placement(placement.x + 2, placement.y - 1, scale * 1.005)
+            found, score = register(marked, initial, alignment_taps(fit.glyph))
+            self.assertGreater(score, .85)
+            self.assertAlmostEqual(found.scale, scale, delta=.015 * scale)
+            rendered, _, stats = evaluate_and_render(marked, fit, model_planes_fit, placement)
+            self.assertIsNone(stats["reason"], stats)
+            entered += stats["enteredInversion"]
+            np.testing.assert_array_equal(rendered[~write_mask], marked[~write_mask])
+            np.testing.assert_array_equal(rendered[neighbour], marked[neighbour])
+            self.assertLess(np.abs(rendered[..., :3][write_mask].astype(float) - truth[write_mask]).mean(), 9.)
+        self.assertEqual(entered, 2)
+
+    def test_refuses_degenerate_fit_and_incorrect_draft(self):
+        glyph, colour, opacity, shadow = fixture()
+        photo = np.full((*glyph.shape, 3), 218, dtype=np.uint8)
+        marked = plant(photo, glyph, colour, opacity, cast_shadow(glyph, shadow))
+        with self.assertRaisesRegex(ValueError, "insufficient-substrate-variation"):
+            fit_model(np.stack([marked[..., :3]] * 8))
+
+        wrong = marked.copy()
+        wrong[..., :3] = (wrong[..., :3] - (glyph * 15).astype(np.uint8)[..., None])
+        model = TextModel(glyph, colour, opacity, shadow, {})
+        output, _, stats = evaluate_and_render(wrong, model, model_planes(model), Placement(0, 0))
+        self.assertIsNone(output)
+        self.assertTrue(stats["enteredInversion"])
+        self.assertEqual(stats["reason"], "visible-core-ghost")
+
+    def test_raw_and_resolved_reserved_paths_are_rejected(self):
+        with tempfile.TemporaryDirectory(dir=".tmp") as tmp:
+            root = Path(tmp)
+            target = root / "mock-heldout.txt"
+            alias = root / "alias"
+            alias.symlink_to(target.absolute())
+            for path in (target, alias):
+                with self.assertRaisesRegex(ValueError, "refuses reserved"):
+                    safe(path, exists=False)
+
+
+def prepare(path):
+    base = safe(path)
+    source = base / "input"
+    source.mkdir()
+    glyph, colour, opacity, shadow = fixture()
+    cast = cast_shadow(glyph, shadow)
+    rows = []
+    for index, tone in enumerate([44, 74, 111, 146, 180, 240, 197]):
+        photo = np.full((*glyph.shape, 3), tone, dtype=np.uint8)
+        marks = {"example-text": {"box": [37 / 260, 41 / 230, 229 / 260, 184 / 230]}}
+        if index < 6:
+            photo = plant(photo, glyph, colour, opacity, cast)
+        else:
+            marks = {}
+        file = source / f"sample-{index}.png"
+        Image.fromarray(photo).save(file)
+        rows.append({"sourceName": file.name, "sha256": digest(file.read_bytes()), "marks": marks,
+                     "pixelSize": [260, 230], "productHandles": [f"colour-{index}"]})
+    (base / "census.json").write_text(json.dumps(rows))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--prepare":
+        prepare(sys.argv[2])
+    else:
+        unittest.main()

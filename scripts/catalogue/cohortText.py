@@ -75,7 +75,7 @@ def catalog_rows(root, census, artworks, *, allow_missing=False):
     for file in root.iterdir():
         if FORBIDDEN.search(file.name) or file.is_symlink():
             raise ValueError("Text cohort processing refuses reserved paths and input symlinks")
-        if file.is_file() and file.suffix.lower() in (".jpg", ".jpeg", ".png"):
+        if file.is_file() and file.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
             names.add(file.name)
     rows = {}
     for item in data:
@@ -137,11 +137,14 @@ def discover(root, rows, artwork):
             break
         anchor_rows = list(distinct_rows(row for row in remaining if native_box(row, artwork) == anchor))
         if len(anchor_rows) < MIN_SCENES:
+            anchor_rows = list(distinct_rows(remaining))[:MIN_SCENES]
+        if len(anchor_rows) < MIN_SCENES:
             break
-        initial = Placement(x0 - PAD, y0 - PAD)
         try:
-            seed = glyph_seed(np.stack([chroma(project(read_photo(root, row)[1], initial, shape))
-                                        for row in anchor_rows[:16]]).astype(np.int16))
+            seed = glyph_seed(np.stack([
+                chroma(project(read_photo(root, row)[1], nominal_placement(row, artwork, anchor), shape))
+                for row in anchor_rows[:16]
+            ]).astype(np.int16))
         except ValueError:
             remaining = [row for row in remaining if row not in anchor_rows]
             continue
@@ -160,6 +163,13 @@ def discover(root, rows, artwork):
         yield anchor, shape, fits, supported
         matched = {row.path for row, _, _ in fits}
         remaining = [row for row in remaining if row.path not in matched]
+
+
+def estimate_study(root, study, shape):
+    projected = np.empty((len(study), *shape, 3), dtype=np.uint8)
+    for index, (row, placement) in enumerate(study):
+        projected[index] = project(read_photo(root, row)[1][..., :3], placement, shape)
+    return fit_model(projected)
 
 
 def write_json(path, value):
@@ -203,15 +213,11 @@ def run(root, out, census, artwork_names):
         for anchor, shape, fits, supported in discover(root, labelled, artwork):
             study = [(row, placement) for row, placement, _ in fits if row.path in supported]
             try:
-                projected = np.stack([project(read_photo(root, row)[1][..., :3], placement, shape)
-                                      for row, placement in study])
-                model = fit_model(projected)
+                model = estimate_study(root, study, shape)
             except ValueError as error:
                 for row, _, _ in fits:
                     attempted[row.path] = str(error)
                 continue
-            finally:
-                projected = None
             name = f"{artwork}--{len(cohort_records) + 1}"
             planes = model_planes(model)
             cohort_records.append({

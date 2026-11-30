@@ -34,8 +34,13 @@ def chroma(rgb):
 
 def median_edges(chromas):
     # Take the median of signed derivatives so unrelated product edges do not reinforce each other.
-    dx = np.median(np.diff(chromas, axis=2), axis=0)
-    dy = np.median(np.diff(chromas, axis=1), axis=0)
+    height, width = chromas.shape[1:]
+    dx = np.empty((height, width - 1), np.float32)
+    dy = np.empty((height - 1, width), np.float32)
+    for first in range(0, height, 32):
+        end = min(first + 32, height)
+        dx[first:end] = np.median(np.diff(chromas[:, first:end], axis=2), axis=0)
+        dy[first:min(end, height - 1)] = np.median(np.diff(chromas[:, first:end + 1], axis=1), axis=0)
     return dy, dx
 
 
@@ -44,7 +49,9 @@ def glyph_seed(chromas):
     magnet = np.zeros(chromas.shape[1:], np.float32)
     magnet[:-1] = np.maximum(magnet[:-1], np.abs(dy))
     magnet[:, :-1] = np.maximum(magnet[:, :-1], np.abs(dx))
-    median = np.median(chromas, axis=0)
+    median = np.empty(chromas.shape[1:], np.float32)
+    for first in range(0, median.shape[0], 32):
+        median[first:first + 32] = np.median(chromas[:, first:first + 32], axis=0)
     local_floor = ndimage.minimum_filter(median, size=2 * PAD + 1)
     signal = np.maximum(median - np.maximum(local_floor, 0), 0)
     # Solid glyph cores must connect to a repeated chromatic edge.
@@ -113,7 +120,7 @@ def anchors(covered, y, x):
     return np.stack([left, right, top, bottom])
 
 
-def substrate(rgb, y, x, neighbours):
+def substrate(rgb, y, x, neighbours, scale=1.):
     h, w = rgb.shape[:2]
     left, right, top, bottom = neighbours
     a, b, c, d = (rgb[y, left.clip(0, w - 1)].astype(np.float32),
@@ -124,8 +131,8 @@ def substrate(rgb, y, x, neighbours):
     vertical = (y - top) / np.maximum(bottom - top, 1)
     across = (a * (1 - horizontal[:, None]) + b * horizontal[:, None])
     down = (c * (1 - vertical[:, None]) + d * vertical[:, None])
-    hcost = np.abs(a - b).mean(axis=-1) + .12 * (right - left)
-    vcost = np.abs(c - d).mean(axis=-1) + .12 * (bottom - top)
+    hcost = np.abs(a - b).mean(axis=-1) + .12 * (right - left) / scale
+    vcost = np.abs(c - d).mean(axis=-1) + .12 * (bottom - top) / scale
     hcost[(left < 0) | (right >= w)] = np.inf
     vcost[(top < 0) | (bottom >= h)] = np.inf
     return np.where((hcost < vcost)[:, None], across, down), np.minimum(hcost, vcost)
@@ -193,7 +200,9 @@ def fit_model(projected):
     """Fit the shared physical coefficients using a separate observed substrate for each raster."""
     if len(projected) < MIN_SCENES:
         raise ValueError("too-few-distinct-scenes")
-    chromas = np.stack([chroma(photo).astype(np.int16) for photo in projected])
+    chromas = np.empty(projected.shape[:-1], dtype=np.int16)
+    for index, photo in enumerate(projected):
+        chromas[index] = chroma(photo)
     glyph = glyph_seed(chromas)
     del chromas
     ink_distance = ndimage.distance_transform_edt(glyph < .04)
@@ -233,8 +242,7 @@ def fit_model(projected):
     ink_samples = (observed - clean * (1 - tint)[None, :, None]) / np.maximum(tint, .02)[None, :, None]
     initial_colour = np.clip(np.median(ink_samples[valid & diverse[None, :]], axis=0), 0, 255)
 
-    # Collapse each pixel to a robust cross-scene substrate factor and intercept. The joint
-    # chromatic/achromatic residual below still uses the measured RGB pairs from each scene.
+    # Refine the per-pixel regression seed with the coupled RGB forward equation.
     yy, xx = np.where(valid)
     chosen = rng.choice(len(yy), min(len(yy), 24_000), replace=False)
     rows, points = yy[chosen], xx[chosen]
@@ -267,11 +275,25 @@ def fit_model(projected):
     if float(np.dot(colour, CHROMA)) < 12:
         raise ValueError("ink-colour-ambiguous")
     robust = np.median(np.abs(fit.fun))
+    no_shadow = fit.x.copy()
+    no_shadow[7] = 0.
+    exposed = (g < .08) & (shadow_at(fit.x[4:])[points] > .035)
+    shadow_gain = 0.
+    if np.count_nonzero(exposed) >= 100:
+        null_error = np.abs(residual(no_shadow).reshape(-1, 3))[exposed]
+        fitted_error = np.abs(fit.fun.reshape(-1, 3))[exposed]
+        shadow_gain = float(np.median(null_error - fitted_error))
+    # A narrow achromatic fringe can absorb a JPEG edge mismatch without identifying a cast shadow.
+    shadow_supported = bool(sigma > 1.25 and strength > .035 and shadow_gain > .8)
+    if not shadow_supported:
+        dy, dx, sigma, strength, exponent = 0., 0., 1., 0., 1.
     uncertainties = {
         "diverseCorePixels": int(diverse.sum()),
         "coreOpacityIqr": list(map(float, np.percentile(1 - slope[diverse], [25, 75]))),
         "weightedResidualMedian": float(robust),
         "fitEvaluations": fit.nfev,
+        "shadowSupported": shadow_supported,
+        "exposedShadowResidualGain": shadow_gain,
         "scenes": len(projected),
     }
     return TextModel(glyph, np.array(colour), float(opacity),
@@ -291,23 +313,25 @@ def evaluate_and_render(image, model, planes, placement, *, apply_shadow=True, c
 
     y, x = sample_indices(core, 1600, np.random.default_rng(42))
     points = anchors(footprint, y, x)
-    reference, bracket_cost = substrate(patch, y, x, points)
+    reference, bracket_cost = substrate(patch[..., :3], y, x, points, placement.scale)
     if np.count_nonzero(bracket_cost < 30) < 50:
         return None, None, {**stats, "reason": "no-stable-photo-background"}
     stable = bracket_cost < 30
-    observed = chroma(patch[y, x])
+    core_rgb = patch[y, x, :3]
+    observed = chroma(core_rgb)
     baseline = chroma(reference)
-    leverage = float(np.dot(model.colour, CHROMA)) - baseline
+    shadowed_baseline = baseline * (1 - cover[y, x])
+    leverage = float(np.dot(model.colour, CHROMA)) - shadowed_baseline
     usable = stable & (np.abs(leverage) > 22)
     if np.count_nonzero(usable) < 50:
         return None, None, {**stats, "reason": "no-photo-ink-contrast"}
-    measured = (observed[usable] - baseline[usable] * (1 - cover[y, x][usable])) / leverage[usable]
+    measured = (observed[usable] - shadowed_baseline[usable]) / leverage[usable]
     relative = measured / tint[y, x][usable]
     raw_correction = float(np.median(relative))
     stats.update(opacityCorrection=raw_correction, opacitySamples=int(usable.sum()))
     if not .74 <= raw_correction <= 1.26:
         return None, None, {**stats, "reason": "opacity-inconsistent"}
-    factor = float(np.clip(raw_correction, .90, 1.10)) if correct_opacity else 1.
+    factor = float(np.clip(raw_correction, .86, 1.14)) if correct_opacity else 1.
     tint *= factor
     keep = (1 - tint) * (1 - cover)
     if keep[footprint].min(initial=1) < .10:
@@ -326,6 +350,15 @@ def evaluate_and_render(image, model, planes, placement, *, apply_shadow=True, c
     stats.update(beforeChroma=before, afterChroma=after)
     if clip_fraction > .12 or after >= .55 * before:
         return None, None, {**stats, "reason": "high-removal-residual"}
+    flat = usable & (bracket_cost < 12)
+    if np.count_nonzero(flat) < 50:
+        return None, None, {**stats, "reason": "no-verified-flat-core"}
+    core_result = (core_rgb[flat] - tint[y, x][flat, None] * model.colour) / keep[y, x][flat, None]
+    luma_error = np.abs(np.mean(core_result - reference[flat], axis=-1))
+    luma_median, luma_p75 = map(float, np.percentile(luma_error, [50, 75]))
+    stats.update(flatCoreLumaMedian=luma_median, flatCoreLumaP75=luma_p75)
+    if luma_median > 8 or luma_p75 > 18:
+        return None, None, {**stats, "reason": "visible-core-ghost"}
 
     result = image.copy()
     result[y0:y1, x0:x1, :3][footprint] = np.rint(restored).clip(0, 255).astype(np.uint8)
