@@ -8,7 +8,7 @@ import { hash } from './identity';
 import { example } from './sharedOverlayTestFixture';
 
 const execute = promisify(execFile);
-const names = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png'];
+const names = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png', 'g.png', 'h.png'];
 const cli = resolve('scripts/catalogue/consistencyCli.ts');
 const viteNode = resolve('node_modules/vite-node/vite-node.mjs');
 
@@ -81,11 +81,12 @@ it('resumes the overlay CLI after three SIGKILL points around atomic publish and
     const input = join(root, 'input'), clean = join(root, 'clean');
     await mkdir(input);
     for (const [index, name] of names.entries()) {
-      const photo = example(index, 135 + index * 20, index === 1 ? 1 : index === 2 ? -2 : 0, index === 1 ? .62 : .60);
+      const fault = index === 6 ? 'touch' : index === 7 ? 'covered' : undefined;
+      const photo = example(index, 135 + (index % 6) * 20, index === 1 ? 1 : index === 2 ? -2 : 0, index === 1 ? .62 : .60, fault);
       await writeFile(join(input, name), photo.png);
     }
     await execute(process.execPath, [viteNode, cli, '--input', input, '--out', clean, '--remove-shared-overlay']);
-    for (const name of names) {
+    for (const name of names.slice(0, 6)) {
       expect(hash(await readFile(join(clean, 'images', name)))).not.toBe(hash(await readFile(join(input, name))));
     }
     for (const point of ['before-rename', 'after-rename', 'after-sync']) await interruptedRun(root, input, clean, point);

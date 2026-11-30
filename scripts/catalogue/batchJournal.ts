@@ -196,8 +196,7 @@ export async function withBatchJournal<T, R>(
   await mkdir(dirname(root), { recursive: true });
   try { await mkdir(root); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    if (!resume) throw new Error('Output already exists. Use --resume or a fresh directory.');
+    if (!resume || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
   }
   const release = await batchLock(root);
   try {
