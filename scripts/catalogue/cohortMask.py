@@ -99,7 +99,10 @@ def accept_raster(source, output, prior, placement):
     evidence = paired_evidence(before, prior, local)
     if evidence is None:
         return False, {"reason": "insufficient-validation-evidence"}
-    render = measured_render(after, prior, local, evidence, include_bands=False)
+    points, kind, reference, observed, weight, validate, blocks = evidence
+    reserved = (points[:, validate], kind[validate], reference[validate], observed[validate],
+                weight[validate], validate[validate], blocks[:, validate])
+    render = measured_render(after, prior, local, reserved, include_bands=False)
     profile = render["edgeProfile"]
     if profile["luma"] > 3.5 or max(profile["redChroma"], profile["blueChroma"]) > 4.5:
         return False, {**render, "reason": "visible-double-rim"}
