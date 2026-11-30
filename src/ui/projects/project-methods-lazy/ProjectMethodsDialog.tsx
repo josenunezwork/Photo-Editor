@@ -1577,7 +1577,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     <div className="focus-ring grid max-h-[calc(100vh-160px)] gap-3 overflow-y-auto py-3" ref={stepContent} tabIndex={-1}>
       {roleReturnView ? <button className={`${BUTTON} w-fit`} type="button" onClick={() => setView(roleReturnView)}>{COPY.back}</button> : null}
       <ProjectRoleMethods key={`${project.id}:${project.createdAt}:${repeatGoal ?? ''}`} project={project}
-        selectedIds={selectedIds} repeatGoal={repeatGoal} readSource={readSource} />
+        selectedIds={repeatGoal ? [] : selectedIds} repeatGoal={repeatGoal} readSource={readSource} onOpenInAsk={onOpenInAsk} />
     </div>
   </Dialog>;
 

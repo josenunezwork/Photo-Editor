@@ -13,6 +13,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectMethodSourceReader } from './projectMethodFlow';
 import { rgbaPreviewDataUrl } from './projectMethodPreviewThumb';
 import { PROJECT_ROLE_METHOD_COPY as COPY } from './projectRoleMethodCopy';
+import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
 import { BUTTON, PRIMARY } from './projectMethodsStyles';
 
 interface Sample {
@@ -25,11 +26,12 @@ const thumb = (raster: Raster | null) => raster && rgbaPreviewDataUrl({ ...raste
 const normalized = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 const filename = (title: string) => title.replace(/\.[a-z0-9]+$/i, '').replace(/[^\p{L}\p{N}_.-]+/gu, '-').slice(0, 80) || 'Photo';
 
-export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSource }: {
+export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSource, onOpenInAsk }: {
   readonly project: LibraryProject;
   readonly selectedIds: readonly string[];
   readonly repeatGoal?: string;
   readonly readSource: ProjectMethodSourceReader;
+  readonly onOpenInAsk?: (photoId: string) => void;
 }) {
   const [stored, setStored] = useState<Awaited<ReturnType<typeof listProjectRoleMethods>>>(null);
   const [method, setMethod] = useState<ProjectRoleMethod | null>(null);
@@ -206,6 +208,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
         <button className={BUTTON} type="button" disabled={busy} onClick={() => chooseProgram(method.program, method)}>{COPY.replace}</button>
         <button className={BUTTON} type="button" disabled={busy} onClick={() => saveTextFile(`${filename(method.program.name)}.role-method.json`, JSON.stringify(method))}>{COPY.exportMethod}</button>
       </div>
+      {targets.length > MAX_ROLE_METHOD_PHOTOS ? <p className="text-xs text-secondary">{COPY.chooseFewer}</p> : null}
       {rows.length ? <p className="text-xs font-medium">{COPY.summary(ready.length, held.length)}</p> : null}
       {ready.length ? <details className="text-xs">
         <summary className="focus-ring cursor-pointer">{COPY.ready} ({ready.length})</summary>
@@ -253,6 +256,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, readSourc
         <h4 className="text-xs font-medium">{COPY.held}</h4>
         <ul className="grid max-h-48 gap-1 overflow-y-auto text-xs">{held.map(row => <li key={row.photoId}>
           <strong>{title(row.photoId)}</strong> · {COPY.confidence(row.confidence.score)} · {row.confidence.reasons.map(COPY.reason).join(' ')}
+          {onOpenInAsk ? <button className={`${BUTTON} ml-2`} type="button" disabled={busy} title={PROJECT_METHODS_COPY.openInAskHelp}
+            onClick={() => onOpenInAsk(row.photoId)}>{PROJECT_METHODS_COPY.openInAsk}</button> : null}
         </li>)}</ul>
         <button className={BUTTON} type="button" disabled={busy || !stored} onClick={() => void perform(async signal => {
           const next = projectRoleReviewQueue(method.contentDigest, held);

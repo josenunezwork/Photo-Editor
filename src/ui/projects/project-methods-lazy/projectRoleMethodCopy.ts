@@ -31,6 +31,7 @@ export const PROJECT_ROLE_METHOD_COPY = {
   save: 'Save Method',
   replace: 'Approve New Samples',
   run: 'Check Other Photos',
+  chooseFewer: 'Select up to 300 photos in the project to check a batch.',
   checking: (done: number, total: number) => `Checking photo ${done} of ${total}…`,
   summary: (ready: number, held: number) => `${ready} ready · ${held} held for review`,
   batchScope: (count: number) => `${count} photos selected for this check`,
