@@ -73,9 +73,9 @@ export function parseAbOptions(args: readonly string[]) {
   const budget = Number(values['budget-micros'] ?? 0);
   const samArgs = [values['sam-python'], values['sam-checkpoint'], values['sam-code-root']];
   if (values.live) {
-    if (saved.size || values['verify-workers'] || !values.only || images.size !== names.length || samArgs.some(value => !value)
+    if (saved.size || values['verify-workers'] || (!values.only && !values['census-dev']) || images.size !== names.length || samArgs.some(value => !value)
       || !Number.isSafeInteger(budget) || (values['budget-micros'] !== undefined && budget < AB_IMAGE_HOLD)) {
-      throw new Error('Live requires DEV --only, an image per arm, all three SAM paths, and either no image spending or an explicit cap of at least 500000 micros.');
+      throw new Error('Live requires DEV --only or --census-dev, an image per arm, all three SAM paths, and either no image spending or an explicit cap of at least 500000 micros.');
     }
   } else if (saved.size !== schedule.length || values['budget-micros'] !== undefined || samArgs.some(Boolean)
     || (images.size && (!values['verify-workers'] || images.size !== names.length || [...images.values()].includes('build')))) {
@@ -287,7 +287,8 @@ export async function runInterleavedAb(args: readonly string[], signal: AbortSig
       if (live && [...trial.values()].some(receipt => receipt.archiveRevision !== revisions[step.arm])) {
         throw new Error(`Trial ${step.id} did not checkpoint its pinned engine revision.`);
       }
-      const expected = values.only ? new Map(selected.flatMap(task => task.photoPaths.map((_path, index) => [`${task.id}#${index + 1}`, true]))) : null;
+      const expected = (values.only || values['census-dev'])
+        ? new Map(selected.flatMap(task => task.photoPaths.map((_path, index) => [`${task.id}#${index + 1}`, true]))) : null;
       assertMatchingTrials(expected ?? passRuns.values().next().value ?? trial, trial, step.id);
       passRuns.set(step.id, trial);
       order.push(step.id);

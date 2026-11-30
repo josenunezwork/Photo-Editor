@@ -11,6 +11,10 @@ it('registers the census draw separately from the original development manifest'
   expect(parseAbOptions(options).values.tasks).toBeUndefined();
   expect(parseAbOptions([...options, '--census-dev']).values.tasks).toBe(CENSUS_DEV_TASK_FILE);
   expect(() => parseAbOptions([...options, '--census-dev', '--removal-dev', '/a'])).toThrow();
+  const liveOptions = [...options.slice(0, 8), '--live', '--image', 'A=local-a', '--image', 'B=local-b',
+    '--sam-python', '/python', '--sam-code-root', '/code', '--sam-checkpoint', '/checkpoint'];
+  expect(() => parseAbOptions(liveOptions)).toThrow('Live requires DEV');
+  expect(parseAbOptions([...liveOptions, '--census-dev']).budget).toBe(0);
 
   const { tasks } = await loadEvalTaskSelection(CENSUS_DEV_TASK_FILE, ['hard']);
   expect(tasks).toHaveLength(24);
