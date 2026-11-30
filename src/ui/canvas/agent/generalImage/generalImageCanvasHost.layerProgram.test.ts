@@ -245,11 +245,15 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     })!;
     const interior = issued.operationRaster.productInterior!;
     bindCompositeProductPreview(issued.pixels, interior);
-    const originalCrop = new Uint8Array(crop.width * crop.height * 4);
-    for (let y = 0; y < crop.height; y++) {
-      const offset = ((crop.y + y) * width + crop.x) * 4;
-      originalCrop.set(native.subarray(offset, offset + crop.width * 4), y * crop.width * 4);
-    }
+    const cropOf = (data: Uint8Array) => {
+      const result = new Uint8Array(crop.width * crop.height * 4);
+      for (let y = 0; y < crop.height; y++) {
+        const offset = ((crop.y + y) * width + crop.x) * 4;
+        result.set(data.subarray(offset, offset + crop.width * 4), y * crop.width * 4);
+      }
+      return result;
+    };
+    const originalCrop = cropOf(native);
 
     const preview = renderGeneralImageAreaPreviewPatch(capture.binding, issued.pixels)!;
     assertCompositeProductBytes(originalCrop, preview.compositedCropRgba, interior.alpha);
@@ -262,10 +266,11 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     expect(kept.status).toBe('published');
     if (kept.status !== 'published') throw new Error('Expected the crop to publish');
     const raster = installedRasters.get(kept.layerId)!;
-    expect({ width: raster.width, height: raster.height }).toEqual({ width: crop.width, height: crop.height });
+    expect({ width: raster.width, height: raster.height }).toEqual({ width, height });
+    const publishedCrop = cropOf(raster.data);
     const independentlyProtected = projectWriteScope(product, working, crop, { x: 0, y: 0, width: crop.width, height: crop.height });
-    assertCompositeProductBytes(originalCrop, raster.data, independentlyProtected);
-    expect(raster.data.some((byte, i) => byte !== originalCrop[i])).toBe(true);
+    assertCompositeProductBytes(originalCrop, publishedCrop, independentlyProtected);
+    expect(publishedCrop.some((byte, i) => byte !== originalCrop[i])).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document?.layers).toEqual(originalDoc.layers);
