@@ -178,7 +178,9 @@ export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
     const p = i * 4;
     return Number(coverage && Math.min(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!) < 250);
   }) : subject;
-  const interior = erode(opaqueInterior, width, height, deepRadius);
+  // The contrast window must stay in the inset too. Otherwise a bevel can qualify as a
+  // metallic patch solely because its high-contrast neighbourhood sees the silhouette.
+  const interior = erode(opaqueInterior, width, height, deepRadius + 7);
   const localMin = localExtrema(luma8, width, height, 5, false);
   const localMax = localExtrema(luma8, width, height, 5, true);
   const glintMin = localExtrema(luma8, width, height, 7, false);

@@ -65,6 +65,7 @@ describe('hardware tone', () => {
   it('rejects the clipped exterior, a bright silhouette fringe, and a detached, hardware-like corner badge', () => {
     const image = photo([28, 29, 30]);
     image.box(60, 60, 5, 180, [230, 230, 230]);
+    image.box(69, 65, 4, 170, [185, 185, 185]);
     image.box(211, 248, 65, 39, [25, 25, 25]);
     image.box(228, 255, 29, 25, [232, 232, 232]);
     const evidence = sample('unanchored', image);
@@ -87,11 +88,11 @@ describe('hardware tone', () => {
     for (let y = 78; y < 225; y += 8) louver.box(74, y, 151, 2, [59, 59, 59]);
     const matte = photo([162, 103, 59]);
     hardware(matte, 124, 35);
-    const glint = photo([50, 65, 88]);
-    glint.box(110, 113, 31, 5, [163, 160, 162]);
+    const glint = photo([89, 94, 115]);
+    glint.box(110, 113, 63, 5, [132, 132, 132]);
     expect(sample('panel', louver).anchors.every(a => !a.canExp)).toBe(true);
     expect(sample('latch', matte).anchors).toEqual([expect.objectContaining({ kind: 'hardware', canExp: false })]);
-    expect(sample('glint', glint).anchors.every(a => !a.canExp || a.kind === 'hardware')).toBe(true);
+    expect(sample('glint', glint).anchors).toEqual([expect.objectContaining({ kind: 'glint', canExp: false })]);
   });
 
   it('pairs admitted unclipped sweeps and refuses mismatched paint even inside an existing group', () => {

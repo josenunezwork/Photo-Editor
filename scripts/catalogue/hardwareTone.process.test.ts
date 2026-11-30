@@ -86,6 +86,11 @@ it('applies native anchor adjustments through marketplace-cpu and editor prepare
       const manifest = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8'));
       const blue = manifest.rows.find((row: { sourceImage: string }) => row.sourceImage === 'blue.png');
       expect(blue.outputs.length).toBeGreaterThan(0);
+      const candidate = decodeSource(await readFile(join(out, blue.outputs[0].path)));
+      expect(candidate.ok).toBe(true);
+      if (!candidate.ok) throw new Error(candidate.reason);
+      const { width, height, rgba } = candidate.source;
+      expect(rgba[(Math.floor(height / 2) * width + Math.floor(width / 2)) * 4]).toBeGreaterThan(51);
       expect(plan.adjustments[blue.imageId]).toMatchObject({ hardwareAnchors: true, identity: false, expSources: ['backdrop'] });
       expect(manifest).toMatchObject({ providerRequests: 0, providerSpend: 0 });
       const blank = manifest.rows.find((row: { sourceImage: string }) => row.sourceImage === 'blank.png');
