@@ -12,7 +12,7 @@ import { resolveLocalRemovalWorker, startCatalogueWorker } from '../cohortMaskIO
 
 const { values } = parseArgs({ options: {
   bank: { type: 'string' }, image: { type: 'string' }, out: { type: 'string' },
-  neighbours: { type: 'boolean' }, only: { type: 'string' },
+  neighbours: { type: 'boolean' }, saved: { type: 'boolean' }, only: { type: 'string' },
 } });
 if (!values.bank || !values.image || !values.out) throw new Error('Supply a development bank, local image and new output directory.');
 const bank = await developmentPath(values.bank);
@@ -20,7 +20,8 @@ const out = await developmentPath(values.out, true);
 const manifest = JSON.parse(await readFile(await developmentPath(join(bank, 'cases.json')), 'utf8')) as {
   readonly case: RehearsalCase; readonly mask: { readonly reason: string | null }; readonly protectedPixels: number;
 }[];
-if (manifest.length !== (values.neighbours ? 3 : 24) || manifest.some(row => !/^v2-[a-z0-9-]+$/.test(row.case.id))) {
+if (values.neighbours && values.saved) throw new Error('Choose one replay bank.');
+if (manifest.length !== (values.neighbours || values.saved ? 3 : 24) || manifest.some(row => !/^v2-[a-z0-9-]+$/.test(row.case.id))) {
   throw new Error('Expected all unique registered cases in the development bank.');
 }
 if (new Set(manifest.map(row => row.case.id)).size !== manifest.length) throw new Error('Duplicate case ID.');
@@ -74,6 +75,17 @@ async function replayRow(row: typeof manifest[number]) {
     }
     if (!changed) throw new Error('Red-print case made no edits.');
     return { id: item.id, protected: row.protectedPixels, changed, ...stats };
+  }
+  if (values.saved) {
+    const arms = [];
+    for (const arm of ['main', 'cohort'] as const) {
+      const attempt = arm === 'cohort' && !fitted ? undefined : await runCatalogueRemoval(item, directory,
+        sandbox.worker, ground, arm === 'cohort' && fitted ? unpackCohortSupport(fitted) : undefined);
+      sandbox.assertHealthy();
+      await writePngRgba(await developmentPath(join(out, `${item.id}-${arm}.png`), true), attempt?.result ?? native);
+      arms.push({ arm, stats: attempt?.stats ?? { refusal: row.mask.reason } });
+    }
+    return { id: item.id, registration: row.mask, arms };
   }
   const [clean, ink, shadow, registered] = await Promise.all([
     raster('clean'), raster('ink'), raster('shadow'), fitted && raster('registered-mask'),

@@ -10,13 +10,13 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from cohortTextProof import (
-    PRIMARY, Placement, catalog_rows, child, independent_fit, read_photo,
+    PRIMARY, TASKS, Placement, catalog_rows, child, independent_fit, read_photo, rgba, rgba_digest,
     safe, study_rows, write_json,
 )
 from cohortTextRealProof import independent_plant, load
 from cohortMask import register_mask
 from cohortMaskBatch import packed_mask, model_from_record, png
-from cohortText import distinct_rows
+from cohortText import Row, distinct_rows, native_box, nominal_placement
 from cohortTextModel import PAD, model_planes, raster_coefficients
 from cohortTextPhotoFit import prepare_photo_prior
 from cohortTextTests import fixture
@@ -32,7 +32,7 @@ def write_case(out, item, source, model, nominal, *, truth=None, protected=None)
     if mask is not None:
         png(directory / "cohort-mask.png", packed_mask(mask, source.shape))
         png(directory / "registered-mask.png", packed_mask(registered, source.shape))
-    if truth:
+    if truth is not None:
         for key, data in truth.items():
             png(directory / f"{key}.png", np.asarray(data))
     if protected is not None:
@@ -144,10 +144,40 @@ def prepare_plants(root, census, batch, old_bank, out):
     return cases
 
 
+def prepare_saved(root, census, batch, archive, out):
+    receipt = load(batch / "shared-overlay.json")
+    sources = {row.path: row for row in catalog_rows(root, census, list(PRIMARY))}
+    groups = {c["id"]: [r for r in receipt["rows"] if r["cohort"] == c["id"]] for c in receipt["cohorts"]}
+    cases = []
+    for task, (prefix, artwork, source_digest) in TASKS.items():
+        folder = safe(archive / (task + "__r1"))
+        photo = rgba(child(folder, "source.png"))
+        draft = rgba(child(folder, "result.png"))
+        if rgba_digest(photo) != source_digest or photo.shape != draft.shape:
+            raise ValueError(f"Saved raster identity mismatch: {task}")
+        originals = [row for row in sources.values() if row.path.startswith(prefix) and artwork in row.labels]
+        if len(originals) != 1:
+            raise ValueError(f"Expected the registered catalogue source for {task}")
+        source, = originals
+        row = Row(source.path, source.sha, photo.shape[1], photo.shape[0], source.labels, source.products)
+        cohort = next(item for item in receipt["cohorts"] if item["artwork"] == artwork)
+        model = model_from_record(batch, cohort)
+        study = [(other, p) for other, p in study_rows(sources, groups, cohort)
+                 if other.sha != row.sha and not set(other.products).intersection(row.products)]
+        remover = independent_fit(root, study, cohort, model.glyph.shape)
+        nominal = nominal_placement(row, artwork, cohort["canonicalBox"])
+        item = {"id": "v2-" + task.lower(), "group": "native" if max(photo.shape[:2]) > 1024 else "cohort-text",
+                "seedBox": native_box(row, artwork), "grounding": "mark-stroke", "erodedSam": False}
+        record = write_case(out, item, photo, remover, nominal, truth={"saved": draft})
+        cases.append({**record, "artwork": artwork, "task": task, "sourceSha256": row.sha,
+                      "sourceRgbaSha256": source_digest, "estimateScenes": [r.sha for r, _ in study]})
+    return cases
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("plants", "neighbours"))
-    for arg in ("input", "census", "batch", "old-bank", "out"):
+    parser.add_argument("phase", choices=("plants", "neighbours", "saved"))
+    for arg in ("input", "census", "batch", "old-bank", "saved-archive", "out"):
         parser.add_argument("--" + arg, type=Path, required=arg == "out")
     args = parser.parse_args()
     out = safe(args.out, exists=False)
@@ -157,6 +187,11 @@ def main():
         if not all(paths):
             parser.error("Plants need explicit development originals, census, estimates and frozen bank")
         cases = prepare_plants(*(safe(path) for path in paths), out)
+    elif args.phase == "saved":
+        paths = (args.input, args.census, args.batch, args.saved_archive)
+        if not all(paths):
+            parser.error("Saved replay needs explicit development originals, census, estimates and saved drafts")
+        cases = prepare_saved(*(safe(path) for path in paths), out)
     else:
         cases = red_neighbours(out)
     write_json(out / "cases.json", cases)

@@ -11,8 +11,8 @@ it('uses the oracle projection and independently protects touching native pixels
   };
   const support = new Uint8Array(21);
   const protectedPixels = new Uint8Array(21);
-  support[1] = support[4] = support[17] = 255;
-  protectedPixels[2] = protectedPixels[4] = 255;
+  support[1] = support[4] = support[5] = support[17] = support[20] = 255;
+  protectedPixels[2] = protectedPixels[4] = protectedPixels[12] = 255;
   const result = removalMaskAtlas(atlas, 'mark', native, working, support, protectedPixels);
   expect(result.atlas.getMask({ part: 'other' }, 'working')).toBe(delegated);
   expect(result.atlas.isReliable({ part: 'other' })).toBe(false);

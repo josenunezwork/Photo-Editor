@@ -28,7 +28,15 @@ export function removalMaskAtlas(
         const i = y * native.width + x;
         const j = workY * working.width + Math.floor(x * working.width / native.width);
         if (limit[i]) work[j] = 255;
-        if (blocked && protectedPixels![i]) blocked[j] = 1;
+        if (blocked && protectedPixels![i]) {
+          // Area downsampling mixes a native edge pixel into both neighbouring working cells.
+          const right = Math.ceil((x + 1) * working.width / native.width);
+          const bottom = Math.ceil((y + 1) * working.height / native.height);
+          for (let row = workY; row < bottom; row++) {
+            const left = Math.floor(x * working.width / native.width);
+            blocked.fill(1, row * working.width + left, row * working.width + right);
+          }
+        }
       }
     }
     if (blocked) {
