@@ -1,3 +1,5 @@
+import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
+import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
@@ -92,6 +94,21 @@ function cropPersonMasksForWindow(people: readonly Uint8Array[], sourceWidth: nu
     return cropped;
   });
 }
+function exteriorResidual(reference: Uint8Array, candidate: Uint8Array, mask: Uint8Array, width: number, height: number): number {
+  const rgbaMask = mask.length === width * height * 4;
+  const band = dilateSquare(rgbaMask ? Uint8Array.from({ length: width * height }, (_, i) => mask[i * 4 + 3]!) : mask, width, height, 4);
+  const zones = Array.from({ length: 4 }, () => ({ pixels: 0, error: 0 }));
+  const step = Math.max(1, Math.floor(Math.sqrt(width * height / 16_384)));
+  for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) {
+    const i = y * width + x, at = i * 4;
+    if (band[i] || reference[at + 3] === 0) continue;
+    const zone = zones[Number(x * 2 >= width) + 2 * Number(y * 2 >= height)]!;
+    zone.pixels++;
+    for (let c = 0; c < 3; c++) zone.error += Math.abs(reference[at + c]! - candidate[at + c]!) / 3;
+  }
+  return Math.max(...zones.map(zone => zone.pixels >= 32 ? zone.error / zone.pixels : 0));
+}
+
 /**
  * The post-decode pipeline: drift measurement, the mask paste-back, detail restoration, the detail guard, the focus-window
  * paste and the optional gate.
@@ -118,6 +135,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     // Register pure global translation/scale before drift calibration and the strict alignment check (ADR 0163: never warps).
     let appliedGlobal = input.carrierRegistration ?? null;
     let candidateForDrift = frame;
+    if (input.regionalPatch && !appliedGlobal) assertSourceFrame(frame, registrationRef, target.width, target.height, { width: target.width, x: 0, y: 0 });
     if (target.mask !== null) lockMeasurements.carrierRegistrationChecked = 1;
     if (target.mask !== null && !appliedGlobal) {
       const preReg = registerGeminiCarrierFrame({
@@ -129,6 +147,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
         targetWidth: target.width,
         targetHeight: target.height,
         mapping: null,
+        requireFarAgreement: input.regionalPatch,
       });
       appliedGlobal = preReg;
       if (preReg.reRegistered) {
@@ -148,7 +167,8 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
       ...(personMasks ? { personMasks } : {}),
     });
-    if (input.regionalPatch && drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused) {
+    if (input.regionalPatch && (drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused
+      || drift.measurements.driftDeltaEOutsideAfter > 6)) {
       throw new ImageServiceFailure('invalid', 'sent', 'The result could not match the surrounding tone.', undefined, 'misaligned-candidate');
     }
     const registration = target.mask !== null
@@ -170,6 +190,12 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       throw new ImageServiceFailure('invalid', 'sent', PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
     }
     alignedPixels = registration.reRegistered ? registration.pixels : null;
+    if (input.regionalPatch && target.mask !== null) {
+      const residual = exteriorResidual(registrationRef, registration.pixels, target.mask, target.width, target.height);
+      lockMeasurements.registrationExteriorResidual = residual;
+      if (residual > 10) throw new ImageServiceFailure('invalid', 'sent', PIXEL_LOCK_COPY.misalignedCandidate, undefined, 'misaligned-candidate');
+    }
+
     if (appliedGlobal?.reRegistered || registration.reRegistered) {
       lockMeasurements.registrationShiftX = Math.round(((appliedGlobal?.shiftX ?? 0) + registration.shiftX) * 100) / 100;
       lockMeasurements.registrationShiftY = Math.round(((appliedGlobal?.shiftY ?? 0) + registration.shiftY) * 100) / 100;
@@ -184,7 +210,7 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
     output = guarded.pixels;
     if (target.mask !== null) {
       const locked = compositeWithInwardMaskLock(target.source, guarded.pixels, target.mask, target.width, target.height, GEMINI_PASTE_FEATHER_PIXELS);
-      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, locked.pixels);
+      const spill = detectBoundarySpillDiscontinuity(target.source, registration.pixels, target.mask, target.width, target.height, locked.pixels, input.regionalPatch ? GEMINI_PASTE_FEATHER_PIXELS : 0);
       lockMeasurements.boundarySpillChecked = 1;
       if (spill.rejected) {
         throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');

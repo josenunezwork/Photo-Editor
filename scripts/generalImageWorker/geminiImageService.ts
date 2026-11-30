@@ -1,3 +1,4 @@
+import { assertSourceFrame } from './paidCarrierFrameCheck';
 import { runWorkerRaster } from './computePool';
 import { GEMINI_IMAGE_MAX_OUTPUT_TOKENS, geminiImageActualCost, geminiImageCostBound, geminiImagePublishedPrice } from './imagePrices';
 import { createHash, randomBytes } from 'node:crypto';
@@ -972,6 +973,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
           let registrationReference: Uint8Array | null = null;
           try {
             if (signal.aborted) throw stoppedFailure();
+            if (request.cropOnly) assertSourceFrame(decoded, preparedSource, canvas.width, canvas.height, { width: canvas.width, x: 0, y: 0 });
             // Every carrier re-renders through the model and JPEG: global translation/scale registration aligns the carrier
             // in one resampling pass against the identically transported source before drift calibration and detail recovery.
             const transportResampled = mapping !== null && (mapping.sourceWidth !== mapping.carrierWidth || mapping.sourceHeight !== mapping.carrierHeight);
@@ -990,6 +992,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
                   mapping,
                   padX: x,
                   padY: y,
+                  requireFarAgreement: request.cropOnly,
                 })
               : null;
             const frame = carrierRegistration

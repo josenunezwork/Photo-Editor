@@ -320,6 +320,7 @@ export interface GeminiCarrierRegistrationInput {
   readonly mapping: GeminiFrameMapping | null;
   readonly padX?: number;
   readonly padY?: number;
+  readonly requireFarAgreement?: boolean;
 }
 
 export interface GeminiCarrierRegistrationResult {
@@ -683,6 +684,20 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
 
   if (!nonIdentity || !meaningfulGain) {
     return identityResult(identityLoss, rawAnchors.length);
+  }
+
+  if (input.requireFarAgreement) {
+    // A moving mask-edge shadow can favour a neighbouring repeat. Distant texture must independently support the transform.
+    const far = rawAnchors.filter(index => dist[index]! >= minDist + maxShift + 4);
+    if (far.length >= GEMINI_REGISTRATION_LIMITS.minAnchors) {
+      const anchors = buildTable(far, GEMINI_REGISTRATION_LIMITS.maxFineAnchors);
+      const before = evalLoss(0, 0, 1, anchors);
+      const after = evalLoss(bestDx, bestDy, bestScale, anchors);
+      if (before - after < GEMINI_REGISTRATION_LIMITS.minAbsoluteImprovement
+        || after >= GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss) return identityResult(identityLoss, rawAnchors.length);
+    } else if (Math.hypot(bestDx, bestDy) > 2 || Math.abs(bestScale - 1) > 0.005) {
+      return identityResult(identityLoss, rawAnchors.length);
+    }
   }
 
   const registered = resampleCarrierSimilarity(candidate, candidateWidth, candidateHeight, targetWidth, targetHeight, mapping, padX, padY, bestDx, bestDy, bestScale);
