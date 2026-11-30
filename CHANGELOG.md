@@ -140,6 +140,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
 
 ### Fixed
+- Keyboard users reach **Ask** from the top of the page with **Skip to Ask**, and **Esc** in Ask's empty box returns focus to the canvas, which now shows a focus ring.
 - **Ask** no longer recolours the whole product when you name one part of it (“recolor the cap dark green”). It asks you to point at or brush over that part first.
 - A request sent to **Ask** right after **Undo** is no longer lost while the photo is re-read; it goes out as soon as Ask is ready.
 - After keeping an **Ask** set on closed project photos, the kept count replaces the earlier draft guidance. Undo restores the originals, thumbnails and saved versions.

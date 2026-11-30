@@ -946,8 +946,11 @@ export function AskExperience(props: AskExperienceProps) {
     const action = askKeyAction({ key: event.key, metaKey: event.metaKey, ctrlKey: event.ctrlKey, altKey: event.altKey, target: event.target,
       isComposing: event.nativeEvent.isComposing, keyCode: event.nativeEvent.keyCode }, event.currentTarget);
     if (action === 'leave-field') {
-      if (!draftOnPhoto || !draftBarRef.current) return;
-      event.preventDefault(); draftBarRef.current.focus({ preventScroll: true });
+      if (draftOnPhoto && draftBarRef.current) { event.preventDefault(); draftBarRef.current.focus({ preventScroll: true }); return; }
+      // With nothing on the photo to review, Esc in the empty box returns the keyboard to the canvas it came from.
+      const canvas = activeAskArea.toolMode === 'idle' ? document.getElementById('canvas-workspace') : null;
+      if (!canvas) return;
+      event.preventDefault(); canvas.focus({ preventScroll: true });
     } else if (action === 'discard') {
       const options = optionsRef.current;
       if (options?.open && event.target instanceof Node && options.contains(event.target)) { event.preventDefault(); closeOptions(); return; }
