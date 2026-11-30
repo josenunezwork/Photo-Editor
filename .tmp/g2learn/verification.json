@@ -125,5 +125,11 @@
     "roleProgramPhotos": 30,
     "unexpected": [],
     "allowChanged": []
+  },
+  "identityPhysicsV2": {
+    "completed": false,
+    "exit": 143,
+    "caseLogsInBothArms": 5,
+    "reason": "Stopped the narrower removal-only replay after exact catalogue identity was established. It could not complete the required retained identity comparison."
   }
 }
