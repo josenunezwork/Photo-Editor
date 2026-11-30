@@ -183,3 +183,9 @@ byte-identical copy of the prepared plan and its masks. Both entry points
 call the same row replay, native validation and publication helpers. The
 first overlapping draft matched its serial PNG digest and every recorded
 outcome field apart from elapsed time.
+
+A snapshot of the first 12 completed ordinary rows passed through the
+same native validator in a separate output directory. All 12 were refused
+because their draft changed pixels outside the fitted footprint. This
+is a partial catalogue result. The production output directory had not
+entered validation at this point.
