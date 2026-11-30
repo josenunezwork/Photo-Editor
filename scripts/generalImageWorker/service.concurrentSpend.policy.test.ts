@@ -1,5 +1,5 @@
 import { createServer } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -58,6 +58,7 @@ async function fixture(
   await service.listen();
   return {
     service,
+    base: `http://127.0.0.1:${port}/v1`,
     call: (body: unknown) => fetch(`http://127.0.0.1:${port}/v1/turn`, {
       method: 'POST',
       headers: { Origin: origin, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -65,6 +66,33 @@ async function fixture(
     }),
   };
 }
+
+it('durably counts ordinary planner and critic calls against the rolling cap', async () => {
+  ledgerDirectory = await mkdtemp(join(tmpdir(), 'gimpshop-ordinary-spend-'));
+  const ledgerPath = join(ledgerDirectory, 'ledger.json');
+  const ceiling = 2_000_000;
+  const routing = { ...policy, routine: { ...policy.routine, maxCostMicrosPerCall: ceiling }, critic: { ...policy.critic, maxCostMicrosPerCall: ceiling } };
+  const propose = vi.fn<GeneralImageWorkerBackend['propose']>(async request => {
+    const answer = generalImageTestTurn(request, request.role === 'planner'
+      ? { kind: 'question', question: 'Which color?', options: [] }
+      : { kind: 'critique', verdict: 'accept', issues: [], summary: 'Looks good.' });
+    return { ...answer, receipt: { ...answer.receipt, reservedMicros: ceiling, usage: { ...answer.receipt.usage!, estimatedCostMicros: ceiling } } };
+  });
+  const ordinary = { ...payload, maxModelCostMicros: 2 * ceiling };
+  const first = await fixture(routing, propose, ledgerPath);
+  expect((await first.call(ordinary)).status).toBe(200);
+  expect((await first.call({
+    ...ordinary, role: 'critic', routing: { route: 'critic', reason: 'critic' }, planAllowed: false,
+    requirements: [{ id: 'req-1', text: 'Restore color' }],
+  })).status).toBe(200);
+  const disk = JSON.parse(await readFile(ledgerPath, 'utf8'));
+  expect(disk.records).toEqual(Array.from({ length: 2 }, () =>
+    expect.objectContaining({ taskId: ordinary.taskId, chargedMicros: ceiling, status: 'settled' })));
+  await first.service.close();
+  const reopened = await fixture(routing, propose, ledgerPath);
+  expect((await reopened.call({ ...ordinary, taskId: 'fresh' })).status).toBe(409);
+  expect(propose).toHaveBeenCalledTimes(2);
+});
 
 describe('shared assignment model spend', () => {
  it('checks the rolling spend cap across fresh assignments and worker restarts', async () => {

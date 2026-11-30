@@ -106,7 +106,7 @@ import { NativeReadiness } from './nativeReadiness';
 import { GeneralImageChildCapacity } from './childCapacity';
 import { GeneralImageCollectionBroker } from './collectionBroker';
 import type { CollectionJournal } from './collectionJournal';
-import { finiteChildContext } from './finiteChildContext';
+import { finiteChildContext, type FiniteChildReservation } from './finiteChildContext';
 import { GENERAL_IMAGE_COLLECTION_SCHEMA } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { parseGeneralImageCollectionAdmission, parseGeneralImageCollectionResume, parseGeneralImageCollectionParentRequest, parseGeneralImageCollectionItemAdmission, parseGeneralImageCollectionContinue, parseGeneralImageCollectionItemResultRequest, parseGeneralImageCollectionRetireRequest } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import type { GeneralImageCollectionSampleBackend } from '@/lib/automation/generalImage/collection/collectionSampleSelectionTypes';
@@ -2166,36 +2166,22 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const assignmentSpendLimits = parsed.assignmentModelAllowanceMicros !== undefined && parsed.assignmentTotalAllowanceMicros !== undefined
             ? { modelMicros: parsed.assignmentModelAllowanceMicros, totalMicros: parsed.assignmentTotalAllowanceMicros }
             : undefined;
-          const requiresSpendLedger = parsed.imageServicesAllowed || assignmentSpendLimits !== undefined;
-          if (requiresSpendLedger && reservationLedger.health() === 'locked') {
+          if (reservationLedger.health() === 'locked') {
             await reservationLedger.retryLock();
           }
-          if (requiresSpendLedger && reservationLedger.health() !== 'ready') {
+          if (reservationLedger.health() !== 'ready') {
             send(response, 409, {
               code: reservationLedger.health() === 'locked' ? 'spend-ledger-locked' : 'spend-ledger-unreadable',
               message: reservationLedger.healthMessage(),
             }, origin);
             return;
           }
-          if (reservationLedger.health() === 'ready') {
-            const allowanceCheck = await reservationLedger.checkOrCreateAssignment(assignmentId, assignmentAllowance, assignmentSpendLimits);
-            if (!allowanceCheck.ok) {
-              if (allowanceCheck.reason === 'allowance-mismatch') {
-                send(response, 409, {
-                  code: 'allowance-mismatch',
-                  assignment: allowanceCheck.snapshot,
-                  unconfirmed: reservationLedger.allUnconfirmed(),
-                }, origin);
-                return;
-              }
-              if (requiresSpendLedger) {
-                send(response, 409, {
-                  code: allowanceCheck.reason ?? 'task-unavailable',
-                  message: reservationLedger.healthMessage() ?? undefined,
-                }, origin);
-                return;
-              }
-            }
+          const allowanceCheck = await reservationLedger.checkOrCreateAssignment(assignmentId, assignmentAllowance, assignmentSpendLimits);
+          if (!allowanceCheck.ok) {
+            send(response, 409, allowanceCheck.reason === 'allowance-mismatch'
+              ? { code: 'allowance-mismatch', assignment: allowanceCheck.snapshot, unconfirmed: reservationLedger.allUnconfirmed() }
+              : { code: allowanceCheck.reason ?? 'task-unavailable', message: reservationLedger.healthMessage() ?? undefined }, origin);
+            return;
           }
           if (!beforeDeadline()) { send(response, 409, { code: 'task-unavailable' }, origin); return; }
           grant = { assignmentId, ...(assignmentSpendLimits ? { assignmentSpendLimits } : {}), ...(suppliedReference?{originalReferenceAdmission:suppliedReference}:{}), expires: Date.now() + taskTimeoutMs, maxCost: parsed.maxImageCostMicros, maxModelCost: parsed.maxModelCostMicros, ...(parsed.maxModelCalls === undefined ? {} : { maxModelCalls: parsed.maxModelCalls }), modelPolicy: JSON.stringify(admittedPolicy), sharing: parsed.shareEvidence, identity, assets: parsed.assets, images: parsed.imageServicesAllowed, imageBlocked: false, imageService: parsed.imageServicesAllowed ? currentImageService : null, calls: 0, repairCalls: 0, modelCost: 0, experiments: 0, imageCalls: 0, successfulImageCalls: 0, regionCalls: 0, reservedRegionCalls: 0, cost: 0, intentEpoch: null, revoked: false, preparations: new GeneralImageMethodRegionPreparations(parsed.taskId), regions: null, working: null, workingContext: null };
@@ -2281,43 +2267,49 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         const ceiling = admittedPolicy[parsed.routing.route].maxCostMicrosPerCall;
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) return;
         if (grant.calls >= generalImageModelCallCap(grant.maxModelCalls) || grant.maxModelCost - grant.modelCost < ceiling) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
-        const reservation = child ? await child.reserve('model', ceiling, controller.signal) : null;
-        if (child && (!reservation || !beforeDeadline(grant) || !child.current())) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
-        const modelCallId = grant.assignmentSpendLimits ? randomBytes(16).toString('hex') : null;
-        if (modelCallId) {
-          const record = { reservationId: modelCallId, assignmentId: grant.assignmentId, taskId: parsed.taskId, reservedMicros: ceiling };
-          const held = await reservationLedger.reserveAssignmentCall('model', record, opSignal);
-          if (!held) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
-          const current = () => beforeDeadline(grant) && !opSignal.aborted && liveGrant(parsed.taskId) === grant;
-          // Cancellation between reservation and dispatch can release this hold without a provider charge.
-          if (!current() || !await reservationLedger.admitForDispatch(modelCallId) || !current()
-            || reservationLedger.health() !== 'ready' || reservationLedger.assignmentSnapshot(grant.assignmentId).blocked) {
+        const modelCallId = randomBytes(16).toString('hex');
+        const record = { reservationId: modelCallId, assignmentId: grant.assignmentId, taskId: parsed.taskId, reservedMicros: ceiling };
+        if (!await reservationLedger.reserveAssignmentCall('model', record, opSignal)) {
+          send(response, 409, { code: 'model-budget-exhausted' }, origin);
+          return;
+        }
+        const current = () => beforeDeadline(grant) && !opSignal.aborted && liveGrant(parsed.taskId) === grant
+          && (!child || child.current() && !child.dispatchSignal.aborted);
+        let reservation: FiniteChildReservation | null = null;
+        let dispatched = false;
+        try {
+          reservation = child ? await child.reserve('model', ceiling, controller.signal) : null;
+          dispatched = (!child || !!reservation) && current()
+            && await reservationLedger.admitForDispatch(modelCallId) && current()
+            && reservationLedger.health() === 'ready' && !reservationLedger.assignmentSnapshot(grant.assignmentId).blocked;
+        } finally {
+          // A child may lose its collection grant while either journal is reserving the call.
+          if (!dispatched) {
             await reservationLedger.release(modelCallId);
-            send(response, 409, { code: 'model-budget-exhausted' }, origin);
-            return;
+            await reservation?.settle(0);
           }
         }
-        if(child&&!child.current()){send(response,409,{code:'task-unavailable'},origin);return;}
+        if (!dispatched) { send(response, 409, { code: 'model-budget-exhausted' }, origin); return; }
         grant.calls += 1;
         grant.modelCost += ceiling;
         grant.repairCalls += Number(parsed.routing.route === 'repair');
         armTaskDeadline(grant);
-        const assignmentWatch = modelCallId ? reservationLedger.watchAssignmentDispatch(grant.assignmentId, opSignal) : null;
-        const providerSignal = assignmentWatch?.signal ?? (child ? AbortSignal.any([opSignal, child.dispatchSignal]) : opSignal);
+        const assignmentWatch = reservationLedger.watchAssignmentDispatch(grant.assignmentId, opSignal);
+        const providerSignal = child ? AbortSignal.any([assignmentWatch.signal, child.dispatchSignal]) : assignmentWatch.signal;
         let modelSettled = false;
         const settleModelCall = async (rawReceipt: unknown, responseReceived: boolean): Promise<void> => {
-          if (!modelCallId || modelSettled) return;
+          if (modelSettled) return;
           const reported = reportedGeneralImageModelCost(rawReceipt, parsed, admittedPolicy, ceiling);
           const receipt = bindReceipt(rawReceipt, parsed, admittedPolicy, ceiling);
           if (reported !== null && (receipt || reported > ceiling) && reported <= MAX_SANE_IMAGE_CHARGE_MICROS) {
             const settled = await reservationLedger.settle(modelCallId, { chargedMicros: reported, costStatus: 'reported', estimated: false });
             if (!settled) throw new Error('Assignment spend settlement is unavailable.');
-            grant.modelCost += reported - ceiling;
+            if (grant.assignmentSpendLimits) grant.modelCost += reported - ceiling;
           } else if (responseReceived && receipt?.usage === null) {
             const settled = await reservationLedger.settle(modelCallId, { chargedMicros: ceiling, costStatus: 'upper-bound', estimated: true });
             if (!settled) throw new Error('Assignment spend settlement is unavailable.');
           } else {
-            await reservationLedger.markUnconfirmed(modelCallId);
+            if (!await reservationLedger.markUnconfirmed(modelCallId)) throw new Error('Assignment spend confirmation is unavailable.');
           }
           modelSettled = true;
         };
@@ -2327,7 +2319,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           const observed=observedModelCost(rawResult.receipt,parsed,admittedPolicy,ceiling);
           const result = parseGeneralImageModelTurnResult(rawResult,preparedReferenceCap,supportSetCap);
           if (reservation) await reservation.settle(observed);
-          if(observed>ceiling){if (!modelCallId) grant.modelCost+=observed-ceiling;if(!child)retireGrant(grant);send(response,502,{code:'invalid-provider-result'},origin);return;}
+          if(observed>ceiling){if(!child)retireGrant(grant);send(response,502,{code:'invalid-provider-result'},origin);return;}
           const proposal = result && parseGeneralImageProposalForRole(result.proposal, parsed.role, preparedReferenceCap, supportSetCap, parsed.layerProgram);
           const receipt = result && bindReceipt(result.receipt, parsed, admittedPolicy, ceiling);
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
@@ -2350,7 +2342,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
             if (!reviewedPolicy || grant.modelPolicy!==JSON.stringify(reviewedPolicy.policy) || (!localContinuation||reviewedPolicy.imageService!==null)&&JSON.stringify(grant.imageService)!==JSON.stringify(reviewedPolicy.imageService) || !beforeDeadline(grant) || liveGrant(parsed.taskId)!==grant) { grant.working?.revoke(); send(response,409,{code:'working-input-unavailable'},origin); return; }
           }
           if (child) await child.reviewed({ proposal, receipt });
-          else if (!modelCallId) grant.modelCost -= ceiling - receipt.reservedMicros;
+          else if (!grant.assignmentSpendLimits) grant.modelCost -= ceiling - receipt.reservedMicros;
           const reviewOutcome=workingReview&&pendingWorkingReview?pendingWorkingReview.registry.settleReviewOutcome(workingReview,{proposal,receipt},opSignal):null;
           if(reviewOutcome)pendingWorkingReview=null;
           const workingAcceptedReview=reviewOutcome?.workingAcceptedReview,workingRepairReview=parsed.repairReviewVersion===GENERAL_IMAGE_REPAIR_INPUT_SCHEMA?reviewOutcome?.workingRepairReview:null;
@@ -2358,7 +2350,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         } catch (error) {
           const unsent = !modelSettled && error instanceof UnsentModelTurnError && error.receipt === null;
           if (unsent) {
-            if (modelCallId && !await reservationLedger.release(modelCallId)) throw new Error('Assignment spend release is unavailable.');
+            if (!await reservationLedger.release(modelCallId)) throw new Error('Assignment spend release is unavailable.');
             grant.modelCost -= ceiling;
           } else {
             await settleModelCall(error instanceof GeneralImageModelTurnError ? error.receipt : null, false);
@@ -2371,17 +2363,17 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               else child.block();
             }
           }
-          if(observed>ceiling){if (!modelCallId) grant.modelCost+=observed-ceiling;if(!child)retireGrant(grant);send(response,502,{code:'invalid-provider-result'},origin);return;}
+          if(observed>ceiling){if(!child)retireGrant(grant);send(response,502,{code:'invalid-provider-result'},origin);return;}
           if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) return;
           if (error instanceof GeneralImageModelTurnError) {
             const receipt = error.receipt === null ? null : bindReceipt(error.receipt, parsed, admittedPolicy, ceiling);
             if (error.receipt !== null && receipt === null) { send(response, 502, { code: 'invalid-provider-result' }, origin); return; }
-            if (receipt !== null && !child && !modelCallId) grant.modelCost -= ceiling - receipt.reservedMicros;
+            if (receipt !== null && !child && !grant.assignmentSpendLimits) grant.modelCost -= ceiling - receipt.reservedMicros;
             // The operator's one line on why: a structural check name, never provider text or request content.
             process.stderr.write(`model-turn-refused ${error.reason}${error.detail ? `: ${error.detail}` : ''}\n`);
             send(response, 422, { code: 'model-turn-refused', reason: error.reason, receipt, ...(error.refusalCause === null ? {} : { cause: error.refusalCause }) }, origin);
           } else send(response, 502, { code: 'worker-failed' }, origin);
-        } finally { assignmentWatch?.release(); }
+        } finally { assignmentWatch.release(); }
         return;
       }
       if (path === '/v1/method/region-prepare') {
