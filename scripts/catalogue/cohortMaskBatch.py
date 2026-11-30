@@ -208,6 +208,9 @@ def main():
     parser.add_argument("--artworks")
     parser.add_argument("--arm", choices=("main", "cohort"))
     args = parser.parse_args()
+    for key, value in vars(args).items():
+        if isinstance(value, Path):
+            setattr(args, key, safe(value, exists=key != "out" or getattr(args, "phase", None) in ("validate", "publish")))
     root, out = safe(args.input), safe(args.out, exists=args.phase != "prepare")
     if args.phase == "prepare":
         artworks = args.artworks.split(",") if args.artworks else []

@@ -186,6 +186,9 @@ def main():
     for arg in ("input", "census", "batch", "old-bank", "saved-archive", "out"):
         parser.add_argument("--" + arg, type=Path, required=arg == "out")
     args = parser.parse_args()
+    for key, value in vars(args).items():
+        if isinstance(value, Path):
+            setattr(args, key, safe(value, exists=key != "out" or getattr(args, "phase", None) in ("validate", "publish")))
     out = safe(args.out, exists=False)
     out.mkdir()
     if args.phase == "plants":

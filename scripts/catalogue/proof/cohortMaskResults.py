@@ -146,6 +146,9 @@ def main():
     for name in ("plant-bank", "plant-results", "release", "source-root", "census"):
         parser.add_argument("--" + name, type=Path)
     args = parser.parse_args()
+    for key, value in vars(args).items():
+        if isinstance(value, Path):
+            setattr(args, key, safe(value, exists=key != "out" or getattr(args, "phase", None) in ("validate", "publish")))
     if (bool(args.plant_bank) != bool(args.plant_results) or bool(args.release) != bool(args.source_root)
             or not (args.plant_bank or args.release)):
         parser.error("Supply the plant bank/results and/or the catalogue root/release")
