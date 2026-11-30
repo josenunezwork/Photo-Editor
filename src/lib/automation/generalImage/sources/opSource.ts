@@ -3,6 +3,8 @@ import { computeRing } from '@/lib/automation/generalImage/matteExpr';
 import { applyOperationsPreviewRgba } from '@/lib/automation/generalImage/methodLocalOperations';
 import { renderLocalCutout, renderLocalMaskedTone, type CutoutSkill } from '@/lib/automation/generalImage/operationDeviceSkill';
 import { repairGeneralImageCorner, replaceCornerInCrop, type GeneralImageCornerRepair } from '@/lib/automation/generalImage/operationRaster';
+import { fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement';
+import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { OperationCorner } from '@/lib/automation/generalImage/operationRegistry';
 import { executeLocalPhotoFrame } from '@/lib/automation/generalImage/localFrameRunner';
@@ -78,6 +80,9 @@ export const opSourcePlugin: SourcePlugin = Object.freeze({
         const asset = scene?.getReplacementLogo();
         const data = asset && decodeGeneralImagePixels(asset);
         const photo = ctx.fullPhoto ?? scene?.source;
+        if (asset && mark && fitBrandMarkToSlot(asset, mark.corners).kind === 'aspect-mismatch') {
+          throw new SourceUnavailableError('op:replace-logo', BRAND_MARK_ASPECT_MISMATCH_COPY);
+        }
         const replaced = photo && asset && data && mark && replaceCornerInCrop(photo, rgbCrop, alpha, { ...asset, data }, mark);
         if (replaced) return replaced;
         throw new SourceUnavailableError('op:replace-logo', 'Replacement logo or corner repair facts are unavailable.');

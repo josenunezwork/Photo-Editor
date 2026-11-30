@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import { SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
-import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkStampLayer, paintBrandMark, prepareBrandMark,
+import { brandMarkAnchorBox, brandMarkBoxCorners, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, fitBrandMarkToSlot, paintBrandMark, prepareBrandMark,
   replaceDetectedBrandMark, type DetectedBrandMark } from './logoPlacement';
 
 function flat(width: number, height: number, rgba: readonly number[]): RgbaImage {
@@ -82,6 +82,71 @@ describe('brand mark placement', () => {
       }
     }
     expect(brandMarkInkCorners(box, ink)).toEqual([{ x: 5, y: 10 }, { x: 105, y: 10 }, { x: 105, y: 55 }, { x: 5, y: 55 }]);
+  });
+
+  it('refuses a round 40 × 40 logo for a 90 × 12 wordmark without erasing the original', () => {
+    const source = flat(140, 80, [247, 247, 247, 255]);
+    const box = { x: 43, y: 60, width: 90, height: 12 };
+    for (let y = box.y; y < box.y + box.height; y++) {
+      source.data.fill(25, (y * source.width + box.x) * 4, (y * source.width + box.x + box.width) * 4);
+      for (let x = box.x; x < box.x + box.width; x++) source.data[(y * source.width + x) * 4 + 3] = 255;
+    }
+    const original = source.data.slice();
+    const detected = { grid: source, box, corners: brandMarkBoxCorners(box), ink: new Uint8Array(90 * 12).fill(255) };
+    const logo = flat(40, 40, [180, 20, 30, 0]);
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) {
+      if (Math.hypot(x - 19.5, y - 19.5) <= 20) logo.data[(y * 40 + x) * 4 + 3] = 255;
+    }
+    expect(replaceDetectedBrandMark(source, logo, detected) === null).toBe(true);
+    expect(brandMarkInkLayer(source, logo, detected, box) === null).toBe(true);
+    expect(source.data).toEqual(original);
+  });
+
+  it('accepts both exact aspect limits and rejects either direction beyond them', () => {
+    const slot = brandMarkBoxCorners({ x: 8, y: 12, width: 40, height: 40 });
+    expect(fitBrandMarkToSlot({ width: 20, height: 10 }, slot)).toEqual({
+      kind: 'fit', corners: brandMarkBoxCorners({ x: 8, y: 22, width: 40, height: 20 }),
+    });
+    expect(fitBrandMarkToSlot({ width: 10, height: 20 }, slot)).toEqual({
+      kind: 'fit', corners: brandMarkBoxCorners({ x: 18, y: 12, width: 20, height: 40 }),
+    });
+    for (const [width, height] of [[21, 10], [10, 21]]) {
+      expect(fitBrandMarkToSlot({ width: width!, height: height! }, slot).kind).toBe('aspect-mismatch');
+    }
+  });
+
+  it.each([1, 2.15])('centres a square in a 41 × 21 slot with zero exterior writes at scale %s', scale => {
+    const grid = { width: 101, height: 79 };
+    const box = { x: 55, y: 54, width: 41, height: 21 };
+    const detected = { grid, box, corners: brandMarkBoxCorners(box), ink: new Uint8Array(box.width * box.height).fill(255) };
+    const source = flat(Math.round(grid.width * scale), Math.round(grid.height * scale), [247, 247, 247, 255]);
+    const sx = source.width / grid.width, sy = source.height / grid.height;
+    const red = [180, 20, 30, 255];
+    for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+      const gx = (x + 0.5) / sx, gy = (y + 0.5) / sy;
+      if (gx >= box.x && gx < box.x + box.width && gy >= box.y && gy < box.y + box.height) {
+        source.data.set([25, 25, 25, 255], (y * source.width + x) * 4);
+      }
+    }
+    const neighbour = (Math.ceil((box.y + box.height) * sy) * source.width + Math.floor(box.x * sx)) * 4;
+    source.data.set(red, neighbour);
+    const out = replaceDetectedBrandMark(source, flat(40, 40, red), detected)!;
+    expect(out).not.toBeNull();
+    let outsideChanges = 0, fittedPixels = 0;
+    for (let y = 0; y < source.height; y++) for (let x = 0; x < source.width; x++) {
+      const gx = (x + 0.5) / sx, gy = (y + 0.5) / sy;
+      const offset = (y * source.width + x) * 4;
+      if (gx < box.x || gx >= box.x + box.width || gy < box.y || gy >= box.y + box.height) {
+        for (let channel = 0; channel < 4; channel++) outsideChanges += Number(out.data[offset + channel] !== source.data[offset + channel]);
+      } else if (gx < box.x + 9 || gx > box.x + 32) {
+        expect(out.data.subarray(offset, offset + 4)).toEqual(Uint8Array.of(247, 247, 247, 255));
+      } else if (gx >= box.x + 11 && gx <= box.x + 30 && gy >= box.y + 1 && gy <= box.y + 20) {
+        expect(out.data.subarray(offset, offset + 4)).toEqual(Uint8Array.from(red));
+        fittedPixels++;
+      }
+    }
+    expect(outsideChanges).toBe(0);
+    expect(fittedPixels).toBeGreaterThan(300);
   });
 
   it.each([1, 2.15])('replays the measured ink and quad with zero collateral writes at scale %s', scale => {

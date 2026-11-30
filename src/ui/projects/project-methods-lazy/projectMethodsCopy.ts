@@ -3,6 +3,7 @@ import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAu
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
+import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import {
   APPLY_UPDATED_PROJECT_LOOK_LABEL,
   RETRY_STALE_PROJECT_LOOK_LABEL,
@@ -262,6 +263,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   logoAnimatedError: 'Animated images aren’t supported for logos. Choose a still PNG, JPEG, or WebP image.',
   logoTooTallError: 'At this size the logo is taller than a quarter of the photo. Make it smaller.',
   logoOutOfBoundsError: 'The logo doesn’t fit inside the corner at this size and edge distance.',
+  logoAspectMismatch: BRAND_MARK_ASPECT_MISMATCH_COPY,
   sameAsPhotos: (width: number, height: number) => `Same as these photos · ${dimensionText(width, height)}`,
   mostPhotosSize: (width: number, height: number) => `Most photos here · ${dimensionText(width, height)}`,
   fittedToPhotos: (width: number, height: number) => `Fits these photos · ${dimensionText(width, height)}`,
@@ -734,6 +736,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'mark-not-on-plain-background': PROJECT_METHOD_MARK_REASONS.notPlainBackground,
   'mark-not-visible': PROJECT_METHOD_MARK_REASONS.notVisible,
   'invalid-replacement-mark': PROJECT_METHOD_MARK_REASONS.invalidReplacement,
+  'logo-aspect-mismatch': BRAND_MARK_ASPECT_MISMATCH_COPY,
   'stale-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'invalid-mark-evidence': PROJECT_METHOD_MARK_REASONS.staleEvidence,
   'mark-check-failed': PROJECT_METHOD_MARK_REASONS.markCheckFailed,

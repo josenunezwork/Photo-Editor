@@ -2,7 +2,8 @@ import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { RgbaImage } from '@/lib/marketplace/types';
 import { planGeneralImageFrame, renderGeneralImageFrame } from '@/lib/automation/generalImage/framingRaster';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
-import { compositeBrandMarkChannel } from '@/lib/automation/generalImage/logoPlacement';
+import { compositeBrandMarkChannel, fitBrandMarkToSlot } from '@/lib/automation/generalImage/logoPlacement';
+import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
 import { replaceCornerInCrop } from '@/lib/automation/generalImage/operationRaster';
 import { maskBoundingBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import type { RgbCrop, Source } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -42,6 +43,9 @@ function resolvedCornerAsset(crop: RgbCrop, alpha: Uint8Array, ctx: SourceExecut
   const prepared = scene.getReplacementLogo();
   const data = prepared && decodeGeneralImagePixels(prepared);
   if (!prepared || !data) throw new SourceUnavailableError('asset', 'The replacement asset has no separable logo ink.');
+  if (fitBrandMarkToSlot(prepared, repair.mark.corners).kind === 'aspect-mismatch') {
+    throw new SourceUnavailableError('asset', BRAND_MARK_ASPECT_MISMATCH_COPY);
+  }
 
   let measured = 0, nearBackdrop = 0;
   const { box, ink, grid } = repair.mark;

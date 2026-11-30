@@ -197,6 +197,7 @@ describe('projectMethodNeedCheckModel', () => {
       checkRow(4, 'missing-logo', { failure: { failures: ['mark-not-found'] } }),
       checkRow(5, 'diff-logo', { failure: { failures: ['logo-differs'] } }),
       checkRow(6, 'uncertain-logo', { failure: { failures: ['logo-uncertain'] } }),
+      checkRow(7, 'square-logo', { failure: { failures: ['logo-aspect-mismatch'] } }),
     ]);
     expect(markAndOverlayGroups.map(g => ({ kind: g.kind, title: g.title, canRetry: g.canRetryWithSettings }))).toEqual([
       { kind: 'logo-check', title: PROJECT_METHOD_NEED_CHECK_GROUPS['logo-check'].title, canRetry: true },
@@ -207,6 +208,8 @@ describe('projectMethodNeedCheckModel', () => {
     ]);
     expect(projectMethodReasonText(['logo-differs'])).toBe('Logo differs from the look’s logo.');
     expect(projectMethodReasonText(['logo-uncertain'])).toBe('Couldn’t tell whether this photo has a logo.');
+    expect(projectMethodReasonText(['logo-aspect-mismatch'])).toBe(PROJECT_METHODS_COPY.logoAspectMismatch);
+    expect(markAndOverlayGroups[0]?.rows.map(row => row.documentRefId)).toContain('square-logo');
   });
 
   it('uses plain shop-owner words without technical jargon in every group title and fix', () => {

@@ -6,6 +6,7 @@ import { bytesToBase64, encodeGeneralImagePng } from './pixels';
 import { buildCatalogueFramingRoleProgram, compileMethodV6ToRoleProgram, digestRoleProgram } from './roleProgram';
 import { buildCataloguePartAtlas, createFallbackCataloguePorts, runRoleProgramCatalogue, runRoleProgramPhoto } from './catalogueLayerRunner';
 import { planCatalogueOutlierEscalation } from './catalogueSetSummary';
+import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 
 function makeProductRaster(options: {
   readonly width: number;
@@ -336,6 +337,12 @@ describe('catalogueLayerRunner', () => {
     const options = { width: 300, height: 300, box: { x: 100, y: 45, w: 90, h: 190 } };
     const marked = makeProductRaster({ ...options, cornerBadge: true });
     const clean = makeProductRaster(options);
+    const square = new Uint8Array(44 * 44 * 4);
+    for (let y = 2; y < 42; y++) for (let x = 2; x < 42; x++) square.set([12, 166, 36, 255], (y * 44 + x) * 4);
+    const squarePng = await encodeGeneralImagePng(44, 44, square);
+    const incompatible = { ...template, replacementAsset: {
+      ...template.replacementAsset!, width: 44, height: 44, pngBase64: bytesToBase64(squarePng), sha256: await sha256Bytes(squarePng),
+    } };
     for (const target of ['preview', 'native-keep'] as const) {
       const row = await runRoleProgramPhoto({ photoId: 'marked', source: marked, template, target });
       expect(row.program.post[0]).toMatchObject({ source: { fit: 'native' } });
@@ -346,6 +353,10 @@ describe('catalogueLayerRunner', () => {
       expect(held.verdict.state).toBe('partial');
       expect(held.verdict.doubts.map(d => d.note).join(' ')).toContain('brand-mark-slot');
       expect(held.raster.data).toEqual(clean.data);
+      const mismatched = await runRoleProgramPhoto({ photoId: 'square-logo', source: marked, template: incompatible, target });
+      expect(mismatched.verdict.state).toBe('partial');
+      expect(mismatched.verdict.doubts.map(d => d.note)).toContain(BRAND_MARK_ASPECT_MISMATCH_COPY);
+      expect(mismatched.raster.data).toEqual(marked.data);
     }
   });
 

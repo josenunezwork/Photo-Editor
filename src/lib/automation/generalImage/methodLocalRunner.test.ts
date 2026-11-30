@@ -537,6 +537,13 @@ describe('brand marks, overlay text, enlargement cap, and keep-size policies', (
       expect(surface.candidate.logo?.rgba.some((value, index) => index % 4 === 3 && value > 128)).toBe(true);
       expect(surface.receipt.derived?.markAction).toBe('replaced');
     }
+    const square = new Uint8Array(20 * 20 * 4);
+    for (let y = 1; y < 19; y++) for (let x = 1; x < 19; x++) square.set([12, 65, 126, 255], (y * 20 + x) * 4);
+    const squareMark = await encodeReplacementMarkPng({ width: 20, height: 20, rgba: square, placement: 'surface-quad' });
+    const incompatibleLook = { ...surfaceLook, artifact: { ...surfaceLook.artifact, logos: { policy: 'replace' as const, mark: squareMark } } };
+    const incompatible = await runLocalMethod(incompatibleLook, { ...s1, markEvidence });
+    expect(incompatible.status).toBe('needs-check');
+    expect(incompatible.receipt.failures).toEqual(['logo-aspect-mismatch']);
 
     const whiteRgba = new Uint8Array(40 * 16 * 4);
     for (let i = 0; i < 40 * 16; i++) whiteRgba.set([255, 255, 255, 255], i * 4);

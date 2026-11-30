@@ -1,4 +1,4 @@
-import { prepareBrandMark } from '@/lib/automation/generalImage/logoPlacement';
+import { fitBrandMarkToSlot, prepareBrandMark } from '@/lib/automation/generalImage/logoPlacement';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   GENERAL_IMAGE_METHOD_MARK_LIMITS,
@@ -188,6 +188,9 @@ export function ProjectMethodLogoControl({
   }, [blockingError, errorId, onErrorIdChange]);
 
   const loadedSample = samplePreview?.key === sampleKey ? samplePreview.source : null;
+  const original = loadedSample?.originalMark?.detected;
+  const sampleLogoAspectMismatch = activeMark?.placement === 'surface-quad' && prepared && original
+    && fitBrandMarkToSlot(prepared, original.corners).kind === 'aspect-mismatch';
   const framePreviewKey = activeMark ? logoFramePreviewKey({
     target: targetSize,
     backgroundHex,
@@ -200,7 +203,8 @@ export function ProjectMethodLogoControl({
     hasLoadedSample: loadedSample !== null,
   }) : '';
   const framePreview = useMemo(() => {
-    if (!activeMark || !rawLogo || !framePreviewKey || activeMark.placement === 'surface-quad' && !loadedSample?.originalMark) return null;
+    if (!activeMark || !rawLogo || !framePreviewKey || sampleLogoAspectMismatch
+      || activeMark.placement === 'surface-quad' && !loadedSample?.originalMark) return null;
     return renderReplacementLogoFramePreview({
       target: targetSize,
       backgroundHex,
@@ -211,7 +215,7 @@ export function ProjectMethodLogoControl({
       logoPixels: rawLogo,
       sample: loadedSample,
     });
-  }, [activeMark, backgroundHex, framePreviewKey, loadedSample, rawLogo, margin, maxEnlargement, targetSize, whenTooSmall]);
+  }, [activeMark, backgroundHex, framePreviewKey, loadedSample, rawLogo, margin, maxEnlargement, sampleLogoAspectMismatch, targetSize, whenTooSmall]);
   const previewCaption = firstSample?.title ?? COPY.logoPreviewTitle;
 
   const openFilePicker = () => {
@@ -440,6 +444,9 @@ export function ProjectMethodLogoControl({
                   <p className="text-[11px] text-primary" id={!fileError ? errorId : undefined} role="status">
                     {placementError}
                   </p>
+                ) : null}
+                {sampleLogoAspectMismatch ? (
+                  <p className="text-[11px] text-primary" role="status">{COPY.logoAspectMismatch}</p>
                 ) : null}
               </div>
 

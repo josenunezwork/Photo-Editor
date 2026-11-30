@@ -1,4 +1,4 @@
-import { homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
+import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import type { BrandMarkBox, BrandMarkCorner } from '@/lib/marketplace/brandMarks';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
@@ -12,6 +12,7 @@ export type BrandMarkPlacement =
   | Readonly<{ kind: 'surface-quad'; corners: QuadCorners }>;
 
 export type BrandMarkPlacementKind = BrandMarkPlacement['kind'];
+export const BRAND_MARK_MAX_ASPECT_MISMATCH = 2;
 
 const clamp = (value: number, low = 0, high = 1) => Math.max(low, Math.min(high, value));
 const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -48,6 +49,32 @@ export function retainedBrandMarkBox(box: BrandMarkBox, corner: BrandMarkCorner,
 
 export function brandMarkBoxCorners({ x, y, width, height }: BrandMarkBox): QuadCorners {
   return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }];
+}
+
+export function fitBrandMarkToSlot(
+  asset: Size, corners: QuadCorners,
+): { readonly kind: 'fit'; readonly corners: QuadCorners } | { readonly kind: 'aspect-mismatch' | 'invalid' } {
+  const [tl, tr, br, bl] = corners;
+  const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
+  const width = distance(tl, tr) + distance(bl, br);
+  const height = distance(tl, bl) + distance(tr, br);
+  const relativeAspect = asset.width * height / (asset.height * width);
+  const project = homographyFromUnitSquare(corners);
+  if (!project || !Number.isFinite(relativeAspect) || relativeAspect <= 0) return { kind: 'invalid' };
+  if (relativeAspect > BRAND_MARK_MAX_ASPECT_MISMATCH || relativeAspect < 1 / BRAND_MARK_MAX_ASPECT_MISMATCH) {
+    return { kind: 'aspect-mismatch' };
+  }
+  if (relativeAspect === 1) return { kind: 'fit', corners };
+
+  // Fit in the slot's rectified plane so the centered artwork follows the same perspective.
+  const x = (1 - Math.min(1, relativeAspect)) / 2;
+  const y = (1 - Math.min(1, 1 / relativeAspect)) / 2;
+  const topLeft = applyHomography(project, { x, y });
+  const topRight = applyHomography(project, { x: 1 - x, y });
+  const bottomRight = applyHomography(project, { x: 1 - x, y: 1 - y });
+  const bottomLeft = applyHomography(project, { x, y: 1 - y });
+  if (!topLeft || !topRight || !bottomRight || !bottomLeft) return { kind: 'invalid' };
+  return { kind: 'fit', corners: [topLeft, topRight, bottomRight, bottomLeft] };
 }
 
 function median(values: number[]): number {
@@ -500,11 +527,13 @@ export function replaceDetectedBrandMark(
   source: RgbaImage, asset: RgbaImage, detected: DetectedBrandMark, allowed?: Uint8Array,
   surfaceAlreadyClean = false,
 ): RgbaImage | null {
+  const placement = fitBrandMarkToSlot(asset, detected.corners);
+  if (placement.kind !== 'fit') return null;
   const cleaned = surfaceAlreadyClean ? source : rebuildBrandMarkSurface(source, detected, allowed);
   if (!cleaned) return null;
   const sx = source.width / detected.grid.width, sy = source.height / detected.grid.height;
   const scale = (p: Point) => ({ x: p.x * sx, y: p.y * sy });
-  const [tl, tr, br, bl] = detected.corners;
+  const [tl, tr, br, bl] = placement.corners;
   const corners: QuadCorners = [scale(tl), scale(tr), scale(br), scale(bl)];
   return paintBrandMark(cleaned, asset, { kind: 'surface-quad', corners }, { allowed, finish: 'printed', softness: detected.softness });
 }
@@ -512,6 +541,8 @@ export function replaceDetectedBrandMark(
 export function brandMarkInkLayer(
   source: RgbaImage, asset: RgbaImage, detected: DetectedBrandMark, target: Size,
 ): RgbaImage | null {
+  const placement = fitBrandMarkToSlot(asset, detected.corners);
+  if (placement.kind !== 'fit') return null;
   const cleaned = rebuildBrandMarkSurface(source, detected);
   if (!cleaned) return null;
   const { x, y, width, height } = detected.box;
@@ -521,7 +552,7 @@ export function brandMarkInkLayer(
     data.set(cleaned.data.subarray(start, start + width * 4), row * width * 4);
   }
   const translate = (p: Point) => ({ x: p.x - x, y: p.y - y });
-  const [tl, tr, br, bl] = detected.corners;
+  const [tl, tr, br, bl] = placement.corners;
   const corners: QuadCorners = [translate(tl), translate(tr), translate(br), translate(bl)];
   const layer = paintBrandMark({ width, height, data }, asset, { kind: 'surface-quad', corners }, { finish: 'printed', inkLayer: true, softness: detected.softness });
   return layer && resampleRgbaCatmullRom(layer, target.width, target.height);

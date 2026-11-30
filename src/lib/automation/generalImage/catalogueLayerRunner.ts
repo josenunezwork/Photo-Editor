@@ -25,8 +25,9 @@ import type {
 } from './layerProgramTypes';
 import { createLayerProgramRenderer, createLayerRenderCache } from './layerProgramRunner';
 import { DEFAULT_MATTE_BAND_PX, extractMatteCrop, resolveMatte as resolveL1Matte } from './matteExpr';
-import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark,
+import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, detectCornerBrandMark, fitBrandMarkToSlot,
   prepareBrandMark, retainedBrandMarkBox, type DetectedBrandMark } from './logoPlacement';
+import { BRAND_MARK_ASPECT_MISMATCH_COPY } from './logoPlacementCopy';
 import { runSourceWithContext } from './sources/runSource';
 import { SourceUnavailableError, type SourceExecutionContext } from './sources/types';
 import { inspectCredentialSafePlainPngBase64 } from './methodRecipeProtocol';
@@ -573,6 +574,8 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     replacementAsset: input.template.replacementAsset,
   });
   const atlas = attachSourceToAtlas(rawAtlas, input.source);
+  const { __detectedBrandMark: mark, __preparedBrandMark: artwork } = atlas as CatalogueAtlas;
+  const logoAspectMismatch = mark && artwork && fitBrandMarkToSlot(artwork, mark.corners).kind === 'aspect-mismatch';
   const subjectMask = atlas.getMask({ part: 'subject' }, 'working');
   const photoExposureLog2 = measureSourceExposureLog2(input.source, subjectMask);
 
@@ -634,6 +637,12 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
     });
   } else if (compiled.missingRequiredRoles.includes('brand-mark-slot')) {
     rendered = { ...input.source, data: input.source.data.slice() };
+  } else if (logoAspectMismatch) {
+    rendered = { ...input.source, data: input.source.data.slice() };
+    doubts.push({
+      layerId: 'brand-mark-slot', primitive: 'composition', about: 'where', box: null,
+      from: 'measured', gating: true, note: BRAND_MARK_ASPECT_MISMATCH_COPY,
+    });
   } else {
     rendered = await ports.render(compiled.program, atlas, cache, target);
   }

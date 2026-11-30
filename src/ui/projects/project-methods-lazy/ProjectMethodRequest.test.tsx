@@ -237,6 +237,36 @@ it('shows the logo question when a mark was found and builds exact recipe fields
   expect(replacedBuilt.definition.artifact.logos).toEqual(latest.logos);
 });
 
+it('explains an incompatible sample ratio and restores the preview when a corner stamp is chosen', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.stubGlobal('ImageData', class {});
+  const pixels = { width: 140, height: 100, rgba: new Uint8Array(140 * 100 * 4).fill(255) };
+  const box = { x: 43, y: 80, width: 90, height: 12 };
+  vi.spyOn(brandMarkUi, 'loadSampleFramePreviewSource').mockResolvedValue({
+    pixels, sourceSize: pixels, oldMarkBox: box, subjectAlpha: null, subjectBounds: null,
+    originalMark: {
+      pixels, corner: 'bottom-right',
+      detected: { grid: pixels, box, corners: [{ x: 43, y: 80 }, { x: 133, y: 80 }, { x: 133, y: 92 }, { x: 43, y: 92 }],
+        ink: new Uint8Array(box.width * box.height).fill(255) },
+    },
+  });
+  const sample: LibraryDocumentRef = {
+    id: 'sample', title: 'Sample', width: 140, height: 100, layerCount: 1, thumbnail: null,
+    addedAt: 1, source: { kind: 'snapshot', tileDocumentId: 'sample' },
+  };
+  const view = render(<Request firstSample={sample} markSet={detectedMarkSet} />);
+  const group = within(view.getByRole('group', { name: COPY.logoSectionTitle }));
+  fireEvent.click(group.getByRole('radio', { name: COPY.logoReplace }));
+  fireEvent.change(document.querySelector('[data-project-method-logo-file-input]')!, { target: { files: [makePngFile(44, 44)] } });
+  const placement = await group.findByRole('combobox', { name: COPY.logoCornerLabel });
+  fireEvent.change(placement, { target: { value: 'surface-quad' } });
+  expect(await group.findByText(COPY.logoAspectMismatch)).toBeTruthy();
+  expect(document.querySelector('[data-project-method-logo-preview]')).toBeNull();
+  fireEvent.change(placement, { target: { value: 'top-left' } });
+  expect(group.queryByText(COPY.logoAspectMismatch)).toBeNull();
+  expect(document.querySelector('[data-project-method-logo-preview]')).not.toBeNull();
+});
+
 it('shows too-small handling only when smaller photos exist and adjusts maxEnlargement inside the Adjust disclosure', async () => {
   let latest: HandBuiltMethodSettings = { ...HAND_BUILT_DEFAULTS, name: 'Small set', request: '' };
   const noSmall = render(<Request initialSettings={latest} sizeScope={[{ width: 1400, height: 1400 }]} onSettingsCapture={next => { latest = next; }} />);

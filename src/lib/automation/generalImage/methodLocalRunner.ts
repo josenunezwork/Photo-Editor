@@ -1,7 +1,7 @@
 import { canonicalStableJson as stableJson } from '@/lib/automation/core/canonicalJson';
 import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
-import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer,
+import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkStampLayer, fitBrandMarkToSlot,
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -376,7 +376,7 @@ function prepareMeasuredLogoLayer(
   decoded: ReplacementMarkMatchInput, mode: BrandMarkPlacementKind,
   source: LocalMethodSource, target: Size, oldMark: ValidatedLocalMethodMark | null,
   backdrop: readonly [number, number, number],
-): LocalMethodLogoLayer | null {
+): LocalMethodLogoLayer | 'logo-aspect-mismatch' | null {
   const asset = prepareBrandMark({ ...decoded, data: decoded.rgba });
   if (!asset) return null;
   if (mode === 'canvas-anchor') {
@@ -388,6 +388,7 @@ function prepareMeasuredLogoLayer(
   const box = retainedBrandMarkBox(oldMark.box, oldMark.corner, source, target);
   const corners = brandMarkInkCorners(oldMark.box, oldMark.ink);
   if (!box || !corners) return null;
+  if (fitBrandMarkToSlot(asset, corners).kind === 'aspect-mismatch') return 'logo-aspect-mismatch';
   const layer = brandMarkInkLayer({ ...source, data: source.rgba }, asset, { grid: source, box: oldMark.box, ink: oldMark.ink, corners }, box);
   return layer ? { width: box.width, height: box.height, box, rgba: layer.data } : null;
 }
@@ -1180,6 +1181,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
       return refuse('mark-not-on-plain-background');
     }
     if (placement === 'surface-quad' && !validatedMark.mark) return refuse('logo-uncertain');
+    if (replacementLogo === 'logo-aspect-mismatch') return refuse(replacementLogo);
     if (artifact.logos?.policy === 'replace' && !replacementLogo) return refuse('invalid-replacement-mark');
     const verifiedPlainMark = validatedMark.mark?.onPlainBackground ? validatedMark.mark : null;
     // Remove and replace require the run to have learned at least one shared logo from the set.

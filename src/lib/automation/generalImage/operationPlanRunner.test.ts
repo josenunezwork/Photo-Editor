@@ -59,8 +59,9 @@ describe('measured image operations', () => {
 
   it.each(['remove-corner-mark', 'replace-logo'] as const)('changes only the measured corner with %s', kind => {
     const source = operationTestPhoto(true);
-    const logo = encodeGeneralImagePixels(4, 2, Uint8Array.of(0, 0, 0, 0, 200, 0, 50, 255, 200, 0, 50, 255, 0, 0, 0, 0,
-      0, 0, 0, 0, 200, 0, 50, 255, 200, 0, 50, 255, 0, 0, 0, 0))!;
+    const artwork = new Uint8Array(8 * 2 * 4);
+    for (let y = 0; y < 2; y++) for (let x = 1; x <= 6; x++) artwork.set([200, 0, 50, 255], (y * 8 + x) * 4);
+    const logo = encodeGeneralImagePixels(8, 2, artwork)!;
     const facts = measureGeneralImageOperationScene(source, source, logo)!;
     const result = executeGeneralImageOperationPlan(plan({ kind, parameters: { corner: 'bottom-right' } }), facts)!;
     expect(result.measured).toEqual(GENERAL_IMAGE_OPERATIONS[kind].measurements);
