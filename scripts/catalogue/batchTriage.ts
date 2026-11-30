@@ -3,6 +3,8 @@ import { decodeSource } from '../marketplaceBatch/decode';
 import { encodeOutput } from '../marketplaceBatch/exportImage';
 import type { MarketplaceReportImage } from '@/lib/marketplace';
 import { batchJson, batchRead, batchWrite, refuseHeldOutPath } from './batchJournal';
+import { hash } from './identity';
+import { directory } from './storage';
 
 type Status = 'failed' | 'review' | 'abstained' | 'completed';
 export interface TriagePhoto {
@@ -34,9 +36,14 @@ function localLink(root: string, path: string): string {
   return './' + relative(root, refuseHeldOutPath(resolve(path))).split(sep).map(encodeURIComponent).join('/');
 }
 
-async function preview(path: string): Promise<string | null> {
+async function preview(root: string, path: string): Promise<string | null> {
   try {
-    const decoded = decodeSource(await batchRead(path));
+    const sourceBytes = await batchRead(path);
+    const cachePath = '.batch-thumbnails/center-144x108-v1-' + hash(sourceBytes) + '.jpg';
+    const uri = (bytes: Uint8Array) => 'data:image/jpeg;base64,' + Buffer.from(bytes).toString('base64');
+    const cached = await batchRead(join(root, cachePath)).catch(() => null);
+    if (cached?.[0] === 255 && cached[1] === 216) return uri(cached);
+    const decoded = decodeSource(sourceBytes);
     if (!decoded.ok) return null;
     const { width, height, rgba } = decoded.source;
     const zoom = Math.max(WIDTH / width, HEIGHT / height);
@@ -51,7 +58,8 @@ async function preview(path: string): Promise<string | null> {
       pixels[target + 3] = 255;
     }
     const encoded = encodeOutput(pixels, WIDTH, HEIGHT, 'jpeg', 74);
-    return 'data:image/jpeg;base64,' + Buffer.from(encoded.bytes).toString('base64');
+    await batchWrite(root, cachePath, encoded.bytes);
+    return uri(encoded.bytes);
   } catch {
     return null;
   }
@@ -92,8 +100,8 @@ export function marketplaceTriage(image: MarketplaceReportImage, root: string, d
 }
 
 async function card(root: string, photo: TriagePhoto): Promise<string> {
-  const before = photo.before ? await preview(photo.before) : null;
-  const after = photo.after ? await preview(photo.after) : null;
+  const before = photo.before ? await preview(root, photo.before) : null;
+  const after = photo.after ? await preview(root, photo.after) : null;
   function figure(label: string, path: string | undefined, thumbnail: string | null) {
     const body = thumbnail ? `<img loading="lazy" width="${WIDTH}" height="${HEIGHT}" src="${thumbnail}" alt="">`
       : '<span class="empty">' + (path ? 'Preview unavailable' : 'No candidate') + '</span>';
@@ -124,6 +132,7 @@ function stageTimes(rows: readonly TriagePhoto[]) {
 }
 
 export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[]): Promise<void> {
+  await directory(join(root, '.batch-thumbnails'));
   const groups = STATUS.map(({ status, name }) => ({ name, status, rows: rows.filter(row => row.status === status).sort(rank) }));
   const first = groups.find(group => group.rows.length)?.status;
   const sections: string[] = [];

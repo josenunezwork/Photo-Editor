@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
@@ -10,10 +10,16 @@ it('publishes an offline, escaped contact sheet ordered by status and measured s
   const row = (photo: string, status: TriagePhoto['status'], severity: number, reason = 'Margins'): TriagePhoto =>
     ({ photo, before, after: status === 'failed' ? undefined : before, status, action: 'Checked', stage: 'layout', severity: [severity], reasons: [reason], durationMs: severity });
   try {
-    await writeBatchTriage(root, 'Batch <catalogue>', [
-      row('mild.jpg', 'review', 1), row('severe.jpg', 'review', 8, 'Margins <script>'),
-      row('failed.jpg', 'failed', 2), row('done.jpg', 'completed', 3),
-    ]);
+    const rows = [row('mild.jpg', 'review', 1), row('severe.jpg', 'review', 8, 'Margins <script>'),
+      row('failed.jpg', 'failed', 2), row('done.jpg', 'completed', 3)];
+    await writeBatchTriage(root, 'Batch <catalogue>', rows);
+    const thumbnails = join(root, '.batch-thumbnails');
+    const names = await readdir(thumbnails);
+    expect(names).toHaveLength(1);
+    const cached = join(thumbnails, names[0]!);
+    const first = await stat(cached);
+    await writeBatchTriage(root, 'Batch <catalogue>', rows);
+    expect((await stat(cached)).ino).toBe(first.ino);
     const document = await readFile(join(root, 'triage.html'), 'utf8');
     const report = JSON.parse(await readFile(join(root, 'triage.json'), 'utf8'));
     expect(report.rows.map((entry: TriagePhoto) => entry.photo)).toEqual(['failed.jpg', 'severe.jpg', 'mild.jpg', 'done.jpg']);
