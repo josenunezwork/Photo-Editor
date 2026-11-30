@@ -210,3 +210,31 @@ it('grounds a native photograph above the scene encoder limit using a bounded an
   expect(sample.raster?.data.slice(0, 4)).toEqual(data.slice(0, 4));
   expect(sample.raster?.data[(1000 * width + 1000) * 4]).toBeLessThan(108);
 }, 60_000);
+
+it('streams 24 ready, 3 review and 3 hard holds through the same 30-photo runner', async () => {
+  const { method } = await approvedMethod();
+  const photos = [
+    ...Array.from({ length: 24 }, (_, index) => [`ready-${index}`, product(90 + index % 9)] as const),
+    ...Array.from({ length: 3 }, (_, index) => [`review-${index}`, product(187 + index)] as const),
+    ...Array.from({ length: 2 }, (_, index) => [`missing-${index}`, {
+      source: { width: 48, height: 40, data: new Uint8Array(48 * 40 * 4).fill(255) },
+      peopleChecked: 'clear' as const,
+    }] as const),
+    ['person', { ...product(96), peopleChecked: 'detected' as const }] as const,
+  ];
+  const byId = new Map<string, Awaited<ReturnType<ProjectRolePhotoReader>>>(photos);
+  const rows: ProjectRoleBatchRow[] = [];
+  let outputs = 0;
+  await runProjectRoleBatch(method, [...byId.keys()], async id => byId.get(id)!, (row, result) => {
+    rows.push(row);
+    if (result) outputs++;
+  });
+  const ready = rows.filter(row => row.confidence.tier === 'auto-pass');
+  const review = rows.filter(row => row.confidence.tier === 'review-warn');
+  const held = rows.filter(row => row.confidence.tier === 'escalate');
+  expect([ready.length, review.length, held.length, outputs]).toEqual([24, 3, 3, 24]);
+  expect(held.find(row => row.photoId === 'person')).toMatchObject({ output: null, confidence: { reasons: ['person-detected'] } });
+  const queue = projectRoleReviewQueue(method.contentDigest, [...review, ...held]);
+  expect(queue?.requests.map(row => row.photo)).toEqual(['review-0', 'review-1', 'review-2', 'missing-0', 'missing-1', 'person']);
+  console.log('Role method batch: 30 checks, 24 outputs, 3 review warnings, 3 hard holds, 6 queued.');
+});
