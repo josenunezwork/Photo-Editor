@@ -1,0 +1,45 @@
+{
+  "reviewBase": "ff38032e0",
+  "identityBase": "40bf5141d",
+  "sourceRevision": "568cc9587",
+  "releaseReady": false,
+  "liveImageProviderCalls": 0,
+  "chargedMicros": 0,
+  "baselineRegressionRuns": [
+    {
+      "testFiles": "3 failed (3)",
+      "tests": "5 failed | 92 skipped (97)",
+      "reproduced": ["natural phrasing admission", "dead scoring band", "clean seam escalation", "receipt metadata loss"]
+    },
+    {
+      "testFiles": "5 failed | 1 passed (6)",
+      "tests": "11 failed | 3 passed | 125 skipped (139)",
+      "reproduced": ["Gemini low cap", "five unsupported edge attacks", "strong colour cast", "letterbox", "letter counter"],
+      "notes": ["The original rescue fixture kept the pinhole. The simplified periodic and dark-spill fixtures did not reproduce the reviewed failure through carrier composition.",
+        "The initial OpenAI settlement regression fixture did not reserve against an assignment. The corrected case supplies the assignment."]
+    }
+  ],
+  "paidNeighbours": {
+    "stubbedOpenAIReplies": 4,
+    "layerRunnerSourceCalls": 4,
+    "previewCells": 4,
+    "nativeKeepCells": 8,
+    "oddNativeGrid": { "width": 1181, "height": 1183 },
+    "failingCells": 0,
+    "unchangedTargets": 0
+  },
+  "browser": {
+    "viewport": { "width": 1440, "height": 900 },
+    "developmentPhoto": "stores/www.studioneat.com/adapter-d1-1.jpg",
+    "nativeGrid": { "width": 4000, "height": 4000 },
+    "stubbedReply": "clean source crop",
+    "layerRunnerSourceCalls": 1,
+    "recoveredPinholeCells": 1,
+    "recoveredFringeCells": 23,
+    "changedNativePixels": 32368,
+    "collateralNativePixels": 0,
+    "trimMask": 0,
+    "counterMask": 0
+  },
+  "typecheck": { "appAndTests": "pass", "scripts": "pass" }
+}
