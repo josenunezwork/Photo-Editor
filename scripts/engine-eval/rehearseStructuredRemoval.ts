@@ -28,6 +28,7 @@ import { maskUnion, measureSamMask, rehearsalSamFixture, rehearsalSourceSha } fr
 import type { GeneralImageComputeRunner } from '../generalImageWorker/service';
 import { ciede2000Rgb } from './forge';
 import { readImageRgba, resizeRgbaBilinear, writePngRgba } from './imageIo';
+import { developmentPath, readPhysicsCases } from './removalPhysicsBank';
 
 const exec = promisify(execFile);
 const python = fileURLToPath(new URL('./rehearseStructuredRemoval.py', import.meta.url));
@@ -38,6 +39,7 @@ interface Attempt {
   readonly measuredScore?: number;
   readonly passedHardChecks?: boolean;
   readonly adjacentResidualPixels?: number;
+  readonly outsidePreviewPixelsChanged?: number;
 }
 export interface RehearsalCase {
   readonly id: string;
@@ -262,7 +264,11 @@ type SegmentTools = SceneModelTools & {
 };
 
 export async function groundCase(item: RehearsalCase, path: string, mode: MaskMode, sourcePath = join(path, 'marked.png')) {
-  const native = await readImageRgba(sourcePath);
+  const physicsV2 = item.id.startsWith('v2-');
+  const native = await readImageRgba(physicsV2 ? await developmentPath(sourcePath) : sourcePath);
+  if (physicsV2 && mode.kind === 'fixture') {
+    await developmentPath(join(mode.directory, `${item.id}.json.gz`), !!mode.native);
+  }
   const working = rehearsalWorkingRaster(native, item.group === 'native');
   const pixels = encodeGeneralImagePixels(working.width, working.height, working.data);
   if (!pixels) throw new Error(`Invalid working raster for ${item.id}.`);
@@ -373,6 +379,8 @@ interface IdentityCapture {
 
 export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode, identity?: IdentityCapture) {
   const start = performance.now();
+  const physicsV2 = item.id.startsWith('v2-');
+  if (physicsV2) await developmentPath(path);
   const { native, working, pixels, scene, near, grounded } = await groundCase(item, path, mode, identity?.sourcePath);
   if (identity) identity.result = { inputRgbaSha256: rehearsalRasterDigest(native), sceneDigest: sceneDigest(scene), outcome: 'no-winner' };
   const failed = (reason: string): Record<string, Attempt> => {
@@ -397,7 +405,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   if (!matte.alpha.some(Boolean)) return failed('The mark is outside the admitted removal scope.');
   if (identity?.result) {
     identity.result.matteAlphaSha256 = rehearsalSourceSha(frameMask(matte.alpha, matte, working, native));
-  } else {
+  } else if (!physicsV2) {
     await writeMask(join(path, 'edit.png'), native, frameMask(matte.alpha, matte, working, native));
   }
   let workerRemovalMethod: number | undefined;
@@ -447,6 +455,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   const wallSeconds = (performance.now() - start) / 1000;
   const attempts: Record<string, Attempt> = {};
   for (const candidate of competition.candidates) {
+    if (physicsV2 && candidate !== competition.winner) continue;
     const method = candidate.proposal.id.split(':').at(-1)!;
     const replay = native === working ? null : replayRehearsalCandidate(candidate, matte, working, native, scope);
     const result = replay?.result ?? candidate.raster;
@@ -458,12 +467,18 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
       delivered: true, wallSeconds, reason: candidate.proposal.sourceKind,
       measuredScore: candidate.score.compositeScore, passedHardChecks: candidate.score.passedHardChecks,
     };
-    await writePngRgba(join(path, `${method}.png`), result);
-    await writeMask(join(path, `${method}-edit.png`), native, applied);
-    if (admitted) await writeMask(join(path, `${method}-admitted.png`), native, admitted);
-    if (envelope) await writeMask(join(path, `${method}-envelope.png`), native, envelope);
-    attempts[method] = attempt;
+    if (!physicsV2) {
+      await writePngRgba(join(path, `${method}.png`), result);
+      await writeMask(join(path, `${method}-edit.png`), native, applied);
+      if (admitted) await writeMask(join(path, `${method}-admitted.png`), native, admitted);
+      if (envelope) await writeMask(join(path, `${method}-envelope.png`), native, envelope);
+      attempts[method] = attempt;
+    }
     if (candidate === competition.winner) {
+      if (physicsV2) {
+        for (const name of ['routed', 'routed-edit', ...(admitted ? ['routed-admitted'] : []),
+          ...(envelope ? ['routed-envelope'] : [])]) await developmentPath(join(path, `${name}.png`), true);
+      }
       await writePngRgba(join(path, 'routed.png'), result);
       await writeMask(join(path, 'routed-edit.png'), native, applied);
       if (admitted) await writeMask(join(path, 'routed-admitted.png'), native, admitted);
@@ -473,7 +488,20 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
       const advisory = core && scope && advisoryTools?.measureAdjacentMarkResidual({
         before: working, after: candidate.raster, matte, core, roi, layerId: layer.id, scope: scope('working', roi),
       });
-      attempts.routed = { ...attempt, adjacentResidualPixels: advisory ? advisory.score : 0 };
+      let outsidePreviewPixelsChanged = 0;
+      if (physicsV2) {
+        const previewMask = frameMask(effectiveAlpha, matte, working, working);
+        for (let i = 0; i < previewMask.length; i++) {
+          if (previewMask[i]) continue;
+          const byte = i * 4;
+          if (working.data[byte] !== candidate.raster.data[byte]
+            || working.data[byte + 1] !== candidate.raster.data[byte + 1]
+            || working.data[byte + 2] !== candidate.raster.data[byte + 2]
+            || working.data[byte + 3] !== candidate.raster.data[byte + 3]) outsidePreviewPixelsChanged++;
+        }
+      }
+      attempts.routed = { ...attempt, adjacentResidualPixels: advisory ? advisory.score : 0,
+        ...(physicsV2 ? { outsidePreviewPixelsChanged } : {}) };
     }
   }
   for (const refused of competition.refused) {
@@ -483,7 +511,17 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   return attempts;
 }
 
-async function scoreRehearsal(out: string): Promise<void> {
+export function rehearsalMaskMode(item: RehearsalCase, directory: string): MaskMode {
+  return item.id.startsWith('v2-') && item.grounding === 'mark-stroke'
+    ? { kind: 'classical' } : { kind: 'fixture', directory };
+}
+
+async function scoreRehearsal(out: string, physicsV2: boolean): Promise<void> {
+  if (physicsV2) {
+    const { stdout } = await exec('python3', [python, 'score', '--physics-v2', '--out', out]);
+    process.stdout.write(stdout);
+    return;
+  }
   const { stdout: summary } = await exec('python3', [python, 'score', '--out', out], { maxBuffer: 1024 * 1024 });
   type ScoredCase = RehearsalCase & { readonly methods: Record<string, Attempt & { readonly outsideMaxDelta: number; maskedDeltaE2000?: number }> };
   const scorePath = join(out, 'scores.json');
@@ -523,25 +561,34 @@ async function main() {
     out: { type: 'string' }, 'photo-root': { type: 'string' }, 'docker-image': { type: 'string' },
     'docker-context': { type: 'string', default: 'colima-gimpshop-image-agent' },
     'score-existing': { type: 'boolean' }, 'prepared': { type: 'boolean' }, revision: { type: 'string' },
-    'sam-fixtures': { type: 'string' }, 'simulate-sam': { type: 'boolean' },
+    'sam-fixtures': { type: 'string' }, 'simulate-sam': { type: 'boolean' }, 'physics-v2': { type: 'boolean' },
     'capture-masks': { type: 'boolean' }, 'measure-masks': { type: 'boolean' },
     'sam31-python': { type: 'string' }, 'sam31-checkpoint': { type: 'string' }, 'sam31-code-root': { type: 'string' },
   } });
   if (!values.out) throw new Error('Supply --out.');
   const out = resolve(values.out);
-  if (values['score-existing']) return scoreRehearsal(out);
+  const physicsV2 = values['physics-v2'] === true;
+  if (physicsV2) {
+    await developmentPath(values.out, !values.prepared && !values['score-existing']);
+    if (values['simulate-sam']) throw new Error('The physics bank uses saved local SAM responses for find.');
+  }
+  if (values['score-existing']) return scoreRehearsal(out, physicsV2);
   if (!values['prepared'] && !values['photo-root']) throw new Error('Supply --photo-root or --prepared.');
   const capture = values['capture-masks'];
   const measure = values['measure-masks'];
   if (values['simulate-sam'] && (capture || measure || values['sam-fixtures'])) {
     throw new Error('--simulate-sam cannot be combined with real-mask capture, measurement or replay.');
   }
-  const directory = resolve(values['sam-fixtures'] ?? fileURLToPath(new URL('./rehearsal-sam-fixtures', import.meta.url)));
+  const fixtureBank = physicsV2 ? './physics-v2-sam-fixtures' : './rehearsal-sam-fixtures';
+  const directory = resolve(values['sam-fixtures'] ?? fileURLToPath(new URL(fixtureBank, import.meta.url)));
+  if (physicsV2) await developmentPath(values['sam-fixtures'] ?? directory, !!capture);
   const { stdout: sha } = await exec('git', ['rev-parse', values.revision ?? 'HEAD']);
   const revision = sha.trim();
   await mkdir(out, { recursive: true });
-  if (!values['prepared']) await exec('python3', [python, 'prepare', '--out', out, '--photo-root', values['photo-root']!]);
-  const cases = JSON.parse(await readFile(join(out, 'cases.json'), 'utf8')) as RehearsalCase[];
+  if (!values['prepared']) await exec('python3', [python, 'prepare', '--out', out, '--photo-root', values['photo-root']!,
+    ...(physicsV2 ? ['--physics-v2'] : [])]);
+  const cases = physicsV2 ? await readPhysicsCases<RehearsalCase>(out)
+    : JSON.parse(await readFile(join(out, 'cases.json'), 'utf8')) as RehearsalCase[];
   if (capture || measure) {
     const { 'sam31-python': samPython, 'sam31-checkpoint': checkpoint, 'sam31-code-root': codeRoot } = values;
     if (capture && (!samPython || !checkpoint || !codeRoot)) throw new Error('Supply all three --sam31-* paths for capture.');
@@ -552,11 +599,16 @@ async function main() {
       if (model && model.state !== 'ready') throw new Error('The fixed local SAM 3.1 worker could not start.');
       const measurements = [];
       for (const item of cases) {
-        const measurement = await captureMasks(item, join(out, item.id), { kind: 'fixture', directory, native, measure: true });
+        if (physicsV2 && item.grounding === 'mark-stroke') continue;
+        const measurement = physicsV2
+          ? await groundCase(item, join(out, item.id), { kind: 'fixture', directory, native })
+              .then(({ grounded }) => ({ status: grounded.status, queries: [] }))
+          : await captureMasks(item, join(out, item.id), { kind: 'fixture', directory, native, measure: true });
         measurements.push(measurement);
         process.stdout.write(`${item.id} ${measurement.status} ${measurement.queries.map(query => query.masks).join(',')}\n`);
       }
       await writeFile(join(out, 'sam-metrics.json'), JSON.stringify({ revision, model, measurements }, null, 2) + '\n');
+      if (physicsV2) return;
       const { stdout } = await exec('python3', [python, 'sam-summary', '--out', out]);
       await writeFile(join(out, 'sam-summary.txt'), stdout);
       process.stdout.write(stdout);
@@ -567,7 +619,6 @@ async function main() {
   }
   const tag = values['docker-image'];
   if (!tag) throw new Error('Supply --docker-image for removal scoring.');
-  const mode: MaskMode = values['simulate-sam'] ? { kind: 'simulation' } : { kind: 'fixture', directory };
   const dockerContext = values['docker-context']!;
   const { stdout } = await exec('docker', ['--context', dockerContext, 'image', 'inspect', tag, '--format', '{{.Id}}']);
   const imageId = stdout.trim();
@@ -576,16 +627,19 @@ async function main() {
   try {
     const worker = offlineWorker(backend.runner);
     for (const item of cases) {
+      const mode = values['simulate-sam'] ? { kind: 'simulation' } as const : rehearsalMaskMode(item, directory);
       const attempts = await rehearseCase(item, join(out, item.id), worker, mode);
+      if (physicsV2) backend.assertHealthy();
       results[item.id] = attempts;
       process.stdout.write(`${item.id} ${attempts.routed?.reason ?? 'refused'}\n`);
     }
   } finally {
     await backend.close();
   }
-  await writeFile(join(out, 'run.json'), JSON.stringify({ imageId, tag, revision, masks: mode.kind }) + '\n');
+  await writeFile(join(out, 'run.json'), JSON.stringify({ imageId, tag, revision,
+    masks: values['simulate-sam'] ? 'simulation' : physicsV2 ? 'fixture-and-classical' : 'fixture' }) + '\n');
   await writeFile(join(out, 'attempts.json'), JSON.stringify(results, null, 2) + '\n');
-  await scoreRehearsal(out);
+  await scoreRehearsal(out, physicsV2);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

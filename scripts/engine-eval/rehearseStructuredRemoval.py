@@ -373,6 +373,9 @@ if __name__ == "__main__":
     if args.physics_v2 and args.phase == "prepare":
         from removalPhysicsV2 import prepare as prepare_v2
         prepare_v2(args.photo_root, args.out, STORES)
+    elif args.physics_v2 and args.phase == "score":
+        from scoreRemovalPhysicsV2 import score as score_v2
+        score_v2(args.out)
     elif args.phase == "prepare":
         prepare(args.photo_root, args.out)
     elif args.phase == "score":

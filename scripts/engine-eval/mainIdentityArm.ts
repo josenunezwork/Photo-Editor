@@ -10,15 +10,16 @@ import { runCatalogue } from '../catalogue/run';
 import hardTasks from './tasks.json';
 import { ADDITIONAL_EVAL_TASKS } from './taskSets';
 import { loadRemovalRouteTasks } from './removalTasks';
-import { offlineWorker, rehearseCase, startOfflineRunner, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
+import { offlineWorker, rehearseCase, rehearsalMaskMode, startOfflineRunner, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
+import { readPhysicsCases } from './removalPhysicsBank';
 
 export interface IdentityArm {
   readonly removals: Record<string, RemovalIdentity>;
   readonly catalogue: Record<string, string>;
 }
 
-const [prepared, registered, photos, fixtures, image, context, output] = process.argv.slice(2) as
-  [string, string, string, string, string, string, string];
+const [prepared, registered, photos, fixtures, image, context, output, physics, samV2] = process.argv.slice(2) as
+  [string, string, string, string, string, string, string, string?, string?];
 const trackedLive = new URL('../generalImageWorker/__fixtures__/overlay-structure/', import.meta.url);
 const registeredTasks = [...hardTasks.tasks.filter(task => /^T[3-8]-/.test(task.id)),
   ...ADDITIONAL_EVAL_TASKS.filter(task => task.id.startsWith('L-mailbox-'))];
@@ -83,9 +84,11 @@ try {
 const backend = startOfflineRunner(image, context);
 try {
   const worker = offlineWorker(backend.runner);
-  for (const item of cases) {
+  const banks = [{ directory: prepared, sam: fixtures, cases }];
+  if (physics && samV2) banks.push({ directory: physics, sam: samV2, cases: await readPhysicsCases<RehearsalCase>(physics) });
+  for (const { directory, sam, cases: bank } of banks) for (const item of bank) {
     const capture: { result?: RemovalIdentity } = {};
-    await rehearseCase(item, join(prepared, item.id), worker, { kind: 'fixture', directory: fixtures }, capture);
+    await rehearseCase(item, join(directory, item.id), worker, rehearsalMaskMode(item, sam), capture);
     backend.assertHealthy();
     removals[item.id] = capture.result!;
     console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);

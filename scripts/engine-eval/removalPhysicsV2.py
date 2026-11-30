@@ -158,14 +158,8 @@ def registered_cases():
     return json.loads(dev_path(REGISTERED).read_text())
 
 
-def registered_plant(original, spec):
-    # Reuse the registered replay art without inheriting its uncompressed output.
-    from replayMarkRemoval import make_mark
-    marked, ink = make_mark(original, spec)
-    return marked, ink, Image.new("L", original.size)
-
-
 def prepare(root, out, native_paths):
+    from replayMarkRemoval import make_mark
     root, out = dev_path(root), dev_path(out, exists=False)
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
@@ -215,8 +209,10 @@ def prepare(root, out, native_paths):
         photo = clean_photo(path)
         text = spec["mark"] == "overlay-text"
         colour = "blue" if spec["id"].startswith("R12-") else "red"
+        marked, ink = make_mark(photo, spec)
+        layers = marked, ink, Image.new("L", photo.size)
         record(spec["id"].lower(), "caption" if text else "opaque", "find" if text else "mark-stroke", path,
-               photo, registered_plant(photo, spec), noun=f"{colour} overlay text" if text else "coloured sale sticker",
+               photo, layers, noun=f"{colour} overlay text" if text else "coloured sale sticker",
                surface=spec["id"].split("-", 1)[1], crop=(0, 0, *photo.size))
 
     (out / "cases.json").write_text(json.dumps(rows, indent=2) + "\n")

@@ -57,23 +57,38 @@ def make_mark(original, case):
     return Image.alpha_composite(original, mark), alpha
 
 
-def prepare(photo_root, out):
+def prepare(photo_root, out, physics_v2=False):
+    if physics_v2:
+        from removalPhysicsV2 import clean_photo, dev_path as safe, named_photo, write_case
+
+        photo_root, out = safe(photo_root), safe(out, exists=False)
+        if out.is_dir() and any(out.iterdir()):
+            raise ValueError("Prepare the registered physics inputs into an empty directory.")
     out.mkdir(parents=True, exist_ok=True)
     for case in CASES:
-        path = dev_path(photo_root, case["photo"])
         case_dir = out / case["id"]
-        case_dir.mkdir(exist_ok=True)
-        with Image.open(path) as photo:
-            original = photo.convert("RGBA")
+        if physics_v2:
+            path = named_photo(photo_root, case["photo"])
+            original = clean_photo(path)
+        else:
+            path = dev_path(photo_root, case["photo"])
+            case_dir.mkdir(exist_ok=True)
+            with Image.open(path) as photo:
+                original = photo.convert("RGBA")
         marked, alpha = make_mark(original, case)
         w, h = original.size
         left, top, right, bottom = alpha.getbbox()
         # Leave two native pixels of localization tolerance for the replay planner's tight box.
         pos = {"left": (left - 2) * GRID // w, "top": (top - 2) * GRID // h,
                "right": -(-(right + 2) * GRID // w), "bottom": -(-(bottom + 2) * GRID // h)}
-        marked.save(case_dir / "marked.png")
+        if physics_v2:
+            write_case(case_dir, original, marked, alpha, Image.new("L", original.size))
+        else:
+            marked.save(case_dir / "marked.png")
         alpha.save(case_dir / "truth-mask.png")
         metadata = {"location": pos, "sourceSha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        if physics_v2:
+            metadata["physicsBank"] = "physics-v2"
         (case_dir / "meta.json").write_text(json.dumps(metadata) + "\n")
 
 
@@ -113,10 +128,17 @@ def rect(box):
     return slice(y, y + h), slice(x, x + w)
 
 
-def compare(photo_root, out, context, image):
-    admissions = {entry["id"]: entry for entry in json.loads((out / "admission.json").read_text())}
-    route_program = (out / "prepared-removal.py").read_text()
+def compare(photo_root, out, context, image, physics_v2=False):
+    if physics_v2:
+        from removalPhysicsV2 import dev_path as safe, named_photo
+        photo_root, out = safe(photo_root), safe(out)
+    else:
+        safe = Path
+    admissions = {entry["id"]: entry for entry in json.loads(safe(out / "admission.json").read_text())}
+    route_program = safe(out / "prepared-removal.py").read_text()
     docker = docker_command(context, image)
+    if physics_v2:
+        docker[-1:-1] = ["--pull", "never"]
     reports = []
     for case in CASES:
         case_dir = out / case["id"]
@@ -124,18 +146,25 @@ def compare(photo_root, out, context, image):
         if not admission["admitted"]:
             raise RuntimeError(f"Replay plan was refused for {case['id']}")
         window = admission["window"]
-        source = dev_path(photo_root, case["photo"])
+        meta = json.loads(safe(case_dir / "meta.json").read_text())
+        if (meta.get("physicsBank") == "physics-v2") != physics_v2:
+            raise ValueError("The registered inputs do not match the requested physics bank.")
+        source = named_photo(photo_root, case["photo"]) if physics_v2 else dev_path(photo_root, case["photo"])
         if hashlib.sha256(source.read_bytes()).hexdigest() != admission["sourceSha256"]:
             raise RuntimeError(f"The source photo changed after preparing {case['id']}")
-        with Image.open(source) as file:
+        clean = safe(case_dir / "clean.png") if physics_v2 else source
+        with Image.open(clean) as file:
             truth = np.asarray(file.convert("RGBA"))[rect(window["crop"])]
-        with Image.open(case_dir / "marked.png") as file:
+        with Image.open(safe(case_dir / "marked.png")) as file:
             marked = np.asarray(file)[rect(window["crop"])]
-        with Image.open(case_dir / "truth-mask.png") as file:
+        with Image.open(safe(case_dir / "truth-mask.png")) as file:
             actual_mark = np.asarray(file)[rect(window["crop"])] > 0
         permission = np.zeros(marked.shape[:2], dtype=bool)
         permission[rect(window["mask"])] = True
         assert actual_mark.any() and not np.any(actual_mark & ~permission)
+        if physics_v2:
+            with Image.open(safe(case_dir / "truth.png")) as file:
+                actual_mark = np.asarray(file)[rect(window["crop"])] > 0
         routed, report, seconds = sandbox(docker, route_program, marked, permission)
         # Use the same admitted rectangle for each method. Synthetic alpha is used only by the metric.
         clean = run_baseline(marked, permission, True)
@@ -151,9 +180,13 @@ def compare(photo_root, out, context, image):
                "routedError": errors(truth, routed, actual_mark) if method != "fallback" else None}
         reports.append(row)
         for name, data in {"truth": truth, "marked-detail": marked, "old": methods[old_method], "routed": routed}.items():
-            Image.fromarray(data).save(case_dir / f"{name}.png")
+            output = case_dir / f"{name}.png"
+            if physics_v2:
+                output = safe(case_dir / f"comparison-{name}.png", exists=False)
+            Image.fromarray(data).save(output)
         print(json.dumps(row), flush=True)
-    (out / "results.json").write_text(json.dumps(reports, indent=2) + "\n")
+    output = safe(out / "results.json", exists=False) if physics_v2 else out / "results.json"
+    output.write_text(json.dumps(reports, indent=2) + "\n")
 
 
 if __name__ == "__main__":
@@ -163,8 +196,10 @@ if __name__ == "__main__":
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--docker-context", default="colima-gimpshop-image-agent")
     parser.add_argument("--docker-image", default="sha256:9d5f8eabefba50c807e1130086ee60ca7a0c6a131ffe1126a8aa8894f40041d3")
+    parser.add_argument("--physics-v2", action="store_true", help="Prepare the separate offline vendor-JPEG inputs.")
     args = parser.parse_args()
     if args.action == "prepare":
-        prepare(args.photo_root.resolve(), args.out)
+        prepare(args.photo_root if args.physics_v2 else args.photo_root.resolve(), args.out, args.physics_v2)
     else:
-        compare(args.photo_root.resolve(), args.out, args.docker_context, args.docker_image)
+        compare(args.photo_root if args.physics_v2 else args.photo_root.resolve(), args.out,
+                args.docker_context, args.docker_image, args.physics_v2)
