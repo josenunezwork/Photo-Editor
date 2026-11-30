@@ -374,9 +374,16 @@ export function rehearsalRasterDigest(raster: Raster) {
   return createHash('sha256').update(`${raster.width}x${raster.height}:`).update(raster.data).digest('hex');
 }
 
+export interface CompetitionIdentityTrace {
+  readonly concurrency: number;
+  calls: number;
+  peak: number;
+  gridPixels?: number;
+}
+
 interface IdentityCapture {
   readonly sourcePath?: string;
-  readonly competition?: { concurrency: number; calls: number; peak: number };
+  readonly competition?: CompetitionIdentityTrace;
   result?: RemovalIdentity;
 }
 
@@ -444,6 +451,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
   });
   const workingLimit = scope?.('working', matte.roi, working);
   const dispatch = trace ? { sandboxConcurrency: trace.concurrency } : {};
+  if (trace) trace.gridPixels = working.width * working.height;
   const competition = await runLayerCompetition({
     ...dispatch,
     layer, intent, baseRaster: working, matte, runSource,

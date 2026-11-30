@@ -13,6 +13,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import type { IdentityArm } from './mainIdentityArm';
 import { developmentPath } from './removalPhysicsBank';
 
@@ -147,11 +148,17 @@ async function main() {
     const result = compareMainIdentity(before, after, allowed);
     if (values.competition) {
       let overlapped = 0;
+      let dispatched = 0;
+      let largeGrids = 0;
       for (const [id, trace] of Object.entries(after.competition ?? {})) {
         if (trace.calls !== before.competition?.[id]?.calls) result.unexpected.push(`${id}: mismatched candidate worker call count`);
+        if (trace.gridPixels !== undefined) {
+          dispatched++;
+          if (trace.gridPixels > GENERAL_IMAGE_LIMITS.maxPixels) largeGrids++;
+        }
         if (trace.peak > 1) overlapped++;
       }
-      console.log(`runLayerCompetition: ${overlapped} cases with overlapping candidate worker calls.`);
+      console.log(`runLayerCompetition: ${dispatched} cases reached dispatch, ${overlapped} overlapped worker calls, ${largeGrids} used the large-grid fallback.`);
       if (overlapped === 0) result.unexpected.push('No candidate worker calls overlapped.');
     }
     await mkdir(dirname(output), { recursive: true });

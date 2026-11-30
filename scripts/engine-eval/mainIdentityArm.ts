@@ -10,13 +10,13 @@ import { runCatalogue } from '../catalogue/run';
 import hardTasks from './tasks.json';
 import { ADDITIONAL_EVAL_TASKS } from './taskSets';
 import { loadRemovalRouteTasks } from './removalTasks';
-import { offlineWorker, rehearseCase, rehearsalMaskMode, startOfflineRunner, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
+import { offlineWorker, rehearseCase, rehearsalMaskMode, startOfflineRunner, type CompetitionIdentityTrace, type RehearsalCase, type RemovalIdentity } from './rehearseStructuredRemoval';
 import { readPhysicsCases } from './removalPhysicsBank';
 
 export interface IdentityArm {
   readonly removals: Record<string, RemovalIdentity>;
   readonly catalogue: Record<string, string>;
-  readonly competition?: Readonly<Record<string, { calls: number; peak: number }>>;
+  readonly competition?: Readonly<Record<string, CompetitionIdentityTrace>>;
 }
 
 const [prepared, registered, photos, fixtures, image, context, output, physics, samV2, concurrencyArg] = process.argv.slice(2) as
@@ -48,12 +48,12 @@ function retainedPath(id: string, path: string) {
 }
 
 const removals: Record<string, RemovalIdentity> = {};
-const competition: Record<string, { calls: number; peak: number }> = {};
+const competition: Record<string, CompetitionIdentityTrace> = {};
 const concurrency = concurrencyArg === '3' ? 3 : 1;
 
 function captureCompetition(id: string) {
   if (!concurrencyArg) return {};
-  const trace = { concurrency, calls: 0, peak: 0 };
+  const trace: CompetitionIdentityTrace = { concurrency, calls: 0, peak: 0 };
   competition[id] = trace;
   return { competition: trace };
 }
