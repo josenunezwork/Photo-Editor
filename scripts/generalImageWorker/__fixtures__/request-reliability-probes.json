@@ -80,9 +80,10 @@
     "typecheck": "passed",
     "typecheckScripts": "passed",
     "runtime": { "passed": 539, "files": 39 },
-    "worker": { "passed": 1874, "files": 146, "proof": "Full folder run plus a passing rerun of the 113-test HTTP file with the updated eight-probe cap assertion." },
+    "worker": { "passed": 1875, "files": 146, "proof": "Both mandatory folders reran together after the cleanup-timeout fix." },
     "client": { "passed": 43, "files": 1 },
     "catalogue": { "savedLook": "30/30", "roleProgram": "30/30", "tests": 4 },
-    "firstIdentityRun": { "allowList": [], "main": "timed out on retained case", "candidate": "timed out on retained case" }
+    "firstIdentityRun": { "allowList": [], "main": "timed out on retained case", "candidate": "timed out on retained case" },
+    "scopedIdentityRetry": { "allowList": [], "candidate": "timed out on v2-native-4", "main": "stopped after the candidate timed out", "comparisonReceiptProduced": false }
   }
 }
