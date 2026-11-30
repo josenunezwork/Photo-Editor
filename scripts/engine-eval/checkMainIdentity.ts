@@ -5,7 +5,8 @@
  * Defaults to main versus HEAD. Use --base <ref>, --candidate <ref>, or --allow-changed <comma-separated exact case IDs>.
  * --prepared and --prepared-v2 reuse separately prepared banks. Both arms use the same input bytes.
  * --v1-only keeps the historical case set. --v2-only replays just the new bank for diagnosis.
- * --competition compares every candidate with serial main and records worker overlap by case.
+ * --competition records production sandbox replies on serial main and replays identical requests
+ * through candidate dispatch, comparing every draft and reporting worker-call overlap by case.
  * --catalogue-only and --skip-catalogue let the independent catalogue comparison run separately.
  */
 import { execFile, spawn } from 'node:child_process';
@@ -124,6 +125,8 @@ async function main() {
       await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--out', prepared, '--photo-root', photos], repo);
     }
     const physics = v1Only || catalogueOnly ? '' : preparedV2 ?? join(scratch, 'physics-inputs');
+    const recordedReplies = values.competition ? join(scratch, 'worker-replies') : '';
+    if (recordedReplies) await mkdir(recordedReplies);
     if (physics && !preparedV2) {
       await run('python3', [join(here, 'rehearseStructuredRemoval.py'), 'prepare', '--physics-v2',
         '--out', physics, '--photo-root', photos], repo);
@@ -141,11 +144,10 @@ async function main() {
       await run(join(root, 'node_modules/.bin/vite-node'), ['--script', 'scripts/engine-eval/mainIdentityArm.ts',
         prepared, registered, photos, join(here, 'rehearsal-sam-fixtures'), image, values['docker-context']!, receipt, physics, samV2,
         values.competition ? (name === 'candidate' ? '3' : '1') : '',
-        catalogueOnly ? 'only' : skipCatalogue ? 'skip' : ''], root);
+        catalogueOnly ? 'only' : skipCatalogue ? 'skip' : '', recordedReplies], root);
       return JSON.parse(await readFile(receipt, 'utf8')) as IdentityArm;
     };
-    // Competition already uses three sandboxes. Running both arms together can exhaust
-    // the Docker VM and make a timing-related refusal look like a pixel difference.
+    // The serial arm records the worker replies before the candidate executes against them.
     const baseReplay = replay('base', base);
     if (values.competition) await baseReplay;
     const [baseRun, candidateRun] = await Promise.allSettled([baseReplay, replay('candidate', candidate)]);
