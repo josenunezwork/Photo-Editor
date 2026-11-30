@@ -21,6 +21,28 @@ export interface ToneAnchorEvidence {
 
 export type ToneAnchorRegion = readonly [left: number, top: number, right: number, bottom: number];
 
+export interface ToneAnchorDiagnostic {
+  width: number;
+  height: number;
+  backdrop: { uniformFraction: number; count: number; low: number; high: number } | null;
+  clippedSweep: boolean;
+  satLimit: number;
+  minComponent: number;
+  maxComponent: number;
+  minHardware: number;
+  maxHardware: number;
+  minGlint: number;
+  maxGlint: number;
+  hardwarePixels: number;
+  glintPixels: number;
+  components: readonly MaskComponent[];
+  interior: Uint8Array;
+  sweep: Uint8Array;
+  neutralMaterial: Uint8Array;
+  hardware: Uint8Array;
+  glints: Uint8Array;
+}
+
 interface AnchorInput {
   readonly rgba: Uint8Array;
   readonly width: number;
@@ -148,7 +170,7 @@ function glintPeak(luma8: Uint8Array, width: number, height: number, i: number, 
   return false;
 }
 
-export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
+export function extractToneAnchors(input: AnchorInput, diagnose?: (data: ToneAnchorDiagnostic) => void): ToneAnchorEvidence {
   if (!input.subjectAlpha) return { anchors: [], bodyRgb: null, frameKind: 'unverified' };
   const { width, height, rgba, sweep, luma8, subject } = grid(input);
   const excludedRegions = filteredSubject(subject, width, height);
@@ -159,11 +181,13 @@ export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
   if (body.count < 64 || area > 0.92 * subject.length) return { anchors: [], bodyRgb: null, frameKind: 'unverified' };
   const bodySat = saturation(body.linear), bodyY = luma(body.linear);
   const anchors: ToneAnchor[] = [];
+  let backdropStats: ToneAnchorDiagnostic['backdrop'] = null;
   let clippedSweep = false;
 
   if (input.backdrop && input.backdrop.uniformFraction >= 0.85) {
     const backdrop = rgbMedian(rgba, erode(sweep, width, height, 2));
     const lo = Math.min(...backdrop.rgb), hi = Math.max(...backdrop.rgb);
+    backdropStats = { uniformFraction: input.backdrop.uniformFraction, count: backdrop.count, low: lo, high: hi };
     clippedSweep = backdrop.count >= 64 && lo >= 252;
     if (backdrop.count >= 64 && lo >= 140 && hi <= 250 && hi - lo <= 38) {
       anchors.push({ kind: 'backdrop', pixels: backdrop.count, luminance: luma(backdrop.linear),
@@ -209,14 +233,17 @@ export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
   const neutralBody = bodySat < 0.18 && bodyY >= 0.14;
   const cap = area * (neutralBody ? 0.06 : 0.18);
   const areaScale = (Math.max(width, height) / 600) ** 2;
-  const accepted = new Set(blobs.components.filter(part => part.pixels >= Math.max(12, 30 * areaScale) && part.pixels <= cap).map(part => part.id));
+  const minComponent = Math.max(12, 30 * areaScale);
+  const minHardware = Math.max(24, 300 * areaScale), maxHardware = 0.22 * area;
+  const minGlint = Math.max(16, 150 * areaScale), maxGlint = 0.15 * area;
+  const accepted = new Set(blobs.components.filter(part => part.pixels >= minComponent && part.pixels <= cap).map(part => part.id));
   const hardwareY: number[] = [];
   for (let i = 0; i < metal.length; i++) {
     // Contrast seeds locate a component. Sample its neutral interior as well as its edges.
     metal[i] = Number(neutralMaterial[i] && accepted.has(blobs.labels[i]!));
     if (metal[i]) hardwareY.push(lum[i]!);
   }
-  if (hardwareY.length >= Math.max(24, 300 * areaScale) && hardwareY.length <= 0.22 * area) {
+  if (hardwareY.length >= minHardware && hardwareY.length <= maxHardware) {
     hardwareY.sort((a, b) => a - b);
     const lo = percentileSorted(hardwareY, 0.4), hi = percentileSorted(hardwareY, 0.9);
     const trimmed = rgbMedian(rgba, metal, i => lum[i]! >= lo && lum[i]! <= hi);
@@ -227,9 +254,15 @@ export function extractToneAnchors(input: AnchorInput): ToneAnchorEvidence {
   // Metal and its highlights share evidence. Keep glints as a fallback so they cannot cast a second hardware vote.
   if (!anchors.some(anchor => anchor.kind === 'hardware')) {
     const glint = rgbMedian(rgba, glints);
-    if (glint.count >= Math.max(16, 150 * areaScale) && glint.count <= 0.15 * area) {
+    if (glint.count >= minGlint && glint.count <= maxGlint) {
       anchors.push({ kind: 'glint', pixels: glint.count, luminance: luma(glint.linear), neutralRgb: meanOne(glint.linear), canExp: false, canWb: true });
     }
+  }
+  if (diagnose) {
+    diagnose({ width, height, backdrop: backdropStats, clippedSweep, satLimit, minComponent, maxComponent: cap,
+      minHardware, maxHardware, minGlint, maxGlint, hardwarePixels: hardwareY.length,
+      glintPixels: glints.reduce((sum, value) => sum + value, 0), components: blobs.components,
+      interior, sweep, neutralMaterial, hardware: metal, glints });
   }
   return { anchors, bodyRgb: body.linear, frameKind: 'product', excludedRegions };
 }

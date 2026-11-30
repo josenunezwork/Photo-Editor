@@ -1,9 +1,11 @@
 import { isRecord } from '@/lib/guards';
+import type { ToneAnchorDiagnostic } from '@/lib/marketplace/toneAnchorEvidence';
 import type { DecodedSource } from '../marketplaceBatch/decode';
 import { cutout, measure, type CutoutCandidate, type Measurement } from './consistency';
 import { applyAnchorTone, extractToneAnchors, planAnchorToneMatch, type AnchorToneAdjustment, type ToneAnchorEvidence } from './toneMatch';
 
-export function measureHardwareTone(source: DecodedSource, matte = cutout(source), measurement = measure(source, matte)) {
+export function measureHardwareTone(source: DecodedSource, matte = cutout(source), measurement = measure(source, matte),
+  diagnose?: (data: ToneAnchorDiagnostic) => void) {
   return extractToneAnchors({
     ...source,
     subjectAlpha: measurement.subject ? matte.alpha : null,
@@ -11,7 +13,7 @@ export function measureHardwareTone(source: DecodedSource, matte = cutout(source
       uniformFraction: measurement.background.uniformFraction,
       cleanSweep: matte.sweep?.cleanSweep,
     },
-  });
+  }, diagnose);
 }
 
 export function renderHardwareTone(source: DecodedSource, matte: CutoutCandidate, measurement: Measurement, adjustment: AnchorToneAdjustment) {

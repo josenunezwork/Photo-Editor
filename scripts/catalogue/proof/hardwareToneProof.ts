@@ -1,5 +1,6 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { safeToneDevPath, toneDevDirectory, toneDevFile, toneDevOutput } from './toneDevPaths';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/automation/agent/agentColorDifference';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { encodeLinear, median, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
@@ -33,7 +34,7 @@ const prototype = {
 };
 
 async function decode(path: string): Promise<DecodedSource> {
-  const result = decodeSource(await readFile(path));
+  const result = decodeSource(await readFile(safeToneDevPath(path)));
   if (!result.ok) throw new Error(path + ': ' + result.reason);
   return result.source;
 }
@@ -72,12 +73,13 @@ function hueDelta(a: ReturnType<typeof lab>, b: ReturnType<typeof lab>) {
 }
 
 const [fixtureDir, outputDir] = process.argv.slice(2);
-if (!fixtureDir || !outputDir || !/[/\\]smb$/u.test(resolve(fixtureDir))) throw new Error('Provide the SMB dev photo root and a fresh output directory');
-const root = resolve(outputDir);
+if (!fixtureDir || !outputDir) throw new Error('Provide the SMB dev photo root and a fresh output directory');
+const fixtures = await toneDevDirectory(fixtureDir, 'smb');
+const root = await toneDevOutput(outputDir);
 await mkdir(root);
 
 for (const cohort of cohorts) {
-  const folder = join(fixtureDir, cohort.folder);
+  const folder = await toneDevDirectory(join(fixtures, cohort.folder), cohort.folder);
   const entries = await readdir(folder);
   const base = join(root, cohort.name), input = join(base, 'drifted'), clean = join(base, 'clean');
   await mkdir(input, { recursive: true });
@@ -86,7 +88,7 @@ for (const cohort of cohorts) {
   for (const [index, id] of cohort.ids.entries()) {
     const filename = entries.find(name => name.startsWith(String(id).padStart(2, '0') + '-'));
     if (!filename) throw new Error('Missing expected dev fixture ' + id);
-    const original = await decode(join(folder, filename));
+    const original = await decode(await toneDevFile(folder, filename));
     const { width, height } = original;
     const { alpha } = cutout(original);
     const interior = erode(Uint8Array.from(alpha, value => Number(value >= 248)), width, height, 8);
