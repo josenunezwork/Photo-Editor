@@ -12,6 +12,8 @@ export interface PhysicalRecolorOptions {
 const luma = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const linearLuma = (data: Uint8Array, p: number) =>
   luma(SRGB8_TO_LINEAR[data[p]!]!, SRGB8_TO_LINEAR[data[p + 1]!]!, SRGB8_TO_LINEAR[data[p + 2]!]!);
+const NOISE_RADIUS = 2;
+const NOISE_ROWS = NOISE_RADIUS * 2 + 1;
 
 function diffuseAnchor(crop: Raster, alpha: Uint8Array, keep: Uint8Array | null) {
   const step = Math.max(1, Math.floor(Math.sqrt(alpha.length / 4500)));
@@ -38,13 +40,16 @@ function diffuseAnchor(crop: Raster, alpha: Uint8Array, keep: Uint8Array | null)
   return { luma: linearLuma(crop.data, samples[middle]!), rgb: [channel(0), channel(1), channel(2)] as const };
 }
 
-function softenedLightness(crop: Raster, alpha: Uint8Array, keep: Uint8Array | null, i: number, x: number, y: number, center: number) {
+function softenedLightness(
+  crop: Raster, alpha: Uint8Array, keep: Uint8Array | null, rows: Float64Array, i: number, x: number, y: number, center: number,
+) {
   let sum = 2 * center, weight = 2;
-  for (let yy = Math.max(0, y - 2); yy <= Math.min(crop.height - 1, y + 2); yy++) {
-    for (let xx = Math.max(0, x - 2); xx <= Math.min(crop.width - 1, x + 2); xx++) {
+  for (let yy = Math.max(0, y - NOISE_RADIUS); yy <= Math.min(crop.height - 1, y + NOISE_RADIUS); yy++) {
+    const scan = (yy % NOISE_ROWS) * crop.width;
+    for (let xx = Math.max(0, x - NOISE_RADIUS); xx <= Math.min(crop.width - 1, x + NOISE_RADIUS); xx++) {
       const j = yy * crop.width + xx;
       if (j === i || alpha[j]! < 192 || keep?.[j] || !crop.data[j * 4 + 3]) continue;
-      const light = Math.cbrt(linearLuma(crop.data, j * 4));
+      const light = rows[scan + xx]!;
       const difference = Math.abs(light - center);
       if (difference >= 0.048) continue;
       const w = (1 - difference / 0.048) / (1 + Math.abs(x - xx) + Math.abs(y - yy));
@@ -106,8 +111,17 @@ export function recolorDiffuseSurface(
   const targetRayY = Math.cbrt(luma(rayR, rayG, rayB));
   const strength = Math.max(0, Math.min(1, options.strength));
   const output = data.slice();
+  const noiseRows = liftsNoise ? new Float64Array(width * NOISE_ROWS) : null;
+  const loadLightness = (row: number) => {
+    const offset = (row % NOISE_ROWS) * width;
+    for (let x = 0; x < width; x++) {
+      noiseRows![offset + x] = Math.cbrt(linearLuma(data, (row * width + x) * 4));
+    }
+  };
+  if (noiseRows) for (let row = 0; row < Math.min(NOISE_RADIUS, height); row++) loadLightness(row);
 
   for (let y = 0; y < height; y++) {
+    if (noiseRows && y + NOISE_RADIUS < height) loadLightness(y + NOISE_RADIUS);
     for (let x = 0; x < width; x++) {
       const i = y * width + x, p = i * 4;
       const weight = strength * alpha[i]! / 255;
@@ -128,7 +142,7 @@ export function recolorDiffuseSurface(
         specular = neutralReflection(crop, alpha, keep, x, y, sourceY);
       }
       let shade = Math.cbrt(Math.max(0, sourceY - specular));
-      if (liftsNoise && specular === 0) shade = softenedLightness(crop, alpha, keep, i, x, y, shade);
+      if (noiseRows && specular === 0) shade = softenedLightness(crop, alpha, keep, noiseRows, i, x, y, shade);
       const delta = shade - anchorLight;
       // Coherent JPEG blocks can be wider than the spatial filter. Compress small
       // shadow excursions under a high lift while leaving larger lighting changes.
