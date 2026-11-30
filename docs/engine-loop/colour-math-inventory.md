@@ -144,3 +144,7 @@ BT.709 and BT.601 identify coefficients. The input may be encoded bytes, normali
 | `src/ui/canvas/agent/partner/askStarterThumbnails.ts` | BT.709 weights (487, 488, 497) | Follow-up. Verify caller domain and output parity before migrating. |
 | `src/ui/panels/properties/CurvePhotoPicker.tsx` | BT.709 weights (33) | Follow-up. Verify caller domain and output parity before migrating. |
 | `src/ui/projects/project-methods-lazy/projectMethodFlow.ts` | BT.709 weights (79) | Follow-up. Verify caller domain and output parity before migrating. |
+
+## Cutout replay
+
+The isolated marketplace helper produced identical alpha, RGB foreground and measurement digests on 12 of 12 paired inputs against `40bf5141d`. The inputs were ten named E15 development photos and two procedural cases. Every candidate case called `srgb8_to_lab`, `linear_rgb_to_lab`, `lab_curve`, `delta_e2000_lab` and `linear_to_srgb`. [Per-case digests and call counts](colour-math-cutout-proof.json).
