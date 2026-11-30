@@ -550,8 +550,8 @@ export async function runRoleProgramPhoto(input: RunRoleProgramPhotoInput): Prom
       doubts.push({ layerId: 'compile', primitive: 'composition', about: 'where', box: null, from: 'measured',
         gating: true, note: 'The saved frame could not be safely located on this photo.' });
     } else if (frame.transform.scale > (maximum ?? input.template.policies.maxEnlargement ?? 4)
-      || (reframe.kind === 'upscale' && Math.max(frame.requestedSize.width / atlas.nativeSize.width,
-        frame.requestedSize.height / atlas.nativeSize.height) > (input.template.policies.maxEnlargement ?? 4))) {
+      || (reframe.kind === 'upscale' && Math.max(frame.transform.output.width / atlas.nativeSize.width,
+        frame.transform.output.height / atlas.nativeSize.height) > (input.template.policies.maxEnlargement ?? 4))) {
       doubts.push({ layerId: 'enlargement-limit', primitive: 'composition', about: 'what', box: null, from: 'measured',
         gating: true, note: 'The saved edit needs more enlargement than allowed.' });
     }
