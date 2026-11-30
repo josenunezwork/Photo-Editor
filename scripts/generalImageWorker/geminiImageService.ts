@@ -8,6 +8,7 @@ import { GEMINI_SELECTED_REFERENCE_ROLE, GEMINI_SELECTED_REFERENCE_SHARING, prep
 import { createGeminiFrameMapping, prepareGeminiFullFrame, prepareGeminiFullFrameMask, mapGeminiFullFrame, geminiFrameMappingMeasurements, planGeminiFocusWindow, cropGeminiFocusWindow, geminiFocusWindowMeasurements, registerGeminiCarrierFrame, type GeminiFocusWindow, type GeminiFrameMapping } from './geminiFrameMapping';
 import { capPaidCarrierMeasurements, composePaidCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
 export { capPaidCarrierMeasurements as capGeminiMeasurements, composePaidCarrierResult as composeGeminiCarrierResult, type GeminiTaskRegions } from './composePaidCarrierResult';
+import { paidPatchPrompt } from './paidPatchPrompt';
 import { requestTargetRects } from './targetBoxes';
 import { prepareGeminiOriginalDetail, geminiOriginalDetailParts, type GeminiOriginalDetailContext, type PreparedGeminiOriginalDetail } from './geminiImageContext';
 import { GENERAL_IMAGE_RESPONSE_DIAGNOSTIC_REVISION, type GeneralImageImageResponseDiagnostic } from '@/lib/automation/generalImage/errors';
@@ -809,7 +810,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
         const preparedSource = mapping ? prepareGeminiFullFrame(target.source, mapping) : pad(source, width, height, canvas, x, y);
         const sourceImage = Buffer.from(encodeRgba8Png({ width: canvas.width, height: canvas.height, data: preparedSource })).toString('base64');
         const input: { type: string; text?: string; mime_type?: string; data?: string }[] = [
-          { type: 'text', text: mapping
+          { type: 'text', text: request.cropOnly ? paidPatchPrompt(request.prompt) : mapping
             ? geminiFullFrameInstruction(canvas.width, canvas.height, focus !== null, request.prompt)
             : `Edit the first image as requested while preserving its exact alignment. The image is centered on a transparent padded canvas. ${request.prompt}` },
           { type: 'image', mime_type: 'image/png', data: sourceImage },
@@ -828,7 +829,7 @@ function createGeminiImageServiceInternal(options: GeminiImageServiceOptions, or
       if (referenceCall && (!recipientDigest || !consumeOriginalReferenceSend(referenceCall, request, recipientDigest, body, GEMINI_IMAGE_REFERENCE_MAX_REQUEST_BYTES, signal))) throw new ImageServiceFailure('input', 'notSent', 'Original reference disclosure is no longer current.');
       const pricingReceipt: GeneralImageImageReceipt = Object.freeze({ chargedMicros: boundMicros, costStatus: 'upper-bound', reservedMicros });
       const upstreamAbort = new AbortController();
-      const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, requestTimeoutMs);
+      const timeoutTimer = setTimeout(() => { upstreamAbort.abort(); }, Math.min(requestTimeoutMs, request.cropOnly ? 90_000 : Infinity));
       timeoutTimer.unref?.();
       let response: Response;
       let payload: unknown;

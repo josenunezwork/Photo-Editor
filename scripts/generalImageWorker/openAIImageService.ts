@@ -11,6 +11,7 @@ import type { GeneralImageImageReceipt, GeneralImagePartialPreviewListener, Gene
 import { runWorkerRaster } from './computePool';
 import { cropGeminiFocusWindow, geminiFocusWindowMeasurements, mapGeminiFullFrame, planGeminiFocusWindow, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
 import { capPaidCarrierMeasurements, composePaidCarrierResult } from './composePaidCarrierResult';
+import { paidPatchPrompt } from './paidPatchPrompt';
 import { requestTargetRects } from './targetBoxes';
 import { openAIImageActualCost, openAIImageCostBound, openAIImageInputTokenBound, openAIImagePricingBasis, openAIImageTextTokenEstimate, openAIImageUsage, OPENAI_IMAGE_MODELS } from './imagePrices';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
@@ -308,7 +309,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const streamPartials = count === 1 && Boolean(onPartial) && Math.min(configuredCap, request.maxCostMicros) >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
         const form = new FormData();
         form.set('model', model);
-        form.set('prompt', focus
+        form.set('prompt', request.cropOnly ? paidPatchPrompt(request.prompt) : focus
           ? `This image is a magnified crop of a larger photo that continues past every edge. Keep exact framing, object positions, scale and perspective; do not invent new framing, borders, edges, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`
           : `The photo occupies x=${geometry.x}, y=${geometry.y}, width=${request.source.width}, height=${request.source.height} in this edge-extended canvas. Keep that exact frame and every object position. Return a full-bleed photograph, never a border, transparency grid, letterbox or inset. Do not zoom, crop, rotate, or reframe. Apply this edit: ${request.prompt}`);
         form.set('n', String(count));
@@ -409,7 +410,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const upstreamAbort = new AbortController();
-    const upstreamTimer = setTimeout(() => upstreamAbort.abort(), options.requestTimeoutMs ?? 300_000);
+    const upstreamTimer = setTimeout(() => upstreamAbort.abort(), Math.min(options.requestTimeoutMs ?? 300_000, request.cropOnly ? 90_000 : Infinity));
     upstreamTimer.unref?.();
     let response: Response;
     try { response = await fetcher(OPENAI_IMAGES_EDITS_ENDPOINT, { method: 'POST', redirect: 'error', signal: upstreamAbort.signal, headers: { Authorization: 'Bearer ' + key }, body: form }); }

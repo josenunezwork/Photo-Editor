@@ -19,9 +19,10 @@ export const generativeSourcePlugin: SourcePlugin = Object.freeze({
         'Generative Source requires an explicitly authorised, reservation-backed provider port.',
       );
     }
+    const paidMark = paidMarkSourceScope(source);
     return ctx.runGenerative({
-      ...(paidMarkSourceScope(source) ? { cropOnly: true as const } : {}),
-      prompt: source.generative.prompt,
+      ...(paidMark ? { cropOnly: true as const } : {}),
+      prompt: paidMark ? `Remove the mark inside the edit mask. ${source.generative.prompt}` : source.generative.prompt,
       refs: source.generative.refs,
       rgbCrop,
       alpha,
