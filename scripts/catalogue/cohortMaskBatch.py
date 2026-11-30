@@ -1,6 +1,7 @@
 """Prepare catalogue cohort supports and check the engine's native candidates."""
 import argparse
 from collections import Counter
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -98,15 +99,21 @@ def prepare(root, out, census, artworks):
         entry = {**case_row(index, row, artwork), "labelled": True, "artwork": artwork, "cohort": key}
         directory = safe(out / "cases" / entry["case"]["id"], exists=False)
         directory.mkdir()
-        _, image = read_photo(root, row)
+        raw, image = read_photo(root, row)
         png(directory / "source.png", image)
-        if key is None:
+        with Image.open(BytesIO(raw)) as original:
+            entry["sourceProfile"] = bool(original.info.get("icc_profile"))
+            supported_profile = not entry["sourceProfile"] or original.mode in ("RGB", "RGBA")
+        if not supported_profile:
+            entry["reason"] = "unsupported-colour-profile"
+        elif key is None:
             entry["reason"] = "multiple-cohort-matches" if row.path in ambiguous else "no-supported-text-cohort"
         else:
             model = models[key]
             nominal = nominal_placement(row, artwork, cohorts[key]["canonicalBox"])
+            fit_start = monotonic()
             mask, _, stats = register_mask(image, model, priors[key], nominal, taps[key])
-            entry.update(stats)
+            entry.update(stats, maskSeconds=monotonic() - fit_start)
             if mask is not None:
                 png(directory / "cohort-mask.png", packed_mask(mask, image.shape))
         manifest.append(entry)
@@ -167,7 +174,14 @@ def publish(root, out):
         chosen = next((arm for arm in arms if review[arm].get(case, {}).get("accepted")), None)
         output = name
         if chosen:
-            source = child(safe(out / "cases" / case), f"{chosen}.png").read_bytes()
+            raster = child(safe(out / "cases" / case), f"{chosen}.png")
+            if row.get("sourceProfile"):
+                with Image.open(BytesIO(source)) as original, Image.open(raster) as candidate:
+                    buffer = BytesIO()
+                    candidate.save(buffer, format="PNG", icc_profile=original.info["icc_profile"])
+                    source = buffer.getvalue()
+            else:
+                source = raster.read_bytes()
             stem = Path(name).stem
             if counts[stem.lower()] > 1:
                 stem += "--" + digest(name.encode())[:12]

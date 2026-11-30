@@ -3,6 +3,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import sys
+from time import monotonic
 
 import numpy as np
 from PIL import Image
@@ -28,7 +29,9 @@ def write_case(out, item, source, model, nominal, *, truth=None, protected=None)
     directory.mkdir()
     png(directory / "source.png", source)
     prior = prepare_photo_prior(model, model_planes(model))
+    started = monotonic()
     mask, registered, stats = register_mask(source, model, prior, nominal)
+    stats["maskSeconds"] = monotonic() - started
     if mask is not None:
         png(directory / "cohort-mask.png", packed_mask(mask, source.shape))
         png(directory / "registered-mask.png", packed_mask(registered, source.shape))
