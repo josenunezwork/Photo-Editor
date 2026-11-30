@@ -3350,6 +3350,7 @@ export async function recoverScoreDispatch(input: {
   readonly imageCostMicros: number;
   readonly catalogue: boolean;
   readonly protocolDigest?: string;
+  readonly hostPythonSha256?: EvalTaskRunRecord['hostPythonSha256'];
   readonly run: () => Promise<readonly EvalTaskRunRecord[]>;
 }): Promise<readonly EvalTaskRunRecord[]> {
   const startedAt = new Date().toISOString();
@@ -3378,6 +3379,7 @@ export async function recoverScoreDispatch(input: {
         sourcePhoto: task.photoPaths[photoIndex]!, sourceFile: '',
         sourceWidth: 0, sourceHeight: 0, workingWidth: 0, workingHeight: 0,
         prompt: task.prompt, approvedArea: task.approvedArea, paidCallCap: task.paidCallCap,
+        hostPythonSha256: input.hostPythonSha256,
         imageHoldMicrosPerCall: input.imageCostMicros, plannerProvider: null, plannerModel: null,
         imageProvider: null, imageModel: null, finalPhase: 'failed',
         terminalReason: input.catalogue ? 'catalogue-receipt-failed' : 'trial-receipt-failed', finalSummary: null, deliveryBasis: null,
@@ -4494,6 +4496,7 @@ async function executeEval(
               photos: members, run, signal: AbortSignal.any([signal, quotaStop.signal]),
               budget, budgetScope: options.budgetScope, outRoot: outputFor,
               imageCostMicros: options.imageCostMicros, catalogue: setKey !== null,
+              hostPythonSha256: worker.hostPythonSha256,
               protocolDigest: checkpoint.protocolDigest,
             }) : run();
           if (setKey === null) return recover(photos, async () => [await runSingleTask(photoInput(item))]);

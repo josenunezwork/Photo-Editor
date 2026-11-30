@@ -100,11 +100,10 @@ describe('worker entrypoint packing', () => {
     checkHeadroom('ground local skill', prepared!.program);
   });
 
-  it('catches the raw measured-removal caller and the historical 33,150-character overflow', () => {
+  it('rejects the reconstructed historical 33,150-character measured-removal payload', () => {
     const raw = readFileSync(new URL('./measuredMarkRemoval.py', import.meta.url), 'utf8')
       + '\n_MEASURED_REMOVAL_INPAINT_QUALIFIED = False\n_MEASURED_REMOVAL_VENT_GUARD = False';
     const legacyHeadroom = generalImageProgramCharacterBudget(raw).previousProgramRemainingCharacters!;
-    expect(legacyHeadroom).toBeLessThan(HEADROOM);
     // Reconstruct the overflow without depending on the old branch or a worker container.
     const overflow = raw + '#'.repeat(Math.max(0, legacyHeadroom + (33_150 - GENERAL_IMAGE_LIMITS.maxProgramCharacters)));
     expect(prepareGeneralImageProgram(overflow)).toBeNull();

@@ -122,7 +122,7 @@ export function generalImageDefringeHelperSource(): string {
 /**
  * The helper source as shipped: comment-only lines and standalone triple-quoted docstrings become empty lines.
  * Blanking rather than deleting keeps every line number (tracebacks still point at the file's own lines) and the
- * compiled bytecode identical while freeing thousands of characters when several helpers ship together.
+ * executable statements intact while freeing thousands of characters when several helpers ship together.
  */
 export function generalImageShippedHelperSource(source: string): string {
   let insideString: string | null = null;
