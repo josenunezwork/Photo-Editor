@@ -114,7 +114,7 @@ async function segmentLocalPeople(module: LiteRtNodeModule, person: LiteRtNodeCo
     return readLocalSegmentationSelectionCandidateAlpha8(candidate);
   } catch (error) {
     // An empty person mask is the ordinary answer for a product photograph, not a failure.
-    if (error instanceof Error && /is empty/.test(error.message)) return null;
+    if (error instanceof Error && error.message === 'The local segmentation selection candidate is empty.') return null;
     throw error;
   }
 }
