@@ -883,7 +883,8 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const { program, atlas, cache, target, resolveMatte, runSource, signal, isSteerEpochCurrent } = input;
   const source = target === 'native-keep' ? (input.nativeSource ?? input.workingSource) : input.workingSource;
   const grounding = program.pre.find(isGroundCompositeLayer) ?? program.post.find(isGroundCompositeLayer);
-  const composite = Boolean(grounding) || isCompositeIntegrationRequestV1(input.goal ?? '');
+  const action = (input.goal ?? '').replace(/\b(?:keep|preserve|retain|leave)\b[^.!?;]*?\b(?:unchanged|untouched|intact)\b/giu, '');
+  const composite = Boolean(grounding) || isCompositeIntegrationRequestV1(action);
   const product = composite ? resolveCompositeProduct(atlas, grounding, input.writePermissionMask?.size) : null;
   if (grounding && (!product || program.reframe)) {
     throw new LayerSourceRefusedError(grounding.id, 'op:ground-composite', COPY.protectedContentUnresolved);

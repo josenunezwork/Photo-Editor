@@ -109,6 +109,18 @@ describe('native composite product protection', () => {
     assertCompositeProductBytes(native.data, result.data, independentInterior);
   });
 
+  it('lets a product exposure edit proceed when the request preserves its cast shadow', async () => {
+    const execution = await executeLayerProgram({
+      program: { ...program, pre: [{ ...program.pre[1]!, where: { part: 'product' } }] },
+      atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
+      goal: 'Make the product brighter. Keep the background and cast shadow unchanged.',
+      resolveMatte: adaptResolveMatteForRunner(),
+      runSource: () => { throw new Error('An exposure adjustment needs no raster source.'); },
+    });
+    expect(execution.productInterior).toBeUndefined();
+    expect(execution.traces[0]?.changedPixels).toBeGreaterThan(0);
+  });
+
   it('restores source RGBA at the publication boundary even if a step drops its limit', async () => {
     const execution = await executeLayerProgram({
       program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
