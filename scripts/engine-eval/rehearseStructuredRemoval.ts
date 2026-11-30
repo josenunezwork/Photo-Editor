@@ -9,7 +9,7 @@ import { parseArgs, promisify } from 'node:util';
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { createGeneralImageProgramWorkerSources } from '@/automationRuntime/generalImage/generalImageProgramWorkerSources';
 import { sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
-import type { Layer, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { Layer, MatteGrid, MatteWriteScope, PartAtlas, PartQuery, PixelRect, Raster, ResolvedMatte } from '@/lib/automation/generalImage/layerProgramTypes';
 import { normRectToPixelRect } from '@/lib/automation/generalImage/measuredVerification';
 import { applyRetainedMaskedPatch, resampleRetainedMask } from '@/lib/automation/generalImage/operationPlanRunner';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';

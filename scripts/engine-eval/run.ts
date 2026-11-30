@@ -4820,10 +4820,11 @@ async function executeEval(
       : heldoutScoreOutcome(fresh, true);
     if (stopReason) process.exitCode ||= 2;
     const candidateRubric = scoreRubricReceipts(rows);
-    const familyComparisons = fresh && baselineRubric ? [...new Set(heldoutItems.map(item => item.task.category))].sort()
+    const heldoutBaselineRubric = baselineRubric;
+    const familyComparisons = fresh && heldoutBaselineRubric ? [...new Set(heldoutItems.map(item => item.task.category))].sort()
       .flatMap(family => {
         const comparison = compareRubricScores(heldoutItems.filter(item => item.task.category === family),
-          baselineRubric, candidateRubric, false).find(row => row.cohort === 'heldout-fresh');
+          heldoutBaselineRubric, candidateRubric, false).find(row => row.cohort === 'heldout-fresh');
         return comparison ? [{ family, allRequests: comparison.allRequests, bothDelivered: comparison.bothDelivered,
           alarm: fresh.familyRegressions.some(row => row.family === family) }] : [];
       }) : [];

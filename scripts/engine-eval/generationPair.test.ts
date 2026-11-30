@@ -26,7 +26,7 @@ function trial(index: number, calls: number, delivered = true) {
     finalPhase: delivered ? 'ready' : 'partial', terminalReason: null, error: null, paidImageCalls: calls,
     settledImageMicros: calls * 70_000, candidates: [],
     judge: delivered ? { checks: [{ id: 'result', pass: calls > 0 }], overallPass: calls > 0, error: null } : null,
-  } as EvalTaskRunRecord;
+  } as unknown as EvalTaskRunRecord;
   return { item, record };
 }
 
