@@ -63,7 +63,11 @@ def glyph_seed(chromas):
     core = signal[signal > 12]
     if core.size < 50:
         raise ValueError("no-repeated-ink")
-    return np.clip(signal / np.percentile(core, 93), 0, 1).astype(np.float32)
+    glyph = np.clip(signal / np.percentile(core, 93), 0, 1).astype(np.float32)
+    # Weak repeated product colours can survive the gradient median when the same hardware
+    # occupies one part of the frame. A soft rim must be adjacent to well-supported ink.
+    glyph[ndimage.distance_transform_edt(glyph < .25) > 4] = 0
+    return glyph
 
 
 def cast_shadow(glyph, model):
@@ -196,6 +200,40 @@ def register(image, initial, taps):
     return Placement(*start), float(-best)
 
 
+def refine_glyph(projected, glyph, opacity, colour, shadow):
+    cast = cast_shadow(glyph, shadow)
+    footprint = (glyph > .009) | (cast * (1 - glyph) > MIN_SHADOW)
+    y, x = np.where(glyph > 0)
+    neighbours = anchors(footprint, y, x)
+    g = glyph[y, x]
+    s = cast[y, x]
+    transmission = 1 - s * (1 - g)
+    multiplier = (1 - opacity * g) * transmission
+    derivative = (1 - opacity * g) * s - opacity * transmission
+    offset = g[:, None] * opacity * colour
+    deltas = np.full((len(projected), len(y)), np.nan, dtype=np.float32)
+    for index, photo in enumerate(projected):
+        observed = photo[y, x]
+        clean, cost = substrate(photo, y, x, neighbours)
+        sensitivity = derivative[:, None] * clean + opacity * colour
+        leverage = (sensitivity ** 2).sum(axis=-1)
+        supported = (cost < 12) & (leverage > 800.)
+        expected = clean * multiplier[:, None] + offset
+        delta = ((observed - expected) * sensitivity).sum(axis=-1) / np.maximum(leverage, 1)
+        deltas[index, supported] = delta[supported]
+    estimate = glyph.copy()
+    minimum = min(12, max(4, len(projected) // 4))
+    refined = 0
+    for first in range(0, len(y), 8192):
+        end = first + 8192
+        columns = deltas[:, first:end]
+        valid = np.count_nonzero(np.isfinite(columns), axis=0) >= minimum
+        step = np.nanmedian(columns[:, valid], axis=0).clip(-.21, .21)
+        estimate[y[first:end][valid], x[first:end][valid]] += step
+        refined += np.count_nonzero(valid)
+    return estimate.clip(0, 1), int(refined)
+
+
 def fit_model(projected):
     """Fit the shared physical coefficients using a separate observed substrate for each raster."""
     if len(projected) < MIN_SCENES:
@@ -296,10 +334,12 @@ def fit_model(projected):
         "exposedShadowResidualGain": shadow_gain,
         "scenes": len(projected),
     }
+    shadow = np.array([dy, dx, sigma, strength, exponent])
+    glyph, supported = refine_glyph(projected, glyph, opacity, np.array(colour), shadow)
+    uncertainties["refinedCoveragePixels"] = supported
     # Use the same coverage samples on render and export so a saved estimate reproduces its footprint.
     glyph = np.rint(glyph * 65535).astype(np.float32) / 65535
-    return TextModel(glyph, np.array(colour), float(opacity),
-                     np.array([dy, dx, sigma, strength, exponent]), uncertainties)
+    return TextModel(glyph, np.array(colour), float(opacity), shadow, uncertainties)
 
 
 def evaluate_and_render(image, model, planes, placement, *, apply_shadow=True, correct_opacity=True):

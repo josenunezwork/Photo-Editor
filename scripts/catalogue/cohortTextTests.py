@@ -49,6 +49,8 @@ class CohortTest(unittest.TestCase):
             # Product print touches the top stroke, and its position varies between independent photos.
             x = 45 + 6 * index
             photo[27:53, x:x + 4] = colour
+            # Shared hardware at a fixed spot is lower contrast than this cohort's artwork.
+            photo[185:200, 160:180] = tone + np.array([17, 0, 0])
             photos.append(plant(photo, glyph, colour, opacity, cast)[..., :3])
         fit = fit_model(np.stack(photos))
         self.assertLess(abs(fit.opacity - opacity), .07)
@@ -57,11 +59,15 @@ class CohortTest(unittest.TestCase):
         np.testing.assert_allclose(fit.shadow[3:], shadow[3:], atol=.20)
         self.assertGreater(fit.uncertainty["diverseCorePixels"], 50)
         self.assertEqual(np.count_nonzero(fit.glyph[28:47]), 0)
+        self.assertEqual(np.count_nonzero(fit.glyph[185:200, 160:180]), 0)
+        self.assertGreater(fit.uncertainty["refinedCoveragePixels"], 500)
 
         entered = 0
-        for scale in (1., 14.):
+        for scale in (1., 14.1):
             placement = Placement(15.2, 13.7, scale)
             h, w = (int(n * scale + 40) for n in glyph.shape)
+            if scale > 1:
+                self.assertGreaterEqual(h * w, 12_000_000)
             truth = np.full((h, w, 3), [125, 116, 124], dtype=np.uint8)
             true_box, true_ink, true_cover = raster_coefficients((glyph, cast), placement, truth.shape, opacity)
             model_planes_fit = model_planes(fit)
