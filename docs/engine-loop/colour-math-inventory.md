@@ -172,3 +172,7 @@ The E15 test verified 30/30 saved-look and 30/30 role-program output digests. Th
 The worker packing check exercised 54 payloads and measured a minimum of 1,938 UTF-16 units of headroom on `remove-mark` against the 1,500-unit floor. Its selected Vitest run ended with `Test Files  2 passed (2)` and `Tests  11 passed | 10 skipped (21)`. The Python module loads in the marketplace child, outside the worker packer.
 
 The identity guard's catalogue phase independently matched all 30 saved-look and 30 role-program PNGs against the Git archive of `40bf5141d` with an empty allow-list. In-process profiler windows spanning the first two role-program batches recorded 19,277,322 calls to `linearToSrgb` and 46,307,034 calls to `encodeLinear`. [Paired catalogue digests and coverage windows](colour-math-catalogue-proof.json).
+
+The focused Vitest run ended with `Test Files  2 passed (2)` and `Tests  36 passed (36)`. The isolated Python suites ended with `Ran 6 tests in 0.018s` / `OK` for colour math and `Ran 9 tests in 3.526s` / `OK` for the marketplace cutout and child process.
+
+The first full identity attempt timed out in both revisions on the second retained mailbox case. The catalogue-first retry completed that case and its predecessor with matching scene, matte, draft and native Keep digests. In the second case, after the first case's profiler reset, the candidate called `linearToSrgb` 16,184 times.
