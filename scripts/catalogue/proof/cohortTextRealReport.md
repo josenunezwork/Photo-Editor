@@ -88,3 +88,9 @@ The selected 24 repeat and 24 new photos per primary artwork all match their inp
 
 The new profile guard and the strict exterior failure leave this unsuitable as a replacement for the single-photo engine. The measurements use explicitly named development files. The largest originals in that directory are 1000 × 1000. The large-raster neighbour verification uses a procedural control. The 52 older removal replays have no path into this CLI fitter. Neither proof invoked a model or spent money.
 
+## Native review and controls
+
+The review includes the same 24 photographs and 24 newly selected originals per primary artwork, full-resolution assets, and six native crops per photo. The first visual pass covered both contact-sheet sets and inspected the worst previous failures and the lowest-scoring rejected candidates at 1:1. Chromium at 1440 × 900 checked five representative full-resolution images and their six crops with keyboard scrolling and mouse navigation. The final-copy column used the actual final CLI output for the two catalogue photos and the hash-matched sources for the three archival comparisons. The Vite server and Chromium closed afterwards.
+
+The final focused Python 3.11 run preserves the touching red print in both true-boundary cells and eight deliberately protected pixels in a third cell. All three cells reach the fitted native inverse. A native-sampling regression checks that even a small registered scale change does not introduce another interpolation before fitting. The CLI fixture fits six labelled originals, delivers five, and copies the 1.10× labelled example and the unlabelled file exactly. The scaled example leaves a four-level luma rim and exercises the abstention copy. The previous executable fixture required six deliveries and did not allow the new quality gate to refuse one.
+
