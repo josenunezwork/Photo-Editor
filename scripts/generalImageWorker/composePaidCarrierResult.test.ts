@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity } from '@/lib/automation/generalImage/pixelLock';
 import { composePaidCarrierResult } from './composePaidCarrierResult';
+import { registerGeminiCarrierFrame } from './geminiFrameMapping';
 
 const width = 256, height = 256;
 const mask = new Uint8Array(width * height * 4);
@@ -59,4 +60,23 @@ it('does not translate the patch by one louver period to explain a one-sided sha
     if (error instanceof Error && error.name !== 'AssertionError' && 'dispatch' in error) return;
     throw error;
   }
+});
+
+it('requires distant agreement before accepting one louver period as a translation', () => {
+  const local = new Uint8Array(mask.length);
+  for (let y = 45; y < 193; y++) local.fill(255, (y * width + 12) * 4, (y * width + 244) * 4);
+  const tone = (y: number) => 135 + Math.round(32 * Math.sin(y * Math.PI / 5));
+  const reference = raster((_, y) => [tone(y), tone(y), tone(y), 255]);
+  const candidate = raster((x, y) => {
+    const v = tone(y) - (x >= 12 && x < 244 && y >= 193 && y < 203 ? 38 : 0);
+    return [v, v, v, 255];
+  });
+  const input = { candidate, candidateWidth: width, candidateHeight: height, reference, mask: local,
+    targetWidth: width, targetHeight: height, mapping: null };
+  const biased = registerGeminiCarrierFrame(input);
+  expect(biased.anchorCount).toBeGreaterThan(64);
+  expect(Math.abs(biased.shiftY)).toBeGreaterThanOrEqual(8);
+  expect(registerGeminiCarrierFrame({ ...input, requireFarAgreement: true })).toMatchObject({
+    shiftX: 0, shiftY: 0, scale: 1, reRegistered: false,
+  });
 });
