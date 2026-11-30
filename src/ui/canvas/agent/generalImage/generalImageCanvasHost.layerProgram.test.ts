@@ -1,3 +1,5 @@
+import { assertCompositeProductBytes, bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
+import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { measureOutsideMatteMaxDelta } from '@/lib/automation/generalImage/detailTransfer';
 import { issueLayerProgramFrameKeep } from '@/lib/automation/generalImage/layerProgramKeep';
@@ -7,6 +9,7 @@ import type { LayerProgram, PartAtlas, ResolveMatteFn, RunSourceFn } from '@/lib
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createLargeDocumentHost, makeLargeRgba } from '@/test/generalImageNativeCanvasFixture';
 import { useEditorStore } from '@/state/editorStore';
+import { renderGeneralImageAreaPreviewPatch } from './generalImageCanvasHost';
 
 describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
   beforeEach(() => {
@@ -203,6 +206,70 @@ describe('LayerProgram to CanvasHost Keep at 12 MP and 16 MP', () => {
     expect(installedRasters.has(publishedDoc.layers[1]!.id)).toBe(true);
     expect(uploadedMasks.has(publishedDoc.layers[2]!.id)).toBe(true);
   }, 30_000);
+
+  it('previews a protected composite on the native selection crop and Keeps it with exact Undo', async () => {
+    const width = 641, height = 480;
+    const native = makeLargeRgba(width, height);
+    const { port, originalDoc, installedRasters } = createLargeDocumentHost(width, height, native);
+    const selection = new Float32Array(width * height);
+    for (let y = 90; y < 355; y++) selection.fill(1, y * width + 200, y * width + 500);
+    const signal = new AbortController().signal;
+    const capture = (await port.capture(signal, { areaMask: selection }))!;
+    const crop = capture.areaEdit!.cropRect;
+    expect(crop.x).toBeGreaterThan(0);
+    const permission = (await port.readAreaWriteScope!(capture.binding, signal))!;
+    const working = { width: capture.asset.width, height: capture.asset.height, data: decodeGeneralImagePixels(capture.asset)! };
+    const product = new Uint8Array(working.width * working.height);
+    for (let y = 45; y < 190; y++) product.fill(255, y * working.width + 55, y * working.width + 155);
+    const atlas: PartAtlas = {
+      nativeSize: { width, height }, workingSize: working, isReliable: () => true,
+      listParts: () => ['product'], listPicks: () => [],
+      getMask: (ref, grid) => grid === 'working' && 'part' in ref && ref.part === 'product' ? product : null,
+    };
+    const program: LayerProgram = {
+      programId: 'selection-composite', sourceSha256: 'b'.repeat(64), steerEpoch: 0,
+      pre: [{ id: 'shadow', kind: 'patch', source: { op: 'ground-composite', params: {} },
+        where: { part: 'whole-photo' }, detail: 'none' }],
+      post: [], queries: [], attempts: [], intent: [], reframe: null,
+    };
+    const execution = await executeLayerProgram({
+      program, atlas, workingSource: working, writePermissionMask: permission, cache: createLayerRenderCache(), target: 'preview',
+      resolveMatte: () => ({
+        roi: { x: 0, y: 0, width: working.width, height: working.height },
+        alpha: new Uint8Array(product.length).fill(255), band: new Uint8Array(product.length), reliable: true,
+      }),
+      runSource: (_source, input) => ({ ...input, data: Uint8Array.from(input.data, (value, i) => i % 4 === 3 ? value : 16) }),
+    });
+    const issued = issueLayerProgramFrameKeep({
+      binding: capture.binding, sourcePixels: capture.asset, execution, nativeSize: { width, height },
+    })!;
+    const interior = issued.operationRaster.productInterior!;
+    bindCompositeProductPreview(issued.pixels, interior);
+    const originalCrop = new Uint8Array(crop.width * crop.height * 4);
+    for (let y = 0; y < crop.height; y++) {
+      const offset = ((crop.y + y) * width + crop.x) * 4;
+      originalCrop.set(native.subarray(offset, offset + crop.width * 4), y * crop.width * 4);
+    }
+
+    const preview = renderGeneralImageAreaPreviewPatch(capture.binding, issued.pixels)!;
+    assertCompositeProductBytes(originalCrop, preview.compositedCropRgba, interior.alpha);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+
+    const kept = await port.publish({
+      binding: capture.binding, pixels: issued.pixels, frameKeep: issued.frameKeep, name: 'Ground product',
+      form: 'replacement', areaEdit: true, canonicalRegionKey: capture.canonicalRegionKey, signal,
+    });
+    expect(kept.status).toBe('published');
+    if (kept.status !== 'published') throw new Error('Expected the crop to publish');
+    const raster = installedRasters.get(kept.layerId)!;
+    expect({ width: raster.width, height: raster.height }).toEqual({ width: crop.width, height: crop.height });
+    const independentlyProtected = projectWriteScope(product, working, crop, { x: 0, y: 0, width: crop.width, height: crop.height });
+    assertCompositeProductBytes(originalCrop, raster.data, independentlyProtected);
+    expect(raster.data.some((byte, i) => byte !== originalCrop[i])).toBe(true);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document?.layers).toEqual(originalDoc.layers);
+  });
 
   it('commits adjustments-only LayerProgram without duplicating the native base raster', async () => {
     const docW = 320;

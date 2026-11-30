@@ -141,7 +141,7 @@ export const GENERAL_IMAGE_OPERATIONS = {
       floorRight: regionCoordinate, floorBottom: regionCoordinate },
     measurements: ['edge-fringe', 'scene-cast', 'floor-only-shadow', 'outside-support-exact'],
     executor: 'local-worker', available: scene => scene.localSkills !== undefined && scene.localSkillSegmentation === true && !scene.logoReference,
-    description: 'Blend a single identifiable subject into its existing scene. Supply a tight subject box and a separate floor box on the 0–10000 source grid. Does not insert, move, replace, or relight objects.',
+    description: 'Ground a single identifiable subject with a contact shadow on the surrounding floor. Supply a tight subject box and a separate floor box on the 0–10000 source grid. Preserve the product interior exactly.',
   },
   'cutout-background': {
     parameters: { ...regionBox, mode: choice('solid', 'transparent'), ...rgb },
