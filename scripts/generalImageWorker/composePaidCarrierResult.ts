@@ -1,10 +1,11 @@
+import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { cropGeminiFocusWindow, GEMINI_PASTE_FEATHER_PIXELS, pasteGeminiFocusWindow, pasteGeminiFullFrame, registerGeminiCarrierFrame, type GeminiFocusWindow } from './geminiFrameMapping';
-import { correctGenerativeDrift, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
-import { generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
+import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
+import { classifyDetailRestorationIntent, generativePreservationMode, restoreGenerativeDetail } from './generativeDetailRestoration';
 import { parsePromptTargetBoxes, selectiveTargetBoxes } from './targetBoxes';
 import { allowedFromBoxes, buildCollateralRegions, collateralGateFact, evaluateCollateralGate, type CollateralGateReport, type CollateralRegions } from './collateralGate';
 import { guardGenerativeDetail } from './localDetailGuard';
@@ -39,7 +40,7 @@ const MAX_MEASUREMENTS = 32;
  * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
  * never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -62,6 +63,7 @@ export interface PaidCarrierComposition {
   /** True for the full-frame mapping; false for the padded carrier, with no full-frame collateral report. */
   readonly fullFrame: boolean;
   readonly gateMode: 'off' | 'report';
+  readonly regionalPatch?: true;
   readonly targetRects: readonly GeneralImageInspectionRect[] | null;
   /** Native-frame task masks (see GeminiImageServiceOptions.taskRegions); offline replay passes the region pack. */
   readonly taskRegions?: GeminiTaskRegions | null;
@@ -146,6 +148,9 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       maxAfterDeltaE: GENERATIVE_DRIFT_RING_LIMITS.maxAfterDeltaE,
       ...(personMasks ? { personMasks } : {}),
     });
+    if (input.regionalPatch && drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused) {
+      throw new ImageServiceFailure('invalid', 'sent', 'The result could not match the surrounding tone.', undefined, 'misaligned-candidate');
+    }
     const registration = target.mask !== null
       ? alignCandidateToSourceOutsideMask(registrationRef, drift.pixels, target.mask, target.width, target.height)
       : { ok: true as const, pixels: drift.pixels, shiftX: 0, shiftY: 0, reRegistered: false, flatBand: false, bandMeanResidual: 0, texturedMeanResidual: 0, reason: null, message: null };
@@ -184,6 +189,19 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       if (spill.rejected) {
         throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
       }
+      if (input.regionalPatch && classifyDetailRestorationIntent(prompt) === 'removal') {
+        const { width, height } = target;
+        const report = measureGenerativeHallucination(
+          { width, height, data: target.source },
+          { width, height, data: locked.pixels },
+          target.mask,
+        );
+        lockMeasurements.hallucinationChecksRun = 1;
+        lockMeasurements.isolatedEdgeComponents = report.isolatedEdgeComponents;
+        if (report.hallucinationFlagged) {
+          throw new ImageServiceFailure('invalid', 'sent', 'The result adds unsupported detail in the marked area.', undefined, 'protected-product-check-failed');
+        }
+      }
       output = focus ? pasteGeminiFocusWindow(locked.pixels, source, mask!, focus, 0) : locked.pixels;
     }
   } finally { frame.fill(0); preRegisteredPixels?.fill(0); drift?.pixels.fill(0); alignedPixels?.fill(0); }
@@ -210,6 +228,9 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): { pixel
       const order = ['d_meanshift_max', 'a_task_comparea', 'c_halo_dL_max', ...Object.keys(gate.metrics)];
       for (const metric of new Set(order)) if (metric in gate.metrics) gateMeasurement[`collateral_${metric}`] = Math.round(gate.metrics[metric as keyof typeof gate.metrics] * 1e6) / 1e6;
     }
+  }
+  if (input.regionalPatch && gate?.flagged) {
+    throw new ImageServiceFailure('invalid', 'sent', 'The result changed details outside the target.', undefined, 'protected-product-check-failed');
   }
   const facts = [guarded.fact, gate ? collateralGateFact(gate) : ''].filter(Boolean).join(' ');
   return { pixels: output, measurements: { ...drift.measurements, ...lockMeasurements, ...restored.measurements, ...guarded.measurements, ...regionMeasurement, ...gateMeasurement }, facts, gate };

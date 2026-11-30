@@ -64,6 +64,44 @@ describe('Gemini focus window service option', () => {
 });
 
 describe('Gemini focus window edits', () => {
+  it.each([false, true])('runs the crop-only return guards with invented detail=%s', async invented => {
+    const source = rgba.slice(), expected = rgba.slice(), mask = new Uint8Array(rgba.length);
+    for (let y = 245; y < 355; y++) for (let x = 245; x < 355; x++) {
+      const at = (y * width + x) * 4;
+      mask[at + 3] = 255;
+      if (x >= 270 && x < 330 && y >= 280 && y < 320) source.set([200, 30, 25], at);
+      if (invented && x >= 280 && x < 320 && y >= 278 && y < 322) expected.set([20, 20, 20], at);
+    }
+    const prompt = 'Remove the printed mark and continue the adjacent surface.';
+    const plan = selectGeminiFullFramePlan(width, height, mask, prompt, 'auto', 'auto', false, source, true)!;
+    const { width: w, height: h } = plan.canvas;
+    const edited = prepareGeminiFullFrame(cropGeminiFocusWindow(expected, plan.focus!), plan.mapping);
+    const reply = jpeg.encode({ width: w, height: h, data: edited }, 100).data;
+    const sent: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+      if (init?.method !== 'POST') return catalog();
+      sent.push(String(init.body));
+      return output(reply);
+    });
+    const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: cap, fetcher });
+    const imageService = await adapter.status(signal());
+    const result = adapter.imageEdit({
+      ...base, prompt, source: asset('source', source), mask: asset('mask', mask), imageService, cropOnly: true,
+    }, signal());
+    if (invented) {
+      await expect(result).rejects.toMatchObject({ dispatch: 'sent', reason: 'protected-product-check-failed' });
+    } else {
+      const edited = await result;
+      expect(edited.measurements).toMatchObject({
+        carrierRegistrationChecked: 1, boundarySpillChecked: 1, hallucinationChecksRun: 1, outsideFeatherMaxDelta: 0,
+        cropWidth: plan.focus!.width, cropHeight: plan.focus!.height, providerPayloadBytes: Buffer.byteLength(sent[0]!),
+      });
+      const pixels = decodeGeneralImagePixels(edited.pixels)!;
+      expect(pixels.some((value, i) => value !== source[i] && (i % 4 === 3 || !mask[(i & ~3) + 3]))).toBe(false);
+    }
+    expect(sent).toHaveLength(1);
+  });
+
   it('sends only the magnified window on the same carrier with a crop disclosure, in one call', async () => {
     const window = planGeminiFocusWindow(stripMask, width, height, carrier, carrier)!;
     const { body } = await run('auto', stripMask, reply(true, stripMask));

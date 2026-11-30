@@ -74,3 +74,41 @@ it.each([
   expect(outsideChanges).toBe(0);
   expect(insideError / insideSamples).toBeLessThan(3);
 });
+
+it.each([false, true])('executes the crop-only removal check with invented detail=%s', async invented => {
+  const width = 590, height = 590;
+  const marked = new Uint8Array(width * height * 4);
+  const edit = new Uint8Array(marked.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = (y * width + x) * 4;
+    const ink = x >= 270 && x < 320 && y >= 274 && y < 306;
+    marked.set(ink ? [207, 13, 23, 255] : [133, 133, 133, 255], at);
+    if (x >= 248 && x < 342 && y >= 248 && y < 342) edit[at + 3] = 255;
+  }
+  const make = (role: 'source' | 'mask', data: Uint8Array): GeneralImageAsset =>
+    ({ name: role, id: role, role, ...encodeGeneralImagePixels(width, height, data)! });
+  const fetcher = vi.fn<typeof fetch>(async (_url, init) => {
+    const form = init?.body as FormData;
+    const file = form.get('image[]') as File;
+    const guideFile = form.get('mask') as File;
+    const raw = await decodePngPixels(new Uint8Array(await file.arrayBuffer()));
+    const guide = await decodePngPixels(new Uint8Array(await guideFile.arrayBuffer()));
+    for (let y = 0; y < raw.height; y++) for (let x = 0; x < raw.width; x++) {
+      const at = (y * raw.width + x) * 4;
+      if (guide.data[at + 3] !== 0) continue;
+      const tone = invented && x >= 470 && x < 555 && y >= 470 && y < 555 ? 20 : 133;
+      raw.data.set([tone, tone, tone, 255], at);
+    }
+    return Response.json({ data: [{ b64_json: Buffer.from(encodeRgba8Png(raw)).toString('base64') }] });
+  });
+  const result = createOpenAIImageService({ apiKey: 'fixture-key', fetcher, maxCostMicrosPerCall: 500_000 }).imageEdit({
+    version: GENERAL_IMAGE_PROTOCOL, taskId: 'crop-only', intentEpoch: 0, source: make('source', marked), mask: make('mask', edit),
+    prompt: 'Remove the printed mark and continue the adjacent surface.', cropOnly: true, quality: 'low', maxCostMicros: 500_000,
+  }, new AbortController().signal);
+  if (invented) {
+    await expect(result).rejects.toMatchObject({ dispatch: 'sent', reason: 'protected-product-check-failed', receipt: { costStatus: 'upper-bound' } });
+  } else {
+    await expect(result).resolves.toMatchObject({ measurements: { hallucinationChecksRun: 1, isolatedEdgeComponents: 0, outsideFeatherMaxDelta: 0 } });
+  }
+  expect(fetcher).toHaveBeenCalledOnce();
+});

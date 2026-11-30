@@ -353,7 +353,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const frame = registration?.pixels ?? cropAndRestore(candidate, sourcePixels, null, width, height, geometry);
         return composePaidCarrierResult({
           frame, source: sourcePixels, mask: localMask, width, height, target, focus,
-          fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt,
+          fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, regionalPatch: request.cropOnly,
           registrationReference, carrierRegistration: registration,
           checkpoint: () => signal.throwIfAborted(),
         });
