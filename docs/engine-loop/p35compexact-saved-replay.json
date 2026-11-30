@@ -948,9 +948,24 @@
   "verification": {
     "code": "dab3d95d7",
     "originalGuardFailures": {
-      "neighbour": "Identical to the saved 429-cell receipt",
-      "censusMismatchCount": 14,
-      "workerViolationCount": 60
+      "neighbour": {
+        "cells": 429,
+        "failingCells": 29,
+        "failingObservations": 39,
+        "equalToSavedBaseline": true
+      },
+      "worker": {
+        "cells": 447,
+        "violations": 60,
+        "equalToMain": true
+      },
+      "census": {
+        "cases": 117,
+        "findings": 14,
+        "replayAdmitted": 52,
+        "sameCommonControls": 53,
+        "additionalFindingsFromUnchangedWorkerRows": 12
+      }
     },
     "passingFolderTests": {
       "src/automationRuntime/generalImage": {
@@ -967,5 +982,1919 @@
       "roleProgram": 30
     },
     "packing": 11
-  }
+  },
+  "pairedWorkerReplay": [
+    {
+      "arm": "before",
+      "trials": 20,
+      "productExactAtPreview": 4,
+      "productExactAtKeep": 4,
+      "byScene": {
+        "C1-studio": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 1545572,
+              "changed": 1545446,
+              "max": 56,
+              "mean": 15.599985959890578
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 1545388,
+              "max": 110,
+              "mean": 15.771765889910014
+            },
+            "floor": {
+              "count": 438574,
+              "changed": 237266,
+              "max": 112,
+              "mean": 10.348685170575546
+            },
+            "shadowPixels": 50249,
+            "characters": 10853
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 1545572,
+              "changed": 1545126,
+              "max": 38,
+              "mean": 5.960833594293892
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 1544442,
+              "max": 68,
+              "mean": 6.300224609400273
+            },
+            "floor": {
+              "count": 584524,
+              "changed": 282417,
+              "max": 144,
+              "mean": 12.580086959645797
+            },
+            "shadowPixels": 59300,
+            "characters": 10854
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 1545572,
+              "changed": 1545443,
+              "max": 56,
+              "mean": 15.605625134254502
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 1545358,
+              "max": 85,
+              "mean": 15.796760519729911
+            },
+            "floor": {
+              "count": 391121,
+              "changed": 243224,
+              "max": 133,
+              "mean": 13.013160249641416
+            },
+            "shadowPixels": 52426,
+            "characters": 10853
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 1545572,
+              "changed": 1545414,
+              "max": 39,
+              "mean": 9.553148769517046
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 1544832,
+              "max": 99,
+              "mean": 9.766557138716282
+            },
+            "floor": {
+              "count": 298174,
+              "changed": 205396,
+              "max": 89,
+              "mean": 9.897246238773334
+            },
+            "shadowPixels": 43783,
+            "characters": 10853
+          }
+        ],
+        "C2-dim": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 10851
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 10851
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 10851
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 10851
+          }
+        ],
+        "C3-directional": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 32,
+              "mean": 0.49676199209123734
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 32,
+              "mean": 0.5028327452248594
+            },
+            "floor": {
+              "count": 131644,
+              "changed": 42322,
+              "max": 35,
+              "mean": 3.7965934641913037
+            },
+            "shadowPixels": 43073,
+            "characters": 10853
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 44,
+              "mean": 0.7658891627027337
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 44,
+              "mean": 0.7741284805514848
+            },
+            "floor": {
+              "count": 152116,
+              "changed": 43704,
+              "max": 53,
+              "mean": 4.911587209760972
+            },
+            "shadowPixels": 46191,
+            "characters": 10853
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 23,
+              "mean": 0.32644318544656675
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 23,
+              "mean": 0.33088470071964826
+            },
+            "floor": {
+              "count": 113068,
+              "changed": 44814,
+              "max": 75,
+              "mean": 9.03599161566491
+            },
+            "shadowPixels": 45615,
+            "characters": 10854
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 23,
+              "mean": 0.32644318544656675
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 23,
+              "mean": 0.33088470071964826
+            },
+            "floor": {
+              "count": 87580,
+              "changed": 44814,
+              "max": 75,
+              "mean": 11.665694222425211
+            },
+            "shadowPixels": 45615,
+            "characters": 10854
+          }
+        ],
+        "C4-patterned": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5722764435844905
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5752677080962136
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 10853
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5722764435844905
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5752677080962136
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 10853
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5722764435844905
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5752677080962136
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 10853
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5722764435844905
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5752677080962136
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 10853
+          }
+        ],
+        "C5-concrete": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 1060503,
+              "changed": 1058454,
+              "max": 25,
+              "mean": 1.821782446631457
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 1060493,
+              "max": 56,
+              "mean": 2.3855003239029027
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704357,
+              "max": 58,
+              "mean": 0.34950495839485834
+            },
+            "shadowPixels": 30615,
+            "characters": 10853
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 1060503,
+              "changed": 1058454,
+              "max": 25,
+              "mean": 1.821782446631457
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 1060493,
+              "max": 56,
+              "mean": 2.3855003239029027
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704357,
+              "max": 58,
+              "mean": 0.34950495839485834
+            },
+            "shadowPixels": 30615,
+            "characters": 10853
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 1060503,
+              "changed": 1058454,
+              "max": 25,
+              "mean": 1.821782446631457
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 1060493,
+              "max": 56,
+              "mean": 2.3855003239029027
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704357,
+              "max": 58,
+              "mean": 0.34950495839485834
+            },
+            "shadowPixels": 30615,
+            "characters": 10853
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 1060503,
+              "changed": 806468,
+              "max": 15,
+              "mean": 0.5313235794712509
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 1060429,
+              "max": 52,
+              "mean": 1.5527476112750271
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 697583,
+              "max": 43,
+              "mean": 0.2622844573015016
+            },
+            "shadowPixels": 28961,
+            "characters": 10853
+          }
+        ]
+      }
+    },
+    {
+      "arm": "no-harmonize",
+      "trials": 20,
+      "productExactAtPreview": 12,
+      "productExactAtKeep": 12,
+      "byScene": {
+        "C1-studio": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 1545572,
+              "changed": 2230,
+              "max": 27,
+              "mean": 0.004774284213223325
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 953866,
+              "max": 105,
+              "mean": 1.2179151149218541
+            },
+            "floor": {
+              "count": 438574,
+              "changed": 237266,
+              "max": 112,
+              "mean": 10.348587125547798
+            },
+            "shadowPixels": 50249,
+            "characters": 17238
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 1545572,
+              "changed": 3554,
+              "max": 31,
+              "mean": 0.007621935438789005
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 930223,
+              "max": 63,
+              "mean": 1.14311287342162
+            },
+            "floor": {
+              "count": 584524,
+              "changed": 282417,
+              "max": 144,
+              "mean": 12.580005696943154
+            },
+            "shadowPixels": 59300,
+            "characters": 17239
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 1545572,
+              "changed": 2994,
+              "max": 27,
+              "mean": 0.00573865209773469
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 940498,
+              "max": 75,
+              "mean": 1.2010163551099529
+            },
+            "floor": {
+              "count": 391121,
+              "changed": 243224,
+              "max": 133,
+              "mean": 13.012956348546869
+            },
+            "shadowPixels": 52426,
+            "characters": 17238
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 1545572,
+              "changed": 2104,
+              "max": 19,
+              "mean": 0.0031674357454715796
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 944298,
+              "max": 97,
+              "mean": 1.1662809949973214
+            },
+            "floor": {
+              "count": 298174,
+              "changed": 205396,
+              "max": 88,
+              "mean": 9.897147303252464
+            },
+            "shadowPixels": 43783,
+            "characters": 17239
+          }
+        ],
+        "C2-dim": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 17239
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 17239
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 17239
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 17239
+          }
+        ],
+        "C3-directional": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 131644,
+              "changed": 42322,
+              "max": 35,
+              "mean": 3.7965934641913037
+            },
+            "shadowPixels": 43073,
+            "characters": 17239
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 152116,
+              "changed": 43704,
+              "max": 53,
+              "mean": 4.911587209760972
+            },
+            "shadowPixels": 46191,
+            "characters": 17238
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 113068,
+              "changed": 44814,
+              "max": 75,
+              "mean": 9.03599161566491
+            },
+            "shadowPixels": 45615,
+            "characters": 17239
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 87580,
+              "changed": 44814,
+              "max": 75,
+              "mean": 11.665694222425211
+            },
+            "shadowPixels": 45615,
+            "characters": 17239
+          }
+        ],
+        "C4-patterned": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 17239
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 17239
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 17239
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 17239
+          }
+        ],
+        "C5-concrete": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 1060503,
+              "changed": 1201,
+              "max": 13,
+              "mean": 0.0020030589258116195
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 353049,
+              "max": 47,
+              "mean": 0.49860420008241374
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704354,
+              "max": 58,
+              "mean": 0.3495032672346999
+            },
+            "shadowPixels": 30615,
+            "characters": 17238
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 1060503,
+              "changed": 1201,
+              "max": 13,
+              "mean": 0.0020030589258116195
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 353049,
+              "max": 47,
+              "mean": 0.49860420008241374
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704354,
+              "max": 58,
+              "mean": 0.3495032672346999
+            },
+            "shadowPixels": 30615,
+            "characters": 17238
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 1060503,
+              "changed": 1201,
+              "max": 13,
+              "mean": 0.0020030589258116195
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 353049,
+              "max": 47,
+              "mean": 0.49860420008241374
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704354,
+              "max": 58,
+              "mean": 0.3495032672346999
+            },
+            "shadowPixels": 30615,
+            "characters": 17238
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 1060503,
+              "changed": 1079,
+              "max": 10,
+              "mean": 0.0014264457526287054
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 353038,
+              "max": 47,
+              "mean": 0.49829868468076
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 697583,
+              "max": 43,
+              "mean": 0.2622830263198291
+            },
+            "shadowPixels": 28961,
+            "characters": 17239
+          }
+        ]
+      }
+    },
+    {
+      "arm": "no-shadow",
+      "trials": 20,
+      "productExactAtPreview": 4,
+      "productExactAtKeep": 4,
+      "byScene": {
+        "C1-studio": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 1545572,
+              "changed": 1545445,
+              "max": 56,
+              "mean": 15.578837802444662
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 1545391,
+              "max": 110,
+              "mean": 15.770136557856897
+            },
+            "floor": {
+              "count": 438574,
+              "changed": 4267,
+              "max": 68,
+              "mean": 0.03624815880558355
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 1545572,
+              "changed": 1545048,
+              "max": 29,
+              "mean": 5.9370118312184745
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 1544427,
+              "max": 68,
+              "mean": 6.296171740947688
+            },
+            "floor": {
+              "count": 584524,
+              "changed": 5678,
+              "max": 85,
+              "mean": 0.050021470461435284
+            },
+            "shadowPixels": 0,
+            "characters": 9466
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 1545572,
+              "changed": 1545445,
+              "max": 56,
+              "mean": 15.578837802444662
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 1545358,
+              "max": 85,
+              "mean": 15.79391367726641
+            },
+            "floor": {
+              "count": 391121,
+              "changed": 4737,
+              "max": 94,
+              "mean": 0.06857724335947188
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 1545572,
+              "changed": 1545413,
+              "max": 39,
+              "mean": 9.538522469351152
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 1544828,
+              "max": 99,
+              "mean": 9.765632400172882
+            },
+            "floor": {
+              "count": 298174,
+              "changed": 3221,
+              "max": 57,
+              "mean": 0.040577816979347626
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          }
+        ],
+        "C2-dim": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9463
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9463
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9463
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9463
+          }
+        ],
+        "C3-directional": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 32,
+              "mean": 0.48868846352226486
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 32,
+              "mean": 0.5028327452248594
+            },
+            "floor": {
+              "count": 131644,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 44,
+              "mean": 0.7555334730602654
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 44,
+              "mean": 0.7741284805514848
+            },
+            "floor": {
+              "count": 152116,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 23,
+              "mean": 0.3198402691926676
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 23,
+              "mean": 0.33088470071964826
+            },
+            "floor": {
+              "count": 113068,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9466
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 23,
+              "mean": 0.3198402691926676
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 9380,
+              "max": 23,
+              "mean": 0.33088470071964826
+            },
+            "floor": {
+              "count": 87580,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9466
+          }
+        ],
+        "C4-patterned": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5696539001441687
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5752677080962136
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5696539001441687
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5752677080962136
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5696539001441687
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5752677080962136
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5696539001441687
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 12176,
+              "max": 18,
+              "mean": 0.5752677080962136
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          }
+        ],
+        "C5-concrete": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 1060503,
+              "changed": 1058159,
+              "max": 25,
+              "mean": 1.816299671005174
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 1060495,
+              "max": 56,
+              "mean": 2.3849781660212184
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 582726,
+              "max": 43,
+              "mean": 0.08893897999279479
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 1060503,
+              "changed": 1058159,
+              "max": 25,
+              "mean": 1.816299671005174
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 1060495,
+              "max": 56,
+              "mean": 2.3849781660212184
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 582726,
+              "max": 43,
+              "mean": 0.08893897999279479
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 1060503,
+              "changed": 1058159,
+              "max": 25,
+              "mean": 1.816299671005174
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 1060495,
+              "max": 56,
+              "mean": 2.3849781660212184
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 582726,
+              "max": 43,
+              "mean": 0.08893897999279479
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 1060503,
+              "changed": 805669,
+              "max": 15,
+              "mean": 0.5272986026442169
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 1060441,
+              "max": 52,
+              "mean": 1.5525637362647724
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 582723,
+              "max": 43,
+              "mean": 0.08893676847566455
+            },
+            "shadowPixels": 0,
+            "characters": 9465
+          }
+        ]
+      }
+    },
+    {
+      "arm": "after",
+      "trials": 20,
+      "productExactAtPreview": 20,
+      "productExactAtKeep": 20,
+      "byScene": {
+        "C1-studio": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 1545572,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 438574,
+              "changed": 237266,
+              "max": 112,
+              "mean": 10.348587125547798
+            },
+            "shadowPixels": 50249,
+            "characters": 17238
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 1545572,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 584524,
+              "changed": 282417,
+              "max": 144,
+              "mean": 12.580005696943154
+            },
+            "shadowPixels": 59300,
+            "characters": 17239
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 1545572,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 391121,
+              "changed": 243224,
+              "max": 133,
+              "mean": 13.012956348546869
+            },
+            "shadowPixels": 52426,
+            "characters": 17238
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 1545572,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 1545572,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 298174,
+              "changed": 205396,
+              "max": 88,
+              "mean": 9.897147303252464
+            },
+            "shadowPixels": 43783,
+            "characters": 17239
+          }
+        ],
+        "C2-dim": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 17239
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 17239
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 17239
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 299830,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 824091,
+              "changed": 31951,
+              "max": 36,
+              "mean": 0.360503573027736
+            },
+            "shadowPixels": 33161,
+            "characters": 17239
+          }
+        ],
+        "C3-directional": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 131644,
+              "changed": 42322,
+              "max": 35,
+              "mean": 3.7965934641913037
+            },
+            "shadowPixels": 43073,
+            "characters": 17239
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 152116,
+              "changed": 43704,
+              "max": 53,
+              "mean": 4.911587209760972
+            },
+            "shadowPixels": 46191,
+            "characters": 17238
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 113068,
+              "changed": 44814,
+              "max": 75,
+              "mean": 9.03599161566491
+            },
+            "shadowPixels": 45615,
+            "characters": 17239
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 244286,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 87580,
+              "changed": 44814,
+              "max": 75,
+              "mean": 11.665694222425211
+            },
+            "shadowPixels": 45615,
+            "characters": 17239
+          }
+        ],
+        "C4-patterned": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 17239
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 17239
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 17239
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 210864,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 868332,
+              "changed": 18375,
+              "max": 27,
+              "mean": 0.14452363842401295
+            },
+            "shadowPixels": 18375,
+            "characters": 17239
+          }
+        ],
+        "C5-concrete": [
+          {
+            "repeat": 1,
+            "preview": {
+              "count": 1060503,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704354,
+              "max": 58,
+              "mean": 0.3495032672346999
+            },
+            "shadowPixels": 30615,
+            "characters": 17238
+          },
+          {
+            "repeat": 2,
+            "preview": {
+              "count": 1060503,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704354,
+              "max": 58,
+              "mean": 0.3495032672346999
+            },
+            "shadowPixels": 30615,
+            "characters": 17238
+          },
+          {
+            "repeat": 3,
+            "preview": {
+              "count": 1060503,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 704354,
+              "max": 58,
+              "mean": 0.3495032672346999
+            },
+            "shadowPixels": 30615,
+            "characters": 17238
+          },
+          {
+            "repeat": 4,
+            "preview": {
+              "count": 1060503,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "keep": {
+              "count": 1060503,
+              "changed": 0,
+              "max": 0,
+              "mean": 0
+            },
+            "floor": {
+              "count": 5765273,
+              "changed": 697583,
+              "max": 43,
+              "mean": 0.2622830263198291
+            },
+            "shadowPixels": 28961,
+            "characters": 17239
+          }
+        ]
+      }
+    }
+  ]
 }
