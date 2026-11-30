@@ -549,10 +549,12 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     setAssignmentAllowance: allowanceMicros => active.setAssignmentAllowance?.(allowanceMicros) ?? Promise.resolve(false),
     resetUnreadableSpendLedger: () => active.resetUnreadableSpendLedger?.() ?? Promise.resolve(false),
     refreshSpendLedger: assignmentId => active.refreshSpendLedger?.(assignmentId) ?? Promise.resolve(false),
-    answer: (text, references, area) => {
-      const before = active.getSnapshot().intentRevision;
-      const completion = area ? active.answer(text, references, area) : active.answer(text, references);
-      if (original && active.getSnapshot().intentRevision !== before) {
+    answer: async (text, references, area) => {
+      const owner = active;
+      const before = owner.getSnapshot().intentRevision;
+      const completion = area ? owner.answer(text, references, area) : owner.answer(text, references);
+      if (area) await completion;
+      if (!disposed && owner === active && original && owner.getSnapshot().intentRevision !== before) {
         if (area) {
           const { capture } = area;
           original = { ...original, binding: capture.binding, sourceKey: capture.sourceKey,

@@ -1309,7 +1309,7 @@ export function createGeneralImageTaskController(
     authorizeWholePhoto: clickScope.authorizeWholePhoto,
     async answer(answer, references = [], area) {
       if (stopTeardown || taskRetired()) return;
-      if (disposed || lifecycle.running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) {
+      if (disposed || lifecycle.running || lifecycle.transition || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) {
         return;
       }
       if (now() >= deadline) {
@@ -1322,13 +1322,13 @@ export function createGeneralImageTaskController(
         const binding = input.binding;
         const selection = capture.selectionMask;
         if (view.taskId !== area.taskId || view.intentRevision !== area.intentRevision || !view.question?.needsArea
-          || lifecycle.transition || lifecycle.keeping || !binding || !input.sourceKey || capture.sourceKey !== input.sourceKey
+          || lifecycle.keeping || !binding || !input.sourceKey || capture.sourceKey !== input.sourceKey
           || capture.binding.documentId !== binding.documentId || capture.binding.revision !== binding.revision
-          || capture.binding.generation !== binding.generation || input.areaEdit || input.canonicalRegionKey || maskAsset(input.assets)
+          || capture.binding.generation !== binding.generation || input.areaEdit || input.canonicalRegion || input.canonicalRegionKey || maskAsset(input.assets)
           || !capture.areaEdit || capture.areaOrigin !== 'person' || !capture.canonicalRegion || !capture.canonicalRegionKey
           || !selection || selection.role !== 'mask' || capture.asset.role !== 'source'
           || capture.canonicalRegion.editablePixels <= 0
-          || isWholePhotoEngineRegionCoverage(capture.canonicalRegion.editablePixels / capture.canonicalRegion.alpha8.length)) return;
+          || capture.canonicalRegion.editablePixels >= capture.canonicalRegion.alpha8.length) return;
         scopedInput = {
           ...input, binding: capture.binding, sourceKey: capture.sourceKey,
           assets: [capture.asset, selection, ...input.assets.filter(asset => asset.role === 'reference'), ...references],
@@ -1353,6 +1353,42 @@ export function createGeneralImageTaskController(
       ) {
         return;
       }
+      if (scopedInput) {
+        const previousTaskId = view.taskId!;
+        const transition = { epoch: ++lifecycle.epoch, abort: new AbortController(), kind: 'continue' as const };
+        lifecycle.transition = transition;
+        set({ transitionPending: true });
+        const isCurrent = () => !disposed && lifecycle.transition === transition
+          && lifecycle.epoch === transition.epoch && !transition.abort.signal.aborted && view.taskId === previousTaskId;
+        try {
+          const retired = await retireWorker(previousTaskId);
+          if (!isCurrent()) return;
+          if (!retired) {
+            set({ notice: { kind: 'retirement-failed', text: GENERAL_IMAGE_RETIRED_TASK_COPY.uncertain } });
+            return;
+          }
+          if (worker.spendLedger) await spend.syncFromWorkerLedger();
+          if (!isCurrent() || now() >= deadline) return;
+          if (advanceIntent() === null || !isCurrent()) return;
+          input = Object.freeze({ ...scopedInput, assets: Object.freeze(assets.map(detachAsset)) });
+          layerProgramSession = null;
+          lifecycle.transition = null;
+          userDirections = Object.freeze([...userDirections, answer.trim()].slice(-GENERAL_IMAGE_LIMITS.maxHistory));
+          // A worker grant pins its first set of assets. Rotate that grant and keep the current assignment's limits.
+          set({
+            taskId: makeTaskId(), source, phase: 'planning', transitionPending: false, question: null,
+            candidates: Object.freeze([]), selectedCandidateId: null, incumbentCandidateId: null,
+            layerProgram: null, layerProgramVerdict: null, groundingQuestion: null, regions: [], regionPreviews: [],
+          });
+          void begin();
+        } finally {
+          if (lifecycle.transition === transition) {
+            lifecycle.transition = null;
+            set({ transitionPending: false });
+          }
+        }
+        return;
+      }
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       if (layerProgramSession && layerProgramSession.taskId === view.taskId && layerProgramSession.program && view.groundingQuestion) {
@@ -1364,13 +1400,7 @@ export function createGeneralImageTaskController(
           set({ groundingQuestion: null, question: null, steerEpoch: layerProgramSession.steerEpoch });
         }
       }
-      input = scopedInput ? Object.freeze({ ...scopedInput, assets: Object.freeze(assets.map(detachAsset)) })
-        : { ...input, assets: Object.freeze(assets) };
-      if (scopedInput) {
-        layerProgramSession = null;
-        set({ source, candidates: Object.freeze([]), selectedCandidateId: null, incumbentCandidateId: null,
-          layerProgram: null, layerProgramVerdict: null, groundingQuestion: null, regions: [], regionPreviews: [] });
-      }
+      input = { ...input, assets: Object.freeze(assets) };
       userDirections = Object.freeze(
         [...userDirections, `Regarding “${view.question?.text ?? 'the task'}”, the user answered “${answer.trim()}”.`].slice(
           -GENERAL_IMAGE_LIMITS.maxHistory,

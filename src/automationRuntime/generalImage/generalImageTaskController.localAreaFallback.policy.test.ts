@@ -113,17 +113,17 @@ describe('structural edit scope for image-model edits', () => {
     });
   });
 
-  it('admits only a current, source-bound marked-area answer and retains the same assignment', async () => {
+  it.each([1, 15])('rotates the worker grant for a current, source-bound mark (%i of 16 pixels)', async editable => {
     const { controller, worker, source } = fixture();
     const binding = { documentId: 'doc-1', revision: 1, generation: 1 };
     const areaPixels = pixels([40, 50, 60, 255], 1, 1);
     const mark = { x: 0, y: 0, width: 1, height: 1 };
-    const scope = await createCanonicalApprovedRegion(new Uint8Array([255, 0, 0, 0]), 2, 2);
+    const scope = await createCanonicalApprovedRegion(new Uint8Array(16).fill(255, 0, editable), 4, 4);
     const capture = {
       binding, sourceKey: 'original', asset: { ...source, ...areaPixels },
       selectionMask: { ...areaPixels, id: 'selection', name: 'Marked area', role: 'mask' as const },
       areaOrigin: 'person' as const, canonicalRegion: scope, canonicalRegionKey: scope.sha256,
-      areaEdit: { documentWidth: 2, documentHeight: 2, cropRect: mark, maskBounds: mark, requestWidth: 1, requestHeight: 1,
+      areaEdit: { documentWidth: 4, documentHeight: 4, cropRect: mark, maskBounds: mark, requestWidth: 1, requestHeight: 1,
         scaleX: 1, scaleY: 1, linearScale: 1, pixelRetention: 1, sourceAreaPixels: 1,
         effectiveAreaPixels: 1, effectiveAreaWidth: 1, effectiveAreaHeight: 1, cropped: true },
     };
@@ -144,8 +144,14 @@ describe('structural edit scope for image-model edits', () => {
       expect(worker.propose).toHaveBeenCalledTimes(1);
       expect(worker.imageEdit).not.toHaveBeenCalled();
       await controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, [], area);
-      expect(controller.getSnapshot()).toMatchObject({ taskId, assignmentId, intentRevision: intentRevision + 1, source: capture.asset });
-      expect(worker.propose).toHaveBeenCalledTimes(2);
+      expect(controller.getSnapshot()).toMatchObject({ assignmentId, intentRevision: intentRevision + 1, source: capture.asset });
+      expect(controller.getSnapshot().taskId).not.toBe(taskId);
+      expect(worker.cancel).toHaveBeenCalledExactlyOnceWith(taskId);
+      await vi.waitFor(() => expect(worker.propose).toHaveBeenCalledTimes(2));
+      const prior = vi.mocked(worker.propose).mock.calls[0]![0];
+      const scoped = vi.mocked(worker.propose).mock.calls[1]![0];
+      expect(scoped).toMatchObject({ assignmentId: prior.assignmentId, taskId: controller.getSnapshot().taskId });
+      expect(scoped.assets.map(asset => asset.role)).toContain('mask');
       expect(worker.imageEdit).not.toHaveBeenCalled();
     } finally { controller.dispose(); }
   });

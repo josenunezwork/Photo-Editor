@@ -1330,7 +1330,7 @@ describe('GeneralImageTaskPanel', () => {
 
   it('projects a numbered grounding pick over the captured photo and answers through the waiting controller', async () => {
     const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
-    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc', revision: 1 } }));
     try {
       const task = liveController(idle);
       await pairTask(task.controller);
@@ -1344,6 +1344,8 @@ describe('GeneralImageTaskPanel', () => {
       expect(box.style.width).toBe('50%');
       fireEvent.click(box);
       expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith('2');
+      act(() => useEditorStore.setState(state => ({ document: { ...state.document!, revision: 2 } })));
+      expect(within(workspace).queryByRole('group', { name: CANVAS_COPY.groundingPicks })).toBeNull();
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 

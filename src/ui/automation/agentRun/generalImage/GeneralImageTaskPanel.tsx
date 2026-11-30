@@ -1343,6 +1343,16 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }, [view?.phase]);
   useEffect(() => { recordEngineEstimate(state.worker, view); }, [state.worker, view]);
   useEffect(() => { recordImageServiceReceipts(state.worker?.imageService ?? null, view?.taskId ?? null, view?.imageReceipts); }, [state.worker?.imageService, view?.taskId, view?.imageReceipts]);
+  function answerGroundingPick(pick: number) {
+    const live = state.controller?.getSnapshot();
+    const document = useEditorStore.getState().document;
+    const binding = sourceCapture?.binding;
+    if (!live || !view || !binding || document?.id !== binding.documentId || document.revision !== binding.revision
+      || live.taskId !== view.taskId || live.intentRevision !== view.intentRevision || live.phase !== 'needs-input'
+      || live.groundingQuestion?.queryId !== view.groundingQuestion?.queryId
+      || !live.groundingQuestion?.picks.some(option => option.pick === pick)) return;
+    void answer(String(pick));
+  }
   const areaAnswerKey = view?.phase === 'needs-input' && view.question?.needsArea && view.taskId
     ? `engine-area:${view.taskId}:${view.intentRevision}` : null;
   useEffect(() => {
@@ -1387,7 +1397,8 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         || current.taskId !== before.taskId || current.intentRevision !== before.intentRevision || current.phase !== 'needs-input') return;
       if (!capture?.selectionMask || !capture.areaEdit) { setError(PIXEL_LOCK_COPY.markedAreaUnavailable); return; }
       const references = questionReferences?.taskId === before.taskId && questionReferences.revision === before.intentRevision ? questionReferences.assets : [];
-      const completion = controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, references, { capture, taskId: before.taskId, intentRevision: before.intentRevision });
+      await controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, references, { capture, taskId: before.taskId, intentRevision: before.intentRevision });
+      if (request.signal.aborted || !mounted.current || currentController.current !== controller) return;
       if (controller.getSnapshot().intentRevision === before.intentRevision) {
         setError(PIXEL_LOCK_COPY.markedAreaUnavailable);
       } else {
@@ -1397,9 +1408,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         setMarkedAnswerKey(null);
         setQuestionReferences(null);
       }
-      captureRequest.current = null;
-      setLoadingAsset(false);
-      await completion;
     } catch {
       if (!request.signal.aborted && mounted.current) setError(PIXEL_LOCK_COPY.markedAreaUnavailable);
     } finally {
@@ -2130,7 +2138,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         regions={view.phase === 'needs-input' ? [] : view.regions ?? []} sourceSize={view.source}
         groundingHoldSummary={questionAnswerHoldSummary}
         groundingPicks={view.phase === 'needs-input' ? view.groundingQuestion?.picks : undefined}
-        onPickGrounding={view.phase === 'needs-input' && !view.transitionPending ? pick => void answer(String(pick)) : undefined} /> : null}
+        onPickGrounding={view.phase === 'needs-input' && !view.transitionPending ? answerGroundingPick : undefined} /> : null}
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={view.taskId}
         reviewRef={canvasReviewRef}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : localOptions.length > 1 ? <GeneralImageCandidateFilmstrip compact local candidates={localOptions}

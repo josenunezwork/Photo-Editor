@@ -182,6 +182,7 @@ export function GeneralImageCanvasProgress({
   groundingPicks = [],
   onPickGrounding,
 }: GeneralImageCanvasProgressProps) {
+  const groundingDisclosureId = useId();
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
   const reducedMotion = useReducedMotion();
@@ -238,7 +239,7 @@ export function GeneralImageCanvasProgress({
     const frame = projectRegion(region.bounds);
     return frame ? [{ id: region.id, number: index + 1, frame }] : [];
   });
-  const picks = sourceSize && onPickGrounding ? groundingPicks.flatMap(({ pick, label, box }) => {
+  const picks = sourceSize && onPickGrounding && sourceCapture?.binding.revision === openDocument.revision ? groundingPicks.flatMap(({ pick, label, box }) => {
     const frame = projectRegion({
       x: box.left * sourceSize.width / 10_000,
       y: box.top * sourceSize.height / 10_000,
@@ -282,13 +283,16 @@ export function GeneralImageCanvasProgress({
       </div>)}
     </div> : null}
     {picks.length ? <div role="group" aria-label={COPY.groundingPicks} className="absolute" style={photoFrame}>
-      {groundingHoldSummary ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} className="absolute bottom-2 left-2 rounded bg-panel-raised p-2 text-[11px] text-primary" /> : null}
       {picks.map(({ pick, label, frame }) => <button key={pick} type="button" style={frame}
         className="focus-ring pointer-events-auto absolute rounded-sm border-2 border-action-border shadow-[0_0_0_1px_rgba(0,0,0,0.75)] hover:border-action focus-visible:ring-2"
-        aria-label={COPY.groundingPick(pick, label)} onPointerDown={event => event.stopPropagation()}
+        aria-label={COPY.groundingPick(pick, label)} aria-describedby={groundingHoldSummary ? groundingDisclosureId : undefined}
+        onPointerDown={event => event.stopPropagation()}
         onClick={() => onPickGrounding?.(pick)}>
         <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-panel-raised px-1.5 text-[12px] font-medium leading-5 text-primary">{String(pick)}</span>
       </button>)}
+    </div> : null}
+    {picks.length && groundingHoldSummary ? <div id={groundingDisclosureId} className="absolute bottom-2 left-2 rounded bg-panel-raised p-2">
+      <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} />
     </div> : null}
     {showWait ? <div data-general-image-photo-pill={photoStep} className="pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{ left: pillX, top: pillY, transform: 'translate(-50%, -100%)' }}>
       <span aria-hidden="true" data-general-image-photo-pill-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />
