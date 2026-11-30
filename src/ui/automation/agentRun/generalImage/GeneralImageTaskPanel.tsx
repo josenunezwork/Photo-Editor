@@ -12,12 +12,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { GeneralImageFollowups } from './GeneralImageFollowups';
 import { GeneralImageCandidateFilmstrip, GeneralImageCandidateNotes } from './GeneralImageCandidateFilmstrip';
-import { GeneralImageCandidateOptions, useGeneralImageCandidateCount } from './GeneralImageCandidateOptions';
 import { generalImageCandidateCostFits } from '@/lib/automation/generalImage/candidateOptions';
-import { MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS } from '@/lib/automation/generalImage/areaEdit';
 import {
-  MAX_MULTI_CANDIDATE_MASKED_WHOLE_PHOTO_REQUEST_PIXELS,
-  MAX_MULTI_CANDIDATE_WHOLE_PHOTO_REQUEST_PIXELS,
   planWholePhotoScale,
 } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_CANDIDATE_COPY as CANDIDATE_COPY } from './generalImageCandidateCopy';
@@ -303,7 +299,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [maxCostMicros, setMaxCostMicros] = useState(expressSetup?.allowImageServices ? expressSetup.maxImageCostMicros : 0);
   const [expressNotice, setExpressNotice] = useState<string | null>(null);
   const [maxModelCostMicros, setMaxModelCostMicros] = useState(expressSetup?.maxModelCostMicros ?? DEFAULT_MODEL_ALLOWANCE_MICROS);
-  const candidateCount = useGeneralImageCandidateCount();
   const [allowance, setAllowance] = useState<number | null>(null);
   const [loadingAsset, setLoadingAsset] = useState(false);
   const [direction, setDirection] = useState('');
@@ -487,7 +482,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     entry,
     allowImageServices,
     perImageMicros: imageService?.maxCostMicrosPerCall ?? null,
-    selectedCandidateCount: candidateCount,
     view: state.view,
   });
   const startHoldSummary = holdSummaryFor('start');
@@ -523,7 +517,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     if (maxModelCostMicros < minModel) return COPY.modelAllowanceRequired(generalImageModelMoney(minModel));
     return null;
   }, [goal, loadingAsset, maxModelCostMicros, pairing, selectedMethods, selectionMode, source, sourceCapture, starting, state.worker]);
-  const startDisabledReason = startAllowanceDisabledReason(candidateCount) ?? startNonAllowanceDisabledReason;
+  const startDisabledReason = startAllowanceDisabledReason(1) ?? startNonAllowanceDisabledReason;
 
   useEffect(() => {
     if (sourceSeed) goalInput.current?.focus();
@@ -778,28 +772,17 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       return;
     }
     const workerTarget = state.worker?.imageService
-      ? { ...state.worker.imageService, candidateCount }
+      ? { ...state.worker.imageService, candidateCount: 1 as const }
       : state.worker
-        ? { provider: 'python', candidateCount }
-        : { candidateCount };
-    const targetKey = `${String(candidateCount)}:${workerTarget.provider ?? ''}:${'executionRevision' in workerTarget ? (workerTarget.executionRevision ?? '') : ''}`;
+        ? { provider: 'python', candidateCount: 1 as const }
+        : { candidateCount: 1 as const };
+    const targetKey = `${workerTarget.provider ?? ''}:${'executionRevision' in workerTarget ? (workerTarget.executionRevision ?? '') : ''}`;
     if (
       recapturedTargetRef.current?.capture === sourceCapture
       && recapturedTargetRef.current.key === targetKey
     ) {
       return;
     }
-    const capturePixels = sourceCapture.asset.width * sourceCapture.asset.height;
-    const oversizedThreeCandidateArea = candidateCount === 3
-      && Boolean(sourceCapture.areaEdit)
-      && sourceCapture.areaEdit!.requestWidth * sourceCapture.areaEdit!.requestHeight > MAX_MULTI_CANDIDATE_MASKED_AREA_REQUEST_PIXELS;
-    const oversizedThreeCandidateWholePhoto = candidateCount === 3
-      && !sourceCapture.areaEdit
-      && capturePixels > (
-        sourceCapture.selectionMask
-          ? MAX_MULTI_CANDIDATE_MASKED_WHOLE_PHOTO_REQUEST_PIXELS
-          : MAX_MULTI_CANDIDATE_WHOLE_PHOTO_REQUEST_PIXELS
-      );
     const mismatchedScaledProvider = !sourceCapture.areaEdit
       && Boolean(sourceCapture.scaledPhoto?.downscaled)
       && state.worker !== null
@@ -812,12 +795,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         return expected !== null
           && (expected.requestWidth !== sourceCapture.asset.width || expected.requestHeight !== sourceCapture.asset.height);
       })();
-    if (!oversizedThreeCandidateArea && !oversizedThreeCandidateWholePhoto && !mismatchedScaledProvider) {
+    if (!mismatchedScaledProvider) {
       return;
     }
     recapturedTargetRef.current = { capture: sourceCapture, key: targetKey };
     void capturePhoto(selectionChoice);
-  }); // eslint-disable-line react-hooks/exhaustive-deps -- recaptures oversized 1-candidate area crops once when 3 options are chosen
+  }); // eslint-disable-line react-hooks/exhaustive-deps -- recaptures once when worker admission changes the whole-photo scale
   /** True once paired, false when pairing failed, null when it did not run or was cancelled. */
   async function pair(replace = false): Promise<boolean | null> {
     if (!pairingAddress.trim() || (!replace && (ACTIVE.has(state.view?.phase ?? 'idle') || state.view?.phase === 'held'))) {
@@ -858,10 +841,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   function refuseCollectionSeed() {
     setSourceCapture(null); setSelectionNeedsRecapture(true); setError(revisionHandoff ? REVISION_COPY.stale : individualSource ? INDIVIDUAL_COPY.stale : LEARNING_COPY.stale);
   }
-  async function start(overrideCount?: 1 | 3) {
+  async function start() {
     const controller = state.controller;
-    const requestedCount = overrideCount ?? candidateCount;
-    const effectiveStartDisabled = startAllowanceDisabledReason(requestedCount) ?? startNonAllowanceDisabledReason;
+    const effectiveStartDisabled = startAllowanceDisabledReason(1) ?? startNonAllowanceDisabledReason;
     if (!controller || startingRef.current || effectiveStartDisabled !== null || !source || !sourceCapture) return;
     if (sourceSeed && sourceCapture === sourceSeed.capture && (!sourceSeed.isCurrent() || projectId !== sourceSeed.context.projectId)) { refuseCollectionSeed(); return; }
     const submittedGoal = individualSource ? collectionIndividualRequestGoal(goal, individualCriteria) : goal;
@@ -938,7 +920,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         : [];
       const taskInput: GeneralImageTaskInput = {
         ...(retryAssignmentId ? { assignmentId: retryAssignmentId, assignmentAllowanceMicros: nextAllowance } : {}),
-        candidateCount: requestedCount, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
+        candidateCount: 1, goal: submittedGoal, assets: taskAssets, binding: sourceCapture.binding,
         ...(sourceCapture.scaledPhoto ? { nativeSourceSize: { width: sourceCapture.scaledPhoto.documentWidth, height: sourceCapture.scaledPhoto.documentHeight } } : {}),
         ...(originalReferenceSharing ? { originalReferenceSharing } : {}),
         ...(approvedImageReferences.length > 0 ? { approvedImageReferences } : {}),
@@ -1006,7 +988,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }
   /** A send button's press: the person's choice about previews, then the photo captured now and the request started. */
   function launch(share: boolean) {
-    if (launching || loadingAsset || starting || pairing || !state.controller || startAllowanceDisabledReason(candidateCount) !== null) return;
+    if (launching || loadingAsset || starting || pairing || !state.controller || startAllowanceDisabledReason(1) !== null) return;
     setAskAreaToolMode('idle');
     setSharePreviews(share);
     setError(null);
@@ -1212,7 +1194,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     else void replaceAssignment();
   }
   function startChoices(): Readonly<Record<string, unknown>> {
-    return { candidateCount, controller: state.controller, worker: state.worker, goal, individualCriteria, assets, approvedImageReferenceIds, sourceCapture, sharePreviews, allowImageServices, maxCostMicros, maxModelCostMicros, selectionMode, selectedMethods, projectId };
+    return { controller: state.controller, worker: state.worker, goal, individualCriteria, assets, approvedImageReferenceIds, sourceCapture, sharePreviews, allowImageServices, maxCostMicros, maxModelCostMicros, selectionMode, selectedMethods, projectId };
   }
   function retryMatchesStart(): boolean {
     const started = startedWith.current;
@@ -1297,7 +1279,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
     : startNonAllowanceDisabledReason === ENGINE_CONNECTION_COPY.modelMissing || startNonAllowanceDisabledReason === COPY.noSource || startNonAllowanceDisabledReason === COPY.preparingTask || startNonAllowanceDisabledReason === COPY.unavailable
       ? null
       : startNonAllowanceDisabledReason;
-  const cardRequiredImageHoldMicros = allowImageServices && imageService ? candidateCount * imageService.maxCostMicrosPerCall : 0;
+  const cardRequiredImageHoldMicros = allowImageServices && imageService ? imageService.maxCostMicrosPerCall : 0;
   const cardRememberedAllowanceBelowHold = Boolean(
     expressSetup?.allowImageServices
     && allowImageServices
@@ -1774,7 +1756,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               </section>) : null}
             </div>
           </details> : null}
-          {!locked ? <div className="border-t border-border pt-2"><GeneralImageCandidateOptions ceiling={state.worker?.imageService?.maxCostMicrosPerCall} disabled={starting || pairing} /></div> : null}
           {rememberedCount > 0 && clearRemembered ? (
             <div data-general-image-remembered-memory="true" className="flex flex-wrap items-center justify-between gap-2 rounded border border-border bg-panel-raised px-2.5 py-2">
               <span className="text-[12px] leading-4 text-secondary">{LAYER_PROGRAM_COPY.rememberedEditsCount(rememberedCount, projectId === null)}</span>
@@ -1948,7 +1929,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   || !!view.imageVariantsPending
                   || startAgainReason !== null;
                 const showMakeThreeOptions = canContinueStopped
-                  && Boolean(view.humanCandidates || candidateCount === 3)
+                  && Boolean(view.humanCandidates)
                   && Boolean(state.controller?.continueWithThreeOptions);
                 const makeThreeDisabled = settling
                   || loadingAsset
@@ -1965,7 +1946,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   if (canContinueStopped) {
                     void continueAssignment(false);
                   } else if (canRetry) {
-                    void start(1);
+                    void start();
                   } else {
                     requestNewAssignment();
                   }

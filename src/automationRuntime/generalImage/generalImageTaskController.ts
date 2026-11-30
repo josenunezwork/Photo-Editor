@@ -1202,7 +1202,7 @@ export function createGeneralImageTaskController(
         const priorModelReceipts = reusingCurrentAssignment ? view.modelReceipts : Object.freeze([]);
         const chosenAllowance = input.assignmentAllowanceMicros ?? input.maxImageCostMicros;
         assignmentTasks = reusingCurrentAssignment ? assignmentTasks + 1 : 1;
-        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, input.candidateCount === 3 ? 3 : singleTurnPaidImageLimit);
+        spend.startAssignment(chosenAllowance, reusingCurrentAssignment, singleTurnPaidImageLimit);
         modelTurns.startAssignment(input.maxModelCostMicros, reusingCurrentAssignment);
         paidImageCandidateIds.clear();
         lifecycle.publicationUncertain = false;
@@ -1398,9 +1398,6 @@ export function createGeneralImageTaskController(
         return;
       }
       if (view.modelCalls >= modelCallCap) return;
-      if (input.candidateCount === 3) {
-        input = Object.freeze({ ...input, candidateCount: 1 });
-      }
       const intentEpoch = lifecycle.epoch;
       if (advanceIntent() === null) return;
       rejectReplayedProgram();

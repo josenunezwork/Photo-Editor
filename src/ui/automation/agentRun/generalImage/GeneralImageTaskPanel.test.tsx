@@ -1618,9 +1618,8 @@ describe('GeneralImageTaskPanel', () => {
         let words = 0;
         for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.parentElement && visible(node.parentElement) && !node.parentElement.closest('[aria-live]')) words += (node.textContent ?? '').split(/\s+/).filter(Boolean).length;
         expect(inputs.length).toBeLessThanOrEqual(3);
-        const options = screen.getByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel });
-        expect(buttons.filter(button => options.contains(button)).map(button => button.textContent)).toEqual(['1', '3']);
-        expect(buttons.filter(button => !options.contains(button)).length).toBeLessThanOrEqual(4);
+        expect(screen.queryByRole('group', { name: GENERAL_IMAGE_CANDIDATE_COPY.optionsLabel })).toBeNull();
+        expect(buttons.length).toBeLessThanOrEqual(4);
         expect(words).toBeLessThanOrEqual(125);
       } finally { sessionStorage.removeItem('gimpshop.generalImage.detailsOpen'); }
     });
