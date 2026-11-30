@@ -1,0 +1,120 @@
+/** Compare complete engine guard receipts against the committed main ceilings. */
+import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { developmentPath } from './removalPhysicsBank';
+
+export interface GuardCounts {
+  readonly neighbourCells: number;
+  readonly neighbourFailing: number;
+  readonly workerCells: number;
+  readonly workerFailing: number;
+  readonly neverEvaluated: number;
+  readonly neverFired: number;
+  readonly predicates: number;
+  readonly replayCases: number;
+  readonly physicsCases: number;
+  readonly executed: Readonly<Record<string, number>>;
+  readonly failures: Readonly<{ neighbours: readonly string[]; worker: readonly string[] }>;
+}
+
+export type GuardCeilings = Omit<GuardCounts, 'executed'> & { readonly revision: string };
+
+interface PixelRow {
+  readonly id: string;
+  readonly grid: string;
+  readonly route: string;
+  readonly counts: Readonly<Record<string, number>>;
+  readonly predicates?: Readonly<Record<string, { evaluated: number }>>;
+}
+
+interface CensusReceipt {
+  readonly revision: string;
+  readonly cases: readonly { bank: string }[];
+  readonly predicates: readonly { neverFired: boolean; unexercised: boolean }[];
+  readonly executedCells: Readonly<Record<string, number>>;
+}
+
+const violationKeys = ['protected', 'excluded', 'exterior', 'alpha'] as const;
+const cell = ({ id, grid }: PixelRow) => JSON.stringify([id, grid]);
+
+function countCells(rows: readonly PixelRow[]) {
+  if (!Array.isArray(rows) || rows.some((row: PixelRow) => typeof row.id !== 'string' || typeof row.grid !== 'string' || typeof row.route !== 'string'
+    || !row.counts || violationKeys.some(key => !Object.hasOwn(row.counts, key))
+    || Object.values(row.counts).some(value => !Number.isSafeInteger(value) || value < 0))) {
+    throw new Error('Invalid pixel guard receipt.');
+  }
+  return {
+    cells: new Set(rows.map(cell)).size,
+    failures: [...new Set(rows.filter((row: PixelRow) => Object.entries(row.counts).some(([key, value]) => key !== 'edited' && value > 0))
+      .map(cell))].sort(),
+  };
+}
+
+export function guardCounts(neighbour: readonly PixelRow[], worker: readonly PixelRow[], census: CensusReceipt): GuardCounts {
+  if (!/^[a-f0-9]{40}$/.test(census.revision) || !Array.isArray(census.predicates)
+    || census.predicates.some(row => typeof row.unexercised !== 'boolean' || typeof row.neverFired !== 'boolean')) {
+    throw new Error('Invalid predicate census receipt.');
+  }
+  const host = countCells(neighbour);
+  const python = countCells(worker);
+  return {
+    neighbourCells: host.cells,
+    neighbourFailing: host.failures.length,
+    workerCells: python.cells,
+    workerFailing: python.failures.length,
+    neverEvaluated: census.predicates.filter(row => row.unexercised === true).length,
+    neverFired: census.predicates.filter(row => row.neverFired === true).length,
+    predicates: census.predicates.length,
+    replayCases: census.cases.filter(row => row.bank === 'replay').length,
+    physicsCases: census.cases.filter(row => row.bank === 'physics-v2').length,
+    failures: { neighbours: host.failures, worker: python.failures },
+    executed: {
+      overlayStrokeFootprint: census.executedCells.overlayStrokeFootprint ?? 0,
+      evaluatePersonSafety: census.executedCells.evaluatePersonSafety ?? 0,
+      knockoutShadow: worker.filter(row => row.id.startsWith('shadow/') &&
+        (row.predicates?._uot_fit_drop_shadow?.evaluated ?? 0) > 0).length,
+      removalCompetition: new Set(neighbour.filter(row => row.id.startsWith('competition/')).map(cell)).size,
+      workerRetry: new Set(neighbour.filter(row => row.id.startsWith('worker-retry/')
+        && row.route.includes('host:retry-source:')).map(cell)).size,
+    },
+  };
+}
+
+export function ratchetIssues(counts: GuardCounts, baseline: GuardCeilings) {
+  const issues: string[] = [];
+  for (const key of ['neighbourFailing', 'workerFailing', 'neverEvaluated', 'neverFired'] as const) {
+    if (counts[key] > baseline[key]) issues.push(`${key} rose from ${baseline[key]} to ${counts[key]}.`);
+  }
+  for (const key of ['neighbourCells', 'workerCells', 'replayCases', 'physicsCases'] as const) {
+    if (counts[key] < baseline[key]) issues.push(`${key} fell from ${baseline[key]} to ${counts[key]}.`);
+  }
+  for (const guard of ['neighbours', 'worker'] as const) {
+    const oldFailures = new Set(baseline.failures[guard]);
+    const newFailures = counts.failures[guard].filter(cell => !oldFailures.has(cell));
+    if (newFailures.length) issues.push(`${guard} added ${newFailures.length} failing cells.`);
+  }
+  for (const target of ['overlayStrokeFootprint', 'evaluatePersonSafety', 'knockoutShadow', 'removalCompetition', 'workerRetry']) {
+    const executions = counts.executed[target];
+    if (!Number.isSafeInteger(executions) || executions! < 1) issues.push(`${target} did not execute.`);
+  }
+  return issues;
+}
+
+if (process.argv[1]?.endsWith('/guardRatchet.ts')) {
+  const { values } = parseArgs({ args: process.argv.slice(2), options: {
+    neighbours: { type: 'string' }, worker: { type: 'string' }, census: { type: 'string' }, out: { type: 'string' },
+  } });
+  if (!values.neighbours || !values.worker || !values.census) throw new Error('Supply --neighbours, --worker, and --census receipts.');
+  const read = async (path: string) => JSON.parse(await readFile(await developmentPath(path), 'utf8'));
+  const [neighbour, worker, census, baseline] = await Promise.all([
+    read(values.neighbours), read(values.worker), read(values.census), read(fileURLToPath(new URL('./guardRatchetMain.json', import.meta.url))),
+  ]);
+  const counts = guardCounts(neighbour, worker, census);
+  const issues = ratchetIssues(counts, baseline);
+  const receipt = { revision: census.revision, main: baseline.revision, pass: !issues.length, counts, issues };
+  const output = JSON.stringify(receipt, null, 2) + '\n';
+  if (values.out) await writeFile(await developmentPath(values.out, true), output, { flag: 'wx' });
+  process.stdout.write(output);
+  if (issues.length) process.exitCode = 1;
+}

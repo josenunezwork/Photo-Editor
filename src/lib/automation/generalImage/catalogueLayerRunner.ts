@@ -676,10 +676,10 @@ export interface RunRoleProgramCatalogueInput {
   readonly perPhotoCapMicros?: number | null;
 }
 
-export interface RunRoleProgramCatalogueResult {
+export interface RunRoleProgramCatalogueResult<Photo = CataloguePhotoRunResult> {
   readonly templateDigest: string;
   readonly summary: CatalogueSetSummary;
-  readonly photos: readonly CataloguePhotoRunResult[];
+  readonly photos: readonly Photo[];
   readonly outliers: readonly CatalogueOutlier[];
   readonly escalationPlan: MethodEscalationPlan | null;
   readonly tokensUsed: 0;
@@ -687,41 +687,43 @@ export interface RunRoleProgramCatalogueResult {
   readonly spendMicros: 0;
 }
 
-/**
- * Runs a whole catalogue of photos through one role-bound `RoleProgram` at 0 LLM tokens per photo:
- * 1. Set-level preparation (shared corner mark learning + pre-pass tone summary)
- * 2. Per-photo compilation + rendering + host-derived checks
- * 3. Set summary + measurement-driven outlier detection + cap-bounded escalation plan ($0 spent)
- */
-export async function runRoleProgramCatalogue(
-  input: RunRoleProgramCatalogueInput,
-): Promise<RunRoleProgramCatalogueResult> {
-  const ports = input.ports ?? createFallbackCataloguePorts('browser-only');
-  const cache = input.cache ?? new InMemoryLayerRenderCache();
-  const templateDigest = await digestRoleProgram(input.template);
+export interface RoleProgramCatalogueContext {
+  readonly templateDigest: string;
+  readonly markSet: BrandMarkSet | null;
+  readonly preSetSummary?: CatalogueSetSummary;
+}
 
+export async function prepareRoleProgramCatalogue(
+  input: Pick<RunRoleProgramCatalogueInput, 'template' | 'learnBrandMarks'>,
+  ports: LayerProgramCataloguePorts,
+  photoCount: number,
+  photos: () => AsyncIterable<CataloguePhotoInput> | Iterable<CataloguePhotoInput>,
+): Promise<RoleProgramCatalogueContext> {
+  const templateDigest = await digestRoleProgram(input.template);
   // Pass 1: optional set-level corner mark learning across >= 3 photos (purely on-device, 0 tokens).
   let markSet: BrandMarkSet | null = null;
   const shouldLearnMarks = input.learnBrandMarks !== false
     && (input.template.policies.logos === 'remove' || input.template.policies.logos === 'replace')
-    && input.photos.length >= 3;
+    && photoCount >= 3;
   if (shouldLearnMarks) {
     const learner = createBrandMarkLearner({ maxEdge: null });
-    for (const photo of input.photos) {
+    let learnedPhotos = 0;
+    for await (const photo of photos()) {
+      learnedPhotos++;
       learner.add(downscaleForBrandMarkLearning({
         width: photo.source.width,
         height: photo.source.height,
         rgba: photo.source.data,
       }));
     }
-    markSet = learner.finish();
+    if (learnedPhotos >= 3) markSet = learner.finish();
   }
 
   // Optional pre-pass set median exposure when toneSync === 'set-median'.
   let preSetSummary: CatalogueSetSummary | undefined;
-  if (input.template.policies.toneSync === 'set-median' && input.photos.length >= 3) {
+  if (input.template.policies.toneSync === 'set-median' && photoCount >= 3) {
     const preExposures: number[] = [];
-    for (const photo of input.photos) {
+    for await (const photo of photos()) {
       const sha = photo.sourceSha256 ?? await sha256Bytes(photo.source.data);
       const atlas = await ports.buildAtlas(photo.source, sha, {
         subjectMask: photo.subjectMask,
@@ -764,28 +766,32 @@ export async function runRoleProgramCatalogue(
     }
   }
 
-  // Pass 2: compile and render each photo at 0 tokens per photo.
-  const initialResults: CataloguePhotoRunResult[] = [];
-  for (const photo of input.photos) {
-    const learnedMarkMask = learnedMarkMaskForPhoto(photo.source, markSet);
-    initialResults.push(await runRoleProgramPhoto({
-      photoId: photo.photoId,
-      source: photo.source,
-      sourceSha256: photo.sourceSha256,
-      template: input.template,
-      ports,
-      cache,
-      target: input.target,
-      setSummary: preSetSummary,
-      parameters: input.parameters,
-      learnedMarkMask,
-      subjectMask: photo.subjectMask,
-      capabilityMasks: photo.capabilityMasks,
-      personMask: photo.personMask,
-    }));
-  }
+  return { templateDigest, markSet, preSetSummary };
+}
 
-  // Pass 3: compute set summary and escalate outliers strictly on the run's own measurements.
+export function renderRoleProgramCataloguePhoto(
+  input: Pick<RunRoleProgramCatalogueInput, 'template' | 'target' | 'parameters'>,
+  context: RoleProgramCatalogueContext,
+  photo: CataloguePhotoInput,
+  ports: LayerProgramCataloguePorts,
+  cache: LayerRenderCache,
+): Promise<CataloguePhotoRunResult> {
+  return runRoleProgramPhoto({
+    photoId: photo.photoId, source: photo.source, sourceSha256: photo.sourceSha256,
+    template: input.template, ports, cache, target: input.target, setSummary: context.preSetSummary,
+    parameters: input.parameters, learnedMarkMask: learnedMarkMaskForPhoto(photo.source, context.markSet),
+    subjectMask: photo.subjectMask, capabilityMasks: photo.capabilityMasks, personMask: photo.personMask,
+  });
+}
+
+type CataloguePhotoEvidence = Pick<CataloguePhotoRunResult, 'photoId' | 'sourceSha256' | 'measurement' | 'verdict' | 'outlier'>;
+
+export function summarizeRoleProgramCatalogue<Photo extends CataloguePhotoEvidence>(
+  input: Pick<RunRoleProgramCatalogueInput, 'template' | 'perPhotoCapMicros'>,
+  context: RoleProgramCatalogueContext,
+  initialResults: readonly Photo[],
+): RunRoleProgramCatalogueResult<Photo> {
+  const { templateDigest, markSet } = context;
   const targetReframe = input.template.reframe?.kind === 'frame'
     ? {
         width: input.template.reframe.width,
@@ -808,7 +814,7 @@ export async function runRoleProgramCatalogue(
   });
   const outlierByPhotoId = new Map(outliers.map(outlier => [outlier.photoId, outlier]));
 
-  const finalizedPhotos: CataloguePhotoRunResult[] = initialResults.map(item => {
+  const finalizedPhotos: Photo[] = initialResults.map(item => {
     const outlier = outlierByPhotoId.get(item.photoId) ?? null;
     if (!outlier) return item;
     const nextState: Verdict['state'] = outlier.severity === 'escalate'
@@ -845,4 +851,16 @@ export async function runRoleProgramCatalogue(
     providerCalls: 0,
     spendMicros: 0,
   };
+}
+
+/** Apply set preparation, per-photo rendering, and final outlier checks in the same order as the CLI. */
+export async function runRoleProgramCatalogue(
+  input: RunRoleProgramCatalogueInput,
+): Promise<RunRoleProgramCatalogueResult> {
+  const ports = input.ports ?? createFallbackCataloguePorts('browser-only');
+  const cache = input.cache ?? new InMemoryLayerRenderCache();
+  const context = await prepareRoleProgramCatalogue(input, ports, input.photos.length, () => input.photos);
+  const rendered: CataloguePhotoRunResult[] = [];
+  for (const photo of input.photos) rendered.push(await renderRoleProgramCataloguePhoto(input, context, photo, ports, cache));
+  return summarizeRoleProgramCatalogue(input, context, rendered);
 }

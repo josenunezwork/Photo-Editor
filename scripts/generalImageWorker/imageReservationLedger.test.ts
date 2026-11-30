@@ -2,7 +2,7 @@ import { access, mkdtemp, readdir, readFile, rm, unlink, writeFile } from 'node:
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_SANE_IMAGE_CHARGE_MICROS,
   SPEND_LEDGER_LOCKED_MESSAGE,
@@ -43,6 +43,63 @@ afterEach(async () => {
 });
 
 describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
+  it('checks the session cap before every reservation path across assignments', async () => {
+    const ledger = createInMemoryImageReservationLedger();
+    const signal = new AbortController().signal;
+    const amount = 3_000_000;
+    const budget = { modelMicros: amount, totalMicros: amount * 2 };
+    await ledger.checkOrCreateAssignment('first', amount, budget);
+    await ledger.checkOrCreateAssignment('second', amount, budget);
+    const hold = (assignmentId: string, reservationId: string) =>
+      ({ reservationId, assignmentId, taskId: assignmentId, reservedMicros: amount });
+
+    expect(await ledger.reserveAssignmentCall('model', hold('first', 'a'), signal)).toBe(true);
+    expect(await ledger.reserve(hold('second', 'b'))).toBe(false);
+    expect(await ledger.reserveMany('second', 'second', [hold('second', 'c')])).toBe(false);
+    expect(await ledger.reserveAssignmentCall('model', hold('second', 'd'), signal)).toBe(false);
+    expect(ledger.assignmentSnapshot('second').calls).toHaveLength(0);
+
+    await ledger.settle('a', { chargedMicros: 2_000_000, costStatus: 'reported', estimated: false });
+    expect(await ledger.reserve(hold('second', 'e'))).toBe(true);
+  });
+
+  it('keeps settled charges in the current session after they age out of the rolling day', async () => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      const ledger = createInMemoryImageReservationLedger();
+      await ledger.ensureAssignment('first', 3_000_000);
+      await ledger.ensureAssignment('second', 3_000_000);
+      const hold = (assignmentId: string) => ({ reservationId: assignmentId, assignmentId, taskId: assignmentId, reservedMicros: 3_000_000 });
+      expect(await ledger.reserve(hold('first'))).toBe(true);
+      await ledger.settle('first', { chargedMicros: 3_000_000, costStatus: 'reported', estimated: false });
+      now.mockReturnValue(start + 24 * 60 * 60_000 + 1);
+      expect(await ledger.reserve(hold('second'))).toBe(false);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('persists changed worker caps and rechecks outstanding holds before dispatch', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'gimpshop-worker-caps-'));
+    const path = join(tempDir, 'ledger.json');
+    const ledger = await openTracked(path);
+    await ledger.ensureAssignment('first', 3_000_000);
+    const hold = { reservationId: 'a', assignmentId: 'first', taskId: 'first', reservedMicros: 3_000_000 };
+    expect(await ledger.reserve(hold)).toBe(true);
+    const caps = { sessionMicros: 4_000_000, dailyMicros: 2_000_000 };
+    expect(await ledger.setSpendCaps(caps)).toBe(true);
+    expect(await ledger.admitForDispatch('a')).toBe(false);
+    expect(ledger.get('a')).toMatchObject({ status: 'released' });
+    await ledger.close();
+
+    const reopened = await openTracked(path);
+    expect(reopened.spendCaps()).toEqual(caps);
+    expect(await reopened.reserve({ ...hold, reservationId: 'b' })).toBe(false);
+    expect(await reopened.setSpendCaps({ ...caps, dailyMicros: 4_000_000 })).toBe(true);
+    expect(await reopened.reserve({ ...hold, reservationId: 'b' })).toBe(true);
+  });
+
   it('enforces allowance - settled - held - unconfirmed per assignment and refuses mismatched start allowances', async () => {
     const ledger = createInMemoryImageReservationLedger();
     expect((await ledger.checkOrCreateAssignment('asg-1', 2_000_000)).ok).toBe(true);
@@ -281,6 +338,7 @@ describe('ImageReservationLedger (Rulings 1, 2, 3, 5, 6)', () => {
 
   it('Ruling 3: checks admission at dispatch time against assignment totals including overages and releases queued options that no longer fit', async () => {
     const ledger = createInMemoryImageReservationLedger();
+    await ledger.setSpendCaps({ sessionMicros: 7_000_000, dailyMicros: 7_000_000 });
     await ledger.checkOrCreateAssignment('asg-over-queue', 6_000_000);
     expect(await ledger.reserve({ reservationId: 'res-run', assignmentId: 'asg-over-queue', taskId: 't-1', reservedMicros: 1_500_000 })).toBe(true);
     expect(await ledger.admitForDispatch('res-run')).toBe(true);

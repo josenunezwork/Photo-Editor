@@ -87,6 +87,8 @@ import {
 } from '@/lib/automation/generalImage/approvedReferences';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY, generalImagePhotoWorkStep, generalImageResultHeadline, generalImageWorkStep } from './generalImageCanvasResultCopy';
 import { generalImageAttentionSentence, generalImageFailureHelp, generalImageSpendingStopped } from './generalImageFailureHelp';
+import { GeneralImageFailureCard, type GeneralImageFinishTool } from './GeneralImageFailureCard';
+import { GENERAL_IMAGE_FAILURE_CARD_COPY as FAILURE_COPY } from './generalImageFailureCardCopy';
 import { useGeneralImageArrivalNotice } from './useGeneralImageArrivalNotice';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { useGeneralImageKeptUndo } from './useGeneralImageKeptUndo';
@@ -495,7 +497,6 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const sendCardHoldSummary = holdSummaryFor('send-card');
   const letItSeeHoldSummary = holdSummaryFor('let-it-see');
   const failureRetryHoldSummary = holdSummaryFor('failure-retry');
-  const retryHoldSummary = holdSummaryFor('retry');
   const startAgainHoldSummary = holdSummaryFor('start-again');
   const makeThreeHoldSummary = holdSummaryFor('make-three');
   const continueHoldSummary = holdSummaryFor('continue');
@@ -970,11 +971,14 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
     }
   }
-  async function keepCandidate(review?: 'human') {
+  async function keepCandidate(review?: 'human', finishWith?: GeneralImageFinishTool) {
     if (!state.controller || !selected || resultSwapPending) return;
     // The controller can advance before React presents its new selection. Keep must apply the result the person saw.
     const live = state.controller.getSnapshot();
     if (live.taskId !== state.view?.taskId || live.selectedCandidateId !== selected.id) return;
+    const beforeDocumentId = useEditorStore.getState().document?.id;
+    if (finishWith && (!beforeDocumentId || revisionHandoff || activeCollectionHandoff
+      || live.intentRevision !== state.view?.intentRevision || !canFinishPartial(live, selectedCandidate(live)))) return;
     if (revisionHandoff) {
       await revisionHandoff.session.keep(state.controller, review);
       if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
@@ -987,6 +991,9 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         if (admitted && (selected.upscale || selected.frame)) {
           const editor = useEditorStore.getState();
           if (editor.viewportFollowsCanvas) editor.fitToWindow();
+        }
+        if (finishWith && admitted && useEditorStore.getState().document?.id === beforeDocumentId) {
+          useEditorStore.getState().setActiveTool(finishWith);
         }
         if (onComplete && !activeCollectionHandoff) onComplete({
           outcome: 'kept', before: historyBefore, layerId: publication.layerId, ...(selected.upscale ? { upscale: true } : {}),
@@ -1536,13 +1543,17 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       }
     }
   }
-  const canRetry = generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
+  const lostWorkerConnection = !!state.worker && connection.needsReconnect === true
+    && (view?.phase === 'failed' || view?.phase === 'partial')
+    && view.terminalReason === 'provider-unavailable' && !view.modelRefusalCause;
+  const canRetry = !lostWorkerConnection && generalImageRetryHelps(view) && !revisionHandoff && retryMatchesStart();
   const canRetryExpired = view?.phase === 'expired' && view.candidates.length === 0 && view.steps.length === 0 && !view.canContinue && !revisionHandoff && retryMatchesStart();
-  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff }) : null;
-  const actionBarOwnsRetry = !!view && failureHelp?.action === 'try-again' && generalImagePresentedPhase(view) === 'failed' && canRetry;
+  const failureHelp = view ? generalImageFailureHelp(view, { selected, canRetry, canRetryExpired, lostWorkerConnection, canTryOnDevice: Boolean(onTryOnDevice) && !activeCollectionHandoff }) : null;
+  const canKeepAndFinish = !!editorDocument && !revisionHandoff && !activeCollectionHandoff
+    && !resultSwapPending && view !== null && canFinishPartial(view, selected);
   const retryRecipient = state.worker?.runtime === 'ready' && state.worker.providerReady ? `${state.worker.provider} / ${state.worker.model}` : null;
   // ADR 0092: what Start disclosed, said again beside Try Again, with the choices it will repeat.
-  const retryDisclosure = canRetry ? [SETUP_COPY.sharingSummary(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
+  const retryDisclosure = canRetry || canRetryExpired ? [RECOVERY_COPY.retrySharing(retryRecipient), sharePreviews ? SETUP_COPY.visualEvidenceOn : SETUP_COPY.visualEvidenceOff,
     allowImageServices ? SETUP_COPY.imageServicesOn : SETUP_COPY.imageServicesOff, imageHoldCopy, `${SETUP_COPY.modelAllowance(generalImageModelMoney(maxModelCostMicros))}.`].filter(Boolean).join(' ') : null;
   const attachedReferences = useMemo(() => assets.filter(asset => asset.role === 'reference'), [assets]);
   const sendCardReferences = useMemo<readonly GeneralImageSendCardReference[]>(
@@ -1852,11 +1863,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   </div>
                 </section>
               ) : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && selected ? <p
-                role={partialDraftNote ? 'status' : undefined}
+              {(view.phase === 'ready' || view.phase === 'partial') && selected && !partialDraftNote ? <p
                 data-general-image-result-headline={view.delivery?.basis ?? 'review'}
                 className="text-[13px] font-medium leading-5 text-primary"
-              >{partialDraftNote ?? (view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline)}</p> : null}
+              >{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline}</p> : null}
               {view.layerProgram ? <GeneralImageLayerProgramPanel
                 program={view.layerProgram}
                 verdict={view.layerProgramVerdict}
@@ -1887,7 +1897,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {(view.phase === 'ready' || view.phase === 'partial') && selected && deliveryGateNotes.length > 0 ? deliveryGateNotes.map(note => <p key={note} data-general-image-delivery-gate-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
               {(view.phase === 'ready' || view.phase === 'partial') && selected?.reviewRevision === view.intentRevision
                 ? selected.verificationNotes?.map(note => <p key={note} data-general-image-verification-note="true" role="status" className="text-[12px] leading-4 text-secondary">{note}</p>) : null}
-              {retainedDraftNote && view.phase !== 'published' ? <p role="status" className="text-[12px] leading-4 text-secondary">{retainedDraftNote}</p> : null}
+              {retainedDraftNote && view.phase !== 'published' && view.phase !== 'partial' ? <p role="status" className="text-[12px] leading-4 text-secondary">{retainedDraftNote}</p> : null}
               {!retainedDraftNote && (!partialDraftNote || keepCheckMessage) && resultAdvice && !(keepCheckMessage && resultOnPhoto) && !['published', 'stopped', 'expired', 'failed'].includes(view.phase) ? <p data-general-image-review-advice="true" role="status" className="text-[12px] leading-4 text-secondary">{resultAdvice}</p> : null}
               {/* MAGIC1 E4: after Keep, one line, the editor's Undo of that Keep, the repeat, and the box below for the next request. */}
               {view.phase === 'published' ? <section data-general-image-kept="true" className="grid gap-2 rounded border border-accent-muted bg-accent-surface p-3">
@@ -1903,20 +1913,21 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
               {/* The layer over the photo is the before/after while it is mounted; the Keep description stays for assistive technology. */}
               {stageOnPhoto ? selected && view.source ? <p id={`${id}-selected-candidate`} className="sr-only">{COPY.candidate} {candidateNumber(selected.id)}{candidateLabel(selected, view, selected) === LEDGER_COPY.workingResult ? ` · ${LEDGER_COPY.workingResult}` : ''}</p> : null
                 : stageInDetails ? null : stageSection}
-              {/* A failure, a refusal and its next step stay in the open; otherwise the task status is detail. */}
-              {needsAttention(view, taskError) ? <div data-general-image-failure-help={failureHelp?.action ?? undefined} className="grid gap-2">
-                <p data-general-image-attention="true" role="status" className="text-[12px] leading-5 text-primary">{view.phase === 'failed' && view.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : failureHelp ? failureHelp.sentence : generalImageAttentionSentence(view, selected)}</p>
-                {failureHelp && !actionBarOwnsRetry ? (
-                  failureHelp.action === 'try-again' ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button type="button" data-general-image-failure-action="try-again" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={loadingAsset || pairing || starting || !!view.transitionPending || startDisabledReason !== null} onClick={() => void start()}>{failureHelp.actionLabel}</button>
-                      <GeneralImagePaidHoldDisclosure entry="failure-retry" summary={failureRetryHoldSummary} inline />
-                    </div>
-                  )
-                    : failureHelp.action === 'try-on-device' ? <button type="button" data-general-image-failure-action="try-on-device" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={starting || !!view.transitionPending} onClick={() => { const draftGoal = view.goal.trim() || goal.trim(); revokeCapture(); state.controller?.stop(); onTryOnDevice?.(draftGoal); }}>{failureHelp.actionLabel}</button>
-                      : <button type="button" data-general-image-failure-action="change-request" className={`${ASK_PRIMARY_CLASS} w-fit`} disabled={starting || !!view.transitionPending || !!view.imageVariantsPending} onClick={requestNewAssignment}>{failureHelp.actionLabel}</button>
-                ) : null}
-              </div> : null}
+              {needsAttention(view, taskError) ? <GeneralImageFailureCard
+                view={view} help={failureHelp}
+                sentence={view.phase === 'failed' && view.ledgerState === 'locked' ? lockedSpendingCopy(view.ledgerMessage) : failureHelp?.sentence
+                  ?? (view.phase === 'partial' && selected?.hardChecks === 'passed' && view.notice === null
+                    ? generalImageFailureCause(view) ?? partialDraftNote ?? retainedDraftNote ?? FAILURE_COPY.partial
+                    : generalImageAttentionSentence(view, selected))}
+                disabled={loadingAsset || pairing || starting || launching || !!view.transitionPending || !!view.imageVariantsPending}
+                retryDisabled={startDisabledReason !== null} retryBlockedReason={startDisabledReason}
+                retryDisclosure={retryDisclosure}
+                retryHold={<GeneralImagePaidHoldDisclosure entry="failure-retry" summary={failureRetryHoldSummary} />}
+                onRetry={() => { if (canRetryExpired) void start(); else retry(); }}
+                onTryOnDevice={() => { const draftGoal = view.goal.trim() || goal.trim(); revokeCapture(); state.controller?.stop(); onTryOnDevice?.(draftGoal); }}
+                onNewRequest={requestNewAssignment}
+                onKeepAndFinish={canKeepAndFinish && selected ? tool => void keepCandidate(isCurrentGeneralImageReview(selected, view) ? undefined : 'human', tool) : undefined}
+                checkHistory={view.notice?.kind === 'publication-uncertain' ? COPY.checkHistory : undefined} /> : null}
               {view.phase === 'stopped' || generalImagePresentedPhase(view) === 'failed' ? (() => {
                 const presented = generalImagePresentedPhase(view);
                 const lastResult = selected ?? view.candidates[view.candidates.length - 1] ?? null;
@@ -1960,7 +1971,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   || threeOptionsDisabledReason !== null;
                 // Keep one accent button in the panel at a time: when Keep This Result or a failure action owns the accent, Start Again stays plain.
                 const hasOtherPrimaryAction = canKeepGeneralImageSelection({ selected, view })
-                  || (presented === 'failed' && (Boolean(retryDisclosure) || (Boolean(failureHelp) && !actionBarOwnsRetry)));
+                  || (presented === 'failed' && (Boolean(retryDisclosure) || Boolean(failureHelp)));
                 const startAgainClass = hasOtherPrimaryAction ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS;
                 const handleStartAgain = () => {
                   if (canContinueStopped) {
@@ -2019,17 +2030,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                   keptClosedDetails.current = false; writeTaskDetailsOpen(open); }}>
                 <summary className="focus-ring flex min-h-11 cursor-pointer items-center text-[12px] font-medium text-primary">{COPY.details}</summary>
                 <div className="grid gap-3">
-          {view?.notice && view.notice.kind !== 'image-provider-refused' ? (
-            <section className="grid gap-2 rounded border border-warn-border bg-warn-surface p-2">
-              <p className="text-[12px] leading-5 text-primary">{generalImageAttentionSentence(view, selected)}</p>
-              {view.notice.kind === 'publication-uncertain' ? <p className="text-[12px] leading-5 text-primary">{COPY.checkHistory}</p> : null}
-              <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11 w-fit`}
-                disabled={!!view.transitionPending} onClick={requestNewAssignment}>
-                {view.notice.kind === 'retirement-failed' || view.notice.kind === 'worker-changed' || view.notice.kind === 'worker-unavailable' ? COPY.pairAgain : COPY.newTask}
-              </button>
-            </section>
-          ) : null}
-              {(view.phase === 'ready' || view.phase === 'partial') && view.notice?.kind !== 'image-provider-refused' ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.transitionPending} onClick={requestNewAssignment}>{COPY.newTask}</button> : null}
+              {(view.phase === 'ready' || view.phase === 'partial') && view.notice === null ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} disabled={view.transitionPending} onClick={requestNewAssignment}>{COPY.newTask}</button> : null}
               {view.candidates.length > 1 ? <CandidateStrip view={view} selected={selected} onSelect={candidateId => state.controller?.selectCandidate(candidateId)} /> : null}
               {stageInDetails && !stageOnPhoto ? stageSection : null}
               {generalImageProgressFinished(view) ? <GeneralImageSpendLine view={view} imageAllowanceMicros={effectiveAllowance} /> : null}
@@ -2115,7 +2116,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       {settingUp && cardActive ? null : <GeneralImageActionBar refiningResult={refiningResult} suppressDirection={retryOpen && (view?.phase === 'ready' || view?.phase === 'partial')} onRequestRetry={() => setRetryOpen(true)} resultOnPhoto={resultOnPhoto} resultSwapPending={resultSwapPending} stopInProgress={!!view && ACTIVE.has(view.phase)} onDiscard={discardResult} view={view} selected={selected} direction={direction}
         criticWarning={criticWarning} directionInputRef={directionInputRef}
         canvasReviewRef={canvasReviewRef} onSelectOption={selectOption}
-        onDirectionChange={setDirection} startDisabledReason={startDisabledReason} startHoldSummary={startHoldSummary} continuationDisabledReason={continuationDisabledReason} continueHoldSummary={continueHoldSummary} sendHoldSummary={sendHoldSummary} answerHoldSummary={answerHoldSummary} proceedHoldSummary={proceedHoldSummary} retryHoldSummary={retryHoldSummary}
+        onDirectionChange={setDirection} startDisabledReason={startDisabledReason} startHoldSummary={startHoldSummary} continuationDisabledReason={continuationDisabledReason} continueHoldSummary={continueHoldSummary} sendHoldSummary={sendHoldSummary} answerHoldSummary={answerHoldSummary} proceedHoldSummary={proceedHoldSummary}
         onStart={() => void start()} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
         onHold={() => state.controller?.hold()} onCancelHold={() => void resume(null)}
         onResume={text => void resume(text)} onSendDirection={() => sendDirection()}
@@ -2124,7 +2125,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         onProceed={() => void state.controller?.proceed()}
         onContinue={remainingOnly => void continueAssignment(remainingOnly)}
         keepDescriptionId={selected && view?.source ? `${id}-selected-candidate` : null}
-        onNewTask={requestNewAssignment} retryDisclosure={retryDisclosure} onRetry={retry} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting || launching} />}
+        onNewTask={requestNewAssignment} onAnswer={text => void answer(text)} answerDescriptionId={question ? questionId : null} busy={loadingAsset || pairing || starting || launching} />}
       <Dialog open={confirmNew} onOpenChange={setConfirmNew} title={COPY.newAssignmentTitle}
         description={COPY.newAssignmentMeaning} initialFocusRef={confirmationCancel}>
         <div className="mt-4 flex flex-wrap justify-end gap-2">
@@ -2148,7 +2149,12 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
  * without a result. Everything else in the status is detail.
  */
 function needsAttention(view: GeneralImageTaskView, error: string | null): boolean {
-  return generalImageSpendingStopped(view) || error !== null || view.notice !== null || !!view.modelRefusalCause || selectedCandidate(view)?.hardChecks === 'failed' || ['failed', 'unsupported', 'expired'].includes(view.phase);
+  return generalImageSpendingStopped(view) || error !== null || view.notice !== null || !!view.modelRefusalCause || selectedCandidate(view)?.hardChecks === 'failed' || ['failed', 'unsupported', 'expired', 'partial'].includes(view.phase);
+}
+
+function canFinishPartial(view: GeneralImageTaskView, selected: GeneralImageCandidate | null): boolean {
+  return view.phase === 'partial' && !view.transitionPending && !view.imageVariantsPending
+    && canKeepGeneralImageSelection({ selected, view });
 }
 
 /** The task status; the working result it offers is selected only while it is still the current incumbent. */

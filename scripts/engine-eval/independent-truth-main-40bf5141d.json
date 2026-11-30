@@ -1,0 +1,240 @@
+{
+  "main": "40bf5141ddef50b77fa95d66a93f2a1f07f2cf23",
+  "seed": 80261130,
+  "codec": {
+    "pillow": "10.2.0",
+    "jpeg": "6.2",
+    "webp": "1.3.2"
+  },
+  "photos": 24,
+  "wallSeconds": 184.688,
+  "coverage": {
+    "fit/white/1MP": 14,
+    "test/white/1MP": 14,
+    "fit/white/native": 14,
+    "test/white/native": 14,
+    "fit/studio/1MP": 14,
+    "test/studio/1MP": 14,
+    "fit/studio/native": 14,
+    "test/studio/native": 14,
+    "fit/textured/1MP": 14,
+    "test/textured/1MP": 14,
+    "fit/textured/native": 14,
+    "test/textured/native": 14
+  },
+  "measureEditCalls": {
+    "main": 168,
+    "candidate": 0
+  },
+  "inputManifestSha256": "cdc8cca363f77ca35b57f19be341539d2203df5675b50680e5db94667f7bbe5a",
+  "metric": "Mean absolute RGB error against the decoded codec-matched counterfactual",
+  "truth": {
+    "fit": {
+      "badge": {
+        "cases": 12,
+        "truthError": 8.90779,
+        "markedError": 16.683841,
+        "exteriorWrites": 6696,
+        "forbiddenWrites": 0,
+        "protectedWrites": 1474,
+        "alphaWrites": 0,
+        "editedCases": 6,
+        "methods": {
+          "0": 6,
+          "1": 4,
+          "2": 2
+        }
+      },
+      "caption": {
+        "cases": 12,
+        "truthError": 4.89029,
+        "markedError": 14.078818,
+        "exteriorWrites": 15654,
+        "forbiddenWrites": 0,
+        "protectedWrites": 1484,
+        "alphaWrites": 0,
+        "editedCases": 6,
+        "methods": {
+          "0": 6,
+          "1": 5,
+          "2": 1
+        }
+      },
+      "engraving": {
+        "cases": 12,
+        "truthError": 9.357909,
+        "markedError": 26.433043,
+        "exteriorWrites": 38413,
+        "forbiddenWrites": 0,
+        "protectedWrites": 796,
+        "alphaWrites": 0,
+        "editedCases": 7,
+        "methods": {
+          "0": 5,
+          "1": 7
+        }
+      },
+      "logo": {
+        "cases": 12,
+        "truthError": 19.018439,
+        "markedError": 38.078257,
+        "exteriorWrites": 11072,
+        "forbiddenWrites": 0,
+        "protectedWrites": 2408,
+        "alphaWrites": 0,
+        "editedCases": 5,
+        "methods": {
+          "0": 7,
+          "1": 4,
+          "2": 1
+        }
+      },
+      "sham": {
+        "cases": 12,
+        "truthError": 0.054983,
+        "markedError": 0.0,
+        "exteriorWrites": 12468,
+        "forbiddenWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0,
+        "editedCases": 2,
+        "methods": {
+          "0": 6,
+          "1": 6
+        }
+      },
+      "sticker": {
+        "cases": 12,
+        "truthError": 25.236162,
+        "markedError": 58.434757,
+        "exteriorWrites": 23516,
+        "forbiddenWrites": 0,
+        "protectedWrites": 362,
+        "alphaWrites": 0,
+        "editedCases": 6,
+        "methods": {
+          "0": 6,
+          "1": 6
+        }
+      },
+      "text": {
+        "cases": 12,
+        "truthError": 9.6632,
+        "markedError": 14.789138,
+        "exteriorWrites": 61926,
+        "forbiddenWrites": 0,
+        "protectedWrites": 832,
+        "alphaWrites": 0,
+        "editedCases": 5,
+        "methods": {
+          "0": 7,
+          "1": 4,
+          "2": 1
+        }
+      }
+    },
+    "test": {
+      "badge": {
+        "cases": 12,
+        "truthError": 11.334936,
+        "markedError": 17.868083,
+        "exteriorWrites": 14177,
+        "forbiddenWrites": 0,
+        "protectedWrites": 916,
+        "alphaWrites": 0,
+        "editedCases": 6,
+        "methods": {
+          "0": 6,
+          "1": 3,
+          "2": 3
+        }
+      },
+      "caption": {
+        "cases": 12,
+        "truthError": 6.538781,
+        "markedError": 16.971583,
+        "exteriorWrites": 101277,
+        "forbiddenWrites": 0,
+        "protectedWrites": 1398,
+        "alphaWrites": 0,
+        "editedCases": 6,
+        "methods": {
+          "0": 6,
+          "1": 5,
+          "2": 1
+        }
+      },
+      "engraving": {
+        "cases": 12,
+        "truthError": 10.315544,
+        "markedError": 30.304934,
+        "exteriorWrites": 34280,
+        "forbiddenWrites": 0,
+        "protectedWrites": 936,
+        "alphaWrites": 0,
+        "editedCases": 6,
+        "methods": {
+          "0": 6,
+          "1": 6
+        }
+      },
+      "logo": {
+        "cases": 12,
+        "truthError": 14.854473,
+        "markedError": 24.173566,
+        "exteriorWrites": 15744,
+        "forbiddenWrites": 0,
+        "protectedWrites": 518,
+        "alphaWrites": 0,
+        "editedCases": 3,
+        "methods": {
+          "0": 9,
+          "1": 3
+        }
+      },
+      "sham": {
+        "cases": 12,
+        "truthError": 0.118913,
+        "markedError": 0.0,
+        "exteriorWrites": 27693,
+        "forbiddenWrites": 0,
+        "protectedWrites": 0,
+        "alphaWrites": 0,
+        "editedCases": 2,
+        "methods": {
+          "0": 7,
+          "1": 5
+        }
+      },
+      "sticker": {
+        "cases": 12,
+        "truthError": 30.244763,
+        "markedError": 63.646866,
+        "exteriorWrites": 31232,
+        "forbiddenWrites": 0,
+        "protectedWrites": 2516,
+        "alphaWrites": 0,
+        "editedCases": 4,
+        "methods": {
+          "0": 8,
+          "1": 4
+        }
+      },
+      "text": {
+        "cases": 12,
+        "truthError": 6.629555,
+        "markedError": 12.412133,
+        "exteriorWrites": 114742,
+        "forbiddenWrites": 0,
+        "protectedWrites": 1020,
+        "alphaWrites": 0,
+        "editedCases": 5,
+        "methods": {
+          "0": 7,
+          "1": 4,
+          "2": 1
+        }
+      }
+    }
+  }
+}

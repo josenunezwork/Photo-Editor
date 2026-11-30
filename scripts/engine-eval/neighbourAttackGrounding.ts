@@ -149,6 +149,8 @@ const completionCases = [
 ] as const;
 
 export const groundingRecipes: readonly GroundingRecipe[] = [
+  control('overlay-footprint/classical-caption', 'red overlay text', strokes(5, 102, 136, 12, 5, 18),
+    draw(strokes(5, 102, 136, 12, 5, 18), red), [], { ensure: rect(88, 121, 88, 48) }),
   ...['cabinet', 'watermark'].map(noun => refuse(`p8rev/specks-${noun}`, noun, draw(specks, gray(25)),
     [[noun, 0.85, specks, { unreliable: true, cleanupGuarded: true }]])),
   ...([
