@@ -4,6 +4,8 @@ import type { PixelRect, Raster } from './layerProgramTypes';
 const RING_RADIUS = 6;
 const MIN_EDGE_STRENGTH = 24;
 const MIN_ISLAND_PIXELS = 10;
+const SURROUND_LUMA_TOLERANCE = 4;
+const MIN_FLAT_SURROUND_FRACTION = 0.96;
 
 export interface GenerativeHallucinationReport {
   readonly interiorPixels: number;
@@ -58,14 +60,14 @@ function landmarkCorrelation(before: Float32Array, after: Float32Array, width: n
   return dot / Math.sqrt(originalEnergy * newEnergy);
 }
 
-function hasAlignedStrokeBurst(components: readonly PixelRect[]): boolean {
+function hasAlignedStrokeBurst(components: readonly PixelRect[], minimum: number): boolean {
   const glyphs = [...components].sort((a, b) => a.x - b.x);
   const searchWidth = glyphs.reduce((max, glyph) => Math.max(max, glyph.width), 0)
     + glyphs.reduce((max, glyph) => Math.max(max, glyph.height), 0);
   const chain = new Uint8Array(glyphs.length).fill(1);
   for (let right = 1; right < glyphs.length; right++) {
     const b = glyphs[right]!;
-    for (let left = right - 1; left >= 0 && chain[right]! < 2; left--) {
+    for (let left = right - 1; left >= 0 && chain[right]! < minimum; left--) {
       const a = glyphs[left]!;
       if (b.x - a.x > searchWidth) break;
       const taller = Math.max(a.height, b.height);
@@ -75,7 +77,7 @@ function hasAlignedStrokeBurst(components: readonly PixelRect[]): boolean {
         || Math.abs(a.y + a.height - b.y - b.height) > taller * 0.25) continue;
       chain[right] = Math.max(chain[right]!, chain[left]! + 1);
     }
-    if (chain[right]! >= 2) return true;
+    if (chain[right]! >= minimum) return true;
   }
   return false;
 }
@@ -93,10 +95,13 @@ export function measureGenerativeHallucination(
   }
   const inside = mask.length === count ? mask : Uint8Array.from({ length: count }, (_, i) => mask[i * 4 + 3]!);
   const nearInside = dilateSquare(inside, width, height, RING_RADIUS);
+  const outside = Uint8Array.from(inside, alpha => alpha ? 0 : 1);
+  const nearOutside = dilateSquare(outside, width, height, 2);
   const a = luminance(before), b = luminance(after);
   const ring = new Uint32Array(362);
+  const ringLuma = new Uint32Array(256);
   const strength = new Float32Array(count);
-  let ringPixels = 0, interiorPixels = 0;
+  let ringPixels = 0, interiorPixels = 0, deepInterior = 0;
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     const at = y * width + x;
     if (!nearInside[at]) continue;
@@ -106,8 +111,13 @@ export function measureGenerativeHallucination(
       const sx = gradientX(a, at, width), sy = gradientY(a, at, width);
       const bin = Math.floor(Math.hypot(sx, sy));
       ring[bin] = ring[bin]! + 1;
+      const level = Math.round(a[at]!);
+      ringLuma[level] = ringLuma[level]! + 1;
       ringPixels++;
-    } else interiorPixels++;
+    } else {
+      interiorPixels++;
+      if (!nearOutside[at]) deepInterior++;
+    }
   }
 
   let ringP90 = 0, below = 0;
@@ -115,11 +125,19 @@ export function measureGenerativeHallucination(
   const threshold = Math.max(MIN_EDGE_STRENGTH, 1.5 * ringP90);
   let ringEdges = 0;
   for (let bin = Math.ceil(threshold); bin < ring.length; bin++) ringEdges += ring[bin]!;
+  let flatSamples = 0, localSum = 0;
+  const lumaSpan = 2 * SURROUND_LUMA_TOLERANCE + 1;
+  for (let level = 0; level < ringLuma.length; level++) {
+    localSum += ringLuma[level]! - (ringLuma[level - lumaSpan] ?? 0);
+    flatSamples = Math.max(flatSamples, localSum);
+  }
+  // A textured or multi-surface surround cannot establish which small structures belong under an opaque mark.
+  const simpleSurround = ringPixels >= 64 && flatSamples >= ringPixels * MIN_FLAT_SURROUND_FRACTION && ringP90 < MIN_EDGE_STRENGTH / 2;
   const edges = Uint8Array.from(strength, value => value >= threshold ? 1 : 0);
   const supported = new Uint8Array(count);
   const directionMatches = (i: number, sx: number, sy: number, originalStrength: number) =>
     sx * gradientX(b, i, width) + sy * gradientY(b, i, width) >= 0.8 * originalStrength * strength[i]!;
-  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+  if (simpleSurround) for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     const i = y * width + x;
     if (!edges[i]) continue;
     const sx = gradientX(a, i, width), sy = gradientY(a, i, width);
@@ -148,32 +166,42 @@ export function measureGenerativeHallucination(
   const pending: number[] = [];
   const compactStrokes: PixelRect[] = [];
   for (let start = 0; start < count; start++) {
-    if (!edges[start] || !inside[start] || supported[start]) continue;
+    if (!edges[start] || !inside[start] || supported[start] || !simpleSurround && nearOutside[start]) continue;
     pending.length = 0;
     pending.push(start);
     edges[start] = 0;
-    let touchesSupported = false;
+    let touchesSupported = false, followsExterior = false, unexplained = 0;
     let x0 = width, y0 = height, x1 = 0, y1 = 0;
     for (let head = 0; head < pending.length; head++) {
       const at = pending[head]!;
       const x = at % width, y = Math.floor(at / width);
-      x0 = Math.min(x0, x); y0 = Math.min(y0, y);
-      x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      let followsSource = false;
+      if (!simpleSurround) {
+        const sx = gradientX(a, at, width), sy = gradientY(a, at, width);
+        const originalStrength = Math.hypot(sx, sy);
+        followsSource = originalStrength >= threshold * 0.6 && directionMatches(at, sx, sy, originalStrength);
+        if (!inside[at] && followsSource) followsExterior = true;
+      }
+      if (simpleSurround || inside[at] && !nearOutside[at] && !followsSource) {
+        unexplained++;
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y);
+        x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
       for (let ny = y - 1; ny <= y + 1; ny++) for (let nx = x - 1; nx <= x + 1; nx++) {
         const next = ny * width + nx;
         if (supported[next]) touchesSupported = true;
-        else if (inside[next] && edges[next]) {
+        else if (edges[next] && (!simpleSurround || inside[next])) {
           edges[next] = 0;
           pending.push(next);
         }
       }
     }
-    if (pending.length < MIN_ISLAND_PIXELS) continue;
+    if (followsExterior || unexplained < MIN_ISLAND_PIXELS) continue;
     isolatedEdgeComponents++;
-    isolatedEdgePixels += pending.length;
+    isolatedEdgePixels += unexplained;
     const w = x1 - x0 + 1, h = y1 - y0 + 1;
-    if (touchesSupported && pending.length >= 2 * MIN_ISLAND_PIXELS
-      || Math.min(w, h) >= 6 && Math.max(w, h) <= Math.min(w, h) * 2 && pending.length >= 2 * MIN_ISLAND_PIXELS) {
+    if (simpleSurround && unexplained >= 2 * MIN_ISLAND_PIXELS
+      && (touchesSupported || Math.min(w, h) >= 6 && Math.max(w, h) <= Math.min(w, h) * 2)) {
       unsupportedStructure = true;
     }
     if (w >= 2 && h >= 4 && w <= h * 1.5 && h <= w * 4) compactStrokes.push({ x: x0, y: y0, width: w, height: h });
@@ -186,12 +214,13 @@ export function measureGenerativeHallucination(
     landmarksChecked++;
     if (correlation < 0.65) landmarksCorrupted++;
   }
-  const density = isolatedEdgePixels / Math.max(1, interiorPixels);
+  const checkedInterior = simpleSurround ? interiorPixels : deepInterior;
+  const density = isolatedEdgePixels / Math.max(1, checkedInterior);
   const ringDensity = ringEdges / Math.max(1, ringPixels);
   return {
-    interiorPixels, isolatedEdgePixels, isolatedEdgeComponents,
+    interiorPixels: checkedInterior, isolatedEdgePixels, isolatedEdgeComponents,
     // Scattered print texture can supply several islands on a large photo. A text burst is aligned.
-    hallucinationFlagged: unsupportedStructure || density > Math.max(0.015, 1.8 * ringDensity) || hasAlignedStrokeBurst(compactStrokes),
+    hallucinationFlagged: unsupportedStructure || density > Math.max(0.015, 1.8 * ringDensity) || hasAlignedStrokeBurst(compactStrokes, simpleSurround ? 2 : 3),
     landmarksChecked, landmarksCorrupted,
   };
 }
