@@ -436,10 +436,12 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
 
   if (targetWidth <= 6 || targetHeight <= 6) return identityResult(0, 0);
 
-  // Two-pass Chebyshev distance outside mask capped at minCleanDistancePx (3).
+  // Keep enough of the distance field to separate the fit anchors from distant validation anchors.
+  // Ordinary carriers only use the original clean-distance cutoff.
   const minDist = GEMINI_REGISTRATION_LIMITS.minCleanDistancePx;
   const dist = new Uint8Array(targetCount);
-  for (let i = 0; i < targetCount; i++) dist[i] = mask[i * 4 + 3]! > 0 ? 0 : minDist;
+  const distanceCap = input.requireFarAgreement ? minDist + GEMINI_REGISTRATION_LIMITS.maxShiftCapPx + 4 : minDist;
+  for (let i = 0; i < targetCount; i++) dist[i] = mask[i * 4 + 3]! > 0 ? 0 : distanceCap;
   for (let y = 0; y < targetHeight; y++) {
     const row = y * targetWidth;
     for (let x = 0; x < targetWidth; x++) {
@@ -531,9 +533,10 @@ export function registerGeminiCarrierFrame(input: GeminiCarrierRegistrationInput
   const maxKy = candidateHeight - 1;
   const cap = GEMINI_REGISTRATION_LIMITS.outlierCap;
   const maxOff = GEMINI_REGISTRATION_LIMITS.maxMeanOffset;
-  const drBuf = new Float32Array(fineAnchors.count);
-  const dgBuf = new Float32Array(fineAnchors.count);
-  const dbBuf = new Float32Array(fineAnchors.count);
+  const capacity = input.requireFarAgreement ? GEMINI_REGISTRATION_LIMITS.maxFineAnchors : fineAnchors.count;
+  const drBuf = new Float32Array(capacity);
+  const dgBuf = new Float32Array(capacity);
+  const dbBuf = new Float32Array(capacity);
 
   const evalLoss = (dx: number, dy: number, scale: number, table: typeof fineAnchors): number => {
     const { count, ax, ay, sr, sg, sb } = table;

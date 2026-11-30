@@ -85,9 +85,13 @@ describe('Gemini focus window edits', () => {
     });
     const adapter = createGeminiFullFrameImageService({ apiKey: 'local-test-key', maxCostMicrosPerCall: 250_000, fetcher });
     const imageService = await adapter.status(signal());
-    const result = adapter.imageEdit({
-      ...base, prompt, source: asset('source', source), mask: asset('mask', mask), imageService, cropOnly: true, quality: 'low', maxCostMicros: 250_000,
-    }, signal());
+    const scoped = { ...base, prompt, source: asset('source', source), mask: asset('mask', mask),
+      imageService, cropOnly: true as const, maxCostMicros: 250_000 };
+    await expect(adapter.imageEdit({ ...scoped, quality: 'high' }, signal())).rejects.toMatchObject({
+      dispatch: 'notSent', reason: 'allowance-insufficient',
+    });
+    expect(sent).toHaveLength(0);
+    const result = adapter.imageEdit({ ...scoped, quality: 'low' }, signal());
     if (invented) {
       await expect(result).rejects.toMatchObject({ dispatch: 'sent', reason: 'protected-product-check-failed' });
     } else {
