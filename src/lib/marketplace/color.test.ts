@@ -49,8 +49,9 @@ describe('canonical colour math', () => {
 
   it('round-trips D65 Lab and Oklch without clipping negative or over-range RGB', () => {
     for (const rgb of [[0, 0.01, 0.5], [1, 0, 0], [1.1, -0.02, 0.7]] as const) {
-      const labRgb = labToLinearRgb(linearRgbToLab(...rgb));
-      const oklab = linearRgbToOklab(...rgb);
+      const [r, g, b] = rgb;
+      const labRgb = labToLinearRgb(linearRgbToLab(r, g, b));
+      const oklab = linearRgbToOklab(r, g, b);
       const oklabRgb = oklabToLinearRgb(oklchToOklab(oklabToOklch(oklab)));
       rgb.forEach((value, channel) => {
         expect(labRgb[channel]).toBeCloseTo(value, 6);
