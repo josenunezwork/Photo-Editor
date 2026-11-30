@@ -28,6 +28,7 @@ import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type Segm
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
 import { directory } from '../catalogue/storage';
 import { PersistentPhotoWorker, superviseBatch } from '../catalogue/batchSupervisor';
+import { marketplaceTriage, writeBatchTriage } from '../catalogue/batchTriage';
 import type { runPresentationFrame } from '../catalogue/presentationFrameProgram';
 
 export const MARKETPLACE_BATCH_CLI_REVISION = 'marketplace-batch-cli-v1';
@@ -257,6 +258,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   const getBrowserDecoder = () => (colorDecoderPromise ??= startBrowserColorDecoder());
   const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7 + icc-srgb', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
   const works: (ImageWork | undefined)[] = new Array(files.length);
+  const duration = new Map<string, number>();
 
   try {
     const hello = await getChild().request({ op: 'hello' });
@@ -303,6 +305,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
           const reason = imageWork.image.error ?? imageWork.image.segmentation?.reason ?? null;
           return { result: { cellPath }, outputs, status: imageWork.image.error ? 'failed' : reason ? 'abstained' : 'completed', reason };
         });
+        duration.set(file, receipt.durationMs);
         works[index] = imageWork ?? (receipt.result
           ? deserialize(await batchRead(join(outDir, receipt.result.cellPath))) as ImageWork
           : failedWork(stem, sourcePath, digest, receipt.reason ?? 'image failed'));
@@ -352,6 +355,8 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     await batchWrite(outDir, name, sheets[page]!);
     contactSheets.push(join(outDir, name));
   }
+  if (journal) await writeBatchTriage(outDir, 'Marketplace Batch', images.map((image, index) =>
+    marketplaceTriage(image, outDir, duration.get(files[index]!))));
   const s = report.summary;
   return { reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
 }

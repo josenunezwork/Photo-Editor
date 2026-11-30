@@ -11,6 +11,7 @@ import { canonical } from './identity';
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
 import { directory } from './storage';
 import { PersistentPhotoWorker } from './batchSupervisor';
+import { writeBatchTriage } from './batchTriage';
 
 const SCHEMA = 'catalogue-consistency-v1';
 export const COVERAGE = [
@@ -165,6 +166,16 @@ ${summaryLine}<h2>Existing coverage</h2><ul>${COVERAGE.map(s => `<li>${escapeHtm
 ${articles}${manifestRows ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : ''}</html>`;
 }
 
+function flagSeverity(flags: ReturnType<typeof findings>): number[] {
+  const distance = (flag: ReturnType<typeof findings>[number]): number => {
+    if (flag.measured === null || flag.target === null || !flag.tolerance) return 0;
+    const measured = typeof flag.measured === 'number' ? [flag.measured] : flag.measured;
+    const target = typeof flag.target === 'number' ? [flag.target] : flag.target;
+    return Math.max(0, ...measured.map((value, index) => Math.abs(value - (target[index] ?? value)))) / flag.tolerance;
+  };
+  return [flags.length, Math.max(0, ...flags.map(distance))];
+}
+
 function anchorPlan(rows: readonly SourceRow[]) {
   return planAnchorToneMatch(rows.map(row => ({
     ...(row.anchorEvidence ?? NO_HARDWARE_EVIDENCE),
@@ -214,6 +225,14 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       await batchJson(out, 'report.json', report);
       await batchWrite(out, 'contact-sheet.html', contactSheet(report));
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
+      const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));
+      await writeBatchTriage(out, 'Catalogue Consistency', report.rows.map(row => ({
+        photo: row.path, before: join(input, row.path),
+        status: row.error ? 'failed' : row.flags.length ? 'review' : 'completed',
+        stage: 'measure', action: row.error ? 'Measurement failed' : 'Measured the original',
+        reasons: row.error ? [row.error] : row.flags.map(flag => flag.reason ?? flag.metric),
+        severity: flagSeverity(row.flags), durationMs: journalRows.get(row.path)?.durationMs,
+      })));
       return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0), errors: rows.filter(r => r.error).length, out };
     } finally {
       await worker.close();
@@ -302,6 +321,19 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
       await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}) });
       await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', images: costs });
+      const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));
+      await writeBatchTriage(out, 'Catalogue Corrections', report.rows.map(row => {
+        const result = results.get(row.path);
+        const afterFlags = result?.after ? findings(result.after, report.sets[row.product]!, report.policy) : row.flags;
+        const reason = failures.get(row.path);
+        return {
+          photo: row.path, before: join(input, row.path), after: result?.output ? join(out, result.output) : undefined,
+          status: reason ? 'failed' : !result?.output ? 'abstained' : result.status !== 'corrected-fully' || afterFlags.length ? 'review' : 'completed',
+          stage: 'correct', action: result?.operations?.mode ?? (result?.output ? 'Corrected tone' : 'No candidate'),
+          reasons: reason ? [reason] : [...(result?.withheld ?? []), ...afterFlags.map(flag => flag.reason ?? flag.metric)],
+          severity: flagSeverity(afterFlags), durationMs: journalRows.get(row.path)?.durationMs,
+        };
+      }));
       return { images: rows.length, fully: [...results.values()].filter(r => r.status === 'corrected-fully').length, backgroundConsistent: [...results.values()].filter(r => r.grades?.background.applied).length, skipped: rows.length - [...results.values()].filter(r => r.output).length, fixed: [...results.values()].filter(r => r.output).length, withheld: rows.length - [...results.values()].filter(r => r.output).length, partial: [...results.values()].filter(r => r.status === 'corrected-partly').length, out };
     } finally {
       await worker.close();

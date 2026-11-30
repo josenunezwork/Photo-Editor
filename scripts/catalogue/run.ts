@@ -17,6 +17,7 @@ import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { builtinStages, encodeFinal, markOutput, sizeOutputs, StageFailure, type SizedOutput, type StageContext } from './stages';
 import { assetPath, atomic, candidate, directory, environmentError, inside, json, message, outputPath } from './storage';
 import { BatchJournal, batchInput, batchJson, batchLock, clearPendingBatchWrites, missing, refuseHeldOutPath } from './batchJournal';
+import { writeBatchTriage } from './batchTriage';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
 import { isHardwareAdjustment, planAnchorToneMatch, planSetToneMatch, productToneGroup, type AnchorToneSample, type ImageToneAdjustment, type ProductToneSample } from './toneMatch';
 import { hardwareToneReceipt, measureHardwareTone, NO_HARDWARE_EVIDENCE } from './hardwareTone';
@@ -490,6 +491,7 @@ export async function runCatalogue(
   if (options.hardwareTone && spec.stages.tone !== 'match') throw new CatalogueUsageError('--tone-anchors=hardware requires stages.tone set to match');
   if (options.hardwareTone && options.toneScope === 'whole-set') throw new CatalogueUsageError('Hardware anchors cannot be combined with whole-set tone');
   const listings = parseListings(input), planned = planImages(listings, spec), selected = selectImages(planned, options);
+  for (const item of planned) refuseHeldOutPath(item.image.path);
   const assets = await batchInput(options.assets), root = refuseHeldOutPath(await outputPath(refuseHeldOutPath(options.out)));
   const specFile = await realpath(options.spec), listingsFile = await realpath(options.listings);
   if (inside(assets, root) || inside(root, assets) || inside(root, specFile) || inside(root, listingsFile)) {
@@ -722,6 +724,17 @@ export async function runCatalogue(
     await atomic(root, 'consistency.json', { scope: 'marketplace outputs before mark/JPEG; no semantic checks', result: consistency(result.rows) });
     await atomic(root, 'summary.md', summary(result.rows, selected.length, skipped));
     await atomic(root, 'preflight.json', ready.rows);
+    await writeBatchTriage(root, 'Catalogue Preparation', result.rows.map(row => ({
+      photo: row.sourceImage,
+      before: row.sourceSha256 ? join(assets, row.sourceImage) : undefined,
+      after: row.outputs[0] && join(root, row.outputs[0].path),
+      status: row.status === 'error' ? 'failed' : row.approvedForRelease ? 'completed' : 'review',
+      stage: row.exceptions[0]?.stage ?? 'prepare',
+      action: row.outputs.length ? 'Prepared ' + row.outputs.map(output => output.size).join(', ') : 'No candidate',
+      reasons: row.exceptions.map(entry => entry.reason),
+      severity: [row.exceptions.filter(entry => entry.blocking).length, row.marketplace?.metrics.drift.p99 ?? 0, row.exceptions.length],
+      durationMs: row.timingsMs.total,
+    })));
     log(`Manifest: ${join(root, 'manifest.json')}\nSummary: ${join(root, 'summary.md')}\n${exceptions.length} exceptions; exit 0 under report-and-continue.`);
     return result;
   } finally {

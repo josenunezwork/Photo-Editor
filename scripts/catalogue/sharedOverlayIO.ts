@@ -11,6 +11,7 @@ import { decodeSource } from '../marketplaceBatch/decode';
 import { hash } from './identity';
 import { directory } from './storage';
 import { PersistentPhotoWorker } from './batchSupervisor';
+import { writeBatchTriage } from './batchTriage';
 import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal } from './batchJournal';
 export { refuseHeldOutPath } from './batchJournal';
 export const readOverlayFile = batchRead;
@@ -194,6 +195,15 @@ export async function removeSharedCatalogueOverlays(inputPath: string, outPath: 
         cohorts, rows,
       };
       await batchJson(out, 'shared-overlay.json', receipt);
+      const journalRows = new Map([...journal.rows()].map(row => [row.key, row]));
+      await writeBatchTriage(out, 'Shared Overlay Removal', rows.map(row => ({
+        photo: row.path, before: join(input, row.path), after: row.output ? join(out, row.output) : undefined,
+        status: row.status === 'removed' ? 'completed' : row.status,
+        stage: 'render-overlay', action: row.status === 'removed' ? 'Removed the shared corner overlay' : row.output ? 'Copied the original' : 'No candidate',
+        reasons: row.reason ? [row.reason] : [],
+        severity: [row.fit?.residual?.max ?? 0, row.fit?.surroundMax ?? 0],
+        durationMs: journalRows.get('render:' + row.path)?.durationMs,
+      })));
       const removed = rows.filter(row => row.status === 'removed').length;
       const runtime = { elapsedMs: performance.now() - started, peakRssMiB: process.resourceUsage().maxRSS / 1024 };
       return { removed, abstained: rows.filter(row => row.status === 'abstained').length, failed: rows.filter(row => row.status === 'failed').length, cohorts: cohorts.length, ...runtime };
