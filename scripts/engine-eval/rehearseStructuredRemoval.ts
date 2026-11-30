@@ -64,7 +64,7 @@ for line in input_stream:
 `;
 
 interface OfflineObservation {
-  readonly driver: string;
+  readonly driver?: string;
   request(request: GeneralImageExperimentRequest, packedCharacters: number): Readonly<Record<string, unknown>> | undefined;
   reply(reply: GeneralImageExperimentOutcome): GeneralImageExperimentOutcome;
 }

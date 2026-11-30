@@ -31,8 +31,15 @@ export async function resolveLocalRemovalWorker(image: string) {
 }
 
 export function startCatalogueWorker(image: string) {
-  const sandbox = startOfflineRunner(image, context, '1024m');
-  return { ...sandbox, worker: offlineWorker(sandbox.runner) };
+  let maxPackedCharacters = 0;
+  const sandbox = startOfflineRunner(image, context, '1024m', {
+    request(_request, packedCharacters) {
+      maxPackedCharacters = Math.max(maxPackedCharacters, packedCharacters);
+      return undefined;
+    },
+    reply: outcome => outcome,
+  });
+  return { ...sandbox, worker: offlineWorker(sandbox.runner), maxPackedCharacters: () => maxPackedCharacters };
 }
 
 type BatchCase = { readonly case?: RehearsalCase; readonly cohort?: string; readonly reason: string | null };
@@ -50,6 +57,7 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
   const { rows } = await json<{ rows: BatchCase[] }>(join(out, 'mask-plan.json'));
   console.error(`Cohort support prepared for ${rows.filter(row => row.cohort && !row.reason).length} photos.`);
 
+  const measurement = { imageId, maxPackedCharacters: 0 };
   for (const arm of ['main', 'cohort'] as const) {
     const baseline = arm === 'cohort'
       ? await json<Record<string, { accepted: boolean }>>(join(out, 'main-validation.json')) : {};
@@ -74,11 +82,14 @@ export async function removeCatalogueCohortMask(input: string, output: string, c
           if (Object.keys(results).length % 10 === 0) console.error(`${arm}: ${Object.keys(results).length}/${selected.length}`);
         }
       } finally {
+        measurement.maxPackedCharacters = Math.max(measurement.maxPackedCharacters, sandbox.maxPackedCharacters());
         await sandbox.close();
       }
     }
-    await writeFile(join(out, `${arm}-engine.json`), JSON.stringify(results) + '\n', { flag: 'wx' });
+    await writeFile(await developmentPath(join(out, `${arm}-engine.json`), true), JSON.stringify(results) + '\n', { flag: 'wx' });
     await cohortMaskPython(['validate', ...args, '--arm', arm]);
   }
+  await writeFile(await developmentPath(join(out, 'engine-worker.json'), true),
+    JSON.stringify(measurement) + '\n', { flag: 'wx' });
   return cohortMaskPython(['publish', ...args]);
 }
