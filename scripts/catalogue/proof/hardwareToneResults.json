@@ -1,0 +1,1325 @@
+{
+  "baseline": "9eeaea790",
+  "prototypePlan": "f285f1a21",
+  "productImplementation": "df6f19e68",
+  "scope": "Development comparison. The prototype scratch script and exact drift vector were unavailable.",
+  "condition": "The same deterministically drifted source grids feed all three shipped arms. Set C caps positive drift at the unclipped 236-to-250 sweep headroom.",
+  "method": {
+    "exposure": "MAE and maximum residual against the cohort median. Negative controls are excluded. Unexpected abstentions remain in the denominator.",
+    "anchorColour": "CIEDE2000 against the batch median after applying each receipt correction to a shared neutral patch under the injected drift.",
+    "body": "Median sRGB body colour on an eroded clean reference matte, transformed into the corresponding export coordinates for the legacy arms.",
+    "clipping": "Newly clipped pixels on the measured source interior. Hardware fix additionally guards every channel at native size.",
+    "legacyArms": "The real pipeline with the feature off, under default and whole-set policies.",
+    "sets": "A: lockers on clipped vendor white. B: mailbox doors and four controls on clipped vendor white. C: lockers on an unclipped studio sweep."
+  },
+  "providerRequests": 0,
+  "providerSpendMicros": 0,
+  "fixtureIsolationIncident": "A separate metadata-only dimension scan accidentally opened headers under holdout-fixtures. No held-out raster was loaded into the comparison, guard diagnosis, or contact sheets.",
+  "sets": {
+    "A": {
+      "metrics": {
+        "prototypeAnchorOnly": {
+          "evMae": 0.175,
+          "evMax": 0.441,
+          "deP50": 1.63,
+          "deP90": 6.39,
+          "lightnessMae": 3.52,
+          "lightnessMax": 7.07,
+          "hueMax": 1.82,
+          "newClippedPixels": 0,
+          "controlsFullAbstained": 0,
+          "unexpectedAbstained": 0
+        },
+        "default": {
+          "evMae": 0.28,
+          "evMax": 0.56,
+          "deP50": 5.784584,
+          "deP90": 9.447799,
+          "lightnessMae": 5.01537,
+          "lightnessMax": 10.254061,
+          "hueMax": 3.423446,
+          "newClippedPixels": 907,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 10823.299125,
+          "fixMs": 24592.97575
+        },
+        "whole-set": {
+          "evMae": 0.318182,
+          "evMax": 0.96,
+          "deP50": 6.363004,
+          "deP90": 7.67098,
+          "lightnessMae": 4.38242,
+          "lightnessMax": 8.636673,
+          "hueMax": 3.802016,
+          "newClippedPixels": 2045,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 18734.085625,
+          "fixMs": 21904.671542
+        },
+        "hardware": {
+          "evMae": 0.203967,
+          "evMax": 0.519148,
+          "deP50": 2.50391,
+          "deP90": 7.904987,
+          "lightnessMae": 3.511584,
+          "lightnessMax": 8.700604,
+          "hueMax": 1.944154,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 1,
+          "exposureAbstained": 6,
+          "wbAbstained": 1,
+          "anchorMsP50": 108.155208,
+          "anchorMsP90": 130.188875,
+          "reportMs": 15723.311917,
+          "fixMs": 28387.60575
+        }
+      },
+      "relativeGates": {
+        "anchorDeP90AtLeast50PercentLowerThanBothLegacyArms": false,
+        "exposureMaeAndMaxLowerThanBothLegacyArms": true,
+        "bodyMaeLowerThanBothLegacyArms": true,
+        "worstBodyErrorAtMostHalfWholeSet": false,
+        "maxHueErrorAtMost4Degrees": true,
+        "noNewClippedNativePixels": true,
+        "noUnexpectedFullAbstention": false
+      },
+      "nativeClippingReceipt": 0,
+      "photos": [
+        {
+          "source": "01-61362GY-A_f1.jpg",
+          "driftedSha256": "1ba64f47936efd04f7bbbd5924c7306d126eaf58368ff35fc8d9ddb62b584bf6",
+          "hardwareOutputSha256": "7a645701b477dd2903e78eb550371f20e5e84bcce49f1388e8015df8b50fed16",
+          "control": false,
+          "injectedEv": -0.45,
+          "injectedWb": [
+            0.91,
+            1,
+            1.0899999999999999
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1.081723,
+            0.985477,
+            0.903218
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "matched",
+          "abstainReason": "no-invariant-exposure-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 8.700604,
+          "driftLightnessError": 8.636673,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 8.700604,
+            "exposureOnlyLightnessError": 8.636673,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "02-62362TN-A_f.jpg",
+          "driftedSha256": "33c06ad97cd742eec2121c0b2158ebc3782fdcabd7b75ad6fc27d32b25b094e7",
+          "hardwareOutputSha256": "7993f7172a074fe0f52c6de3815ce8612bbc40c27c983b8f0e4663153bf035c2",
+          "control": false,
+          "injectedEv": 0.44,
+          "injectedWb": [
+            1.09,
+            1,
+            0.9099999999999999
+          ],
+          "exposureEv": -0.342981,
+          "wbGains": [
+            0.955677,
+            1.006325,
+            1.067862
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 2.491101,
+          "driftLightnessError": 10.345635,
+          "hueErrorDegrees": 1.579261,
+          "driftHueErrorDegrees": 3.465212,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 10.232001,
+            "exposureOnlyLightnessError": 2.608115,
+            "wbOnlyHueError": 1.271389,
+            "exposureOnlyHueError": 3.945476
+          }
+        },
+        {
+          "source": "03-63362BL-A_f1.jpg",
+          "driftedSha256": "a85ba83e9faa6beb0f36af4c13c5210f5508526d2d66777e7b5adf453a57ceb4",
+          "hardwareOutputSha256": "edb72982b187b17be65dc21cd6f3af5f46447b41846c346ab8a5b1f68eff1bac",
+          "control": false,
+          "injectedEv": -0.31,
+          "injectedWb": [
+            1.05,
+            1,
+            0.95
+          ],
+          "exposureEv": 0.329148,
+          "wbGains": [
+            0.983834,
+            1.002119,
+            1.026607
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 0.048963,
+          "driftLightnessError": 4.082848,
+          "hueErrorDegrees": 1.069541,
+          "driftHueErrorDegrees": 3.133831,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 4.033649,
+            "exposureOnlyLightnessError": 0.145773,
+            "wbOnlyHueError": 1.905285,
+            "exposureOnlyHueError": 3.290124
+          }
+        },
+        {
+          "source": "07-51365GY-A_f.jpg",
+          "driftedSha256": "5e6d3925027a20ef1a1cdca1178bbe5e23a586c644d1868ca65e70c7026e6bc7",
+          "hardwareOutputSha256": "aec9ede1c1988d6d0ab9ae9bf61e9fc1f917c76fb349f00b12cb6f96b8e55ce2",
+          "control": false,
+          "injectedEv": 0.34,
+          "injectedWb": [
+            0.94,
+            1,
+            1.06
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1.058898,
+            0.988696,
+            0.938541
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "matched",
+          "abstainReason": "no-invariant-exposure-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 6.739558,
+          "driftLightnessError": 6.741441,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 6.739558,
+            "exposureOnlyLightnessError": 6.741441,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "08-52365TN-A_f1.jpg",
+          "driftedSha256": "ca1fe7ed9e9e455d37bf54d3b21f18a5836b4aca63cc045b710020d0d76a2529",
+          "hardwareOutputSha256": "c949320c0a858445ce0eb730e716bec57b982419368758d5af854f1a2987e3c2",
+          "control": false,
+          "injectedEv": 0.07,
+          "injectedWb": [
+            1.02,
+            1,
+            0.98
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1.014973,
+            0.997142,
+            0.984221
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 1.68525,
+          "driftLightnessError": 1.612263,
+          "hueErrorDegrees": 0.648313,
+          "driftHueErrorDegrees": 0.417531,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.68525,
+            "exposureOnlyLightnessError": 1.612263,
+            "wbOnlyHueError": 0.648313,
+            "exposureOnlyHueError": 0.417531
+          }
+        },
+        {
+          "source": "09-53365BL-A_f1.jpg",
+          "driftedSha256": "707a4abd69b74bd8ffd9aa2d22de4bb213ba83137e337098fab4ef249401d498",
+          "hardwareOutputSha256": "d206df0a4eb8af65c042a9fb719100c9e1bd9a8aa053dd7b1679207850adea50",
+          "control": false,
+          "injectedEv": -0.12,
+          "injectedWb": [
+            0.97,
+            1,
+            1.03
+          ],
+          "exposureEv": 0.121379,
+          "wbGains": [
+            1.039058,
+            0.99424,
+            0.942049
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [
+            "paint-hue-guard"
+          ],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 0.048983,
+          "driftLightnessError": 1.457484,
+          "hueErrorDegrees": 1.070351,
+          "driftHueErrorDegrees": 2.479348,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.656164,
+            "exposureOnlyLightnessError": 0.099076,
+            "wbOnlyHueError": 1.866686,
+            "exposureOnlyHueError": 2.061367
+          }
+        },
+        {
+          "source": "10-54368TN-A_f.jpg",
+          "driftedSha256": "1f72de43f242632feb5cb674a09ff7fc80512328990cb87141abe5c177205834",
+          "hardwareOutputSha256": "48de0b984cc51dfaf4a1556d453002911e14c97493d9e501608534078a83da91",
+          "control": false,
+          "injectedEv": 0.25,
+          "injectedWb": [
+            1.08,
+            1,
+            0.9199999999999999
+          ],
+          "exposureEv": -0.378002,
+          "wbGains": [
+            0.980006,
+            1.002708,
+            1.032046
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 1.979571,
+          "driftLightnessError": 5.887919,
+          "hueErrorDegrees": 0.643107,
+          "driftHueErrorDegrees": 2.351186,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 5.734404,
+            "exposureOnlyLightnessError": 1.804997,
+            "wbOnlyHueError": 2.13164,
+            "exposureOnlyHueError": 1.562335
+          }
+        },
+        {
+          "source": "30-42368RO_f.jpg",
+          "driftedSha256": "9fdaf8db5180a1b29ecc1484e44eec6bb1b1b8812001c6fb83226abca581a7d1",
+          "hardwareOutputSha256": "0b1b8ee203cb38f50a090d760f6e649cc02e1878b1db35b092e15f8a5f02ed4e",
+          "control": false,
+          "injectedEv": -0.5,
+          "injectedWb": [
+            0.9,
+            1,
+            1.1
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            0.992079,
+            1.006477,
+            0.959163
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "matched",
+          "abstainReason": "no-invariant-exposure-anchor",
+          "conflictFlags": [
+            "paint-hue-guard"
+          ],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 8.138035,
+          "driftLightnessError": 8.118441,
+          "hueErrorDegrees": 1.944154,
+          "driftHueErrorDegrees": 0.855372,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 8.138035,
+            "exposureOnlyLightnessError": 8.118441,
+            "wbOnlyHueError": 1.944154,
+            "exposureOnlyHueError": 0.855372
+          }
+        },
+        {
+          "source": "34-46368WF_f.jpg",
+          "driftedSha256": "70be6bf8f49cb3646f544a3f4ec77e25b7444c568ec25c3582f43a430feb22fe",
+          "hardwareOutputSha256": "70be6bf8f49cb3646f544a3f4ec77e25b7444c568ec25c3582f43a430feb22fe",
+          "control": false,
+          "injectedEv": 0.4,
+          "injectedWb": [
+            0.93,
+            1,
+            1.0699999999999998
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1,
+            1,
+            1
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "abstained",
+          "abstainReason": "no-trustworthy-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [],
+          "bodyLightnessError": 5.552822,
+          "driftLightnessError": 5.552822,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 5.552822,
+            "exposureOnlyLightnessError": 5.552822,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "64-18-23364BLU_f.jpg",
+          "driftedSha256": "47c6779f3fe97d2b1d62ed6f741e7b16facce57ba2a75f094b4724f7a834be80",
+          "hardwareOutputSha256": "97795a13b296c4c2191c0b414b7841359b13904a865b5b846f93056bc6391039",
+          "control": false,
+          "injectedEv": -0.2,
+          "injectedWb": [
+            1.06,
+            1,
+            0.94
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            0.967092,
+            1.003044,
+            1.066746
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "matched",
+          "abstainReason": "no-invariant-exposure-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 2.123561,
+          "driftLightnessError": 2.170825,
+          "hueErrorDegrees": 0.633539,
+          "driftHueErrorDegrees": 0.833734,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 2.123561,
+            "exposureOnlyLightnessError": 2.170825,
+            "wbOnlyHueError": 0.633539,
+            "exposureOnlyHueError": 0.833734
+          }
+        },
+        {
+          "source": "74-61368gy-u_f.jpg",
+          "driftedSha256": "efa30be51ab7a758347d4c77d72fdcb66e29cd889e585d2f86631f016d2684fe",
+          "hardwareOutputSha256": "1d9475456b978b2b09ae1df80901da70383bf137488786548d7524858ae10d14",
+          "control": false,
+          "injectedEv": 0.06,
+          "injectedWb": [
+            1.01,
+            1,
+            0.99
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            0.985799,
+            1.002927,
+            1.012827
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "matched",
+          "abstainReason": "no-invariant-exposure-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 1.118977,
+          "driftLightnessError": 1.173927,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.118977,
+            "exposureOnlyLightnessError": 1.173927,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        }
+      ]
+    },
+    "B": {
+      "metrics": {
+        "prototypeAnchorOnly": {
+          "evMae": 0.184,
+          "evMax": 0.482,
+          "deP50": 2.33,
+          "deP90": 6.11,
+          "lightnessMae": 2.72,
+          "lightnessMax": 7.1,
+          "hueMax": 3.57,
+          "newClippedPixels": 0,
+          "controlsFullAbstained": 3,
+          "controlsExposureAbstained": 4,
+          "unexpectedAbstained": 0
+        },
+        "default": {
+          "evMae": 0.288333,
+          "evMax": 0.465,
+          "deP50": 5.630996,
+          "deP90": 8.431932,
+          "lightnessMae": 2.954058,
+          "lightnessMax": 6.369805,
+          "hueMax": 4.62018,
+          "newClippedPixels": 1,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 10269.908416,
+          "fixMs": 14258.806709
+        },
+        "whole-set": {
+          "evMae": 0.320792,
+          "evMax": 0.658611,
+          "deP50": 5.530292,
+          "deP90": 8.693587,
+          "lightnessMae": 3.174807,
+          "lightnessMax": 14.547778,
+          "hueMax": 5.507236,
+          "newClippedPixels": 37,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 10127.532833,
+          "fixMs": 14396.42675
+        },
+        "hardware": {
+          "evMae": 0.287905,
+          "evMax": 0.515659,
+          "deP50": 5.346977,
+          "deP90": 8.516176,
+          "lightnessMae": 2.93322,
+          "lightnessMax": 6.309022,
+          "hueMax": 2.921174,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 4,
+          "controlsExposureAbstained": 4,
+          "unexpectedAbstained": 3,
+          "exposureAbstained": 8,
+          "wbAbstained": 7,
+          "anchorMsP50": 102.043834,
+          "anchorMsP90": 119.361946,
+          "reportMs": 11205.558375,
+          "fixMs": 12624.454833
+        }
+      },
+      "relativeGates": {
+        "anchorDeP90AtLeast50PercentLowerThanBothLegacyArms": false,
+        "exposureMaeAndMaxLowerThanBothLegacyArms": false,
+        "bodyMaeLowerThanBothLegacyArms": true,
+        "worstBodyErrorAtMostHalfWholeSet": true,
+        "maxHueErrorAtMost4Degrees": true,
+        "noNewClippedNativePixels": true,
+        "noUnexpectedFullAbstention": false,
+        "allControlExposureAbstained": true,
+        "atLeastThreeFullControlAbstentions": true
+      },
+      "nativeClippingReceipt": 0,
+      "photos": [
+        {
+          "source": "28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
+          "driftedSha256": "b9113d71343beb0692288b1b6380de75132e2de632e1629a3f858cc22708ba7d",
+          "hardwareOutputSha256": "c26eaa5dac2030cfc9f9d7d3b89b5188f8b769b64dcd54c7dcbd2e2e84ba3955",
+          "control": false,
+          "injectedEv": -0.45,
+          "injectedWb": [
+            0.91,
+            1,
+            1.0899999999999999
+          ],
+          "exposureEv": -0.059583,
+          "wbGains": [
+            1.040364,
+            0.99344,
+            0.946123
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 4.194252,
+          "driftLightnessError": 3.743727,
+          "hueErrorDegrees": 1.99906,
+          "driftHueErrorDegrees": 4.62018,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 3.777104,
+            "exposureOnlyLightnessError": 4.160868,
+            "wbOnlyHueError": 2.313331,
+            "exposureOnlyHueError": 4.341608
+          }
+        },
+        {
+          "source": "29-replacement-parcel-locker-door-and-tenant-lock-for-cluster-b.jpg",
+          "driftedSha256": "8e1f9e887adc7e9b65c826efbddb67ed01f5c44c5fe3e03ce17f8901d6cb8664",
+          "hardwareOutputSha256": "8e1f9e887adc7e9b65c826efbddb67ed01f5c44c5fe3e03ce17f8901d6cb8664",
+          "control": false,
+          "injectedEv": 0.44,
+          "injectedWb": [
+            1.09,
+            1,
+            0.9099999999999999
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1,
+            1,
+            1
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "abstained",
+          "abstainReason": "no-trustworthy-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [],
+          "bodyLightnessError": 4.632147,
+          "driftLightnessError": 4.632147,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 4.632147,
+            "exposureOnlyLightnessError": 4.632147,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "30-replacement-parcel-locker-door-and-tenant-lock-for-standard-.jpg",
+          "driftedSha256": "f641aa1b2e10d931ae654d3c00a6d4dbcf510ed08554e287881c320a27ac7797",
+          "hardwareOutputSha256": "37d58e0620d5c222079758a884c9815ada977cb25674de98cc96c2ae1aa66fd8",
+          "control": false,
+          "injectedEv": -0.31,
+          "injectedWb": [
+            1.05,
+            1,
+            0.95
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            0.934039,
+            1.010642,
+            1.088816
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "matched",
+          "abstainReason": "no-invariant-exposure-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 6.309022,
+          "driftLightnessError": 6.369805,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 6.309022,
+            "exposureOnlyLightnessError": 6.369805,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "31-custom-door-engraving-regular-for-black-cluster-box-unit-and.jpg",
+          "driftedSha256": "6d6ccb0de5925051db487e878fa9f82b161e9dcdf6473150928e53c8045fb47a",
+          "hardwareOutputSha256": "6d6ccb0de5925051db487e878fa9f82b161e9dcdf6473150928e53c8045fb47a",
+          "control": false,
+          "injectedEv": 0.34,
+          "injectedWb": [
+            0.94,
+            1,
+            1.06
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1,
+            1,
+            1
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "abstained",
+          "abstainReason": "no-trustworthy-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [],
+          "bodyLightnessError": 2.661007,
+          "driftLightnessError": 2.661007,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 2.661007,
+            "exposureOnlyLightnessError": 2.661007,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "33-replacement-door-and-lock-standard-b-size-for-cluster-box-un.jpg",
+          "driftedSha256": "ce0c44a5e34754825399b75411961931fb0c3f27d8a87a384529edd5a4061169",
+          "hardwareOutputSha256": "ce0c44a5e34754825399b75411961931fb0c3f27d8a87a384529edd5a4061169",
+          "control": false,
+          "injectedEv": 0.07,
+          "injectedWb": [
+            1.02,
+            1,
+            0.98
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1,
+            1,
+            1
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "abstained",
+          "abstainReason": "no-trustworthy-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [],
+          "bodyLightnessError": 0.568252,
+          "driftLightnessError": 0.568252,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 0.568252,
+            "exposureOnlyLightnessError": 0.568252,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "34-replacement-door-with-resettable-combination-lock-standard-a.jpg",
+          "driftedSha256": "fb760c1a3c688b70ef07b7d5d61999a3dd76ec137aa2d707ecbd978b07fc4a8d",
+          "hardwareOutputSha256": "361ed026724e7ffa829b8e552a396e1af07bf114be8a3a1d1e782ed249ea2b2f",
+          "control": false,
+          "injectedEv": -0.12,
+          "injectedWb": [
+            0.97,
+            1,
+            1.03
+          ],
+          "exposureEv": 0.062151,
+          "wbGains": [
+            1.002284,
+            0.99909,
+            1.002284
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "hardware"
+          ],
+          "bodyLightnessError": 0.547539,
+          "driftLightnessError": 1.121699,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.121699,
+            "exposureOnlyLightnessError": 0.671715,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "40-spreader-2-wide-for-roadside-mailbox-and-mail-chest.jpg",
+          "driftedSha256": "a2916f1951be395683272be545d8a64439ffe46f4cb598225f040b1bdfe0db28",
+          "hardwareOutputSha256": "a2916f1951be395683272be545d8a64439ffe46f4cb598225f040b1bdfe0db28",
+          "control": true,
+          "injectedEv": 0.25,
+          "injectedWb": [
+            1.08,
+            1,
+            0.9199999999999999
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1,
+            1,
+            1
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "abstained",
+          "abstainReason": "no-trustworthy-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [],
+          "bodyLightnessError": 2.691783,
+          "driftLightnessError": 2.691783,
+          "hueErrorDegrees": 2.921174,
+          "driftHueErrorDegrees": 2.921174,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 2.691783,
+            "exposureOnlyLightnessError": 2.691783,
+            "wbOnlyHueError": 2.921174,
+            "exposureOnlyHueError": 2.921174
+          }
+        },
+        {
+          "source": "41-spreader-5-wide-with-2-supporting-arms-for-rural-mailboxes-a.jpg",
+          "driftedSha256": "a6265e2d80be6cf2845eafa3914a434bc9e9247952ff4c4b60f5877462c425a6",
+          "hardwareOutputSha256": "a6265e2d80be6cf2845eafa3914a434bc9e9247952ff4c4b60f5877462c425a6",
+          "control": true,
+          "injectedEv": -0.5,
+          "injectedWb": [
+            0.9,
+            1,
+            1.1
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1,
+            1,
+            1
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "abstained",
+          "abstainReason": "no-trustworthy-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [],
+          "bodyLightnessError": 3.581873,
+          "driftLightnessError": 3.581873,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 3.581873,
+            "exposureOnlyLightnessError": 3.581873,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "42-arm-kit-replacement-for-deluxe-post-for-2-roadside-mailboxes.jpg",
+          "driftedSha256": "f3f9c4ae618033c13b05bdfd5da72c337b5cbfe4f962661dae3c1af8de410711",
+          "hardwareOutputSha256": "f3f9c4ae618033c13b05bdfd5da72c337b5cbfe4f962661dae3c1af8de410711",
+          "control": true,
+          "injectedEv": 0.4,
+          "injectedWb": [
+            0.93,
+            1,
+            1.0699999999999998
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1,
+            1,
+            1
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "abstained",
+          "abstainReason": "no-trustworthy-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [],
+          "bodyLightnessError": 2.757611,
+          "driftLightnessError": 2.757611,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 2.757611,
+            "exposureOnlyLightnessError": 2.757611,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "43-pedestal-for-5-door-high-surface-mounted-cell-phone-lockers.jpg",
+          "driftedSha256": "8207f9e749e9d3339208cf795847890dc8cf04bffbf0b9488481a7cba00a1a91",
+          "hardwareOutputSha256": "8207f9e749e9d3339208cf795847890dc8cf04bffbf0b9488481a7cba00a1a91",
+          "control": true,
+          "injectedEv": -0.2,
+          "injectedWb": [
+            1.06,
+            1,
+            0.94
+          ],
+          "exposureEv": 0,
+          "wbGains": [
+            1,
+            1,
+            1
+          ],
+          "exposureStatus": "abstained",
+          "wbStatus": "abstained",
+          "abstainReason": "no-trustworthy-anchor",
+          "conflictFlags": [],
+          "anchorKinds": [],
+          "bodyLightnessError": 1.388716,
+          "driftLightnessError": 1.388716,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.388716,
+            "exposureOnlyLightnessError": 1.388716,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        }
+      ]
+    },
+    "C": {
+      "metrics": {
+        "prototypeAnchorOnly": {
+          "evMae": 0.136,
+          "evMax": 0.216,
+          "deP50": 2.21,
+          "deP90": 3.21,
+          "lightnessMae": 2.11,
+          "lightnessMax": 3.41,
+          "hueMax": 3.21,
+          "newClippedPixels": 0,
+          "controlsFullAbstained": 0,
+          "unexpectedAbstained": 0
+        },
+        "default": {
+          "evMae": 0.186483,
+          "evMax": 0.422159,
+          "deP50": 4.69646,
+          "deP90": 6.795988,
+          "lightnessMae": 3.067159,
+          "lightnessMax": 5.482067,
+          "hueMax": 3.423446,
+          "newClippedPixels": 105169,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 8707.416208,
+          "fixMs": 12094.124
+        },
+        "whole-set": {
+          "evMae": 0.48685,
+          "evMax": 0.84729,
+          "deP50": 6.263324,
+          "deP90": 11.721773,
+          "lightnessMae": 6.460613,
+          "lightnessMax": 11.370381,
+          "hueMax": 1.077462,
+          "newClippedPixels": 174847,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "reportMs": 7210.648625,
+          "fixMs": 10651.983166
+        },
+        "hardware": {
+          "evMae": 0.020018,
+          "evMax": 0.057384,
+          "deP50": 0.591633,
+          "deP90": 1.105524,
+          "lightnessMae": 0.650126,
+          "lightnessMax": 1.18187,
+          "hueMax": 1.06674,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "controlsFullAbstained": 0,
+          "controlsExposureAbstained": 0,
+          "unexpectedAbstained": 0,
+          "exposureAbstained": 0,
+          "wbAbstained": 0,
+          "anchorMsP50": 92.943438,
+          "anchorMsP90": 102.140416,
+          "reportMs": 7194.568292,
+          "fixMs": 7018.244958
+        }
+      },
+      "relativeGates": {
+        "anchorDeP90AtLeast50PercentLowerThanBothLegacyArms": true,
+        "exposureMaeAndMaxLowerThanBothLegacyArms": true,
+        "bodyMaeLowerThanBothLegacyArms": true,
+        "worstBodyErrorAtMostHalfWholeSet": true,
+        "maxHueErrorAtMost4Degrees": true,
+        "noNewClippedNativePixels": true,
+        "noUnexpectedFullAbstention": true
+      },
+      "nativeClippingReceipt": 0,
+      "photos": [
+        {
+          "source": "01-61362GY-A_f1.jpg",
+          "driftedSha256": "f91b275ba2e274811f72b8b219ea888ae8efa263598016973163c03c40fdfeca",
+          "hardwareOutputSha256": "52b4568c42f99c97d3d631349c3823c5b665376b3b1d9f0d32058df210cb4952",
+          "control": false,
+          "injectedEv": -0.45,
+          "injectedWb": [
+            0.91,
+            1,
+            1.0899999999999999
+          ],
+          "exposureEv": 0.43605,
+          "wbGains": [
+            1.071559,
+            0.987195,
+            0.916126
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "backdrop",
+            "hardware"
+          ],
+          "bodyLightnessError": 0.720989,
+          "driftLightnessError": 8.636673,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 8.673591,
+            "exposureOnlyLightnessError": 0.657618,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "02-62362TN-A_f.jpg",
+          "driftedSha256": "58f5fd23c34e79ddca6c1dfb5ec83490018d74490b94a326e96af13fc1324621",
+          "hardwareOutputSha256": "eafe950489cf140798726713ff635c3c19f4ae286b5c1ac69b84d0b3bb50cc2a",
+          "control": false,
+          "injectedEv": 0.064317,
+          "injectedWb": [
+            1.09,
+            1,
+            0.9099999999999999
+          ],
+          "exposureEv": -0.119849,
+          "wbGains": [
+            0.932854,
+            1.008655,
+            1.111987
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "backdrop",
+            "hardware"
+          ],
+          "bodyLightnessError": 0.712219,
+          "driftLightnessError": 2.058259,
+          "hueErrorDegrees": 0.744676,
+          "driftHueErrorDegrees": 2.452683,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.804493,
+            "exposureOnlyLightnessError": 0.548003,
+            "wbOnlyHueError": 0.761839,
+            "exposureOnlyHueError": 2.990071
+          }
+        },
+        {
+          "source": "03-63362BL-A_f1.jpg",
+          "driftedSha256": "89cc4f5f62e82cc118ac22794bcdbe834174e937da3e7360ca444a8bbfee5813",
+          "hardwareOutputSha256": "94e0eebf8fcfeaa1b97ce64589742baf95367a0c22ed3a1d19fb3cafae4c8cd6",
+          "control": false,
+          "injectedEv": -0.31,
+          "injectedWb": [
+            1.05,
+            1,
+            0.95
+          ],
+          "exposureEv": 0.229458,
+          "wbGains": [
+            0.958537,
+            1.00663,
+            1.056417
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [
+            "paint-hue-guard"
+          ],
+          "anchorKinds": [
+            "backdrop",
+            "hardware"
+          ],
+          "bodyLightnessError": 1.18187,
+          "driftLightnessError": 4.082848,
+          "hueErrorDegrees": 0.019208,
+          "driftHueErrorDegrees": 3.133831,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 3.934002,
+            "exposureOnlyLightnessError": 1.328434,
+            "wbOnlyHueError": 0.453464,
+            "exposureOnlyHueError": 3.402704
+          }
+        },
+        {
+          "source": "30-42368RO_f.jpg",
+          "driftedSha256": "e69e6e7f2082e6697580c8b33d0236abf41b23018a9ffb9e16425995cb480ccc",
+          "hardwareOutputSha256": "b653ae9b7d4a91c035adbc28162f31c5a200b73728da6acdcddb14833df3a459",
+          "control": false,
+          "injectedEv": 0.104581,
+          "injectedWb": [
+            0.94,
+            1,
+            1.06
+          ],
+          "exposureEv": -0.121895,
+          "wbGains": [
+            1.040798,
+            0.993449,
+            0.944754
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "backdrop",
+            "hardware"
+          ],
+          "bodyLightnessError": 0.506712,
+          "driftLightnessError": 1.216519,
+          "hueErrorDegrees": 0.49551,
+          "driftHueErrorDegrees": 0.836868,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.52923,
+            "exposureOnlyLightnessError": 0.568417,
+            "wbOnlyHueError": 0.870612,
+            "exposureOnlyHueError": 1.89777
+          }
+        },
+        {
+          "source": "34-46368WF_f.jpg",
+          "driftedSha256": "d16c43ea78e962377be9bb4b035e322dfda72cd8879fc8d3b1e50617a6607f35",
+          "hardwareOutputSha256": "aceac0edbff09534e90ba0c3fd181b31651e24be042f763b9464c10e9f52b5da",
+          "control": false,
+          "injectedEv": 0.07,
+          "injectedWb": [
+            1.02,
+            1,
+            0.98
+          ],
+          "exposureEv": -0.099001,
+          "wbGains": [
+            0.982021,
+            1.003052,
+            1.022712
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "backdrop"
+          ],
+          "bodyLightnessError": 0.698965,
+          "driftLightnessError": 1.841335,
+          "hueErrorDegrees": null,
+          "driftHueErrorDegrees": null,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.692644,
+            "exposureOnlyLightnessError": 0.599662,
+            "wbOnlyHueError": null,
+            "exposureOnlyHueError": null
+          }
+        },
+        {
+          "source": "64-18-23364BLU_f.jpg",
+          "driftedSha256": "62ba691be7a49ccd1e8f6015e8e6144477255479e53f888433f3370fa7652660",
+          "hardwareOutputSha256": "52501ef023cd0c192067d116e4d0db5b96c08006ddb910f0b869231ae4ab1d13",
+          "control": false,
+          "injectedEv": -0.12,
+          "injectedWb": [
+            0.97,
+            1,
+            1.03
+          ],
+          "exposureEv": 0.106299,
+          "wbGains": [
+            1.019389,
+            0.996378,
+            0.978783
+          ],
+          "exposureStatus": "matched",
+          "wbStatus": "matched",
+          "abstainReason": null,
+          "conflictFlags": [],
+          "anchorKinds": [
+            "backdrop",
+            "hardware"
+          ],
+          "bodyLightnessError": 0.080001,
+          "driftLightnessError": 1.347083,
+          "hueErrorDegrees": 1.06674,
+          "driftHueErrorDegrees": 0.926341,
+          "newClippedPixels": 0,
+          "exteriorChanged": 0,
+          "ablation": {
+            "wbOnlyLightnessError": 1.311376,
+            "exposureOnlyLightnessError": 0.035701,
+            "wbOnlyHueError": 0.229185,
+            "exposureOnlyHueError": 0.685149
+          }
+        }
+      ]
+    }
+  },
+  "qualification": "hold",
+  "browser": {
+    "viewportChecks": [
+      {
+        "set": "A",
+        "beforeAfterImages": 55,
+        "viewport": "1440 × 900"
+      },
+      {
+        "set": "B",
+        "beforeAfterImages": 50,
+        "viewport": "1440 × 900"
+      },
+      {
+        "set": "C",
+        "beforeAfterImages": 30,
+        "viewport": "1440 × 900"
+      },
+      {
+        "stockSheet": true,
+        "fullSizeLink": true,
+        "width": 1440,
+        "height": 900
+      },
+      {
+        "stockSheet": true,
+        "fullSizeLink": true,
+        "width": 1280,
+        "height": 720
+      },
+      {
+        "set": "A",
+        "nativeLossReview": "08-52365TN-A_f1.jpg",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "set": "B",
+        "nativeLossReview": "28-custom-door-engraving-regular-for-green-cluster-box-unit-and.jpg",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "set": "C",
+        "nativeLossReview": "30-42368RO_f.jpg",
+        "width": 1000,
+        "height": 1000
+      }
+    ],
+    "photosAreNative": "1000 × 1000 px real SMB fixtures. The two development folders contain no 12 MP photo.",
+    "visualFindings": {
+      "A": "The tan 02 and teal 03/09 cabinets approach their reference colours. The charcoal-looking grey 01 and dark oak 30 retain their brightness drift. Tan 08 is almost unchanged at native size.",
+      "B": "The four control parts retain their original drifted appearance exactly. The green engraved door 28 is slightly darker than its before image. Silver door 30 shifts cooler and retains its lightness error. All small-lock abstentions retain their original appearance.",
+      "C": "The corrected sweep tiles read as one pale neutral backdrop. The white cabinet retains panel boundaries and the navy cabinet stays dark. The oak grain and latch details are still visible at native size."
+    }
+  }
+}
