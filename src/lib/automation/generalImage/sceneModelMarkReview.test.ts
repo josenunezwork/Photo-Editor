@@ -316,7 +316,7 @@ it('keeps a separate anodized plate near a seam outside the promotional text edi
   expect(await observe(image, find('red promotional text'), texts({ watermark: mark }))).toMatchSnapshot();
 });
 
-it('retains only the ordinary collar where promotional ink touches adjacent branding', async () => {
+it('excludes adjacent branding from the promotional ink footprint', async () => {
   const image = fixture(400);
   const lettering = strokes(6, 100, 160, 8, 5, 12);
   const brand = rect(145, 160, 60, 18);
