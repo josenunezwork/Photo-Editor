@@ -1570,7 +1570,7 @@ def _uot_source_strokes(source, overlay_mask, crop, overlay_color, evidence):
         return evidence[key]
     lightness, a, b = _uot_rgb_to_lab_u8(source[crop][..., :3])
     seed, fringe = _uot_detect_strokes(lightness, a, b, overlay_mask[crop], overlay_color)
-    data = (seed, fringe, a, b, {} if evidence is not None else None)
+    data = (seed, fringe, {} if evidence is not None else None)
     if evidence is not None:
         evidence[key] = data
     return data
@@ -1667,7 +1667,7 @@ def unmix_overlay_text(
     ov_c = ov_mask[cy0:cy1, cx0:cx1]
     perm = perm_full[cy0:cy1, cx0:cx1] if perm_full is not None else np.ones(ov_c.shape, dtype=bool)
 
-    stroke_seed, stroke_fringe, a_lab, b_lab, fits = _uot_source_strokes(
+    stroke_seed, stroke_fringe, fits = _uot_source_strokes(
         src, ov_mask, crop, overlay_color, _measured_evidence,
     )
     stroke_px = int(stroke_fringe.sum())
@@ -1940,14 +1940,14 @@ def unmix_overlay_text(
     stroke_eval = (det_plates & stroke_fringe & perm) if mode == "plates" else (stroke_fringe & perm)
     if np.any(stroke_eval):
         _, a_after, b_after = _uot_rgb_to_lab_u8(out_c_u8[stroke_eval])
-        orig_a = float(np.median(a_lab[stroke_eval]))
-        orig_b = float(np.median(b_lab[stroke_eval]))
+        _, a_before, b_before = _uot_rgb_to_lab_u8(src_c[stroke_eval])
+        orig_a = float(np.median(a_before))
+        orig_b = float(np.median(b_before))
         norm_ab = max(math.hypot(orig_a, orig_b), 1.0)
         res_proj = (a_after * np.float32(orig_a) + b_after * np.float32(orig_b)) / np.float32(norm_ab)
         res_p95 = float(np.percentile(np.maximum(res_proj, np.float32(0.0)), 95))
     else:
         res_p95 = 0.0
-    del a_lab, b_lab
 
     changed_px = int(np.any(out_c_u8 != base[cy0:cy1, cx0:cx1, :3], axis=-1).sum())
     out = base.copy()
@@ -2524,7 +2524,7 @@ def _ror_shadow_fit_in_crop(src, overlay_mask, crop, luma, strokes, overlay_colo
     overlap = tuple(slice(max(a.start, b.start), min(a.stop, b.stop)) for a, b in zip(fit_crop, crop))
     local = tuple(slice(a.start - b.start, a.stop - b.start) for a, b in zip(overlap, crop))
     if evidence is not None:
-        _, original_strokes, _, _, fits = _uot_source_strokes(src, overlay_mask, fit_crop, overlay_color, evidence)
+        _, original_strokes, fits = _uot_source_strokes(src, overlay_mask, fit_crop, overlay_color, evidence)
     else:
         fits = None
     if fit_crop == overlap:
@@ -2533,7 +2533,7 @@ def _ror_shadow_fit_in_crop(src, overlay_mask, crop, luma, strokes, overlay_colo
         return local, fit
 
     source = src[fit_crop][..., :3]
-    _, full_strokes, _, _, _ = _uot_source_strokes(src, overlay_mask, fit_crop, overlay_color, evidence)
+    _, full_strokes, _ = _uot_source_strokes(src, overlay_mask, fit_crop, overlay_color, evidence)
     fit = _uot_fit_drop_shadow(_uot_luma(source), full_strokes, directional=directional, evidence=fits)
     if fit is None:
         return local, None
@@ -2657,7 +2657,7 @@ def refine_overlay_residue(
     perm_c = perm_full[cy0:cy1, cx0:cx1]
     ch_h, ch_w, _ = base_c.shape
 
-    stroke_seed, stroke_fringe, _, _, fits = _uot_source_strokes(src, ov_full, crop, overlay_color, _measured_evidence)
+    stroke_seed, stroke_fringe, fits = _uot_source_strokes(src, ov_full, crop, overlay_color, _measured_evidence)
     if int(stroke_fringe.sum()) < 4:
         return _empty_result()
 
