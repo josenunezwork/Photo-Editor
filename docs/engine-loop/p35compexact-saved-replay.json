@@ -981,7 +981,17 @@
       "savedLook": 30,
       "roleProgram": 30
     },
-    "packing": 11
+    "packing": 11,
+    "removalIdentity": {
+      "complete": false,
+      "allowChanged": [],
+      "fullGuard": "Both arms timed out after reporting the first two retained cases. No paired identity receipt was produced.",
+      "retry": {
+        "plannedPreparedCasesPerArm": 52,
+        "mainCompletedBeforeStopping": 6,
+        "candidateStarted": false
+      }
+    }
   },
   "pairedWorkerReplay": [
     {
