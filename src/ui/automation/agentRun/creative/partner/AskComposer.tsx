@@ -1,6 +1,6 @@
 import { Tooltip, TooltipProvider } from '@/ui/primitives';
 import { ArrowUp, X } from 'lucide-react';
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askKeyTitle } from '@/lib/shell/askKeys';
@@ -27,11 +27,19 @@ export interface AskComposerProps {
   readonly estimate?: ReactNode;
   readonly areaControls?: ReactNode;
   readonly areaTools?: ReactNode;
+  /**
+   * The photo is being re-read after a change (for example Undo). A send pressed in that brief window is held and
+   * goes out once sending is available again, as long as the words are unchanged and the wait stays short.
+   */
+  readonly holdSendWhileReloading?: boolean;
 }
+
+/** A held send expires so a late recovery never sends words the person has moved on from. */
+export const ASK_HELD_SEND_MS = 5000;
 
 /** This component never becomes read-only merely because work is pending. */
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, canSubmit, disabledReason, reasonId, onChange, onSubmit,
-  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools }: AskComposerProps) {
+  onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false }: AskComposerProps) {
   const id = useId();
   const composing = useRef(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -53,13 +61,27 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   }, [text]);
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
+  const heldSend = useRef<{ text: string; at: number } | null>(null);
   const submit = () => {
-    if (!sendable || composing.current || compositionActive) return;
+    if (composing.current || compositionActive) return;
+    if (!sendable) {
+      heldSend.current = holdSendWhileReloading && text.trim().length > 0 ? { text, at: Date.now() } : null;
+      return;
+    }
+    heldSend.current = null;
     recalled.current = null;
     setSent(true);
     onSubmit();
     fieldRef.current?.focus({ preventScroll: true });
   };
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  useEffect(() => {
+    const held = heldSend.current;
+    if (!held) return;
+    if (held.text !== text || Date.now() - held.at > ASK_HELD_SEND_MS) { heldSend.current = null; return; }
+    if (sendable && !compositionActive) submitRef.current();
+  }, [sendable, text, compositionActive]);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
   return <form className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}

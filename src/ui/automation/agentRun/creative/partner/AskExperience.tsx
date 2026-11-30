@@ -1152,6 +1152,7 @@ export function AskExperience(props: AskExperienceProps) {
         submitLabel={needsAnswer ? ASK_COPY.answer : action === 'steer' ? ASK_COPY.steer : ASK_COPY.submit}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
         onSubmit={submitComposer} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
+        holdSendWhileReloading={hasOpenPhoto && view.sourceStatus === 'changed' && view.publication !== 'uncertain'}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
         }} />

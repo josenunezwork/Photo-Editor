@@ -140,6 +140,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - **Ask moods protect bright skies, studio sweeps and dark interiors.** Cinematic, Moody and Noir adapt their contrast and exposure to the photo’s highlight and shadow headroom so skies, sunlit faces and off-white paper stay unbleached and dim shadows keep detail unless stark contrast or darkness is explicitly asked for.
 
 ### Fixed
+- A request sent to **Ask** right after **Undo** is no longer lost while the photo is re-read; it goes out as soon as Ask is ready.
 - After keeping an **Ask** set on closed project photos, the kept count replaces the earlier draft guidance. Undo restores the originals, thumbnails and saved versions.
 - After an interruption during **Keep All Ready**, completed photos stay saved. Review can distinguish a photo that is still ready from one whose save needs a check.
 - Local image-engine edits separate neighbouring glass panes, keep reflections coherent, and seat objects on their shelves. Composite repairs smooth the floor seam and reduce halos near protected people. Recolouring with detail preservation keeps silver handle rims continuous.
