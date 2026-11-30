@@ -3,6 +3,7 @@ import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams } from 'node:ch
 import { createReadStream } from 'node:fs';
 import { access, lstat, readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { SAM31_CHECKPOINT_SHA256, SAM31_MAX_RESPONSE_BYTES, SAM31_MODEL_ID, SAM31_VERSION, parseSam31Request, parseSam31Response, type Sam31Request, type Sam31Source, type Sam31Response, type Sam31Status } from '@/lib/segmentation/sam31Protocol';
 import { SamCleanupUncertainError } from './samCleanup';
@@ -10,12 +11,14 @@ import { SamCleanupUncertainError } from './samCleanup';
 const MUGGLED_SAM_TREE_SHA256 = 'd3e32dddf3a621756a3eae268da87e1d1a20d99923b73605dccd8bf85329cf79';
 const MUGGLED_SAM31_BPE_SHA256 = '0a2832453002b600dbf349ffed3ac7ed43b404da059b9229f2138313f473839b';
 const SCRIPT = resolve(import.meta.dirname, 'sam31Native.py');
+const RESTART_DELAYS_MS = [1_000, 3_000, 8_000];
+const HEALTHY_UPTIME_MS = 5 * 60_000;
 export type Sam31Spawn = (command: string, args: readonly string[], options: Readonly<{ env: NodeJS.ProcessEnv }>) => ChildProcessWithoutNullStreams;
 export interface Sam31RunnerOptions { readonly python: string; readonly checkpoint: string; readonly codeRoot: string; readonly spawn?: Sam31Spawn; readonly verifyRuntime?: () => Promise<void>; readonly onChildStarted?: (pid: number) => void }
 interface Pending { readonly request: Sam31Request; resolve(value: Sam31Response): void; reject(error: Error): void }
 interface Ready { resolve(): void; reject(error: Error): void }
 
-/** The fixed SAM 3.1 child accepts data only; a failed exit keeps its broker admission closed. */
+/** Each replacement repeats qualification and waits for the previous child to exit. */
 export class Sam31Runner {
   private readonly spawn: Sam31Spawn;
   private child: ChildProcessWithoutNullStreams | null = null;
@@ -28,13 +31,15 @@ export class Sam31Runner {
   private ready: Ready | null = null;
   private initialized: Promise<boolean> | null = null;
   private unavailable = false;
+  private closed = false;
+  private restartCount = 0;
+  private readyAt: number | null = null;
   private modelReady = false;
   private shutdown: Promise<void> | null = null;
   constructor(private readonly options: Sam31RunnerOptions) {
     if (![options.python, options.checkpoint, options.codeRoot].every(value => value.startsWith('/') && !value.includes('\0'))) throw new TypeError('SAM requires absolute trusted configuration paths.');
     this.spawn = options.spawn ?? ((command, args, spawnOptions) => nodeSpawn(command, [...args], { shell: false, stdio: 'pipe', env: spawnOptions.env }));
   }
-  /** True once the child was stopped (a cancel, timeout or failure): it is not respawned, so nothing that needs it can be ready until the worker restarts. */
   get failed(): boolean { return this.unavailable; }
   /** Reads the last fixed child handshake without probing or taking cancellation authority. */
   snapshot(): Sam31Status {
@@ -58,12 +63,8 @@ export class Sam31Runner {
     await this.segment(request, shutdownSignal);
   }
 
-  /** A cancelled task discards its answer after the shared child finishes; only worker shutdown can interrupt the child. */
   async segmentShared(value: Sam31Request, signal: AbortSignal, shutdownSignal: AbortSignal): Promise<Sam31Response> {
-    signal.throwIfAborted();
-    const result = await this.segment(value, shutdownSignal);
-    signal.throwIfAborted();
-    return result;
+    return await this.segment(value, AbortSignal.any([signal, shutdownSignal]));
   }
 
   async segment(value: Sam31Request, signal: AbortSignal): Promise<Sam31Response> {
@@ -81,13 +82,34 @@ export class Sam31Runner {
       this.child!.stdin.write(JSON.stringify(request) + '\n', error => { if (error) this.fail(new Error('sam31-input-failed')); });
     });
   }
-  async close(): Promise<void> { await this.stop(new Error('sam31-closed')); }
+  async close(): Promise<void> {
+    this.closed = true;
+    await this.stop(new Error('sam31-closed'));
+  }
   private async available(signal: AbortSignal): Promise<boolean> {
     if (signal.aborted) throw new Error('sam31-cancelled');
     const cancel = () => this.fail(new Error('sam31-cancelled'));
     signal.addEventListener('abort', cancel, { once: true });
     try {
-      if (this.unavailable) { await this.shutdown; return false; }
+      if (this.unavailable) {
+        const stopped = this.shutdown;
+        await stopped;
+        if (signal.aborted) throw new Error('sam31-cancelled');
+        if (this.closed || this.restartCount >= RESTART_DELAYS_MS.length) return false;
+        if (this.shutdown === stopped) {
+          // Initialization may still be returning from verification. It must see the old
+          // generation as unavailable before a new generation can clear that state.
+          await this.initialized;
+          if (this.closed || signal.aborted) return false;
+          if (this.shutdown === stopped) {
+            this.unavailable = false;
+            this.shutdown = null;
+            this.didExit = false;
+            this.stderrBytes = 0;
+            this.initialized = this.initialize(RESTART_DELAYS_MS[this.restartCount++]!, signal);
+          }
+        }
+      }
       this.initialized ??= this.initialize();
       const result = await this.initialized;
       if (this.shutdown) await this.shutdown;
@@ -95,8 +117,10 @@ export class Sam31Runner {
       return result && !this.unavailable;
     } finally { signal.removeEventListener('abort', cancel); }
   }
-  private async initialize(): Promise<boolean> {
+  private async initialize(backoffMs = 0, signal?: AbortSignal): Promise<boolean> {
     try {
+      if (backoffMs) await delay(backoffMs, undefined, { signal });
+      if (this.unavailable || this.closed) return false;
       await (this.options.verifyRuntime ? this.options.verifyRuntime() : this.verifyRuntime());
       if (this.unavailable) return false;
       const child = this.spawn(this.options.python, ['-I', SCRIPT, '--checkpoint', this.options.checkpoint, '--code-root', this.options.codeRoot], { env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
@@ -112,6 +136,7 @@ export class Sam31Runner {
         this.ready = { resolve: () => { clearTimeout(timer); resolveReady(); }, reject: error => { clearTimeout(timer); rejectReady(error); } };
       });
       this.modelReady = !this.unavailable;
+      if (this.modelReady) this.readyAt = performance.now();
       return this.modelReady;
     } catch { await this.stop(new Error('sam31-startup-failed')); return false; }
   }
@@ -157,6 +182,10 @@ export class Sam31Runner {
   private stop(error: Error): Promise<void> {
     if (this.shutdown) return this.shutdown;
     this.unavailable = true;
+    if (this.readyAt !== null && performance.now() - this.readyAt >= HEALTHY_UPTIME_MS) this.restartCount = 0;
+    this.readyAt = null;
+    this.modelReady = false;
+    this.encodedSourceKey = null;
     const child = this.child; const pending = this.pending; const ready = this.ready;
     this.pending = null; this.ready = null; this.buffer = '';
     ready?.reject(error);
