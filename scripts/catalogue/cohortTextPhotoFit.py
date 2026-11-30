@@ -254,7 +254,17 @@ def fit_photo(evidence, prior, placement, active):
                                            for values in (baseline, fixed, recovered))
     visibility_fixed = visibility(fixed, baseline, kind, blocks, signature)
     visibility_fit = visibility(recovered, baseline, kind, blocks, signature)
+    counterfactual = {}
+    for label, indices in (("registration", [0, 1, 2]), ("lumaSpread", [3]), ("chromaOptics", [4, 7, 8]),
+                           ("opacity", [5]), ("shadowStrength", [6])):
+        if not active[indices].any():
+            continue
+        ablated = params.copy()
+        ablated[indices] = initial[indices]
+        error = corrected_samples(prior, placement, ablated, points, observed) - reference
+        counterfactual[label] = robust_score(objective(error, kind, weight)) - fitted_loss
     stats = {"fitParameters": dict(zip(PARAMETERS, map(float, params))),
+             "validationLossIncreaseWithout": counterfactual,
              "fitTrainPairs": int(train.sum()), "fitValidationPairs": int(validate.sum()),
              "inputLoss": input_loss, "fixedLoss": fixed_loss, "fittedLoss": fitted_loss,
              "fixedVisibility": visibility_fixed, "fittedVisibility": visibility_fit}
