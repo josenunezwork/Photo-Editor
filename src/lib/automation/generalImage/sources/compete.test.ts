@@ -395,6 +395,16 @@ describe('per-layer on-device candidate competition (sources/compete)', () => {
     expect(res!.winner.proposal.detail).toBe('none');
   });
 
+  it('runs a single floor contact candidate when variants differ only in product harmonization', () => {
+    const source = { op: 'ground-composite' as const, params: { harmonize: 0.1, contact: 0.65 } };
+    const proposals = proposeLayerCandidates({
+      id: 'contact', kind: 'patch', where: { part: 'floor' }, source, detail: 'none',
+    }, {
+      planCandidates: [{ ...source, params: { ...source.params, harmonize: 0.9 } }],
+    });
+    expect(proposals.map(proposal => proposal.id)).toEqual(['contact:baseline', 'contact:soft-contact']);
+  });
+
   it('proposes competition candidates whose sources all survive parseSource wire round-trips', () => {
     const layers: readonly Extract<Layer, { kind: 'patch' }>[] = [
       {

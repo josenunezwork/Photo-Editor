@@ -1,3 +1,4 @@
+import { bindCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageTaskInput, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
@@ -173,6 +174,18 @@ describe('ephemeral engine follow-up chain', () => {
     expect(edits).toHaveLength(2);
     expect(edits?.every(step => step.kind === 'adjust' && step.adjustment.mask?.[0] === 255 && step.adjustment.mask[1] === 0)).toBe(true);
     await expect(controller.keep('human')).resolves.toMatchObject({ status: 'invalid' });
+  });
+  it('keeps a protected composite through its native owner when generic strength is requested', async () => {
+    const { controller, session, input, canvas } = fixture();
+    await controller.start(input);
+    const pixels = session.pixels()!;
+    bindCompositeProductPreview(pixels, { size: { width: 2, height: 1 }, alpha: Uint8Array.of(255, 0) });
+    session.strength(0.5);
+    expect(session.snapshot()).toMatchObject({ strength: 1, strengthLocked: true });
+    expect(session.pixels()).toBe(pixels);
+    expect(await controller.keep('human')).toMatchObject({ status: 'published' });
+    expect(canvas.publish).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(canvas.publish).mock.calls[0]![0].frameKeep?.operationRaster?.programSteps).toHaveLength(1);
   });
   it('changes strength instantly without any worker call and keeps the shown blended step', async () => {
     const { controller, session, input, worker, canvas } = fixture();

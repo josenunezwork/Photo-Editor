@@ -39,12 +39,11 @@ export function resolveCompositeProduct(atlas: PartAtlas, grounding: Layer | und
   const size = Object.freeze({ ...nativeSize });
   const { width, height } = size;
   const ref: PartRef = { part: 'product' };
-  const named = atlas.listPartMeta?.().find(part =>
-    (part.kind === 'product' || part.kind === 'product-subpart' || part.kind === 'custom')
-    && atlas.isReliable({ part: part.id }));
+  const named = atlas.listPartMeta?.().find(part => part.kind === 'product' && atlas.isReliable({ part: part.id }));
   const cropGrid = atlas.nativeSize.width !== width || atlas.nativeSize.height !== height;
   const grid = cropGrid ? 'working' : 'native-roi';
-  const grounded = atlas.getMask(ref, grid) ?? (named && atlas.getMask({ part: named.id }, grid));
+  const canonical = atlas.getMask(ref, grid);
+  const grounded = canonical?.some(Boolean) ? canonical : named && atlas.getMask({ part: named.id }, grid);
   // Area captures are crop-local even when the scene atlas reports the document size.
   // Transfer coverage from the crop's working matte without making an edge pixel writable.
   const matte = grounded && cropGrid
@@ -118,6 +117,10 @@ const previewInteriors = new WeakMap<GeneralImagePixels, CompositeProductInterio
 
 export function bindCompositeProductPreview(pixels: GeneralImagePixels, interior: CompositeProductInterior): void {
   previewInteriors.set(pixels, interior);
+}
+
+export function hasCompositeProductPreview(pixels: GeneralImagePixels): boolean {
+  return previewInteriors.has(pixels);
 }
 
 export function compositeProductPreviewCrop(pixels: GeneralImagePixels, size: Size, roi: PixelRect): CompositeProductInterior | undefined {

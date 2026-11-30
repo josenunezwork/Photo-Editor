@@ -894,7 +894,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
   const previewInterior = productInterior && (productInterior.size.width === source.width && productInterior.size.height === source.height
     ? productInterior.alpha : protectedProduct!.writeLimit(sourceRoi, source, true).map(value => value ? 0 : 255));
   const matteGrid: MatteGrid = target === 'native-keep' ? 'native-roi' : 'working';
-  const sourcePermission = conservativeWritePermission(atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
+  const sourcePermission = conservativeWritePermission(productInterior?.size ?? atlas.nativeSize, input.writePermissionMask ?? input.userPermissionMask);
 
   let current: Raster = { width: source.width, height: source.height, data: source.data.slice() };
   let parentDigest = await computeRasterDigest(current);
@@ -914,7 +914,6 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
     if (target !== 'preview' || !input.onPartialPreview || isStale()) return;
     const encoded = encodeGeneralImagePixels(raster.width, raster.height, raster.data);
     if (!encoded) return;
-    if (productInterior) bindCompositeProductPreview(encoded, productInterior);
     emitFencedPartialPreview(
       input.onPartialPreview,
       {
@@ -926,6 +925,7 @@ export async function executeLayerProgram(input: ExecuteLayerProgramInput): Prom
       },
       {
         expectedSize: { width: raster.width, height: raster.height },
+        productInterior,
         signal,
         isSteerEpochCurrent,
       },
@@ -1296,6 +1296,7 @@ export function emitFencedPartialPreview(
   frame: LayerProgramPartialFrame,
   options: Readonly<{
     expectedSize: Size;
+    productInterior?: CompositeProductInterior;
     signal?: AbortSignal;
     isSteerEpochCurrent?: (epoch: number) => boolean;
   }>,
@@ -1303,17 +1304,13 @@ export function emitFencedPartialPreview(
   if (!listener || options.signal?.aborted) return false;
   if (options.isSteerEpochCurrent && !options.isSteerEpochCurrent(frame.steerEpoch)) return false;
   if (frame.pixels.width !== options.expectedSize.width || frame.pixels.height !== options.expectedSize.height) return false;
-  listener(Object.freeze({
-    layerId: frame.layerId,
-    steerEpoch: frame.steerEpoch,
-    index: frame.index,
-    total: frame.total,
-    pixels: Object.freeze({
-      width: frame.pixels.width,
-      height: frame.pixels.height,
-      rgbaBase64: frame.pixels.rgbaBase64,
-    }),
-  }));
+  const pixels = Object.freeze({
+    width: frame.pixels.width,
+    height: frame.pixels.height,
+    rgbaBase64: frame.pixels.rgbaBase64,
+  });
+  if (options.productInterior) bindCompositeProductPreview(pixels, options.productInterior);
+  listener(Object.freeze({ layerId: frame.layerId, steerEpoch: frame.steerEpoch, index: frame.index, total: frame.total, pixels }));
   return true;
 }
 

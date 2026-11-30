@@ -16,6 +16,7 @@ export function GeneralImageFollowups({
   const contextual = /\b(remove|erase|clean up)\b/iu.test(state.goal) ? COPY.removal
     : /\b(replace|change|swap)\b[^.!?;]*\bbackground\b/iu.test(state.goal) ? COPY.background
       : /\b(add|adjust|soften|relight|brighten)\b[^.!?;]*\b(light|lighting|sunlight|rays|beams)\b|\brelight\b/iu.test(state.goal) ? COPY.lighting : COPY.detail;
+  const strengthLocked = framed || state.strengthLocked;
   const notice = keptUndone && state.notice === COPY.kept ? null : state.notice;
   const chips = [contextual, COPY.less, COPY.retry, COPY.undo];
   return <section data-general-image-followups="true" aria-label={COPY.followup} className="grid gap-2 border-t border-border pt-2">
@@ -26,11 +27,11 @@ export function GeneralImageFollowups({
       </span>)}
     </div>
     <label className="grid gap-1 text-[12px] text-primary">{COPY.strength}
-      <input type="range" min={0} max={100} step={1} value={Math.round(state.strength * 100)} disabled={state.busy || state.selected === 0 || framed} onChange={event => session.strength(Number(event.target.value) / 100)} />
+      <input type="range" min={0} max={100} step={1} value={Math.round(state.strength * 100)} disabled={state.busy || state.selected === 0 || strengthLocked} onChange={event => session.strength(Number(event.target.value) / 100)} />
     </label>
     <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
     <div className="grid grid-cols-2 gap-1">
-      {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} min-h-9 px-2 py-1`} disabled={state.busy || framed && text === COPY.less} onClick={() => void session.send(text)}>{text}</button>)}
+      {chips.map(text => <button key={text} type="button" className={`${ASK_CONTROL_CLASS} min-h-9 px-2 py-1`} disabled={state.busy || strengthLocked && text === COPY.less} onClick={() => void session.send(text)}>{text}</button>)}
     </div>
     <p className="text-[11px] leading-4 text-secondary">{COPY.cost(generalImageModelMoney(state.remainingModelCostMicros, 'left'), generalImageModelMoney(state.remainingImageCostMicros, 'left'))}</p>
     {notice ? <p role="status" className="text-[12px] leading-5 text-primary">{notice}</p> : null}

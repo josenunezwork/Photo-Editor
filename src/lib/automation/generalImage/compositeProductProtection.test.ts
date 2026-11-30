@@ -1,9 +1,9 @@
 import { adaptResolveMatteForRunner } from '@/automationRuntime/generalImage/layerProgramFlow';
 import { PNG } from 'pngjs';
 import { describe, expect, it, vi } from 'vitest';
-import { assertCompositeProductBytes, bindCompositeProductPreview, compositeProductPreviewCrop } from './compositeProductProtection';
+import { assertCompositeProductBytes, bindCompositeProductPreview, compositeProductPreviewCrop, hasCompositeProductPreview } from './compositeProductProtection';
 import { buildLayerProgramOperationRaster, renderLayerProgramPublication } from './layerProgramKeep';
-import { createLayerRenderCache, executeLayerProgram } from './layerProgramRunner';
+import { createLayerRenderCache, executeLayerProgram, type LayerProgramPartialListener } from './layerProgramRunner';
 import type { LayerProgram, PartAtlas, PixelRect, Raster, RunSourceFn } from './layerProgramTypes';
 import { projectWriteScope } from './matteExpr';
 import { renderRetainedOperationRaster } from './operationPlanRunner';
@@ -62,7 +62,7 @@ describe('native composite product protection', () => {
     const solver = vi.fn<RunSourceFn>((_source, crop) => ({
       ...crop, data: Uint8Array.from(crop.data, (value, i) => i % 4 === 3 ? value : 60),
     }));
-    const partial = vi.fn();
+    const partial = vi.fn<LayerProgramPartialListener>();
     const execution = await executeLayerProgram({
       program, atlas, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
       resolveMatte: adaptResolveMatteForRunner(), runSource: solver, onPartialPreview: partial,
@@ -70,6 +70,7 @@ describe('native composite product protection', () => {
     });
     expect(solver).toHaveBeenCalledTimes(1);
     expect(partial).toHaveBeenCalledTimes(2);
+    expect(partial.mock.calls.every(([frame]) => hasCompositeProductPreview(frame.pixels))).toBe(true);
     const operation = buildLayerProgramOperationRaster(execution);
     expect(operation.productInterior?.alpha).toEqual(independentInterior);
     const pixels = encodeGeneralImagePixels(execution.raster.width, execution.raster.height, execution.raster.data)!;
@@ -93,6 +94,19 @@ describe('native composite product protection', () => {
     }
     expect(kept.layers).toHaveLength(1);
     expect(kept.layers[0]).toMatchObject({ kind: 'adjust' });
+  });
+
+  it('uses actual selection crop dimensions when the atlas describes the full document', async () => {
+    const scopedAtlas: PartAtlas = { ...atlas, nativeSize: { width: 1000, height: 902 } };
+    const execution = await executeLayerProgram({
+      program, atlas: scopedAtlas, cache: createLayerRenderCache(), target: 'preview', workingSource: working,
+      resolveMatte: adaptResolveMatteForRunner(), writePermissionMask: { alpha: approved, size: nativeSize },
+      runSource: (_source, crop) => ({ ...crop, data: new Uint8Array(crop.data.length).fill(210) }),
+    });
+    const operation = buildLayerProgramOperationRaster(execution);
+    expect(operation.productInterior?.size).toEqual(nativeSize);
+    const result = renderLayerProgramPublication(native, operation.programSteps!, approved, operation.productInterior).after;
+    assertCompositeProductBytes(native.data, result.data, independentInterior);
   });
 
   it('restores source RGBA at the publication boundary even if a step drops its limit', async () => {
