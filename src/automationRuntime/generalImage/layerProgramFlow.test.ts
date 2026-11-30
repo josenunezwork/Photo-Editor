@@ -90,10 +90,12 @@ const baseScene: LayerProgramWireScene = {
 
 describe('runLayerProgramFlow', () => {
   it.each([true, false])('overlaps warmup with planning only with preview sharing (%s)', async sharePreviews => {
-    const planning = Promise.withResolvers<null>();
-    const warm = Promise.withResolvers<void>();
-    const propose = vi.fn(() => planning.promise);
-    const prewarm = vi.fn(() => warm.promise);
+    let finishPlanning!: (value: null) => void;
+    let failWarmup!: (error: Error) => void;
+    const planning = new Promise<null>(resolve => { finishPlanning = resolve; });
+    const warmup = new Promise<void>((_resolve, reject) => { failWarmup = reject; });
+    const propose = vi.fn(() => planning);
+    const prewarm = vi.fn(() => warmup);
     const signal = new AbortController().signal;
     const result = runLayerProgramFlow({
       programId: 'warmup', sourceSha256: 'a'.repeat(64), workingSource: makeSolidRaster(64, 64, 1, 2, 3),
@@ -109,9 +111,9 @@ describe('runLayerProgramFlow', () => {
     } else {
       expect(prewarm).not.toHaveBeenCalled();
     }
-    planning.resolve(null);
+    finishPlanning(null);
     expect((await result).status).toBe('cannot-meet');
-    if (sharePreviews) warm.reject(new Error('Unavailable'));
+    if (sharePreviews) failWarmup(new Error('Unavailable'));
   });
 
   it.each(['fringe', 'target label', 'collateral', 'outside scope', 'explicit protection', 'protected part', 'connected trim'] as const)(
