@@ -79,13 +79,15 @@ export function marketplaceTriage(image: MarketplaceReportImage, root: string, d
   const worst = [...image.outputs].sort((a, b) => order[a.verdict.overall] - order[b.verdict.overall])[0];
   const status = image.error ? 'failed' : worst?.verdict.overall !== 'pass' ? 'review'
     : image.segmentation?.status === 'uncertain' ? 'abstained' : 'completed';
-  const reasons = image.error ? [image.error] : [
-    ...(image.segmentation?.reason ? [image.segmentation.reason] : []),
-    ...new Set(image.outputs.flatMap(output => output.verdict.rules
-      .filter(rule => rule.verdict !== 'pass').map(rule => rule.rule + ' (' + rule.verdict + ')'))),
-  ];
+  const reasons = image.error ? [image.error] : [...new Set([
+    ...(image.segmentation?.reason?.split('; ').filter(Boolean) ?? []),
+    ...image.outputs.flatMap(output => output.verdict.rules
+      .filter(rule => rule.verdict !== 'pass').map(rule => rule.rule + ' (' + rule.verdict + ')')),
+  ])];
+  const action = image.segmentation?.route === 'source-retained' ? 'Kept the full source frame'
+    : image.segmentation?.route === 'plain-background' ? 'Separated the product from the backdrop' : 'Rendered the candidate';
   return { photo: basename(image.source.path), before: image.source.sha256 ? image.source.path : undefined, after: worst && join(root, worst.path), status,
-    stage: 'marketplace', action: image.outputs.length ? (image.segmentation?.route ?? 'Rendered') + ' · ' + image.outputs.map(output => output.profileId).join(', ') : 'No candidate',
+    stage: 'marketplace', action: image.outputs.length ? action + ' · ' + image.outputs.map(output => output.profileId).join(', ') : 'No candidate',
     reasons, severity: profileSeverity(image), durationMs, timingsMs: image.timingsMs };
 }
 
