@@ -917,7 +917,7 @@ class SceneModelImpl implements SceneModel {
         // Keep the confirmed stroke where it joins the detected ink without changing the detector's collar.
         const joinsInk = measured && segmented && !best?.alreadyGrown
           && segmented.some((value, i) => value >= 128 && measured.core[i]! >= 128);
-        if (joinsInk) limitChromaticMarkFringe(this.source.data, measured.core, segmented, width, height);
+        if (joinsInk) limitChromaticMarkFringe(this.source.data, measured.core, segmented, width, height, measured.alpha);
         const mergeInk = (alpha: Uint8Array) => joinsInk ? alpha.map((value, i) => Math.max(value, segmented[i]!)) : alpha;
         let part = measured && this.makePartFromWorkingAlpha({
           name: 'text:overlay', kind: 'text', label: `${colour} overlay text strokes`, tier: 1,
