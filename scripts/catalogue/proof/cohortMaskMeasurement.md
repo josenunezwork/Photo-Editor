@@ -35,3 +35,26 @@ paired quality result. The proof can extend the diagnostic deadline and log
 worker calls with a digest of the request. The catalogue entry point keeps
 its original deadline. The local toolkit worker `fddb1fa12abc` is a separate
 measurement configuration without LaMa.
+
+## Planted mask support
+
+This is a pixel census of all 24 masks before removal. Precision and recall
+use nonzero planted 8-bit ink or shadow on the native grid. Union uses either
+component. Both sets use the same registered geometry.
+
+| Artwork | Mask | Component | Intersection | Predicted | True | Precision | Recall |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Diagonal CUSTOM | Registration only | Ink / union | 934,312 | 934,984 | 976,427 | 99.93% | 95.69% |
+| Diagonal CUSTOM | Fitted | Ink / union | 976,209 | 1,029,262 | 976,427 | 94.85% | 99.98% |
+| Custom Colors Available | Registration only | Ink | 492,816 | 493,593 | 528,617 | 99.84% | 93.23% |
+| Custom Colors Available | Fitted | Ink | 528,341 | 596,493 | 528,617 | 88.57% | 99.95% |
+| Custom Colors Available | Registration only | Shadow | 607,845 | 609,191 | 761,628 | 99.78% | 79.81% |
+| Custom Colors Available | Fitted | Shadow | 700,853 | 721,753 | 761,628 | 97.10% | 92.02% |
+| Custom Colors Available | Registration only | Union | 838,389 | 838,505 | 848,942 | 99.99% | 98.76% |
+| Custom Colors Available | Fitted | Union | 848,720 | 859,281 | 848,942 | 98.77% | 99.97% |
+
+The diagonal plants have no shadow support. The fitted masks include 53,053
+diagonal pixels and 10,561 stacked pixels outside the oracle union. These
+are potentially writable pixels. The clean-exterior score measures actual
+draft writes only where the marked and clean JPEGs agree and the planted
+ink and shadow are both zero.
