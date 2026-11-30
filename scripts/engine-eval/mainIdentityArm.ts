@@ -47,6 +47,8 @@ function retainedPath(id: string, path: string) {
 }
 
 const removals: Record<string, RemovalIdentity> = {};
+const workerMemory = '2048m';
+const competitionTimeoutMs = 900_000;
 
 async function replayHistoricalBanks() {
   const registeredTasks = [...hardTasks.tasks.filter(task => /^T[3-8]-/.test(task.id)),
@@ -59,7 +61,7 @@ async function replayHistoricalBanks() {
   if (cases.length !== 52 || new Set(cases.map(item => item.id)).size !== 52) throw new Error('Expected all 52 distinct real-SAM cases.');
   // Retained photos include full-resolution donor requests. Give them a fresh sandbox
   // with room for the entire input, independent of the fixed working-grid rehearsal.
-  const retained = startOfflineRunner(image, context, '1024m');
+  const retained = startOfflineRunner(image, context, workerMemory);
   try {
     const worker = offlineWorker(retained.runner);
     for (const task of liveTasks) {
@@ -73,7 +75,7 @@ async function replayHistoricalBanks() {
         seedBox: [box.x, box.y, box.x + box.width, box.y + box.height],
       };
       const capture: { sourcePath: string; result?: RemovalIdentity } = { sourcePath };
-      await rehearseCase(item, prepared, worker, { kind: 'classical' }, capture);
+      await rehearseCase(item, prepared, worker, { kind: 'classical' }, capture, competitionTimeoutMs);
       if (capture.result?.inputRgbaSha256 !== retainedSourceSha256[id]) throw new Error(`Retained source RGBA differs for ${id}.`);
       retained.assertHealthy();
       removals[id] = capture.result!;
@@ -86,13 +88,13 @@ async function replayHistoricalBanks() {
   await replayBank(prepared, fixtures, cases);
 }
 
-async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[], memory?: string) {
-  const backend = startOfflineRunner(image, context, memory);
+async function replayBank(directory: string, sam: string, bank: readonly RehearsalCase[]) {
+  const backend = startOfflineRunner(image, context, workerMemory);
   try {
     const worker = offlineWorker(backend.runner);
     for (const item of bank) {
       const capture: { result?: RemovalIdentity } = {};
-      await rehearseCase(item, join(directory, item.id), worker, rehearsalMaskMode(item, sam), capture);
+      await rehearseCase(item, join(directory, item.id), worker, rehearsalMaskMode(item, sam), capture, competitionTimeoutMs);
       backend.assertHealthy();
       removals[item.id] = capture.result!;
       console.log(item.id, capture.result!.removalMethod ?? capture.result!.outcome);
@@ -104,7 +106,7 @@ async function replayBank(directory: string, sam: string, bank: readonly Rehears
 
 if (prepared) await replayHistoricalBanks();
 if (physics && samV2) {
-  await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics), '1024m');
+  await replayBank(physics, samV2, await readPhysicsCases<RehearsalCase>(physics));
 }
 
 async function replayCatalogue() {

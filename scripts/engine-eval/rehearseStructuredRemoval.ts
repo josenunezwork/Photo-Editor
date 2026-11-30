@@ -378,7 +378,8 @@ interface IdentityCapture {
   result?: RemovalIdentity;
 }
 
-export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode, identity?: IdentityCapture) {
+export async function rehearseCase(item: RehearsalCase, path: string, worker: GeneralImageWorkerPort, mode: MaskMode,
+  identity?: IdentityCapture, competitionTimeoutMs = 300_000) {
   const start = performance.now();
   const physicsV2 = item.id.startsWith('v2-');
   if (physicsV2) await developmentPath(path);
@@ -427,7 +428,7 @@ export async function rehearseCase(item: RehearsalCase, path: string, worker: Ge
     sceneModel: scene,
     taskId: item.id,
     // The shared local sandbox can take longer on large, fragmented mattes under load.
-    signal: AbortSignal.timeout(300_000),
+    signal: AbortSignal.timeout(competitionTimeoutMs),
     dispatchGenerativeSource: async () => { throw new Error('Generative sources are disabled in rehearsal.'); },
   });
   const workingLimit = scope?.('working', matte.roi, working);

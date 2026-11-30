@@ -133,10 +133,9 @@ async function main() {
         prepared, registered, photos, join(here, 'rehearsal-sam-fixtures'), image, values['docker-context']!, receipt, physics, samV2], root);
       return JSON.parse(await readFile(receipt, 'utf8')) as IdentityArm;
     };
-    const [baseRun, candidateRun] = await Promise.allSettled([replay('base', base), replay('candidate', candidate)]);
-    if (baseRun.status === 'rejected') throw baseRun.reason;
-    if (candidateRun.status === 'rejected') throw candidateRun.reason;
-    const before = baseRun.value, after = candidateRun.value;
+    // Running both workers together competes for memory on full-resolution donor requests.
+    const before = await replay('base', base);
+    const after = await replay('candidate', candidate);
     const result = compareMainIdentity(before, after, allowed);
     await mkdir(dirname(output), { recursive: true });
     const physicsBank = physics ? JSON.parse(await readFile(await developmentPath(join(physics, 'bank.json')), 'utf8')) : undefined;
