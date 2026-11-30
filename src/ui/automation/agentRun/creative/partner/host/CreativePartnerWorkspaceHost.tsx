@@ -72,6 +72,8 @@ import {
   clearAskMarkedArea,
   resolveActiveAskArea,
   subscribeAskAreaPendingRequestComplete,
+  getAskAreaRawState,
+  isEngineAskAreaRequest,
   useAskAreaEngineOverlayActive,
 } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -1534,6 +1536,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   useEffect(() => {
     const unsubscribe = subscribeAskAreaPendingRequestComplete((completed) => {
+      if (isEngineAskAreaRequest(completed.key)) return;
       const live = sessionRef.current;
       const openDoc = useEditorStore.getState().document;
       if (!mounted.current || !live || !openDoc) return;
@@ -1574,7 +1577,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       dispatchMarkedRequest();
     });
     // This host is keyed to one photo: a drag armed for its request ends with it and never drafts on another tab.
-    return () => { unsubscribe(); cancelAskAreaPendingRequest(); };
+    return () => {
+      unsubscribe();
+      const pending = getAskAreaRawState().pendingRequest;
+      if (pending && !isEngineAskAreaRequest(pending.key)) cancelAskAreaPendingRequest(pending.key);
+    };
   // Refs and store getters read live session state when the gesture completes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -1305,7 +1305,7 @@ export function createGeneralImageTaskController(
       await begin();
     },
     authorizeWholePhoto: clickScope.authorizeWholePhoto,
-    async answer(answer, references = []) {
+    async answer(answer, references = [], area) {
       if (stopTeardown || taskRetired()) return;
       if (disposed || lifecycle.running || view.phase !== 'needs-input' || input === null || answer.trim().length === 0 || answer.length > GENERAL_IMAGE_LIMITS.maxGoalCharacters) {
         return;
@@ -1314,7 +1314,28 @@ export function createGeneralImageTaskController(
         stopForDeadline(view.taskId!);
         return;
       }
-      const assets = [...input.assets, ...references];
+      let scopedInput: GeneralImageTaskInput | null = null;
+      if (area) {
+        const { capture } = area;
+        const binding = input.binding;
+        const selection = capture.selectionMask;
+        if (view.taskId !== area.taskId || view.intentRevision !== area.intentRevision || !view.question?.needsArea
+          || lifecycle.transition || lifecycle.keeping || !binding || !input.sourceKey || capture.sourceKey !== input.sourceKey
+          || capture.binding.documentId !== binding.documentId || capture.binding.revision !== binding.revision
+          || capture.binding.generation !== binding.generation || input.areaEdit || input.canonicalRegionKey || maskAsset(input.assets)
+          || !capture.areaEdit || capture.areaOrigin !== 'person' || !capture.canonicalRegion || !capture.canonicalRegionKey
+          || !selection || selection.role !== 'mask' || capture.asset.role !== 'source'
+          || capture.canonicalRegion.editablePixels <= 0
+          || isWholePhotoEngineRegionCoverage(capture.canonicalRegion.editablePixels / capture.canonicalRegion.alpha8.length)) return;
+        scopedInput = {
+          ...input, binding: capture.binding, sourceKey: capture.sourceKey,
+          assets: [capture.asset, selection, ...input.assets.filter(asset => asset.role === 'reference'), ...references],
+          areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion,
+          canonicalRegionKey: capture.canonicalRegionKey, nativeSourceSize: undefined, originalReferenceSharing: undefined,
+        };
+        if ('error' in validateGeneralImageTaskInput(scopedInput)) return;
+      }
+      const assets = scopedInput?.assets ?? [...input.assets, ...references];
       const ids = new Set(assets.map(asset => asset.id));
       const source = sourceAsset(assets)!;
       if (
@@ -1341,7 +1362,13 @@ export function createGeneralImageTaskController(
           set({ groundingQuestion: null, question: null, steerEpoch: layerProgramSession.steerEpoch });
         }
       }
-      input = { ...input, assets: Object.freeze(assets) };
+      input = scopedInput ? Object.freeze({ ...scopedInput, assets: Object.freeze(assets.map(detachAsset)) })
+        : { ...input, assets: Object.freeze(assets) };
+      if (scopedInput) {
+        layerProgramSession = null;
+        set({ source, candidates: Object.freeze([]), selectedCandidateId: null, incumbentCandidateId: null,
+          layerProgram: null, layerProgramVerdict: null, groundingQuestion: null, regions: [], regionPreviews: [] });
+      }
       userDirections = Object.freeze(
         [...userDirections, `Regarding “${view.question?.text ?? 'the task'}”, the user answered “${answer.trim()}”.`].slice(
           -GENERAL_IMAGE_LIMITS.maxHistory,

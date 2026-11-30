@@ -38,6 +38,8 @@ import { GENERAL_IMAGE_PROGRESS_COPY as PROGRESS_COPY, GENERAL_IMAGE_SETUP_COPY 
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as CANVAS_COPY, GENERAL_IMAGE_TRY_AGAIN_REASONS } from './generalImageCanvasResultCopy';
+import { completeAskAreaMarkedGesture, cancelAskAreaPendingRequest } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
@@ -1324,6 +1326,55 @@ describe('GeneralImageTaskPanel', () => {
       expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
       expect(document.querySelector('[data-general-image-result-on-photo]')).toBeNull();
     } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
+  });
+
+  it('projects a numbered grounding pick over the captured photo and answers through the waiting controller', async () => {
+    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
+    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
+    try {
+      const task = liveController(idle);
+      await pairTask(task.controller);
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
+      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
+      const pick = { pick: 2, label: 'Right subject', box: { left: 2500, top: 2000, right: 7500, bottom: 8000 } };
+      act(() => task.setView({ ...idle, taskId: 'task-pick', phase: 'needs-input', source,
+        question: { text: 'Pick the subject', options: [] }, groundingQuestion: { queryId: 'subject', noun: 'subject', picks: [pick] } }));
+      const box = within(workspace).getByRole('button', { name: CANVAS_COPY.groundingPick(pick.pick, pick.label) });
+      expect(box.style.left).toBe('25%');
+      expect(box.style.width).toBe('50%');
+      fireEvent.click(box);
+      expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith('2');
+    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
+  });
+
+  it('receives an engine area gesture without sending anything until the marked area is confirmed', async () => {
+    const doc = { ...createBlankDocument(4, 4, 'Photo'), id: 'doc', revision: 1 };
+    act(() => useEditorStore.setState({ document: doc }));
+    try {
+      const task = liveController({ ...idle, taskId: 'task-area', phase: 'needs-input', source,
+        question: { text: PIXEL_LOCK_COPY.showAreaHeadline, needsArea: true, options: [] } });
+      const pendingCrop = {
+        binding: { documentId: 'doc', revision: 1, generation: 1 }, sourceKey: 'src', asset: source,
+        selectionMask: { ...source, id: 'selection', role: 'mask' as const },
+        areaEdit: { documentWidth: 4, documentHeight: 4, requestWidth: 1, requestHeight: 1, cropped: true,
+          cropRect: { x: 1, y: 1, width: 1, height: 1 }, maskBounds: { x: 1, y: 1, width: 1, height: 1 },
+          scaleX: 1, scaleY: 1, linearScale: 1, pixelRetention: 1,
+          sourceAreaPixels: 1, effectiveAreaPixels: 1, effectiveAreaWidth: 1, effectiveAreaHeight: 1 },
+      };
+      const capture = vi.fn(async () => pendingCrop);
+      const pairWorker = vi.fn(async () => ({ controller: task.controller, status: worker }));
+      render(<TooltipProvider><GeneralImageTaskPanel initialGoal="Edit" onClose={vi.fn()} pairWorker={pairWorker}
+        readAsset={vi.fn(async () => null)} captureCurrentPhoto={capture} /></TooltipProvider>);
+      fireEvent.change(screen.getByLabelText(SETUP_COPY.pairingAddress), { target: { value: 'pair' } });
+      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.checkWorker }));
+      await waitFor(() => expect(screen.getByText(PIXEL_LOCK_COPY.showAreaHeadline)).toBeTruthy());
+      const alpha = new Float32Array(16); alpha[5] = 1;
+      act(() => completeAskAreaMarkedGesture({ documentId: doc.id, revision: doc.revision, width: 4, height: 4 }, alpha));
+      expect(task.controller.answer).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: PIXEL_LOCK_COPY.useMarkedArea }));
+      await waitFor(() => expect(task.controller.answer).toHaveBeenCalledExactlyOnceWith(PIXEL_LOCK_COPY.markedAreaAnswer, [],
+        { capture: pendingCrop, taskId: 'task-area', intentRevision: 0 }));
+    } finally { act(() => { cancelAskAreaPendingRequest(); useEditorStore.setState({ document: null }); }); }
   });
 
   it('offers the same request for other photos once a result is kept', async () => {

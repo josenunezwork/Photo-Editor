@@ -3,8 +3,9 @@ import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
+import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
-import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCapture, GeneralImagePartialPreview, GeneralImagePixels, GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
@@ -145,6 +146,9 @@ export interface GeneralImageCanvasProgressProps {
    * that source. Each is outlined over the photo where it is; nothing is drawn that the worker did not report.
    */
   readonly regions?: readonly Readonly<{ id: string; bounds: Readonly<{ x: number; y: number; width: number; height: number }> }>[];
+  readonly groundingHoldSummary?: string | null;
+  readonly groundingPicks?: NonNullable<GeneralImageTaskView['groundingQuestion']>['picks'];
+  readonly onPickGrounding?: (pick: number) => void;
   readonly sourceSize?: Readonly<{ width: number; height: number }> | null;
 }
 
@@ -174,6 +178,9 @@ export function GeneralImageCanvasProgress({
   onPresentedChange,
   regions = [],
   sourceSize = null,
+  groundingHoldSummary = null,
+  groundingPicks = [],
+  onPickGrounding,
 }: GeneralImageCanvasProgressProps) {
   const viewport = useEditorStore(state => state.viewport);
   const openDocument = useEditorStore(state => state.document);
@@ -221,21 +228,25 @@ export function GeneralImageCanvasProgress({
   const rawPillBottom = photoFrame.top + photoFrame.height - 12;
   const pillX = hostW > 0 ? Math.min(Math.max(rawPillX, 120), Math.max(120, hostW - 120)) : rawPillX;
   const pillY = hostH > 0 ? Math.min(Math.max(rawPillBottom, 64), Math.max(64, hostH - 60)) : rawPillBottom;
-  // Regions are placed by proportion of the source they were found in, or projected from the area crop into the full photo.
-  const outlined = areaPreview.areaEdit
-    ? regions.flatMap((region, index) => {
-        const frame = generalImageAreaRegionFrame(region.bounds, areaPreview.areaEdit!);
-        return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-      })
+  const projectRegion = (bounds: Parameters<typeof generalImageRegionFrame>[0]) => areaPreview.areaEdit
+    ? generalImageAreaRegionFrame(bounds, areaPreview.areaEdit)
     : scaledPhoto !== null
-      ? regions.flatMap((region, index) => {
-          const frame = generalImageScaledRegionFrame(region.bounds, scaledPhoto);
-          return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-        })
-      : sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize) ? regions.flatMap((region, index) => {
-          const frame = generalImageRegionFrame(region.bounds, sourceSize);
-          return frame ? [{ id: region.id, number: index + 1, frame }] : [];
-        }) : [];
+      ? generalImageScaledRegionFrame(bounds, scaledPhoto)
+      : sourceSize !== null && resultMatchesDocument(openDocument, documentId, sourceSize)
+        ? generalImageRegionFrame(bounds, sourceSize) : null;
+  const outlined = regions.flatMap((region, index) => {
+    const frame = projectRegion(region.bounds);
+    return frame ? [{ id: region.id, number: index + 1, frame }] : [];
+  });
+  const picks = sourceSize && onPickGrounding ? groundingPicks.flatMap(({ pick, label, box }) => {
+    const frame = projectRegion({
+      x: box.left * sourceSize.width / 10_000,
+      y: box.top * sourceSize.height / 10_000,
+      width: (box.right - box.left) * sourceSize.width / 10_000,
+      height: (box.bottom - box.top) * sourceSize.height / 10_000,
+    });
+    return frame ? [{ pick, label, frame }] : [];
+  }) : [];
   return createPortal(<section aria-label={COPY.progressRegion} data-general-image-canvas-progress={step} className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {drawn ? <div className="absolute" style={photoFrame}>
       <img alt={COPY.attemptAlt(latest.number)} src={url} draggable={false} className={areaPreview.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${sourceCapture?.scaledPhoto?.downscaled ? '' : ' checkerboard'}`} style={areaPreview.areaEdit ? areaPreview.frameStyle ?? undefined : undefined} />
@@ -269,6 +280,15 @@ export function GeneralImageCanvasProgress({
       {outlined.map(region => <div key={region.id} data-general-image-canvas-region={region.id} className="absolute rounded-sm border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.65)] animate-fade-in motion-reduce:animate-none" style={region.frame}>
         <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-black/70 px-1 text-[10px] font-medium leading-4 text-white">{String(region.number)}</span>
       </div>)}
+    </div> : null}
+    {picks.length ? <div role="group" aria-label={COPY.groundingPicks} className="absolute" style={photoFrame}>
+      {groundingHoldSummary ? <GeneralImagePaidHoldDisclosure entry="question-answer" summary={groundingHoldSummary} className="absolute bottom-2 left-2 rounded bg-panel-raised p-2 text-[11px] text-primary" /> : null}
+      {picks.map(({ pick, label, frame }) => <button key={pick} type="button" style={frame}
+        className="focus-ring pointer-events-auto absolute rounded-sm border-2 border-action-border shadow-[0_0_0_1px_rgba(0,0,0,0.75)] hover:border-action focus-visible:ring-2"
+        aria-label={COPY.groundingPick(pick, label)} onPointerDown={event => event.stopPropagation()}
+        onClick={() => onPickGrounding?.(pick)}>
+        <span aria-hidden="true" className="absolute left-0 top-0 rounded-br bg-panel-raised px-1.5 text-[12px] font-medium leading-5 text-primary">{String(pick)}</span>
+      </button>)}
     </div> : null}
     {showWait ? <div data-general-image-photo-pill={photoStep} className="pointer-events-none absolute flex w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border bg-panel-raised px-3.5 py-1.5 text-[12px] leading-4 text-primary shadow-xl" style={{ left: pillX, top: pillY, transform: 'translate(-50%, -100%)' }}>
       <span aria-hidden="true" data-general-image-photo-pill-dot={reducedMotion ? 'static' : 'pulse'} className={reducedMotion ? 'h-2 w-2 shrink-0 rounded-full' : 'h-2 w-2 shrink-0 rounded-full animate-pulse'} style={{ backgroundColor: 'var(--ask)' }} />

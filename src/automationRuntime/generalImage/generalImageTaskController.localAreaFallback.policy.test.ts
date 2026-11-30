@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImagePixels, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { createCanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
@@ -110,6 +111,43 @@ describe('structural edit scope for image-model edits', () => {
       canAuthorizeWholePhoto: true,
       options: [],
     });
+  });
+
+  it('admits only a current, source-bound marked-area answer and retains the same assignment', async () => {
+    const { controller, worker, source } = fixture();
+    const binding = { documentId: 'doc-1', revision: 1, generation: 1 };
+    const areaPixels = pixels([40, 50, 60, 255], 1, 1);
+    const mark = { x: 0, y: 0, width: 1, height: 1 };
+    const scope = await createCanonicalApprovedRegion(new Uint8Array([255, 0, 0, 0]), 2, 2);
+    const capture = {
+      binding, sourceKey: 'original', asset: { ...source, ...areaPixels },
+      selectionMask: { ...areaPixels, id: 'selection', name: 'Marked area', role: 'mask' as const },
+      areaOrigin: 'person' as const, canonicalRegion: scope, canonicalRegionKey: scope.sha256,
+      areaEdit: { documentWidth: 2, documentHeight: 2, cropRect: mark, maskBounds: mark, requestWidth: 1, requestHeight: 1,
+        scaleX: 1, scaleY: 1, linearScale: 1, pixelRetention: 1, sourceAreaPixels: 1,
+        effectiveAreaPixels: 1, effectiveAreaWidth: 1, effectiveAreaHeight: 1, cropped: true },
+    };
+    const pass = generalImageTestTurn;
+    vi.mocked(worker.propose).mockImplementationOnce(async request => pass(request, generativePlan('Fix the stained corner.')))
+      .mockImplementation(async request => pass(request, {
+        kind: 'layer-program-cannot-meet', layerId: null, reason: 'No edit was requested.', deliverBestDraft: false, summary: 'No edit was requested.',
+      }));
+    try {
+      await controller.start({ goal: 'Fix the stain.', assets: [source], binding, sourceKey: 'original',
+        sharePreviews: true, maxImageCostMicros: 2_000_000, maxModelCostMicros: 5_000_000 });
+      const { taskId, assignmentId, intentRevision } = controller.getSnapshot();
+      expect(taskId).toBeTruthy();
+      const area = { taskId: taskId!, intentRevision, capture };
+      await controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, [], { ...area, intentRevision: intentRevision + 1 });
+      await controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, [], { ...area, capture: { ...capture, sourceKey: 'other' } });
+      expect(controller.getSnapshot()).toMatchObject({ phase: 'needs-input', intentRevision, source });
+      expect(worker.propose).toHaveBeenCalledTimes(1);
+      expect(worker.imageEdit).not.toHaveBeenCalled();
+      await controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, [], area);
+      expect(controller.getSnapshot()).toMatchObject({ taskId, assignmentId, intentRevision: intentRevision + 1, source: capture.asset });
+      expect(worker.propose).toHaveBeenCalledTimes(2);
+      expect(worker.imageEdit).not.toHaveBeenCalled();
+    } finally { controller.dispose(); }
   });
 
   it('never grants whole-photo scope from free text in the goal or in answer()', async () => {

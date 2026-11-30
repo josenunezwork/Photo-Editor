@@ -519,10 +519,23 @@ export function createGeneralImageFollowupController(create: () => GeneralImageT
     setAssignmentAllowance: allowanceMicros => active.setAssignmentAllowance?.(allowanceMicros) ?? Promise.resolve(false),
     resetUnreadableSpendLedger: () => active.resetUnreadableSpendLedger?.() ?? Promise.resolve(false),
     refreshSpendLedger: assignmentId => active.refreshSpendLedger?.(assignmentId) ?? Promise.resolve(false),
-    answer: (text, references) => {
+    answer: (text, references, area) => {
       const before = active.getSnapshot().intentRevision;
-      const completion = active.answer(text, references);
-      if (original && references?.length && active.getSnapshot().intentRevision !== before) original = { ...original, assets: [...original.assets, ...references] };
+      const completion = area ? active.answer(text, references, area) : active.answer(text, references);
+      if (original && active.getSnapshot().intentRevision !== before) {
+        if (area) {
+          const { capture } = area;
+          original = { ...original, binding: capture.binding, sourceKey: capture.sourceKey,
+            assets: [capture.asset, capture.selectionMask!, ...original.assets.filter(asset => asset.role === 'reference'), ...(references ?? [])],
+            areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
+            nativeSourceSize: undefined, originalReferenceSharing: undefined };
+          publicationBase = capture.asset;
+          changedCounts = new WeakMap();
+          steps = [];
+          selected = 0;
+          record();
+        } else if (references?.length) original = { ...original, assets: [...original.assets, ...references] };
+      }
       return completion;
     }, correct: text => active.correct(text), steer: text => active.steer(text), withdrawDirection: () => active.withdrawDirection(),
     hold: () => active.hold(), resume: () => active.resume(), setPace: pace => { currentPace = pace; active.setPace(pace); }, selectCandidate: id => active.selectCandidate(id),

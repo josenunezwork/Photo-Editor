@@ -179,7 +179,10 @@ export function beginAskAreaPendingRequest(request: AskPendingAreaRequest): void
   emit();
 }
 
-export function cancelAskAreaPendingRequest(): void {
+export const isEngineAskAreaRequest = (key: string): boolean => key.startsWith('engine-area:');
+
+export function cancelAskAreaPendingRequest(key?: string): void {
+  if (key !== undefined && state.pendingRequest?.key !== key) return;
   if (state.toolMode === 'idle' && state.pendingRequest === null && !state.finding) return;
   state = {
     ...state,

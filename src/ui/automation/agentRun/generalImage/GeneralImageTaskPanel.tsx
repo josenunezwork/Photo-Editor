@@ -44,7 +44,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { useFocusHandoffs } from '@/ui/automation/agentRun/workspace/focusHandoff';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
-import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, setAskAreaToolMode, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { acquireAskAreaEngineOverlay, beginAskAreaPendingRequest, cancelAskAreaPendingRequest, clearAskMarkedArea, setAskAreaToolMode, subscribeAskAreaPendingRequestComplete, toggleAskAreaToolMode, useActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GeneralImageRecovery, GeneralImageRequestContext } from './GeneralImageRecovery';
 import { GENERAL_IMAGE_RECOVERY_COPY as RECOVERY_COPY } from './generalImageRecoveryCopy';
 import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spendLedgerProtocol';
@@ -291,6 +291,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   const [projectPhotos, setProjectPhotos] = useState<readonly GeneralImageProjectReferencePhoto[]>([]);
   const [projectPhotosLoading, setProjectPhotosLoading] = useState(false);
   const [sourceCapture, setSourceCapture] = useState<GeneralImageCapture | null>(() => initialCapture);
+  const [markedAnswerKey, setMarkedAnswerKey] = useState<string | null>(null);
   const [selectionChoice, setSelectionChoice] = useState<'ignore' | 'editable' | 'protected'>(() => initialCapture && !initialCapture.selectionMask ? 'ignore' : 'editable');
   const [selectionNeedsRecapture, setSelectionNeedsRecapture] = useState(false);
   const [sharePreviews, setSharePreviews] = useState(expressSetup?.sharePreviews ?? false);
@@ -1338,24 +1339,65 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
   }, [view?.phase]);
   useEffect(() => { recordEngineEstimate(state.worker, view); }, [state.worker, view]);
   useEffect(() => { recordImageServiceReceipts(state.worker?.imageService ?? null, view?.taskId ?? null, view?.imageReceipts); }, [state.worker?.imageService, view?.taskId, view?.imageReceipts]);
+  const areaAnswerKey = view?.phase === 'needs-input' && view.question?.needsArea && view.taskId
+    ? `engine-area:${view.taskId}:${view.intentRevision}` : null;
   useEffect(() => {
-    if (view?.phase === 'needs-input' && view.question?.needsArea && view.taskId) {
+    if (areaAnswerKey && view?.question?.text) {
+      const unsubscribe = subscribeAskAreaPendingRequestComplete(completed => {
+        if (completed.key === areaAnswerKey) setMarkedAnswerKey(areaAnswerKey);
+      });
       beginAskAreaPendingRequest({
-        key: `engine-area:${view.taskId}:${view.intentRevision}`,
+        key: areaAnswerKey,
         text: view.goal,
         prompt: view.question.text,
-        mode: 'point',
+        mode: 'point', pointTarget: 'area',
       });
-      return () => cancelAskAreaPendingRequest();
+      return () => { unsubscribe(); cancelAskAreaPendingRequest(areaAnswerKey); };
     }
     return undefined;
-  }, [view?.phase, view?.question?.needsArea, view?.question?.text, view?.taskId, view?.intentRevision, view?.goal]);
+  }, [areaAnswerKey, view?.question?.text, view?.goal]);
   const expectedDurationLabel = expectedEngineDurationLabel(state.worker);
   const followups = generalImageFollowups(state.controller);
   const refiningResult = !!followups?.snapshot().count && !!view && !['needs-input', 'stopped', 'expired', 'failed'].includes(view.phase);
   const mask = preparedTaskAssets?.find(asset => asset.role === 'mask') ?? assets.find(asset => asset.role === 'mask') ?? null;
   const activeSelection = useEditorStore(store => store.document?.selection ?? null);
   const activeAskArea = useActiveAskArea(editorDocument);
+  async function useMarkedArea() {
+    const controller = currentController.current;
+    const before = controller?.getSnapshot();
+    if (!controller || !before?.taskId || before.phase !== 'needs-input' || !before.question?.needsArea || before.transitionPending
+      || `engine-area:${before.taskId}:${before.intentRevision}` !== markedAnswerKey || captureRequest.current || activeAskArea.source !== 'ask') return;
+    const request = new AbortController();
+    captureRequest.current = request;
+    setLoadingAsset(true);
+    setError(null);
+    try {
+      const capture = await captureCurrentPhoto('editable', request.signal);
+      const current = controller.getSnapshot();
+      if (request.signal.aborted || currentController.current !== controller
+        || current.taskId !== before.taskId || current.intentRevision !== before.intentRevision || current.phase !== 'needs-input') return;
+      if (!capture?.selectionMask || !capture.areaEdit) { setError(PIXEL_LOCK_COPY.markedAreaUnavailable); return; }
+      const references = questionReferences?.taskId === before.taskId && questionReferences.revision === before.intentRevision ? questionReferences.assets : [];
+      const completion = controller.answer(PIXEL_LOCK_COPY.markedAreaAnswer, references, { capture, taskId: before.taskId, intentRevision: before.intentRevision });
+      if (controller.getSnapshot().intentRevision === before.intentRevision) {
+        setError(PIXEL_LOCK_COPY.markedAreaUnavailable);
+      } else {
+        setSourceCapture(capture);
+        setAssets(previous => [capture.asset, ...previous.filter(asset => asset.role === 'reference'), ...references]);
+        setSelectionChoice('editable');
+        setMarkedAnswerKey(null);
+        setQuestionReferences(null);
+      }
+      await completion;
+    } catch {
+      if (!request.signal.aborted && mounted.current) setError(PIXEL_LOCK_COPY.markedAreaUnavailable);
+    } finally {
+      if (captureRequest.current === request) {
+        captureRequest.current = null;
+        if (mounted.current) setLoadingAsset(false);
+      }
+    }
+  }
   const engineAreaOverlayActive = (settingUp && cardActive) || Boolean(view?.phase === 'needs-input' && view.question?.needsArea);
   useEffect(() => {
     if (!engineAreaOverlayActive) return undefined;
@@ -1790,14 +1832,23 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                     <div data-general-image-area-confirm="true" className="flex flex-wrap gap-2">
                       <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending}
                         onClick={() => {
-                          beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: question.text, mode: 'point' });
+                          beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: question.text, mode: 'point', pointTarget: 'area' });
+                          setMarkedAnswerKey(null);
                           setAskAreaToolMode('point');
                         }}>{ASK_AREA_COPY.pointToolShort}</button>
                       <button type="button" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
                         onClick={() => {
                           beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: question.text, mode: 'brush' });
+                          setMarkedAnswerKey(null);
                           setAskAreaToolMode('brush');
                         }}>{ASK_AREA_COPY.brushToolShort}</button>
+                      {markedAnswerKey === areaAnswerKey && activeAskArea.source === 'ask' ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button type="button" className={`${ASK_PRIMARY_CLASS} min-h-11`} disabled={view.transitionPending || loadingAsset}
+                            onClick={() => void useMarkedArea()}>{PIXEL_LOCK_COPY.useMarkedArea}</button>
+                          <GeneralImagePaidHoldDisclosure entry="question-answer" summary={questionAnswerHoldSummary} inline />
+                        </div>
+                      ) : null}
                       {question.canAuthorizeWholePhoto ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <button type="button" data-general-image-whole-photo-control="true" className={`${ASK_CONTROL_CLASS} min-h-11`} disabled={view.transitionPending}
@@ -1986,11 +2037,7 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
                 onPaceChange={changePace} now={Date.now} onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }} />
               {view.regions && view.regions.length > 0 && !selected ? (
                 <GeneralImageRegionStatus regions={view.regions} capabilities={view.regionCapabilities ?? state.worker?.regionCapabilities}
-                  activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false}
-                  onAdjustArea={mode => {
-                    beginAskAreaPendingRequest({ key: `engine-area:${view.taskId}:${view.intentRevision}`, text: view.goal, prompt: PIXEL_LOCK_COPY.showAreaHeadline, mode });
-                    setAskAreaToolMode(mode);
-                  }} />
+                  activeRequest={view.activeRequest} previews={view.regionPreviews} collapsed={false} />
               ) : null}
               <details data-general-image-details="true" open={detailsOpen} className="border-t border-border pt-1"
                 onToggle={event => { const open = event.currentTarget.open; setDetailsOpen(open);
@@ -2058,10 +2105,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
       {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded border border-border bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={ASK_CONTROL_CLASS} disabled={addingReplacement || !hasRevisionReplacement} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       {view?.humanCandidates && selected ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /></div> : null}
       {quickVersionShown ? <GeneralImageCanvasQuickVersion url={quickVersion.url} documentId={quickVersion.documentId} revision={quickVersion.revision} label={IMAGE_ENGINE_QUICK_PREVIEW_LABEL} /> : null}
-      {view && sourceCapture && ACTIVE.has(view.phase) ? <GeneralImageCanvasProgress
+      {view && sourceCapture && (ACTIVE.has(view.phase) || (view.phase === 'needs-input' && view.groundingQuestion)) ? <GeneralImageCanvasProgress
         onPresentedChange={setProgressLayerShown}
         step={generalImageWorkStep(view.phase)}
-        photoStep={view.phase === 'publishing' ? null : generalImagePhotoWorkStep(view.phase, view.activeRequest?.kind ?? null, view.requirements.length > 0)}
+        photoStep={view.phase === 'publishing' || view.phase === 'needs-input' ? null : generalImagePhotoWorkStep(view.phase, view.activeRequest?.kind ?? null, view.requirements.length > 0)}
         timingLabel={view.startedAt !== null ? RESULT_COPY.pillTiming(Math.max(0, clockNow - view.startedAt), expectedDurationLabel) : null}
         partialPreview={!selected ? view.partialPreview ?? null : null}
         editableMask={mask}
@@ -2069,7 +2116,10 @@ export function GeneralImageTaskPanel({ initialGoal, initialPairingAddress = '',
         latest={!selected && view.candidates.length ? { id: view.candidates[view.candidates.length - 1]!.id, number: view.candidates.length, pixels: view.candidates[view.candidates.length - 1]!.pixels } : null}
         documentId={sourceCapture.binding.documentId}
         sourceCapture={sourceCapture}
-        regions={view.regions ?? []} sourceSize={view.source} /> : null}
+        regions={view.phase === 'needs-input' ? [] : view.regions ?? []} sourceSize={view.source}
+        groundingHoldSummary={questionAnswerHoldSummary}
+        groundingPicks={view.phase === 'needs-input' ? view.groundingQuestion?.picks : undefined}
+        onPickGrounding={view.phase === 'needs-input' && !view.transitionPending ? pick => void answer(String(pick)) : undefined} /> : null}
       {view && selected && sourceCapture && (['ready', 'partial', 'held', 'planning', 'experimenting', 'reviewing', 'publishing', 'stopped'].includes(view.phase)) ? <GeneralImageCanvasResult key={view.taskId}
         reviewRef={canvasReviewRef}
         options={view.humanCandidates ? <GeneralImageCandidateFilmstrip compact candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} onTryMore={() => void state.controller?.tryThreeMore?.()} cost={state.worker?.imageService?.maxCostMicrosPerCall} canTryMore={view.notice?.kind !== 'image-provider-refused' && !ACTIVE.has(view.phase) && generalImageCandidateCostFits(3, state.worker?.imageService?.maxCostMicrosPerCall, (allowance ?? 0) - view.imageCostMicros)} /> : undefined}
